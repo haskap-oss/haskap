@@ -1,0 +1,30 @@
+{
+ "claims": [
+  {
+   "claim_id": "Q1-1",
+   "verdict": "supports",
+   "reason": "The spec states UTF-8, one record per line."
+  },
+  {
+   "claim_id": "Q2-1",
+   "verdict": "supports",
+   "reason": "The spec states 4096 bytes."
+  },
+  {
+   "claim_id": "Q2-2",
+   "verdict": "contradicts",
+   "reason": "The field notes report 1024 bytes in practice, against the spec's 4096."
+  },
+  {
+   "claim_id": "Q3-1",
+   "verdict": "supports",
+   "reason": "The FAQ states gzip and detection from the first two bytes."
+  }
+ ],
+ "completion": {
+  "claims_done": [],
+  "evidence": [],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

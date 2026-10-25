@@ -1,0 +1,18 @@
+{
+ "verdict": "accept",
+ "issues": [
+  {
+   "id": "I2",
+   "severity": "minor",
+   "detail": "Counting comparisons, not time, keeps the metric machine-independent."
+  }
+ ],
+ "completion": {
+  "claims_done": [],
+  "evidence": [
+   "preregistration"
+  ],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

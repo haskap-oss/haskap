@@ -1,0 +1,25 @@
+id: dependency-check
+version: 1
+name: Dependency check
+class: Inspect
+group: Checks
+executor: pipeline.dependency
+purpose: Assesses the dependencies the selected change adds or updates and reports their risk.
+useful_when: Automatic, when the selected candidate changes a dependency manifest.
+runs: Only when the selected candidate changes a dependency manifest.
+reads: [the dependency changes]
+changes: Nothing.
+outputs:
+  schema: DependencyOut
+  produces: A risk level and findings.
+tools: [finish]
+model:
+  needs: [tool_calls]
+permissions: [read_candidates]
+limits:
+  stage: dependency_check
+retry: An assessment that returns nothing leaves the change unassessed, which fails the final checks.
+stops: [run threshold, run deadline]
+authority:
+  kind: blocking
+  detail: A medium or high risk, or a package it could not assess, fails the final checks.

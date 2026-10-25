@@ -1,0 +1,726 @@
+# harness/install.py
+# Purpose: Reports what this installation has and still needs, and starts or finds its running UI.
+# Used by: harness.cli, harness.ui.server, harness.setup_cli.
+#
+# One source for setup's state, read by ./setup.sh (through `harness setup`),
+# by `harness setup status` and by the page that ends setup and Settings
+# (GET /api/install, harness.ui.server):
+#   * Components: each thing Haskap uses on this computer, required or
+#     optional, whether it is ready, why not, and whether setup can install it.
+#     Required: Linux on x86-64, git (host_git.MIN_VERSION or later: where the
+#     computer's is older, setup builds Haskap's own, harness.runtime.own_git, before
+#     anything else), bubblewrap able to make a sandbox, and
+#     Landlock ABI MIN_CONFINEMENT or later. Installed by setup, not needed to
+#     start: Node, Codex, Kimi Code CLI, Claude Code, pnpm (the pinned
+#     toolchains), Google Chrome, the CAD tools (harness.cad.install; said
+#     ready, not installed or broken by harness.cad.runtime.preflight) and the
+#     document readers (harness.documents.install, .runtime). Setup
+#     installs those through harness.runtime.toolchain_install; one that fails
+#     to install never fails the installation, and setup run again repairs it.
+#   * Configuration: the owner's sign-in steps (the email that carries sign-in
+#     codes, the owner's enrollment) read from harness.access. Model providers
+#     are connected later, in the app.
+#   * The UI service: `harness setup` starts `harness ui` in the background for
+#     this checkout and records it (ui-<port>.json in the state directory), so
+#     a second ./setup.sh finds it, and a port another program holds is told
+#     apart from Haskap's own.
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from harness import paths as _paths
+from harness.paths import config_dir, harness_root
+from harness.runtime.run_env import subprocess_env
+
+DEFAULT_PORT = 8765
+PORT_RANGE = range(8765, 8800)
+START_SECONDS = 60
+TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "pnpm")
+INSTALLABLE = (*TOOLCHAINS, "chrome", "cad", "documents", "git")
+
+
+# One setup component's status as setup, the CLI and the page show it.
+# state is "ready", "missing" or "unavailable" (cannot be used on this
+# computer); detail says why not and what to do.
+@dataclass
+class Component:
+    id: str
+    name: str
+    required: bool
+    feature: str            # what it is for, in a few words
+    state: str              # ready, missing, unavailable (cannot be used here)
+    detail: str = ""        # why not, and what to do
+    installable: bool = False
+    version: str = ""
+    needs: str = ""          # what is required, when the name shows what was found
+    # The installed executable's sha256, checked against the one pinned for the
+    # file itself (config/toolchains.yaml ``binary_sha256``), when one is.
+    binary_sha256: str = ""
+
+    # Returns: The component as a plain dict.
+    def view(self) -> dict:
+        return asdict(self)
+
+
+# ------------------------------------------------------------------ components
+
+# Returns: The required platform component: ready on Linux on x86-64 only.
+def _platform() -> Component:
+    system, machine = platform.system(), platform.machine()
+    ok = system == "Linux" and machine in ("x86_64", "AMD64")
+    return Component("platform", "Linux on x86-64", True, "Where Haskap runs", "ready" if ok else
+                     "unavailable", "" if ok else
+                     f"This is {system} on {machine}. Haskap is supported on Linux on "
+                     "x86-64 only.", version=f"{system} {platform.release()}")
+
+
+# Returns: The required git component, for the git Haskap runs (host_git): ready when it is
+#   host_git.MIN_VERSION or later (Haskap's own build when setup made one, else the git on
+#   PATH); missing and installable when the git on PATH is older or of unknown version and
+#   Haskap's own is not built yet (./setup.sh builds it, harness.runtime.own_git); missing
+#   when there is no git.
+def _git() -> Component:
+    from harness.runtime import host_git, own_git
+
+    feature = "Every run works in a git copy"
+    pinned = str(own_git.declared().get("version") or "")
+    try:
+        system = host_git.on_path()
+    except FileNotFoundError:
+        system = ""
+    old = host_git.version_problem(system) if system else "git is not installed"
+    have = host_git.version_text(system) if system else ""
+    own = own_git.binary()
+    if own is not None and not host_git.version_problem(str(own)):
+        name = f"git {pinned}, Haskap's own" + (f" (this computer's git {have} is too old)"
+                                                if old and have else "")
+        return Component("git", name, True, feature, "ready", version=pinned)
+    if not system:
+        return Component("git", "git", True, feature, "missing",
+                         "Install git (Ubuntu or Debian: sudo apt install git).")
+    if not old:
+        return Component("git", "git", True, feature, "ready", version=have)
+    return Component("git", "git", True, feature, "missing",
+                     f"Too old ({have or 'version unknown'}); Haskap builds its own git {pinned} "
+                     "from its checked source (./setup.sh).", installable=bool(pinned),
+                     version=have)
+
+
+# Returns: The required bubblewrap component, from
+#   harness.runtime.sandbox.available(), with install advice when not ready.
+def _sandbox() -> Component:
+    from harness.runtime import sandbox
+
+    ok, why = sandbox.available()
+    detail = ""
+    if not ok:
+        detail = (why[:1].upper() + why[1:] + ". On Ubuntu or Debian: sudo apt install "
+                  "bubblewrap. Where Ubuntu restricts user namespaces through AppArmor "
+                  "(24.04), ./setup.sh says how to allow them.")
+    return Component("bubblewrap", "bubblewrap sandbox", True, "Every agent runs in it",
+                     "ready" if ok else "missing", detail)
+
+
+# Returns: The required Landlock component: ready when the kernel's Landlock
+#   ABI (harness.runtime.confine.abi()) is at least MIN_CONFINEMENT.
+def _landlock() -> Component:
+    from harness.record.events import MIN_CONFINEMENT
+    from harness.runtime import confine
+
+    have = confine.abi()
+    ok = have >= MIN_CONFINEMENT
+    return Component("landlock", f"Landlock ABI {have}", True,
+                     "Confines what agent tools may write", "ready" if ok else "unavailable",
+                     "" if ok else
+                     f"This kernel ({platform.release()}) offers Landlock ABI {have}; Haskap "
+                     f"needs {MIN_CONFINEMENT}, which Linux 6.12 and later have. Use a "
+                     "newer kernel (Ubuntu: the HWE kernel, or a newer release).",
+                     version=str(have), needs=f"{MIN_CONFINEMENT} or later")
+
+
+# Returns: One pinned toolchain's component (an id in TOOLCHAINS): installed or
+#   not and its pinned version; for Claude Code also its binary checked against
+#   the pinned sha256 (_claude_code_detail()).
+def _toolchain(cid: str) -> Component:
+    from harness.runtime import toolchains
+
+    decl = toolchains.declared()
+    found, name, feature, key = {
+        "node": (toolchains.node(), "Node", "Web application checks and the Kimi Code CLI",
+                 "node"),
+        "codex": (toolchains.codex(), "Codex", "Using a ChatGPT plan", "codex"),
+        "kimi-code": (toolchains.kimi_code(), "Kimi Code CLI", "Kimi Code sign-in",
+                      "kimi_code"),
+        "claude-code": (toolchains.claude_code(), "Claude Code", "Using a Claude subscription or the GLM Coding Plan",
+                        "claude_code"),
+        "pnpm": (toolchains.pnpm(), "pnpm", "Checking pnpm projects in the browser", "pnpm"),
+    }[cid]
+    version = str((decl.get(key) or {}).get("version") or "")
+    detail = "" if found else ("Not installed yet: ./setup.sh installs it (a run that failed is "
+                               "retried).")
+    digest = ""
+    if cid == "claude-code":
+        detail, digest, found = _claude_code_detail(version, detail, found)
+    return Component(cid, f"{name} {version}".strip(), False, feature,
+                     "ready" if found else "missing", detail, installable=True,
+                     version=version, binary_sha256=digest)
+
+
+# Checks Claude Code beyond being installed.
+# Returns: (detail, binary sha256 or "", found). found becomes None (not
+#   ready) when the installed binary's sha256 differs from the pin, or when only
+#   an earlier version is installed.
+def _claude_code_detail(version: str, detail: str, found) -> tuple[str, str, object]:
+    from harness.runtime import toolchains
+
+    if found:
+        check = toolchains.verify_binary("claude_code")
+        if check and check["ok"] is False:
+            changed = (f"Its binary ({check['path']}) has sha256 {check['sha256']}, not the "
+                       f"published {check['expected']}: ./setup.sh install claude-code installs "
+                       "it again.")
+            return changed, check["sha256"], None
+        return "", check["sha256"] if check and check["ok"] else "", found
+    earlier = toolchains.earlier_claude_code()
+    if earlier:
+        update = (f"Claude Code {earlier[0]['version']} is installed; this Haskap runs {version}: "
+                  "./setup.sh install claude-code installs it beside the earlier one (sign-ins "
+                  "and settings are kept).")
+        return update, "", None
+    return detail, "", None
+
+
+# Returns: The optional Google Chrome component; installable (and "missing"
+#   rather than "unavailable") only on Debian or Ubuntu with apt-get.
+def _chrome() -> Component:
+    from harness.runtime import toolchain_install
+
+    ok = toolchain_install.chrome_installed()
+    here = Path("/etc/debian_version").exists() and shutil.which("apt-get") is not None
+    return Component("chrome", "Google Chrome", False, "Browser roles",
+                     "ready" if ok else "missing" if here else "unavailable",
+                     "" if ok else "Not installed yet: ./setup.sh installs it (a run "
+                                   "that failed is retried)." if here
+                     else "Setup installs Google Chrome on Debian and Ubuntu only; install it "
+                          "from google.com/chrome to use the browser roles.",
+                     installable=here)
+
+
+# Returns: The CAD tools component (harness.cad.runtime.preflight), installed by ./setup.sh as
+#   the toolchains are: ready, or missing with what is wrong (not installed, or broken and why,
+#   or their CAD reference missing or out of date) and what to run.
+def _cad() -> Component:
+    from harness.cad import runtime as cad_runtime
+
+    pre = cad_runtime.preflight()
+    versions = pre.get("versions") or {}
+    said = pre["detail"].removeprefix("CAD tools: ")
+    ref = pre.get("reference") or {}
+    if pre["state"] == "ready" and ref.get("state") != "ready":
+        # The tools work; ./setup.sh builds their reference (harness.cad.reference).
+        said = "Ready; the CAD reference is " + str(ref.get("detail") or "").removeprefix(
+            "CAD reference: ")
+    ready = pre["state"] == "ready" and ref.get("state") == "ready"
+    return Component("cad", "CAD tools", False, "The CAD design workflow",
+                     "ready" if ready else "missing",
+                     "" if ready else said[:1].upper() + said[1:],
+                     installable=True,
+                     version=" ".join(f"{k} {versions[k]}" for k in ("smlibpy", "numpy")
+                                      if versions.get(k)))
+
+
+# Returns: The document readers component (harness.documents.runtime.preflight), installed by
+#   ./setup.sh as the toolchains are: ready, or missing with what is wrong and what to run.
+def _documents() -> Component:
+    from harness.documents import runtime as doc_runtime
+
+    pre = doc_runtime.preflight()
+    versions = pre.get("versions") or {}
+    said = pre["detail"].removeprefix("Document readers: ")
+    return Component("documents", "Document readers", False, "Reading PDF and Excel files",
+                     "ready" if pre["state"] == "ready" else "missing",
+                     "" if pre["state"] == "ready" else said[:1].upper() + said[1:],
+                     installable=True,
+                     version=" ".join(f"{k} {versions[k]}" for k in ("pypdf", "openpyxl")
+                                      if versions.get(k)))
+
+
+# Returns: Every component, required ones first.
+def components() -> list[Component]:
+    return [_platform(), _git(), _sandbox(), _landlock(), *(_toolchain(c) for c in TOOLCHAINS),
+            _chrome(), _cad(), _documents()]
+
+
+# Returns: The required components that are not ready (from found, or from a
+#   fresh components() check).
+def missing_required(found: list[Component] | None = None) -> list[Component]:
+    return [c for c in (found or components()) if c.required and c.state != "ready"]
+
+
+# Installs one installable component (installing Node first for kimi-code and
+# pnpm when it is missing).
+# Inputs: wait applies to Claude Code only: seconds to wait for the Claude Code
+#   sessions Haskap started to finish first.
+# Returns: (installed, a line saying what happened). Installation failures
+#   (InstallError, OSError, URLError, SubprocessError) become (False, reason);
+#   other exceptions propagate.
+# Side effects: Downloads and installs files through
+#   harness.runtime.toolchain_install.
+def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
+    from harness.runtime import toolchain_install
+
+    fn = toolchain_install.INSTALLERS.get(cid)
+    if fn is None:
+        return False, f"{cid}: setup cannot install this"
+    if cid == "claude-code":
+        try:
+            line = toolchain_install.install_claude_code(wait=wait)
+        except toolchain_install.InstallError as exc:
+            return False, f"{cid}: {exc}"
+        except (OSError, urllib.error.URLError, subprocess.SubprocessError) as exc:
+            return False, (f"{cid}: the download or installation was interrupted "
+                           f"({type(exc).__name__}: {str(exc)[:200]}); run ./setup.sh again to "
+                           "retry it")
+        return _after_claude_code(line)
+    if cid in ("kimi-code", "pnpm", "cad"):
+        from harness.runtime import toolchains
+
+        if toolchains.node() is None:
+            # The Kimi Code CLI and pnpm run on the pinned Node; the CAD tools'
+            # viewer is installed with its npm.
+            ok, line = install_component("node")
+            if not ok:
+                return False, f"{cid}: needs Node first, which did not install ({line})"
+    try:
+        return True, fn()
+    except toolchain_install.InstallError as exc:
+        return False, f"{cid}: {exc}"
+    except (OSError, urllib.error.URLError, subprocess.SubprocessError) as exc:
+        return False, (f"{cid}: the download or installation was interrupted "
+                       f"({type(exc).__name__}: {str(exc)[:200]}); run ./setup.sh again to "
+                       "retry it")
+
+
+# Checks a Claude Code installation: the binary against its pinned sha256, the
+# version it reports in its sandbox (fresh installs only), and, when the Claude
+# sign-in's account record was read with another version, reads the sign-in
+# again (`claude auth status`, no model request). The GLM Coding Plan's key and
+# configuration are not touched.
+# Returns: (ok, lines joined for the terminal); False when the binary is not
+#   found, its sha256 differs, or its reported version differs.
+# Side effects: Runs Claude Code; may update the Claude sign-in record through
+#   harness.subscription.claude_signin.status().
+def _after_claude_code(line: str) -> tuple[bool, str]:
+    from harness.runtime import toolchains
+    from harness.subscription import claude_code as cc
+
+    found = toolchains.claude_code()
+    check = toolchains.verify_binary("claude_code")
+    if found is None or check is None:
+        return False, f"claude-code: {line}; but it is not found where it was installed"
+    if check["ok"] is False:
+        return False, (f"claude-code: {check['path']} has sha256 {check['sha256']}, not the "
+                       f"pinned {check['expected']}")
+    lines = [line]
+    fresh = "is installed at" not in line
+    if check["ok"] and fresh:
+        lines.append(f"binary sha256 {check['sha256']}, as pinned")
+    if fresh:
+        try:
+            reported = cc.version()
+        except (cc.Unavailable, OSError, subprocess.SubprocessError) as exc:
+            lines.append(f"its own version report was not read here ({str(exc)[:160]})")
+        else:
+            if reported != found["version"]:
+                return False, (f"claude-code: the installed binary reports version {reported!r}, "
+                               f"not {found['version']}")
+            lines.append(f"reports version {reported} in its sandbox")
+    from harness.subscription import claude_signin
+
+    acc = claude_signin.account()
+    if acc and acc.get("cli_version") != found["version"]:
+        try:
+            now = claude_signin.status()
+        except (cc.Unavailable, OSError, subprocess.SubprocessError) as exc:
+            lines.append("the Claude sign-in was not read again here; Settings, Model providers, "
+                         f"Check sign-in reads it ({str(exc)[:160]})")
+        else:
+            state = now.get("auth_state", "not_connected")
+            lines.append(f"Claude sign-in read again with Claude Code {found['version']}: {state}"
+                         + (f" ({now['subscription']})" if now.get("subscription") else ""))
+    return True, "\n    ".join(lines)
+
+
+# Returns: The components (only the ids in only, when given) as terminal lines
+#   with a status mark, plus detail for one not ready and the binary sha256 for
+#   a ready one that has it.
+def report(found: list[Component], *, only=None) -> str:
+    marks = {"ready": "ok  ", "missing": "--  ", "unavailable": "!!  "}
+    lines = []
+    for c in found:
+        if only and c.id not in only:
+            continue
+        what = (f"{c.needs} required" if c.needs else "required") if c.required else c.feature
+        lines.append(f"  {marks.get(c.state, '?   ')}{c.name} ({what})"
+                     + (f"\n        {c.detail}" if c.detail and c.state != "ready" else "")
+                     + (f"\n        binary sha256 {c.binary_sha256}, as pinned"
+                        if c.binary_sha256 and c.state == "ready" else ""))
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ configuration
+
+# Builds the owner's sign-in setup steps: saved settings (only when malformed),
+# the email for sign-in codes, and the owner.
+# Inputs: port is ignored (the steps are the same at every address).
+# Returns: Dicts with id, title, state ("done", "todo" or "broken") and
+#   problems. Never a secret.
+def config_steps(port: int | None = None) -> list[dict]:
+    from harness.access import config, owner
+
+    del port                                   # the same at every address
+    cfg, malformed = config.load_checked()
+    own = owner.load()
+    mail = config.mail_problems(cfg.mail)
+    owner_problems = []
+    if own is None:
+        owner_problems = [("No owner is set up yet: ./setup.sh opens the owner's setup in the "
+                           "browser.")]
+    elif not own.has_password:
+        owner_problems = ["The owner has no password: run ./setup.sh recover-owner."]
+    steps = [
+        {"id": "mail", "title": "Email for sign-in codes",
+         "state": "done" if not mail else ("broken" if cfg.mail.transport else "todo"),
+         "problems": mail + ([] if not mail or own is not None else
+                             ["The owner's setup page asks for a Gmail app password."])},
+        {"id": "owner", "title": "Owner", "state": "todo" if owner_problems else "done",
+         "problems": owner_problems},
+    ]
+    if malformed:
+        steps.insert(0, {"id": "config", "title": "Saved settings", "state": "broken",
+                         "problems": [malformed]})
+    return steps
+
+
+# ------------------------------------------------------------------ the UI service
+
+# Returns: Haskap's state folder (harness.paths.state_dir()).
+def state_dir() -> Path:
+    return _paths.state_dir()
+
+
+# Returns: install.json in the settings folder: this installation's choices
+#   (the UI port). No secret.
+def install_path() -> Path:
+    return config_dir() / "install.json"
+
+
+# Returns: The port saved in install.json when it is 1024 to 65535, else None.
+def saved_port() -> int | None:
+    try:
+        port = int(json.loads(install_path().read_text()).get("port"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return port if 1024 <= port <= 65535 else None
+
+
+# Returns: The saved port, else DEFAULT_PORT (8765).
+def default_port() -> int:
+    return saved_port() or DEFAULT_PORT
+
+
+# Saves port in install.json (0600, atomic), keeping its other keys.
+def save_port(port: int) -> None:
+    from harness.access import files
+
+    data = files.read_json(install_path())
+    data.update(version=1, port=int(port))
+    files.write_json(install_path(), data)
+
+
+# Returns: The record of the UI started on port (ui-<port>.json).
+def service_path(port: int) -> Path:
+    return state_dir() / f"ui-{int(port)}.json"
+
+
+# Returns: The log of the UI started on port (ui-<port>.log).
+def log_path(port: int) -> Path:
+    return state_dir() / f"ui-{int(port)}.log"
+
+
+# Returns: The process's argv from /proc, or [] when it cannot be read.
+def _cmdline(pid: int) -> list[str]:
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+    except OSError:
+        return []
+
+
+# Returns: The process's working directory from /proc, or "" when unreadable.
+def _cwd(pid: int) -> str:
+    try:
+        return os.readlink(f"/proc/{pid}/cwd")
+    except OSError:
+        return ""
+
+
+# Listening addresses that 127.0.0.1 reaches, as `ss` prints them.
+_LOOPBACK_REACHED = {"127.0.0.1", "0.0.0.0", "*", "[::]", "[::ffff:127.0.0.1]"}
+
+
+# Finds the process listening on a port that 127.0.0.1 reaches, from the
+# socket table (`ss -ltnpH`), so no connection is made to another program's
+# port; a connection is tried only when ss cannot run.
+# Returns: The pid; -1 when the port is held but the pid is not visible (or ss
+#   failed and a connection succeeded); None when nothing listens.
+def listener(port: int) -> int | None:
+    try:
+        done = subprocess.run(["ss", "-ltnpH", f"sport = :{int(port)}"], capture_output=True,
+                              text=True, timeout=5, check=False, env=subprocess_env())
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    if done is None or done.returncode != 0:
+        try:
+            with socket.create_connection(("127.0.0.1", int(port)), timeout=0.5):
+                pass
+        except OSError:
+            return None
+        return -1
+    for line in done.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        host = fields[3].rsplit(":", 1)[0].split("%", 1)[0]
+        if host not in _LOOPBACK_REACHED:
+            continue
+        for part in line.split("pid=")[1:]:
+            digits = "".join(ch for ch in part if ch.isdigit() or ch == ",").split(",")[0]
+            if digits.isdigit():
+                return int(digits)
+        return -1
+    return None
+
+
+# Returns: The inodes of the TCP sockets listening on port, from /proc/net/tcp
+#   and /proc/net/tcp6 (this network namespace).
+def _listening_inodes(port: int) -> set[str]:
+    out = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            lines = Path(table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            f = line.split()
+            if len(f) > 9 and f[3] == "0A" and f[9] != "0" \
+                    and int(f[1].rpartition(":")[2], 16) == int(port):
+                out.add(f[9])
+    return out
+
+
+# Returns: True when process pid itself holds a socket listening on port (one of
+#   its open descriptors is that socket); False when it holds none or cannot be read.
+def _holds_port(pid: int, port: int) -> bool:
+    want = {f"socket:[{i}]" for i in _listening_inodes(port)}
+    try:
+        names = os.listdir(f"/proc/{pid}/fd")
+    except OSError:
+        return False
+    for fd in names:
+        try:
+            if os.readlink(f"/proc/{pid}/fd/{fd}") in want:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+# Returns: True when pid's command line names harness.cli, ui and the port and
+#   its working directory is this checkout (root).
+def is_haskap_ui(pid: int, port: int, root: Path | None = None) -> bool:
+    root = Path(root or harness_root()).resolve()
+    cmd = _cmdline(pid)
+    return ("harness.cli" in cmd and "ui" in cmd and str(int(port)) in cmd
+            and _cwd(pid) == str(root))
+
+
+# Returns: The first port in PORT_RANGE where this checkout's UI listens,
+#   however it was started, or None.
+def running_port() -> int | None:
+    for port in PORT_RANGE:
+        pid = listener(port)
+        if pid is not None and pid > 0 and is_haskap_ui(pid, port):
+            return port
+    return None
+
+
+# Returns: True when GET /healthz on 127.0.0.1:port answers JSON with ok true.
+def healthy(port: int, timeout: float = 2.0) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{int(port)}/healthz",
+                                    timeout=timeout) as resp:
+            return json.loads(resp.read(1000)).get("ok") is True
+    except (OSError, ValueError):
+        return False
+
+
+# Returns: This checkout's UI record on port when it is running (the saved
+#   ui-<port>.json when its pid matches the listener, else {pid, port}), or
+#   None.
+def running(port: int) -> dict | None:
+    pid = listener(port)
+    if pid is None or pid <= 0 or not is_haskap_ui(pid, port):
+        return None
+    try:
+        rec = json.loads(service_path(port).read_text())
+    except (OSError, ValueError):
+        rec = {}
+    if rec.get("pid") != pid:
+        rec = {"pid": pid, "port": int(port)}
+    return rec
+
+
+# Returns: pids of the UI's long-lived idle service helpers (now the Kimi Code
+#   server), which it keeps as direct children after use with no run or
+#   conversation under way, so busy() does not count them. Empty when none is
+#   recorded for this UI or the record cannot be read.
+def _idle_helpers(ui_pid: int) -> set[int]:
+    try:
+        from harness.subscription import kimi_server
+
+        rec = kimi_server._record()
+        helper = int(rec.get("pid") or 0)
+        if helper > 1 and rec.get("owner") == ui_pid and kimi_server._alive(rec):
+            return {helper}
+    except Exception:  # noqa: BLE001 - no record or it cannot load: none to skip
+        return set()
+    return set()
+
+
+# Returns: True when the UI process has a child that is not a zombie and is not
+# one of its idle service helpers (a run or a conversation's turn is under way),
+# or when ps cannot run. The Kimi Code server is a direct child that lingers up
+# to IDLE_SECONDS (harness.subscription.kimi_server) after a sign-in or usage
+# read with nothing else running; it is not a run or a conversation, so it does
+# not make the UI busy.
+def busy(pid: int) -> bool:
+    try:
+        out = subprocess.run(["ps", "--ppid", str(pid), "-o", "pid=,stat="], capture_output=True,
+                             text=True, timeout=5, check=False, env=subprocess_env()).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    helpers = _idle_helpers(pid)
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or parts[1].startswith("Z"):
+            continue
+        try:
+            child = int(parts[0])
+        except ValueError:
+            continue
+        if child not in helpers:
+            return True
+    return False
+
+
+# Returns: preferred when nothing listens there, else the first free port in
+#   PORT_RANGE, else None.
+def free_port(preferred: int) -> int | None:
+    for port in (preferred, *PORT_RANGE):
+        if listener(port) is None:
+            return port
+    return None
+
+
+# Returns: The checkout's short HEAD commit, or "" when git cannot say.
+def _commit(root: Path) -> str:
+    try:
+        return subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True, timeout=5, check=False,
+                              env=subprocess_env()).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+# Starts `python -m harness.cli ui --port <port>` for this checkout in the
+# background (a new session, output to ui-<port>.log), records it in
+# ui-<port>.json (its pid with its kernel start time and boot id, read while it
+# is still this process's child), and waits up to START_SECONDS for /healthz.
+# Returns: The service record.
+# Errors: Raises RuntimeError when the process exits while starting (with the
+#   log's last lines) or does not answer in time.
+def start(port: int, *, extra_args: list[str] = ()) -> dict:
+    root = harness_root()
+    state_dir().mkdir(parents=True, exist_ok=True)
+    log = open(log_path(port), "ab")  # noqa: SIM115 - handed to the child for its life
+    proc = subprocess.Popen([sys.executable, "-m", "harness.cli", "ui", "--port", str(int(port)),
+                             *extra_args], cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
+                            stderr=subprocess.STDOUT, start_new_session=True,
+                            env=subprocess_env({**os.environ, "PYTHONUNBUFFERED": "1",
+                                                "OPENHANDS_SUPPRESS_BANNER": "1"}, cwd=root))
+    log.close()
+    from harness.runtime import run_control
+
+    ident = run_control.identify(proc.pid)
+    rec = {"version": 1, "pid": proc.pid, "port": int(port), "checkout": str(root),
+           "commit": _commit(root), "started_at": time.time(), "log": str(log_path(port)),
+           **({"start": ident.start, "boot": ident.boot} if ident else {})}
+    from harness.access import files
+
+    files.write_json(service_path(port), rec)
+    deadline = time.time() + START_SECONDS
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            tail = log_path(port).read_text(errors="replace").splitlines()[-5:]
+            raise RuntimeError("Haskap stopped while starting: " + " | ".join(tail)[-600:])
+        if healthy(port, timeout=1):
+            return rec
+        time.sleep(0.3)
+    raise RuntimeError(f"Haskap did not answer on port {port} within {START_SECONDS} seconds; "
+                       f"see {log_path(port)}")
+
+
+# Sends SIGTERM to this checkout's UI on port, waits up to wait seconds for the
+# port to close, and removes its service record once the UI is gone or this stop
+# signalled it. The UI's identity (pid and start time) is read first; then that
+# process must itself hold the socket listening on the port (/proc, not the name
+# or command line) and work in this checkout, its command line naming the UI as
+# an extra check. The signal goes only to that identity (run_control.send),
+# never to a process that took its pid. A UI that fails any check is not
+# signalled, and its record is kept so a process still running is not orphaned.
+# Returns: True when the port is free afterwards; False when no UI of this
+#   checkout was running there, or one is still running that could not be stopped.
+def stop(port: int, *, wait: float = 20) -> bool:
+    from harness.runtime import run_control
+
+    rec = running(port)
+    if rec is None:
+        return False
+    pid = int(rec["pid"])
+    ident = run_control.identify(pid)
+    signalled = ident is not None and _holds_port(pid, port) and is_haskap_ui(pid, port)
+    if signalled:
+        run_control.send(ident, signal.SIGTERM)
+        deadline = time.time() + wait
+        while time.time() < deadline and listener(port) is not None:
+            time.sleep(0.2)
+    gone = listener(port) is None
+    # Keep the record of a UI that is still running and could not be signalled
+    # (its identity, port hold or command line did not check out): deleting it
+    # would orphan the live process, so a later start could not find and stop it.
+    if gone or signalled:
+        service_path(port).unlink(missing_ok=True)
+    return gone

@@ -1,0 +1,35 @@
+{
+ "criteria": [
+  {
+   "id": "clarity",
+   "score": 4,
+   "evidence": [
+    {
+     "ref": "README.md:3",
+     "quote": "This powerful, flexible tool helps you get things done."
+    }
+   ],
+   "failing_examples": [
+    "no flag says what it changes"
+   ]
+  }
+ ],
+ "generic_flags": [
+  {
+   "text": "This powerful, flexible tool helps you get things done.",
+   "why": "Would fit any tool; says nothing about greeting."
+  },
+  {
+   "text": "designed with best practices in mind",
+   "why": "Generic praise, not information."
+  }
+ ],
+ "completion": {
+  "claims_done": [],
+  "evidence": [
+   "README.md:3"
+  ],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "sections": [
+  {
+   "title": "Encoding",
+   "text": "Lumen records are UTF-8 text, one record per line.",
+   "claim_ids": [
+    "Q1-1"
+   ],
+   "kind": "finding"
+  },
+  {
+   "title": "Record length",
+   "text": "The specification gives 4096 bytes; field notes report readers rejecting records over 1024 bytes. The sources contradict each other: unresolved.",
+   "claim_ids": [
+    "Q2-1",
+    "Q2-2"
+   ],
+   "kind": "uncertainty"
+  },
+  {
+   "title": "Compression",
+   "text": "Files may be gzip-compressed; readers detect it from the first two bytes.",
+   "claim_ids": [
+    "Q3-1"
+   ],
+   "kind": "finding"
+  },
+  {
+   "title": "Reading of the evidence",
+   "text": "A reader should accept 4096-byte records and expect some readers to stop at 1024.",
+   "claim_ids": [
+    "Q2-1",
+    "Q2-2"
+   ],
+   "kind": "interpretation"
+  }
+ ],
+ "completion": {
+  "claims_done": [],
+  "evidence": [
+   "Q1-1",
+   "Q2-1",
+   "Q2-2",
+   "Q3-1"
+  ],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

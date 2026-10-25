@@ -1,0 +1,12 @@
+{
+  "name": "ledger-old",
+  "version": "1.4.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ms": "^2.1.3"
+  }
+}

@@ -1,0 +1,92 @@
+[project]
+name = "haskap"
+version = "0.2.0a1"
+description = "Haskap: reviewed, single-ticket code changes by agents, built on the OpenHands SDK"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+# The release is a source archive (scripts/release_archive.py), not a package
+# index upload: "Private :: Do Not Upload" makes an accidental `twine upload`
+# fail.
+classifiers = ["Development Status :: 3 - Alpha", "Private :: Do Not Upload"]
+dependencies = [
+    "openhands-sdk",
+    "openhands-tools",
+    "openhands-workspace",
+    # Pulled in transitively by openhands-workspace anyway; declared so the
+    # uv source mapping applies and the lockfile stays machine-independent.
+    "openhands-agent-server",
+    # Pinned to upstream's tested matrix. Installing the SDK packages
+    # individually otherwise resolves a newer litellm than upstream tests
+    # against (see vendor/openhands-sdk/pyproject.toml constraint-dependencies).
+    "litellm==1.93.0",
+    # Pinned to the exact versions in requirements.lock: the proven, tested
+    # matrix. `make lock` stays on these until a pin is deliberately bumped.
+    "pydantic==2.13.4",
+    "pyyaml==6.0.3",
+    # Attachments: the text layer of an attached PDF. OCR of pages without one
+    # uses the system's `pdftoppm` and `tesseract` when they are installed.
+    "pypdf==6.16.1",
+    # Sign in with ChatGPT: the ID token is checked against OpenAI's keys.
+    # Arrives with the SDK today; declared because the sign-in imports it.
+    "pyjwt[crypto]==2.13.0",
+    # Attached and inspected images: their size, orientation and conversion
+    # (harness.decide.attach_worker, harness.specialists.inspection). Arrives
+    # with the SDK today; declared because Haskap imports it.
+    "pillow==12.3.0",
+]
+
+[project.optional-dependencies]
+# websockets: the browser tests drive headless Chrome over the DevTools protocol.
+# Pinned to the versions in requirements.lock (the proven, tested matrix).
+dev = ["pytest==9.1.1", "ruff==0.16.3", "websockets==16.1.1"]
+# The browser roles (browser acceptance, visual inspector, simulated user)
+# drive the installed Google Chrome through Playwright; no browser download.
+browser = ["playwright==1.63.0"]
+# What builds Haskap and the vendored OpenHands packages in place (their
+# build-system requires), so ./setup.sh installs them from the hashed lock and
+# builds without fetching anything unchecked (--no-build-isolation).
+build = ["editables==0.6", "hatchling==1.32.4", "setuptools==84.0.0", "wheel==0.48.0"]
+
+[project.scripts]
+harness = "harness.cli:main"
+
+[tool.uv.sources]
+openhands-sdk = { path = "vendor/openhands-sdk/openhands-sdk", editable = true }
+openhands-tools = { path = "vendor/openhands-sdk/openhands-tools", editable = true }
+openhands-workspace = { path = "vendor/openhands-sdk/openhands-workspace", editable = true }
+# Transitive (openhands-workspace depends on it). Declared so the lockfile
+# records a relative path instead of this machine's absolute one.
+openhands-agent-server = { path = "vendor/openhands-sdk/openhands-agent-server", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["harness"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint.per-file-ignores]
+# The loop workflows' fixture repositories (tests/fixtures/loops/*/repo) are
+# example code kept verbatim: the loop tests apply recorded diffs to them and
+# protect their evaluator and rubric files, so they are not restyled.
+"tests/fixtures/loops/*/repo/**" = ["I001", "PLW1510"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# tests/<feature>/test_*.py; tests/support/ holds helpers and tests/fixtures/
+# recorded data and sample applications, neither of which is collected.
+norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}",
+                 "fixtures"]
+# `make test-fast` leaves out browser, toolchain and slow; `make test-browser`
+# runs browser and toolchain with the tools required (Makefile).
+addopts = "--strict-markers"
+markers = [
+    "browser: drives Chrome or Playwright (make setup-browser)",
+    "toolchain: needs a pinned toolchain: Node, Codex, Kimi Code CLI or Claude Code (make toolchain)",
+    "slow: drives whole sandboxed runs or the walkthrough, tens of seconds each",
+]

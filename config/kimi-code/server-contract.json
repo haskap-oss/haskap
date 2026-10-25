@@ -1,0 +1,1267 @@
+{
+ "comment": "The operations of the Kimi Code CLI's local server Haskap uses, exactly as the pinned version serves them at GET /openapi.json (read 2026-10-07 from kimi web 2.1.1, run with no network). harness.subscription.kimi_server compares the running server's schema with these before it signs anyone in.",
+ "openapi": "3.0.3",
+ "operations": {
+  "DELETE /api/v1/oauth/login": {
+   "description": "Cancel the current OAuth device-code flow",
+   "parameters": [
+    {
+     "in": "query",
+     "name": "provider",
+     "required": false,
+     "schema": {
+      "minLength": 1,
+      "type": "string"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "additionalProperties": false,
+          "properties": {
+           "cancelled": {
+            "type": "boolean"
+           },
+           "status": {
+            "enum": [
+             "pending",
+             "authenticated",
+             "denied",
+             "expired",
+             "cancelled"
+            ],
+            "type": "string"
+           }
+          },
+          "required": [
+           "cancelled",
+           "status"
+          ],
+          "type": "object"
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "auth"
+   ]
+  },
+  "GET /api/v1/auth": {
+   "description": "Get server auth readiness snapshot",
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "additionalProperties": false,
+          "properties": {
+           "managed_provider": {
+            "additionalProperties": false,
+            "nullable": true,
+            "properties": {
+             "name": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "status": {
+              "enum": [
+               "authenticated",
+               "expired",
+               "revoked",
+               "unauthenticated"
+              ],
+              "type": "string"
+             }
+            },
+            "required": [
+             "name",
+             "status"
+            ],
+            "type": "object"
+           },
+           "models_ready": {
+            "type": "boolean"
+           },
+           "providers_count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+           }
+          },
+          "required": [
+           "models_ready",
+           "providers_count",
+           "managed_provider"
+          ],
+          "type": "object"
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "auth"
+   ]
+  },
+  "GET /api/v1/healthz": {
+   "description": "Health check",
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "code": {
+          "type": "number"
+         },
+         "data": {
+          "properties": {
+           "ok": {
+            "type": "boolean"
+           }
+          },
+          "type": "object"
+         },
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   }
+  },
+  "GET /api/v1/meta": {
+   "description": "Get server metadata",
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "additionalProperties": false,
+          "properties": {
+           "backend": {
+            "enum": [
+             "v1",
+             "v2"
+            ],
+            "type": "string"
+           },
+           "capabilities": {
+            "additionalProperties": false,
+            "properties": {
+             "file_upload": {
+              "enum": [
+               true
+              ],
+              "type": "boolean"
+             },
+             "fs_query": {
+              "enum": [
+               true
+              ],
+              "type": "boolean"
+             },
+             "mcp": {
+              "enum": [
+               true
+              ],
+              "type": "boolean"
+             },
+             "tasks": {
+              "enum": [
+               true
+              ],
+              "type": "boolean"
+             },
+             "terminal": {
+              "enum": [
+               true
+              ],
+              "type": "boolean"
+             },
+             "websocket": {
+              "enum": [
+               true
+              ],
+              "type": "boolean"
+             }
+            },
+            "required": [
+             "websocket",
+             "file_upload",
+             "fs_query",
+             "mcp",
+             "tasks",
+             "terminal"
+            ],
+            "type": "object"
+           },
+           "dangerous_bypass_auth": {
+            "type": "boolean"
+           },
+           "experimental_flags": {
+            "additionalProperties": {
+             "type": "boolean"
+            },
+            "type": "object"
+           },
+           "features": {
+            "items": {
+             "additionalProperties": false,
+             "properties": {
+              "meta": {
+               "additionalProperties": {},
+               "type": "object"
+              },
+              "name": {
+               "minLength": 1,
+               "type": "string"
+              },
+              "state": {
+               "enum": [
+                "Pending",
+                "Activating",
+                "Active",
+                "Unloading",
+                "Failed"
+               ],
+               "type": "string"
+              }
+             },
+             "required": [
+              "name",
+              "state",
+              "meta"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           },
+           "open_in_apps": {
+            "items": {
+             "enum": [
+              "finder",
+              "cursor",
+              "vscode",
+              "iterm",
+              "terminal"
+             ],
+             "type": "string"
+            },
+            "type": "array"
+           },
+           "server_id": {
+            "minLength": 1,
+            "type": "string"
+           },
+           "server_version": {
+            "minLength": 1,
+            "type": "string"
+           },
+           "started_at": {},
+           "web_title": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "server_version",
+           "capabilities",
+           "server_id",
+           "started_at",
+           "open_in_apps",
+           "dangerous_bypass_auth"
+          ],
+          "type": "object"
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "meta"
+   ]
+  },
+  "GET /api/v1/models": {
+   "description": "List configured model aliases",
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "additionalProperties": false,
+          "properties": {
+           "items": {
+            "items": {
+             "additionalProperties": false,
+             "properties": {
+              "capabilities": {
+               "items": {
+                "type": "string"
+               },
+               "type": "array"
+              },
+              "default_effort": {
+               "type": "string"
+              },
+              "display_name": {
+               "minLength": 1,
+               "type": "string"
+              },
+              "max_context_size": {
+               "maximum": 9007199254740991,
+               "minimum": 1,
+               "type": "integer"
+              },
+              "model": {
+               "minLength": 1,
+               "type": "string"
+              },
+              "provider": {
+               "minLength": 1,
+               "type": "string"
+              },
+              "support_efforts": {
+               "items": {
+                "type": "string"
+               },
+               "type": "array"
+              }
+             },
+             "required": [
+              "provider",
+              "model",
+              "max_context_size"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "required": [
+           "items"
+          ],
+          "type": "object"
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "models"
+   ]
+  },
+  "GET /api/v1/oauth/login": {
+   "description": "Poll the current OAuth device-code flow",
+   "parameters": [
+    {
+     "in": "query",
+     "name": "provider",
+     "required": false,
+     "schema": {
+      "minLength": 1,
+      "type": "string"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "anyOf": [
+           {
+            "additionalProperties": false,
+            "properties": {
+             "error_message": {
+              "type": "string"
+             },
+             "expires_at": {},
+             "expires_in": {
+              "exclusiveMinimum": true,
+              "maximum": 9007199254740991,
+              "type": "integer"
+             },
+             "flow_id": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "interval": {
+              "exclusiveMinimum": true,
+              "maximum": 9007199254740991,
+              "type": "integer"
+             },
+             "provider": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "resolved_at": {},
+             "status": {
+              "enum": [
+               "pending",
+               "authenticated",
+               "denied",
+               "expired",
+               "cancelled"
+              ],
+              "type": "string"
+             },
+             "user_code": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "verification_uri": {
+              "format": "uri",
+              "type": "string"
+             },
+             "verification_uri_complete": {
+              "format": "uri",
+              "type": "string"
+             }
+            },
+            "required": [
+             "flow_id",
+             "provider",
+             "status",
+             "verification_uri",
+             "verification_uri_complete",
+             "user_code",
+             "expires_in",
+             "expires_at",
+             "interval"
+            ],
+            "type": "object"
+           },
+           {
+            "enum": [
+             null
+            ],
+            "nullable": true,
+            "type": "string"
+           }
+          ]
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "auth"
+   ]
+  },
+  "GET /api/v1/oauth/usage": {
+   "description": "Get the managed account usage summary",
+   "parameters": [
+    {
+     "in": "query",
+     "name": "provider",
+     "required": false,
+     "schema": {
+      "minLength": 1,
+      "type": "string"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "oneOf": [
+           {
+            "additionalProperties": false,
+            "properties": {
+             "kind": {
+              "enum": [
+               "ok"
+              ],
+              "type": "string"
+             },
+             "quota": {
+              "additionalProperties": false,
+              "properties": {
+               "extraUsage": {
+                "additionalProperties": false,
+                "nullable": true,
+                "properties": {
+                 "balanceCents": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                 },
+                 "currency": {
+                  "type": "string"
+                 },
+                 "monthlyChargeLimitCents": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                 },
+                 "monthlyChargeLimitEnabled": {
+                  "type": "boolean"
+                 },
+                 "monthlyUsedCents": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                 },
+                 "totalCents": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                 }
+                },
+                "required": [
+                 "balanceCents",
+                 "totalCents",
+                 "monthlyChargeLimitEnabled",
+                 "monthlyChargeLimitCents",
+                 "monthlyUsedCents",
+                 "currency"
+                ],
+                "type": "object"
+               },
+               "usages": {
+                "additionalProperties": false,
+                "properties": {
+                 "limit5h": {
+                  "additionalProperties": false,
+                  "properties": {
+                   "resetAt": {
+                    "type": "string"
+                   },
+                   "usedRatio": {
+                    "type": "number"
+                   }
+                  },
+                  "required": [
+                   "usedRatio"
+                  ],
+                  "type": "object"
+                 },
+                 "limit7d": {
+                  "additionalProperties": false,
+                  "properties": {
+                   "resetAt": {
+                    "type": "string"
+                   },
+                   "usedRatio": {
+                    "type": "number"
+                   }
+                  },
+                  "required": [
+                   "usedRatio"
+                  ],
+                  "type": "object"
+                 },
+                 "monthCode": {
+                  "additionalProperties": false,
+                  "properties": {
+                   "resetAt": {
+                    "type": "string"
+                   },
+                   "usedRatio": {
+                    "type": "number"
+                   }
+                  },
+                  "required": [
+                   "usedRatio"
+                  ],
+                  "type": "object"
+                 },
+                 "monthTotal": {
+                  "additionalProperties": false,
+                  "properties": {
+                   "resetAt": {
+                    "type": "string"
+                   },
+                   "usedRatio": {
+                    "type": "number"
+                   }
+                  },
+                  "required": [
+                   "usedRatio"
+                  ],
+                  "type": "object"
+                 }
+                },
+                "type": "object"
+               }
+              },
+              "required": [
+               "usages",
+               "extraUsage"
+              ],
+              "type": "object"
+             }
+            },
+            "required": [
+             "kind",
+             "quota"
+            ],
+            "type": "object"
+           },
+           {
+            "additionalProperties": false,
+            "properties": {
+             "kind": {
+              "enum": [
+               "error"
+              ],
+              "type": "string"
+             },
+             "message": {
+              "type": "string"
+             },
+             "status": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+             }
+            },
+            "required": [
+             "kind",
+             "message"
+            ],
+            "type": "object"
+           }
+          ]
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "auth"
+   ]
+  },
+  "GET /api/v1/oauth/userinfo": {
+   "description": "Get the managed account profile",
+   "parameters": [
+    {
+     "in": "query",
+     "name": "provider",
+     "required": false,
+     "schema": {
+      "minLength": 1,
+      "type": "string"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "oneOf": [
+           {
+            "additionalProperties": false,
+            "properties": {
+             "kind": {
+              "enum": [
+               "ok"
+              ],
+              "type": "string"
+             },
+             "userInfo": {
+              "additionalProperties": false,
+              "properties": {
+               "avatar": {
+                "type": "string"
+               },
+               "bio": {
+                "type": "string"
+               },
+               "createdTime": {
+                "type": "string"
+               },
+               "domain": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+               },
+               "domainName": {
+                "type": "string"
+               },
+               "email": {
+                "type": "string"
+               },
+               "globalId": {
+                "type": "string"
+               },
+               "goodsVersion": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+               },
+               "lastLoginTime": {
+                "type": "string"
+               },
+               "nickname": {
+                "type": "string"
+               },
+               "phone": {
+                "additionalProperties": false,
+                "properties": {
+                 "countryCode": {
+                  "type": "string"
+                 },
+                 "number": {
+                  "type": "string"
+                 }
+                },
+                "required": [
+                 "countryCode",
+                 "number"
+                ],
+                "type": "object"
+               },
+               "region": {
+                "type": "string"
+               },
+               "status": {
+                "type": "string"
+               },
+               "userId": {
+                "type": "string"
+               },
+               "userLevel": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+               },
+               "userLevelName": {
+                "type": "string"
+               },
+               "username": {
+                "type": "string"
+               }
+              },
+              "required": [
+               "userId",
+               "nickname",
+               "status",
+               "region",
+               "userLevel",
+               "userLevelName",
+               "domain",
+               "domainName"
+              ],
+              "type": "object"
+             }
+            },
+            "required": [
+             "kind",
+             "userInfo"
+            ],
+            "type": "object"
+           },
+           {
+            "additionalProperties": false,
+            "properties": {
+             "kind": {
+              "enum": [
+               "error"
+              ],
+              "type": "string"
+             },
+             "message": {
+              "type": "string"
+             },
+             "status": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+             }
+            },
+            "required": [
+             "kind",
+             "message"
+            ],
+            "type": "object"
+           }
+          ]
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "auth"
+   ]
+  },
+  "POST /api/v1/oauth/login": {
+   "description": "Start an OAuth device-code flow",
+   "requestBody": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "properties": {
+        "provider": {
+         "minLength": 1,
+         "type": "string"
+        },
+        "region": {
+         "enum": [
+          "mainland-cn",
+          "global"
+         ],
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     }
+    },
+    "required": true
+   },
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "oneOf": [
+           {
+            "additionalProperties": false,
+            "properties": {
+             "expires_at": {},
+             "expires_in": {
+              "exclusiveMinimum": true,
+              "maximum": 9007199254740991,
+              "type": "integer"
+             },
+             "flow_id": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "interval": {
+              "exclusiveMinimum": true,
+              "maximum": 9007199254740991,
+              "type": "integer"
+             },
+             "provider": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "status": {
+              "enum": [
+               "pending"
+              ],
+              "type": "string"
+             },
+             "user_code": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "verification_uri": {
+              "format": "uri",
+              "type": "string"
+             },
+             "verification_uri_complete": {
+              "format": "uri",
+              "type": "string"
+             }
+            },
+            "required": [
+             "flow_id",
+             "provider",
+             "status",
+             "verification_uri",
+             "verification_uri_complete",
+             "user_code",
+             "expires_in",
+             "interval",
+             "expires_at"
+            ],
+            "type": "object"
+           },
+           {
+            "additionalProperties": false,
+            "properties": {
+             "flow_id": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "provider": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "status": {
+              "enum": [
+               "authenticated"
+              ],
+              "type": "string"
+             }
+            },
+            "required": [
+             "flow_id",
+             "provider",
+             "status"
+            ],
+            "type": "object"
+           }
+          ]
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "auth"
+   ]
+  },
+  "POST /api/v1/oauth/logout": {
+   "description": "Logout the managed OAuth provider",
+   "requestBody": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "properties": {
+        "provider": {
+         "minLength": 1,
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     }
+    },
+    "required": true
+   },
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "additionalProperties": false,
+          "properties": {
+           "logged_out": {
+            "enum": [
+             true
+            ],
+            "type": "boolean"
+           },
+           "provider": {
+            "minLength": 1,
+            "type": "string"
+           }
+          },
+          "required": [
+           "logged_out",
+           "provider"
+          ],
+          "type": "object"
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "auth"
+   ]
+  },
+  "POST /api/v1/shutdown": {
+   "description": "Gracefully shut down the server",
+   "responses": {
+    "200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "enum": [
+           0
+          ],
+          "type": "number"
+         },
+         "data": {
+          "additionalProperties": false,
+          "properties": {
+           "ok": {
+            "enum": [
+             true
+            ],
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "ok"
+          ],
+          "type": "object"
+         },
+         "details": {},
+         "msg": {
+          "type": "string"
+         },
+         "request_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "msg",
+         "data",
+         "request_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "description": "Default Response"
+    }
+   },
+   "tags": [
+    "meta"
+   ]
+  }
+ },
+ "served_paths": 105,
+ "served_sha256": "5145f480298d345e740310eeeda406216e194e6c2412b0fdfe69565d4fa3a718",
+ "title": "Kimi Code Server API",
+ "version": "2.1.1"
+}

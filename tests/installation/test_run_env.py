@@ -1,0 +1,432 @@
+# tests/installation/test_run_env.py
+# Purpose: Checks the subprocess environment Haskap builds (run_env.subprocess_env):
+#   the test command resolves however Haskap was launched, the tree under test is
+#   importable, and credentials never reach a child.
+# Used by: pytest (scripts/run_tests.py collects it).
+#
+# Under `python -m harness.cli`, a shell=True command resolves through a PATH that
+# need not contain the interpreter's own script folder, so the suite is run from a
+# folder that is not the repository with an environment that carries nothing from
+# this shell. Every subprocess spawn in harness/ and scripts/ is also checked, by
+# reading the source, to pass an environment from subprocess_env or one built only
+# from literals.
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from harness.decide.efficacy import _run_suite
+from harness.runtime.run_env import script_dirs, subprocess_env
+from harness.runtime.testing import run_tests
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Nothing from the developer's shell. Not even PATH: this is the environment a
+# subprocess gets when the harness was started by a service manager, a cron
+# entry, or `python -m` from a directory nobody chose.
+BARE_ENV: dict[str, str] = {}
+
+
+# Provides, per test, a tiny project with one passing test, outside this
+# repository.
+@pytest.fixture
+def foreign_project(tmp_path):
+    (tmp_path / "test_thing.py").write_text(
+        "def test_ok():\n    assert True\n"
+    )
+    return tmp_path
+
+
+# Checks that every script folder lies inside sys.prefix: a venv's bin/python is a
+# symlink to the base interpreter, and following it would leave the venv. Skipped
+# outside a venv.
+def test_every_script_directory_belongs_to_the_running_environment():
+    if sys.prefix == sys.base_prefix:
+        pytest.skip("not running in a venv; the distinction does not exist here")
+    prefix = Path(sys.prefix).resolve()
+    for d in script_dirs():
+        assert Path(d).exists(), d
+        assert Path(d).resolve().is_relative_to(prefix), (
+            f"{d} is outside the running environment ({prefix}); a symlink was "
+            "followed out of the venv"
+        )
+
+
+# Checks that the interpreter's script folder comes first on PATH and the
+# inherited entries follow.
+def test_the_interpreter_script_dir_leads_the_path():
+    env = subprocess_env({"PATH": "/usr/bin:/bin"})
+    assert env["PATH"].split(os.pathsep)[0] == script_dirs()[0]
+    # And the inherited entries survive: the suite needs git, make, node.
+    assert env["PATH"].endswith("/usr/bin:/bin")
+
+
+# Checks that applying subprocess_env twice gives the same PATH.
+def test_it_is_idempotent():
+    once = subprocess_env({"PATH": "/usr/bin"})
+    assert subprocess_env(once)["PATH"] == once["PATH"]
+
+
+# Checks that an empty environment gets a PATH of the script folders.
+def test_a_bare_environment_still_gets_a_path():
+    assert subprocess_env(BARE_ENV)["PATH"] == os.pathsep.join(script_dirs())
+
+
+# Checks that `pytest -q` with shell=True resolves (no exit 127) and passes from a
+# foreign folder with a bare environment.
+def test_pytest_resolves_from_a_foreign_cwd_with_a_clean_environment(foreign_project):
+    proc = subprocess.run(
+        "pytest -q", shell=True, cwd=str(foreign_project),
+        capture_output=True, text=True, env=subprocess_env(BARE_ENV), check=False,
+    )
+    assert proc.returncode != 127, (
+        "the test command did not resolve: "
+        + (proc.stdout + proc.stderr).strip().splitlines()[-1:][0]
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+# Checks the contrast: with a system-only PATH `pytest` is not found, so the test
+# above is not passing by chance. Skipped where a system-wide pytest exists.
+def test_without_the_fix_the_command_is_not_found(foreign_project):
+    proc = subprocess.run(
+        "pytest -q", shell=True, cwd=str(foreign_project),
+        capture_output=True, text=True,
+        env={"PATH": "/usr/bin:/bin"}, check=False,
+    )
+    if proc.returncode != 127:
+        pytest.skip("a system-wide pytest exists; the contrast cannot be shown")
+    assert "not found" in (proc.stdout + proc.stderr).lower()
+
+
+# Checks the real entry point run_tests from "/" with a bare os.environ.
+def test_run_tests_passes_from_a_foreign_cwd(foreign_project, monkeypatch):
+    monkeypatch.chdir(Path(os.sep))          # cwd is not the repo
+    monkeypatch.setattr(os, "environ", dict(BARE_ENV))
+    results = run_tests(command="pytest -q", cwd=foreign_project, timeout=120)
+    assert results.passed, results.summary
+
+
+# Checks that the efficacy suite runner resolves pytest and can import a package
+# of the project under test (not exit 127 or 4), from "/" with a bare os.environ.
+def test_the_efficacy_suite_runner_gets_the_same_environment(tmp_path, monkeypatch):
+    project = tmp_path / "efficacy-copy"
+    (project / "mypkg").mkdir(parents=True)
+    (project / "mypkg" / "__init__.py").write_text("VALUE = 7\n")
+    (project / "tests").mkdir()
+    (project / "tests" / "conftest.py").write_text("from mypkg import VALUE\n")
+    (project / "tests" / "test_it.py").write_text(
+        "from mypkg import VALUE\n\ndef test_v():\n    assert VALUE == 7\n"
+    )
+    monkeypatch.chdir(Path(os.sep))
+    monkeypatch.setattr(os, "environ", dict(BARE_ENV))
+    code, output = _run_suite("pytest -q", project, 120)
+    assert code != 127, "the command did not resolve"
+    assert code != 4, f"the tree under test was not importable:\n{output}"
+    assert code == 0, output
+
+
+# Proves a provider key noted as a credential and exported in the shell does not
+# reach the subprocess environment, whichever caller hardened first, and that
+# nothing beyond PATH is added.
+def test_provider_keys_do_not_reach_the_subprocess(monkeypatch):
+    from harness.runtime.credentials import note_credential_names
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-be-here")
+    note_credential_names(["ANTHROPIC_API_KEY"])
+    env = subprocess_env()
+    assert "ANTHROPIC_API_KEY" not in env, (
+        "a credential reached the subprocess environment")
+    # Still adds nothing of its own beyond PATH, which it is here to set.
+    assert set(env) - set(os.environ) == set()
+
+
+# Proves every GLM, Z.ai and Kimi key name is stripped, whether exported in the
+# shell or passed in a base mapping.
+def test_every_glm_and_kimi_key_name_is_stripped_however_it_got_there(monkeypatch):
+    names = ("ZAI_API_KEY", "ZAI_CODING_API_KEY", "ZHIPUAI_API_KEY", "ZAI_AUTH_TOKEN",
+             "ANTHROPIC_AUTH_TOKEN", "KIMI_API_KEY", "KIMI_CODE_API_KEY", "MOONSHOT_API_KEY")
+    for n in names:
+        monkeypatch.setenv(n, "secret-" + n)
+    env = subprocess_env()
+    assert [n for n in names if n in env] == []
+    given = subprocess_env({n: "secret-" + n for n in names} | {"PATH": "/usr/bin"})
+    assert [n for n in names if n in given] == []
+
+
+# Proves a granted ANTHROPIC_AUTH_TOKEN reaches only that one subprocess
+# environment: not os.environ, not the next call; an inherited token is still
+# stripped, and the grant adds nothing else.
+def test_a_granted_credential_reaches_only_the_process_it_was_granted_to(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    env = subprocess_env(grant={"ANTHROPIC_AUTH_TOKEN": "zai-key-for-one-process"})
+    assert env["ANTHROPIC_AUTH_TOKEN"] == "zai-key-for-one-process"
+    assert "ANTHROPIC_AUTH_TOKEN" not in os.environ
+    assert "ANTHROPIC_AUTH_TOKEN" not in subprocess_env(), "a grant is not remembered"
+    # A token that merely sits in the environment is still stripped; only the
+    # grant's value is used, and it replaces whatever else was there.
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "inherited")
+    assert "ANTHROPIC_AUTH_TOKEN" not in subprocess_env()
+    assert subprocess_env(grant={"ANTHROPIC_AUTH_TOKEN": "granted"})["ANTHROPIC_AUTH_TOKEN"] \
+        == "granted"
+    # Nothing else comes with it.
+    assert set(env) - set(subprocess_env()) == {"ANTHROPIC_AUTH_TOKEN"}
+
+
+# Checks that a grant of a name that is not a known credential raises ValueError.
+def test_a_grant_names_a_known_credential_or_is_refused():
+    with pytest.raises(ValueError, match="not a known credential name"):
+        subprocess_env(grant={"SOME_OTHER_VARIABLE": "x"})
+    assert "SOME_OTHER_VARIABLE" not in subprocess_env()
+
+
+# --------------------------------------------------------------------------
+# The tree under test must be importable
+# --------------------------------------------------------------------------
+
+# Checks that the working folder is put first on PYTHONPATH as an absolute path, so
+# it does not resolve against the child's own cwd.
+def test_the_working_directory_is_on_pythonpath_and_absolute():
+    env = subprocess_env(BARE_ENV, cwd="worktrees/example")
+    assert Path(env["PYTHONPATH"].split(os.pathsep)[0]).is_absolute()
+
+
+# Checks that no PYTHONPATH is set when no cwd is given.
+def test_omitting_cwd_sets_no_pythonpath():
+    assert "PYTHONPATH" not in subprocess_env(BARE_ENV)
+
+
+# Checks that the working folder is prepended to an existing PYTHONPATH.
+def test_an_existing_pythonpath_is_kept(tmp_path):
+    env = subprocess_env({"PYTHONPATH": "/already/here"}, cwd=tmp_path)
+    parts = env["PYTHONPATH"].split(os.pathsep)
+    assert parts[0] == str(tmp_path.resolve())
+    assert "/already/here" in parts
+
+
+# Checks the contrast: a project whose conftest in tests/ imports its package fails
+# with exit 4 without the root on PYTHONPATH (pytest's prepend mode adds tests/),
+# and passes through run_tests with the scope supplied.
+def test_without_the_cwd_on_pythonpath_that_project_fails(tmp_path):
+    project = tmp_path / "copy"
+    (project / "mypkg").mkdir(parents=True)
+    (project / "mypkg" / "__init__.py").write_text("VALUE = 7\n")
+    (project / "tests").mkdir()
+    (project / "tests" / "conftest.py").write_text("from mypkg import VALUE\n")
+    (project / "tests" / "test_it.py").write_text(
+        "from mypkg import VALUE\n\ndef test_v():\n    assert VALUE == 7\n"
+    )
+    proc = subprocess.run(
+        "pytest -q", shell=True, cwd=str(project), capture_output=True, text=True,
+        env=subprocess_env(BARE_ENV), check=False,   # note: no cwd= given
+    )
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "mypkg" in proc.stdout + proc.stderr
+
+    # And with the scope supplied, the same project passes.
+    ok = run_tests(command="pytest -q", cwd=project, timeout=120)
+    assert ok.passed, ok.summary
+
+
+_NOT_PYTHON = {
+    # Pure bash: `git init/config/add/commit` against a throwaway repo. It
+    # holds no credential, imports nothing, and starts no interpreter that
+    # could strip an environment. Its *caller*
+    # (scripts/negative_control/run.py) is covered, which is where the
+    # environment it receives is actually decided.
+    "scripts/scratch_repo.sh",
+}
+
+
+# Returns every Python file under harness/ and scripts/: the scripts bypass
+# harness.cli.main and so get none of its hardening.
+def _every_spawning_source():
+    paths = sorted((ROOT / "harness").rglob("*.py"))
+    paths += sorted((ROOT / "scripts").rglob("*.py"))
+    return paths
+
+
+# Checks that each _NOT_PYTHON exclusion exists, is not Python and starts no Python
+# process, and that it is exactly the set of shell scripts under scripts/.
+def test_the_only_uncovered_spawner_is_the_one_with_no_python_process():
+    for name in _NOT_PYTHON:
+        path = ROOT / name
+        assert path.exists(), f"{name} is excluded but does not exist"
+        assert path.suffix != ".py", f"{name} is Python; it cannot be excluded"
+        assert "python" not in path.read_text().lower(), (
+            f"{name} starts a Python process, so it is no longer out of scope")
+
+    shell_scripts = {str(p.relative_to(ROOT))
+                     for p in (ROOT / "scripts").rglob("*.sh")}
+    assert shell_scripts == _NOT_PYTHON, (
+        f"a shell script appeared that no one classified: "
+        f"{shell_scripts ^ _NOT_PYTHON}")
+
+
+# Proves every module that calls apply_saved_provider_keys also calls
+# harden_environment (paired per module), so exported keys are taken out of
+# os.environ; at least two loaders are found.
+def test_anything_that_loads_credentials_also_hardens_them():
+    import ast
+
+    checked = 0
+    for path in _every_spawning_source():
+        src = path.read_text()
+        calls = {ast.unparse(c.func) for c in ast.walk(ast.parse(src))
+                 if isinstance(c, ast.Call)}
+        if not calls & {"apply_saved_provider_keys", "credentials.apply_saved_provider_keys"}:
+            continue
+        checked += 1
+        assert calls & {"harden_environment", "credentials.harden_environment"}, (
+            f"{path.relative_to(ROOT)} loads credentials into the private "
+            "store but never takes them out of os.environ, so every "
+            "subprocess it starts inherits them")
+    assert checked >= 2, f"expected to find the credential loaders, saw {checked}"
+
+
+# Returns True when an env= expression is a dict built only from literals, the
+# module's own constant dicts and os.devnull, so nothing of os.environ reaches the
+# spawn.
+def _inherits_nothing(expr, tree) -> bool:
+    import ast
+
+    consts = {t.id: n.value for n in tree.body if isinstance(n, ast.Assign)
+              for t in n.targets if isinstance(t, ast.Name)}
+
+    # Returns True when an expression is a constant, os.devnull, a module constant
+    # that is literal, or a dict of literals; `seen` stops reference cycles.
+    def literal(e, seen=frozenset()) -> bool:
+        if isinstance(e, ast.Constant) or ast.unparse(e) == "os.devnull":
+            return True
+        if isinstance(e, ast.Name) and e.id in consts and e.id not in seen:
+            return literal(consts[e.id], seen | {e.id})
+        if isinstance(e, ast.Dict):
+            return all(k is None or literal(k, seen) for k in e.keys) and all(
+                literal(v, seen) for v in e.values)
+        return False
+
+    return isinstance(expr, ast.Dict) and literal(expr)
+
+
+# Proves every subprocess call in harness/ and scripts/ passes env=, built by
+# subprocess_env or only from literals, so no spawn inherits os.environ with its
+# credentials; at least 16 call sites are found.
+def test_no_subprocess_anywhere_inherits_a_raw_environment():
+    import ast
+
+    SPAWNS = {"run", "Popen", "check_output", "check_call", "call"}
+    seen = 0
+    for path in _every_spawning_source():
+        tree = ast.parse(path.read_text())
+        for call in ast.walk(tree):
+            if not (isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and call.func.attr in SPAWNS
+                    and isinstance(call.func.value, ast.Name)
+                    and call.func.value.id == "subprocess"):
+                continue
+            seen += 1
+            kwargs = {k.arg: k.value for k in call.keywords}
+            where = f"{path.relative_to(ROOT)} line {call.lineno}"
+            assert "env" in kwargs, (
+                f"{where}: spawns without env=, so it inherits os.environ "
+                "whole -- credentials included")
+            assert ("subprocess_env" in ast.unparse(kwargs["env"])
+                    or _inherits_nothing(kwargs["env"], tree)), (
+                f"{where}: passes an env that does not come from "
+                "subprocess_env, which is what strips credentials")
+    # A floor, not an exact count: the point is that the walk found the call
+    # sites at all. A refactor that silently matched nothing would otherwise
+    # pass this test while asserting nothing.
+    assert seen >= 16, f"expected the walk to find the spawns, saw {seen}"
+
+
+# Checks that rerunning a reviewer's pytest evidence in a clean snapshot resolves
+# the command (not 127) and reproduces the failure.
+def test_the_evidence_rerun_resolves_a_reviewers_command(tmp_path):
+    from harness.decide.evidence import Evidence, rerun
+
+    snap = tmp_path / "clean-snapshot"
+    (snap / "tests").mkdir(parents=True)
+    source = "def test_repro():\n    assert False\n"
+    # The witness is the reviewer's own file, not one the candidate already
+    # has: a copy of a candidate file at its own path is not evidence.
+    record = Evidence(
+        claim="the suite fails", test_path="tests/test_repro.py",
+        command="pytest -q tests/test_repro.py",
+        observed="FAILED tests/test_repro.py::test_repro",
+        test_source=source)
+    result = rerun(evidence=record, clean_snapshot=snap, timeout=120)
+    assert result.exit_code != 127, result.reason       # 127: the shell found no such command
+    assert result.reproduced, f"{result.reason} (exit {result.exit_code})"
+
+
+# Proves GITHUB_TOKEN is stripped in a process that never imported
+# harness.github.auth.
+def test_a_process_that_never_imported_the_github_code_still_strips_its_token():
+    import subprocess as sp
+    import sys
+
+    code = ("import os, sys; os.environ['GITHUB_TOKEN'] = 'ghp_x'; "
+            "from harness.runtime.run_env import subprocess_env; "
+            "assert 'harness.github.auth' not in sys.modules; "
+            "print('GITHUB_TOKEN' in subprocess_env())")
+    out = sp.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                 cwd=str(Path(__file__).resolve().parents[2]))
+    assert out.stdout.strip() == "False"
+
+
+# Checks that with harness_tools=False the application's PATH drops Haskap's
+# script folders, credentials are still stripped, and a suite still gets them.
+def test_an_application_gets_the_machine_s_tools_not_the_harness_s(monkeypatch):
+    from harness.runtime import credentials
+    from harness.runtime.run_env import script_dirs, subprocess_env
+
+    monkeypatch.setattr(credentials, "_CREDENTIAL_NAMES", {"ANTHROPIC_API_KEY"})
+    base = {"PATH": ":".join([*script_dirs(), "/usr/bin", "/bin"]),
+            "ANTHROPIC_API_KEY": "sk-ant-not-for-the-app-000000"}
+    env = subprocess_env(base=base, harness_tools=False)
+    assert env["PATH"].split(":") == ["/usr/bin", "/bin"]
+    assert "ANTHROPIC_API_KEY" not in env
+    assert subprocess_env(base=base)["PATH"].split(":")[0] in script_dirs(), "a suite still gets ours"
+
+
+# The UI's own spawn (UIState.popen, every child's default): without an env it gives
+# subprocess_env (no credential this process holds), with one it gives exactly that, and a
+# run under its run keeper gets that environment unchanged.
+def test_the_ui_s_spawn_never_hands_on_its_own_environment(tmp_path, monkeypatch):
+    import json
+
+    from harness.config import load_config
+    from harness.ui import server
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-for-a-child-000000")
+    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
+        update={"runs_root": tmp_path / "runs"})
+    state = server.UIState(config=config, config_path=ROOT / "config/pipeline.yaml",
+                           tickets_root=tmp_path / "tickets")
+    argv = [sys.executable, "-c", "import json, os; print(json.dumps(dict(os.environ)))"]
+
+    # Returns: The environment the child of argv saw, started by state.popen with kw.
+    def seen(**kw) -> dict:
+        p = state.popen(argv, stdout=subprocess.PIPE, text=True, **kw)
+        out, _ = p.communicate(timeout=60)
+        assert p.returncode == 0
+        return json.loads(out)
+
+    assert "ANTHROPIC_API_KEY" not in seen()
+    given = {**subprocess_env(), "HASKAP_GIVEN_TO_THIS_CHILD": "yes"}
+    # Python itself may add LC_CTYPE (its C locale coercion); nothing else is added.
+    got = seen(env=given)
+    assert {k: got[k] for k in given} == given and set(got) - set(given) <= {"LC_CTYPE"}
+    state._spawn_local.members = tmp_path / "run.members"
+    try:
+        kept = seen(env=given)
+    finally:
+        state._spawn_local.members = None
+    assert {k: kept[k] for k in given} == given and set(kept) - set(given) <= {"LC_CTYPE"}

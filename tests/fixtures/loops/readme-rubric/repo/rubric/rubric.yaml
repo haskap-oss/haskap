@@ -1,0 +1,28 @@
+# The protected rubric for README.md (synthetic). Mechanical criteria are measured
+# by Haskap with their command; judged ones are scored by the Evaluator.
+artifact: document
+criteria:
+  - id: completeness
+    description: "Every command-line flag `greet.py --help` lists is documented."
+    check: mechanical
+    command: "python rubric/flags_documented.py"
+    threshold: 10
+    weight: 1
+  - id: examples
+    description: "Every example block runs and prints what it says it prints."
+    check: mechanical
+    command: "python rubric/examples_run.py"
+    threshold: 10
+    weight: 1
+  - id: clarity
+    description: "A new user can tell what the tool does, how to run it and what each flag changes, without reading the code. Specific to this tool, not generic text."
+    check: judged
+    threshold: 7
+    weight: 2
+exemplars:
+  - score: {clarity: 3}
+    text: "# greet\n\nA tool. Run it."
+    why: "Says nothing about what it does or its flags."
+  - score: {clarity: 9}
+    text: "# greet\n\nPrints a greeting. `--name` sets who is greeted (default: world); `--times N` repeats it; `--shout` prints it in capitals.\n\n```sh\npython greet.py --name Ann --shout\n# -> HELLO, ANN!\n```"
+    why: "Purpose, every flag and a runnable example, specific to this tool."

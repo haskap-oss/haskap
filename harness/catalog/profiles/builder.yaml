@@ -1,0 +1,31 @@
+id: builder
+version: 1
+name: Builder
+class: Build
+group: Building
+executor: pipeline.build
+purpose: Implements the task and adds tests in its working copy.
+useful_when: A second builder gives a second candidate, built from a different approach.
+runs: Every round, one candidate per builder.
+reads: [the task, the repository, its assigned approach, repair findings from the previous round]
+changes: Its own working copy.
+outputs:
+  schema: BuilderOut
+  produces: A candidate commit and a summary of the change.
+  artifacts: [candidate commit, set-aside files]
+tools: [terminal, file_editor, task_list, test_runner, code_search, git_history, documents, data_query,
+  charts, finish]
+model:
+  slots: [builder-a, builder-b]
+  needs: [tool_calls]
+permissions: [read_task, read_repository, write_worktree, run_commands]
+limits:
+  stage: build
+  shared: Builders working at the same time share the build threshold.
+retry: A failed call is retried by the provider client. A build that fails or stops is saved and left out of selection.
+stops: [build threshold, run threshold, run deadline, iteration limit]
+authority:
+  kind: produces
+  detail: Edits files and runs commands in its working copy. Its candidate is tested and reviewed before it can be selected.
+instances: {min: 1, max: 2}
+accepts: [AcceptanceTestsOut, BrowserAcceptanceOut, VisualInspectionOut]

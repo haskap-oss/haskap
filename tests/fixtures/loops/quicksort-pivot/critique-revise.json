@@ -1,0 +1,18 @@
+{
+ "verdict": "revise",
+ "issues": [
+  {
+   "id": "I1",
+   "severity": "blocking",
+   "detail": "A single seed cannot separate the pivot rules from input noise: use paired seeds."
+  }
+ ],
+ "completion": {
+  "claims_done": [],
+  "evidence": [
+   "preregistration:protocol.seeds"
+  ],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

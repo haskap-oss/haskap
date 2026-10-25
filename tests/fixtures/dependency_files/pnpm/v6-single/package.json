@@ -1,0 +1,24 @@
+{
+  "name": "ledger-web",
+  "version": "1.4.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "vite": "^4.5.0"
+  },
+  "optionalDependencies": {
+    "fsevents": "~2.3.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "semver": "^7.5.4"
+    }
+  }
+}

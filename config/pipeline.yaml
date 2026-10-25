@@ -1,0 +1,157 @@
+# Haskap maintenance pipeline configuration.
+#
+# Model routing note: the unit that matters for the reviewer-separation rule
+# (requirement #5) is the *family* -- anthropic, openai, google -- not the
+# model. The three builders in agents.yaml occupy one family each, and every
+# candidate's two reviewers are drawn from the two families that did not build
+# it, so a non-colliding reviewer always exists for every branch.
+
+agents: agents.yaml            # the command line's team, and each model's settings. In the
+                             # app every agent's model comes from Agent profiles, never
+                             # from this file.
+
+repo_path: "."
+# Where Haskap keeps its data: left at these defaults, each is a folder under
+# Haskap's folder in the checkout (haskap-data/, or $HASKAP_HOME), wherever Haskap
+# is started from -- runs/, worktrees/, copies/ (copy_root), projects/
+# (project_root) and runs-archive/ (archive_root). An absolute path is a
+# custom location, used as given. See harness/paths.py `resolve`.
+worktree_root: "worktrees"
+snapshot_root: "haskap"      # a NAME, not a path. Snapshots are placed under
+                             # the system temp dir: a reviewer sandbox inside a
+                             # git tree answers `git log` from that tree, and
+                             # with repo_path "." that is the repo under review.
+runs_root: "runs"
+test_command: "pytest -q"
+
+max_rounds: 3                 # requirement #2: enforced by the orchestrator
+max_iterations_per_agent: 40
+builder_concurrency: 3        # builders that may run at once
+# A plan runtime's turn (ChatGPT plan through Codex, Kimi Code) that receives
+# nothing from the provider for this long -- no streamed text, reasoning, item
+# or tool call; time a Haskap tool is running does not count -- is ended as a
+# dropped connection: retried in its own session, then paused with its work
+# saved. 60 to 1800 seconds. See harness/subscription/idle_bound.py.
+plan_stream_idle_seconds: 600
+# What one Documentation call may write on an API route: the most one answer
+# may emit (the provider's own output limit; never above the model's), the
+# most the whole call may, and how often an answer cut off at its limit is told
+# to go on in smaller edits before the call fails, saying so. See
+# harness/agents/output_allowance.py.
+documentation_output_per_request: 32000
+documentation_output_per_call: 128000
+documentation_output_continuations: 2
+
+
+# Ceilings. Overspend is bounded, not prevented: the per-role ceiling is
+# evaluated between agent iterations and the per-run ceiling between stages,
+# so a run can exceed by roughly one stage before it is killed. Size with
+# that headroom in mind. See harness/record/budget.py.
+budget:
+  # Raised after a self-hosted run was killed mid-review at 11.7M of 8M
+  # tokens. Reviewers read a full snapshot of this repository, and one
+  # candidate committed a 7330-line lockfile its tooling regenerated, so a
+  # single round of review cost more than the whole prior ceiling.
+  run_usd: 40.0
+  stage_usd:
+    spec: 2.0
+    plan: 1.0
+    compare: 1.5
+    build: 15.0
+    review: 18.0
+    # No evidence_rerun ceiling. It re-runs a reviewer's own test in a clean
+    # snapshot with `subprocess` and makes no model call -- harness/decide/
+    # evidence.py is held to the deterministic layer's no-SDK import rule, so
+    # it cannot make one. A $1.00 ceiling sat here for a stage that has never
+    # been able to spend a cent, and `stage-ceiling-unused` correctly failed
+    # every run that reached it. A ceiling that cannot bind protects nothing,
+    # which is the same reasoning as a denylist glob that matches nothing.
+    synthesize: 2.0
+    escalate: 1.0
+
+gate:
+  max_diff_files: 20
+  max_diff_lines: 800
+  require_human_approval: true
+  required_checks:
+    - "tests"
+    - "secrets_scan"
+    - "dependency_scan"
+    # A candidate whose own test does not catch the bug it claims to fix does
+    # not reach ready_for_pr. The rule is absolute; the exception is named,
+    # committed, and countable in `efficacy_exemptions` below.
+    - "efficacy"
+  # Nothing an agent produces may touch these paths. Enforced twice: by tool
+  # scoping at build time, and again here in the gate.
+  denylist_paths:
+    - ".github/**"
+    - ".gitlab-ci.yml"
+    - "Jenkinsfile"
+    - "**/Dockerfile"
+    - "docker-compose*.yml"
+    - "**/*.tf"
+    - "**/*.tfvars"
+    - "deploy/**"
+    - "infra/**"
+    - "k8s/**"
+    - "charts/**"
+    - "**/secrets/**"
+    - "**/*.pem"
+    - "**/*.key"
+    - ".env*"
+    - "**/auth/**"
+    - "**/authn/**"
+    - "**/authz/**"
+    - "vendor/**"
+    # Lockfiles. A builder's tooling regenerates these as a side effect --
+    # `uv sync` on a worktree is enough -- and commit_all then commits them.
+    # One run put a 7330-line uv.lock into a candidate diff, which two
+    # reviewers then had to read: that round cost more than the whole token
+    # ceiling and the run was killed before any verdict was recorded.
+    #
+    # The cost of this entry, stated: an agent can still propose a dependency
+    # change in a manifest, where dependency_scan will see it, but it cannot
+    # commit the regenerated lockfile. A human resolves the lockfile. That is
+    # the right side of the trade for a maintenance pipeline -- a lockfile is
+    # a build artifact, and reviewing 7000 lines of resolver output is not
+    # review.
+    #
+    # Bare names, matching Jenkinsfile above: a pattern with no "/" matches at
+    # any depth, so a lockfile in a subproject is caught too.
+    - "uv.lock"
+    - "poetry.lock"
+    - "package-lock.json"
+    - "yarn.lock"
+    - "Cargo.lock"
+    - "config/pipeline.yaml"
+    # The deterministic layer, by directory rather than by file. Listing
+    # gate.py, blind.py and families.py individually meant the reorganisation
+    # silently un-protected all three the moment they moved -- the denylist
+    # kept naming paths that no longer existed, and an agent could have edited
+    # the gate. A directory cannot drift out from under a file that moves
+    # within it.
+    - "harness/decide/**"
+    - "harness/review/blind.py"
+    - "harness/review/families.py"
+  # What no agent may even read: files that hold credentials. The denylist
+  # above governs writes; everything on it that is not a secret -- CI
+  # workflows, Dockerfiles, deployment definitions -- may be read, because an
+  # agent writing or reviewing a change to a pipeline has to see it.
+  secret_paths:
+    - "**/secrets/**"
+    - "**/*.pem"
+    - "**/*.key"
+    - "**/*.p12"
+    - "**/*.pfx"
+    - ".env*"
+    - "**/.env*"
+    - "**/*.tfvars"
+    - "**/*.tfstate"
+    - "**/id_rsa*"
+    - "**/id_ed25519*"
+    - "**/.netrc"
+    - "**/.npmrc"
+    - "**/.pypirc"
+    - "**/credentials*"
+    - "**/.aws/**"
+    - "**/.ssh/**"

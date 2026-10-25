@@ -1,0 +1,119 @@
+# Measured optimization. Informed by DeepMind, "AlphaEvolve" (2025-05-14): an
+# ensemble of generators, automated evaluators, a database of evaluated
+# programs from which the most promising are improved, and its scope condition
+# (only where progress is measured automatically); Sakana AI's AI Scientist-v2:
+# a bounded tree (num_workers, steps); Anthropic's harness article: scores
+# plateau, so the loop stops on patience; and the Ralph loop README: always a
+# maximum number of iterations.
+id: measured-optimization
+version: 1
+order: 31
+phase_rank: 31
+name: Measured optimization
+short: Optimize
+purpose: "Haskap measures a baseline with a fixed evaluator that no candidate can change, builders propose candidates in parallel (improving a promising earlier one or trying a new branch), Haskap scores each in a fresh copy against the pristine evaluator and its correctness tests, keeps every attempt in an archive, and stops when the target is met, progress stalls or a bound is reached. The best result is re-measured independently and reviewed before it is offered."
+useful_when: "A change whose quality is a number an automated evaluator can measure: speed, memory, accuracy on a fixed set. Not for work judged by taste."
+workflows: [loop]
+inputs:
+  - {artifact: task}
+  - {artifact: evaluator, optional: true}
+outputs:
+  - {artifact: candidate}
+  - {artifact: comparison}
+  - {artifact: measurements}
+roles:
+  - profile: builder
+    key: builders
+    title: Builder
+    responsibility: "Each proposes a candidate in its own working copy: an improvement of the parent it is assigned from the archive, or a new branch, keeping the correctness tests passing. Sees the evaluator's description and the archive's scores, never edits the evaluator, its data or its tests."
+builders: {default: 2, min: 1, max: 2}
+checks:
+  - "The evaluator, its data and the correctness tests are protected inputs: a candidate whose change touches them is disqualified before it is measured, and its score is never recorded."
+  - "Every score comes from the pristine evaluator in a fresh copy with the network off; the baseline is measured repeatedly and an improvement counts only beyond its noise margin."
+  - "The best candidate is re-measured independently before it is offered, and reviewed independently."
+completion:
+  - "The best verified candidate meets the target (or, with no target, improves on the baseline beyond the noise margin), reproduced on re-measurement, with its tests passing and its reviews done."
+  - "The comparison lists the baseline and every candidate with scores and spread, verified or not, and why each was kept or rejected."
+revision: "Each iteration proposes from the archive: the best verified candidates are improved, and rejected approaches are listed with why. It stops on the target, after `patience` iterations without verified improvement, or at a bound."
+order_why: "It comes after Reproduce a paper or result when stacked with it (that reproduction is its evaluator), and before the checks and reviews of what it built."
+requires:
+  - [independent-review]
+requires_why: "a candidate it offers is reviewed independently before Haskap's final checks."
+excludes: [implement, implement-delegated, long-horizon]
+excludes_why: "a stack has one builder of the candidate."
+informed_by:
+  - "S6.a Evolutionary loop: an ensemble of builders, preferably of different families."
+  - "S6.b Automated evaluators: a protected evaluator command scores every candidate."
+  - "S6.c Program database: the archive of every attempt, from which the most promising parents are improved."
+  - "S6.d Scope condition: only work whose progress can be measured automatically."
+  - "S5.d Bounded search: num_workers becomes `concurrency`, steps becomes `iterations`."
+  - "S1.g Iterate, then plateau: `patience` ends a loop whose scores stopped improving, as target_unmet."
+  - "S7.b Bounds: a maximum number of iterations, always."
+outcomes:
+  completed: "The target is met (or, with no target, the baseline is beaten beyond the noise margin) by a candidate re-measured and reviewed."
+  target_unmet: "Progress stalled below the target: the best verified candidate is offered with the comparison."
+  resources_exhausted: "A bound ended the search first: the best verified candidate is offered with the comparison."
+  external_blocker: "The evaluator could not run (an environment or tool problem, or compute beyond the local envelope); the exact problem is named."
+loop:
+  start: baseline
+  bounds: {iterations: 6, requests: 600, concurrency: 2, patience: 2, repairs_per_requirement: 2}
+  success: ["verified & target_met"]
+  states:
+    baseline:
+      action: measure
+      purpose: baseline
+      next:
+        - {if: blocker_open, to: diagnose}
+        - {else: propose}
+    diagnose:
+      action: check
+      check: diagnose
+      next:
+        - {if: cause_tool_defect, to: blocked}
+        - {if: cause_environment, to: blocked}
+        - {if: cause_missing_context, to: blocked}
+        # A model's unusable output or a stalled approach is never an external
+        # blocker: the bounds end it.
+        - {else: exhausted}
+    propose:
+      action: build
+      agent: builders
+      iteration: true
+      assignment: "Improve your assigned parent from the archive, or try a new branch; keep the correctness tests passing; never touch the evaluator."
+      next: [{else: score}]
+    score:
+      action: measure
+      purpose: candidate
+      next: [{else: select}]
+    select:
+      action: select
+      next:
+        - {if: target_met, to: verify}
+        - {if: "not patience_left", to: verify}
+        - {if: "not bounds_left", to: verify}
+        - {else: propose}
+    verify:
+      action: measure
+      purpose: verification
+      next: [{else: judge}]
+    judge:
+      action: judge
+      next:
+        - {if: "verified & target_met", to: done}
+        - {if: "verified & not bounds_left", to: exhausted}
+        # The accepted candidate misses the target, but a verified measurement
+        # met it (review blocked that one): never "target not reached".
+        - {if: "verified & target_reached", to: exhausted}
+        - {if: verified, to: unmet}
+        # A review's witness or a failed gate check a change can fix: a bounded
+        # repair of the judged candidate, then measured and judged again.
+        - {if: "repairable & repairs_left & bounds_left", to: propose}
+        - {if: "candidates_left & repairs_left", to: verify}
+        # The target was met and re-measured but the final checks failed: not
+        # "target not reached"; diagnosed, and the outcome names what failed.
+        - {if: target_reached, to: diagnose}
+        - {else: unmet}
+    done: {action: end, outcome: completed}
+    unmet: {action: end, outcome: target_unmet}
+    exhausted: {action: end, outcome: resources_exhausted}
+    blocked: {action: end, outcome: external_blocker}

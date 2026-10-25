@@ -1,0 +1,161 @@
+# Computational scientific research. Informed by Sakana AI, "The AI
+# Scientist-v2" (README and arXiv:2504.08066): the question -> design ->
+# experiment -> analysis -> write-up loop, a bounded search with a maximum
+# debug depth, and LLM-written code run only in a sandbox; with Anthropic's
+# long-running harness articles for the frozen, protected record of what was
+# agreed before work (here the design, kept as the preregistration) and the
+# separate, sceptical evaluator. The design chooses its stages from the
+# question (harness.loop.science.STAGES): a comparison, a benchmark or a
+# hypothesis test is one valid design, never a requirement. Novelty is never
+# claimed: background is limited to prior work found in the sources searched,
+# and only when stacked after Evidence-based research.
+id: computational-research
+version: 1
+order: 16
+phase_rank: 16
+name: Computational scientific research
+short: Computational research
+purpose: "A builder turns the question into a design: research questions and the stages they need (hypotheses, data, methods, experiments or simulations, outputs, analysis, a comparison, an uncertainty estimate, only as the question needs), with commands, seeds, dependencies and compute. Haskap checks the design against its stages and an independent Evaluator must accept it before Haskap freezes it as the preregistration. Haskap then runs every command itself in fresh sandbox copies, runs any analysis, runs every command again with fresh seeds, and the Evaluator, in a fresh conversation, answers each question from the recorded runs. Haskap refuses any result that no executed run recorded. A failed run, an unanswered question or an unsupported hypothesis is a valid result and is reported as one."
+useful_when: "A scientific or technical question that computational experiments, models, simulations or data analysis can answer, such as the accuracy of a model, the order of a numerical method, the cost of an algorithm or the behaviour of a detector. A need beyond the measurement environment is reported as a blocker before anything runs."
+workflows: [loop]
+inputs:
+  - {artifact: task}
+  - {artifact: report, optional: true}
+outputs:
+  - {artifact: preregistration}
+  - {artifact: measurements}
+  - {artifact: analysis}
+  - {artifact: report}
+roles:
+  - profile: builder
+    key: investigator
+    title: Builder
+    responsibility: "Designs the study from the question (research questions, the stages they need, and the commands, seeds, outputs and dependencies) and writes its code in its own working copy. Cannot change the preregistration once frozen and never reports a result of its own: Haskap runs every measurement."
+  - profile: evaluator
+    key: evaluator
+    title: Evaluator
+    responsibility: "Critiques the design before anything runs, then, in a separate conversation after the re-runs, answers each question and judges each hypothesis from the preregistration and the recorded measurements only, reporting every failed run."
+checks:
+  - "Each stage the design chooses has its content (a comparison names two or more conditions, an analysis stage names its command), and the design states at least one question or hypothesis and one command; otherwise the design goes back."
+  - "The design (questions, stages, hypotheses, data, commands, seeds, outputs, dependencies, analysis) is frozen with its sha256 and protected before the first measurement."
+  - "Every measurement runs in a fresh sandbox copy; command, raw output, seeds, environment and code commit are kept, failed and negative runs included."
+  - "Every answer, claim and verdict cites runs that executed and exited 0, and each number it states is one a cited run recorded; a prediction is never evidence."
+  - "Every failed run is reported, in the interpretation and in Haskap's report."
+  - "Only results named in the preregistration are confirmatory; Haskap labels every other result exploratory."
+  - "Haskap applies each numeric falsification rule itself and compares it with the Evaluator's verdict."
+  - "A need beyond the measurement environment (a GPU, more memory or time, absent data or a module the environment does not have) ends the run before execution, naming what would be needed."
+completion:
+  - "The frozen design ran, every command ran again with fresh seeds, every research question has an answer and every hypothesis a verdict, each resting on recorded runs that executed."
+  - "Every claim in the report names the measurements it rests on; no reference, measurement or novelty claim is made that the records do not hold."
+  - "A question the runs cannot answer, or a hypothesis they do not support, is reported as a negative result, which completes the study; a requested positive objective is never claimed when it was not met."
+revision: "The design is revised from the Evaluator's and Haskap's blocking issues, within the design-revision bound. An environment problem in an experiment allows one bounded redesign; an interpretation that disagrees with the preregistered rule, cites no executed run, states a value no run recorded or leaves out a failed run is sent back naming the mismatch, within the repair bound."
+order_why: "It comes after Evidence-based research when stacked with it: the design cites that report's verified claims as prior work."
+excludes: [implement, implement-delegated]
+excludes_why: "a computational study and a change are separate runs."
+informed_by:
+  - "S5.a End-to-end loop: question, design, experiment, analysis and write-up as one loop."
+  - "S5.d Bounded search: max_debug_depth becomes the repair and design-revision bounds."
+  - "S5.f Compute and safety: LLM-written code runs only in Haskap's sandbox, with a blocker naming needs beyond the measurement environment."
+  - "S5.g Honest framing: negative results are reported as such and no novelty is claimed."
+  - "S2.b Protected feature list: the frozen preregistration is a protected input only Haskap changes."
+  - "S1.e Self-grading is lenient: the critique and the interpretation come from an Evaluator of another family than the builder, each in its own conversation."
+  - "S4.h Rubric judge on the end state: the Evaluator judges the recorded measurements, not the path taken."
+outcomes:
+  completed: "Every research question is answered and every hypothesis supported by recorded runs that executed and were run again."
+  negative_result: "A valid study whose runs do not support a hypothesis or cannot answer a question; reported as such."
+  resources_exhausted: "A bound ended it first: the design was not accepted within its revisions, or the interpretation did not settle within its repairs."
+  external_blocker: "The study needs more than the measurement environment has, or an environment or tool problem stopped it; the exact need is named."
+loop:
+  start: design
+  bounds: {iterations: 4, requests: 500, concurrency: 2, design_revisions: 2, repairs_per_requirement: 2, patience: 2}
+  success: ["verified & answered & supported & replicated"]
+  states:
+    design:
+      action: call
+      agent: investigator
+      schema: PreregistrationOut
+      assignment: "Design the study from the question and write its code: the research questions, the stages they need, and only the hypotheses, data, methods, commands, seeds, outputs, comparison, uncertainty plan and analysis those stages call for."
+      next: [{if: no_candidate, to: diagnose}, {else: critique}]
+    critique:
+      action: evaluate
+      agent: evaluator
+      schema: CritiqueOut
+      assignment: "Critique the design before anything runs; accept it or name blocking issues."
+      next:
+        - {if: critique_accepted, to: freeze}
+        - {if: design_revisions_left, to: design}
+        - {else: design_rejected}
+    freeze:
+      action: check
+      check: preregistration_freeze
+      next:
+        - {if: envelope_exceeded, to: beyond_envelope}
+        - {else: experiment}
+    experiment:
+      action: measure
+      purpose: candidate
+      iteration: true
+      next:
+        - {if: blocker_open, to: diagnose}
+        - {if: analysis_planned, to: analyse}
+        - {else: labels}
+    diagnose:
+      action: check
+      check: diagnose
+      next:
+        - {if: "cause_environment & design_revisions_left", to: design}
+        - {if: cause_tool_defect, to: blocked}
+        - {if: cause_environment, to: blocked}
+        - {if: cause_missing_context, to: blocked}
+        # A model's unusable output or a stalled approach is never an external
+        # blocker: the bounds end it.
+        - {else: exhausted}
+    analyse:
+      action: build
+      agent: investigator
+      session: continue
+      assignment: "Run the preregistered analysis plan over the recorded results; anything else is exploratory."
+      next: [{if: no_candidate, to: diagnose}, {else: analysis_run}]
+    analysis_run:
+      action: measure
+      purpose: analysis
+      next: [{else: labels}]
+    labels:
+      action: check
+      check: exploratory_labels
+      next: [{else: replicate}]
+    replicate:
+      action: measure
+      purpose: replication
+      next: [{else: interpret}]
+    interpret:
+      action: evaluate
+      agent: evaluator
+      schema: InterpretationOut
+      assignment: "Answer each research question and judge each hypothesis from the preregistration and the measurement records only; report every failed run."
+      next: [{else: rule_check}]
+    rule_check:
+      action: check
+      check: interpretation_vs_rule
+      next:
+        - {if: verified, to: claims_check}
+        - {if: repairs_left, to: interpret}
+        - {else: exhausted}
+    claims_check:
+      action: check
+      check: report_claims
+      next:
+        - {if: verified, to: write}
+        - {if: repairs_left, to: interpret}
+        - {else: exhausted}
+    write:
+      action: report
+      next:
+        - {if: "answered & supported & replicated", to: done}
+        - {else: negative}
+    done: {action: end, outcome: completed}
+    negative: {action: end, outcome: negative_result}
+    design_rejected: {action: end, outcome: resources_exhausted}
+    exhausted: {action: end, outcome: resources_exhausted}
+    beyond_envelope: {action: end, outcome: external_blocker}
+    blocked: {action: end, outcome: external_blocker}

@@ -1,0 +1,448 @@
+// harness/ui/page/trash.js
+// Purpose: The sidebar conversations' ⋯ menu, deleting a conversation (its confirmation, Undo and
+//   the refusal of unfinished work), Pin, Trash, and the conversation settings in Settings, Appearance.
+// Used by: inlined into the page by harness.ui.server.page_bytes; index.html rowFor (convMenuFor),
+//   paintSidebar (paintTrashLink), drawSession (trashNote, goneConversation), runHeader (runHoldNote),
+//   conversationMenu (convMenuExtra) and drawAppearance (convSettingsCard, drawTrash).
+//
+// The menu opens from the row's "⋯" button (it slides in on hover or focus; always shown on touch
+// screens and phones) and from the keyboard with Shift+F10 or the context menu key on a focused row;
+// the arrow keys, Home and End move in it, and Escape closes it. Every change is one POST to the server
+// (harness.ui.conversation_care), and the list is then read again: the page decides nothing. Deleting
+// moves the conversation to Trash; Undo or Restore brings it back; deleting it permanently always asks.
+
+const TRASH_CSS = `
+.conv{position:relative}
+.conv .conv-more{flex:none;align-self:center;display:flex;align-items:center;justify-content:center;
+  width:0;height:26px;margin:-4px 0 -4px -9px;overflow:hidden;opacity:0;border-radius:var(--r-box);color:var(--dim);
+  font-size:16px;line-height:1;transition:width .18s ease,margin .18s ease,opacity .14s ease}
+/* Hidden, it takes no room (its negative margin cancels the row's gap). On hover, focus or while its
+   menu is open, the ⋯ slides in and the title gives way to it. */
+.conv:hover .conv-more,.conv:focus-within .conv-more,.conv.menu-open .conv-more{width:26px;margin:-4px -4px -4px 0;opacity:1}
+.conv .conv-more:hover{background:var(--line-soft);color:var(--ink)}
+.conv .conv-more::before{content:"\\22EF"}
+@media (hover:none),(max-width:860px){.conv .conv-more{width:26px;margin:-4px -4px -4px 0;opacity:1}}
+@media (prefers-reduced-motion:reduce){.conv .conv-more{transition:none}}
+.conv .pin-mark{color:var(--dim);margin-right:5px;display:inline-block;vertical-align:-1px}
+.convmenu{position:fixed;z-index:60;min-width:220px;max-width:calc(100vw - 16px);background:var(--raised);
+  border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-md);padding:6px;list-style:none;margin:0}
+.convmenu .menu-item{display:block}
+.convmenu .menu-item.danger{color:var(--st-failed)}
+.convmenu hr{border:0;border-top:1px solid var(--line-soft);margin:4px 2px}
+.trash-toast .tb{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.trash-toast .undo{flex:none}
+/* A phone's open list covers the page: a toast about it shows above it. */
+@media (max-width:860px){body.nav-open .toasts{position:fixed;z-index:45}}
+button.danger{color:var(--st-failed);border-color:currentColor}
+button.primary.danger{background:var(--st-failed);border-color:var(--st-failed);color:#fff}
+.del-why{margin:0 0 8px;font-size:14px}
+.del-check{display:flex;gap:8px;align-items:baseline;font-size:14px;margin-top:10px}
+.blockers{margin:0;padding-left:18px;display:grid;gap:8px;font-size:14px}
+.blockers .todo{color:var(--dim)}
+.trash-link{display:block;margin:4px 8px 12px;padding:6px 10px;border-radius:var(--r-box);color:var(--dim);
+  text-decoration:none;font-size:13px}
+.trash-link:hover,.trash-link[aria-current=page]{background:var(--panel);color:var(--ink)}
+.trash-link[hidden]{display:none}
+.trash-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.trash-item{border:1px solid var(--line);border-radius:var(--r-box);padding:10px 12px;display:flex;gap:10px;
+  align-items:center;flex-wrap:wrap}
+.trash-item .ti{flex:1 1 220px;min-width:0}
+.trash-item .tn{font-weight:500;overflow-wrap:anywhere}
+.trash-item .tm{font-size:12.5px;color:var(--dim)}
+.trash-item .ta{display:flex;gap:8px;flex-wrap:wrap}
+.cleanup-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
+.cleanup-row select,.cleanup-row input{width:auto}
+.cleanup-row input{max-width:110px}
+.cleanup-preview{font-size:14px}
+.trash-note{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.gone-runs{list-style:none;margin:4px 0 14px;padding:0}
+`;
+(() => { const s = document.createElement('style'); s.id = 'trash-css'; s.textContent = TRASH_CSS; document.head.append(s); })();
+
+// The conversation settings as the server last said them (GET /api/conversation-settings).
+let convSettings = null;
+// Reads the conversation settings again. Returns them (the last known ones when the read fails).
+async function loadConvSettings(){
+  try { const r = await api('/api/conversation-settings'); if (r && 'ask_before_delete' in r) convSettings = r; }
+  catch (e) { /* the last known settings stay */ }
+  return convSettings || {ask_before_delete: true, auto_cleanup: false, auto_cleanup_days: 30,
+    choices: [7, 30, 60, 90, 180], min: 1, max: 3650, retention_days: 30, trash_count: 0};
+}
+// The store record of conversation cid (page/projects.js), or {}.
+const convRec = cid => projMeta.byId.get(cid) || {};
+
+// ------------------------------------------------------------------ the menu
+// The menu items for sidebar item it (the row itself opens it): Rename, Pin or Unpin, the project items of its
+// conversation (page/projects.js projMenuItems), and Delete conversation; a run started from a terminal (no
+// conversation: its own entry) has Delete run, by the same rules. Each {id, label, run, danger, title, aria}.
+function convMenuItems(it){
+  const cid = it.cid || it.id, session = it.kind === 'session', own = it.kind === 'run' && !it.parent && cid === it.id;
+  const items = [];
+  for (const x of projMenuItems(cid)) items.push({...x, id: 'cm-' + x.id.replace(/^menu-/, '')});
+  if (session) {
+    const pinned = !!convRec(cid).pinned;
+    items.splice(1, 0, {id: 'cm-pin', label: pinned ? 'Unpin' : 'Pin', run: () => pinConversation(cid, !pinned)});
+    items.push({id: 'cm-delete', label: 'Delete conversation', danger: true, run: () => deleteConversation(cid)});
+  } else if (own) items.push({id: 'cm-delete', label: 'Delete run', danger: true, run: () => deleteConversation(cid, true)});
+  return items;
+}
+// The items a conversation's own ⋯ menu (index.html conversationMenu) adds: Pin or Unpin, and Delete.
+function convMenuExtra(cid){
+  const pinned = !!convRec(cid).pinned;
+  return [{id: 'menu-pin', label: pinned ? 'Unpin' : 'Pin', run: () => pinConversation(cid, !pinned)},
+    {id: 'menu-delete', label: 'Delete conversation', run: () => deleteConversation(cid)}];
+}
+// Opens the context menu for sidebar item it from row (the targeted row), at (x, y) or under the row
+// when no point is given. Focus moves into the menu and comes back to the row when it closes.
+function openConvMenu(row, it, x, y){
+  closeConvMenu();
+  const menu = el('ul', 'convmenu'); menu.id = 'conv-menu'; menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Actions for ' + (it.label || 'this conversation')); menu.dataset.part = 'conv-menu';
+  menu.dataset.target = it.cid || it.id;
+  const items = convMenuItems(it);
+  items.forEach((m, i) => {
+    if (m.danger && i) { const sep = el('li'); sep.setAttribute('role', 'separator'); sep.append(el('hr')); menu.append(sep); }
+    const li = el('li'); li.setAttribute('role', 'none');
+    const b = el('button', 'menu-item' + (m.danger ? ' danger' : ''), m.label); b.type = 'button'; b.id = m.id;
+    b.setAttribute('role', 'menuitem'); b.tabIndex = -1;
+    // A shortened label keeps its whole text as the tooltip and the accessible name.
+    if (m.title) b.title = m.title;
+    if (m.aria) b.setAttribute('aria-label', m.aria);
+    b.onclick = e => { e.preventDefault(); e.stopPropagation(); closeConvMenu(false); m.run(); };
+    li.append(b); menu.append(li);
+  });
+  document.body.append(menu);
+  row.classList.add('menu-open');
+  const r = row.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+  const px = x == null ? r.right - w : x, py = y == null ? r.bottom + 2 : y;
+  menu.style.left = Math.max(8, Math.min(px, innerWidth - w - 8)) + 'px';
+  menu.style.top = Math.max(8, py + h > innerHeight - 8 ? py - h : py) + 'px';
+  const buttons = () => [...menu.querySelectorAll('button')];
+  menu.addEventListener('keydown', e => {
+    const bs = buttons(), i = bs.indexOf(document.activeElement);
+    const go = j => { e.preventDefault(); bs[(j + bs.length) % bs.length].focus(); };
+    if (e.key === 'ArrowDown') go(i + 1); else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0); else if (e.key === 'End') go(bs.length - 1);
+    // Escape closes the menu only, not the phone's list behind it.
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeConvMenu(true); }
+    else if (e.key === 'Tab') { e.preventDefault(); closeConvMenu(true); }
+  });
+  const st = convMenuState = {menu, row, away: e => { if (!menu.contains(e.target)) closeConvMenu(false); }};
+  // A press elsewhere closes it: listened for after this event, and only while this menu is still
+  // the open one.
+  setTimeout(() => { if (convMenuState !== st) return;
+    document.addEventListener('pointerdown', st.away, true); }, 0);
+  buttons()[0].focus();
+  return menu;
+}
+let convMenuState = null;
+// Closes the open menu; refocus puts focus back on the row it was opened from.
+function closeConvMenu(refocus){
+  const st = convMenuState; if (!st) return;
+  convMenuState = null;
+  st.menu.remove(); st.row.classList.remove('menu-open');
+  document.removeEventListener('pointerdown', st.away, true);
+  if (refocus && document.contains(st.row)) st.row.focus();
+}
+// Gives sidebar row (item it) its menu: the row's "⋯" button (shown on hover or focus, always on
+// touch screens and phones), and Shift+F10 or the context menu key on a focused row. mark false
+// leaves out the pin mark (a run's row, whose menu is its conversation's).
+function convMenuFor(row, it, mark = true){
+  row.setAttribute('aria-keyshortcuts', 'Shift+F10');
+  // Its "⋯" is drawn by CSS, so the row's text stays its title and state.
+  const more = el('span', 'conv-more'); more.dataset.part = 'conv-more'; more.setAttribute('aria-hidden', 'true');
+  more.title = 'More actions';
+  more.onclick = e => { e.preventDefault(); e.stopPropagation(); openConvMenu(row, it); };
+  row.append(more);
+  row.addEventListener('keydown', e => {
+    if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') { e.preventDefault(); e.stopPropagation(); openConvMenu(row, it); }
+  });
+  if (mark && it.kind === 'session' && it.pinned) {
+    const l = row.querySelector('.l'); if (l) l.prepend(pinMark());
+  }
+}
+
+// The pin mark on a pinned conversation's row: a small pin, named for screen readers, with no text
+// of its own (the row's text stays its title).
+function pinMark(){
+  const box = el('span', 'pin-mark'); box.setAttribute('role', 'img'); box.setAttribute('aria-label', 'Pinned');
+  box.title = 'Pinned: never deleted automatically';
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '12'); svg.setAttribute('height', '12');
+  svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.2'); svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+  const path = document.createElementNS(ns, 'path'); path.setAttribute('d', 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8'); svg.append(path);
+  box.append(svg);
+  return box;
+}
+
+// ------------------------------------------------------------------ pin and delete
+// Pins or unpins conversation cid (POST /api/session/<cid>/pin), then redraws the list.
+async function pinConversation(cid, pinned){
+  const r = await post('/api/session/' + cid + '/pin', {pinned}).catch(() => ({error: 'Could not reach Haskap.'}));
+  await projLoad(); paintSidebar(false);
+  projToast(r.error ? r.error : pinned ? 'Pinned. It is never deleted automatically.' : 'Unpinned.');
+}
+// Whether a run of conversation cid (linked to it, or one of its recorded runs) has a change that
+// waits for an approval decision, as harness.decide.conversation_trash.blockers reads the run list:
+// deleting leaves it unapproved.
+function convHasUnapproved(cid){
+  const own = new Set(((sidebarData.sessions || []).find(x => x.session_id === cid) || {}).run_ids || []);
+  return (sidebarData.runs || []).some(r => (r.session_id === cid || own.has(r.run_id)) && (r.phase || {}).phase === 'awaiting'
+    && (r.phase || {}).action === 'approve' && !['published', 'pushed', 'prepared'].includes((r.publication || {}).state));
+}
+const NOT_APPROVED = 'Its change was not approved. Nothing is published.';
+// Deletes conversation cid (run: a run started from a terminal, its own entry): asks first unless
+// "Don't ask me again" was chosen.
+async function deleteConversation(cid, run){
+  const conf = await loadConvSettings();
+  if (conf.ask_before_delete === false) return trashConversation(cid, false);
+  const title = projTitle(cid) || (run ? 'this run' : 'this conversation');
+  const {wrap, body, foot, close} = sheet(run ? 'Delete this run?' : 'Delete this conversation?', 'delete-sheet');
+  wrap.dataset.part = 'delete-dialog';
+  const days = conf.retention_days || 30;
+  body.append(el('p', 'del-why', '“' + title + '” moves to Trash. You can restore it from Trash for ' + days + ' days. '
+      + (run ? 'After that, Haskap no longer lists it.' : 'After that, Haskap deletes its messages and attached files.')),
+    el('p', 'del-why dim', (run ? 'Its record, evidence and Git records are kept.' : 'Its runs, their evidence and Git records are kept.')
+      + ' Deleting approves, publishes or stops nothing, and while it is in Trash nothing of '
+      + (run ? 'it' : 'its runs') + ' can be approved, published or continued.'));
+  if (convHasUnapproved(cid)) { const n = el('p', 'del-why', NOT_APPROVED); n.dataset.part = 'delete-unapproved'; body.append(n); }
+  const lab = el('label', 'del-check'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'delete-dont-ask';
+  lab.append(cb, ' Don’t ask me again when deleting conversations.'); body.append(lab);
+  body.append(el('p', 'dim', 'You can turn asking back on in Settings, Appearance.'));
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'delete-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', 'Delete'); del.type = 'button'; del.id = 'delete-confirm';
+  del.onclick = async () => { del.disabled = true; cancel.disabled = true; del.textContent = 'Deleting…';
+    const ok = await trashConversation(cid, cb.checked); if (ok !== null) close(); else { del.disabled = false; cancel.disabled = false; del.textContent = 'Delete'; } };
+  foot.append(cancel, del);
+  setTimeout(() => cancel.focus(), 0);
+}
+// Moves conversation cid to Trash (POST /api/session/<cid>/trash; dontAsk saves "Don't ask me again").
+// Then the list is read again, the conversation is closed when open, and a toast offers Undo. Refused:
+// the reasons are shown (unfinished work) or a toast says why.
+// Returns: true when moved, false when refused, null when Haskap could not be reached.
+async function trashConversation(cid, dontAsk){
+  let r; try { r = await post('/api/session/' + cid + '/trash', {dont_ask: !!dontAsk}); }
+  catch (e) { projToast('Could not reach Haskap. Nothing was deleted.'); return null; }
+  if (r.kind === 'blocked') { showBlockers(r); return false; }
+  if (!r.trashed) { projToast(r.error || 'The conversation was not deleted.'); return false; }
+  if (dontAsk && convSettings) convSettings.ask_before_delete = false;
+  await projLoad(); paintSidebar(false);
+  // Its own page closes; one of its runs open stays, and says it is in Trash (runHoldNote).
+  if (view.kind === 'session' && view.id === cid) open('none');
+  else if (view.kind === 'run') { lastLiveKey = ''; render(); }
+  undoToast(cid, r.title || 'Conversation', (r.unapproved || []).length ? NOT_APPROVED : '');
+  return true;
+}
+// The toast after a deletion: what moved to Trash (and note, when given), with Undo. Gone after 12 s.
+function undoToast(cid, title, note){
+  const t = el('div', 'toast trash-toast'); t.setAttribute('role', 'status'); t.dataset.part = 'trash-toast';
+  const body = el('div', 'tb'); const words = el('span', null, 'Moved to Trash: ' + title + '.' + (note ? ' ' + note : ''));
+  const undo = el('button', 'ghost small undo', 'Undo'); undo.type = 'button'; undo.id = 'trash-undo';
+  undo.onclick = async e => { e.stopPropagation(); undo.disabled = true; t.remove();
+    const r = await post('/api/session/' + cid + '/restore', {}).catch(() => ({error: 'Could not reach Haskap.'}));
+    await projLoad(); paintSidebar(false); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); };
+  body.append(words, undo);
+  const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss');
+  x.onclick = e => { e.stopPropagation(); t.remove(); };
+  t.append(body, x); t.onclick = e => { if (e.target === t) t.remove(); };
+  $('#toasts').append(t); announce('Moved to Trash: ' + title + '. Undo is available.');
+  setTimeout(() => t.remove(), 12000);
+}
+// The refusal of a deletion while work is unfinished: each reason, what to do, and a link to its run.
+function showBlockers(r){
+  const {wrap, body, foot, close} = sheet('This conversation cannot be deleted now', 'blocked-sheet');
+  wrap.dataset.part = 'delete-blocked';
+  body.append(el('p', 'del-why', 'Finish or stop this first. Deleting never approves, publishes or stops anything.'));
+  const ul = el('ul', 'blockers');
+  for (const b of r.blockers || []) {
+    const li = el('li'); li.dataset.state = b.state; li.append(el('div', null, b.words), el('div', 'todo', b.todo));
+    if (b.run_id) { const a = el('a', null, 'Open the run'); a.href = '#run/' + b.run_id;
+      a.onclick = e => { e.preventDefault(); close(); open('run', b.run_id); }; li.append(a); }
+    ul.append(li);
+  }
+  body.append(ul);
+  const ok = el('button', 'primary', 'OK'); ok.type = 'button'; ok.onclick = close; foot.append(ok);
+}
+
+// ------------------------------------------------------------------ Trash
+// The sidebar's link to Trash, shown only when Trash holds something, with how many.
+function paintTrashLink(){
+  const a = $('#nav-trash'); if (!a) return;
+  let n = 0; for (const c of projMeta.byId.values()) if (c.trashed_at && c.kind === 'session') n++;
+  a.hidden = !n; a.textContent = 'Trash (' + n + ')';
+  a.setAttribute('aria-label', 'Trash: ' + n + (n === 1 ? ' conversation' : ' conversations'));
+  if (view.kind === 'settings' && view.tab === 'trash') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+}
+// Opens Trash (Settings, Appearance, Trash).
+function openTrash(){ open('settings', 'appearance', 'trash'); }
+// A note at the top of a conversation in Trash, with Restore. Returns the element, or null.
+function trashNote(cid){
+  const c = convRec(cid); if (!c.trashed_at) return null;
+  const n = el('div', 'conv-note warn trash-note'); n.dataset.part = 'trashed-note';
+  n.append(el('span', null, 'This conversation is in Trash. Restore it to continue.'));
+  const b = el('button', 'small', 'Restore'); b.type = 'button'; b.id = 'trashed-restore';
+  b.onclick = async () => { b.disabled = true; const r = await post('/api/session/' + cid + '/restore', {}).catch(() => ({}));
+    await projLoad(); paintSidebar(false); render(); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); };
+  n.append(b); return n;
+}
+// The note at the top of a run whose conversation (or which itself, started from a terminal) is in Trash,
+// with Restore, or was deleted permanently (lv.conversation_hold: harness.ui.conversation_care.run_hold).
+// The server refuses every write to such a run but Stop; the note says why. Returns the element, or null.
+function runHoldNote(lv){
+  const h = lv.conversation_hold; if (!h || !h.state) return null;
+  const n = el('div', 'conv-note warn trash-note'); n.dataset.part = 'run-hold'; n.dataset.state = h.state;
+  const what = h.kind === 'run' ? 'This run' : 'This run’s conversation' + (h.title ? ' “' + h.title + '”' : '');
+  if (h.state === 'deleted') {
+    n.append(el('span', null, what + ' was deleted permanently. Its record stays readable; it can no longer be approved, published or continued.'));
+    return n;
+  }
+  n.append(el('span', null, what + ' is in Trash. Restore it to approve, publish or continue this run.'));
+  const b = el('button', 'small', 'Restore'); b.type = 'button'; b.dataset.part = 'run-hold-restore';
+  b.onclick = async () => { b.disabled = true; const r = await post('/api/session/' + h.conversation_id + '/restore', {}).catch(() => ({}));
+    await projLoad(); paintSidebar(false); lastLiveKey = ''; render(); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); };
+  n.append(b); return n;
+}
+// The page of a conversation that cannot be read (GET /api/session/<id> answered 404, s.error): deleted
+// permanently, with the runs it kept, or not found; no composer (updateComposer). Draws it into th.
+function goneConversation(th, s){
+  $('#title').textContent = s.kind === 'deleted' ? 'Conversation deleted' : 'Conversation not found';
+  const n = el('div', 'empty'); n.dataset.part = 'conversation-gone'; n.dataset.kind = s.kind || 'missing';
+  n.append(el('p', null, s.kind === 'deleted' ? s.error : 'This conversation does not exist. It may have been deleted.'));
+  const runs = s.runs || [];
+  if (runs.length) { const ul = el('ul', 'gone-runs');
+    for (const r of runs) { const li = el('li'), a = el('a', null, r.label || 'Its run'); a.href = '#run/' + r.run_id;
+      a.onclick = e => { e.preventDefault(); open('run', r.run_id); }; li.append(a); ul.append(li); }
+    n.append(el('p', 'dim', runs.length === 1 ? 'Its run is kept:' : 'Its runs are kept:'), ul); }
+  const back = el('button', null, 'New conversation'); back.type = 'button'; back.onclick = () => open('none');
+  n.append(back); th.append(n);
+}
+// When something was deleted, in words: "19 Oct 2026".
+function trashDay(ts){ const d = new Date(ts); return isNaN(d) ? '' : d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
+// Draws Trash into page (GET /api/trash): each conversation with when it was deleted, by whom, when it
+// is deleted permanently, Restore and Delete permanently; or "Trash is empty".
+async function drawTrash(page){
+  const back = el('button', 'ghost back', '← Appearance'); back.type = 'button'; back.id = 'trash-back';
+  back.onclick = () => open('settings', 'appearance');
+  const h = el('h3', null, 'Trash'); h.id = 'trash-heading'; h.tabIndex = -1;
+  const box = el('section', 'pcard'); box.setAttribute('aria-labelledby', 'trash-heading'); box.dataset.part = 'trash';
+  box.append(h);
+  page.append(back, box);
+  let r; try { r = await api('/api/trash'); } catch (e) { box.append(el('p', 'problem', 'Trash could not be read.')); return; }
+  box.append(el('p', 'dim', 'Conversations stay here for ' + r.retention_days + ' days, then Haskap deletes them permanently. '
+    + 'Their runs, evidence and Git records are kept.'));
+  if (!r.items.length) { box.append(el('p', null, 'Trash is empty.')); return; }
+  const ul = el('ul', 'trash-list');
+  for (const it of r.items) {
+    const li = el('li', 'trash-item'); li.dataset.part = 'trash-item'; li.dataset.id = it.id;
+    const info = el('div', 'ti');
+    info.append(el('div', 'tn', it.title));
+    const who = it.by === 'automatic cleanup' ? 'by automatic cleanup' : '';
+    info.append(el('div', 'tm', ['Moved to Trash ' + trashDay(it.trashed_at) + (who ? ' ' + who : ''),
+      it.project_name ? 'Project ' + it.project_name : '',
+      it.days_left <= 0 ? 'Deleted permanently soon' : 'Deleted permanently in ' + it.days_left + (it.days_left === 1 ? ' day' : ' days')]
+      .filter(Boolean).join(' · ')));
+    const acts = el('div', 'ta');
+    const rs = el('button', 'small', 'Restore'); rs.type = 'button'; rs.dataset.part = 'trash-restore';
+    rs.onclick = async () => { rs.disabled = true; const x = await post('/api/session/' + it.id + '/restore', {}).catch(() => ({}));
+      await projLoad(); paintSidebar(false); projToast(x.restored ? 'Restored: ' + it.title + '.' : (x.error || 'Not restored.')); render(); };
+    const del = el('button', 'small danger', 'Delete permanently'); del.type = 'button'; del.dataset.part = 'trash-purge';
+    del.onclick = () => purgeDialog(it);
+    acts.append(rs, del); li.append(info, acts); ul.append(li);
+  }
+  box.append(ul);
+  // Not when a dialog opened meanwhile: it keeps the focus.
+  setTimeout(() => { if (!document.querySelector('.modal')) h.focus(); }, 0);
+}
+// Asks, always, before deleting conversation it permanently (POST /api/session/<id>/purge {confirm}).
+function purgeDialog(it){
+  const {wrap, body, foot, close} = sheet('Delete permanently?', 'purge-sheet'); wrap.dataset.part = 'purge-dialog';
+  const run = it.kind === 'run';
+  body.append(el('p', 'del-why', '“' + it.title + '”' + (run ? ' is no longer listed, and it can no longer be approved, published or continued.'
+      : ' and its messages and attached files are deleted, and its runs can no longer be approved, published or continued.') + ' You cannot undo this.'),
+    el('p', 'del-why dim', run ? 'Its record, evidence and Git records are kept.' : 'Its runs, their evidence and Git records are kept.'));
+  if (convHasUnapproved(it.id)) { const n = el('p', 'del-why', NOT_APPROVED); n.dataset.part = 'delete-unapproved'; body.append(n); }
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'purge-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', 'Delete permanently'); del.type = 'button'; del.id = 'purge-confirm';
+  del.onclick = async () => { del.disabled = true; cancel.disabled = true;
+    const r = await post('/api/session/' + it.id + '/purge', {confirm: true}).catch(() => ({error: 'Could not reach Haskap.'}));
+    close(); if (r.kind === 'blocked') { showBlockers(r); return; }
+    await projLoad(); paintSidebar(false); projToast(r.deleted ? 'Deleted permanently.' : (r.error || 'Not deleted.')); render(); };
+  foot.append(cancel, del);
+  setTimeout(() => cancel.focus(), 0);
+}
+
+// ------------------------------------------------------------------ settings
+// Settings, Appearance: "Ask before deleting conversations", "Automatically delete inactive
+// conversations" with its number of days (a choice or a custom number, checked by the server), the
+// server's preview of what it would move now, and the link to Trash. Kept on the server for the owner.
+function convSettingsCard(){
+  const f = el('fieldset', 'pcard'); f.append(el('legend', null, 'Conversations')); f.dataset.part = 'conversation-settings';
+  const askLab = el('label', 'check'); const ask = el('input'); ask.type = 'checkbox'; ask.id = 'ask-before-delete';
+  askLab.append(ask, ' Ask before deleting conversations');
+  const autoLab = el('label', 'check'); const auto = el('input'); auto.type = 'checkbox'; auto.id = 'auto-cleanup';
+  autoLab.append(auto, ' Automatically delete inactive conversations');
+  const row = el('div', 'cleanup-row'); row.dataset.part = 'cleanup-days';
+  const selLab = el('label', null, 'Move to Trash after'); selLab.htmlFor = 'cleanup-days';
+  const sel = el('select'); sel.id = 'cleanup-days';
+  const custom = el('input'); custom.type = 'number'; custom.id = 'cleanup-custom'; custom.min = '1'; custom.max = '3650'; custom.step = '1';
+  custom.setAttribute('aria-label', 'Days without activity'); custom.hidden = true; custom.inputMode = 'numeric';
+  row.append(selLab, sel, custom, el('span', 'dim', 'days without activity'));
+  const err = el('div', 'problem'); err.id = 'cleanup-error'; err.setAttribute('role', 'alert'); err.hidden = true;
+  const prev = el('div', 'cleanup-preview'); prev.id = 'cleanup-preview'; prev.setAttribute('role', 'status');
+  const note = el('div', 'dim', 'Activity is a message, a task, a run, a decision or another action of yours. Pinned conversations and conversations with unfinished work or a change waiting for your approval are never deleted automatically. Deleted conversations stay in Trash for 30 days.');
+  const link = el('a', 'small', 'Open Trash'); link.href = '#settings/appearance/trash'; link.id = 'open-trash';
+  link.onclick = e => { e.preventDefault(); openTrash(); };
+  f.append(askLab, autoLab, row, err, prev, note, link);
+  let conf = null, seq = 0;
+  // The days chosen now: a choice, or the custom number as typed.
+  const days = () => sel.value === 'custom' ? custom.value.trim() : sel.value;
+  // Saves changes (POST /api/conversation-settings); a refusal is shown and nothing changes.
+  const save = async changes => {
+    const r = await post('/api/conversation-settings', changes).catch(() => ({error: 'Could not reach Haskap.'}));
+    if (r.error) { err.textContent = r.error; err.hidden = false; return null; }
+    err.hidden = true; conf = convSettings = r; paint(); return r;
+  };
+  // Asks the server what a cleanup of the chosen days would move now, and says it.
+  const preview = async () => {
+    const mine = ++seq, d = days();
+    let r; try { r = await api('/api/conversation-settings/preview?days=' + encodeURIComponent(d)); } catch (e) { return null; }
+    if (mine !== seq) return null;
+    if (r.error) { err.textContent = r.error; err.hidden = false; prev.textContent = ''; return null; }
+    err.hidden = true; prev.textContent = (auto.checked ? '' : 'If turned on: ') + r.words; return r;
+  };
+  // Draws the controls from conf.
+  const paint = () => {
+    ask.checked = conf.ask_before_delete !== false; auto.checked = !!conf.auto_cleanup;
+    const choices = conf.choices || [7, 30, 60, 90, 180];
+    if (!sel.options.length) {
+      for (const c of choices) { const o = el('option', null, String(c)); o.value = String(c); sel.append(o); }
+      const o = el('option', null, 'Custom…'); o.value = 'custom'; sel.append(o);
+    }
+    const d = conf.auto_cleanup_days || 30;
+    if (choices.includes(d) && sel.value !== 'custom') sel.value = String(d);
+    else { sel.value = 'custom'; if (document.activeElement !== custom) custom.value = String(d); }
+    custom.hidden = sel.value !== 'custom';
+    link.textContent = 'Open Trash' + (conf.trash_count ? ' (' + conf.trash_count + ')' : '');
+  };
+  ask.onchange = async () => { ask.disabled = true; const r = await save({ask_before_delete: ask.checked}); ask.disabled = false;
+    if (!r) ask.checked = !ask.checked; else announce(ask.checked ? 'Haskap asks before deleting a conversation.' : 'Haskap deletes without asking. Undo stays available.'); };
+  auto.onchange = async () => {
+    auto.disabled = true;
+    const p = await preview();
+    if (!p && auto.checked) { auto.checked = false; auto.disabled = false; return; }
+    const r = await save(auto.checked ? {auto_cleanup: true, auto_cleanup_days: days()} : {auto_cleanup: false});
+    auto.disabled = false; if (!r) { auto.checked = !auto.checked; return; }
+    await preview(); announce(auto.checked ? 'Automatic deletion on. ' + prev.textContent : 'Automatic deletion off.');
+  };
+  sel.onchange = async () => { custom.hidden = sel.value !== 'custom'; if (sel.value === 'custom') { custom.focus(); return; }
+    if (await preview() && auto.checked) await save({auto_cleanup_days: days()}); };
+  custom.onchange = async () => { if (await preview() && auto.checked) await save({auto_cleanup_days: days()}); };
+  loadConvSettings().then(c => { conf = c; paint(); preview(); });
+  return f;
+}
+
+// The sidebar's Trash link opens Trash in the page (no reload), painted now in case the sidebar was
+// drawn before this script ran.
+(() => { const a = document.getElementById('nav-trash'); if (a) a.onclick = e => { e.preventDefault(); openTrash(); };
+  paintTrashLink(); })();

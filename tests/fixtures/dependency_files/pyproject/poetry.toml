@@ -1,0 +1,23 @@
+[tool.poetry]
+name = "ledger-service"
+version = "1.2.0"
+description = "Ledger reconciliation service"
+authors = ["Example Maintainer <maintainer@example.org>"]
+readme = "README.md"
+packages = [{include = "ledger_service"}]
+
+[tool.poetry.dependencies]
+python = "^3.11"
+fastapi = "^0.111.0"
+sqlalchemy = {version = "^2.0.30", extras = ["asyncio"]}
+ledger-core = {git = "https://example.org/ledger/ledger-core.git", tag = "v0.4.1"}
+
+[tool.poetry.group.test.dependencies]
+pytest = "^8.2.0"
+
+[tool.poetry.dev-dependencies]
+black = "^24.4.2"
+
+[build-system]
+requires = ["poetry-core>=1.9.0"]
+build-backend = "poetry.core.masonry.api"

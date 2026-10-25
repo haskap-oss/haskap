@@ -1,0 +1,27 @@
+{
+ "criteria": [
+  {
+   "id": "clarity",
+   "score": 5,
+   "evidence": [
+    {
+     "ref": "README.md:3",
+     "quote": "Prints a greeting."
+    }
+   ],
+   "failing_examples": [
+    "--shout is not explained",
+    "the example's output does not match"
+   ]
+  }
+ ],
+ "generic_flags": [],
+ "completion": {
+  "claims_done": [],
+  "evidence": [
+   "README.md:3"
+  ],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

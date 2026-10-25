@@ -1,0 +1,13 @@
+{
+  "name": "@ledger/api",
+  "version": "1.4.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@ledger/shared": "workspace:*",
+    "fastify": "^4.24.3"
+  }
+}

@@ -1,0 +1,1641 @@
+# harness/runtime/proxy.py
+# Purpose: The loopback egress proxy for model calls: holds the provider keys, decides, reserves, forwards and records each request.
+# Used by: harness.lifecycle, harness.agents.roles, harness.agents.sdk_stages, harness.cli,
+#   harness.research.search, scripts/live_check.py.
+# Agents hold no provider key. Every model call made through Haskap's own model clients
+# leaves through this proxy, which holds the real keys and records what went out, so a
+# call is metered by construction. A minted hx- token is useless anywhere but here: an
+# agent that reached a provider directly would have no credential to send. Provider
+# runtimes (Claude Code, Codex, Kimi Code) are not covered here: harness.subscription.
+# Scope: model calls only. What an agent's terminal reaches is decided by
+# harness.runtime.terminal_net; where it is open this is not an egress boundary: the
+# agent can still reach the internet, only not with a provider credential.
+# What is changed in a request: the agent's token is replaced by the provider's
+# credential headers (Adapter.headers) and only the client headers the route documents
+# are passed on; an API request's output limit is lowered to what its bounds and its
+# reservation cover (in the provider's own field where it documents one); on the OpenAI
+# Responses route a tool result's parts are merged into one function_call_output
+# (one_output_per_call); a streamed Chat Completions request is asked to report usage in
+# its last chunk, or, for a provider that reports it unasked (Z.ai), has the client's
+# stream_options dropped; a request with tools asks for tool_stream where the provider
+# documents it (Z.ai). A redirect is never followed (it would carry the key elsewhere).
+# A streamed answer is passed on one server-sent event at a time and accounted from its
+# own events (_Handler._relay), reserved and limited before it is sent like a whole one.
+# Tokens are minted per LLM client (harness.agents.roles.build_llm). Each carries a
+# public grant_id written to the proxy log and returned to the caller for the role's
+# record; the token stays in this process. The grant map lives in memory and dies with
+# the proxy.
+
+from __future__ import annotations
+
+import contextlib
+import functools
+import http.client
+import json
+import os
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Self
+
+from harness import providers
+from harness.paths import env
+from harness.providers import limits, wire
+
+# Where each adapter's requests go, from the provider registry. A dict so a
+# stand-in can point an adapter at a local listener (tests, the demo).
+UPSTREAM = {a.id: a.base_url for a in providers.registry().values() if a.protocols}
+
+# A grant minted without an adapter is routed by its path to Anthropic or
+# OpenAI (classify_route). A grant with an
+# adapter is routed by the adapter, never by the path: Kimi's endpoints use
+# OpenAI's paths, and a path alone would send them to OpenAI with its key.
+ROUTES = {
+    "/v1/messages": "anthropic",
+    "/chat/completions": "openai",
+    "/responses": "openai",
+}
+KEY_ENV = {a.id: a.env for a in providers.registry().values() if a.env}
+
+
+# Returns: The pre-adapter provider for a request path (query ignored) from ROUTES, or
+#   None when the path is not one of them.
+def classify_route(path: str) -> str | None:
+    bare = path.split("?", 1)[0]
+    return ROUTES.get(bare)
+
+
+# Who a minted token belongs to: attribution, not authorization. role and builder_id
+# are copied onto each CallRecord and never compared with the route. What limits a grant
+# is its adapter (a grant with one reaches only that provider route, whatever path the
+# request uses; one without is routed by path, ROUTES) and its auth, on which every
+# request is decided (dispatch_gate). A grant is never withdrawn or expired: nothing
+# removes one (a disconnected route's key is dropped instead, drop_route) and issued_at
+# is stored but read by nothing, so every token stays valid until the proxy stops.
+# grant_id is the grant's public name, carried by the proxy log and the role's record;
+# the token is carried by neither.
+@dataclass
+class Grant:
+
+    grant_id: str
+    role: str
+    builder_id: str | None = None
+    issued_at: float = field(default_factory=time.time)
+    # The admitted call (harness.record.budget) whose requests these are, or
+    # "" for a client minted outside one.
+    call_id: str = ""
+    # The provider route (harness.providers) every request on this grant
+    # goes to, whatever path it arrives on; "" for a pre-adapter grant.
+    adapter: str = ""
+    # What the call holds for its requests (``dispatch_gate.Authorization``:
+    # its chain position and the allowance approved): each request is
+    # decided on it, with the settings as they are when it is sent.
+    auth: Any = None
+    # The call its requests are for, as the run's request ledger notes them
+    # (``request_limit.call_note`` where the client was made: role, round,
+    # and the loop operation): this thread does not run in that context.
+    note: dict | None = None
+
+
+# One request the proxy saw, as written to proxy.jsonl (call_line). Filled in as the
+# request is handled; recorded once by ProxyState.record.
+@dataclass
+class CallRecord:
+
+    grant_id: str
+    role: str
+    builder_id: str | None
+    provider: str
+    route: str
+    status: int
+    tokens: int = 0
+    reason: str = ""
+    # Whether the request carried its role's instructions: "present",
+    # "altered", "absent" (instructions_in), or "" when not checked (a
+    # refused request, or a body that is not JSON). Only the verdict is logged, never the request.
+    instructions: str = ""
+    # The request's id in requests.jsonl, the call it belongs to, the model it
+    # named, its token counts by category, and their calculated cost at the
+    # run's pinned prices (None when there was no answer to count).
+    request_id: str = ""
+    call_id: str = ""
+    model: str = ""
+    usage: dict[str, int] = field(default_factory=dict)
+    calculated_usd: float | None = None
+    # What was reserved for it before it was sent, its worst case, and the
+    # output limit it was forwarded with.
+    reserved_usd: float | None = None
+    forwarded_output: int = 0
+    exceeded: bool = False
+    # Whether what the provider did with it is unknown (an error that is not
+    # a documented refusal, or an answer with no usage): it stays counted at
+    # its reservation. And whether the answer stopped at its output limit.
+    usage_unknown: bool = False
+    truncated: bool = False
+    # How the request is paid for: "api" (per token, against the run's
+    # allowance) or "subscription" (a membership's usage; no dollars).
+    billing: str = "api"
+    # The model the answer says produced it, where the provider names one.
+    answered_model: str = ""
+    # What an error answer was (harness.providers.limits), or None.
+    failure: dict | None = None
+    # When the request's bytes were written upstream (``time.monotonic``, the
+    # host's clock), under the lease on its connection's switch; None when it
+    # was not sent. And whether the connection was turned off while it was
+    # on its way: sent before the switch was acknowledged, answered after,
+    # its answer kept (a request in flight is never recalled).
+    sent_mono: float | None = None
+    in_flight_when_turned_off: bool = False
+    # The same for a connection disconnected (or signed out of) while the
+    # request was on its way: sent before the disconnection was acknowledged.
+    in_flight_when_disconnected: bool = False
+    ts: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+# Error statuses the providers document as refusing a request before any
+# model work (invalid, unauthorised, not found, too large, rate limited,
+# overloaded): nothing was processed, so nothing is billed. Any other error
+# may come after the work was done, and is not assumed to be free.
+NOT_PROCESSED = frozenset({400, 401, 403, 404, 413, 422, 429, 529})
+
+
+# Returns: Whether an answer stopped at its output limit (wire.truncated).
+def truncated(provider: str, doc) -> bool:
+    return wire.truncated(provider, doc)
+
+
+# Checks whether a request body carries the role's full instructions (system_prompt),
+# the last point at which the harness sees what a provider is sent. The verdict is only
+# recorded on the CallRecord; the request is forwarded whatever it is.
+# Returns: "present" when the whole instructions text is in the body's strings;
+#   "altered" when only the first line of UNTRUSTED_CONTENT_DIRECTIVE is; "absent"
+#   when neither is; "" for an unknown role or a body that is not JSON.
+def instructions_in(role: str, body: bytes) -> str:
+    from harness.agents.prompts import UNTRUSTED_CONTENT_DIRECTIVE, system_prompt
+    from harness.models import Role
+
+    try:
+        told = system_prompt(Role(role))
+        doc = json.loads(body)
+    except (KeyError, ValueError, TypeError):
+        return ""
+    texts: list[str] = []
+
+    # Collects every string in a decoded JSON value into texts, depth first.
+    def walk(v):
+        if isinstance(v, str):
+            texts.append(v)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+    walk(doc)
+    sent = "\n".join(texts)
+    if told in sent:
+        return "present"
+    opening = UNTRUSTED_CONTENT_DIRECTIVE.split("\n", 1)[0]
+    return "altered" if opening in sent else "absent"
+
+
+# The proxy's shared state: the provider keys it holds, the minted grants, the call
+# log, per-call failures and subscription counts, and the upstream sockets of requests
+# in progress. One per Proxy, shared by every handler thread; _lock guards the mutable
+# maps and the log descriptors.
+class ProxyState:
+
+    # Inputs: secrets_map maps key variable names to keys (copied); log_path is proxy.jsonl
+    #   (None: nothing written); ledger is the run's budget ledger (None: requests are only
+    #   recorded, nothing reserved); generations maps routes to the connection generation
+    #   the keys were read under (default: credentials.generations_for).
+    def __init__(
+        self, secrets_map: dict[str, str], log_path: Path | None = None,
+        *, run_id: str = "", ledger=None, generations: dict[str, int] | None = None,
+    ):
+        self._secrets = dict(secrets_map)
+        # The connection generation each route's key was read under
+        # (``credentials.generations_for``): every request carries it, with the
+        # key's fingerprint, to the lease it is sent under, so a key from
+        # before a Disconnect is never sent again (harness.runtime.switchgate).
+        if generations is None:
+            from harness.runtime import credentials
+
+            generations = credentials.generations_for(self._secrets)
+        self.generations = dict(generations)
+        self._grants: dict[str, Grant] = {}
+        self._lock = threading.Lock()
+        self.calls: list[CallRecord] = []
+        self.log_path = log_path
+        self.run_id = run_id
+        # The run's ledger, asked before each request is forwarded and told
+        # what each one cost (harness.record.budget). None: requests are only
+        # recorded.
+        self.ledger = ledger
+        # Opened once and kept, like the audit log's: a mode an agent changes
+        # after the first call does not stop the record.
+        self._log_fd: int | None = None
+        self._requests_fd: int | None = None
+        # The last error answer each admitted call got, classified: what a
+        # subscription role's caller reads to decide pause or fallback.
+        self.failures: dict[str, Any] = {}
+        # The same, only while the call's *latest* request is the one that
+        # failed: a call whose later request was answered no longer ended on
+        # that failure (``ended_failure``).
+        self.last_failed: dict[str, Any] = {}
+        # Request attempts and admitted requests per call on a subscription
+        # route; the bound is ``HASKAP_PLAN_MAX_REQUESTS`` (count_subscription_request).
+        self._sub_requests: dict[str, int] = {}
+        self._sub_forwarded: dict[str, int] = {}
+        # The upstream socket of each request still waiting on a provider,
+        # by the thread forwarding it; and whether the proxy is stopping,
+        # which ends those (``cut_upstream``).
+        self._upstream: dict[int, Any] = {}
+        self._busy: set[int] = set()
+        self._settled = threading.Condition(self._lock)
+        self.stopping = False
+        # Connections disconnected while this proxy ran, with when: the key it
+        # was started with for each is dropped, never used again by it (a
+        # connection made again is used from the next run's proxy, or the
+        # proxy of the run that resumes this one).
+        self.dropped: dict[str, float] = {}
+
+    # Drops the key held for a disconnected route; it is never used again by this proxy.
+    # Side effects: Notes the first drop time in dropped; removes the key from this
+    #   proxy's secrets; in a sandbox also removes it from this process's credential store
+    #   (switchgate.drop_process_credentials).
+    def drop_route(self, route: str) -> None:
+        from harness.runtime import switchgate
+
+        env_name = KEY_ENV.get(route, "")
+        with self._lock:
+            self.dropped.setdefault(route, time.time())
+            if env_name:
+                self._secrets.pop(env_name, None)
+        switchgate.drop_process_credentials(route)
+
+    # Mints a token for one LLM client.
+    # Inputs: call_id is the admitted call; adapter the provider route every request goes
+    #   to ("" routes by path); auth the call's dispatch_gate.Authorization (None: a
+    #   primary's); note the call's request_limit.call_note.
+    # Returns: (token "hx-...", for the LLM client; grant_id "grant-...", the public name).
+    # Side effects: Stores the grant in memory until the proxy is gone.
+    def mint(self, *, role: str, builder_id: str | None = None,
+             call_id: str = "", adapter: str = "", auth=None,
+             note: dict | None = None) -> tuple[str, str]:
+        token = "hx-" + secrets.token_urlsafe(24)
+        grant_id = "grant-" + secrets.token_hex(6)
+        with self._lock:
+            self._grants[token] = Grant(
+                grant_id=grant_id, role=role, builder_id=builder_id, call_id=call_id,
+                adapter=adapter, auth=auth, note=note,
+            )
+        return token, grant_id
+
+    # Returns: The last classified failure any request of the call got, or None.
+    def failure_for(self, call_id: str):
+        with self._lock:
+            return self.failures.get(call_id)
+
+    # Returns: The failure the call's latest request got, or None when that request was
+    #   answered (or the call made none); never an earlier failure its client retried past.
+    def ended_failure(self, call_id: str):
+        with self._lock:
+            return self.last_failed.get(call_id)
+
+    # Records failure as the call's last failure and as the one its latest request ended
+    # on. Ignored when call_id is empty or failure is None.
+    def note_failure(self, call_id: str, failure) -> None:
+        if not call_id or failure is None:
+            return
+        with self._lock:
+            self.failures[call_id] = failure
+            self.last_failed[call_id] = failure
+
+    # Returns: How many requests were admitted for the call on a subscription route
+    #   (decremented when a lease refuses one before it is sent).
+    def subscription_requests(self, call_id: str) -> int:
+        with self._lock:
+            return self._sub_forwarded.get(call_id, 0)
+
+    # Counts one more request attempt on a subscription route for the call.
+    # Returns: (attempts so far, this one included; HASKAP_PLAN_MAX_REQUESTS as a positive
+    #   int, or None when unset or invalid). The count grows even for an attempt that is
+    #   then refused.
+    def count_subscription_request(self, call_id: str) -> tuple[int, int | None]:
+        raw = env("PLAN_MAX_REQUESTS", "") or ""
+        bound = int(raw) if raw.isdigit() and int(raw) > 0 else None
+        with self._lock:
+            n = self._sub_requests.get(call_id, 0) + 1
+            self._sub_requests[call_id] = n
+        return n, bound
+
+    # ------------------------------------------------ requests waiting upstream
+
+    # Marks this thread as handling a request (on) or done; when done, forgets its upstream
+    # socket and wakes cut_upstream.
+    def busy(self, on: bool) -> None:
+        me = threading.get_ident()
+        with self._lock:
+            if on:
+                self._busy.add(me)
+            else:
+                self._busy.discard(me)
+                self._upstream.pop(me, None)
+                self._settled.notify_all()
+
+    # Registers the upstream socket this thread's request goes out on, and cuts it at once
+    # when the proxy is already stopping.
+    def opened(self, sock) -> None:
+        with self._lock:
+            self._upstream[threading.get_ident()] = sock
+            cut = self.stopping
+        if cut:
+            _cut(sock)
+
+    # Ends every request still waiting on a provider and waits for their handlers.
+    # Returns: How many handler threads are still busy after up to wait seconds.
+    # Side effects: Sets stopping (later upstream sockets are cut as they open); shuts
+    #   down every registered upstream socket (_cut).
+    def cut_upstream(self, wait: float) -> int:
+        with self._lock:
+            self.stopping = True
+            socks = list(self._upstream.values())
+        for sock in socks:
+            _cut(sock)
+        deadline = time.monotonic() + wait
+        with self._lock:
+            while self._busy and time.monotonic() < deadline:
+                self._settled.wait(timeout=max(0.0, deadline - time.monotonic()))
+            return len(self._busy)
+
+    # Returns: The grant minted for token, or None.
+    def grant_for(self, token: str) -> Grant | None:
+        with self._lock:
+            return self._grants.get(token)
+
+    # Returns: The key this proxy holds for the provider route (by the adapter's key
+    #   variable, else KEY_ENV), or None.
+    def upstream_key(self, provider: str) -> str | None:
+        a = providers.adapter(provider)
+        return self._secrets.get(a.env if a is not None and a.env else KEY_ENV.get(provider, ""))
+
+    # Returns: The region and account identifiers saved with key, the route's key
+    #   (provider_keys.settings_for_value, bound to it by fingerprint); {} without an
+    #   adapter, a key variable or a key.
+    def settings_of(self, provider: str, key: str | None) -> dict:
+        a = providers.adapter(provider)
+        if a is None or not a.env or not key:
+            return {}
+        from harness.runtime import provider_keys
+
+        return provider_keys.settings_for_value(a.env, key)
+
+    # Returns: Whether this proxy holds a non-empty key for env_name.
+    def has_key(self, env_name: str) -> bool:
+        return bool(self._secrets.get(env_name))
+
+    # Keeps call in calls and appends it to proxy.jsonl.
+    # Side effects: Creates the log's directory and opens the file once (held open, so a
+    #   mode change after the first call does not stop the record). A write error is
+    #   ignored: the record in memory remains.
+    def record(self, call: CallRecord) -> None:
+        with self._lock:
+            self.calls.append(call)
+            if self.log_path is None:
+                return
+            try:
+                if self._log_fd is None:
+                    from harness.record.audit import _open_held
+
+                    self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                    self._log_fd = _open_held(self.log_path, 0o644)
+                os.write(self._log_fd,
+                         (json.dumps(call_line(call, self.run_id)) + "\n").encode("utf-8"))
+            except OSError:
+                return
+
+
+    # Appends a request about to be forwarded (or refused at admission) to requests.jsonl
+    # beside proxy.jsonl, fsynced, so a request with no answer after a killed run is still
+    # on the record with its size and estimate. Nothing is written without a log_path;
+    # write errors are ignored.
+    def record_sent(self, row: dict[str, Any]) -> None:
+        if self.log_path is None:
+            return
+        with self._lock:
+            try:
+                if self._requests_fd is None:
+                    from harness.record.audit import _open_held
+
+                    self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                    self._requests_fd = _open_held(self.log_path.with_name(REQUESTS_FILE), 0o644)
+                line = {"ts": datetime.now(UTC).isoformat(), "run_id": self.run_id, **row}
+                os.write(self._requests_fd, (json.dumps(line) + "\n").encode("utf-8"))
+                os.fsync(self._requests_fd)
+            except OSError:
+                return
+
+    # Closes the descriptors record and record_sent hold (Proxy.stop): a process that runs
+    # many proxies keeps none of them. A later write opens its file again.
+    def close_logs(self) -> None:
+        with self._lock:
+            fds, self._log_fd, self._requests_fd = (self._log_fd, self._requests_fd), None, None
+        for fd in fds:
+            if fd is not None:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+
+    # Closes them too when the state is no longer referenced (a proxy never stopped).
+    def __del__(self) -> None:
+        if getattr(self, "_lock", None) is not None:
+            self.close_logs()
+
+
+REQUESTS_FILE = "requests.jsonl"
+
+
+# Returns: The proxy.jsonl row for call: the artifact envelope (ts, run_id), then the
+#   record's fields. One function, so the post-run check reads the file's shape.
+def call_line(call: CallRecord, run_id: str) -> dict[str, Any]:
+    body = asdict(call)
+    ts = body.pop("ts")
+    return {"ts": ts, "run_id": run_id, **body}
+
+
+# Merges consecutive Responses API function_call_output items with the same call_id
+# into one item whose output is the list of their input_text and input_image parts, in
+# order (the SDK writes one item per part; the API documents one item per call, for
+# example a browser role's text and screenshot).
+# Returns: Whether anything changed.
+# Side effects: Replaces doc["input"] when something was merged; the merged item's
+#   output is modified in place.
+def one_output_per_call(doc: Any) -> bool:
+    items = doc.get("input") if isinstance(doc, dict) else None
+    if not isinstance(items, list):
+        return False
+    merged: list[Any] = []
+    changed = False
+
+    # Returns: An output as a list of parts: a non-empty string as one input_text part, a
+    #   list as is, anything else as [].
+    def parts(v: Any) -> list[Any]:
+        if isinstance(v, str):
+            return [{"type": "input_text", "text": v}] if v else []
+        return list(v) if isinstance(v, list) else []
+
+    for item in items:
+        last = merged[-1] if merged else None
+        if (isinstance(item, dict) and item.get("type") == "function_call_output"
+                and isinstance(last, dict) and last.get("type") == "function_call_output"
+                and last.get("call_id") == item.get("call_id")):
+            last["output"] = parts(last.get("output")) + parts(item.get("output"))
+            changed = True
+            continue
+        merged.append(item)
+    if changed:
+        doc["input"] = merged
+    return changed
+
+
+# Returns: Total tokens in a provider response, cached prompt tokens included
+#   (wire.total_tokens), comparable to the SDK's count on the span; 0 when the body is
+#   not JSON.
+def _extract_usage(body: bytes) -> int:
+    try:
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return 0
+    return wire.total_tokens(data)
+
+
+# Writes a request's output limit in the field its protocol enforces (wire.set_output_limit).
+def _set_output_limit(provider: str, doc: dict, limit: int) -> None:
+    wire.set_output_limit(provider, doc, limit)
+
+
+# Decides whether a request asks for a streamed answer and adjusts its body.
+# Inputs: ask_usage is False for a provider that reports stream usage unasked;
+#   tool_stream is True for a provider that documents tool_stream (Z.ai).
+# Returns: (False, body unchanged) when the body is not JSON or does not ask to stream;
+#   else (True, body), re-encoded only when changed: a Chat Completions request is made
+#   to report usage in its last chunk (wire.ask_for_stream_usage) when ask_usage, the
+#   client's stream_options is dropped when not, and tool_stream is set on a request
+#   with tools that does not set it.
+def _stream_request(protocol: str, body: bytes, ask_usage: bool = True,
+                    tool_stream: bool = False) -> tuple[bool, bytes]:
+    if b'"stream"' not in body:
+        return False, body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError):
+        return False, body
+    if not wire.asks_for_stream(protocol, doc):
+        return False, body
+    changed = ask_usage and wire.ask_for_stream_usage(protocol, doc)
+    if not ask_usage and doc.pop("stream_options", None) is not None:
+        # A provider that reports the usage unasked documents no such option
+        # (Z.ai): the client library's own is not forwarded.
+        changed = True
+    if tool_stream and doc.get("tools") and "tool_stream" not in doc:
+        doc["tool_stream"] = True
+        changed = True
+    if changed:
+        body = json.dumps(doc).encode("utf-8")
+    return True, body
+
+
+# What accounting an answer needs, whole or streamed: provider, protocol, grant,
+# price (None for a subscription), the call's record and whether it is a subscription.
+@dataclass(frozen=True)
+class _Answer:
+    provider: str
+    protocol: str
+    grant: Grant
+    price: Any
+    call: CallRecord
+    subscription: bool
+
+
+# Returns: body with one_output_per_call applied and re-encoded; unchanged when it is
+#   not JSON or nothing was merged.
+def _documented_tool_outputs(body: bytes) -> bytes:
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError):
+        return body
+    return json.dumps(doc).encode("utf-8") if one_output_per_call(doc) else body
+
+
+# Returns: The server-sent error event that ends a stream with finish_reason, in the
+#   shape the protocol's client raises on, with Z.ai's detail and code when it documents
+#   that finish reason.
+def _stream_error(protocol: str, finish_reason: str) -> bytes:
+    from harness.providers import zai
+
+    f = zai.finish_failure(finish_reason)
+    return wire.stream_error(protocol, f.detail if f else f"the stream ended with {finish_reason}",
+                             f.code if f else finish_reason)
+
+
+# Returns: The failure for a stream that is not a whole answer: Z.ai's own stream
+#   network_error for glm and glm-coding when not garbled; else an OUTAGE failure,
+#   stream_garbled (an event that is not JSON) or stream_unfinished (ended before its
+#   protocol's end).
+def _unfinished_failure(provider: str, garbled: bool):
+    from harness.providers import zai
+    from harness.subscription import classify
+
+    if provider in ("glm", "glm-coding") and not garbled:
+        return zai.finish_failure("network_error")
+    if garbled:
+        return classify.Failure(classify.OUTAGE, "the provider's stream had an event that is "
+                                "not JSON; nothing after it can be relied on", None,
+                                "stream_garbled")
+    return classify.Failure(classify.OUTAGE, "the provider's stream ended before the end its "
+                            "protocol documents; what arrived is not known to be the whole "
+                            "answer", None, "stream_unfinished")
+
+
+# The proxy's request handler; state is set per Proxy by a subclass (Proxy.__init__).
+# Only POST is handled; any other method gets BaseHTTPRequestHandler's 501, unrecorded.
+class _Handler(BaseHTTPRequestHandler):
+    state: ProxyState = None  # type: ignore[assignment]
+    # The request id whose input this handler holds against the task's token limit
+    # (_token_check), "" when none.
+    _held_tokens = ""
+
+
+    # Silences the per-request log BaseHTTPRequestHandler writes to stderr.
+    def log_message(self, *args: Any) -> None:
+        return
+
+    # Records call with status and reason, then answers the client with that status and a
+    # JSON error. The record is written first; a client that has gone is told nothing
+    # (OSError ignored).
+    def _reject(self, status: int, reason: str, call: CallRecord) -> None:
+        call.status = status
+        call.reason = reason
+        self.state.record(call)
+        payload = json.dumps({"error": {"message": reason}}).encode()
+        # Recorded first: a client that has gone (its call ended) is told nothing.
+        with contextlib.suppress(OSError):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    # Handles one model request (_post), with this thread marked busy until it is
+    # recorded, so a stopping proxy can end it and wait for it (cut_upstream).
+    def do_POST(self) -> None:
+        # Known to the proxy until it is recorded, so a proxy that stops can
+        # end it and wait for its record (``ProxyState.cut_upstream``).
+        self.state.busy(True)
+        self._held_tokens = ""
+        try:
+            self._post()
+        finally:
+            # The input it held against the task's token limit (_token_check),
+            # when nothing settled it: refused, unanswered or answered with no
+            # tokens on record.
+            if self._held_tokens:
+                from harness.subscription import request_limit
+
+                with contextlib.suppress(Exception):   # the hold never ends the handler
+                    request_limit.release_tokens(self._held_tokens)
+            self.state.busy(False)
+
+    # Handles one model request end to end.
+    # Enforcement, in order, each refusal recorded and nothing sent upstream:
+    # - an hx- token naming a minted grant is required (403); a grant with an adapter is
+    #   routed to that adapter only and only on a path it speaks, a grant without one by
+    #   ROUTES (403 "route not permitted" otherwise);
+    # - dispatch_gate.decide with the connection's current state and the grant's auth:
+    #   refused (403, the call ends on a connection failure), unreadable (503);
+    # - a route disconnected while this proxy ran, or with no key held (403, 502);
+    # - request_limit.take_one, the run's model-request limit, counted before sending (400);
+    # - admission: _admit for API billing (token limits, price known, reservation, output
+    #   limit) or _admit_subscription (request bound, token limits) (400; the request-limit
+    #   slot is released);
+    # - _forward under a lease that decides again as the bytes go: a refusal there releases
+    #   the reservation at 0 and the request-limit slot taken above (403 or 503).
+    # A request with no answer (connection error) keeps its reservation and is answered 502.
+    # An answer is accounted (_account) and passed on: JSON with Content-Length, plus
+    # Retry-After on an error where the adapter forwards it; a streamed answer through _relay.
+    # Returns: None.
+    # Errors: Any other exception from a dependency ends the handler without a record.
+    def _post(self) -> None:
+        token = self._presented_token()
+        grant = self.state.grant_for(token) if token else None
+        route = self.path.split("?", 1)[0]
+        if grant is not None and grant.adapter:
+            a = providers.adapter(grant.adapter)
+            provider = a.id if a is not None and a.protocol_for(route) else None
+        else:
+            a = None
+            provider = classify_route(self.path)
+            if provider is not None:
+                a = providers.adapter(provider)
+        call = CallRecord(
+            grant_id=grant.grant_id if grant else "<none>",
+            role=grant.role if grant else "<unknown>",
+            builder_id=grant.builder_id if grant else None,
+            provider=provider or (grant.adapter if grant and grant.adapter else "<unknown>"),
+            route=route, status=0,
+        )
+
+        if grant is None:
+            if classify_route(self.path) is None:
+                return self._reject(403, f"route not permitted: {call.route}", call)
+            return self._reject(403, "no valid grant presented", call)
+        if provider is None or a is None:
+            # An unrecognised route, or one its adapter does not speak: the
+            # case this refuses on purpose.
+            return self._reject(403, f"route not permitted: {call.route}", call)
+        protocol = a.protocol_for(route) or wire.protocol_of(provider)
+        # The one dispatch decision (harness.runtime.dispatch_gate), with the
+        # connection as it is now (never a copy): a connection no longer
+        # supported, restricted by the provider's rules, turned off or
+        # disconnected, or a paid entry behind a primary without the approved
+        # allowance, is refused here, unsent. The request is sent under a lease
+        # that decides again as its bytes go (``_forward``), so one turned off
+        # between here and there is refused there; one already on its way
+        # finishes. The call ends on a failure the chain reads as the
+        # connection's, and moves to its next eligible entry or pauses.
+        from harness.runtime import dispatch_gate, switchgate
+
+        try:
+            decision = dispatch_gate.decide(a.id, purpose=dispatch_gate.MODEL, auth=grant.auth,
+                                            mode="client")
+        except switchgate.Unknown as exc:
+            self.state.note_failure(grant.call_id, limits.classify_http(provider, 503, None))
+            return self._reject(503, f"{exc}; not sent", call)
+        subscription = decision.billing == dispatch_gate.SUBSCRIPTION
+        call.billing = "subscription" if subscription else "api"
+        if not decision.ok:
+            return self._refused(a, grant, call, decision)
+        if a.id in self.state.dropped:
+            # Disconnected while this proxy ran and connected again since: the
+            # key it held was dropped, and the new one is for a new process (the
+            # next run, or this run resumed by the person: a new run).
+            return self._turned_off(a, grant, call, switchgate.DISCONNECTED)
+
+        key = self.state.upstream_key(provider)
+        if not key:
+            return self._reject(502, f"no upstream key for {provider}", call)
+
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        call.instructions = instructions_in(grant.role, body)
+        if protocol == wire.OPENAI_RESPONSES:
+            body = _documented_tool_outputs(body)
+        stream, body = _stream_request(protocol, body, not a.reports_stream_usage, a.tool_stream)
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        # The run's model-request limit (harness.subscription.request_limit):
+        # counted before it is sent, every role's and retry's alike.
+        from harness.subscription import request_limit
+
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        if subscription:
+            price, refusal = None, self._admit_subscription(a, grant, body, call)
+        else:
+            price, refusal, body = self._admit(provider, grant, body, call)
+        if refusal:
+            request_limit.untake(call.request_id)
+            return self._reject(400, refusal, call)
+        _dispatched.at = None
+        try:
+            status, out, headers = self._forward(provider, key, body, stream=stream,
+                                                 auth=grant.auth)
+            call.sent_mono = getattr(_dispatched, "at", None)
+        except (switchgate.Refused, switchgate.Unknown) as exc:
+            # Turned off after the check above, before a byte was written: not
+            # sent, so what was reserved for it is released at nothing, and so is
+            # its request-limit slot.
+            request_limit.untake(call.request_id)
+            if self.state.ledger is not None and not subscription:
+                self.state.ledger.request_done(grant.call_id, call.request_id, 0.0)
+            if subscription:
+                with self.state._lock:
+                    self.state._sub_forwarded[grant.call_id] = max(
+                        0, self.state._sub_forwarded.get(grant.call_id, 0) - 1)
+            if isinstance(exc, switchgate.Unknown):
+                self.state.note_failure(grant.call_id, limits.classify_http(provider, 503, None))
+                return self._reject(503, f"{exc}; not sent", call)
+            return self._refused(a, grant, call, exc.decision)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            # No answer: whatever the provider billed for it is unknown, so
+            # its reservation, its worst case, stays counted against the call.
+            if self.state.ledger is not None and not subscription:
+                self.state.ledger.request_done(grant.call_id, call.request_id, None)
+            if not self.state.stopping:
+                self.state.note_failure(grant.call_id, limits.classify_http(
+                    provider, 502, None))
+            return self._reject(502, "the run ended before the provider answered"
+                                if self.state.stopping else f"upstream unreachable: {exc}", call)
+
+        answer = _Answer(provider=provider, protocol=protocol, grant=grant, price=price,
+                         call=call, subscription=subscription)
+        if not isinstance(out, bytes):
+            return self._relay(out, answer)
+        self._account(answer, status, out, headers)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        wait = (headers.get("Retry-After") if status >= 400 and a is not None
+                and a.forwards_retry_after and headers is not None else None)
+        if wait:
+            self.send_header("Retry-After", str(wait))
+        self.end_headers()
+        self.wfile.write(out)
+
+    # Answers a request the dispatch decision refused: not sent. A decision whose state is
+    # not "on" goes to _turned_off; otherwise the call's failure is a REFUSED one with the
+    # decision's code, and the client gets 403.
+    def _refused(self, a, grant: Grant, call: CallRecord, decision) -> None:
+        if decision.state != "on":
+            return self._turned_off(a, grant, call, decision.state)
+        from harness.subscription import classify as _classify
+
+        self.state.note_failure(grant.call_id, _classify.Failure(
+            _classify.REFUSED, decision.reason, 403, decision.code))
+        return self._reject(403, decision.reason.rstrip(".") + ". Not sent.", call)
+
+    # Answers 403 for a request on a connection turned off or disconnected, not sent.
+    # Side effects: For a disconnected one, drops this proxy's key for it (drop_route);
+    #   notes the call's failure as the connection's (chain.turned_off_failure); records the
+    #   call.
+    def _turned_off(self, a, grant: Grant, call: CallRecord, state: str = "off") -> None:
+        from harness.agents import chain as chain_mod
+        from harness.runtime import switchgate
+
+        gone = state == switchgate.DISCONNECTED
+        if gone:
+            # A process that was not told (started from an older copy of the
+            # keys) drops the key the first time it is refused.
+            self.state.drop_route(a.id)
+        self.state.note_failure(grant.call_id,
+                                chain_mod.turned_off_failure(a.id, disconnected=gone))
+        return self._reject(403, f"{a.name} was "
+                            + ("disconnected" if gone else "turned off")
+                            + " in Model providers; not sent", call)
+
+    # Accounts for an answer, whole or streamed (out is then the tally in the shape of a
+    # whole answer, wire.StreamTally).
+    # Side effects: Sets the record's status, tokens, answered model and failure; updates
+    #   the call's failures; reconciles the cost with the ledger (API) or the token counts
+    #   (subscription); tells output_allowance; notes the request's input and output tokens
+    #   in the run's request ledger (the reported usage, else the measured input estimate
+    #   for a success or an unknown outcome); for a subscription, notes the request in
+    #   usage_windows (errors ignored); marks whether the route was turned off or
+    #   disconnected while the request was on its way; records the call.
+    def _account(self, answer: _Answer, status: int, out: bytes, headers) -> None:
+        call, grant = answer.call, answer.grant
+        call.status = status
+        call.tokens = _extract_usage(out)
+        try:
+            doc = json.loads(out)
+        except (ValueError, TypeError):
+            doc = None
+        call.answered_model = wire.answered_model(doc)
+        failure = limits.classify_http(answer.provider, status, doc,
+                                       limits.reset_from_headers(headers))
+        if failure is not None:
+            call.failure = failure.view()
+            with self.state._lock:
+                self.state.failures[grant.call_id] = failure
+        with self.state._lock:
+            if call.failure:
+                self.state.last_failed[grant.call_id] = self.state.failures.get(grant.call_id)
+            else:
+                self.state.last_failed.pop(grant.call_id, None)
+        if answer.subscription:
+            self._reconcile_subscription(answer.protocol, out, call)
+        else:
+            self._reconcile(answer.provider, grant, out, answer.price, call)
+        from harness.agents import output_allowance
+
+        output_allowance.answered(grant.grant_id, call)
+        # Its input and output tokens in the run's ledger (the input
+        # allowance, harness.subscription.token_enforcement): as reported, or
+        # at the request's measured input when the answer reported none.
+        from harness.subscription import request_limit
+
+        u = call.usage or {}
+        request_limit.note_tokens(
+            # (``prompt`` holds the cached part: wire.Counts.)
+            call.request_id, input=int(u.get("prompt") or 0) if u
+            else (getattr(self, "_input_est", 0) if status < 400 or call.usage_unknown else 0),
+            output=int(u.get("output") or 0), cached=int(u.get("cache_read") or 0),
+            basis="reported" if u else "estimate")
+        if answer.subscription and status:
+            # A proxied subscription's answer, in Haskap's own count of the
+            # route (harness.providers.usage_windows, its one count).
+            from harness.providers import usage_windows
+
+            with contextlib.suppress(OSError, ValueError, TypeError):
+                usage_windows.note(grant.adapter or answer.provider, None, requests=1,
+                                   input_tokens=int(u.get("prompt") or 0) if u else None,
+                                   output_tokens=int(u.get("output") or 0) if u else None)
+        state = _state_since(grant.adapter or answer.provider)
+        call.in_flight_when_turned_off = state == "off"
+        call.in_flight_when_disconnected = state == "disconnected"
+        self.state.record(call)
+
+    # Passes a streamed answer on one server-sent event at a time and accounts for it
+    # from its own events (wire.StreamTally), exactly once.
+    # The cost goes on the ledger before the event that makes the answer whole is passed
+    # on, so a role that finishes on its last event is settled against the cost, not a
+    # reservation. A stream that ends before its usage arrives keeps its reservation. If the
+    # client goes away, the rest is still read for its usage. A stream that is not a whole
+    # answer (ended before its protocol's end, or an event that is not JSON, after which
+    # nothing more is passed on) or that ends with an abnormal finish reason (ABNORMAL_FINISH)
+    # is ended with an error event the client raises on and recorded as failed.
+    # Returns: None.
+    # Side effects: Writes to the client; closes resp.
+    def _relay(self, resp, answer: _Answer) -> None:
+        tally = wire.StreamTally(answer.protocol)
+        accounted = False
+        client = True
+        broke = ""
+
+        # Whether the stream is not a whole answer: it had an event that is not JSON, or it
+        # ended before its protocol's end (Anthropic message_stop, a Chat Completions finish
+        # reason, a Responses API terminal event) without an error event of the provider's own,
+        # which the client already has.
+        def unfinished() -> bool:
+            return tally.garbled or (tally.error is None and not tally.ended)
+
+        # Accounts for the stream once (later calls do nothing): sets the record's reason and
+        # failure for an abnormal finish, a garbled stream, an error event, an unfinished stream
+        # or missing usage, then calls _account with the tally.
+        def account() -> None:
+            nonlocal accounted
+            if accounted:
+                return
+            accounted = True
+            ended = None
+            if tally.stop in wire.ABNORMAL_FINISH:
+                answer.call.reason = ("the stream ended abnormally (finish_reason "
+                                      f"{tally.stop}); the client was given an error, not an answer")
+                from harness.providers import zai
+
+                ended = zai.finish_failure(tally.stop)
+            elif tally.garbled:
+                ended = _unfinished_failure(answer.provider, True)
+                answer.call.reason = ("the stream had an event that is not JSON; nothing after "
+                                      "it was passed on and the client was given an error, "
+                                      "not an answer")
+            elif tally.error is not None:
+                answer.call.reason = "the stream ended with an error: " + (
+                    wire.error_message(tally.error) or "no detail")
+            elif unfinished():
+                ended = _unfinished_failure(answer.provider, False)
+                answer.call.reason = ("the stream ended before the end its protocol documents"
+                                      + ("" if tally.final else
+                                         " (before the provider reported its usage)")
+                                      + (f" ({broke})" if broke else "")
+                                      + "; the client was given an error, not an answer")
+            elif not tally.final:
+                answer.call.reason = ("the stream ended before the provider reported its usage"
+                                      + (f" ({broke})" if broke else ""))
+            if ended is not None:
+                answer.call.failure = ended.view()
+                with self.state._lock:
+                    self.state.failures[answer.grant.call_id] = ended
+            self._account(answer, resp.status, json.dumps(tally.answer()).encode("utf-8"),
+                          resp.headers)
+
+        # Writes data to the client and flushes; after a write error the client is treated as
+        # gone and nothing more is written.
+        def send(data: bytes) -> None:
+            nonlocal client
+            if not client or not data:
+                return
+            try:
+                self.wfile.write(data)
+                self.wfile.flush()
+            except OSError:
+                client = False
+
+        try:
+            self.send_response(resp.status)
+            self.send_header("Content-Type", resp.headers.get("Content-Type") or "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+        except OSError:
+            client = False
+        try:
+            while True:
+                try:
+                    data = resp.read1(65536)
+                except (OSError, http.client.HTTPException) as exc:
+                    broke = f"{type(exc).__name__}: {exc}"[:200]
+                    break
+                if not data:
+                    break
+                stopped = False
+                for event in tally.feed(data):
+                    if tally.stop in wire.ABNORMAL_FINISH:
+                        # The answer ended abnormally (Z.ai's finish_reason
+                        # network_error, model_context_window_exceeded or
+                        # sensitive). Its usage is still the run's cost, but a
+                        # client library may read the chunk as a normal stop
+                        # and take half an answer for the whole one: it is
+                        # given an error instead, and the call is recorded as
+                        # failed.
+                        account()
+                        send(_stream_error(answer.protocol, tally.stop))
+                        stopped = True
+                        break
+                    if tally.garbled:
+                        # Not JSON: nothing from here on is passed on (a
+                        # client library may drop everything after such a
+                        # line, the error that ends the stream too, as
+                        # litellm's Anthropic parser does), but the rest is
+                        # still read for the usage it reports.
+                        continue
+                    if tally.final and tally.ended:
+                        # The event that makes the answer whole: what it cost
+                        # is on the ledger before the client has it.
+                        account()
+                    send(event)
+                if stopped:
+                    break
+            rest = tally.rest()
+            if tally.stop not in wire.ABNORMAL_FINISH:
+                if unfinished():
+                    # Not a whole answer: the client is given an error, so it
+                    # retries or fails instead of acting on part of one. A
+                    # fragment of an event the stream broke off in is not
+                    # passed on (it would run into the error event).
+                    account()
+                    send(_stream_error(answer.protocol, "network_error")
+                         if not tally.garbled and answer.provider in ("glm", "glm-coding")
+                         else wire.stream_error(answer.protocol, answer.call.reason,
+                                                "stream_garbled" if tally.garbled
+                                                else "stream_unfinished"))
+                else:
+                    account()
+                    send(rest)
+        finally:
+            with contextlib.suppress(Exception):
+                resp.close()
+            account()
+
+    # Admits an API-billed request: measures it, applies the token checks, reserves its
+    # worst case with the run's ledger, records it as sent, and sets its output limit.
+    # Returns: (price or None, refusal or "", body to forward).
+    # Refused: a token check (_token_check); with a ledger, a model with no price in the
+    # run's table, a request asking for pricing the table does not model, or the ledger's
+    # reservation refusal. Without a ledger nothing is reserved and no price is required.
+    # The output limit forwarded is the smallest of the client's (or
+    # prices.DEFAULT_OUTPUT_LIMIT), HASKAP_MAX_OUTPUT_TOKENS, the call's output allowance and
+    # what the reservation covers. A body that is not JSON is forwarded unchanged.
+    # Side effects: requests.jsonl row (record_sent); ledger.reserve_request or
+    #   ledger.refuse.
+    def _admit(self, provider: str, grant: Grant, body: bytes, call: CallRecord):
+        from harness.record import prices
+
+        try:
+            doc = json.loads(body) if body else {}
+        except ValueError:
+            doc = {}
+        size = prices.measure(provider, doc)
+        ledger = self.state.ledger
+        snap = getattr(ledger, "prices", None)
+        a = providers.adapter(provider)
+        if a is not None and grant.adapter:
+            # An adapter's request is priced as that adapter's model, never by
+            # a bare name that another provider's model could also have.
+            ref = size.model if size.model.startswith(a.serves + "/") else f"{a.serves}/{size.model}"
+            price = (snap.models.get(ref) if snap is not None else prices.price_of(ref))
+            full = ref
+        else:
+            price = snap.price(size.model, provider) if snap is not None else prices.price_of(
+                f"{provider}/{size.model}")
+            full = snap.full_name(size.model, provider) if snap is not None else ""
+        call.model = full or size.model
+        requested = size.max_output or prices.DEFAULT_OUTPUT_LIMIT
+        # The configured bound (``HASKAP_MAX_OUTPUT_TOKENS``) lowers the limit
+        # before the reservation, which lowers it further to what the
+        # allowance covers: the smallest of the three is forwarded.
+        owner = prices.owner_output_bound()
+        if owner is not None:
+            requested = min(requested, owner)
+        # A call with its own output allowance (harness.agents.output_allowance):
+        # no more than one answer's limit and than what is left of it.
+        from harness.agents import output_allowance
+
+        allowance = output_allowance.of_grant(grant.grant_id)
+        if allowance is not None:
+            requested = allowance.limit(requested)
+        limit, reserved, waited, refusal = requested, None, 0.0, ""
+        rate_in = rate_out = 0.0
+        if price is not None:
+            rate_in, rate_out = price.bound_rates(size.bound_tokens, one_hour=size.one_hour_cache)
+        # The context one request may carry and the run's input allowance
+        # (harness.subscription.token_enforcement): measured, never sent past.
+        token_refusal = self._token_check(grant, call, size, requested)
+        if token_refusal:
+            refusal = token_refusal
+        elif ledger is not None and price is None:
+            refusal = (f"no price is known for {size.model} in this run's price table, so the "
+                       "request was not sent")
+        elif ledger is not None and size.unmodelled:
+            refusal = (f"this request asks for {', '.join(size.unmodelled)}, which the run's price "
+                       "table does not model, so its cost cannot be bounded; not sent")
+        elif ledger is not None:
+            limit, reserved, refusal, waited = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id,
+                input_usd=size.bound_tokens * rate_in, output_rate=rate_out,
+                requested=requested, minimum=prices.MIN_OUTPUT)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": provider, "model": call.model,
+            "input_tokens_est": size.input_tokens, "input_tokens_bound": size.bound_tokens,
+            "images": [list(i) for i in size.images], "image_tokens": size.image_tokens,
+            "max_output_tokens": size.max_output, "forwarded_output": limit if not refusal else 0,
+            "bound_usd": round(reserved, 6) if reserved is not None else None,
+            "waited_s": round(waited, 2), "refused": refusal, "output_bound": owner})
+        call.reserved_usd = round(reserved, 6) if reserved is not None else None
+        call.forwarded_output = limit if not refusal else 0
+        if refusal:
+            if ledger is not None and not token_refusal:
+                ledger.refuse(grant.call_id, refusal)
+            return price, refusal, body
+        if a is not None and a.output_limit_field and doc and not refusal:
+            # A provider that documents its own field for the output limit
+            # (Z.ai: ``max_tokens``, not the ``max_completion_tokens`` the
+            # client library sends): the limit goes in that field only, so it
+            # is the one the provider enforces and the reservation covers.
+            for name in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
+                doc.pop(name, None)
+            doc[a.output_limit_field] = limit
+            body = json.dumps(doc).encode("utf-8")
+        elif limit != size.max_output and doc:
+            # The provider enforces this limit: what the reservation covers.
+            _set_output_limit(provider, doc, limit)
+            body = json.dumps(doc).encode("utf-8")
+        return price, "", body
+
+    # Checks a request's measured input against its model's context window (leaving room
+    # for requested output tokens, token_enforcement.context_limit) and the run's input
+    # token limit; the input is measured as text at observe.CHARS_PER_TOKEN characters a
+    # token plus the image tokens. An unknown window is not checked. Within the limit the
+    # measured input is held for the request (request_limit.hold_tokens, one check and
+    # hold under the ledger's lock) until its tokens are noted (_account) or the handler
+    # gives it back (do_POST), so requests sent at once cannot pass the limit together.
+    # Returns: The refusal detail, or "".
+    # Side effects: Sets self._input_est (read by _account) and self._held_tokens (the
+    #   request id holding input); on a refusal notes the call's failure and calls
+    #   token_enforcement.refuse, which pauses the call.
+    def _token_check(self, grant: Grant, call: CallRecord, size, requested: int = 0) -> str:
+        from harness.context import observe
+        from harness.subscription import request_limit, token_enforcement
+
+        self._input_est = (-(-int(size.text_chars or 0) // observe.CHARS_PER_TOKEN)
+                           + int(size.image_tokens or 0))
+        limit = token_enforcement.context_limit(grant.adapter or call.provider,
+                                                call.model or size.model, requested)
+        code = ""
+        if limit is not None and self._input_est > limit:
+            code = token_enforcement.CONTEXT_CODE
+            detail = (f"a request of the {grant.role} call would carry about "
+                      f"{self._input_est:,} input tokens, more than {call.model or size.model} "
+                      f"can take with room for its answer ({limit:,}); it was not sent, and "
+                      "nothing was cut")
+        else:
+            allowed = token_enforcement.run_input_limit()
+            got = request_limit.hold_tokens(call.request_id, self._input_est, allowed)
+            if got is None:
+                self._held_tokens = call.request_id
+            else:
+                code = token_enforcement.RUN_INPUT_CODE
+                detail = token_enforcement.run_input_words(
+                    got["input"], allowed, self._input_est, before=got["before"],
+                    unknown=int(got.get("unknown") or 0), held=int(got.get("held") or 0))
+
+        if not code:
+            return ""
+        self.state.note_failure(grant.call_id, token_enforcement.failure(code, detail))
+        token_enforcement.refuse(grant.call_id, code=code, detail=detail, role=grant.role,
+                                 model=call.model, provider=grant.adapter or call.provider)
+        return detail
+
+    # Admits a subscription-billed request: no dollars are reserved and the output limit
+    # is not changed, but the call's request bound (HASKAP_PLAN_MAX_REQUESTS) and the token
+    # checks apply, and the request is recorded before it is sent.
+    # Returns: The refusal, or "".
+    # Side effects: Counts the attempt; counts it as admitted when not refused; writes a
+    #   requests.jsonl row.
+    def _admit_subscription(self, a, grant: Grant, body: bytes, call: CallRecord) -> str:
+        from harness.record import prices
+
+        try:
+            doc = json.loads(body) if body else {}
+        except ValueError:
+            doc = {}
+        size = prices.measure(a.id, doc)
+        call.model = f"{a.serves}/{size.model}" if size.model else ""
+        n, bound = self.state.count_subscription_request(grant.call_id)
+        refusal = (f"this call reached its bound of {bound} requests on {a.name}; not sent"
+                   if bound is not None and n > bound else "")
+        refusal = refusal or self._token_check(grant, call, size, size.max_output or 0)
+        if not refusal:
+            with self.state._lock:
+                self.state._sub_forwarded[grant.call_id] = (
+                    self.state._sub_forwarded.get(grant.call_id, 0) + 1)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": a.id, "model": call.model, "billing": "subscription",
+            "input_tokens_est": size.input_tokens, "input_tokens_bound": size.bound_tokens,
+            "images": [list(i) for i in size.images], "image_tokens": size.image_tokens,
+            "max_output_tokens": size.max_output, "forwarded_output": size.max_output or 0,
+            "bound_usd": None, "waited_s": 0.0, "refused": refusal})
+        call.forwarded_output = size.max_output or 0
+        return refusal
+
+    # Fills in a subscription answer's token counts and truncation; no dollar cost. Usage is
+    # unknown when a successful answer reports none.
+    def _reconcile_subscription(self, protocol: str, out: bytes, call: CallRecord) -> None:
+        try:
+            doc = json.loads(out)
+        except (ValueError, TypeError):
+            doc = None
+        counts = wire.usage(protocol, doc)
+        call.truncated = wire.truncated(protocol, doc)
+        if counts is not None:
+            call.usage = {"prompt": counts.prompt, "cache_read": counts.cache_read,
+                          "cache_write": counts.cache_write + counts.cache_write_1h,
+                          "output": counts.output}
+        call.usage_unknown = counts is None and call.status < 400
+
+    # Fills in an API answer's token counts and calculated cost, and tells the ledger in
+    # place of the reservation. Usage in an answer is charged, error or not; without usage a
+    # NOT_PROCESSED status costs 0 and anything else is unknown (None: the reservation
+    # stays counted). A known usage with no price costs 0. Marks exceeded when the cost is
+    # above the reservation.
+    def _reconcile(self, provider: str, grant: Grant, out: bytes, price, call: CallRecord) -> None:
+        from harness.record import prices
+
+        try:
+            doc = json.loads(out)
+        except (ValueError, TypeError):
+            doc = None
+        usage = prices.usage_from_response(provider, doc)
+        cost: float | None = 0.0 if call.status in NOT_PROCESSED else None
+        call.truncated = truncated(provider, doc)
+        if usage is not None:
+            call.usage = {"prompt": usage.prompt, "cache_read": usage.cache_read,
+                          "cache_write": usage.cache_write + usage.cache_write_1h,
+                          "output": usage.output}
+            cost = price.cost(usage) if price is not None else 0.0
+            call.calculated_usd = round(cost, 6)
+            call.exceeded = bool(call.reserved_usd is not None and cost > call.reserved_usd + 1e-9)
+        call.usage_unknown = cost is None
+        if self.state.ledger is not None:
+            self.state.ledger.request_done(grant.call_id, call.request_id, cost,
+                                           grant.role, call.model)
+
+    # Returns: The hx- token from Authorization: Bearer or x-api-key, or None.
+    def _presented_token(self) -> str | None:
+        for header, prefix in (("authorization", "bearer "), ("x-api-key", "")):
+            raw = self.headers.get(header)
+            if not raw:
+                continue
+            value = raw[len(prefix):] if prefix and raw.lower().startswith(prefix) else raw
+            if value.startswith("hx-"):
+                return value
+        return None
+
+    # Sends a request upstream with the route's credential and returns the answer.
+    # Returns: (status, body bytes or, for a 200 text/event-stream answer to a streamed
+    #   request, the open response, headers or None). Answered without sending: 403 when
+    #   the key's saved region has no endpoint in this build; 403 in a local-only process
+    #   for a non-loopback URL. A redirect is answered 502 and never followed (it would
+    #   carry the key elsewhere).
+    # Errors: switchgate.Refused (TurnedOff, Disconnected) or switchgate.Unknown through
+    #   the lease, before a byte of the request is written; URLError, OSError or
+    #   HTTPException through urllib when no answer arrives.
+    # Sent to UPSTREAM's entry for the route and region, else the adapter's official
+    # endpoint for the region (in a local-only process, the loopback-only endpoint override
+    # when set), with the client's path and query. Headers: Content-Type, the client headers
+    # the adapter documents (without CR or LF), and the adapter's credential headers;
+    # nothing else the client sent, so the agent's token never goes upstream.
+    def _forward(self, provider: str, key: str, body: bytes,
+                 stream: bool = False, auth=None) -> tuple[int, Any, Any]:
+        a = providers.adapter(provider)
+        from harness.paths import is_loopback, local_only
+
+        # The key's own region (Moonshot's and Z.ai's international and China
+        # platforms are separate accounts), saved with it: its endpoint and no
+        # other. A region this build does not know sends nothing.
+        saved_with = self.state.settings_of(provider, key)
+        region = saved_with.get("region") or ""
+        slot = f"{provider}:{region}" if region else provider
+        official = a.endpoint(region) if a is not None else ""
+        if region and not official:
+            return 403, json.dumps({"error": {"message": f"no endpoint for the region {region!r} "
+                                                         "saved with this key; not sent"}}).encode(), None
+        base = UPSTREAM.get(slot) or official
+        if local_only() and not is_loopback(base):
+            # A local-only process (the demo, isolated development state)
+            # whose provider stand-in is named by the loopback-only endpoint
+            # override goes there, with the adapter's own path: a check's own
+            # process cannot be handed UPSTREAM in memory. An UPSTREAM already
+            # pointed at a local listener wins.
+            from urllib.parse import urlsplit
+
+            from harness.runtime.provider_keys import _override_base
+
+            local = _override_base(slot)
+            if local and a is not None:
+                base = local + urlsplit(official).path.rstrip("/")
+        url = base + self.path
+
+        if local_only() and not is_loopback(url):
+            # A demo or stand-in pointed at a real provider by mistake: refused
+            # unsent (403 is a documented refusal, counted at $0).
+            return 403, json.dumps({"error": {"message": "this instance only reaches local "
+                                                         "stand-ins; the request was not sent"}}).encode(), None
+        req = urllib.request.Request(url, data=body, method="POST")
+        req.add_header("Content-Type", "application/json")
+        client = getattr(self, "headers", None)
+        for name in (a.client_headers if a is not None and client is not None else ()):
+            # The few client headers the route documents for a request's
+            # features (Anthropic's ``anthropic-beta``); nothing else the
+            # client sent is passed on.
+            value = client.get(name)
+            if value and "\n" not in value and "\r" not in value:
+                req.add_header(name, value)
+        for name, value in (a.headers(key, saved_with) if a is not None else
+                            {"Authorization": f"Bearer {key}",
+                             "User-Agent": wire.user_agent()}).items():
+            req.add_header(name, value)
+        from harness.runtime import egress_guard
+
+        # Each request is written under a lease on its connection's switch
+        # (harness.runtime.switchgate): read when the bytes go, never before;
+        # with the generation the key was read under and the key's fingerprint,
+        # so a key from before a Disconnect is refused even once the
+        # connection is made again (a queued retry, a stale copy).
+        from harness.runtime.provider_keys import fingerprint as _fingerprint
+
+        lease = functools.partial(_dispatch_lease, provider,
+                                  generation=self.state.generations.get(provider),
+                                  fingerprint=_fingerprint(key) if key else None,
+                                  purpose="model", auth=auth, mode="client")
+        try:
+            # A redirect is never followed: it would carry the key elsewhere.
+            resp = egress_guard.urlopen(req, timeout=300, redirects=False, handlers=(
+                _TrackedHTTP(self.state, lease), _TrackedHTTPS(self.state, lease)))
+        except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                exc.close()
+                return 502, json.dumps({"error": {"message": (
+                    f"the provider answered with a redirect (HTTP {exc.code}); it was not "
+                    "followed, so the key went nowhere else")}}).encode(), None
+            return exc.code, exc.read(), exc.headers
+        except egress_guard.LocalOnlyRefused as exc:
+            return 403, json.dumps({"error": {"message": str(exc.reason)}}).encode(), None
+        if stream and resp.status == 200 and "text/event-stream" in (
+                resp.headers.get("Content-Type") or ""):
+            # Open, for ``_relay`` to pass on as it arrives. An error, or an
+            # answer that came back whole although a stream was asked for, is
+            # read whole like any other.
+            return resp.status, resp, resp.headers
+        with resp:
+            return resp.status, resp.read(), resp.headers
+
+
+# Ends a request waiting on a provider: shuts its socket down, so the thread reading it
+# sees the connection end. Not closed: that thread owns the socket.
+def _cut(sock) -> None:
+    import socket
+
+    with contextlib.suppress(OSError):
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+
+
+# Returns: The route's switch state now (on, off or disconnected), for a request sent
+#   while it was on; on when the route is empty or its state cannot be read.
+def _state_since(route: str) -> str:
+    from harness.runtime import switchgate
+
+    if not route:
+        return switchgate.ON
+    try:
+        return switchgate.state_of(route)
+    except switchgate.Unknown:
+        return switchgate.ON
+
+
+# When this thread's request was written upstream (``time.monotonic``), for
+# its record: a request written before a switch was acknowledged is one that
+# was on its way, never a new one.
+_dispatched = threading.local()
+
+
+# switchgate.lease for one request, noting in _dispatched.at when it was written.
+# Errors: Through switchgate.lease: TurnedOff, Disconnected, Refused or Unknown before
+#   the body runs.
+@contextmanager
+def _dispatch_lease(route: str, *, generation: int | None = None, fingerprint: str | None = None,
+                    purpose: str = "", auth=None, mode: str = ""):
+    from harness.runtime import switchgate
+
+    with switchgate.lease(route, generation=generation, fingerprint=fingerprint,
+                          purpose=purpose, auth=auth, mode=mode):
+        yield
+        _dispatched.at = time.monotonic()
+
+
+# Mixin for http.client connections: connects first (no request yet), then writes the
+# request inside the lease _haskap_lease gives, so the switch is read as the bytes go.
+class _Leased:
+
+    # Connects if needed, then sends the request inside the lease (or without one when
+    # _haskap_lease is None).
+    # Errors: Through the lease, before anything of the request is written.
+    def request(self, *a, **kw):
+        if self.sock is None:
+            self.connect()
+        lease = getattr(self, "_haskap_lease", None)
+        if lease is None:
+            return super().request(*a, **kw)
+        with lease():
+            return super().request(*a, **kw)
+
+
+# HTTP connection that tells the proxy state the socket its request goes out on.
+class _TrackedConnection(_Leased, http.client.HTTPConnection):
+
+    # Stores the proxy state and the lease factory beside http.client's own arguments.
+    def __init__(self, *a, state: ProxyState, lease=None, **kw) -> None:
+        super().__init__(*a, **kw)
+        self._haskap_state = state
+        self._haskap_lease = lease
+
+    # Connects, then registers the socket (ProxyState.opened; cut at once when stopping).
+    def connect(self) -> None:
+        super().connect()
+        self._haskap_state.opened(self.sock)
+
+
+# The HTTPS counterpart of _TrackedConnection.
+class _TrackedTLSConnection(_Leased, http.client.HTTPSConnection):
+
+    # Stores the proxy state and the lease factory beside http.client's own arguments.
+    def __init__(self, *a, state: ProxyState, lease=None, **kw) -> None:
+        super().__init__(*a, **kw)
+        self._haskap_state = state
+        self._haskap_lease = lease
+
+    # Connects (TLS included), then registers the socket (ProxyState.opened).
+    def connect(self) -> None:
+        super().connect()
+        self._haskap_state.opened(self.sock)
+
+
+# urllib HTTP handler that opens _TrackedConnection with the given state and lease.
+class _TrackedHTTP(urllib.request.HTTPHandler):
+    # Stores the proxy state (or _Untracked) and the lease factory.
+    def __init__(self, state: ProxyState, lease=None) -> None:
+        super().__init__()
+        self._haskap_state = state
+        self._haskap_lease = lease
+
+    # Opens req on a _TrackedConnection.
+    def http_open(self, req):
+        return self.do_open(functools.partial(_TrackedConnection, state=self._haskap_state,
+                                              lease=self._haskap_lease), req)
+
+
+# urllib HTTPS handler that opens _TrackedTLSConnection with the given state and lease,
+# using the handler's TLS context (urllib's default verification).
+class _TrackedHTTPS(urllib.request.HTTPSHandler):
+    # Stores the proxy state (or _Untracked) and the lease factory.
+    def __init__(self, state: ProxyState, lease=None) -> None:
+        super().__init__()
+        self._haskap_state = state
+        self._haskap_lease = lease
+
+    # Opens req on a _TrackedTLSConnection.
+    def https_open(self, req):
+        return self.do_open(functools.partial(_TrackedTLSConnection, state=self._haskap_state,
+                                              lease=self._haskap_lease),
+                            req, context=self._context)
+
+
+# Stand-in for ProxyState where no socket needs tracking.
+class _Untracked:
+
+    # Does nothing.
+    def opened(self, sock) -> None:
+        return None
+
+
+# Builds urllib handlers for a request Haskap sends on a connection outside this proxy
+# (a run's web search on an API key, harness.research.search): each request on route is
+# written under a lease on its switch (_dispatch_lease, mode "client" when purpose is
+# set).
+# Returns: (_TrackedHTTP, _TrackedHTTPS) with no socket tracking.
+# The requests raise TurnedOff or Disconnected, Refused (dispatch_gate's decision for
+# purpose with auth) or Unknown before a byte is written when none may be sent; a key
+# (fingerprint, read under generation) from before a Disconnect is refused too.
+def leased_handlers(route: str, *, generation: int | None = None,
+                    fingerprint: str | None = None, purpose: str = "", auth=None,
+                    ) -> tuple[urllib.request.BaseHandler, ...]:
+    lease = functools.partial(_dispatch_lease, route, generation=generation,
+                              fingerprint=fingerprint, purpose=purpose, auth=auth,
+                              mode="client" if purpose else "")
+    return (_TrackedHTTP(_Untracked(), lease), _TrackedHTTPS(_Untracked(), lease))
+
+
+# ThreadingHTTPServer whose request threads are kept so Proxy.stop can wait for them.
+class _Server(ThreadingHTTPServer):
+    # Many requests at once (a lead's helpers, a burst of tool turns) wait to
+    # be accepted instead of being reset at the default backlog of 5.
+    request_queue_size = 128
+
+    # Starts each request in a daemon thread (a stuck one never holds the process
+    # open) and keeps it, finished ones pruned, so Proxy.stop can wait for them to
+    # end, not only for their requests to be recorded: the standard server neither
+    # keeps nor joins daemon threads.
+    def process_request(self, request, client_address):
+        t = threading.Thread(target=self.process_request_thread,
+                             args=(request, client_address), daemon=True)
+        with _THREADS_LOCK:
+            live = [x for x in getattr(self, "_request_threads", ()) if x.is_alive()]
+            self._request_threads = [*live, t]
+        t.start()
+
+    # Waits until deadline (time.monotonic()) for the kept request threads to end.
+    # Returns: How many are still alive.
+    def join_requests(self, deadline: float) -> int:
+        with _THREADS_LOCK:
+            threads = list(getattr(self, "_request_threads", ()))
+        for t in threads:
+            t.join(max(0.0, deadline - time.monotonic()))
+        return sum(1 for t in threads if t.is_alive())
+
+
+_THREADS_LOCK = threading.Lock()
+
+
+# How long a stopping proxy waits for the requests it ended to be recorded.
+STOP_SECONDS = 10.0
+
+
+# A running model-call proxy on 127.0.0.1 (an ephemeral port): base_url is what a
+# ModelSpec points at. Created stopped; start() serves it in a daemon thread and watches
+# for disconnections; stop() (or leaving the with block) ends it.
+class Proxy:
+
+    # Builds the state and the server bound to 127.0.0.1:0; does not start serving.
+    # Inputs: As ProxyState.
+    def __init__(
+        self, secrets_map: dict[str, str], log_path: Path | None = None,
+        *, run_id: str = "", ledger=None, generations: dict[str, int] | None = None,
+    ):
+        self.state = ProxyState(secrets_map, log_path, run_id=run_id, ledger=ledger,
+                                generations=generations)
+        handler = type("Handler", (_Handler,), {"state": self.state})
+        self._server = _Server(("127.0.0.1", 0), handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05},
+                                        daemon=True)
+
+    # Starts watching disconnections (switchgate.watch, which also drops at once the keys
+    # of routes already disconnected) and starts serving.
+    # Returns: self.
+    def start(self) -> Self:
+        # It holds keys: a connection disconnected while it runs (or before it
+        # started, from an older copy) has its key dropped here before the
+        # disconnection is acknowledged (harness.runtime.switchgate).
+        from harness.runtime import switchgate
+
+        self._unwatch = switchgate.watch(self.state.drop_route)
+        self._thread.start()
+        return self
+
+    # Stops the proxy: no new request is taken, the requests still waiting on a provider
+    # are cut and recorded as unanswered (their reservations stay counted), and the request
+    # threads are waited for, within about STOP_SECONDS, so nothing reaches the run's call
+    # log after the run ends.
+    # Side effects: Stops watching disconnections; shuts down and closes the server.
+    def stop(self) -> None:
+        unwatch = getattr(self, "_unwatch", None)
+        if unwatch is not None:
+            unwatch()
+        deadline = time.monotonic() + STOP_SECONDS
+        self._server.shutdown()
+        self.state.cut_upstream(STOP_SECONDS)
+        self._server.server_close()
+        # Recorded is not ended: each request's thread still closes its own
+        # connection. Within the same bound, none outlives the stop.
+        self._server.join_requests(deadline)
+        self.state.close_logs()
+
+    # Returns: The proxy's http://127.0.0.1:PORT URL.
+    @property
+    def base_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}"
+
+    # Starts the proxy. Returns: self.
+    def __enter__(self) -> Self:
+        return self.start()
+
+    # Stops the proxy.
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+
+# The proxy model calls in this context go through, or None to call providers
+# directly (the path offline tests use).
+#
+# A context variable rather than a module global. The UI server is threaded and
+# advances two sessions at once; with a global, the second turn to start would
+# replace the first's proxy mid-flight, so the first turn's calls would be
+# minted against a proxy that then stopped, and logged in the other run's
+# directory.
+# `asyncio.run` and `gather` copy the context into the tasks they start, so a
+# proxy installed before a run reaches every role that run makes.
+_PROXY: ContextVar[Proxy | None] = ContextVar("harness_proxy", default=None)
+
+
+# Runs one run's model-call egress: a proxy holding a copy of this process's credential
+# store (credentials._SECRETS), logging to runs_root/run_id/proxy.jsonl, installed in
+# _PROXY for every model call made in this context, and stopped on the way out.
+# Used by harness.lifecycle's run session and scripts/live_check.py.
+# Returns: Yields the started Proxy.
+@contextmanager
+def egress(*, runs_root: Path, run_id: str, ledger=None) -> Iterator[Proxy]:
+    from harness.runtime.credentials import _SECRETS
+
+    proxy = Proxy(
+        dict(_SECRETS),
+        log_path=Path(runs_root).resolve() / run_id / "proxy.jsonl",
+        run_id=run_id, ledger=ledger,
+    ).start()
+    token = _PROXY.set(proxy)
+    try:
+        yield proxy
+    finally:
+        _PROXY.reset(token)
+        proxy.stop()

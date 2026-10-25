@@ -1,0 +1,50 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      prettier:
+        specifier: ^3.0.3
+        version: 3.0.3
+
+  packages/api:
+    dependencies:
+      '@ledger/shared':
+        specifier: workspace:*
+        version: link:../shared
+      fastify:
+        specifier: ^4.24.3
+        version: 4.24.3
+
+  packages/shared:
+    dependencies:
+      zod:
+        specifier: ^3.22.4
+        version: 3.22.4
+
+packages:
+
+  /@fastify/error@3.4.0:
+    resolution: {integrity: sha512-HtC1yIM4fgn7NavOLsR5D8smwEyduf7UMdFMM76vXVtHRQ4l7sge07phVDxeSTkDLjJsWsNAYoTaFnG7HlAyVg==}
+    dev: false
+
+  /fastify@4.24.3:
+    resolution: {integrity: sha512-0EBwK6+ab/o/3VsnftGNaoct2f8I1P/eX7gIb9a65vPn80uYcwQJrog2TGw7rTpoISUIyzKPHQy39fsOP+gz3w==}
+    dependencies:
+      '@fastify/error': 3.4.0
+    dev: false
+
+  /prettier@3.0.3:
+    resolution: {integrity: sha512-whLpY3xmKTLsdbYvmIoPLpxhylY+dGdv9K7vM00PlJNac8+CPUE5+5vKNQKzJR6XiO95tZk48CDqcXe4uGTu5A==}
+    engines: {node: '>=14'}
+    hasBin: true
+    dev: true
+
+  /zod@3.22.4:
+    resolution: {integrity: sha512-FJbGaVkzOgq8Pz4vy7/9zOko/Ax45Kp7JzLjvmtZXENdFvOjyKW/GLr4CuFm0hsgJioJAA1Bt8pKAofcaRaUTQ==}
+    dev: false

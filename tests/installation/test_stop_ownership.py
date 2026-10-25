@@ -1,0 +1,145 @@
+# tests/installation/test_stop_ownership.py
+# Purpose: Checks that stopping Haskap (`./setup.sh stop`, install.stop) signals only the process
+#   that itself holds the port's listening socket and works in this checkout: never a process with
+#   the same command line, and nothing at all when the UI ended before the stop.
+# Used by: pytest (scripts/run_tests.py collects it).
+# The "UI" here is a stand-in the test starts: a Python process whose command line names
+#   harness.cli, ui and the port, listening on a port of the test's own; its look-alikes run the
+#   same command line without the socket, in the checkout and elsewhere. The state folders are the
+#   test's own (tests/conftest.py).
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from harness import install, setup_cli
+from harness.runtime import run_control
+from tests.support import testroot
+
+ROOT = Path(__file__).resolve().parents[2]
+LISTEN = ("import socket, sys, time\n"
+          "s = socket.create_server(('127.0.0.1', int(sys.argv[-1])))\n"
+          "print('ready', flush=True)\n"
+          "time.sleep(300)\n")
+IDLE = "import time; time.sleep(300)\n"
+
+
+# Returns: a process running code with the command line of this checkout's UI on port, in cwd.
+def _like_ui(code: str, port: int, cwd: Path) -> subprocess.Popen:
+    return subprocess.Popen([sys.executable, "-c", code, "-m", "harness.cli", "ui", "--port", str(port)],
+                            cwd=cwd, stdout=subprocess.PIPE, text=True, start_new_session=True)
+
+
+# Records every signal other than 0 sent through os.kill, os.killpg or signal.pidfd_send_signal
+#   from now on (the calls still go through).
+# Returns: the list the signals are appended to.
+def _spy(monkeypatch) -> list:
+    sent: list = []
+    for mod, name in ((os, "kill"), (os, "killpg"), (signal, "pidfd_send_signal")):
+        real = getattr(mod, name)
+
+        # The real call, recorded when it sends a signal.
+        def call(target, sig, *rest, _real=real, _name=name):
+            if sig:
+                sent.append((_name, target, sig))
+            return _real(target, sig, *rest)
+
+        monkeypatch.setattr(mod, name, call)
+    return sent
+
+
+# Checks that when the port check names a process that has the UI's command line and working
+#   directory but does not hold the port (the UI's pid as an earlier check saw it, taken over),
+#   stop signals nothing; and that the stop then ends the UI that holds the port and leaves its
+#   look-alikes, in the checkout and elsewhere, running.
+def test_stop_ends_only_the_process_that_holds_the_port(tmp_path, monkeypatch):
+    port = testroot.free_port()
+    ui = _like_ui(LISTEN, port, ROOT)
+    lookalike = _like_ui(IDLE, port, ROOT)
+    elsewhere = _like_ui(IDLE, port, tmp_path)
+    try:
+        assert ui.stdout.readline().strip() == "ready"
+        assert install.is_haskap_ui(lookalike.pid, port), "the look-alike passes the command line check"
+        with monkeypatch.context() as m:
+            m.setattr(install, "listener", lambda p: lookalike.pid if p == port else None)
+            assert install.running(port)["pid"] == lookalike.pid
+            assert not install.stop(port, wait=0.3)
+        time.sleep(0.3)
+        assert lookalike.poll() is None and ui.poll() is None, "a process not holding the port was signalled"
+
+        assert install.running(port)["pid"] == ui.pid
+        assert setup_cli.cmd_stop(SimpleNamespace(port=port)) == 0
+        assert ui.wait(timeout=20) == -signal.SIGTERM
+        assert install.running(port) is None
+        assert lookalike.poll() is None and elsewhere.poll() is None
+    finally:
+        for p in (ui, lookalike, elsewhere):
+            p.kill()
+            p.wait()
+            p.stdout.close()
+
+
+# Checks that a UI still running but whose identity, port hold or command line does not check
+#   out is not signalled and keeps its service record: deleting the record would orphan the live
+#   process, so a later stop could no longer find it. Here the port-hold check is made to fail
+#   while the UI still listens.
+def test_stop_keeps_the_record_of_a_ui_it_could_not_signal(monkeypatch):
+    port = testroot.free_port()
+    ui = _like_ui(LISTEN, port, ROOT)
+    try:
+        assert ui.stdout.readline().strip() == "ready"
+        ident = run_control.identify(ui.pid)
+        install.state_dir().mkdir(parents=True, exist_ok=True)
+        install.service_path(port).write_text(json.dumps(
+            {"version": 1, "pid": ui.pid, "port": port, "checkout": str(ROOT), "start": ident.start,
+             "boot": ident.boot, "started_at": time.time()}))
+        assert install.running(port)["pid"] == ui.pid
+        sent = _spy(monkeypatch)
+        # The port-hold check fails even though the UI still listens and holds the port.
+        monkeypatch.setattr(install, "_holds_port", lambda pid, p: False)
+        assert install.stop(port, wait=0.3) is False
+        assert sent == [], f"a process that failed its checks was signalled: {sent}"
+        assert ui.poll() is None, "the UI was left running"
+        assert install.service_path(port).exists(), "its record was deleted, orphaning the UI"
+    finally:
+        install.service_path(port).unlink(missing_ok=True)
+        ui.kill()
+        ui.wait()
+        ui.stdout.close()
+
+
+# Checks the stop after an interrupted setup: the UI it started and recorded (pid, start time,
+#   boot id) ended before the stop, and a look-alike with its command line runs in the checkout.
+#   The stop finds nothing running and sends no signal at all.
+def test_stop_after_the_recorded_ui_ended_signals_nothing(monkeypatch):
+    port = testroot.free_port()
+    ui = _like_ui(LISTEN, port, ROOT)
+    lookalike = _like_ui(IDLE, port, ROOT)
+    try:
+        assert ui.stdout.readline().strip() == "ready"
+        ident = run_control.identify(ui.pid)
+        install.state_dir().mkdir(parents=True, exist_ok=True)
+        install.service_path(port).write_text(json.dumps(
+            {"version": 1, "pid": ui.pid, "port": port, "checkout": str(ROOT), "start": ident.start,
+             "boot": ident.boot, "started_at": time.time()}))
+        ui.kill()
+        ui.wait()
+        sent = _spy(monkeypatch)
+        assert install.running(port) is None
+        assert not install.stop(port, wait=0.3)
+        assert setup_cli.cmd_stop(SimpleNamespace(port=port)) == 0
+        assert sent == [], f"a signal was sent: {sent}"
+        assert lookalike.poll() is None
+    finally:
+        install.service_path(port).unlink(missing_ok=True)
+        for p in (ui, lookalike):
+            p.kill()
+            p.wait()
+            p.stdout.close()

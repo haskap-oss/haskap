@@ -1,0 +1,17 @@
+diff --git a/notes/cli.py b/notes/cli.py
+index 8a9139f..51d7d0a 100644
+--- a/notes/cli.py
++++ b/notes/cli.py
+@@ -23,9 +23,12 @@ def main(argv: list[str] | None = None) -> int:
+     sub = parser.add_subparsers(dest="command")
+     p_add = sub.add_parser("add", help="add a note")
+     p_add.add_argument("text")
++    sub.add_parser("list", help="list every note")
+     args = parser.parse_args(argv)
+     if args.command == "add":
+         add(args.text)
++    elif args.command == "list":
++        raise NotImplementedError("TODO: list notes")
+     else:
+         parser.print_help()
+     return 0

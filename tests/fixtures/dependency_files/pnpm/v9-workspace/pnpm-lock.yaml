@@ -1,0 +1,82 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+catalogs:
+  default:
+    react:
+      specifier: ^18.3.1
+      version: 18.3.1
+
+importers:
+
+  .:
+    devDependencies:
+      typescript:
+        specifier: ^5.5.4
+        version: 5.5.4
+
+  apps/site:
+    dependencies:
+      '@ledger/ui':
+        specifier: workspace:^
+        version: link:../../packages/ui
+      react:
+        specifier: 'catalog:'
+        version: 18.3.1
+
+  packages/ui:
+    dependencies:
+      react:
+        specifier: 'catalog:'
+        version: 18.3.1
+    devDependencies:
+      '@types/react':
+        specifier: ^18.3.3
+        version: 18.3.3
+
+packages:
+
+  '@types/prop-types@15.7.12':
+    resolution: {integrity: sha512-Rv0Fr9vXNsozXJOA6M5XRya7jwLktU13EWfwJVsMlpOulZTHu1M0rccZFW0y7YK3nds0o952EqM1oi+ATpS+Eg==}
+
+  '@types/react@18.3.3':
+    resolution: {integrity: sha512-CvlHLu/KQDfd8hzPUjOIePyf5EUmL9/iiSmtKNlTSVl9UftiizzrOlwQ2LwliT2U8NH2Eqoi1qbAQxgtsC1Dyw==}
+
+  js-tokens@4.0.0:
+    resolution: {integrity: sha512-stTitBFSlxdociUTxkGVFvbpUiYQkZLXSrB+9JgP/qEvbai7hVIrB/Cd+tklnHb/5gWrdaQHFisMPh0iG8RdsA==}
+
+  loose-envify@1.4.0:
+    resolution: {integrity: sha512-1zE2iMOOypqeaVIVqHVFAOWnNisGTfzzfF57n5CrN3BhjR4X12Cjf7mQ8hrnaTn38KrObQM7tgxixfnQKYL/sA==}
+    hasBin: true
+
+  react@18.3.1:
+    resolution: {integrity: sha512-sxL8t7p2lFlTNQwURBn/Z3gWBIhP9k0L3c2CxV/RapSHE4rxZGtTiACIEE8GjFLmSzEcuPHQG5vf66VhvvYFfQ==}
+    engines: {node: '>=0.10.0'}
+
+  typescript@5.5.4:
+    resolution: {integrity: sha512-QQvGNyWFjjQG3mLWrdKMcgXXqDmPS5Tvtzum9kX5mE6NAN0LDEPaGJg9atSlGZWQt7xXqp0Nmr1wUv6GA0sg3Q==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
+snapshots:
+
+  '@types/prop-types@15.7.12': {}
+
+  '@types/react@18.3.3':
+    dependencies:
+      '@types/prop-types': 15.7.12
+
+  js-tokens@4.0.0: {}
+
+  loose-envify@1.4.0:
+    dependencies:
+      js-tokens: 4.0.0
+
+  react@18.3.1:
+    dependencies:
+      loose-envify: 1.4.0
+
+  typescript@5.5.4: {}

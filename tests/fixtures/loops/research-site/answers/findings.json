@@ -1,0 +1,93 @@
+{
+ "Q1": {
+  "report": "The spec states UTF-8, one record per line.",
+  "findings": [
+   "lumen-spec.html: Encoding"
+  ],
+  "claims": [
+   {
+    "question_id": "Q1",
+    "claim": "Lumen records are UTF-8 text, one per line.",
+    "source_id": "spec",
+    "quote": "stores records as UTF-8 text, one record per line",
+    "kind": "source_finding",
+    "uncertainty": ""
+   }
+  ],
+  "completion": {
+   "claims_done": [],
+   "evidence": [
+    "spec"
+   ],
+   "uncertainties": [],
+   "unresolved": []
+  }
+ },
+ "Q2": {
+  "report": "The spec and the field notes disagree on the limit.",
+  "findings": [
+   "spec says 4096",
+   "field notes say 1024"
+  ],
+  "claims": [
+   {
+    "question_id": "Q2",
+    "claim": "The maximum record length is 4096 bytes.",
+    "source_id": "spec",
+    "quote": "The maximum record length is 4096 bytes",
+    "kind": "source_finding",
+    "uncertainty": ""
+   },
+   {
+    "question_id": "Q2",
+    "claim": "Records are at most 1024 bytes in practice.",
+    "source_id": "notes",
+    "quote": "records could be at most 1024 bytes long",
+    "kind": "source_finding",
+    "uncertainty": ""
+   }
+  ],
+  "completion": {
+   "claims_done": [],
+   "evidence": [
+    "spec",
+    "notes"
+   ],
+   "uncertainties": [],
+   "unresolved": []
+  }
+ },
+ "Q3": {
+  "report": "gzip, detected from the first two bytes.",
+  "findings": [
+   "lumen-faq.html"
+  ],
+  "claims": [
+   {
+    "question_id": "Q3",
+    "claim": "Lumen files may be gzip-compressed; readers detect it from the first two bytes.",
+    "source_id": "faq",
+    "quote": "may be compressed with gzip; readers detect compression from the first two bytes",
+    "kind": "source_finding",
+    "uncertainty": ""
+   },
+   {
+    "question_id": "Q3",
+    "claim": "Lumen also supports zstd compression.",
+    "source_id": "faq",
+    "quote": "Lumen supports zstd compression for large files",
+    "kind": "source_finding",
+    "uncertainty": ""
+   }
+  ],
+  "completion": {
+   "claims_done": [],
+   "evidence": [
+    "faq",
+    "faq"
+   ],
+   "uncertainties": [],
+   "unresolved": []
+  }
+ }
+}

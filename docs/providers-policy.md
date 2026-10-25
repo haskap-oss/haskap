@@ -1,0 +1,354 @@
+# Provider terms for subscription connections
+
+This document assesses each subscription connection against its provider's
+published rules. It describes what Haskap does, as read from its code, and the
+provider statements that apply, with short verbatim quotes and the date each
+source was read. It is not legal advice and not a provider's confirmation.
+
+`harness/providers/route_policy.py` enforces the result. What a restriction
+does in the product is in [Provider restrictions](providers.md#provider-restrictions).
+
+Each provider statement has one category:
+
+* **Permission**: the provider's text allows what Haskap does.
+* **Restriction**: the provider's text forbids or limits it.
+* **Unresolved**: the text does not settle whether it covers what Haskap does.
+
+Each connection has one status:
+
+* **Supported with conditions**: usable; the conditions below apply.
+* **Open question**: usable; what the provider leaves open is stated here and
+  in Help. Nothing is asked of the owner, because a click does not establish a
+  provider's permission.
+* **Restricted**: not used. Lifting a restriction is a code change, with its
+  evidence recorded here.
+* **Not used**: Haskap reaches the same subscription another way, and does not
+  use this one.
+
+A request that worked is never evidence that the terms permit it.
+
+## Summary
+
+| Connection | Status | Reason |
+|---|---|---|
+| Claude subscription through Claude Code | Supported with conditions | Anthropic permits an end user's own sign-in to the unmodified Claude Code, "including where a platform hosts Claude Code", and `claude -p` on subscription limits. Anthropic does not say whether a local app that runs Claude Code is a "third-party tool". |
+| Claude sign-in relayed through Haskap's page | Restricted | Developers "may not collect, store, or intermediate Claude.ai credentials". The owner signs in to Claude Code in a terminal. |
+| ChatGPT plan through Codex | Supported with conditions | OpenAI documents this setup for locally hosted apps: personal, local, unpaid use. |
+| Kimi Code sign-in, every agent | Open question | Haskap offers Kimi Code in every mode. Kimi's guidelines say subscriptions are "for interactive use only"; Kimi's CLI documentation describes scripted, unattended and orchestrated use. The terms do not define "interactive". |
+| Kimi Code membership key from Haskap's own client | Not used | Haskap uses Kimi Code through Kimi's own CLI. Kimi's terms do not say whether Haskap's own client may use the key. |
+| GLM Coding Plan through Claude Code | Open question | Claude Code is a listed tool, but the plan may restrict "SDK-based access" and forbids calls "from your own applications". |
+
+## What Haskap does on every subscription connection
+
+These facts are the basis of the assessments below.
+
+* **Own use.** One owner per installation. Every sign-in and key is the
+  owner's own. Haskap is not shared, resold or served to other people.
+* **Who starts work.** Only the owner starts a run or a conversation turn,
+  from the page or with `harness run` and `harness resume`. The only automatic
+  start is the resume of a run paused at a plan limit, when the owner chose
+  that for the run (the default is to pause and ask), at the reset time the
+  provider gave ([Plan-limit pauses](billing-and-limits.md#plan-limit-pauses)).
+* **Unattended once started.** A run's research, builders, checks, blind
+  reviews and revisions go on without a person until the result is ready. The
+  owner approves the result before anything is published.
+* **Sessions per account.** At most 2 sessions per subscription account send
+  requests at once, across every run, conversation turn and helper on this
+  computer (`HASKAP_PLAN_MAX_CONCURRENT` sets the number).
+  Another computer and the provider's own apps on the same account are not
+  counted.
+* **Bounded requests.** Each call has a request limit that the runtime
+  enforces itself (Claude Code `--max-turns`, the Kimi Code CLI's step limit) or
+  that Haskap enforces by interrupting the turn (Codex)
+  ([Request limits](billing-and-limits.md#request-limits)). The runtimes' own
+  retries are capped: Claude Code 2 (`CLAUDE_CODE_MAX_RETRIES`), Codex 0, the
+  Kimi Code CLI 1 attempt per step.
+* **Limits.** Haskap never rotates accounts or keys. A limit the provider
+  reports pauses the work or moves it to the next entry of the agent's profile.
+  Paid API use follows only within the API spending limit the owner set
+  ([API spending limit](billing-and-limits.md#api-spending-limit)).
+* **Runtimes as published.** Each runtime is the pinned version
+  (`config/toolchains.yaml`), checked against its digests and run unmodified,
+  with its update checks and telemetry off through its own documented settings.
+  Each runs in its own sandbox with an empty home and a directory of Haskap's,
+  never the owner's `~/.claude`, `~/.codex` or `~/.kimi-code`. Its own tools are
+  off; Haskap's tools reach it only through MCP.
+* **Background traffic.** Haskap's own requests to a subscription provider are
+  the sign-in, model-list, tier and quota reads. Haskap makes them when the
+  owner asks, after a sign-in, and once after a refusal at a usage limit that
+  gives no reset time ([Usage and plan tier](providers.md#usage-and-plan-tier)). Requests a
+  runtime makes by itself are not fully capped
+  ([What Haskap cannot limit](billing-and-limits.md#what-haskap-cannot-limit)).
+
+## Claude subscription through Claude Code
+
+**Status: Supported with conditions.**
+
+What Haskap does:
+
+* Runs the pinned Claude Code, unmodified, as one `claude -p` process per turn
+  (stream-json input and output), with its built-in tools off (`--tools ""`;
+  only `WebSearch` for a session granted search), `--disallowedTools Agent`,
+  no settings files (`--setting-sources ""`), hooks disabled, and Haskap's MCP
+  server only (`--strict-mcp-config`).
+* Sets no entry point, client app, header, user agent or base URL. In `-p`
+  mode Claude Code identifies itself as
+  `claude-cli/<version> (external, sdk-cli)`.
+* Sign-in is Claude Code's own `claude auth login --claudeai`, run by the
+  owner in a terminal on the execution computer. Claude Code keeps and renews
+  the credential in Haskap's directory for it. Haskap never reads, copies or
+  sends it.
+* Before each session, `claude auth status` must report a Claude account
+  sign-in with no API key in use. Every credential variable is removed from
+  Claude Code's environment.
+* Fable models are refused on this connection. In `-p` mode, when a Fable
+  request would bill to usage credits, Claude Code "bills it without asking"
+  (on Pro, Fable always runs on usage credits). A run stops when Claude Code
+  reports usage credits in use.
+
+| Category | Quote | Source (read 2026-10-18) |
+|---|---|---|
+| Permission | "Nor does it prevent an end user from signing in to the unmodified Claude Code binary with their own Claude subscription, including where a platform hosts Claude Code" | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
+| Permission | "You can still use the Claude Agent SDK, claude -p, and third-party apps with your subscription limits." | [Support 15036540](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) |
+| Note | Max and Team plans include monthly API credits. When Claude Code is signed in with the plan, `claude -p` uses the plan's limits, not these credits. | [Support 17154008](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-and-team-plans) |
+| Permission | "It's available as a CLI for scripts and CI/CD" | [Headless](https://code.claude.com/docs/en/headless) |
+| Restriction | "The Claude Code binary must not be modified. Claude Code must be installed and run as published by Anthropic" | Legal and compliance |
+| Restriction | "preinstalling or running Claude Code in your products or services (e.g. in hosted sandboxes or other agent infrastructure) requires agreeing to our Commercial Terms of Service" | Legal and compliance |
+| Restriction | "Except when you are accessing our Services via an Anthropic API Key or where we otherwise explicitly permit it, to access the Services through automated or non-human means, whether through a bot, script, or otherwise." | [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) |
+| Unresolved | "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, or Max plan credentials on behalf of their users." | Legal and compliance |
+| Restriction | "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK." | [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) |
+| Restriction | "Use of third-party tools that misrepresent their identity to Anthropic's servers ... is prohibited"; Anthropic "reserves the right to draw use of such third-party tools from usage credits rather than subscription limits" | [Support 13189465](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account) |
+| Unresolved | "The preferred way to access Anthropic services using third-party software, tools, or services ("third-party tools"), including open-source projects, is through API key authentication"; Anthropic "may at its discretion allow paid subscribers who have enabled usage credits to use certain third-party tools" | Support 13189465 |
+| Unresolved | "Advertised usage limits for Pro and Max plans assume ordinary, individual usage of Claude Code and the Agent SDK." | Legal and compliance |
+| Unresolved | "Resell, proxy, or otherwise provide access to Claude through unauthorized means, including services that route requests through consumer subscriptions" (in the Usage Policy version effective 12 Nov 2026) | [Usage Policy](https://www.anthropic.com/legal/aup) |
+| Note | "--bare is the recommended mode for scripted and SDK calls, and will become the default for -p in a future release." Bare mode does not use the subscription sign-in. | Headless |
+
+**Assessment.** The Consumer Terms forbid automated access unless Anthropic
+"otherwise explicitly permit[s] it". Anthropic's current pages permit
+`claude -p` on subscription limits, scripted `-p` use, and an end user's own
+sign-in to the unmodified binary. Haskap runs Claude Code in that way, for the
+person who signed in. The terms do not settle two points. Anthropic does not
+say whether a local app that runs Claude Code is a "third-party tool", which
+Anthropic may bill to usage credits. Anthropic also does not define
+"ordinary, individual usage". Offering Haskap to other people on claude.ai
+limits needs Anthropic's prior approval.
+
+Conditions:
+
+* The binary stays unmodified, with its own identity.
+* The owner signs in through Anthropic's own flow, in a terminal.
+* Own use only. Running Claude Code in a product offered to others needs the
+  Commercial Terms and, for claude.ai limits, Anthropic's prior approval.
+* Use stays ordinary and individual: avoid many concurrent runs on one plan.
+* Each new pin of Claude Code is checked again for the `--bare` default.
+
+### Claude sign-in relayed through Haskap's page
+
+**Status: Restricted.**
+
+Starting `claude auth login` from Haskap's page and passing the code
+Anthropic's page shows into Claude Code's input would put Haskap in the
+sign-in: "developers may not collect, store, or intermediate Claude.ai
+credentials or session tokens"; "sign-in to a Claude account must complete
+through Anthropic's own flow" (Legal and compliance, read 2026-10-17).
+**Sign in with Claude** shows the terminal command instead; no process starts
+and no code is accepted from the page. The Claude subscription connection
+itself is unaffected.
+
+## ChatGPT plan through Codex
+
+**Status: Supported with conditions.**
+
+What Haskap does:
+
+* Signs in with OpenAI's documented Sign in with ChatGPT flow: PKCE on a
+  `127.0.0.1` callback, first registration with `dynamic_agent_client` and the
+  name hint "Haskap", a persistent `urn:uuid` host ID, the documented
+  scopes. A sign-in without `chatgpt.tokens.use.direct` is refused.
+* Keeps the tokens in its own file (mode 0600), refreshes them under a lock,
+  and revokes the refresh token on Disconnect. It never reads Codex's
+  `auth.json` and never calls ChatGPT's `backend-api`.
+* Runs the pinned Codex as `codex app-server` over stdio, with OpenAI's
+  documented provider settings and the access token only as `ACCESS_TOKEN` in
+  its environment. `clientInfo` is `haskap` / "Haskap"; no originator
+  override is set.
+* Turns Codex's own tools and features off (approval `never`, sandbox
+  read-only, multi-agent off; web search only for a session granted search),
+  and declines every approval or input request Codex makes.
+
+| Category | Quote | Source (read 2026-10-18) |
+|---|---|---|
+| Permission | "These docs explain ChatGPT plan usage for open-source and locally hosted apps. If you're interested in offering it in a paid or remotely hosted app, complete the interest form" | [Sign in with ChatGPT for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source) |
+| Permission | "Set `ACCESS_TOKEN` in the app-server child process's environment" | [Codex app-server setup](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) |
+| Permission | "ChatGPT plan usage is available to open-source projects, personal projects that run locally, and selected private apps" | [Cookbook](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt) |
+| Permission | "Requests must be for the authenticated user and arise from their activity or expressly authorized automations or background processes. Obtain express consent before background use." | [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) (through a reader proxy) |
+| Note | "App-server authentication has never been permitted for commercial or hosted services." This is about Codex's own sign-in, which Haskap does not use. | [Codex app-server](https://learn.chatgpt.com/docs/app-server) |
+| Restriction | "Do not impersonate OpenAI, another application, or another open-source project."; "Requests must originate from the user's local runtime or a remote runtime only that user controls."; "Pooling, transferring, reselling, gifting, or sharing ChatGPT plan usage or Authentication Tokens" (prohibited) | Sign in with ChatGPT terms (through a reader proxy) |
+| Restriction | "For ChatGPT Plus users, the five-hour usage limit is shared across all apps" | [Profiles and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) |
+| Unresolved | "Interfere with or disrupt our Services, including circumvent any rate limits" (prohibited) | [Terms of Use](https://openai.com/policies/terms-of-use/) (through a reader proxy) |
+| Unresolved | "Automatically or programmatically extract data or Output" (prohibited). The Sign in with ChatGPT terms, which are more specific, permit "expressly authorized automations or background processes". | Terms of Use (through a reader proxy) |
+
+OpenAI's policy pages answered direct requests with HTTP 403 and were read
+through a reader proxy.
+
+**Assessment.** OpenAI's Sign in with ChatGPT pages permit plan usage in
+"open-source and locally hosted apps" and "personal projects that run
+locally". Haskap runs on the computer of the person who signed in, for that
+person, with no charge for plan usage. OpenAI's terms permit requests from
+"expressly authorized automations or background processes" and say "Obtain
+express consent before background use". Haskap treats the start of a run as
+that consent; the automatic resume at a reset time is a separate choice for
+each run. OpenAI does not say what form the consent must take, so the terms do
+not settle this. Haskap does not circumvent rate limits: it pauses at them.
+
+Conditions:
+
+* Locally hosted by the owner, for the owner. No charge for plan usage.
+* A paid or remotely hosted Haskap needs OpenAI's interest form first.
+* Haskap's own app name; no impersonation.
+* The person who signed in starts each run, and so consents to the work that
+  follows without a person.
+
+## Kimi Code
+
+Kimi Code has two ways in: the Kimi Code CLI signed in with Continue with Kimi,
+and a membership key. Sources:
+
+| Category | Quote | Source |
+|---|---|---|
+| Restriction | "Kimi Code subscriptions are for interactive use only." (Scope of Use); "Kimi Code subscriptions are for personal interactive use only."; non-interactive purposes, "such as scripted batch execution or data annotation pipelines", go "beyond normal use"; "Don't use Kimi Code for non-interactive automation" | [Community guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html) (read 2026-10-18) |
+| Restriction | "Writing or using any automated scripts, programs, or tools (including but not limited to bots, crawlers, scheduled tasks, etc.) to simulate manual operations, so as to achieve automated or bulk use" (§4.6(e)) | [Kimi terms](https://www.kimi.com/user/agreement/en/modelUse?version=v2) (effective 31 Aug 2026; read 2026-10-17) |
+| Restriction | "Tampering with the client identifier (User-Agent) is considered a violation"; "Please maintain the tool's real identity identifier when using." | [Kimi Code docs](https://www.kimi.com/code/docs/en/) (read 2026-10-17) |
+| Restriction | "Kimi Code membership benefits are designed specifically for programming scenarios. If you need to call large model capabilities in your own product ... please visit the Kimi Platform." | Kimi Code docs (read 2026-10-17) |
+| Permission | "letting the IDE directly drive kimi's sessions, prompts, and tool calls" | [kimi acp](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html) (read 2026-10-17) |
+| Permission | "Paseo is a self-hosted orchestrator that runs and supervises agent CLIs from your desktop, web, and mobile. It connects to Kimi Code CLI over ACP, the same way an IDE does." | [IDE guide](https://www.kimi.com/code/docs/en/kimi-code-cli/guides/ides.html) (read 2026-10-17) |
+| Permission | "When running a single prompt in a script or CI environment, use -p" | [kimi command](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command.html) (read 2026-10-17) |
+| Permission | "Using Kimi Code to support your own work is completely fine." | Community guidelines (read 2026-10-17) |
+| Permission | "Subscribers can also obtain an API Key to integrate Kimi Code's model capabilities into third-party development tools and platforms."; "Compatible with Kimi Code CLI, Claude Code, VS Code, and other mainstream agent tools" | Kimi Code docs (read 2026-10-17) |
+| Permission | "/auto permission mode ... Good for unattended runs"; "Scheduled tasks ... Kimi executes automatically at the right time without you having to watch." | [What's New](https://www.kimi.com/code/docs/en/kimi-code/whats-new.html), CLI v0.5.0 (read 2026-10-18) |
+| Note | "Requests from the CLI, VS Code, Desktop, and third-party tools all count toward that quota." | [Membership Benefits](https://www.kimi.com/code/docs/en/kimi-code/membership.html) (read 2026-10-18) |
+| Unresolved | Concurrency: Kimi may act "such as limiting concurrent access"; no figure is given. | Community guidelines (read 2026-10-17) |
+
+### Sign-in through the Kimi Code CLI
+
+**Status: Open question. Offered in every mode: the Task Planner, the Picture
+reader and a run's roles.**
+
+What Haskap does:
+
+* Runs the pinned Kimi Code CLI over ACP (`kimi acp`) in its own sandbox, one
+  process per session, with `clientInfo` "haskap". Its configuration is
+  rewritten at every start: its own tools, MCP servers, hooks, plugins, skills
+  and the `[identity]` table are removed, telemetry is off, and only Haskap's
+  MCP tools (`mcp__haskap__*`) are enabled; the session's agent sets
+  `subagents: []`.
+* Signs in with the CLI's own device-code login through its local server. The
+  CLI writes and renews the credential in Haskap's directory for it; Haskap
+  never reads it.
+* Sends no identity of its own: the CLI keeps its own.
+
+**Assessment.** Kimi's guidelines say Kimi Code subscriptions are "for
+interactive use only" and ask users not to use Kimi Code "for non-interactive
+automation", such as "scripted batch execution or data annotation pipelines".
+Kimi's general terms forbid tools that "simulate manual operations, so as to
+achieve automated or bulk use". Kimi's own CLI documentation describes `-p`
+"in a script or CI environment", an `/auto` mode "Good for unattended runs",
+and a self-hosted orchestrator that drives the CLI over ACP. Kimi does not
+define "interactive", and does not say whether a run that a person starts and
+that then continues without a person is interactive use. The terms do not
+settle this. Kimi says it reviews use first and can then limit it, "such as
+limiting concurrent access".
+
+Haskap offers Kimi Code in every mode: the Task Planner, Designer and a run's
+roles (`harness/catalog/models.yaml`, `routes.kimi-code.modes`:
+both modes eligible). Read Kimi's
+[Community Guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html)
+and [Terms of Service](https://www.kimi.com/user/agreement/en/modelUse?version=v2)
+and decide whether they permit your use. To keep Kimi Code for conversations
+only, put another connection first in the profiles of a run's roles
+([Agent profiles](agents.md#agent-profiles)).
+
+Conditions: own use; the CLI unmodified and with its own identity; at most 2
+sessions at the same time per account on this computer.
+
+### Membership key from Haskap's own client
+
+**Status: Not used.** Haskap uses Kimi Code through Kimi's own CLI, signed in
+with Continue with Kimi, in every mode. It does not send a membership key from
+its own client.
+
+With a membership key and no sign-in, Haskap's own client would send the key to
+`https://api.kimi.ai/coding/v1` with its honest identity,
+`User-Agent: Haskap/0.2.0-alpha.1`. That makes Haskap itself the model
+client. Kimi permits a key in "third-party development tools and platforms",
+and sends calls "in your own product" to the Kimi Platform. Kimi does not say
+which of the two Haskap's own client is, so the terms do not settle it. Users
+report that the endpoint refuses other
+clients ("Kimi For Coding is currently only available for Coding Agents such as
+Kimi CLI, Claude Code, Roo Code, Kilo Code, etc.",
+[kimi-cli#1947](https://github.com/MoonshotAI/kimi-cli/issues/1947), not
+official, read 2026-10-10), and posing as a listed agent is a stated violation.
+
+A saved key is kept and shown as not used. The egress proxy refuses a request
+on it unsent (`haskap_route_restricted`).
+
+## GLM Coding Plan through Claude Code
+
+**Status: Open question.**
+
+What Haskap does:
+
+* Runs the same pinned, unmodified Claude Code, with the same flags and tool
+  boundary as the Claude subscription, in a separate configuration directory.
+* Sets Z.ai's documented environment: `ANTHROPIC_BASE_URL` at Z.ai's coding
+  endpoint, the Z.ai key as `ANTHROPIC_AUTH_TOKEN` in that process's
+  environment only, `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` and
+  `API_TIMEOUT_MS`.
+* Lets the sandbox reach only the endpoint's host, through an allow-list.
+* Never sends a model request with the key from its own client: the
+  connection has no egress proxy route. Haskap's own client sends the key only
+  on the quota read, the same read that Z.ai's `glm-plan-usage` plugin makes.
+* Claude Code reports `claude-cli/<version> (external, sdk-cli)`; Haskap does
+  not change it.
+
+| Category | Quote | Source (read 2026-10-17) |
+|---|---|---|
+| Permission | "The GLM Coding Plan is limited to use within the following officially supported tools and product environments" (Claude Code listed) | [Supported tools](https://docs.z.ai/devpack/tool/others) |
+| Permission | `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `API_TIMEOUT_MS` settings for Claude Code (the guide shows interactive `claude` only) | [Claude Code guide](https://docs.z.ai/devpack/tool/claude) |
+| Permission | "agents can participate continuously in code quality workflows, whether in a local development environment or in CI pipelines" | [Best practice](https://docs.z.ai/devpack/resources/best-practice) |
+| Permission | "For each project, you can use methods like Subagent to make concurrent model calls." | [Usage policy](https://docs.z.ai/devpack/usage-policy) |
+| Restriction | "If the system detects usage through unauthorized or unsupported tools (such as SDK-based access or other third-party integrations), some subscription benefits may be restricted" | [Subscription terms §4.2](https://docs.z.ai/legal-agreement/subscription-terms) |
+| Restriction | "You shall not use the GLM Coding Plan quota for general-purpose API access or any scenarios outside such tools, including but not limited to directly invoking model APIs from your own applications, bots, websites, SaaS products or other systems" | Subscription terms §4.2 |
+| Restriction | "licensed only to the individual natural person associated with such account" | Subscription terms §4.3 |
+| Restriction | "Violations of the Usage Rules may trigger risk control measures, including rate limiting, account freezing, or other restrictions." | Usage policy |
+| Unresolved | Z.ai may act if it "reasonably suspects ... bulk or automated usage on behalf of others" | Subscription terms §4.3 |
+| Unresolved | "SDK-based access" is not defined, and how it is detected is not stated. No Z.ai page mentions `claude -p`, headless mode or stream-json. | Subscription terms; docs.z.ai |
+
+**Assessment.** Z.ai lists Claude Code and describes automated, multi-agent
+coding, but may restrict "SDK-based access" and forbids calls from "your own
+applications". Haskap never calls the API itself; Claude Code does. Whether
+headless Claude Code started by a local orchestrator counts as "Claude Code"
+or as "SDK-based access" is not stated, and Z.ai's risk control may treat the
+`sdk-cli` identity as SDK access. This is not confirmed compliance, and Haskap
+will not alter the identity to avoid the question. The connection is usable.
+Real requests to Z.ai were recorded on 2026-10-17 on an earlier revision and
+were not re-run on this release's source. That they worked does not answer
+this question.
+
+Conditions: own use on the owner's own plan; Claude Code unmodified.
+
+## What remains unresolved
+
+| Open question | Who can resolve it | Until then |
+|---|---|---|
+| Is headless Claude Code (`claude -p`, `sdk-cli` identity), started by a local orchestrator, a supported tool on the GLM Coding Plan, or "SDK-based access"? | Z.ai | Usable; stated in Help. Z.ai's risk control may restrict benefits. |
+| Is a run that a person starts, and that then continues without a person over ACP, "interactive use" of Kimi Code? | Moonshot AI | Offered in every mode. Check Kimi's terms for your use. |
+| May Haskap's own client, with its honest User-Agent, use a Kimi Code membership key? | Moonshot AI (or by listing Haskap) | Not used: Haskap uses Kimi Code through Continue with Kimi. |
+| Does Anthropic treat a local app that runs the unmodified Claude Code as a "third-party tool", whose use it may bill to usage credits? | Anthropic | Usable; stated here. |
+| What form of "express consent before background use" does OpenAI expect? | OpenAI | The start of each run is taken as that consent. |
+| May Haskap's page relay the sign-in code into an unmodified Claude Code? | Anthropic | Restricted. Sign in in a terminal. |
+| May Haskap be offered to other people on claude.ai limits? | Anthropic ("Unless previously approved") | The owner's own installation only. |
+| Does "route requests through Free, Pro, or Max plan credentials on behalf of their users" cover a self-hosted app that runs the owner's own Claude Code for the owner? | Anthropic | Usable for the owner's own use only. |
+| Does the Usage Policy line effective 12 Nov 2026 ("services that route requests through consumer subscriptions") cover a self-hosted orchestrator running the owner's own Claude Code? | Anthropic | Re-check before 12 Nov 2026. |
+| Is a paid or remotely hosted Haskap eligible for ChatGPT plan usage? | OpenAI (interest form) | Local, personal, unpaid use only. |
+| What is "ordinary, individual usage" (Anthropic), and what concurrency is acceptable (Z.ai, Kimi), for unattended multi-agent runs? | Each provider | At most 2 requesting sessions per subscription account on this computer. Run one task at a time on a consumer plan. |

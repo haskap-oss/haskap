@@ -1,0 +1,30 @@
+{
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Add a note",
+   "requirement_ids": [
+    "AC1"
+   ],
+   "done_when": "test_ac1 passes and the store is JSON Lines",
+   "depends_on": []
+  },
+  {
+   "id": "M2",
+   "title": "List the notes",
+   "requirement_ids": [
+    "AC2"
+   ],
+   "done_when": "test_ac2 passes; test_ac1 still passes",
+   "depends_on": [
+    "M1"
+   ]
+  }
+ ],
+ "completion": {
+  "claims_done": [],
+  "evidence": [],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

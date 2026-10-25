@@ -1,0 +1,10 @@
+# The document readers of the Documents tools (harness/documents/install.py): PDF text (pypdf,
+# BSD-3-Clause; the same wheel requirements.lock pins for attachments and web pages) and Excel
+# workbooks (openpyxl and et-xmlfile, MIT). Pure Python wheels only, each checked against its
+# hash here, installed with --no-deps into their own folder.
+pypdf==6.16.1 \
+    --hash=sha256:63fec31c4092ae50b6729beedcb469055b60d20c834bde1c402df241f371f644
+openpyxl==3.1.5 \
+    --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
+et-xmlfile==2.0.0 \
+    --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa

@@ -1,0 +1,519 @@
+# harness/runtime/toolchain_install.py
+# Purpose: Downloads, verifies against pinned digests, and installs the pinned toolchains (not uv), Google Chrome, the CAD tools, the document readers and Haskap's own git.
+# Used by: harness.install (the `harness setup` command, which ./setup.sh hands over to).
+# Installs the toolchains config/toolchains.yaml pins (Node, Codex, Claude Code, pnpm, the
+# Kimi Code CLI) under toolchains.install_root(), and Google Chrome system-wide; uv is
+# installed by ./setup.sh itself. Nothing here uses a credential or signs in.
+# Verified before anything is unpacked: Node's tarball against the pinned sha256; an npm
+# registry tarball (Codex, Claude Code, pnpm) against the pinned sha512 (required) and the
+# pinned sha256 and/or sha1 (at least one required), and for Claude Code the executable
+# inside against binary_sha256. The Kimi Code CLI is installed by the pinned Node's npm ci
+# from config/kimi-code/package-lock.json, whose sha256 is pinned and whose entry for the CLI
+# must match the pinned version, URL and sha512; npm ci then checks each package against the
+# lockfile, with install scripts and optional packages left out. Archives are unpacked with
+# tarfile's "data" filter, in a temporary directory beside the destination that is renamed
+# into place when complete, so an interrupted download or unpack leaves the previous state.
+# The destination is removed just before the rename, so an interruption at that moment
+# leaves nothing, and the next run installs it again. The URLs come from the YAML file;
+# this module does not require https.
+# Google Chrome (Debian or Ubuntu, x86_64): Google's signing key must have the pinned
+# fingerprint, gpgv must report a valid signature by that primary key on the repository's
+# InRelease, the package list must match the signed index's sha256, and the .deb must match
+# the list's sha256 (and size). apt then installs it with sudo. Chrome's version is not
+# pinned: the package adds Google's repository so system updates keep it current.
+
+from __future__ import annotations
+
+import base64
+import gzip
+import hashlib
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+from pathlib import Path
+
+from harness.runtime import toolchains
+from harness.runtime.run_env import subprocess_env
+
+
+# A toolchain that could not be installed; the message says why. Raised through _refuse.
+class InstallError(RuntimeError):
+    pass
+
+
+# Raises InstallError(message); never returns.
+# Errors: InstallError always.
+def _refuse(message: str):
+    raise InstallError(message)
+
+
+# Installs the pinned Node from its declared URL unless node() already reports it installed.
+# Returns: A line for the person (already installed, or installed with sha256 checked).
+# Errors: InstallError when the tarball's sha256 is not the pinned one (nothing unpacked);
+# network errors from urllib, tarfile errors (including the data filter refusing a member),
+# KeyError for a missing url or sha256, and OSError propagate.
+# Side effects: Downloads into a temporary directory under install_root(), unpacks it there,
+# writes the marker with the pinned sha256, removes any earlier directory of that name and
+# renames the new one into place. The whole archive is read into memory to be hashed.
+def install_node() -> str:
+    node_decl = toolchains.declared().get("node") or {}
+    if toolchains.node():
+        return f"Node {node_decl['version']} is installed at {toolchains.node_home(node_decl)}"
+    dest = toolchains.install_root() / toolchains.node_home(node_decl).name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / Path(node_decl["url"]).name
+        with urllib.request.urlopen(node_decl["url"], timeout=120) as resp, open(archive, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+        got = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if got != node_decl["sha256"]:
+            _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
+                             f"{node_decl['sha256']}")
+        with tarfile.open(archive) as tar:
+            tar.extractall(tmp, filter="data")
+        unpacked = Path(tmp) / dest.name
+        if not unpacked.is_dir():
+            _refuse(f"refused: {archive.name} does not unpack to {dest.name}; nothing was "
+                    "installed")
+        (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        unpacked.rename(dest)
+    return f"Node {node_decl['version']} installed at {dest} (sha256 checked)"
+
+
+# Installs the pinned Codex package from its declared URL unless codex() already reports it.
+# Returns: A line for the person.
+# Errors: Through _install_package.
+# Side effects: Through _install_package.
+def install_codex() -> str:
+    decl = toolchains.declared().get("codex") or {}
+    if toolchains.codex():
+        return f"Codex {decl['version']} is installed at {toolchains.codex_home_dir(decl)}"
+    dest = toolchains.install_root() / toolchains.codex_home_dir(decl).name
+    _install_package(decl, dest)
+    return f"Codex {decl['version']} installed at {dest} (sha512 and sha256 checked)"
+
+
+# Installs the pinned Claude Code (Anthropic's linux-x64 package, unpacked unchanged) unless
+# it is installed and its binary does not fail its pinned binary_sha256.
+# Inputs: wait is how many seconds to wait for running Claude Code processes to finish.
+# Returns: A line for the person.
+# Errors: InstallError through _wait_for_claude_code when one is still running, and through
+# _install_package.
+# Side effects: Installs the declared version in its own directory beside earlier versions,
+# which are left as they are; the declared version's directory is replaced only when its
+# binary no longer matches. Configuration directories are not touched.
+def install_claude_code(wait: float = 0) -> str:
+    decl = toolchains.declared().get("claude_code") or {}
+    found = toolchains.claude_code()
+    check = toolchains.verify_binary("claude_code") if found else None
+    if found and (check is None or check["ok"] is not False):
+        return (f"Claude Code {decl['version']} is installed at {found['home']}"
+                + (" (its binary matches the pinned sha256)" if check and check["ok"] else ""))
+    dest = toolchains.install_root() / toolchains.claude_code_home_dir(decl).name
+    _wait_for_claude_code(wait, only=dest if dest.exists() else None)
+    _install_package(decl, dest)
+    return (f"Claude Code {decl['version']} installed at {dest} (sha512 and sha256 checked"
+            + (", and its binary's sha256" if decl.get("binary_sha256") else "") + ")")
+
+
+# Waits up to wait seconds until no Claude Code started from Haskap's toolchains runs.
+# Inputs: only is the directory about to be replaced (only processes of that version count),
+# or None (every Haskap Claude Code process counts).
+# Returns: None.
+# Errors: InstallError when a counted process still runs at the deadline; with only set this
+# also happens when wait is 0 and one runs now.
+# Side effects: Prints one waiting line to stdout; sleeps. Returns at once when wait <= 0 and
+# only is None.
+def _wait_for_claude_code(wait: float, only: Path | None) -> None:
+    import time
+
+    # Returns the running Haskap Claude Code processes that count (all, or those of only's version).
+    def busy() -> list[dict]:
+        procs = toolchains.running_claude_code()
+        if only is not None:
+            procs = [p for p in procs if p["version"] == only.name[len("claude-code-"):-len("-linux-x64")]]
+        return procs
+
+    if wait <= 0 and only is None:
+        return
+    deadline = time.monotonic() + max(0.0, wait)
+    procs = busy()
+    told = False
+    while procs and time.monotonic() < deadline:
+        if not told:
+            print(f"    waiting for {len(procs)} running Claude Code process(es) to finish "
+                  f"(up to {int(wait)}s): " + ", ".join(str(p["pid"]) for p in procs), flush=True)
+            told = True
+        time.sleep(min(2.0, max(0.0, deadline - time.monotonic())))
+        procs = busy()
+    if procs:
+        _refuse("refused: Claude Code is still running (process "
+                + ", ".join(f"{p['pid']} on {p['version']}" for p in procs)
+                + "); nothing was changed. Run it again when those sessions have finished.")
+
+
+# Installs an npm registry tarball into dest after checking it.
+# Inputs: decl is the toolchain's declaration (url, sha512, sha256 and/or shasum, binary,
+# optional binary_sha256 and command).
+# Returns: The tarball's sha256 (hex), whether or not one is pinned.
+# Errors: InstallError when sha512 is not pinned or differs, when neither sha256 nor shasum
+# is pinned, when a pinned sha256 or sha1 differs, or when binary_sha256 is pinned and the
+# unpacked binary is missing or differs. Network, tarfile (including data filter refusals),
+# KeyError and OSError errors propagate.
+# Side effects: Downloads into a temporary directory beside dest, unpacks with the data
+# filter, makes the binary executable (0755), adds bin/<command> as a relative symbolic link
+# when command is declared, writes the marker toolchains.package_marker names (the pinned
+# sha256, or "sha1:<shasum>" for a pin without one; toolchains counts the package as
+# installed only when the marker equals it), removes the old dest and renames the new tree
+# into place.
+def _install_package(decl: dict, dest: Path) -> str:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / Path(decl["url"]).name
+        with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+        data = archive.read_bytes()
+        sha512 = base64.b64encode(hashlib.sha512(data).digest()).decode()
+        sha256 = hashlib.sha256(data).hexdigest()
+        sha1 = hashlib.sha1(data).hexdigest()
+        if (not decl.get("sha512") or sha512 != decl["sha512"]
+                or not (decl.get("sha256") or decl.get("shasum"))
+                or decl.get("sha256", sha256) != sha256 or decl.get("shasum", sha1) != sha1):
+            _refuse(f"refused: {archive.name} does not match the pinned digests "
+                             f"(sha512 {sha512}, sha256 {sha256})")
+        unpacked = Path(tmp) / "unpacked"
+        with tarfile.open(archive) as tar:
+            tar.extractall(unpacked, filter="data")
+        binary = unpacked / decl["binary"]
+        if decl.get("binary_sha256"):
+            # The executable itself, as its publisher lists it (Claude Code:
+            # the signed release manifest's checksum for linux-x64).
+            got = toolchains.file_sha256(binary) if binary.is_file() else ""
+            if got != decl["binary_sha256"]:
+                _refuse(f"refused: {decl['binary']} in {archive.name} has sha256 {got or 'none'}, "
+                        f"not the pinned {decl['binary_sha256']}")
+        binary.chmod(0o755)
+        if decl.get("command"):
+            # The program's own entry under its name, for PATH (as npm's
+            # bin/npm is in Node's folder); nothing in the package changed.
+            (unpacked / "bin").mkdir(exist_ok=True)
+            (unpacked / "bin" / decl["command"]).symlink_to(
+                os.path.relpath(binary, unpacked / "bin"))
+        # Every pinned digest matched above, so this marker is the pin itself.
+        (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        unpacked.rename(dest)
+    return sha256
+
+
+# Installs the pinned pnpm package (run on the pinned Node, for a pnpm project's
+# frozen-lockfile install in the application sandbox) unless pnpm() already reports it.
+# Returns: A line for the person naming the digests checked.
+# Errors: InstallError when no pnpm version is pinned, and through _install_package.
+# Side effects: Through _install_package.
+def install_pnpm() -> str:
+    decl = toolchains.declared().get("pnpm") or {}
+    if not decl.get("version"):
+        _refuse("refused: config/toolchains.yaml pins no pnpm")
+    if toolchains.pnpm():
+        return f"pnpm {decl['version']} is installed at {toolchains.pnpm_home_dir(decl)}"
+    dest = toolchains.install_root() / toolchains.pnpm_home_dir(decl).name
+    sha256 = _install_package(decl, dest)
+    return (f"pnpm {decl['version']} installed at {dest} (sha512"
+            + (" and sha256" if decl.get("sha256") else f" and sha1 checked; sha256 {sha256}")
+            + (" checked)" if decl.get("sha256") else ")"))
+
+
+REGISTRY = "https://registry.npmjs.org/"
+
+
+# Installs the pinned Kimi Code CLI with the pinned Node's npm ci, unless kimi_code() reports it.
+# Returns: A line for the person.
+# Errors: InstallError when the declared Node is not installed, when the lockfile's sha256 is
+# not the pinned one, when its entry for the package does not match the pinned version,
+# sha512 integrity and URL, when npm ci fails, or when the installed version or entry script
+# is not the declared one. KeyError, OSError, json errors and subprocess.TimeoutExpired
+# (900 s) propagate.
+# Side effects: Runs npm ci --ignore-scripts --omit=optional against REGISTRY in a temporary
+# directory beside the destination, with HOME and the npm cache there, empty user and global
+# npmrc files, PATH limited to Node's bin and the system folders, credentials and *_API_KEY
+# removed (run_env.subprocess_env), and only LANG and the TLS and proxy variables passed
+# through.
+# Network access. Then writes the marker (the lockfile's sha256) and renames the tree into
+# place. The package.json copied beside the lockfile is not checked against a pin here.
+def install_kimi_code() -> str:
+    from harness.paths import harness_root
+
+    decl = toolchains.declared().get("kimi_code") or {}
+    if toolchains.kimi_code():
+        return f"Kimi Code CLI {decl['version']} is installed at {toolchains.kimi_code_home_dir(decl)}"
+    node_found = toolchains.node()
+    if node_found is None:
+        _refuse("refused: the Kimi Code CLI runs on the declared Node, which is not installed")
+    lock_path = harness_root() / decl["lockfile"]
+    lock_bytes = lock_path.read_bytes()
+    got = hashlib.sha256(lock_bytes).hexdigest()
+    if got != decl["lockfile_sha256"]:
+        _refuse(f"refused: {decl['lockfile']} has sha256 {got}, not the pinned "
+                         f"{decl['lockfile_sha256']}")
+    lock = json.loads(lock_bytes)
+    entry = (lock.get("packages") or {}).get(f"node_modules/{decl['package']}") or {}
+    if entry.get("version") != decl["version"] or entry.get("integrity") != "sha512-" + decl["sha512"] \
+            or entry.get("resolved") != decl["url"]:
+        _refuse(f"refused: the lockfile does not pin {decl['package']} {decl['version']} "
+                         "at the declared address and sha512")
+    dest = toolchains.install_root() / toolchains.kimi_code_home_dir(decl).name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        work = Path(tmp) / "unpacked"
+        work.mkdir()
+        shutil.copyfile(lock_path.with_name("package.json"), work / "package.json")
+        (work / "package-lock.json").write_bytes(lock_bytes)
+        empty, empty_global = Path(tmp) / "npmrc", Path(tmp) / "npmrc-global"
+        empty.write_text("")
+        empty_global.write_text("")
+        env = {"PATH": f"{node_found['bin']}:/usr/bin:/bin", "HOME": tmp,
+               "npm_config_cache": str(Path(tmp) / "cache"), "npm_config_userconfig": str(empty),
+               "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
+               "LANG": os.environ.get("LANG", "C.UTF-8")}
+        for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "NO_PROXY",
+                     "no_proxy"):
+            if os.environ.get(name):
+                env[name] = os.environ[name]
+        proc = subprocess.run([str(node_found["bin"] / "npm"), "ci", "--ignore-scripts",
+                               "--omit=optional", "--no-audit", "--no-fund",
+                               f"--registry={REGISTRY}"],
+                              cwd=work, env=subprocess_env(env, harness_tools=False),
+                              capture_output=True, text=True, timeout=900,
+                              check=False)
+        if proc.returncode != 0:
+            _refuse("refused: npm ci did not install the pinned Kimi Code CLI: "
+                             + (proc.stderr.strip().splitlines() or ["no detail"])[-1])
+        installed = json.loads((work / "node_modules" / decl["package"] / "package.json").read_text())
+        if installed.get("version") != decl["version"] or not (work / decl["entry"]).is_file():
+            _refuse("refused: npm ci installed another version of the Kimi Code CLI")
+        (work / toolchains.MARKER).write_text(decl["lockfile_sha256"] + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        work.rename(dest)
+    return (f"Kimi Code CLI {decl['version']} installed at {dest} (every package checked "
+            "against the lockfile's sha512)")
+
+
+# ------------------------------------------------------------------ Google Chrome
+
+# Returns whether google-chrome or google-chrome-stable is on PATH or /opt/google/chrome/chrome exists.
+def chrome_installed() -> bool:
+    return bool(shutil.which("google-chrome") or shutil.which("google-chrome-stable")
+                or Path("/opt/google/chrome/chrome").exists())
+
+
+# Downloads url's body, reading at most limit + 1 bytes.
+# Returns: The body.
+# Errors: InstallError when the body is larger than limit; network errors propagate.
+def _fetch(url: str, *, limit: int) -> bytes:
+    with urllib.request.urlopen(url, timeout=120) as resp:
+        data = resp.read(limit + 1)
+    if len(data) > limit:
+        _refuse(f"refused: {url} is larger than expected")
+    return data
+
+
+# Converts an ASCII-armored OpenPGP public key block to the binary packets gpgv reads.
+# Returns: The decoded bytes. Armor headers and the checksum line are skipped; the armor
+# checksum is not verified (the fingerprint and gpgv checks are what count).
+# Errors: InstallError when there is no BEGIN/END PUBLIC KEY BLOCK line; binascii.Error for
+# invalid base64.
+def _dearmor(armored: str) -> bytes:
+    lines = armored.strip().splitlines()
+    try:
+        start = lines.index("-----BEGIN PGP PUBLIC KEY BLOCK-----")
+        end = lines.index("-----END PGP PUBLIC KEY BLOCK-----")
+    except ValueError:
+        _refuse("refused: Google's signing key is not an OpenPGP public key")
+    body = lines[start + 1:end]
+    while body and body[0].strip():         # armor headers, up to a blank line
+        if ":" not in body[0]:
+            break
+        body = body[1:]
+    data = "".join(x.strip() for x in body if x.strip() and not x.startswith("="))
+    return base64.b64decode(data)
+
+
+# Computes the v4 fingerprint of the first OpenPGP packet (a key file's primary public key).
+# Returns: The SHA-1 fingerprint in upper-case hex. The packet tag and key version are not
+# checked; a malformed packet gives a fingerprint that does not match the pin.
+# Errors: InstallError for an old-format packet of indeterminate length; IndexError for empty
+# input.
+def _primary_fingerprint(packets: bytes) -> str:
+    tag = packets[0]
+    if tag & 0x40:                          # new-format length
+        first = packets[1]
+        if first < 192:
+            size, at = first, 2
+        elif first < 224:
+            size, at = ((first - 192) << 8) + packets[2] + 192, 3
+        else:
+            size, at = int.from_bytes(packets[2:6], "big"), 6
+    else:                                   # old format: length type in the low bits
+        kind = tag & 0x03
+        n = {0: 1, 1: 2, 2: 4}.get(kind)
+        if n is None:
+            _refuse("refused: Google's signing key could not be read")
+        size, at = int.from_bytes(packets[1:1 + n], "big"), 1 + n
+    body = packets[at:at + size]
+    return hashlib.sha1(b"\x99" + len(body).to_bytes(2, "big") + body).hexdigest().upper()
+
+
+# Finds package name in a Debian Packages list.
+# Returns: The fields of the last stanza whose Package is name, or {} when there is none.
+# Continuation lines are ignored.
+def _stanza(packages: str, name: str) -> dict:
+    best: dict = {}
+    for block in packages.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines()
+                      if ": " in line and not line.startswith(" "))
+        if fields.get("Package") == name:
+            best = fields
+    return best
+
+
+# Returns {path: (sha256, size)} from the SHA256 section of a Debian Release file only: the
+# section ends at the next field (SHA512:, whose lines would otherwise replace these). {} when
+# there is no SHA256 section.
+def _sha256_section(index: str) -> dict[str, tuple[str, int]]:
+    _head, found, rest = ("\n" + index).partition("\nSHA256:")
+    listed: dict[str, tuple[str, int]] = {}
+    for line in rest.splitlines()[1:] if found else []:
+        if line and not line[0].isspace():
+            break
+        parts = line.split()
+        if len(parts) == 3 and parts[1].isdigit():
+            listed[parts[2]] = (parts[0], int(parts[1]))
+    return listed
+
+
+# Downloads and verifies Google Chrome's package from the declared repository.
+# Inputs: dest_dir receives the keyring, InRelease, the verified Release and the .deb.
+# Returns: (path of the .deb, its Version field). The package is the last
+# google-chrome-stable stanza in the signed list; the version is not pinned.
+# Errors: InstallError when the repository or key is not pinned, gpgv is missing, the key's
+# primary fingerprint is not the pinned one, gpgv fails or reports no VALIDSIG whose primary
+# key is the pinned fingerprint, the signed index lists no main/binary-amd64/Packages.gz or
+# its sha256 differs, the list has no google-chrome-stable, or the .deb's sha256 (or declared
+# size) differs. Size caps: key 200 KB, InRelease 1 MB, package list 10 MB; the .deb itself is
+# not capped. Network errors propagate.
+# Side effects: Network downloads; writes files into dest_dir; runs gpgv.
+# The index is parsed from gpgv's verified output, not from the downloaded InRelease.
+def download_chrome(dest_dir: Path) -> tuple[Path, str]:
+    decl = toolchains.declared().get("browser") or {}
+    repo, want = decl.get("repository", ""), decl.get("signing_key_fingerprint", "").upper()
+    if not (repo and want and decl.get("signing_key")):
+        _refuse("config/toolchains.yaml pins no repository or signing key for Google Chrome")
+    gpgv = shutil.which("gpgv")
+    if gpgv is None:
+        _refuse("gpgv is not installed, so Google's repository cannot be checked (install gpgv)")
+    key = _dearmor(_fetch(decl["signing_key"], limit=200_000).decode("ascii", "replace"))
+    have = _primary_fingerprint(key)
+    if have != want.replace(" ", ""):
+        _refuse(f"refused: Google's signing key has fingerprint {have}, not the pinned {want}")
+    keyring = dest_dir / "google.gpg"
+    keyring.write_bytes(key)
+    inrelease = dest_dir / "InRelease"
+    inrelease.write_bytes(_fetch(f"{repo}/dists/stable/InRelease", limit=1_000_000))
+    release = dest_dir / "Release"
+    check = subprocess.run([gpgv, "--status-fd", "1", "--keyring", str(keyring), "--output",
+                            str(release), str(inrelease)], capture_output=True, text=True,
+                           timeout=60, check=False, env=subprocess_env())
+    # VALIDSIG <signing subkey> ... <primary key>: the primary is the pinned one.
+    signers = [line.split()[-1] for line in check.stdout.splitlines()
+               if line.startswith("[GNUPG:] VALIDSIG ")]
+    if check.returncode != 0 or want.replace(" ", "") not in signers:
+        _refuse("refused: Google's repository index is not signed by the pinned key")
+    listed = _sha256_section(release.read_text())
+    path = "main/binary-amd64/Packages.gz"
+    if path not in listed:
+        _refuse("refused: Google's repository index lists no amd64 package list")
+    raw = _fetch(f"{repo}/dists/stable/{path}", limit=10_000_000)
+    if hashlib.sha256(raw).hexdigest() != listed[path][0]:
+        _refuse("refused: Google's package list does not match its signed index")
+    found = _stanza(gzip.decompress(raw).decode("utf-8", "replace"), "google-chrome-stable")
+    if not (found.get("Filename") and found.get("SHA256")):
+        _refuse("refused: Google's package list has no google-chrome-stable")
+    deb = dest_dir / Path(found["Filename"]).name
+    size = int(found.get("Size") or 0)
+    with urllib.request.urlopen(f"{repo}/{found['Filename']}", timeout=300) as resp, \
+            open(deb, "wb") as fh:
+        shutil.copyfileobj(resp, fh)
+    got = hashlib.sha256(deb.read_bytes()).hexdigest()
+    if got != found["SHA256"] or (size and deb.stat().st_size != size):
+        _refuse(f"refused: the Chrome package has sha256 {got}, not the {found['SHA256']} "
+                "Google's signed index gives")
+    return deb, found.get("Version", "")
+
+
+# Installs Google Chrome with sudo apt-get unless chrome_installed().
+# Returns: A line for the person.
+# Errors: InstallError when the machine is not x86_64 Debian or Ubuntu with apt-get, sudo is
+# missing, apt fails or Chrome is still not found afterwards; and through download_chrome.
+# Side effects: Downloads into a temporary directory (made 0755 so apt's own user can read
+# the package), prints a line, and runs sudo apt-get install -y --no-install-recommends with
+# this process's stdin, so sudo may ask for a password. Installs a system package.
+def install_chrome() -> str:
+    if chrome_installed():
+        return "Google Chrome is installed"
+    if platform.machine() != "x86_64" or not (Path("/etc/debian_version").exists()
+                                              and shutil.which("apt-get")):
+        _refuse("setup installs Google Chrome on Debian and Ubuntu; on this system install it "
+                "from google.com/chrome (Chromium does not do)")
+    if shutil.which("sudo") is None:
+        _refuse("installing Google Chrome needs sudo, which is not installed")
+    with tempfile.TemporaryDirectory(prefix="haskap-chrome-") as tmp:
+        os.chmod(tmp, 0o755)                # apt reads the package as its own user
+        deb, version = download_chrome(Path(tmp))
+        os.chmod(deb, 0o644)
+        print(f"    Google Chrome {version}: checked; installing with apt (sudo may ask for "
+              "your password)", flush=True)
+        done = subprocess.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends",
+                               str(deb)], stdin=sys.stdin, check=False, env=subprocess_env())
+    if done.returncode != 0 or not chrome_installed():
+        _refuse("apt did not install Google Chrome (its output is above)")
+    return f"Google Chrome {version} installed (checked against Google's pinned signing key)"
+
+
+# Builds and installs the CAD tools (harness.cad.install.install_cad).
+# Returns: A line for the person.
+# Errors: InstallError and the rest through harness.cad.install.install_cad.
+def install_cad() -> str:
+    from harness.cad.install import install_cad as build
+
+    return build()
+
+
+# Installs the document readers (harness.documents.install.install_documents).
+# Returns: A line for the person.
+# Errors: InstallError and the rest through harness.documents.install.install_documents.
+def install_documents() -> str:
+    from harness.documents.install import install_documents as put
+
+    return put()
+
+
+# Builds Haskap's own git (harness.runtime.own_git.install).
+# Returns: A line for the person.
+# Errors: InstallError and the rest through harness.runtime.own_git.install.
+def install_git() -> str:
+    from harness.runtime import own_git
+
+    return own_git.install()
+
+
+INSTALLERS = {"node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
+              "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
+              "cad": install_cad, "documents": install_documents, "git": install_git}

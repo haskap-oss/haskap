@@ -1,0 +1,16 @@
+#!/bin/sh
+# harness/runtime/confined_shell
+# Purpose: The agent terminal's shell, started confined through confine.py before anything else runs.
+# Used by: harness.agents.confined_tools (CONFINED_SHELL, the terminal tool's shell_path),
+#   harness.agents.roles and harness.agents.confined_terminal (which refuses any other shell).
+
+# exec replaces this sh with confine.py, which confines itself, stays as the
+# supervisor, and runs bash with this script's arguments.
+# harness.agents.confined_tools.terminal_env sets HASKAP_CONFINE_PYTHON,
+# HASKAP_CONFINE_PY, HASKAP_CONFINE_SHELL, and the HASKAP_CONFINE_WRITE and
+# HASKAP_CONFINE_NET that --from-env reads. Bash never starts unconfined: without
+# HASKAP_CONFINE_NET, or when confinement fails, confine.py exits 126; an empty
+# program variable makes the exec or confine.py fail.
+# -I -S: nothing from the environment or a workspace is imported before the
+# confinement is in place.
+exec "$HASKAP_CONFINE_PYTHON" -I -S "$HASKAP_CONFINE_PY" --from-env -- "$HASKAP_CONFINE_SHELL" "$@"

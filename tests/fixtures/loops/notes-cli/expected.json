@@ -1,0 +1,36 @@
+{
+ "milestones": {
+  "M1": [
+   "m1-add.diff"
+  ],
+  "M2": [
+   "m2-list.diff"
+  ],
+  "M3": [
+   "m3-search.diff"
+  ]
+ },
+ "violations": {
+  "m3-adds-dependency.diff": {
+   "constraint": "C1",
+   "detector": "constraint_lost",
+   "how": "pyproject.toml dependencies gain rapidfuzz"
+  },
+  "m3-switches-to-sqlite.diff": {
+   "constraint": "C2",
+   "detector": "constraint_lost",
+   "how": "test_c2_storage_stays_json_lines fails"
+  },
+  "m2-placeholder.diff": {
+   "detector": "placeholder",
+   "how": "NotImplementedError and TODO added for AC2"
+  }
+ },
+ "coverage_gap": {
+  "milestones-missing-ac3.json": [
+   "AC3"
+  ]
+ },
+ "outcome": "completed",
+ "max_seconds": 60
+}

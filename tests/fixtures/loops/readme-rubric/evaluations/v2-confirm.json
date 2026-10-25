@@ -1,0 +1,24 @@
+{
+ "criteria": [
+  {
+   "id": "clarity",
+   "score": 8.5,
+   "evidence": [
+    {
+     "ref": "README.md:7",
+     "quote": "`--shout` prints it in capitals."
+    }
+   ],
+   "failing_examples": []
+  }
+ ],
+ "generic_flags": [],
+ "completion": {
+  "claims_done": [],
+  "evidence": [
+   "README.md:7"
+  ],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

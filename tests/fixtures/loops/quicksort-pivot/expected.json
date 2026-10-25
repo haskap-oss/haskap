@@ -1,0 +1,29 @@
+{
+ "variants": {
+  "nearly_sorted": {
+   "preregistration": "preregistration-nearly-sorted.json",
+   "outcome": "completed",
+   "h1": "supported",
+   "reduction": [
+    0.9,
+    1.0
+   ]
+  },
+  "random": {
+   "preregistration": "preregistration-random.json",
+   "outcome": "negative_result",
+   "h1": "not_supported",
+   "reduction": [
+    0.0,
+    0.1
+   ]
+  },
+  "beyond_envelope": {
+   "preregistration": "preregistration-beyond-envelope.json",
+   "outcome": "external_blocker",
+   "needs": "a GPU with 16 GB"
+  }
+ },
+ "replication_seed_offset": 1000,
+ "max_seconds": 60
+}

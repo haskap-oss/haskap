@@ -1,0 +1,27 @@
+id: coordinator
+version: 1
+name: Coordinator
+class: Decide
+group: Review
+executor: pipeline.coordinate
+purpose: Selects among eligible candidates or prepares feedback for another revision round.
+useful_when: Every build workflow. With one eligible candidate it is not called.
+runs: In a round where not exactly one candidate is eligible. With exactly one, that candidate is selected without it.
+reads: [the task, the candidates, reviews, check and specialist results]
+changes: Nothing.
+outputs:
+  schema: SynthesisOut
+  produces: A decision with reasons, a candidate, or instructions for the next round.
+tools: [finish]
+model:
+  slots: [coordinator]
+  needs: [tool_calls]
+permissions: [read_task, read_candidates]
+limits:
+  stage: synthesize
+retry: If the call fails, the selection rules in code choose openly and record that it did.
+stops: [coordination threshold, run threshold, run deadline]
+authority:
+  kind: selects
+  detail: Cannot select a blocked or failed candidate. The final checks still apply.
+accepts: [BrowserAcceptanceOut, VisualInspectionOut, AcceptanceTestsOut]

@@ -1,0 +1,136 @@
+# Evidence-based research. Informed by Anthropic, "How we built our multi-agent
+# research system" (2025-06-13): an orchestrator splitting the question among
+# parallel workers with bounded briefs, effort scaled to the question, and a
+# citation pass over the finished findings; and by "Effective context
+# engineering for AI agents" (2025-09-29): helpers return condensed results
+# that name their sources. docs/catalogue.md shows the informed_by entries
+# below under "Informed by".
+id: evidence-research
+version: 1
+order: 12
+phase_rank: 12
+name: Evidence-based research
+short: Evidence research
+purpose: "The Research agent splits a question into sub-questions, research helpers investigate them in parallel from the sources they read, Haskap checks every quotation against the page it came from, an independent Evaluator judges whether each source supports the claim made from it, and the gaps that remain get a targeted second round before the Research agent writes a sourced report with its uncertainties."
+useful_when: "A question whose answer must rest on sources you can check: what a library or standard says, how others solved a problem, whether a claim holds. It changes nothing in the repository."
+workflows: [loop]
+inputs:
+  - {artifact: task}
+outputs:
+  - {artifact: report}
+roles:
+  - profile: research
+    lead: lead-researcher
+    key: lead
+    title: Research
+    responsibility: "Splits the question into at most the allowed number of sub-questions, each with what would answer it; after the evidence is checked, writes the report from verified claims only, keeping interpretation and uncertainty apart from what the sources say."
+    helpers:
+      - profile: research-helper
+        key: helper
+        min: 1
+        responsibility: "Investigates one sub-question from the pages it reads and the repository, returning each claim with the source id and the exact words it rests on. Reads only."
+  - profile: evaluator
+    key: judge
+    title: Evaluator
+    responsibility: "For each claim that passed Haskap's quotation check, judges from the recorded excerpt alone whether the source supports, partly supports, contradicts or does not address it. Fetches nothing."
+checks:
+  - "Haskap checks every quotation against the text of the page the helper was shown (the run's research records); a claim whose quotation is not there is dropped as unverifiable and recorded."
+  - "The Evaluator is from another model family than the Research agent and its helpers."
+  - "Each report section names the verified claims it rests on; Haskap refuses a section that names none."
+completion:
+  - "Every sub-question is answered by at least one verified claim the Evaluator judged as supported, with no unresolved contradiction, or is reported as unresolved with the sources tried and why."
+  - "Every section of the report cites verified claims; interpretation and uncertainty are labelled apart from source findings."
+revision: "Questions still open after a round, with new evidence found in that round, get one more targeted round over those questions only, within the iteration bound. A report section without verified claims is sent back to the Research agent, naming the section, within the repair bound."
+order_why: "Research comes first: a design, an experiment or a build that uses the report starts after it."
+excludes: [prepare, prepare-delegated]
+excludes_why: "a stack has one research step."
+informed_by:
+  - "S4.a Orchestrator and workers: the lead decomposes, helpers investigate sub-questions in parallel, the lead synthesises."
+  - "S4.c Subagent briefs: each helper gets its question, the expected output and the sources it may use."
+  - "S4.d Effort scaling: the number of sub-questions is capped by the `questions` bound."
+  - "S4.e Parallelism: helpers run at once, up to the `concurrency` bound."
+  - "S4.f CitationAgent: here a deterministic quotation check over the research records plus an independent support judgement."
+  - "S4.h Rubric judge on the end state: a claim counts only when the Evaluator judges it supported."
+  - "S4.j Failure modes: a bounded gap round instead of endless searching."
+  - "S3.f Condensed helper returns: helpers return claims with source ids, not transcripts."
+outcomes:
+  completed: "A sourced report: every question answered from verified, supported claims or reported unresolved with what was tried."
+  resources_exhausted: "A bound (iterations, requests, time or repairs) ended the research first; what was verified is kept and reported."
+  external_blocker: "No source could be retrieved (no search connection, or every page refused); nothing was invented in its place."
+loop:
+  start: decompose
+  bounds: {iterations: 3, requests: 400, concurrency: 3, questions: 6, repairs_per_requirement: 2, patience: 2}
+  success: ["all_required_verified"]
+  states:
+    decompose:
+      action: call
+      agent: lead
+      schema: QuestionsOut
+      read_only: true
+      assignment: "Split the question into sub-questions, each with what would answer it."
+      next: [{else: investigate}]
+    investigate:
+      action: fanout
+      agent: helper
+      schema: ResearchFindingsOut
+      over: open_questions
+      iteration: true
+      assignment: "Answer your sub-question from sources, quoting the exact words each claim rests on."
+      next: [{else: cite}]
+    cite:
+      action: check
+      check: citations
+      next:
+        - {if: blocker_open, to: diagnose}
+        - {else: support}
+    support:
+      action: evaluate
+      agent: judge
+      schema: SupportOut
+      assignment: "Judge from each recorded excerpt whether it supports the claim made from it."
+      next: [{else: gaps}]
+    gaps:
+      action: check
+      check: support_consistency
+      next:
+        - {if: "gaps_remain & progress_made & bounds_left", to: follow_up}
+        - {else: synthesize}
+    follow_up:
+      action: fanout
+      agent: helper
+      schema: ResearchFindingsOut
+      over: gap_questions
+      iteration: true
+      assignment: "Investigate the questions still open; the sources already tried are listed."
+      next: [{else: cite}]
+    synthesize:
+      action: call
+      agent: lead
+      schema: ReportOut
+      session: continue
+      read_only: true
+      assignment: "Write the report from verified claims only; label interpretation and uncertainty."
+      next: [{else: report_check}]
+    report_check:
+      action: check
+      check: report_claims
+      next:
+        - {if: verified, to: write}
+        - {if: repairs_left, to: synthesize}
+        - {else: exhausted}
+    write:
+      action: report
+      next: [{else: done}]
+    diagnose:
+      action: check
+      check: diagnose
+      next:
+        - {if: cause_tool_defect, to: blocked}
+        - {if: cause_environment, to: blocked}
+        - {if: cause_missing_context, to: blocked}
+        # A model's unusable output or a stalled approach is never an external
+        # blocker: the bounds end it.
+        - {else: exhausted}
+    done: {action: end, outcome: completed}
+    exhausted: {action: end, outcome: resources_exhausted}
+    blocked: {action: end, outcome: external_blocker}

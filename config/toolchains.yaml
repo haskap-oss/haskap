@@ -1,0 +1,187 @@
+# Toolchains the application checks run with (dependency preparation, build,
+# server), installed on the execution host by ./setup.sh (harness.install;
+# `./setup.sh install NAME` for one) and checked against the digests pinned
+# here.
+# They are bound read-only into the run's sandbox and the browser sandbox.
+#
+# Codex is the OpenAI runtime a role runs through on a connected ChatGPT
+# plan (harness/subscription). It runs outside the run's sandbox, started by
+# the run's supervisor, and is never on an agent's PATH. Pinned to the npm
+# package's linux-x64 build, checked against the registry's sha512.
+#
+# Kimi Code CLI is the runtime for Kimi Code sign-in (Continue with Kimi):
+# Haskap runs its local server, outside every sandbox, for the device-code
+# sign-in, usage and the model calls of roles on the membership. Pinned to
+# the npm package (its sha512 is the registry's dist.integrity) and installed
+# with `npm ci` from config/kimi-code/package-lock.json, which pins each of
+# its dependencies by the registry's sha512; install scripts and optional
+# packages (terminal and clipboard support) are left out. It runs on the
+# Node declared above.
+#
+# Claude Code is the runtime for two subscription routes: the Claude
+# subscription (Sign in with Claude) and the GLM Coding Plan (a Z.ai key, at
+# Z.ai's Anthropic-compatible coding endpoint). It is Anthropic's own program,
+# run unmodified, as published, in a sandbox of its own outside every run's
+# sandbox, with Haskap's tools over MCP (harness/subscription/claude_runtime.py).
+# For the Claude subscription it does its own sign-in and keeps its own
+# credential; for the GLM Coding Plan it holds the Z.ai key only in its own
+# process environment, in a configuration directory apart from the Claude
+# sign-in's (harness/subscription/glm_coding.py). Pinned to the npm package's linux-x64
+# native build, checked against the registry's sha512 and, for the binary
+# itself, the sha256 in Anthropic's signed release manifest
+# (downloads.claude.ai/claude-code-releases/<version>/manifest.json, verified
+# with the Claude Code release signing key 31DD DE24 DDFA B679 F42D 7BD2 BAA9
+# 29FF 1A7E CACE). The channel is "stable" unless a model in the catalogue
+# needs a newer version than "stable" serves; then the "latest" release that
+# has it, as Anthropic advises ("A newly launched model can require a Claude
+# Code version newer than the stable channel serves. To run the model now,
+# move to the latest channel": code.claude.com/docs/en/setup). It never
+# updates itself (DISABLE_AUTOUPDATER, DISABLE_UPDATES): a new pin is a change
+# here, installed by `./setup.sh install claude-code` beside the earlier one.
+#
+# uv makes Haskap's Python environment: ./setup.sh downloads this build,
+# checks it against the sha256 Astral publishes beside it, and installs the
+# Python packages with it from requirements.lock, each checked against the
+# hashes there (--require-hashes). uv checks the Python it downloads against
+# the digests built into it.
+#
+# The browser is Google Chrome, driven by Playwright 1.63 (a Python package in
+# requirements.lock); see browser: below.
+uv:
+  version: "0.12.23"            # released 2026-10-03
+  url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-unknown-linux-gnu.tar.gz
+  sha256: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
+  binary: uv-x86_64-unknown-linux-gnu/uv
+  checked: "2026-10-08"          # against the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256
+node:
+  version: "24.21.0"            # LTS "Krypton", released 2026-09-07, npm 11.19.0
+  npm: "11.19.0"
+  url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+  sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+  checked: "2026-10-04"          # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+codex:
+  version: "0.160.0"
+  url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-linux-x64.tgz
+  sha512: "KI/73OqGrHmR18s7ya7E1NqV6rT0y3lxr0s8S1qR2m6zU6QRF/HlR529jALLh5vjdUnsRT4Ahoxt0axb4kY99g=="
+  sha256: 37a41d61c3399182b8c727b77090cc7a1566bd849d0f09070a0bbc6fec4c58dc
+  binary: package/vendor/x86_64-unknown-linux-musl/bin/codex
+  checked: "2026-10-05"          # sha512 against the registry's dist.integrity
+kimi_code:
+  version: "2.1.1"              # released 2026-09-24
+  package: "@moonshot-ai/kimi-code"
+  url: https://registry.npmjs.org/@moonshot-ai/kimi-code/-/kimi-code-2.1.1.tgz
+  sha512: "xClqcnTQUKgKDbeOGPU78qcwxGzL8wA2rqWuOX3CLpyQ1/NhSX7jAh6hZo/JFwThSX8obkgef3uw/li5JaJNyw=="
+  sha256: 6690a29d7b5e14812754dd100136b7f4ee2577add8895f00fe27025b4412049f
+  lockfile: config/kimi-code/package-lock.json
+  lockfile_sha256: b5fb9cb41bec6c79115773386ce1900b041eda4c1236617153d41ad79cea4938
+  entry: node_modules/@moonshot-ai/kimi-code/dist/main.mjs
+  checked: "2026-10-07"          # sha512 against the registry's dist.integrity
+claude_code:
+  # The npm "latest" channel on 2026-10-13, released 2026-10-09 ("stable" was
+  # 2.1.287; Claude Haiku 5.5 needs 2.1.293 or later: harness/catalog/models.yaml).
+  version: "2.1.296"
+  channel: latest
+  package: "@anthropic-ai/claude-code-linux-x64"
+  url: https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.296.tgz
+  sha512: "+m01urgelnI+VJxPaKPEK0wixgq42uZ8PeCaUk5tX/8YoDBvSmC/REVQG2jQfJAr8dxunpjJ600FvLrcj1WWTw=="
+  sha256: eef5a2e2b09a5e7d2ce784d1b3ba335ae7fc6c7f6256c802a0ebf2c21e4fd0e1
+  binary: package/claude
+  binary_sha256: 24972e3bc859fab2b46ed4c1e51f7d6130f06d3bd550811a114640de3370d0de
+  checked: "2026-10-13"          # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest
+# pnpm installs a pnpm project's dependencies in the application sandbox,
+# from exactly its lockfile (`pnpm install --frozen-lockfile`), as npm ci does
+# an npm project's: through the same registry relay, install scripts off,
+# and never another pnpm (manage-package-manager-versions off). Pinned to the
+# npm package (one bundled file of JavaScript, no dependencies), checked
+# against the registry's sha512 (dist.integrity) and sha1 (dist.shasum) and
+# the sha256 recorded here, and run on the Node declared above. Only on the
+# application sandbox's PATH, not an agent's. `lockfiles`: the lockfile
+# versions it installs with --frozen-lockfile, as tried with this pnpm
+# (tests/execution/test_pnpm_toolchain.py); any other is refused, in words.
+pnpm:
+  version: "10.34.7"
+  package: "pnpm"
+  url: https://registry.npmjs.org/pnpm/-/pnpm-10.34.7.tgz
+  sha512: "upirxYVTmTM3W1lx9LxtbHOhtLftxKh559EC/lQj0eAjCdZ8YKEfBJVQk6luUhrZw7E4zdZUylvlY/N4s65IvQ=="
+  shasum: 54f237ad700cd54e4f0bd1b1a916fdba40101ef5
+  sha256: c729f6538e005d234889910466fd1c4c44affb0b28ea86d93fcf88aa1aefa694
+  binary: package/bin/pnpm.cjs
+  command: pnpm
+  lockfiles: ["9.0"]
+  checked: "2026-10-16"          # sha512 and shasum against the registry's dist (pnpm/latest-10)
+# Google Chrome for the browser roles: the current google-chrome-stable from
+# Google's apt repository, taken only after the repository's signed index
+# verifies against Google's Linux package signing key, whose fingerprint is
+# pinned here (harness/runtime/toolchain_install.py, install_chrome).
+browser:
+  chrome: "google-chrome-stable"
+  repository: https://dl.google.com/linux/chrome/deb
+  signing_key: https://dl.google.com/linux/linux_signing_key.pub
+  signing_key_fingerprint: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
+  checked: "2026-10-08"          # the key Google serves at signing_key, primary key since 2016
+# The CAD tools: installed by every `./setup.sh` with the other toolchains (again: `./setup.sh
+# install cad`), into their own folder under the toolchains (never .venv), by
+# harness/cad/install.py.
+# Every part is permissive (MIT, BSD, Apache-2.0, ISC, Zlib): THIRD_PARTY_NOTICES.md.
+#   * numpy, built here from its pinned source without BLAS or LAPACK (setup_args): the
+#     PyPI wheel bundles libquadmath (LGPL-2.1-or-later) and libgfortran, this build links
+#     only the C and C++ runtime.
+#   * smlibpy (MIT) with the SMLib kernel of NVIDIA's usd-brep (Apache-2.0), built here from
+#     its pinned source distribution. That file is the tag's tree (commit, kernel_commit),
+#     compared file by file on the date checked; only the viewer app of its unused `mcp`
+#     module differs (a build output), and it is removed before the build, as are the
+#     bundled font (OFL-1.1, not on the list above), so `Text` has no default font.
+#   * the build tools (build_tools, wheels checked by hash) live in a temporary
+#     environment that is removed after the build.
+#   * the model viewer three-cad-viewer, installed by the pinned Node's npm ci from the
+#     viewer lockfile (each package checked against its sha512 there), scripts off; only
+#     its built files and licences are kept.
+# The build needs a C and C++ compiler and the C headers of Python, which ./setup.sh installs with
+# apt (Ubuntu: gcc, g++, python3.12-dev).
+cad:
+  python: "3.12"
+  numpy:
+    version: "2.5.4"
+    url: https://files.pythonhosted.org/packages/95/b0/c7453d0b6e2073c3264468b106ee1563750cecc910965e67357e3698c83e/numpy-2.5.4.tar.gz
+    sha256: 9a94cf751c9ad8ebaa835bcd3d40dacf8534ad086b88c38029b65123c7999d2a
+    setup_args: ["-Dallow-noblas=true", "-Dblas=none", "-Dlapack=none"]
+  smlibpy:
+    version: "0.3.5"
+    url: https://files.pythonhosted.org/packages/9a/8b/d375336964c54bcea01a31d2686837349d69fdacf94e4c3abb763cceb95f/smlibpy-0.3.5.tar.gz
+    sha256: a7b7ef62caf0689dc3398fdf3ab7e15e1401291ef13586f7d18cf99282e06217
+    tag: v0.3.5
+    commit: 316514b421285ae5abdfe5ed24936bd24ed9dec1
+    kernel: "usd-brep 1.0.0"
+    kernel_commit: c9c5979f04cea8c38213004d4f04df0dcfb40d05
+    remove: ["src/smlibpy/fonts", "src/smlibpy/mcp"]
+  build_tools: config/cad/build-tools.txt
+  viewer:
+    package: three-cad-viewer
+    version: "5.1.3"
+    sha512: "M4NNX8HyL94O81imLBCW9bFXAmQIUSaR323ROWlkxtg7+lWW+HpkxHUiCWiV2xfxky6hLbsSE0hPz2hW9ap+rg=="
+    url: https://registry.npmjs.org/three-cad-viewer/-/three-cad-viewer-5.1.3.tgz
+    lockfile: config/cad/viewer/package-lock.json
+    lockfile_sha256: 520e6043d6bfff9b52f73a5107a40fa6de7a68943eccd7695cff071605ae3579
+  checked: "2026-10-20"          # sdists against PyPI's sha256; smlibpy's against the tag's tree
+# The document readers of the Documents tools (read PDF and Excel files): installed by every
+# `./setup.sh` with the other toolchains (again: `./setup.sh install documents`), into their
+# own folder under the toolchains (never .venv), by harness/documents/install.py. Pure Python
+# wheels checked by hash (readers), each permissive (pypdf BSD-3-Clause; openpyxl and
+# et-xmlfile MIT): THIRD_PARTY_NOTICES.md. Word, OpenDocument and CSV files, the SQL queries
+# (Python's sqlite3) and the charts need nothing installed.
+documents:
+  readers: config/documents/readers.txt
+  checked: "2026-10-21"          # wheels against PyPI's sha256; licence of each and of every file in them
+# git for Haskap's own git calls (harness/runtime/host_git.py), built only where this
+# computer's git is older than host_git.MIN_VERSION (Ubuntu 24.04's 2.43): ./setup.sh builds it
+# from git's source tarball, checked against the sha256 that kernel.org's signed sha256sums.asc
+# gives (Kernel.org checksum autosigner, key B886 8C80 BA62 A1FF FAF5 FDA9 632D 3A06 589D A6B1),
+# into its own folder under the toolchains (harness/runtime/own_git.py), with https through
+# libcurl. 2.53.0 is Ubuntu 26.04's git. build_packages: what the build needs, installed by
+# ./setup.sh with apt. git is GPL-2.0: a separate program, built on this computer, not shipped.
+git:
+  version: "2.53.0"
+  url: https://www.kernel.org/pub/software/scm/git/git-2.53.0.tar.xz
+  sha256: 5818bd7d80b061bbbdfec8a433d609dc8818a05991f731ffc4a561e2ca18c653
+  build_packages: [gcc, libc6-dev, make, libcurl4-gnutls-dev, zlib1g-dev]
+  checked: "2026-10-21"          # against kernel.org's sha256sums.asc, signature verified

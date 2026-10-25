@@ -1,0 +1,11 @@
+{
+  "name": "haskap-cad-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The CAD model viewer Haskap installs with the CAD tools.",
+  "license": "MIT",
+  "dependencies": {
+    "three": "0.184.0",
+    "three-cad-viewer": "5.1.3"
+  }
+}

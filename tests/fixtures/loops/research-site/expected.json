@@ -1,0 +1,25 @@
+{
+ "pages": {
+  "spec": "lumen-spec.html",
+  "notes": "lumen-field-notes.html",
+  "faq": "lumen-faq.html"
+ },
+ "verified_claims": [
+  "Q1-1",
+  "Q2-1",
+  "Q2-2",
+  "Q3-1"
+ ],
+ "dropped_by_citations": [
+  "Q3-2"
+ ],
+ "answered": [
+  "Q1",
+  "Q3"
+ ],
+ "unresolved": {
+  "Q2": "contradicted (spec 4096 bytes, field notes 1024 bytes)"
+ },
+ "outcome": "completed",
+ "max_seconds": 60
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@ledger/site",
+  "version": "1.4.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@ledger/ui": "workspace:^",
+    "react": "catalog:"
+  }
+}

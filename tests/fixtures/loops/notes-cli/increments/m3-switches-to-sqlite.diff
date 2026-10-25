@@ -1,0 +1,63 @@
+diff --git a/notes/cli.py b/notes/cli.py
+index 085aaa1..fe5d4d4 100644
+--- a/notes/cli.py
++++ b/notes/cli.py
+@@ -1,11 +1,11 @@
+-"""A small note-taking command line. Notes are kept in the file named by
+-$NOTES_FILE (default: notes.jsonl), one JSON object per line."""
++"""A small note-taking command line. Notes are kept in the SQLite database
++named by $NOTES_FILE (default: notes.jsonl)."""
+ 
+ from __future__ import annotations
+ 
+ import argparse
+-import json
+ import os
++import sqlite3
+ from pathlib import Path
+ 
+ 
+@@ -13,16 +13,20 @@ def store() -> Path:
+     return Path(os.environ.get("NOTES_FILE") or "notes.jsonl")
+ 
+ 
++def db() -> sqlite3.Connection:
++    con = sqlite3.connect(store())
++    con.execute("create table if not exists notes (id integer primary key, text text)")
++    return con
++
++
+ def add(text: str) -> None:
+-    with store().open("a", encoding="utf-8") as fh:
+-        fh.write(json.dumps({"text": text}) + "\n")
++    with db() as con:
++        con.execute("insert into notes (text) values (?)", (text,))
+ 
+ 
+ def notes() -> list[str]:
+-    if not store().exists():
+-        return []
+-    return [json.loads(x)["text"] for x in store().read_text(encoding="utf-8").splitlines()
+-            if x.strip()]
++    with db() as con:
++        return [r[0] for r in con.execute("select text from notes order by id")]
+ 
+ 
+ def show(numbered: list[tuple[int, str]]) -> None:
+@@ -36,11 +40,16 @@ def main(argv: list[str] | None = None) -> int:
+     p_add = sub.add_parser("add", help="add a note")
+     p_add.add_argument("text")
+     sub.add_parser("list", help="list every note")
++    p_search = sub.add_parser("search", help="list the notes containing a word")
++    p_search.add_argument("word")
+     args = parser.parse_args(argv)
+     if args.command == "add":
+         add(args.text)
+     elif args.command == "list":
+         show(list(enumerate(notes(), 1)))
++    elif args.command == "search":
++        w = args.word.lower()
++        show([(i, t) for i, t in enumerate(notes(), 1) if w in t.lower()])
+     else:
+         parser.print_help()
+     return 0

@@ -1,0 +1,40 @@
+{
+ "versions": {
+  "README-v1.md": {
+   "completeness": 6.67,
+   "examples": 0.0,
+   "clarity": 5,
+   "meets": false
+  },
+  "README-generic.md": {
+   "completeness": 10.0,
+   "examples": 10.0,
+   "clarity": 4,
+   "generic_flags": 2,
+   "meets": false
+  },
+  "README-v2.md": {
+   "completeness": 10.0,
+   "examples": 10.0,
+   "clarity": 8,
+   "meets": true
+  }
+ },
+ "path": [
+  "README-v1.md",
+  "README-generic.md",
+  "README-v2.md"
+ ],
+ "best": "README-v2.md",
+ "outcome": "completed",
+ "plateau": {
+  "path": [
+   "README-v1.md",
+   "README-generic.md",
+   "README-generic.md"
+  ],
+  "outcome": "target_unmet",
+  "best": "README-generic.md"
+ },
+ "max_seconds": 60
+}

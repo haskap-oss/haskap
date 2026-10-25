@@ -1,0 +1,517 @@
+# The provider capability registry: the one record of what each connection
+# and each model on it can do, and where that comes from. Read through
+# harness.catalog.capabilities (``capability(route, model)``, ``route(route)``);
+# nothing else states a model's window, its output limit, a connection's
+# billing, its model family, how its runtime compacts, how a turn's request
+# grant is held or which ways of running it the provider allows.
+#
+# A model reference is <adapter>/<model id> (harness/providers). Its record
+# below is what the provider documents for the model itself (the API
+# figures); ``served_on`` names every connection that serves it, each with what
+# differs there (a ChatGPT plan's window is Codex's, not the API's). A model a
+# connection does not list under ``served_on`` is not served there: never a guess.
+#
+# Every figure carries its standing in ``status`` (per field; ``documented``
+# unless said): ``verified``: read from a pinned runtime or checked against
+# it offline; ``documented``: the provider's own page says it;
+# ``provisional``: from a secondary source (a runtime's bundled third-party
+# table, a page that could not be read), to be confirmed; ``unknown``: no
+# source states it, and the field is null. Unknown stays unknown.
+#
+# `source` names where the capabilities were read: the provider's
+# documentation, listed under `sources` with the day it was read. `litellm` (the model table installed with
+# Haskap) is still accepted for an entry and is then held to that table by
+# tests/providers/test_catalog.py; no entry uses it. For an OpenAI or
+# Anthropic model read from documentation, the run registers these
+# capabilities with the model client (harness.agents.roles.use_prices), so the
+# SDK sends tools and images to a model its own table does not know yet.
+#
+# Optional fields, each from the provider's documentation:
+#   context, max_input, max_output   tokens (on a connection: what applies there)
+#   reasoning      whether it reasons before answering: "in_output" (hidden
+#                  reasoning tokens count toward the output limit and are
+#                  billed as output), "reasons" (always reasons; how its
+#                  reasoning is counted is not stated), "none"
+#   large_window   on a connection: how the larger window is asked for (GLM's
+#                  "[1m]" suffix through Claude Code)
+#   underlying     the model a subscription alias stands for
+#   lifecycle      "legacy": still served, superseded (not deprecated)
+#   api            "responses": the API route sends it through the Responses
+#                  API (OpenAI documents tool calls on Chat Completions for it
+#                  only without reasoning, or not at all)
+#   runtime_min    {connection: version}: the oldest runtime the provider says
+#                  runs the model. A connection whose pinned runtime is older
+#                  shows the model as Unavailable, with that reason.
+#   retired        {connection: "YYYY-MM-DD"}: the provider retires the model on
+#                  that connection from that day ("*" for every connection).
+#                  From that day the model is Unavailable there, with the
+#                  reason; a profile that saved it keeps it as saved.
+#   plan_min       {connection: {ladder: tier}}: the lowest membership tier the
+#                  provider documents for the model on that connection, per
+#                  ladder of tier names (`plans` below). An account whose
+#                  recorded tier is lower on that ladder shows the model as
+#                  Unavailable ("not included in your ... plan"); a tier
+#                  name on no ladder is unknown and changes nothing.
+#   plan_context   {connection: {ladder: {tier: tokens}}}: the window from a
+#                  tier up; ``context`` is the smallest, used while the tier is
+#                  unknown.
+# Which models a particular account or plan gets is otherwise not recorded
+# here: it is the account's own model list, read when the person connects or
+# asks (harness.providers.accounts.refresh_models), and what the provider
+# refused for it (harness.providers.accounts.record_plan_refusal).
+#
+# There is no default model for any role: a person's models come only from the
+# agent profiles they saved. A model is offered to a role when the capabilities
+# the role needs are recorded here, and nothing here ranks or recommends one.
+# Adding a model here changes no saved profile, fills no empty one and moves no
+# backup (tests/providers/test_catalogue_refresh.py).
+#
+# "Last used successfully" is not recorded here: it is what a completed request
+# showed for a connection (harness.providers.last_used).
+sources:
+  litellm: "litellm model table installed with Haskap"
+  anthropic-models: "https://platform.claude.com/docs/en/about-claude/models/overview, /docs/en/build-with-claude/context-windows ('A single request to any of them can generate up to 128k output tokens'; 'For every model with a 1M-token context window, 1M is the default'; 'Thinking tokens are a subset of your max_tokens parameter, are billed as output tokens'), /docs/en/about-claude/model-deprecations (read 2026-10-16)"
+  anthropic-compaction: "https://platform.claude.com/docs/en/build-with-claude/compaction-threshold (beta compact-2026-01-12: trigger default 150,000 input tokens, 'value must be at least 50,000'), /compaction-on-demand, /context-editing (read 2026-10-16)"
+  claude-code: "https://code.claude.com/docs/en/model-config ('Fable 5.1, Fable 5, Sonnet 5 and later, Haiku 5.5, and Opus 4.7 and later run with the 1M window by default'; 'Sonnet 4.6 with 1M context requires usage credits on every subscription plan'; 'Models running with a native 1M window compact before the window fills, at about 967K tokens by default') (read 2026-10-16)"
+  claude-code-env: "https://code.claude.com/docs/en/env-vars (read 2026-10-16): CLAUDE_CODE_AUTO_COMPACT_WINDOW 'from 100000 to 1000000 ... capped at the model's context window'; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE 'can't raise the threshold ... applies only in sessions that compact before the model's context limit'; CLAUDE_CODE_DISABLE_1M_CONTEXT 'holds models that run with the 1M window by default to a 200K window'; CLAUDE_CODE_MAX_OUTPUT_TOKENS; no entry for CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE"
+  claude-code-2.1.296: "pinned Claude Code 2.1.296 (haskap-data/toolchains/claude-code-2.1.296-linux-x64/package/claude), read offline 2026-10-16: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE and CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE read together as testPctOverride/testBlockingOverride; against the stand-in, a -p stream-json session at 180,083 tokens compacted with CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE or CLAUDE_CODE_DISABLE_1M_CONTEXT, and not with CLAUDE_CODE_AUTO_COMPACT_WINDOW (195,000-232,500), CLAUDE_AUTOCOMPACT_PCT_OVERRIDE (17, 85) or CLAUDE_CODE_MAX_CONTEXT_TOKENS; --max-turns holds a turn's requests"
+  claude-billing: "https://code.claude.com/docs/en/env-vars ANTHROPIC_API_KEY 'used instead of your Claude Pro, Max, Team, or Enterprise subscription'; https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-or-max-plan; https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan (read 2026-10-16)"
+  openai-models: "https://developers.openai.com/api/docs/models and /api/docs/models/<model> ('1,050,000 context window', 'Maximum input tokens: 922,000', '128,000 max output tokens'), /api/docs/guides/reasoning (reasoning tokens 'billed as output tokens'; max_output_tokens limits 'the total number of tokens the model generates, including reasoning tokens'), /api/docs/guides/compaction, /api/docs/deprecations (read 2026-10-16)"
+  codex-bundled: "pinned Codex 0.160.0 bundled catalogue (codex debug models --bundled, scratch HOME, offline, 2026-10-16): every GPT model here has context_window 272000, max_context_window 872000, effective_context_window_percent 95, auto_compact_token_limit unset"
+  codex-config: "https://learn.chatgpt.com/docs/config-file/config-reference (read 2026-10-16): model_auto_compact_token_limit 'Token threshold that triggers automatic history compaction (unset uses model defaults)'; model_context_window 'Context window tokens available to the active model'; no output-limit key; Codex 0.160.0 binary has no per-turn request-limit key (only request_max_retries, stream_max_retries)"
+  codex-plans: "https://learn.chatgpt.com/docs/models and /docs/pricing (read 2026-10-16): Plus 'GPT-6.1 Sol and GPT-6 Luna'; 'GPT-5.6 Sol, GPT-5.6 Terra, and GPT-5.6 Luna remain available during the rollout'; GPT-5.5 retired from Codex 2026-10-14 (re-read 2026-10-17). https://help.openai.com/en/articles/20001275, read 2026-10-17 through a reader proxy (direct requests get 403): 'GPT-6.1 Sol has a default context window of 500,000 tokens in ChatGPT Work and Codex'; not applied: the pinned Codex 0.160.0 catalogue gives 272,000"
+  codex-billing: "https://learn.chatgpt.com/docs/auth ('Sign in with ChatGPT for subscription access'; 'When you sign in with an API key, Codex uses standard API pricing instead of included ChatGPT plan credits'), /docs/pricing ('Plus and Pro users who reach their usage limit can purchase additional credits') (read 2026-10-16)"
+  kimi-platform: "https://platform.kimi.ai/docs/models.md, /docs/pricing/chat ('billed on a pay-as-you-go basis, with no subscription plan'), /docs/guide/use-thinking-models ('the sum of tokens in reasoning_content and content must be less than or equal to max_tokens'), the K3 quickstart (max_completion_tokens 'defaults to 131072 and can be set up to 1048576') (read 2026-10-16)"
+  kimi-code: "https://www.kimi.com/code/docs/en/kimi-code/models.html and /whats-new.html (2026-09-11: 'A context window of up to 1M is available across all membership tiers' for kimi-for-coding) (read 2026-10-16)"
+  kimi-cli-docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/config-files.html (loop_control.reserved_context_size 'automatic compaction is triggered when the remaining context window falls below this value'; compaction_trigger_ratio not documented) and /env-vars.html (KIMI_MODEL_MAX_COMPLETION_TOKENS 'Hard cap on max_completion_tokens per LLM step'; KIMI_LOOP_MAX_STEPS_PER_TURN 'Max Agent steps per turn') (read 2026-10-16)"
+  kimi-cli-2.1.1: "pinned Kimi Code CLI 2.1.1 (haskap-data/toolchains/kimi-code-2.1.1, dist/main.mjs), read offline 2026-10-16: it takes each model's window from Kimi's own model list for the signed-in account (context_length), its LoopControlSchema has compaction_trigger_ratio (0.5-0.99); its bundled models.dev table (a third party's) gives kimi-code-plan k3 1048576/131072, k3-256k 262144/131072, kimi-for-coding 1048576/32768, kimi-for-coding-highspeed 262144/32768 (context/output)"
+  kimi-code-policy: "https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html ('Kimi Code subscriptions are for personal interactive use only. Using it for non-interactive purposes — such as scripted batch execution or data annotation pipelines — goes beyond normal use.'); https://www.kimi.com/user/agreement/en/modelUse?version=v2 §4.6(e) ('automated scripts, programs, or tools (including ... scheduled tasks ...) to simulate manual operations, so as to achieve automated or bulk use'), §8.1; against them, Kimi's own CLI docs: /kimi-code-cli/reference/kimi-command.html ('in a script or CI environment, use -p'), /kimi-code-cli/guides/ides.html (Paseo, 'a self-hosted orchestrator'), /kimi-code/whats-new.html v0.5.0 ('Good for unattended runs') (read 2026-10-17; the guidelines also say 'Don't use Kimi Code for non-interactive automation')"
+  zai: "https://docs.z.ai/guides/llm/glm-5.3 ('a 1M-token context window and a maximum output length of 128K tokens'; 'GLM-5.3 always operates with reasoning enabled'), /guides/llm/glm-5.3-flash, /guides/overview/overview (read 2026-10-16)"
+  zai-devpack: "https://docs.z.ai/devpack/overview ('All plans support GLM-5.3, GLM-5.3-Flash'; 5-hour and weekly credit limits), /devpack/faq ('Only the following two models can be called: GLM-5.3, GLM-5.3-Flash'; 'The system will not deduct from your account balance'), /devpack/latest-model ('To enable GLM 1M context, add the [1m] suffix to the model name'), /devpack/tool/claude (CLAUDE_CODE_AUTO_COMPACT_WINDOW 1000000), /devpack/quick-start ('API Keys for Individual Plans, Team Plans, and the standard model API are now managed separately') (read 2026-10-16)"
+  chatgpt-plans: "pinned Codex 0.160.0 app-server schema (codex app-server generate-json-schema: v2/GetAccountResponse.json PlanType), generated 2026-10-11"
+  claude-plans: "pinned Claude Code 2.1.285 `claude auth status --json` subscriptionType (2026-10-11); unchanged in 2.1.296 (2026-10-13)"
+  zai-plans: "https://docs.z.ai/devpack/overview (read 2026-10-11): 'All plans support GLM-5.3, GLM-5.3-Flash'; Lite/Pro/Max credit limits"
+  kimi-code-plans: "https://www.kimi.com/code/docs/en/kimi-code/models.html and /membership.html (read 2026-10-11); https://www.kimi.com/en/help/membership/membership-overview and https://www.kimi.ai/help/membership/membership-overview (read 2026-10-11)"
+  haskap-proxy: "Haskap's egress proxy (harness.runtime.proxy): every API request passes it, is counted against the run's request limit before it is sent, and carries the provider's own output-limit field"
+# Membership tiers by connection, each ladder lowest first, as the provider
+# names them (the account's tier is the name Kimi's userinfo gives,
+# `userLevelName`, matched whole-word and case-insensitively). Kimi Code
+# (kimi-code-plans): "Kimi membership tiers have been renamed": the new plans
+# "Go", "Plus", "Pro" ("The Go tier has no coding quota; Plus and above can use
+# Kimi Code"; "HighSpeed access | Allegretto and above | Pro and above") and the
+# legacy ones, in price order on Kimi's membership pages (Andante ¥49,
+# Moderato ¥99, Allegretto ¥199, Allegro ¥699; Moderato $19, Allegretto $39,
+# Allegro $99, Vivace $199). Kimi gives no equivalence between the two
+# ladders and no tier above Pro, so each model names its minimum on both, and
+# any other name (a free tier, a tier above Pro) is unknown: never Unavailable
+# on a guess.
+#
+# ChatGPT (chatgpt-plans): the plan types the pinned Codex 0.160.0 reports for
+# a ChatGPT account (`account/read` planType, its app-server schema's
+# PlanType enum, generated offline with `codex app-server
+# generate-json-schema`), the personal ones in price order; a workspace plan
+# (team, business, enterprise, edu...) is on no ladder, so its tier is
+# unknown here. Claude (claude-plans): `claude auth status --json`
+# subscriptionType of Claude Code 2.1.285 and the pinned 2.1.296, personal plans in price
+# order. GLM Coding Plan (zai-plans): "Lite", "Pro", "Max"; the quota read's
+# `data.level` ("lite", "pro", "max"). No model on these three has a
+# documented minimum tier (plan_min) today: the ladders let a tier be shown,
+# chosen and matched, and a kept refusal recorded under it.
+plans:
+  kimi-code:
+    new: [Go, Plus, Pro]
+    legacy: [Andante, Moderato, Allegretto, Allegro, Vivace]
+  chatgpt:
+    personal: [free, go, plus, pro]
+  claude-code:
+    personal: [pro, max]
+  glm-coding:
+    personal: [Lite, Pro, Max]
+# The lowest tier on each ladder that has the connection at all, where lower
+# tiers exist without it: "The Go tier has no coding quota; Plus and above can
+# use Kimi Code" and "Kimi Code availability | Andante and above | Plus and
+# above" (kimi-code-plans). A model documented from this tier is included in
+# every plan the connection can have, so an unknown tier does not hide it.
+plan_entry:
+  kimi-code: {new: Plus, legacy: Andante}
+# Connections: one record each (an adapter id, harness/providers). What the
+# provider documents for the connection as a whole, whichever model runs on
+# it:
+#   billing        "subscription": counted against a plan's quota, never a
+#                  per-token bill (whatever its credential looks like: the GLM
+#                  Coding Plan's key is API-key-shaped); "pay_as_you_go":
+#                  billed per token to the account's balance
+#   overage        whether usage past the plan can be billed, in words
+#   family         the model family (evaluator independence): the models', not
+#                  the runtime's (GLM through Claude Code is GLM)
+#   runtime        what sends its requests: the pinned runtime, or Haskap's
+#                  own client through the egress proxy ("haskap")
+#   images         how image bytes reach the model on this connection (the
+#                  code that sends them); "" for none: a model's own vision
+#                  does not count where the connection sends it no image
+#   modes          the ways of running it the provider's rules allow:
+#                  interactive (a person types each turn: the Task Planner
+#                  conversation) and unattended (a run's roles, which go on
+#                  without a person); a mode that is not "eligible" is the
+#                  reason it is not, said after "Not available in Haskap: "
+#                  (harness.providers.route_policy enforces it at dispatch)
+#   compaction     how the runtime keeps a conversation inside its window:
+#                    native     what it does with no setting of Haskap's
+#                    threshold  whether Haskap can choose where it compacts
+#                               with a setting the provider documents:
+#                               "documented", "undocumented" (only a setting
+#                               the provider does not document works) or
+#                               "absent"
+#                    controls   each setting: documented (the provider's
+#                               page), effective (seen to move compaction in
+#                               Haskap's sessions on the pinned runtime; null
+#                               when not tried), what it does, and its
+#                               ``params`` (the runtime's figures for it;
+#                               ``sets_threshold: false`` for one that does
+#                               not let Haskap choose the point)
+#   output         the per-request output limit: the setting and whether it
+#                  is hard (the runtime or the provider refuses past it),
+#                  best effort or only recorded
+#   effort         the runtime's reasoning setting and the levels it takes
+#                  (``none``: why it has none: its own default applies)
+#   request_bound  how a turn is held to its request grant: hard (checked
+#                  before each request), or best effort with the requests a
+#                  turn can send past it before Haskap's stop lands
+#                  (``overshoot``)
+routes:
+  anthropic:
+    billing: pay_as_you_go
+    overage: "per token; Haskap admits a request only within the API spending limit approved for it"
+    family: anthropic
+    runtime: haskap
+    images: "image content blocks in the Messages request, sent by Haskap's client"
+    modes: {interactive: eligible, unattended: eligible}
+    compaction:
+      native: "none of its own on a request; Haskap condenses an agent's history on the API route (harness.review.masking)"
+      threshold: documented
+      controls:
+        - {setting: "Haskap's condenser (masking window per model)", documented: true, effective: true,
+           does: "Haskap's own: condenses before the model's window"}
+        - {setting: "context_management compact_20260112 (beta compact-2026-01-12)", documented: true, effective: null,
+           does: "server-side compaction at a trigger of at least 50,000 input tokens; not used by Haskap"}
+    output: {setting: max_tokens, kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy counts each request and refuses one past the run's limit before it is sent"}
+    sources: [anthropic-models, anthropic-compaction, haskap-proxy]
+  claude-code:
+    billing: subscription
+    overage: "usage credits: a Fable model can be billed to them without asking (Haskap does not use Fable there); otherwise the plan's limits"
+    family: anthropic
+    runtime: claude-code
+    images: "claude_runtime.ClaudeSession._message: stream-json image content blocks"
+    modes: {interactive: eligible, unattended: eligible}
+    compaction: &claude_compaction
+      native: "compacts before the window fills (about 967K on a 1M model, Claude Code's documentation); in Haskap's -p sessions on 2.1.296 only at its blocking limit near the window"
+      threshold: undocumented
+      controls:
+        - {setting: CLAUDE_CODE_AUTO_COMPACT_WINDOW, documented: true, effective: false,
+           does: "the auto-compact window, 100,000 to 1,000,000 (2.1.296 acts from 200,000); alone it did not make Haskap's -p sessions compact",
+           # 2.1.296 (verified): acted on from 200,000; compacts at
+           # share x (window - reserve).
+           params: {min: 100000, acts_from: 200000, max: 1000000, reserve: 20000, share: 0.8}}
+        - {setting: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, documented: true, effective: false,
+           does: "a lower percentage of that window; 'applies only in sessions that compact before the model's context limit', which Haskap's do not"}
+        - {setting: CLAUDE_CODE_DISABLE_1M_CONTEXT, documented: true, effective: true,
+           does: "holds a 1M model to a 200K window, where it then compacts: documented, but it gives up the larger window and chooses no other point",
+           # The window it holds to: "to a 200K window" (claude-code-env).
+           params: {sets_threshold: false, window: 200000}}
+        - {setting: CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE, documented: false, effective: true,
+           does: "the blocking limit, at which Haskap's sessions compact: works on 2.1.296 but is not documented (a test override in the binary)"}
+    effort: {setting: "Claude Code --effort", levels: [low, medium, high, xhigh, max]}   # claude --help, 2.1.296 (verified)
+    output: {setting: CLAUDE_CODE_MAX_OUTPUT_TOKENS, kind: best_effort, documented: true}
+    request_bound: &claude_bound {kind: hard, overshoot: 0, by: "Claude Code's own --max-turns, set to each turn's grant"}
+    sources: [claude-code, claude-code-env, claude-code-2.1.296, claude-billing]
+  glm-coding:
+    billing: subscription
+    overage: "none: at the plan's 5-hour or weekly credit limit it waits for the reset ('The system will not deduct from your account balance')"
+    family: zai
+    runtime: claude-code
+    images: ""   # Haskap records no image input for GLM and sends it none
+    modes: {interactive: eligible, unattended: eligible}
+    compaction: *claude_compaction
+    effort: {setting: "", none: "Claude Code documents no effort levels for GLM models; the plan's default applies"}
+    output: {setting: CLAUDE_CODE_MAX_OUTPUT_TOKENS, kind: best_effort, documented: true}
+    request_bound: *claude_bound
+    sources: [zai-devpack, claude-code-env, claude-code-2.1.296]
+  openai:
+    billing: pay_as_you_go
+    overage: "per token; Haskap admits a request only within the API spending limit approved for it"
+    family: openai
+    runtime: haskap
+    images: "image input in the request, sent by Haskap's client"
+    modes: {interactive: eligible, unattended: eligible}
+    compaction:
+      native: "none of its own on a request; Haskap condenses an agent's history on the API route (harness.review.masking)"
+      threshold: documented
+      controls:
+        - {setting: "Haskap's condenser (masking window per model)", documented: true, effective: true,
+           does: "Haskap's own: condenses before the model's window"}
+        - {setting: "context_management compaction (Responses API)", documented: true, effective: null,
+           does: "server-side compaction at compact_threshold; not used by Haskap"}
+    output: {setting: max_output_tokens, kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy counts each request and refuses one past the run's limit before it is sent"}
+    sources: [openai-models, haskap-proxy]
+  chatgpt:
+    billing: subscription
+    overage: "Plus and Pro can buy credits past the plan's limit (Haskap's own spending limit does not cover them)"
+    family: openai
+    runtime: codex
+    images: "broker.Session.turn: Codex app-server localImage input"
+    modes: {interactive: eligible, unattended: eligible}
+    compaction:
+      native: "compacts as the session nears the model's window (its default threshold: 'unset uses model defaults')"
+      threshold: documented
+      controls:
+        - {setting: model_auto_compact_token_limit, documented: true, effective: true,
+           does: "the token count at which it compacts (Codex 0.160.0, checked against the stand-in)"}
+        - {setting: model_context_window, documented: true, effective: null,
+           does: "the window Codex assumes for the model; not used by Haskap (OpenAI gives GPT-6.1 Sol a 500,000 default in Codex: codex-plans)"}
+    effort: {setting: "Codex turn/start effort", levels: [low, medium, high, xhigh, max]}   # every model's supported_reasoning_levels in the bundled catalogue (verified)
+    output: {setting: "", kind: monitored, documented: false}
+    # Measured with the pinned 0.160.0 against the stand-in: a call
+    # the app-server answers itself lets one request more out every time; a
+    # second is the race of the interrupt sent at that request's usage report.
+    request_bound: {kind: best_effort, overshoot: 2, by: "Haskap interrupts the Codex turn once its bound is reached; Codex has no request-limit setting (0.160.0: none in its configuration)"}
+    sources: [codex-bundled, codex-config, codex-plans, codex-billing]
+  kimi:
+    billing: pay_as_you_go
+    overage: "per token; Haskap admits a request only within the API spending limit approved for it"
+    family: moonshot
+    runtime: haskap
+    images: "image_url content parts, sent by Haskap's client"
+    modes: {interactive: eligible, unattended: eligible}
+    compaction:
+      native: "none of its own on a request; Haskap condenses an agent's history on the API route (harness.review.masking)"
+      threshold: documented
+      controls:
+        - {setting: "Haskap's condenser (masking window per model)", documented: true, effective: true,
+           does: "Haskap's own: condenses before the model's window"}
+    output: {setting: max_tokens, kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy counts each request and refuses one past the run's limit before it is sent"}
+    sources: [kimi-platform, haskap-proxy]
+  kimi-code:
+    billing: subscription
+    overage: "Extra Usage, where the member turned it on in Kimi (docs/billing-and-limits.md#what-haskap-cannot-limit)"
+    family: moonshot
+    runtime: kimi-code-cli
+    images: "kimi_runtime.run_turn: ACP session/prompt image blocks; the pinned Kimi CLI 2.1.1 declares promptCapabilities.image"
+    # A person starts every Task Planner conversation and every run, and
+    # Kimi's own CLI documents unattended and orchestrated use
+    # (kimi-cli-docs). The community guidelines' wording is recorded in
+    # kimi-code-policy.
+    modes:
+      interactive: eligible
+      unattended: eligible
+    compaction:
+      native: "compacts when the remaining window falls below its reserve, checked after each step"
+      threshold: documented
+      controls:
+        - {setting: "[loop_control] reserved_context_size", documented: true, effective: true,
+           does: "compacts when less than this is left of the window; written for each session's model before its CLI starts",
+           # 2.1.1's DEFAULT_COMPACTION_CONFIG (verified offline): reserve
+           # 50,000, trigger ratio 0.85, used when the setting is absent.
+           params: {default: 50000}}
+        - {setting: "[loop_control] compaction_trigger_ratio", documented: false, effective: true,
+           does: "compacts at this share of the window (0.5-0.99 in 2.1.1's schema): works on 2.1.1, not documented",
+           params: {min: 0.5, max: 0.99}}
+    effort: {setting: "", none: "the pinned Kimi Code CLI has no reasoning setting; its own default applies"}
+    output: {setting: KIMI_MODEL_MAX_COMPLETION_TOKENS, kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "the Kimi Code CLI's own step limit (KIMI_LOOP_MAX_STEPS_PER_TURN), set to each turn's grant"}
+    sources: [kimi-code, kimi-cli-docs, kimi-cli-2.1.1, kimi-code-policy]
+  glm:
+    # No longer supported (harness.providers.GLM_API_UNSUPPORTED): kept for the
+    # records of runs that used it.
+    billing: pay_as_you_go
+    overage: "per token to the Z.ai balance"
+    family: zai
+    runtime: haskap
+    images: ""
+    modes: {interactive: eligible, unattended: eligible}
+    compaction:
+      native: "none of its own on a request; Haskap condensed an agent's history on the API route (harness.review.masking)"
+      threshold: documented
+      controls:
+        - {setting: "Haskap's condenser (masking window per model)", documented: true, effective: true,
+           does: "Haskap's own: condenses before the model's window"}
+    output: {setting: max_tokens, kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy"}
+    sources: [zai]
+models:
+  # Anthropic: the same ids on the Anthropic API and, through the pinned Claude
+  # Code 2.1.296, on a Claude subscription. "All current models support text
+  # and image input ... vision, and tool use." Thinking is counted within the
+  # output limit and billed as output. Fable 5.1, Opus 5.5 and Sonnet 5.5
+  # refuse forced tool use (Haskap does not force a tool). Fable on the
+  # subscription is refused by Haskap (usage credits: harness.subscription.claude_runtime).
+  # On the subscription the 1M window is Claude Code's default for every one
+  # of them but Sonnet 4.6, whose 1M "requires usage credits on every
+  # subscription plan": Haskap asks for no [1m], so it has 200K there.
+  anthropic/claude-fable-5-1:
+    {name: "Claude Fable 5.1", caps: [tool_calls, vision], context: 1000000, max_output: 128000,
+     reasoning: in_output, source: anthropic-models, runtime_min: {claude-code: "2.1.257"},
+     served_on: {anthropic: {}, claude-code: {sources: [claude-code]}}}
+  anthropic/claude-opus-5-5:
+    {name: "Claude Opus 5.5", caps: [tool_calls, vision], context: 1000000, max_output: 128000,
+     reasoning: in_output, source: anthropic-models, runtime_min: {claude-code: "2.1.280"},
+     served_on: {anthropic: {}, claude-code: {sources: [claude-code]}}}
+  anthropic/claude-sonnet-5-5:
+    {name: "Claude Sonnet 5.5", caps: [tool_calls, vision], context: 1000000, max_output: 128000,
+     reasoning: in_output, source: anthropic-models, runtime_min: {claude-code: "2.1.284"},
+     served_on: {anthropic: {}, claude-code: {sources: [claude-code]}}}
+  # "Use v2.1.293 or later with Haiku 5.5": Unavailable on the Claude
+  # subscription while Haskap pinned 2.1.285; the pinned 2.1.296 has it.
+  anthropic/claude-haiku-5-5:
+    {name: "Claude Haiku 5.5", caps: [tool_calls, vision], context: 1000000, max_output: 128000,
+     reasoning: in_output, source: anthropic-models, runtime_min: {claude-code: "2.1.293"},
+     served_on: {anthropic: {}, claude-code: {sources: [claude-code]}}}
+  anthropic/claude-opus-5:
+    {name: "Claude Opus 5", caps: [tool_calls, vision], context: 1000000, max_output: 128000,
+     reasoning: in_output, source: anthropic-models, lifecycle: legacy,
+     served_on: {anthropic: {}, claude-code: {sources: [claude-code]}}}
+  anthropic/claude-sonnet-5:
+    {name: "Claude Sonnet 5", caps: [tool_calls, vision], context: 1000000, max_output: 128000,
+     reasoning: in_output, source: anthropic-models, lifecycle: legacy,
+     served_on: {anthropic: {}, claude-code: {sources: [claude-code]}}}
+  anthropic/claude-sonnet-4-6:
+    {name: "Claude Sonnet 4.6", caps: [tool_calls, vision], context: 1000000, max_output: 128000,
+     reasoning: in_output, source: anthropic-models, lifecycle: legacy,
+     served_on: {anthropic: {}, claude-code: {context: 200000, sources: [claude-code, claude-code-env]}}}
+  # OpenAI: the same ids on the OpenAI API and, through the pinned Codex
+  # 0.160.0, on a ChatGPT plan (its bundled catalogue lists every one below,
+  # with the oldest Codex each needs). Which of them a plan gives an account
+  # is that account's own model list. Each page: "Input modalities: text,
+  # image" and "function_calling". Reasoning tokens count toward the output
+  # limit and are billed as output. On a ChatGPT plan the window is the one
+  # Codex's bundled catalogue gives (272,000, of which it uses 95%), not the
+  # API's 1,050,000; its catalogue's larger figure (872,000) is a window
+  # model_context_window may ask for, which no OpenAI page says a plan serves.
+  # On the API only: the pinned Codex 0.160.0's bundled catalogue does not
+  # list it (verified), so it is not a ChatGPT plan model here. Its page
+  # states no separate maximum input (read 2026-10-16).
+  openai/gpt-5.4:
+    {name: "GPT-5.4", caps: [tool_calls, vision], context: 1050000, max_input: null,
+     max_output: 128000, reasoning: in_output, source: openai-models, served_on: {openai: {}}}
+  openai/gpt-5.6-sol:
+    {name: "GPT-5.6 Sol", caps: [tool_calls, vision], context: 1050000, max_input: 922000,
+     max_output: 128000, reasoning: in_output, source: openai-models, runtime_min: {chatgpt: "0.144.0"},
+     served_on: {openai: {}, chatgpt: &plan_window {context: 272000, context_max: 872000, max_input: null,
+                                           status: {context: verified, context_max: provisional,
+                                                    max_output: provisional},
+                                           sources: [codex-bundled, codex-plans]}}}
+  openai/gpt-5.6-terra:
+    {name: "GPT-5.6 Terra", caps: [tool_calls, vision], context: 1050000, max_input: 922000,
+     max_output: 128000, reasoning: in_output, source: openai-models, runtime_min: {chatgpt: "0.144.0"},
+     served_on: {openai: {}, chatgpt: *plan_window}}
+  openai/gpt-5.6-luna:
+    {name: "GPT-5.6 Luna", caps: [tool_calls, vision], context: 1050000, max_input: 922000,
+     max_output: 128000, reasoning: in_output, source: openai-models, runtime_min: {chatgpt: "0.144.0"},
+     served_on: {openai: {}, chatgpt: *plan_window}}
+  openai/gpt-6-astra:
+    {name: "GPT-6 Astra", caps: [tool_calls, vision], context: 1050000, max_input: 922000,
+     max_output: 128000, reasoning: in_output, source: openai-models, api: responses,
+     runtime_min: {chatgpt: "0.153.0"}, served_on: {openai: {}, chatgpt: *plan_window}}
+  # "Use the Responses API for tool calling. Chat Completions is supported
+  # without tool calling."
+  openai/gpt-6.1-sol:
+    {name: "GPT-6.1 Sol", caps: [tool_calls, vision], context: 1050000, max_input: 922000,
+     max_output: 128000, reasoning: in_output, source: openai-models, api: responses,
+     runtime_min: {chatgpt: "0.153.0"}, served_on: {openai: {}, chatgpt: *plan_window}}
+  # "Chat Completions supports function calling only with reasoning_effort
+  # set to none."
+  openai/gpt-6-sol:
+    {name: "GPT-6 Sol", caps: [tool_calls, vision], context: 1050000, max_input: 922000,
+     max_output: 128000, reasoning: in_output, source: openai-models, api: responses,
+     runtime_min: {chatgpt: "0.155.0"}, served_on: {openai: {}, chatgpt: *plan_window}}
+  openai/gpt-6-luna:
+    {name: "GPT-6 Luna", caps: [tool_calls, vision], context: 1050000, max_input: 922000,
+     max_output: 128000, reasoning: in_output, source: openai-models, api: responses,
+     runtime_min: {chatgpt: "0.155.0"}, served_on: {openai: {}, chatgpt: *plan_window}}
+  # Kimi Platform: usage-based API. The vision guide names kimi-k3, kimi-k2.6,
+  # kimi-k2.7-code and kimi-k2.7-code-highspeed as reading images. Reasoning
+  # and answer together are held to max_tokens. K3's output "defaults to
+  # 131072 and can be set up to 1048576"; K2.7 Code's default is 32,768 and
+  # no page gives a maximum for it, K2.7 Code HighSpeed or K2.6.
+  kimi/kimi-k3: {name: "Kimi K3", caps: [tool_calls, vision], context: 1048576, max_output: 1048576,
+                 reasoning: in_output, source: kimi-platform, served_on: {kimi: {}}}
+  kimi/kimi-k2.7-code: {name: "Kimi K2.7 Code", caps: [tool_calls, vision], context: 262144, max_output: null,
+                        reasoning: in_output, status: {max_output: unknown}, source: kimi-platform, served_on: {kimi: {}}}
+  kimi/kimi-k2.7-code-highspeed: {name: "Kimi K2.7 Code HighSpeed", caps: [tool_calls, vision], context: 262144,
+                                  max_output: null, reasoning: in_output, status: {max_output: unknown},
+                                  source: kimi-platform, served_on: {kimi: {}}}
+  kimi/kimi-k2.6: {name: "Kimi K2.6", caps: [tool_calls, vision], context: 262144, max_output: null,
+                   reasoning: in_output, status: {max_output: unknown}, source: kimi-platform, served_on: {kimi: {}}}
+  # Kimi Code membership aliases: not the Platform ids, and not
+  # interchangeable with them. The pinned Kimi Code CLI 2.1.1 (Kimi lists
+  # 2.2.0 from 2026-10-14) bundles all four, and takes each one's window from Kimi's model
+  # list for the signed-in account. `plan_min` (kimi-code-plans):
+  # "Availability (new plans) | Plus and above | Plus and above | Plus and
+  # above | Pro and above"; "(legacy plans) | Moderato and above | Moderato
+  # and above | Andante and above | Allegretto and above"; "upgrade to
+  # Allegretto / Pro or above to call kimi-for-coding-highspeed".
+  # `plan_context`: "No 1M access: on a Moderato / Plus plan, k3 supports up
+  # to 256K context; up to 1M context is available on Allegretto / Pro or
+  # above" (models.html). Kimi documents no output limit for the aliases: the
+  # figures are the CLI's bundled third-party table's (provisional). They think
+  # by default (models.html); how that is counted on the plan is not stated.
+  kimi-code/k3: {name: "K3 (Kimi Code)", caps: [tool_calls, vision], context: 262144, max_output: 131072,
+                 reasoning: reasons, status: {max_output: provisional}, source: kimi-code, underlying: K3,
+                 plan_min: {kimi-code: {new: Plus, legacy: Moderato}},
+                 plan_context: {kimi-code: {new: {Plus: 262144, Pro: 1048576},
+                                            legacy: {Moderato: 262144, Allegretto: 1048576}}},
+                 served_on: {kimi-code: {sources: [kimi-code, kimi-cli-2.1.1]}}}
+  kimi-code/k3-256k: {name: "K3 256K (Kimi Code)", caps: [tool_calls, vision], context: 262144, max_output: 131072,
+                      reasoning: reasons, status: {max_output: provisional}, source: kimi-code, underlying: K3,
+                      plan_min: {kimi-code: {new: Plus, legacy: Moderato}},
+                      served_on: {kimi-code: {sources: [kimi-code, kimi-cli-2.1.1]}}}
+  kimi-code/kimi-for-coding:
+    {name: "Kimi for Coding (Kimi Code)", caps: [tool_calls, vision], context: 1048576, max_output: 32768,
+     reasoning: reasons, status: {max_output: provisional}, source: kimi-code, underlying: K2.8 Preview,
+     plan_min: {kimi-code: {new: Plus, legacy: Andante}},
+     served_on: {kimi-code: {sources: [kimi-code, kimi-cli-2.1.1]}}}
+  kimi-code/kimi-for-coding-highspeed:
+    {name: "Kimi for Coding HighSpeed (Kimi Code)", caps: [tool_calls, vision], context: 262144, max_output: 32768,
+     reasoning: reasons, status: {max_output: provisional}, source: kimi-code, underlying: K2.7 Code HighSpeed,
+     plan_min: {kimi-code: {new: Pro, legacy: Allegretto}},
+     served_on: {kimi-code: {sources: [kimi-code, kimi-cli-2.1.1]}}}
+  # GLM (Z.ai). Haskap uses GLM for programming and text work: image input is
+  # deliberately not recorded, so a role that needs it never resolves to a GLM
+  # model, whatever Z.ai documents for a multimodal member of the family
+  # (GLM-5.3-Flash); visual work goes to an OpenAI or Anthropic model.
+  # Reasoning is always on ("Disabling reasoning is no longer supported");
+  # whether it counts toward the 128K output limit is not stated.
+  # GLM API (pay-as-you-go, glm/...) and GLM Coding Plan (quota, glm-coding/...)
+  # are different routes with different ids and bills. The Coding Plan serves
+  # glm-5.3 and glm-5.3-flash only: "Requests for GLM-5.2/GLM-5.1 will be
+  # automatically routed to GLM-5.3, requests for GLM-4.7 ... to GLM-5.3-Flash",
+  # which would make a run's recorded model differ from the one that answered,
+  # so those are offered on the API only. On the plan the 1M window is asked
+  # for with the "[1m]" suffix on the model name (Z.ai's Claude Code setup);
+  # Z.ai states no tier limit for it. "128K" output is Z.ai's figure;
+  # 131,072 is its reading as 128 x 1,024 (the exact figure is not stated).
+  glm/glm-5.3:
+    {name: "GLM-5.3", caps: [tool_calls], context: 1000000, max_output: 131072, reasoning: reasons,
+     source: zai, served_on: {glm: {}}}
+  glm/glm-5.3-flash: {name: "GLM-5.3-Flash", caps: [tool_calls], context: 1000000, max_output: 131072,
+                      reasoning: reasons, source: zai, served_on: {glm: {}}}
+  glm/glm-5.3-flashx: {name: "GLM-5.3-FlashX", caps: [tool_calls], context: 1000000, max_output: 131072,
+                       reasoning: reasons, source: zai, served_on: {glm: {}}}
+  glm/glm-5.2: {name: "GLM-5.2", caps: [tool_calls], context: 1000000, max_output: 131072, reasoning: reasons,
+                source: zai, served_on: {glm: {}}}
+  glm/glm-5.1: {name: "GLM-5.1", caps: [tool_calls], context: 200000, max_output: 131072, reasoning: reasons,
+                source: zai, served_on: {glm: {}}}
+  glm/glm-5: {name: "GLM-5", caps: [tool_calls], context: 200000, max_output: 131072, reasoning: reasons,
+              source: zai, served_on: {glm: {}}}
+  glm/glm-4.7: {name: "GLM-4.7", caps: [tool_calls], context: 200000, max_output: 131072, reasoning: reasons,
+                source: zai, served_on: {glm: {}}}
+  glm-coding/glm-5.3:
+    {name: "GLM-5.3 (Coding Plan)", caps: [tool_calls], context: 1000000, max_output: 131072, reasoning: reasons,
+     status: {max_output: provisional}, source: zai,
+     served_on: {glm-coding: {large_window: "[1m]", sources: [zai, zai-devpack]}}}
+  glm-coding/glm-5.3-flash:
+    {name: "GLM-5.3-Flash (Coding Plan)", caps: [tool_calls], context: 1000000, max_output: 131072,
+     reasoning: reasons, status: {max_output: provisional}, source: zai,
+     served_on: {glm-coding: {large_window: "[1m]", sources: [zai, zai-devpack]}}}

@@ -1,0 +1,29 @@
+{
+ "criteria": [
+  {
+   "id": "clarity",
+   "score": 8,
+   "evidence": [
+    {
+     "ref": "README.md:5",
+     "quote": "`--name NAME` sets who is greeted"
+    },
+    {
+     "ref": "README.md:11",
+     "quote": "python greet.py --name Ann"
+    }
+   ],
+   "failing_examples": []
+  }
+ ],
+ "generic_flags": [],
+ "completion": {
+  "claims_done": [],
+  "evidence": [
+   "README.md:5",
+   "README.md:11"
+  ],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

@@ -1,0 +1,14 @@
+diff --git a/uniq/core.py b/uniq/core.py
+index 601d729..9a50458 100644
+--- a/uniq/core.py
++++ b/uniq/core.py
+@@ -4,7 +4,8 @@
+ def unique(xs):
+     """The items of ``xs`` without repeats, first occurrence first."""
+     out = []
++    append = out.append
+     for x in xs:
+         if x not in out:
+-            out.append(x)
++            append(x)
+     return out

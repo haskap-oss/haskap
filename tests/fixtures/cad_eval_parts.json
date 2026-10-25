@@ -1,0 +1,310 @@
+{
+ "about": "Held-out CAD design requests for evaluating the CAD Builder with real models (journeys through ordinary chat) and the CAD reference's retrieval. Plain requirements as a person writes them, with checkable criteria (most in the sentence forms Haskap's CAD check reads, harness/cad/criteria.py). Not part of the CAD reference: nothing here is indexed or quoted by it. 'techniques' names the reference recipes that teach what the part needs (the retrieval check's relevant entries).",
+ "format": 1,
+ "parts": [
+  {
+   "id": "wall-shelf-bracket",
+   "category": "bracket",
+   "request": "Design a wall shelf bracket: an L shape with a 120 mm vertical leg and a 90 mm horizontal leg, 30 mm wide and 5 mm thick, with one triangular gusset in the middle of the inside corner. Two 5 mm countersunk screw holes in the wall leg and one 5 mm hole in the shelf leg.",
+   "criteria": [
+    "The model has exactly 1 part.",
+    "The bracket measures 90 x 30 x 120 mm.",
+    "The bracket has 3 holes of diameter 5 mm.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["ribs-and-gussets", "holes-and-hole-types", "structural-profiles-l-t-u"]
+  },
+  {
+   "id": "pipe-flange",
+   "category": "flange",
+   "request": "Make a slip-on pipe flange for a 48.3 mm pipe: outer diameter 150 mm, 16 mm thick disc with a raised hub 70 mm across and 30 mm tall overall. Bore 49 mm. Four 18 mm bolt holes on a 110 mm bolt circle.",
+   "criteria": [
+    "The flange has 4 holes of diameter 18 mm.",
+    "The flange has 1 hole of diameter 49 mm.",
+    "The flange's height is 30 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["polar-pattern-bolt-circle", "revolve-turned-parts", "holes-and-hole-types"]
+  },
+  {
+   "id": "sensor-enclosure-snap-lid",
+   "category": "enclosure with snap-fit lid",
+   "request": "I need a small enclosure for a sensor board: inside space 60 x 40 x 22 mm, 2 mm walls, rounded outside corners. The lid should click on with two snap hooks on the long sides, no screws. Leave a 0.3 mm gap between lid and box. Add a 10 x 5 mm cable opening in one short wall.",
+   "criteria": [
+    "The assembly has exactly 2 parts: box and lid.",
+    "The box and the lid do not overlap.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["enclosure-base-and-lid", "snap-fit-latch", "shells-containers-draft", "pockets-and-cutouts"]
+  },
+  {
+   "id": "motor-shaft-keyway",
+   "category": "shaft with keyway",
+   "request": "Model a 12 mm motor output shaft, 75 mm long, with a 4 mm wide, 2.5 mm deep keyway 25 mm long starting 5 mm from one end, a 1 mm chamfer on both ends and a 3 mm cross hole 10 mm from the other end.",
+   "criteria": [
+    "The shaft's length is 75 mm.",
+    "The shaft has 1 hole of diameter 3 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["shaft-keyway-and-flats", "revolve-turned-parts", "fillets-chamfers-edge-selection"]
+  },
+  {
+   "id": "v-belt-pulley",
+   "category": "pulley",
+   "request": "A single-groove V-belt pulley: 80 mm outside diameter, 20 mm wide rim, 38 degree groove 8 mm deep, 30 mm hub, 10 mm bore with an M4 set screw hole (3.3 mm) through the hub, and six 10 mm lightening holes in the web.",
+   "criteria": [
+    "The pulley has 6 holes of diameter 10 mm.",
+    "The pulley has 1 hole of diameter 3.3 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["pulleys-and-wheels", "revolve-turned-parts", "polar-pattern-bolt-circle"]
+  },
+  {
+   "id": "spacer-set",
+   "category": "spacers",
+   "request": "Three round spacers for M5 screws: 10 mm outside diameter, 5.3 mm hole, lengths 5, 10 and 15 mm. Lay them side by side, not touching.",
+   "criteria": [
+    "The model has exactly 3 parts.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["standoffs-spacers-bosses", "assembly-placement-and-manifest"]
+  },
+  {
+   "id": "door-hinge",
+   "category": "hinge",
+   "request": "A small butt hinge for a cabinet door: two 40 x 25 mm leaves, 2 mm thick, five knuckles of 7 mm diameter alternating between the leaves, a separate 3 mm pin with 0.2 mm radial clearance, and two 3.5 mm screw holes per leaf.",
+   "criteria": [
+    "The assembly has exactly 3 parts.",
+    "The radial clearance between the pin and leaf_a is 0.2 mm.",
+    "The leaf_a and the leaf_b do not overlap."
+   ],
+   "techniques": ["hinges-pins-and-clearances", "assembly-placement-and-manifest", "linear-and-grid-patterns"]
+  },
+  {
+   "id": "pipe-tee",
+   "category": "pipe fitting",
+   "request": "Design an equal tee fitting for 25 mm outside diameter tube: body outside diameter 32 mm, sockets 25.2 mm diameter and 18 mm deep on all three ends, 21 mm through bore, run length 90 mm.",
+   "criteria": [
+    "The model has exactly 1 part.",
+    "The tee's length is 90 mm.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["pipe-fittings", "holes-and-hole-types"]
+  },
+  {
+   "id": "spur-gear-pair",
+   "category": "gears (approximate)",
+   "request": "A pair of spur gears, module 1.5, 18 and 36 teeth, 8 mm face width, meshing at the right centre distance. The small one has a 6 mm bore, the big one an 8 mm bore and a 2 mm keyway. Approximate tooth shapes are fine.",
+   "criteria": [
+    "The model has exactly 2 parts.",
+    "The pinion and the gear do not overlap.",
+    "The pinion has 1 hole of diameter 6 mm."
+   ],
+   "techniques": ["gears-approximate", "polar-pattern-bolt-circle", "shaft-keyway-and-flats"]
+  },
+  {
+   "id": "led-heat-sink",
+   "category": "heat-sink fins",
+   "request": "Heat sink for an LED module: 40 x 40 mm base, 3 mm thick, 11 straight fins 1.2 mm thick and 18 mm tall across the full width, and two 3 mm mounting holes in diagonal corners.",
+   "criteria": [
+    "The heatsink has 2 holes of diameter 3 mm.",
+    "The heatsink's height is 21 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["heat-sink-fins", "linear-and-grid-patterns", "holes-and-hole-types"]
+  },
+  {
+   "id": "desk-cable-clip",
+   "category": "cable clip",
+   "request": "A cable clip that screws under a desk: holds a 6 mm cable, 1.8 mm wall, 8 mm wide, with a 4.5 mm opening so the cable snaps in, and a flat tab with one 4 mm countersunk screw hole.",
+   "criteria": [
+    "The clip has 1 hole of diameter 4 mm.",
+    "The model has exactly 1 part.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["clips-and-hooks", "holes-and-hole-types"]
+  },
+  {
+   "id": "fluted-control-knob",
+   "category": "knob",
+   "request": "A control knob for a 6 mm D-shaft potentiometer (flat at 4.5 mm): 25 mm diameter, 15 mm tall, 18 grip flutes around the side, rounded top edge and a pointer line on top.",
+   "criteria": [
+    "The knob's height is 15 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["knobs-and-grips", "polar-pattern-bolt-circle", "revolve-turned-parts"]
+  },
+  {
+   "id": "nema17-mounting-plate",
+   "category": "mounting plate with hole pattern",
+   "request": "A mounting plate for a NEMA 17 stepper motor: 60 x 60 x 5 mm plate with 5 mm corner radii, a 22.5 mm centre hole for the motor boss, four 3.4 mm holes on the 31 mm square pattern, and four 5.5 mm holes 6 mm in from each corner to bolt the plate down.",
+   "criteria": [
+    "The plate measures 60 x 60 x 5 mm.",
+    "The plate has 4 holes of diameter 3.4 mm.",
+    "The plate has 4 holes of diameter 5.5 mm.",
+    "The plate has 1 hole of diameter 22.5 mm."
+   ],
+   "techniques": ["linear-and-grid-patterns", "holes-and-hole-types", "source-contract"]
+  },
+  {
+   "id": "pcb-standoffs",
+   "category": "standoffs",
+   "request": "A base plate 100 x 70 x 3 mm with four PCB standoffs 8 mm tall, 6 mm diameter, at a 90 x 60 mm spacing, each with a 2.5 mm pilot hole for M3 self-tapping screws.",
+   "criteria": [
+    "The base has 4 holes of diameter 2.5 mm.",
+    "The base's height is 11 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["standoffs-spacers-bosses", "linear-and-grid-patterns"]
+  },
+  {
+   "id": "t-slot-rail",
+   "category": "L/T profile",
+   "request": "A 200 mm long T-section rail: flange 40 mm wide and 5 mm thick, web 30 mm tall and 5 mm thick, 2 mm fillets where web meets flange, with 6 mm holes through the flange every 40 mm.",
+   "criteria": [
+    "The rail's height is 200 mm.",
+    "The rail has 5 holes of diameter 6 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["structural-profiles-l-t-u", "linear-and-grid-patterns", "fillets-chamfers-edge-selection"]
+  },
+  {
+   "id": "stackable-cup",
+   "category": "cup with draft",
+   "request": "A stackable plastic cup: 75 mm across at the rim, 90 mm tall, walls tapered by 3 degrees so cups nest, 1.8 mm wall, 2.5 mm thick bottom and a rounded rim.",
+   "criteria": [
+    "The cup's height is 90 mm.",
+    "The model has exactly 1 part.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["shells-containers-draft", "revolve-turned-parts"]
+  },
+  {
+   "id": "storage-bin-lid",
+   "category": "container with lid",
+   "request": "A parts bin 150 x 100 x 60 mm with 2.5 mm walls and 2 degrees of draft, plus a separate lid that sits on top with a locating lip and 0.4 mm clearance.",
+   "criteria": [
+    "The assembly has exactly 2 parts.",
+    "The bin and the lid do not overlap.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["shells-containers-draft", "enclosure-base-and-lid"]
+  },
+  {
+   "id": "pivot-arm-assembly",
+   "category": "multi-part assembly",
+   "request": "A desk lamp joint: a base block 60 x 40 x 15 mm with a clevis (two ears 6 mm thick, 10 mm apart) on top, an arm 80 x 10 x 10 mm pivoting between the ears at 45 degrees, and a 5 mm pin through ears and arm with 0.15 mm clearance in the arm.",
+   "criteria": [
+    "The assembly has exactly 3 parts.",
+    "The arm and the pin do not overlap.",
+    "The base and the arm do not overlap.",
+    "The radial clearance between the arm and the pin is 0.15 mm."
+   ],
+   "techniques": ["assembly-placement-and-manifest", "hinges-pins-and-clearances"]
+  },
+  {
+   "id": "threaded-cap",
+   "category": "thread approximation",
+   "request": "A screw cap for a bottle with a 28 mm neck: 32 mm outside diameter, 15 mm tall, 1.5 mm wall and top, internal thread with 3 mm pitch (an approximate thread profile is fine), knurled outside.",
+   "criteria": [
+    "The cap's height is 15 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["threads-and-springs-helix", "knobs-and-grips", "shells-containers-draft"]
+  },
+  {
+   "id": "compression-spring",
+   "category": "spring",
+   "request": "A compression spring: 1.5 mm wire, 14 mm outer diameter, 8 active coils at 5 mm pitch, ends ground flat.",
+   "criteria": [
+    "The model has exactly 1 part.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["threads-and-springs-helix", "sweeps-tubes-and-handles"]
+  },
+  {
+   "id": "drawer-handle",
+   "category": "handle",
+   "request": "A drawer pull handle: 12 mm round bar bent into a U with 96 mm between the mounting holes, standing 30 mm off the drawer, with two M4 tapped holes (3.3 mm) in the feet.",
+   "criteria": [
+    "The handle has 2 holes of diameter 3.3 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["sweeps-tubes-and-handles", "holes-and-hole-types"]
+  },
+  {
+   "id": "duct-adapter",
+   "category": "loft transition",
+   "request": "A ventilation duct adapter from a 100 x 50 mm rectangular opening to a 75 mm round outlet over 80 mm, 2 mm wall, with a 10 mm wide flange around the rectangular end.",
+   "criteria": [
+    "The model has exactly 1 part.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["lofts-and-transitions", "shells-containers-draft"]
+  },
+  {
+   "id": "sheet-metal-z-bracket",
+   "category": "sheet metal bracket",
+   "request": "A Z bracket bent from 1.5 mm steel sheet, 25 mm wide: legs of 30, 40 and 30 mm (outside), 1.5 mm inside bend radius, one 4.5 mm hole in each outer leg.",
+   "criteria": [
+    "The bracket has 2 holes of diameter 4.5 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["sheet-metal-bracket", "holes-and-hole-types"]
+  },
+  {
+   "id": "battery-holder",
+   "category": "holder with pockets",
+   "request": "A holder block for four AA cells standing upright: 14.8 mm pockets 30 mm deep with 0.4 mm clearance, 2 mm between pockets, block 12 mm taller than the pockets, and two 4 mm mounting holes through the long side.",
+   "criteria": [
+    "The model has exactly 1 part.",
+    "The holder has 2 holes of diameter 4 mm."
+   ],
+   "techniques": ["pockets-and-cutouts", "linear-and-grid-patterns", "holes-and-hole-types"]
+  },
+  {
+   "id": "symmetric-lever",
+   "category": "symmetric part",
+   "request": "A symmetric rocker lever: 120 mm between the two end holes (6 mm), 12 mm thick, a central boss 24 mm across with a 10 mm bore, arms 14 mm wide tapering towards rounded ends.",
+   "criteria": [
+    "The lever has 2 holes of diameter 6 mm.",
+    "The lever has 1 hole of diameter 10 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["mirror-and-symmetry", "holes-and-hole-types"]
+  },
+  {
+   "id": "electronics-box-ports",
+   "category": "enclosure with cutouts",
+   "request": "An electronics project box 120 x 80 x 40 mm with 2.5 mm walls, screw bosses in the corners, a removable lid held by four M3 screws, a rectangular USB-C opening 9.5 x 3.5 mm in one end wall and a row of six ventilation slots in the lid.",
+   "criteria": [
+    "The assembly has exactly 2 parts.",
+    "The base and the lid do not overlap.",
+    "The lid has 4 holes of diameter 3.4 mm."
+   ],
+   "techniques": ["enclosure-base-and-lid", "pockets-and-cutouts", "linear-and-grid-patterns"]
+  },
+  {
+   "id": "inch-bushing",
+   "category": "bushing in inches",
+   "request": "A flanged bronze bushing in inches: 0.75 in outside diameter, 0.5 in bore, 1 in long, with a 1 in diameter flange 0.125 in thick.",
+   "criteria": [
+    "The bushing has 1 hole of diameter 12.7 mm.",
+    "The bushing's height is 25.4 mm.",
+    "The model has exactly 1 part."
+   ],
+   "techniques": ["exports-units-and-files", "revolve-turned-parts"]
+  },
+  {
+   "id": "corner-bracket-chamfered",
+   "category": "bracket with fillets and chamfers",
+   "request": "A machined corner block 40 x 40 x 40 mm with a 20 mm square notch removed from one corner, 3 mm fillets on all vertical outside edges, 1 mm chamfers on the top edges and an 8 mm counterbored hole (14 mm, 8 deep) from the top.",
+   "criteria": [
+    "The block measures 40 x 40 x 40 mm.",
+    "The model has exactly 1 part.",
+    "All parts are valid solids."
+   ],
+   "techniques": ["fillets-chamfers-edge-selection", "holes-and-hole-types"]
+  }
+ ]
+}

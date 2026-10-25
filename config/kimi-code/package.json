@@ -1,0 +1,8 @@
+{
+  "name": "haskap-kimi-code-runtime",
+  "private": true,
+  "description": "The pinned Kimi Code CLI Haskap runs for Kimi Code sign-in",
+  "dependencies": {
+    "@moonshot-ai/kimi-code": "2.1.1"
+  }
+}

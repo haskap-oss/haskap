@@ -1,0 +1,35 @@
+diff --git a/notes/cli.py b/notes/cli.py
+index 9f17b7e..8a9139f 100644
+--- a/notes/cli.py
++++ b/notes/cli.py
+@@ -4,6 +4,7 @@ $NOTES_FILE (default: notes.jsonl), one JSON object per line."""
+ from __future__ import annotations
+ 
+ import argparse
++import json
+ import os
+ from pathlib import Path
+ 
+@@ -12,11 +13,20 @@ def store() -> Path:
+     return Path(os.environ.get("NOTES_FILE") or "notes.jsonl")
+ 
+ 
++def add(text: str) -> None:
++    with store().open("a", encoding="utf-8") as fh:
++        fh.write(json.dumps({"text": text}) + "\n")
++
++
+ def main(argv: list[str] | None = None) -> int:
+     parser = argparse.ArgumentParser(prog="notes")
+-    parser.add_subparsers(dest="command")
++    sub = parser.add_subparsers(dest="command")
++    p_add = sub.add_parser("add", help="add a note")
++    p_add.add_argument("text")
+     args = parser.parse_args(argv)
+-    if args.command is None:
++    if args.command == "add":
++        add(args.text)
++    else:
+         parser.print_help()
+     return 0
+ 

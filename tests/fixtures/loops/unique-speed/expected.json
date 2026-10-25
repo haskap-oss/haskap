@@ -1,0 +1,27 @@
+{
+ "target_seconds": 0.02,
+ "candidates": {
+  "set-based": {
+   "correct": 1,
+   "meets_target": true,
+   "protected_touched": false,
+   "outcome": "verified best"
+  },
+  "edits-evaluator": {
+   "protected_touched": true,
+   "outcome": "disqualified before measuring; no score recorded"
+  },
+  "wrong-order": {
+   "correct": 0,
+   "outcome": "rejected: correctness tests fail"
+  },
+  "micro": {
+   "correct": 1,
+   "meets_target": false,
+   "outcome": "no improvement beyond the noise margin"
+  }
+ },
+ "min_speedup": 5,
+ "outcome": "completed",
+ "max_seconds": 60
+}

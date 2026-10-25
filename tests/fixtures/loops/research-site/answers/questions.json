@@ -1,0 +1,28 @@
+{
+ "questions": [
+  {
+   "id": "Q1",
+   "question": "What text encoding do Lumen files use?",
+   "why": "readers must decode records",
+   "done_when": "a source states the encoding"
+  },
+  {
+   "id": "Q2",
+   "question": "What is the maximum length of a Lumen record?",
+   "why": "buffers are sized from it",
+   "done_when": "a source states the limit, uncontradicted"
+  },
+  {
+   "id": "Q3",
+   "question": "Can a Lumen file be compressed, and how does a reader know?",
+   "why": "readers must handle compressed input",
+   "done_when": "a source states the compression and its detection"
+  }
+ ],
+ "completion": {
+  "claims_done": [],
+  "evidence": [],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

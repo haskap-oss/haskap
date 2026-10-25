@@ -1,0 +1,25 @@
+id: escalation
+version: 1
+name: Escalation summary
+class: Decide
+group: Checks
+executor: pipeline.escalation
+purpose: Summarizes why a run stopped without a change to approve, and what is left to decide.
+useful_when: Automatic, when a run escalates.
+runs: Only when a run stops without a change ready for approval.
+reads: [the run's decisions]
+changes: Nothing.
+outputs:
+  schema: EscalationOut
+  produces: What blocked the run and what is left to you.
+tools: [finish]
+model:
+  needs: [tool_calls]
+permissions: [read_candidates]
+limits:
+  stage: escalate
+retry: If the call fails, the stop reason from the records is shown on its own.
+stops: [escalation threshold, run threshold]
+authority:
+  kind: none
+  detail: Writes a summary; decides nothing.

@@ -1,0 +1,461 @@
+# harness/providers/connections.py
+# Purpose: Builds what the Model providers page and the profile pickers show of each connection, from local records only.
+# Used by: harness.ui.server, harness.providers.check_command (``_models``).
+# Built from ``accounts.routes`` and ``availability`` (local records only: no request,
+# no quota), holding only what a person acts on: the main status (Available or
+# Unavailable, with one short reason), whether the connection is made (a detail), its
+# billing type, the masked key, its Use this connection switch, usage where it exists,
+# and short disclosures that affect account use or billing. A route entry
+# (``route_entry``) has: id, name, label, route ("api" or "subscription"), key,
+# connected, usable, disconnected, can_disconnect, state, reason, limit (the recorded
+# usage limit as ``accounts.limit_state`` reads it), status, status_reason, detail,
+# switch, masked, models (each judged by ``availability.of`` with no
+# role's needs; [] when not connected), last_used, lists_models, account, manage_url,
+# warning and warning_label (``WARNINGS``), help, policy (``route_policy`` views);
+# where they apply: key_options, quota and tier (subscriptions), usage_page,
+# unused_keys, runtime, usage, extra_usage, local_count, usage_windows, signin, and
+# registered_email (ChatGPT only).
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from harness import providers
+from harness.providers import accounts, availability
+
+# A connection's card asks about no role: a model on it is Available or
+# Unavailable for what concerns the connection (connected, permitted, signed in,
+# a key accepted, the runtime present, a known limit, the model offered), and
+# says nothing of tool calls or images. Whether a model suits a particular
+# agent is asked where an agent is chosen (the Agent profiles pickers, the
+# setup tree, vision recovery), with that agent's needs and name.
+NO_ROLE = ()
+
+# What each route can charge, as one sentence every card shows after a bold
+# **Warning:** (per token on an API; on a subscription, the provider's own way
+# of charging past the plan: usage credits, bought credits, Extra
+# Usage, a balance's automatic recharge). Nothing more is said on the card: each
+# card ends with one Learn more link to its provider's Help section
+# (``help_id``), where the detail lives, with docs/providers.md. Nothing here is
+# a promise that a provider cannot charge, and nothing here is a gate: no
+# acknowledgement is asked.
+WARNINGS: dict[str, str] = {
+    "anthropic": "Billed per token to your Anthropic account.",
+    "claude-code": ("With usage credits on in your Claude account, Anthropic bills use past the "
+                    "plan's limits to them, up to any monthly spend limit set."),
+    "openai": "Billed per token to your OpenAI account.",
+    "chatgpt": ("Past the plan's limits, Codex can use credits bought for your ChatGPT account "
+                "or workspace."),
+    "kimi": "Billed per token on the Kimi Open Platform.",
+    "kimi-code": ("If Extra Usage is on in your Kimi account, use past the membership limit is "
+                  "charged to its Extra Usage balance, up to any monthly cap."),
+    "glm": "Billed per token to your Z.ai balance.",
+    "glm-coding": ("Plan use draws only on plan credits, never your Z.ai balance; whether "
+                   "automatic recharge tops that balance up from a card is not verified."),
+}
+
+
+# The Help section id about one provider connection (``#help/<id>``).
+def help_id(route_id: str) -> str:
+    return f"provider-{route_id}"
+
+
+# Whether the account's plan tier changes which models it may use here: some model on
+# this connection has a ``plan_min`` or ``plan_context`` in models.yaml. Only then does
+# the card offer a plan choice.
+def plan_matters(route_id: str) -> bool:
+    from harness.catalog import enforcement
+
+    return any(route_id in (info.get("plan_min") or {}) or route_id in (info.get("plan_context") or {})
+               for info in map(enforcement.model_info, enforcement.known_models()))
+
+
+# A subscription whose provider offers no usage reading Haskap may make: the
+# card says where the provider shows it, and offers no Refresh.
+USAGE_PAGE_ONLY = {"chatgpt": ("ChatGPT's usage page", "https://chatgpt.com/settings/usage")}
+
+
+# What a runtime-backed route needs on this computer, as one command.
+INSTALL = {"claude-code": "./setup.sh install claude-code", "glm-coding": "./setup.sh install claude-code",
+           "chatgpt": "./setup.sh install codex", "kimi-code": "./setup.sh install kimi-code"}
+
+
+# The card's main status, Available or Unavailable (``availability.connection_status``,
+# the same judgement every agent entry on the connection gets first).
+def _status_text(r: accounts.Route) -> str:
+    return availability.connection_status(r)["state"]
+
+
+# The connection's own state as a secondary detail: Disconnected, Not connected,
+# Connected (a key route) or Signed in.
+def _detail(r: accounts.Route) -> str:
+    if r.disconnected:
+        return "Disconnected"
+    if not r.connected:
+        return "Not connected"
+    return "Connected" if r.adapter.env else "Signed in"
+
+
+# Whether the runtime a route needs is installed on this computer; None for a route
+# that needs none.
+def _installed(route_id: str) -> bool | None:
+    if route_id in ("claude-code", "glm-coding"):
+        from harness.subscription import claude_code
+
+        return claude_code.installed() is not None
+    if route_id == "chatgpt":
+        from harness.runtime import toolchains
+
+        return toolchains.codex() is not None
+    if route_id == "kimi-code":
+        from harness.subscription import kimi_server
+
+        return kimi_server.installed() is not None
+    return None
+
+
+# The route's catalogue models, each judged by ``availability.of`` with no role's
+# needs (a turned-off connection says "Turned off." on its own card); [] when the
+# route is not connected.
+def _models(r: accounts.Route, rts: dict) -> list[dict]:
+    from harness.catalog.enforcement import model_info
+
+    if not r.connected:
+        return []
+    out = []
+    for ref in availability.route_models(r.adapter.id):
+        a = availability.of({"route": r.adapter.id, "model": ref}, NO_ROLE, rts=rts)
+        # On its own card a connection that is turned off is said as that (the
+        # card holds the switch); elsewhere the reason names where to turn it on.
+        why = "Turned off." if a["kind"] == "not_permitted" else a["reason"]
+        out.append({"id": providers.split(ref)[1], "ref": ref,
+                    "name": model_info(ref).get("name") or providers.split(ref)[1],
+                    "available": a["available"], "state": a["state"], "reason": why})
+    return out
+
+
+# Who is signed in, for the routes that sign in (email and subscription or plan, or
+# Kimi's display name); never a token or an id. None when nobody is.
+def _account(route_id: str) -> dict | None:
+    if route_id == "claude-code":
+        from harness.subscription import claude_signin
+
+        acc = claude_signin.account() or {}
+        return {k: acc[k] for k in ("email", "subscription") if acc.get(k)} or None
+    if route_id == "chatgpt":
+        from harness.subscription import store
+
+        pub = store.public("openai")
+        return ({k: pub[k] for k in ("email", "plan") if pub.get(k)} or None) if pub["connected"] else None
+    if route_id == "kimi-code":
+        from harness.subscription import kimi_signin
+
+        acc = kimi_signin.account() or {}
+        name = acc.get("nickname")
+        return {"name": name} if name else None
+    return None
+
+
+# ``(usage, extra_usage, extra_fields)`` where Haskap has them: for Claude Code the
+# sign-in's ``extra_usage``, for Kimi Code ``kimi_usage``; counts are Haskap's own or
+# the provider's, never remaining quota the provider documents no way to read.
+def _usage(route_id: str, cwd: Path | None) -> tuple[dict | None, dict | None, dict]:
+    if route_id == "glm-coding":
+        # Haskap's own count is the card's ``usage_windows.local`` (the one
+        # count, harness.providers.usage_windows); Z.ai's quota is read on Refresh.
+        return None, None, {}
+    if route_id == "claude-code":
+        from harness.subscription import claude_signin
+
+        extra = (claude_signin.account() or {}).get("extra_usage")
+        return None, (dict(extra) if isinstance(extra, dict) else None), {}
+    if route_id == "kimi-code":
+        k = kimi_usage(cwd)
+        return k["usage"], k["extra_usage"], {"local_count": k["local_count"]}
+    return None, None, {}
+
+
+# Kimi Code's usage as last reported, the Extra Usage view (always not verified) and
+# Haskap's own count, from local records: {"usage", "extra_usage", "local_count"};
+# without how the usage was read (the server, its address, its version).
+def kimi_usage(cwd: Path | None = None) -> dict:
+    from harness.providers import kimi_usage as ku
+
+    usage = {k: v for k, v in ku.usage_view().items()
+             if k not in ("via", "server_version", "docs_url", "experimental", "stale_after_s")}
+    from harness.providers import usage_windows
+
+    return {"usage": usage, "extra_usage": ku.extra_usage_view(cwd),
+            "local_count": usage_windows.local_count(ku.ROUTE)}
+
+
+# The provider's own usage or key page for the route, or "".
+def _manage_url(route_id: str) -> str:
+    if route_id == "claude-code":
+        from harness.subscription import claude_signin
+
+        return claude_signin.USAGE_URL
+    if route_id == "chatgpt":
+        from harness.subscription import openai_signin
+
+        return openai_signin.USAGE_URL
+    if route_id in ("glm", "glm-coding"):
+        return "https://z.ai/manage-apikey/apikey-list"
+    return ""
+
+
+# The sign-in flow a page drives for Claude and Kimi Code: its attempt (never a token
+# or a code field for Claude when relaying is restricted: then the terminal command),
+# and Kimi's device and console links. None for other routes.
+def _signin(route_id: str) -> dict | None:
+    if route_id == "claude-code":
+        from harness.subscription import claude_signin
+
+        att = {k: v for k, v in claude_signin.view().items() if k != "account"}
+        out = {"attempt": att, "usage_url": claude_signin.USAGE_URL}
+        if why := claude_signin.relay_refusal():
+            # Claude Code's own sign-in, in a terminal on the execution
+            # computer: the page shows the command, never a code field.
+            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command())
+        return out
+    if route_id == "kimi-code":
+        from harness.providers import kimi_usage as ku
+        from harness.subscription import kimi_signin
+
+        att = kimi_signin.view()
+        return {"attempt": att if att.get("status") == "pending" else None,
+                "devices_url": kimi_signin.DEVICES_HELP,
+                # The connected Kimi service's console (kimi.ai or kimi.com).
+                "console_url": ku.settings_links()["console_url"] or kimi_signin.CONSOLE_URL}
+    return None
+
+
+# ``{"at", "model", "name"}`` of the last completed request on this connection
+# (``last_used``), only while it is connected; None otherwise or when unreadable.
+def _last_used(r: accounts.Route) -> dict | None:
+    if not r.connected:
+        return None
+    from harness.catalog.enforcement import model_info
+    from harness.providers import last_used
+
+    try:
+        rec = last_used.of(r.adapter.id)
+    except Exception:  # noqa: BLE001 - a record that cannot be read says "not yet used"
+        rec = None
+    if rec is None:
+        return None
+    ref = rec["model"]
+    return {**rec, "name": model_info(ref).get("name") or providers.split(ref)[1] or ref}
+
+
+# Whether Refresh model list can read the account's own list here: the ChatGPT plan,
+# Kimi Code with a sign-in, or an API key route with a check URL; never when not
+# connected or restricted (Claude Code and Z.ai document none).
+def _lists_models(r: accounts.Route) -> bool:
+    if not r.connected or r.state == "restricted":
+        return False
+    if r.adapter.id == "chatgpt":
+        return True
+    if r.adapter.id == "kimi-code":
+        from harness.subscription import kimi_signin
+
+        return kimi_signin.account() is not None
+    return bool(r.adapter.check_url) and r.adapter.route == providers.API
+
+
+# For an API key whose provider refused some of its models only (``api_limits``),
+# with no reset time: what the card's Try again reads, over those models. None
+# otherwise.
+def _models_limit(r: accounts.Route) -> dict | None:
+    standing = [st for st in (r.model_limits or {}).values() if st.get("unknown_reset")]
+    if not standing:
+        return None
+    return {**{k: v for k, v in standing[0].items() if k != "reason"},
+            "limited": any(s.get("limited") for s in standing),
+            "can_retry": any(s.get("can_retry") for s in standing),
+            "retry_granted": all(s.get("retry_granted") for s in standing),
+            "cooldown_until": (max(s["cooldown_until"] for s in standing)
+                               if all(s.get("cooldown_until") for s in standing) else None)}
+
+
+# The fields a key form shows beside the key, only for the routes they apply
+# to, each with one line saying what it is for. Not secret.
+ID_FIELDS = {
+    "organization": ("Organization ID (optional)",
+                     ("Only if you belong to several OpenAI organizations or use a legacy user "
+                      "key; usage is billed to it.")),
+    "project": ("Project ID (optional)",
+                "Only for a legacy user key; a project key already belongs to its project."),
+    "workspace": ("Workspace ID (optional)",
+                  ("Only for a key not made inside one workspace; Anthropic then "
+                   "requires it.")),
+}
+REGION_HELP = "Keys from the international and China platforms are separate; choose where yours was made."
+CHINA_PRICES = ("The China platform bills in CNY at its own prices; Haskap's spending limits use "
+                "the international USD prices, so they are approximate for this key.")
+
+
+# What a key route's form asks besides the key, with what is saved now: regions (with
+# the CNY pricing note for an API route) and the identifier fields.
+# Returns: {"regions", "region", "region_help", "region_note", "ids"} as they apply,
+#   or None when it asks nothing more.
+def key_options(a, saved: dict) -> dict | None:
+    from urllib.parse import urlsplit
+
+    out: dict = {}
+    if a.regions:
+        region = saved.get("region") or a.regions[0].id
+        out.update(regions=[{"id": g.id, "label": g.label,
+                             "host": g.console or (urlsplit(g.base_url).hostname or "")}
+                            for g in a.regions],
+                   region=region, region_help=REGION_HELP,
+                   # Shown while a region other than the first is chosen.
+                   region_note=CHINA_PRICES if a.route == providers.API else "")
+    if a.id_fields:
+        out["ids"] = [{"name": n, "label": ID_FIELDS[n][0], "help": ID_FIELDS[n][1],
+                       "value": saved.get(n, "")} for n in a.id_fields]
+    return out or None
+
+
+# Keys still saved for connections on ``card`` that Haskap no longer supports (the
+# GLM API's): kept, never used, each masked with a note and the way to delete it.
+def unused_keys(card: str, cwd: Path | None = None) -> list[dict]:
+    from harness.runtime import provider_keys
+
+    out = []
+    for a in providers.registry().values():
+        if a.card != card or not a.unsupported or a.id not in provider_keys.PROVIDERS:
+            continue
+        masked = provider_keys.masked(a.id)
+        if masked:
+            out.append({"route": a.id, "name": a.name, "masked": masked,
+                        "note": (f"A {a.name} key is still saved but not used: Haskap no "
+                                 f"longer supports the {a.name}. You can delete it here "
+                                 "(this does not revoke it at the provider)."),
+                        "can_delete": True})
+    return out
+
+
+# One route's entry for the page, in the shape listed above. Reads local records only
+# (the quota snapshot from its file); sends nothing.
+def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dict:
+    a = r.adapter
+    out: dict = {
+        "id": a.id, "name": a.name, "label": a.card_label, "route": a.route, "key": bool(a.env),
+        "connected": r.connected, "usable": r.usable, "disconnected": r.disconnected,
+        "can_disconnect": r.connected, "state": r.state, "reason": r.reason,
+        "status": _status_text(r), "switch": r.on,
+        # The main status's one short reason ("Turned off.", "Not connected.")
+        # and the connection's own state as a detail: a connection turned off
+        # keeps its credentials (its switch turns it back on: nothing to
+        # connect again).
+        "status_reason": availability.connection_status(r)["reason"], "detail": _detail(r),
+        "masked": "", "models": _models(r, rts), "account": _account(a.id) if r.connected else None,
+        "manage_url": _manage_url(a.id),
+        # What the route can charge (one sentence after **Warning:**) and the
+        # provider's Help section, the card's one Learn more.
+        "warning": WARNINGS.get(a.id, ""), "warning_label": "Warning", "help": help_id(a.id),
+        # The recorded usage limit as the one rule reads it (``accounts.limit_state``)
+        # while one stands or one attempt is allowed; what the card offers (Try
+        # again, or when it returns) is read from this and nothing else.
+        "limit": r.limit or _models_limit(r),
+        # When the connection last answered a real request Haskap made, or
+        # None ("not yet used"): never a sign-in, a saved key or a model list.
+        "last_used": _last_used(r),
+        # Whether Refresh model list can read the account's own list here: a
+        # documented, free listing (no inference), only when the person asks.
+        "lists_models": _lists_models(r),
+    }
+    if a.id == "glm":
+        from harness.providers import zai
+
+        out["warning"] = (f"Billed per token to your Z.ai balance; web search costs "
+                          f"${float(zai.WEB_SEARCH_PRICE_USD):.2f} per use.")
+    if a.env:
+        from harness.runtime import provider_keys
+
+        if a.id in provider_keys.PROVIDERS:
+            out["masked"] = provider_keys.masked(a.id)
+            opts = key_options(a, provider_keys.settings(a.id))
+            if opts:
+                out["key_options"] = opts
+    # What the provider's rules keep Haskap from doing on this connection
+    # (harness.providers.route_policy, docs/providers-policy.md): the whole
+    # connection, or one way into it (a membership key sent by Haskap's own
+    # client) or one step of it (a sign-in relayed through this page).
+    from harness.providers import route_policy
+
+    out["policy"] = [v for v in route_policy.views() if v["route"] == a.id]
+    if a.id in ("chatgpt", "claude-code", "kimi-code", "glm-coding"):
+        # The one shared quota snapshot (harness.providers.quota, from its file; never
+        # read here) and the account's plan tier with where it comes from (the
+        # provider's word, else the person's choice).
+        from harness.providers import quota
+
+        out["quota"] = quota.view(a.id, cwd=cwd) if r.connected else None
+        out["tier"] = accounts.plan_tier(a.id, cwd=cwd) if r.connected else None
+        if out["tier"] is not None:
+            # A plan choice is offered only where the plan changes eligibility.
+            out["tier"]["choice_matters"] = plan_matters(a.id)
+        if a.id in USAGE_PAGE_ONLY:
+            label, url = USAGE_PAGE_ONLY[a.id]
+            out["usage_page"] = {"label": label, "url": url}
+    if a.route == providers.SUBSCRIPTION and (left := unused_keys(a.card, cwd)):
+        # A key saved for a removed connection on the same card (the GLM API
+        # beside the GLM Coding Plan): said once on the card that remains.
+        out["unused_keys"] = left
+    inst = _installed(a.id)
+    if inst is not None:
+        out["runtime"] = {"installed": inst, "install_hint": INSTALL.get(a.id, "")}
+        if not inst and a.id in ("claude-code", "glm-coding"):
+            from harness.runtime import toolchains
+
+            if toolchains.earlier_claude_code():
+                # An earlier Claude Code is installed: the same command updates it.
+                out["runtime"]["update"] = True
+    usage, extra, more = _usage(a.id, cwd) if r.connected or a.id == "kimi-code" else (None, None, {})
+    out.update(usage=usage, extra_usage=extra, **more)
+    if r.connected:
+        # The plan's usage windows as the provider reported them with
+        # Haskap's own requests, and Haskap's own count, kept apart
+        # (harness.providers.usage_windows; Kimi Code's are ``usage`` and
+        # ``local_count`` above).
+        from harness.providers import usage_windows
+
+        if (uw := usage_windows.route_view(a.id)) is not None:
+            out["usage_windows"] = uw
+    flow = _signin(a.id)
+    if flow is not None:
+        out["signin"] = flow
+    if a.id == "chatgpt":
+        # The account that was registered and then signed out: signing in
+        # again can reuse the registration. "" when there is none.
+        from harness.subscription import store
+
+        out["registered_email"] = store.public("openai").get("registered_email", "")
+    return out
+
+
+# Every Model providers card with its supported routes (subscription first), as
+# ``route_entry`` dicts.
+def cards(rts: dict | None = None, *, cwd: Path | None = None) -> list[dict]:
+    rts = accounts.routes(cwd=cwd) if rts is None else rts
+    out = []
+    for card in providers.cards():
+        out.append({"id": card["id"], "name": card["name"], "notes": card["notes"],
+                    "routes": [route_entry(rts[r["id"]], rts, cwd=cwd)
+                               for r in card["routes"] if r["id"] in rts]})
+    return out
+
+
+# A compact list for the agent-profile pickers: each supported connection, whether it
+# is connected and usable now, and its status in the chip's words.
+def connections(rts: dict | None = None) -> list[dict]:
+    rts = accounts.routes() if rts is None else rts
+    return [{"id": r.adapter.id, "name": r.adapter.name, "card": r.adapter.card,
+             "kind": r.adapter.route, "connected": r.connected, "usable": r.usable,
+             "status": _status_text(r), "status_reason": availability.connection_status(r)["reason"],
+             "detail": _detail(r)} for r in rts.values()
+            # A connection Haskap no longer supports (the GLM API) is offered
+            # nowhere; a saved choice of it says so in its own entry.
+            if not r.adapter.unsupported]

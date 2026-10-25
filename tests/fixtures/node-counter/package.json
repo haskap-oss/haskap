@@ -1,0 +1,18 @@
+{
+  "name": "counter-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A counter page, bundled with esbuild and served by node:http.",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

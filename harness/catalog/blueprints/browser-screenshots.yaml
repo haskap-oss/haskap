@@ -1,0 +1,29 @@
+id: browser-screenshots
+version: 1
+order: 41
+name: "Browser validation: appearance"
+short: Appearance
+purpose: "Browser validation's Also check appearance at each screen size option: Haskap takes screenshots of the started application at each screen size, and a visual inspector reports layout, readability and appearance problems. Advisory: its findings block nothing."
+useful_when: "Layout or appearance matters at more than one screen size: each candidate in a change, or the current application in a report."
+workflows: [build, investigate]
+steps: [app, inspection]
+inputs:
+  - {artifact: candidate, optional: true}
+  - {artifact: task}
+outputs:
+  - {artifact: visual-findings}
+roles:
+  - profile: visual-inspector
+    responsibility: "Examines screenshots at each screen size and reports layout, readability and appearance problems. Advisory: its findings go to the reviewers and the next round's builders."
+checks:
+  - "Application started: readiness is checked before the inspector is asked (shared Haskap gate)."
+  - "Screenshots are taken by Haskap at the plan's screen sizes; the inspector judges what it is shown."
+completion:
+  - "The inspection reports on every screen size, or says why one could not be taken."
+revision: "Runs on each candidate whose tests passed, in every round. Advisory: it changes no candidate's standing."
+order_why: "It assesses a candidate after browser acceptance and before the reviews read its findings."
+requires:
+  - [browser-validation]
+requires_why: "it is an option of Browser validation."
+sharing:
+  - [visual-inspector, reviewer-architecture]

@@ -1,0 +1,371 @@
+# harness/subscription/claude_code.py
+# Purpose: Runs the pinned, unmodified Claude Code in a bubblewrap sandbox of its own, for the Claude subscription and the GLM Coding Plan.
+# Used by: harness.subscription (claude_runtime, claude_signin, broker, glm_coding, runtime_records),
+#   harness.providers (accounts, connections, quota_claude), harness.install, harness.ui.server.
+# Anthropic permits running Claude Code in another product on conditions
+# (code.claude.com/docs/en/legal-and-compliance): the binary installed and run as
+# published, no built-in authentication method removed or restricted, each person
+# signing in with their own subscription or key, and sign-in completing through
+# Anthropic's own flow; docs/providers-policy.md maps each condition to what Haskap
+# does. Here: the pinned npm build (``config/toolchains.yaml``) is run as it is, its
+# binary's sha256 checked before each start (``binary_refusal``), with only flags and
+# environment variables Claude Code documents. Claude Code signs in, renews and signs
+# out itself and keeps its credential in Haskap's own directory for it
+# (``CLAUDE_CONFIG_DIR`` under the profile's home, 0700, hidden from run sandboxes);
+# Haskap never reads, copies or sends that credential. ``jail_argv`` gives it a
+# sandbox of its own: an empty home, host system files read-only, its binary
+# read-only, read-write only its own directory and its session's tool sockets. On the
+# Claude subscription it shares the network (it calls Anthropic itself); the GLM
+# Coding Plan's sandbox, and any sandbox of a local-only instance, has a network
+# namespace whose one way out is a forwarder (``claude_forward.py``) to the
+# allow-list gate or the stand-in. No credential variable reaches it (``env``; an
+# ``ANTHROPIC_API_KEY`` it could see would be used instead of the subscription), and
+# updates, telemetry, claude.ai connectors, auto memory and built-in agent types are
+# off through documented variables (``QUIET``).
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from harness.paths import claude_code_home, glm_coding_home, local_only
+from harness.runtime import toolchains
+from harness.runtime.run_env import subprocess_env
+
+PROVIDER = "claude-code"
+# The stand-in recorder of a local-only instance: its proxy's Unix socket
+# and its certificate authority (tests/support/claude_standin.py).
+STANDIN_ENV = "HASKAP_CLAUDE_STANDIN"
+STANDIN_CA_ENV = "HASKAP_CLAUDE_STANDIN_CA"
+# Inside the sandbox's own network namespace, where the forwarder listens.
+STANDIN_PORT = 3128
+FORWARD = Path(__file__).resolve().with_name("claude_forward.py")
+# Claude Code's documented switches for what Haskap does not use. Set on
+# every start, whatever the environment says.
+QUIET = {
+    "DISABLE_AUTOUPDATER": "1",
+    # And no update by any path (`claude update`, `claude install`): "Use
+    # this when you distribute Claude Code through your own channels and need
+    # users to stay on the version you provide" (code.claude.com/docs/en/setup,
+    # read 2026-10-13). The version is the pin's; an update could only land in
+    # the sandbox's own emptied home anyway, never on the read-only binary.
+    "DISABLE_UPDATES": "1",
+    # Auto-updates, telemetry, error reporting and feature-flag fetching.
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    # MCP servers from the person's claude.ai account would be tools Haskap
+    # does not serve.
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+    # Memory carried between sessions would be context Haskap did not give.
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+    # Sub-agents are Haskap's (harness.delegation); none of Claude Code's own.
+    "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1",
+}
+
+
+# Claude Code is not installed, would not start, or may not run here.
+class Unavailable(RuntimeError):
+    pass
+
+
+# One use of the pinned Claude Code: whose account it serves, where its configuration
+# and sessions live, and how it reaches its service. ``CLAUDE`` (the Claude
+# subscription: its own sign-in, calls Anthropic directly) and ``GLM_CODING`` (the GLM
+# Coding Plan as Z.ai documents it for Claude Code, docs.z.ai/devpack/tool/claude:
+# ``ANTHROPIC_BASE_URL`` at Z.ai's Anthropic-compatible coding endpoint, the key as
+# ``ANTHROPIC_AUTH_TOKEN`` in the process environment only; its own configuration
+# directory with no sign-in; a confined network whose only way out is the allow-list
+# for ``allowed_hosts``, ``zai_gate``). The profiles share the binary and nothing else.
+@dataclass(frozen=True)
+class Profile:
+    route: str
+    home_fn: object = field(default=claude_code_home, compare=False)
+    # Fixed environment, non-secret: the endpoint, never the key.
+    endpoint: str = ""
+    allowed_hosts: tuple[str, ...] = ()
+    confined_network: bool = False
+
+    # The profile's own directory.
+    def home(self) -> Path:
+        return self.home_fn()
+
+
+CLAUDE = Profile(route="claude-code")
+GLM_CODING = Profile(route="glm-coding", home_fn=glm_coding_home,
+                     endpoint="https://api.z.ai/api/anthropic", allowed_hosts=("api.z.ai",),
+                     confined_network=True)
+
+
+# The GLM Coding Plan's profile for the region its key was saved with: that region's
+# coding endpoint (from the ``glm-coding`` adapter) and an allow-list of that host
+# alone, so the key is never sent to another region's endpoint.
+# Errors: Unavailable when the region has no endpoint.
+def glm_coding_profile(region: str = "") -> Profile:
+    from urllib.parse import urlsplit
+
+    from harness import providers
+
+    a = providers.adapter("glm-coding")
+    endpoint = a.endpoint(region) if a is not None else ""
+    if not endpoint:
+        raise Unavailable(f"no GLM Coding Plan endpoint for the region {region!r}")
+    if endpoint == GLM_CODING.endpoint:
+        return GLM_CODING
+    return Profile(route="glm-coding", home_fn=glm_coding_home, endpoint=endpoint,
+                   allowed_hosts=(urlsplit(endpoint).hostname or "",), confined_network=True)
+
+
+# The installed pinned Claude Code (``toolchains.claude_code``), or None.
+def installed() -> dict | None:
+    return toolchains.claude_code()
+
+
+# The version pinned in ``config/toolchains.yaml``, or "".
+def pinned_version() -> str:
+    return str((toolchains.declared().get("claude_code") or {}).get("version") or "")
+
+
+# Why the binary about to be started is not the published one, or "": its sha256
+# against the pinned ``binary_sha256`` (checked against Anthropic's signed manifest
+# when pinned). "" too when nothing is pinned or the file is missing. Hashed again only
+# when the file changes (``toolchains.file_sha256``).
+def binary_refusal(found: dict) -> str:
+    expected = str((toolchains.declared().get("claude_code") or {}).get("binary_sha256") or "")
+    binary = Path(found["binary"])
+    if not expected or not binary.is_file():
+        return ""
+    got = toolchains.file_sha256(binary)
+    if got == expected:
+        return ""
+    return (f"the installed Claude Code ({binary}) is not the published build (sha256 {got}, "
+            f"pinned {expected}); not starting it: run ./setup.sh install claude-code")
+
+
+# The profile's own directory.
+def home(profile: Profile = CLAUDE) -> Path:
+    return profile.home()
+
+
+# Claude Code's configuration directory: its sign-in and its sessions.
+def config_dir(profile: Profile = CLAUDE) -> Path:
+    return home(profile) / "config"
+
+
+# The directory a session runs in when it has no placeholder: kept empty, so Claude
+# Code finds no project file, setting or instruction there.
+def work_dir(profile: Profile = CLAUDE) -> Path:
+    return home(profile) / "work"
+
+
+# Where the sandbox has the host's own files (read-only) or the kernel's: a
+# directory there cannot be replaced by an empty one (``placeholder_dir``).
+_SYSTEM_DIRS = ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/lib32", "/proc", "/dev",
+                "/sys", "/run")
+
+
+# ``workspace`` (the repository or worktree the role's tools work in) as the
+# directory a session runs in, or None where it cannot be one. Claude Code tells the
+# model its working directory in every request; run in its own ``work`` directory it
+# named that one, and models read it first and were refused by the path guard. So the
+# session runs in an empty ``tmpfs`` at the workspace's path inside the sandbox: the
+# model is told the repository's path, and nothing of the repository is in the
+# sandbox, so no ``CLAUDE.md``, rules or settings there are read (Claude Code reads
+# those from its working directory and above, code.claude.com/docs/en/memory).
+# Returns: None for a path that is not absolute, has a control character, is the
+#   root, or lies in a host system directory, the profile's home or the installation.
+def placeholder_dir(workspace, profile: Profile = CLAUDE) -> Path | None:
+    raw = str(workspace or "")
+    if not raw or not os.path.isabs(raw) or any(ord(c) < 32 or ord(c) == 127 for c in raw):
+        return None
+    p = Path(os.path.normpath(raw))
+    if p == Path("/"):
+        return None
+    found = installed() or {}
+    inside = [Path(d) for d in _SYSTEM_DIRS] + [home(profile)]
+    if found.get("home"):
+        inside.append(Path(found["home"]))
+    for d in inside:
+        d = Path(os.path.normpath(str(d)))
+        if p == d or d in p.parents:
+            return None
+    return p
+
+
+# The profile's directory for a turn's input files.
+def inputs_dir(profile: Profile = CLAUDE) -> Path:
+    return home(profile) / "inputs"
+
+
+# ``HOME`` inside the sandbox: a directory of its own, emptied at each start.
+def jail_home(profile: Profile = CLAUDE) -> Path:
+    return home(profile) / "home"
+
+
+# Creates the profile's directories (mode 0700) and empties its ``work`` and sandbox
+# ``HOME`` directories.
+def prepare(profile: Profile = CLAUDE) -> None:
+    for d in (home(profile), config_dir(profile), work_dir(profile), inputs_dir(profile),
+              jail_home(profile)):
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, 0o700)
+    for d in (work_dir(profile), jail_home(profile)):
+        for child in d.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                child.unlink(missing_ok=True)
+
+
+# The stand-in a local-only instance runs Claude Code against ({"socket", "ca"} from
+# ``STANDIN_ENV`` and ``STANDIN_CA_ENV``), or None; always None in an instance that is
+# not local-only.
+def standin() -> dict | None:
+    if not local_only():
+        return None
+    sock, ca = os.environ.get(STANDIN_ENV, ""), os.environ.get(STANDIN_CA_ENV, "")
+    if sock and ca and Path(sock).exists() and Path(ca).is_file():
+        return {"socket": Path(sock), "ca": Path(ca)}
+    return None
+
+
+# Raises Unavailable in a local-only instance with no stand-in set.
+def refuse_outside_standins() -> None:
+    if local_only() and standin() is None:
+        raise Unavailable("This instance only reaches local stand-ins, and no Claude stand-in "
+                          f"is set ({STANDIN_ENV}, {STANDIN_CA_ENV}).")
+
+
+# A minimal environment for Claude Code: PATH, its sandbox ``HOME`` and
+# ``CLAUDE_CONFIG_DIR``, ``QUIET``, the profile's endpoint, and the proxy and
+# certificate variables for a confined network or stand-in (``net``). Passed through
+# ``subprocess_env``, which strips every credential name, so a profile that carries
+# a key (the GLM Coding Plan) adds it later through a grant, nowhere else.
+def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dict[str, str]:
+    out = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(jail_home(profile)),
+           "CLAUDE_CONFIG_DIR": str(config_dir(profile)), "LANG": os.environ.get("LANG", "C.UTF-8"),
+           "TERM": "dumb", "NO_COLOR": "1", **QUIET}
+    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "TZ"):
+        if os.environ.get(name):
+            out[name] = os.environ[name]
+    if profile.endpoint:
+        out["ANTHROPIC_BASE_URL"] = profile.endpoint
+    s = net if net is not None else (standin() if not profile.confined_network else None)
+    if s is not None:
+        proxy = f"http://127.0.0.1:{STANDIN_PORT}"
+        out.update(HTTPS_PROXY=proxy, HTTP_PROXY=proxy)
+        if s.get("ca"):
+            out["NODE_EXTRA_CA_CERTS"] = str(s["ca"])
+    return subprocess_env({**out, **extra}, harness_tools=False)
+
+
+# The system ``python3`` that runs Haskap's standalone helpers in the sandbox (the
+# bridge, the forwarder).
+# Errors: Unavailable when there is none.
+def system_python() -> str:
+    for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        if os.access(c, os.X_OK):
+            return c
+    raise Unavailable("no system python3 for Haskap's MCP bridge (/usr/bin/python3)")
+
+
+# ``argv`` (Claude Code's arguments) inside a bubblewrap sandbox of its own, checked by
+# ``confine_check.jailed``.
+# Inputs: ``sockets`` are bound into the sandbox; ``workspace`` makes the session run
+#   in an empty directory at that path (``placeholder_dir``); ``net`` is the confined
+#   profile's way out (the allow-list's socket or the stand-in's).
+# Returns: The full command line to start.
+# Errors: Unavailable when Claude Code is not installed or not the published build,
+#   bwrap is missing, a local-only instance has no stand-in, a confined profile has no
+#   way out, or there is no system python for the forwarder; through ``jailed``.
+def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = CLAUDE,
+              net: dict | None = None, workspace=None) -> list[str]:
+    found = installed()
+    if found is None:
+        raise Unavailable(f"Claude Code {pinned_version()} is not installed: run ./setup.sh install claude-code")
+    changed = binary_refusal(found)
+    if changed:
+        raise Unavailable(changed)
+    refuse_outside_standins()
+    bwrap = shutil.which("bwrap")
+    if not bwrap:
+        raise Unavailable("bubblewrap (bwrap) is not installed, so Claude Code cannot be kept "
+                          "in a sandbox of its own; not starting it")
+    user_home = Path(os.path.expanduser("~"))
+    # The host's system places only (harness.runtime.host_view): not all of
+    # /etc, nor anything else of the host.
+    from harness.runtime import host_view
+
+    cmd = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc",
+           "--unshare-uts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run",
+           *host_view.runtime_args()]
+    cmd += ["--tmpfs", str(user_home)]
+    cwd = placeholder_dir(workspace, profile) if workspace is not None else None
+    if cwd is not None:
+        cmd += ["--tmpfs", str(cwd)]
+    cmd += ["--ro-bind", str(found["home"]), str(found["home"]),
+            "--bind", str(home(profile)), str(home(profile))]
+    for sock in sockets:
+        cmd += ["--bind", str(sock), str(sock)]
+    s = net if net is not None else (standin() if not profile.confined_network else None)
+    if profile.confined_network and s is None:
+        raise Unavailable(f"the {profile.route} sandbox has no allow-listed way out, so it is "
+                          "not started")
+    inner = [str(found["binary"]), *argv]
+    if s is not None:
+        cmd += ["--unshare-net", "--bind", str(s["socket"]), "/run/haskap-standin.sock",
+                "--ro-bind", str(FORWARD), "/run/haskap-forward.py"]
+        if s.get("ca"):
+            cmd += ["--ro-bind", str(s["ca"]), str(s["ca"])]
+        inner = [system_python(), "-I", "/run/haskap-forward.py", str(STANDIN_PORT),
+                 "/run/haskap-standin.sock", "--", *inner]
+    # Checked as the sandbox it must be, or refused (confine_check.jailed).
+    from harness.runtime.confine_check import jailed
+
+    return jailed([*cmd, "--chdir", str(cwd or work_dir(profile)), "--", *inner])
+
+
+# Runs one short Claude Code command (``--version``, ``auth status``, ``auth
+# logout``) with the Claude profile in its sandbox; its stdin is ``input`` or nothing.
+# Returns: The CompletedProcess (not checked).
+# Errors: Unavailable through ``jail_argv``; subprocess.TimeoutExpired.
+def run(args: list[str], *, timeout: float = 60, input: str | None = None
+        ) -> subprocess.CompletedProcess:
+    prepare()
+    given = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
+    return subprocess.run(jail_argv(args), env=subprocess_env(env(), harness_tools=False),
+                          cwd=str(work_dir()), **given,
+                          capture_output=True, text=True, timeout=timeout, check=False)
+
+
+# What ``claude auth status`` reports as ``authMethod`` (the values Haskap
+# knows: none, claude.ai, oauth_token, api_key, api_key_helper, third_party).
+# Only a Claude sign-in is the subscription route.
+SUBSCRIPTION_METHOD = "claude.ai"
+
+
+# ``claude auth status --json`` as Claude Code reports it: whether, how and as whom
+# it is signed in, from its own record; no credential is read here.
+# Errors: Unavailable on a timeout or an answer without ``loggedIn``; through ``run``.
+def auth_status() -> dict:
+    try:
+        proc = run(["auth", "status", "--json"], timeout=60)
+    except subprocess.TimeoutExpired as exc:
+        raise Unavailable("Claude Code did not report its sign-in in time") from exc
+    try:
+        data = json.loads(proc.stdout or "{}")
+    except ValueError as exc:
+        raise Unavailable("Claude Code reported its sign-in in a shape Haskap does not know: "
+                          + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:200]) from exc
+    if not isinstance(data, dict) or "loggedIn" not in data:
+        raise Unavailable("Claude Code reported its sign-in in a shape Haskap does not know")
+    return data
+
+
+# The running binary's own version (``claude --version``), or "" when it prints nothing.
+# Errors: through ``run`` (Unavailable, subprocess.TimeoutExpired).
+def version() -> str:
+    proc = run(["--version"], timeout=60)
+    return (proc.stdout.strip().split() or [""])[0]

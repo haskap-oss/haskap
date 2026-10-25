@@ -1,0 +1,11 @@
+# Packages left out of requirements.lock and never installed: `make lock`
+# passes this file to `uv pip compile --excludes`, and ./setup.sh to
+# `uv pip install --excludes` (and uninstalls them from an existing .venv).
+#
+# lmnr-claude-code-proxy: proprietary ("LicenseRef-Proprietary", Laminar's
+# Terms of Service). lmnr, a dependency of the vendored OpenHands SDK, requires
+# it, but lmnr (0.7.59) imports it only for its Claude Agent SDK
+# instrumentation, and only when both claude-agent-sdk and this package are
+# installed. Haskap does not install claude-agent-sdk and keeps the SDK's
+# Laminar export off (harness/record/observability.py).
+lmnr-claude-code-proxy

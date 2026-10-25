@@ -1,0 +1,11 @@
+{
+  "name": "Haskap",
+  "short_name": "Haskap",
+  "icons": [
+    {"src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ],
+  "background_color": "#FAF9F7",
+  "theme_color": "#FAF9F7",
+  "display": "browser"
+}

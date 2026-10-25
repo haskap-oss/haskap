@@ -1,0 +1,21 @@
+{
+ "compiler": 15,
+ "plans": {
+  "diagnose-repair,independent-review": "33926578eaab024f940e9ccd92cdeea5206baaa67d929a642a70fbbb88af0cd5",
+  "evidence-research": "9dea16617d850b74e83a63a344015e2a398c9bc53d9a0800c4b8f90bf7d56e97",
+  "evidence-research,computational-research": "77336a61778bca897dd83726b274a287bf659a566e561f119c61088067a377eb",
+  "evidence-research,long-horizon,independent-review": "171bbbd4a626d3dc2c8b1c74ac329d0aaa5b89cce2594c15a2ac8f74b65993b2",
+  "implement,independent-review": "762e02f947988a809c500e3066119a6482b2783315062717b0410f867017e903",
+  "long-horizon,quality-refinement,independent-review": "e256ef79153c2ba18177cc1dd292daf6cfcdc71d542ace8f8466cc8cbff095d7",
+  "measured-optimization,independent-review": "70782729b0dcbf1cac01bc4a8d005e6fc9ddcc8d93b94106c6104a4a6a9550a0",
+  "measured-optimization,quality-refinement,independent-review": "cc1831380363c80e7cc3496b1338f6ee67b27a7a8bffe8bf3f94dd67462bd884",
+  "prepare,browser-validation,browser-screenshots": "18efe62b9906acfdeae82af30af5ce6220c6f0a3a22b83851fb38dec569be406",
+  "prepare,implement,independent-review": "cc19dc8b9e860cea57addce7fe3e400475f0c1ff5867bdde154895c5205f08a3",
+  "prepare,long-horizon,quality-refinement,browser-validation,independent-review": "9ea9386d98324035efce509b47a23c46dd07bb1643089fabfde6acfcb2033c52",
+  "prepare-delegated": "e214266ca93f540b77f1dc1fad64a519b939e8c8f2022deb86dfcf5c8fe854dd",
+  "prepare-delegated,long-horizon,independent-review": "827dbc2af6f24450a4d19a39aa8ae1392706aad95f4ca8731a93b6d07c34d955",
+  "prepare-delegated,test-design,implement-delegated,browser-validation,browser-screenshots,independent-review": "19f001233aac9cd83c94ca0933b9189344a795f712860faeb99cfe73ee005fb7",
+  "test-design,diagnose-repair,browser-validation,independent-review": "a8580474a99917a9a5362b5c93bf0c38b9d6655b87d4fd9284422ccfb9034ff7",
+  "test-design,long-horizon,browser-validation,independent-review": "9e83890961a589ad197d8fe0e9128301ea6090e411f91210714a361f24adcef1"
+ }
+}

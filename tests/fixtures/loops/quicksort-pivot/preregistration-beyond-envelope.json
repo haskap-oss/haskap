@@ -1,0 +1,112 @@
+{
+ "hypotheses": [
+  {
+   "id": "H1",
+   "statement": "On uniformly random lists of 2000 integers, median-of-three pivoting reduces the comparisons quicksort makes by at least 20% against first-element pivoting.",
+   "prediction": "mean paired relative reduction >= 0.20",
+   "falsified_if": {
+    "metric": "reduction",
+    "op": "<",
+    "value": 0.2
+   }
+  }
+ ],
+ "primary_metric": {
+  "name": "reduction",
+  "direction": "max",
+  "definition": "mean over seeds of (first - median3) / first comparisons"
+ },
+ "secondary": [
+  "comparisons_mean per condition"
+ ],
+ "datasets": [
+  {
+   "path": "experiment.py",
+   "source": "generated from each seed (random)",
+   "license": "synthetic"
+  }
+ ],
+ "protocol": {
+  "conditions": [
+   {
+    "id": "first",
+    "argv": [
+     "python",
+     "experiment.py",
+     "--pivot",
+     "first",
+     "--dist",
+     "random",
+     "--n",
+     "2000",
+     "--seeds",
+     "0-19"
+    ]
+   },
+   {
+    "id": "median3",
+    "argv": [
+     "python",
+     "experiment.py",
+     "--pivot",
+     "median3",
+     "--dist",
+     "random",
+     "--n",
+     "2000",
+     "--seeds",
+     "0-19"
+    ]
+   }
+  ],
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19
+  ],
+  "repeats": 1,
+  "timeout_s": 120
+ },
+ "analysis_plan": "Paired by seed; H1 holds when the mean relative reduction is at least 0.20 (analysis.py). Nothing else is confirmatory.",
+ "analysis_argv": [
+  "python",
+  "analysis.py"
+ ],
+ "exploratory": [
+  "median of the per-seed reductions"
+ ],
+ "compute": {
+  "cpu_s": 7200,
+  "mem_mb": 16384,
+  "gpu": true,
+  "gpu_mem_gb": 16,
+  "data_not_local": []
+ },
+ "background_claim_ids": [],
+ "completion": {
+  "claims_done": [],
+  "evidence": [
+   "experiment.py",
+   "analysis.py"
+  ],
+  "uncertainties": [],
+  "unresolved": []
+ }
+}

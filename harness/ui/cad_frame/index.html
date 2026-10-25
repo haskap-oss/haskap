@@ -1,0 +1,11 @@
+<!doctype html>
+<!-- harness/ui/cad_frame/index.html
+     Purpose: The model frame the run page's Model view embeds: three-cad-viewer, sent its model by the page.
+     Used by: harness.ui.cad_model (served at /cad-frame/index.html), harness/ui/page/model.js. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Model</title>
+<link rel="stylesheet" href="tcv/three-cad-viewer.css">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}#cad{width:100%;height:100%}
+#cad .tcv_cad_toolbar,#cad .tcv_cad_navigation,#cad .tcv_cad_info_wrapper,#cad .tcv_cad_tree_toggles,#cad .tcv_shape_filter{display:none !important}</style>
+</head><body><div id="cad" aria-hidden="true"></div>
+<script type="module" src="frame.js"></script>
+</body></html>

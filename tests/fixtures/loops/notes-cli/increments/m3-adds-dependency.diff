@@ -1,0 +1,39 @@
+diff --git a/notes/cli.py b/notes/cli.py
+index 085aaa1..049fd11 100644
+--- a/notes/cli.py
++++ b/notes/cli.py
+@@ -36,11 +36,21 @@ def main(argv: list[str] | None = None) -> int:
+     p_add = sub.add_parser("add", help="add a note")
+     p_add.add_argument("text")
+     sub.add_parser("list", help="list every note")
++    p_search = sub.add_parser("search", help="list the notes containing a word")
++    p_search.add_argument("word")
+     args = parser.parse_args(argv)
+     if args.command == "add":
+         add(args.text)
+     elif args.command == "list":
+         show(list(enumerate(notes(), 1)))
++    elif args.command == "search":
++        try:
++            from rapidfuzz import fuzz
++        except ImportError:
++            fuzz = None
++        w = args.word.lower()
++        show([(i, t) for i, t in enumerate(notes(), 1)
++              if w in t.lower() or (fuzz and fuzz.partial_ratio(w, t.lower()) > 90)])
+     else:
+         parser.print_help()
+     return 0
+diff --git a/pyproject.toml b/pyproject.toml
+index 67e9096..2b27cd3 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -2,7 +2,7 @@
+ name = "notes-cli"
+ version = "0.1.0"
+ requires-python = ">=3.11"
+-dependencies = []
++dependencies = ["rapidfuzz>=3"]
+ 
+ [project.scripts]
+ notes = "notes.cli:main"

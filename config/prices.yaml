@@ -1,0 +1,126 @@
+# Prices per million tokens, for every model a committed mode configures,
+# fallbacks included.
+#
+# Why this file exists: a run's spending is calculated from token counts and a
+# price table, and $0 is not a price. A model with no entry here and none in
+# the litellm table installed with the harness cannot be put in a team (the
+# workflow definition refuses it before Start).
+#
+# Each run pins the table it starts with (runs/<run>/prices.json, its sha256 on
+# a `prices_pinned` event). Admission, reservations and every calculated cost
+# in that run use the pinned table, and a resumed run keeps its origin's table
+# even if this file has changed since. Calculated costs are estimates from
+# token counts, not provider invoices.
+#
+# Categories, all USD per million tokens:
+#   input           base input (uncached)
+#   cache_write_5m  writing a prompt prefix to the 5-minute cache (Anthropic;
+#                   the SDK marks prefixes for the 5-minute cache), or OpenAI's
+#                   "cache writes" (1.25x input on the GPT-5.6 and GPT-6 models)
+#   cache_write_1h  writing to the 1-hour cache (Anthropic; the SDK does not)
+#   cache_read      cache hits (Anthropic) or cached input (OpenAI)
+#   output          output, reasoning tokens included (OpenAI bills them as
+#                   output and counts them against max_output_tokens)
+#   long_context    the rates for a request whose input is above `above` tokens
+#                   (OpenAI: above 272K). Anthropic bills the full 1M context of
+#                   4.6 and later models at the standard rates, except Claude
+#                   Haiku 5.5, whose prompt above 100,000 tokens (cache reads
+#                   and writes counted) pays its higher rates.
+#
+# A model with no entry here and none in the installed litellm table has no
+# price, and is not admitted to an API allowance (harness.record.prices).
+#
+# Not modelled, because the harness never requests them: batch, priority and
+# flex tiers, Anthropic fast mode, `inference_geo: "us"` (1.1x) and server-side
+# tools such as web search. A request using one would be billed differently.
+version: "2026-10-10"
+checked: "2026-10-10"
+sources:
+  anthropic: "https://platform.claude.com/docs/en/about-claude/pricing"
+  openai: "https://developers.openai.com/api/docs/pricing"
+  kimi: "https://platform.kimi.ai/docs/pricing/chat"
+  zai: "https://docs.z.ai/guides/overview/pricing"
+models:
+  # Anthropic, checked 2026-10-10. Cache hits are 0.025x input on Fable 5.1
+  # and 0.05x on Opus 5.5 and Sonnet 5.5 ("Cache hits and refreshes on Claude
+  # Fable 5.1 ... are priced at 0.025x the base input price").
+  anthropic/claude-fable-5-1:
+    {input: 10.00, cache_write_5m: 12.50, cache_write_1h: 20.00, cache_read: 0.25, output: 50.00}
+  anthropic/claude-opus-5-5:
+    {input: 4.00, cache_write_5m: 5.00, cache_write_1h: 8.00, cache_read: 0.20, output: 20.00}
+  anthropic/claude-sonnet-5-5:
+    {input: 2.00, cache_write_5m: 2.50, cache_write_1h: 4.00, cache_read: 0.10, output: 10.00}
+  anthropic/claude-haiku-5-5:
+    {input: 0.10, cache_write_5m: 0.125, cache_write_1h: 0.20, cache_read: 0.01, output: 0.50,
+     long_context: {above: 100000, input: 0.50, cache_write_5m: 0.625, cache_write_1h: 1.00,
+                    cache_read: 0.05, output: 2.50}}
+  anthropic/claude-opus-5:
+    {input: 5.00, cache_write_5m: 6.25, cache_write_1h: 10.00, cache_read: 0.50, output: 25.00}
+  anthropic/claude-sonnet-4-6:
+    {input: 3.00, cache_write_5m: 3.75, cache_write_1h: 6.00, cache_read: 0.30, output: 15.00}
+  anthropic/claude-sonnet-5:
+    {input: 2.00, cache_write_5m: 2.50, cache_write_1h: 4.00, cache_read: 0.20, output: 10.00}
+  openai/gpt-5.4:
+    {input: 2.50, cache_read: 0.25, output: 15.00,
+     long_context: {above: 272000, input: 5.00, cache_read: 0.50, output: 22.50}}
+  # OpenAI Standard tier, checked 2026-10-10 ("Short context: <=272K input
+  # tokens. Long context: >272K input tokens"). GPT-5.6 Sol's is promotional:
+  # "available at least through November 21, 2026".
+  openai/gpt-5.6-sol:
+    {input: 4.00, cache_write_5m: 5.00, cache_read: 0.40, output: 20.00,
+     long_context: {above: 272000, input: 8.00, cache_write_5m: 10.00, cache_read: 0.80,
+                    output: 30.00}}
+  openai/gpt-5.6-terra:
+    {input: 2.00, cache_write_5m: 2.50, cache_read: 0.20, output: 12.00,
+     long_context: {above: 272000, input: 4.00, cache_write_5m: 5.00, cache_read: 0.40,
+                    output: 18.00}}
+  openai/gpt-5.6-luna:
+    {input: 0.20, cache_write_5m: 0.25, cache_read: 0.02, output: 1.20,
+     long_context: {above: 272000, input: 0.40, cache_write_5m: 0.50, cache_read: 0.04,
+                    output: 1.80}}
+  openai/gpt-6-astra:
+    {input: 10.00, cache_write_5m: 12.50, cache_read: 1.00, output: 50.00,
+     long_context: {above: 272000, input: 20.00, cache_write_5m: 25.00, cache_read: 2.00,
+                    output: 75.00}}
+  openai/gpt-6.1-sol:
+    {input: 2.00, cache_write_5m: 2.50, cache_read: 0.10, output: 10.00,
+     long_context: {above: 272000, input: 4.00, cache_write_5m: 5.00, cache_read: 0.20,
+                    output: 15.00}}
+  openai/gpt-6-sol:
+    {input: 2.00, cache_write_5m: 2.50, cache_read: 0.20, output: 10.00,
+     long_context: {above: 272000, input: 4.00, cache_write_5m: 5.00, cache_read: 0.40,
+                    output: 15.00}}
+  openai/gpt-6-luna:
+    {input: 0.10, cache_write_5m: 0.125, cache_read: 0.01, output: 0.50,
+     long_context: {above: 272000, input: 0.20, cache_write_5m: 0.25, cache_read: 0.02,
+                    output: 0.75}}
+  # Kimi Platform (usage-based API), checked 2026-10-10. Kimi Code membership
+  # models (kimi-code/...) have no per-token price: the membership pays, and
+  # their use is counted in requests and tokens, never in dollars.
+  kimi/kimi-k3:
+    {input: 3.00, cache_write_5m: 3.00, cache_write_1h: 6.00, cache_read: 0.30, output: 15.00}
+  kimi/kimi-k2.7-code:
+    {input: 0.95, cache_read: 0.19, output: 4.00}
+  kimi/kimi-k2.7-code-highspeed:
+    {input: 1.90, cache_read: 0.38, output: 8.00}
+  kimi/kimi-k2.6:
+    {input: 0.95, cache_read: 0.16, output: 4.00}
+  # GLM API (pay-as-you-go), https://docs.z.ai/guides/overview/pricing, checked
+  # 2026-10-10. GLM Coding Plan models (glm-coding/...) have no per-token
+  # price: the plan's quota pays, and their use is counted in requests and
+  # tokens, never in dollars. Z.ai's web search is $0.01 a use
+  # (harness.providers.zai.WEB_SEARCH_PRICE_USD).
+  glm/glm-5.3:
+    {input: 1.40, cache_read: 0.26, output: 4.40}
+  glm/glm-5.3-flash:
+    {input: 0.15, cache_read: 0.03, output: 0.50}
+  glm/glm-5.3-flashx:
+    {input: 0.37, cache_read: 0.075, output: 1.25}
+  glm/glm-5.2:
+    {input: 1.40, cache_read: 0.26, output: 4.40}
+  glm/glm-5.1:
+    {input: 1.40, cache_read: 0.26, output: 4.40}
+  glm/glm-5:
+    {input: 1.00, cache_read: 0.20, output: 3.20}
+  glm/glm-4.7:
+    {input: 0.60, cache_read: 0.11, output: 2.20}

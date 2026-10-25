@@ -1,0 +1,25 @@
+id: spec
+version: 1
+name: Task Planner
+class: Plan
+group: Planning
+executor: conversation.spec
+purpose: Answers questions about the project and asks until your request is one clear task, then proposes how to run it.
+useful_when: In every conversation, before a run.
+runs: In the conversation, before the run.
+reads: [your messages, attachments you add, the repository, other conversations of the same project]
+changes: Nothing; it drafts the task file the conversation saves.
+outputs:
+  schema: SpecOut
+  produces: Answers and questions, then a task with a definition of done and a proposed setup.
+tools: [file_viewer, code_search, git_history, documents, data_query, project_context, finish]
+model:
+  needs: [tool_calls, vision]
+permissions: [read_task, read_repository]
+limits:
+  stage: spec
+retry: A failed turn keeps your message; you choose whether to retry it.
+stops: [conversation API spending limit]
+authority:
+  kind: none
+  detail: Can refuse a task that would weaken a protected setting.

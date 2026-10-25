@@ -1,0 +1,76 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  semver: ^7.5.4
+
+dependencies:
+  react:
+    specifier: ^18.2.0
+    version: 18.2.0
+  react-dom:
+    specifier: ^18.2.0
+    version: 18.2.0(react@18.2.0)
+
+optionalDependencies:
+  fsevents:
+    specifier: ~2.3.3
+    version: 2.3.3
+
+devDependencies:
+  vite:
+    specifier: ^4.5.0
+    version: 4.5.0
+
+packages:
+
+  /fsevents@2.3.3:
+    resolution: {integrity: sha512-koodtHBHTkuCy95XHTiHkPA4VxhLmMdGkzktYl8lvt5dmVu0dDCg49WdBXNhqC94mmyt+XPHCPvbPWn4q1shWQ==}
+    engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
+    os: [darwin]
+    requiresBuild: true
+    dev: false
+    optional: true
+
+  /js-tokens@4.0.0:
+    resolution: {integrity: sha512-stTitBFSlxdociUTxkGVFvbpUiYQkZLXSrB+9JgP/qEvbai7hVIrB/Cd+tklnHb/5gWrdaQHFisMPh0iG8RdsA==}
+    dev: false
+
+  /loose-envify@1.4.0:
+    resolution: {integrity: sha512-1zE2iMOOypqeaVIVqHVFAOWnNisGTfzzfF57n5CrN3BhjR4X12Cjf7mQ8hrnaTn38KrObQM7tgxixfnQKYL/sA==}
+    hasBin: true
+    dependencies:
+      js-tokens: 4.0.0
+    dev: false
+
+  /react-dom@18.2.0(react@18.2.0):
+    resolution: {integrity: sha512-chbBDKuNQvbkR93bwuuiq0bjgBry2j9zbiFEWExh0BVklwEjegjRJP/3efau91Z9YyxdrGy44g92TwML1fuX8w==}
+    peerDependencies:
+      react: ^18.2.0
+    dependencies:
+      loose-envify: 1.4.0
+      react: 18.2.0
+      scheduler: 0.23.0
+    dev: false
+
+  /react@18.2.0:
+    resolution: {integrity: sha512-fIrILQUXJ1ICsRDlOvGyXwkwWflwIiOuL0Y5D8BaohHQBLKrpoP7ScfQojB+2naUumF/P6sXTaejjSHVPymgQQ==}
+    engines: {node: '>=0.10.0'}
+    dependencies:
+      loose-envify: 1.4.0
+    dev: false
+
+  /scheduler@0.23.0:
+    resolution: {integrity: sha512-0CB3gPUiHGuWMzn9qihtxHz4TAHxywOgWFBIKWElVeJRBuCPwWeBduaFHmBJpt+a1Yy/51MxwkVFx2h0CwRfdw==}
+    dependencies:
+      loose-envify: 1.4.0
+    dev: false
+
+  /vite@4.5.0:
+    resolution: {integrity: sha512-H1OzsMftIK8kMBR+bDy/eTyC0EV9KPtoaF1iDpL4vi1FJZ9r1ygvVjeTY/6BkE3xLfHAkgKCz4Hb0q1C9yxlXA==}
+    engines: {node: ^14.18.0 || >=16.0.0}
+    hasBin: true
+    dev: true

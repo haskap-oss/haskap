@@ -1,0 +1,50 @@
+lockfileVersion: 5.4
+
+specifiers:
+  express: ^4.18.2
+  ms: ^2.1.3
+  typescript: ~4.9.5
+
+dependencies:
+  express: 4.18.2
+  ms: 2.1.3
+
+devDependencies:
+  typescript: 4.9.5
+
+packages:
+
+  /accepts/1.3.8:
+    resolution: {integrity: sha512-xNoSActPx8yXmkzzYsnJk/d0aC/aziFYmgGq7j3/2C/W0u29NCZvL7NFjf/UFqcfUp7Sg2wAyi7NaUhO0l8DZA==}
+    engines: {node: '>= 0.6'}
+    dependencies:
+      mime-types: 2.1.35
+      negotiator: 0.6.3
+    dev: false
+
+  /express/4.18.2:
+    resolution: {integrity: sha512-8UMGIKh5JEXQppnUgeLyT2/FuBKMgE5jFuCsQ2b+4e6NnWAdHvEJDIz6MtKTmXf+3rdL/DnIYKbS+X2GfUnjlg==}
+    engines: {node: '>= 0.10.0'}
+    dependencies:
+      accepts: 1.3.8
+    dev: false
+
+  /mime-types/2.1.35:
+    resolution: {integrity: sha512-vachVoBk3SlB2uaNWWH2DRc5boXf4CY7VH0yIh9Ktdh86ehx+UZ6XtJw+99ZWEvKgbByVq4AGZQ8VNgovB26Jg==}
+    engines: {node: '>= 0.6'}
+    dev: false
+
+  /ms/2.1.3:
+    resolution: {integrity: sha512-o1jamrCPR/Gr2WFSs/l9z2xxxGKwvSFuJPwVLSG2C2KI5z/tbjd3dBZBPvzlWKmocuazZyJnAu1TKrwkSVTv4A==}
+    dev: false
+
+  /negotiator/0.6.3:
+    resolution: {integrity: sha512-Wf+4sDdUVd7P34r9qBwh5epybS5Kb493vUlTM+WiMXtp3457n4Y+jQrfjG5umCIlms//JsX2BaEDYTJpAXfcuw==}
+    engines: {node: '>= 0.6'}
+    dev: false
+
+  /typescript/4.9.5:
+    resolution: {integrity: sha512-kQaJDwIuIhQlU1yK6sio4E3XlwnF/C+qOehIz7V3UyW9g0DFVttAw06rrA3arNdwSRDLiHZFS2/PkhaqMrmE8g==}
+    engines: {node: '>=4.2.0'}
+    hasBin: true
+    dev: true

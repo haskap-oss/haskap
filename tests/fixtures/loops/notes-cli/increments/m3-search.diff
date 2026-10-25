@@ -1,0 +1,21 @@
+diff --git a/notes/cli.py b/notes/cli.py
+index 085aaa1..ba90f98 100644
+--- a/notes/cli.py
++++ b/notes/cli.py
+@@ -36,11 +36,16 @@ def main(argv: list[str] | None = None) -> int:
+     p_add = sub.add_parser("add", help="add a note")
+     p_add.add_argument("text")
+     sub.add_parser("list", help="list every note")
++    p_search = sub.add_parser("search", help="list the notes containing a word")
++    p_search.add_argument("word")
+     args = parser.parse_args(argv)
+     if args.command == "add":
+         add(args.text)
+     elif args.command == "list":
+         show(list(enumerate(notes(), 1)))
++    elif args.command == "search":
++        w = args.word.lower()
++        show([(i, t) for i, t in enumerate(notes(), 1) if w in t.lower()])
+     else:
+         parser.print_help()
+     return 0

@@ -1,0 +1,84 @@
+{
+ "_about": "SYNTHETIC: an invented toy task (a recipe scaler) whose test engineer did what a shallow test-first stage does: tests that only count archive entries, look for files and read text, and criteria listed as untestable because no application code exists yet. No content of any real run.",
+ "ticket": {
+  "id": "T-1",
+  "problem": "Build a small local recipe scaler: it reads the recipes in recipes.zip and scales one by a factor.",
+  "definition_of_done": "A documented command starts the scaler; scaling multiplies every quantity; tiny quantities read as a pinch; a scaled recipe downloads as text; recipes.zip stays unchanged; the README explains it.",
+  "acceptance_criteria": [
+   "AC1: A documented command starts the scaler on 127.0.0.1 with its page assets served locally.",
+   "AC2: The scaler reads all 40 recipes in recipes.zip without extracting anything outside its own folder.",
+   "AC3: Scaling a recipe by a factor multiplies every ingredient quantity and keeps its unit.",
+   "AC4: The page offers a factor field and a Scale button, and no file upload control.",
+   "AC5: A scaled quantity below a quarter teaspoon is shown as a pinch.",
+   "AC6: A scaled recipe downloads as a text file named after the recipe and the factor.",
+   "AC7: recipes.zip is byte-for-byte unchanged after the scaler has run.",
+   "AC8: The README explains setup, the factor field and the rounding rules."
+  ],
+  "new_files": [
+   "pyproject.toml",
+   "README.md",
+   "scaler/__init__.py",
+   "scaler/app.py",
+   "scaler/static/index.html",
+   "tests/test_app.py"
+  ],
+  "new_symbols": [
+   "scaler",
+   "scaler.app"
+  ]
+ },
+ "files": {
+  "tests/test_acceptance_scaler.py": "\"\"\"Acceptance tests for T-1 (layout-agnostic).\"\"\"\nimport glob\nimport hashlib\nimport os\nimport zipfile\n\nROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\nARCHIVE = os.path.join(ROOT, \"recipes.zip\")\n\n\ndef _recipes():\n    with zipfile.ZipFile(ARCHIVE) as z:\n        return [n for n in z.namelist() if n.endswith(\".txt\")]\n\n\ndef _digest(path):\n    with open(path, \"rb\") as f:\n        return hashlib.sha256(f.read()).hexdigest()\n\n\ndef _pages():\n    return [p for p in glob.glob(os.path.join(ROOT, \"**\", \"*.html\"), recursive=True)\n            if os.sep + \"tests\" + os.sep not in p]\n\n\n# covers: AC2\ndef test_ac2_archive_holds_forty_recipes():\n    assert len(_recipes()) == 40\n\n\n# covers: AC7\ndef test_ac7_archive_unchanged_by_reading():\n    before = _digest(ARCHIVE)\n    _recipes()\n    assert _digest(ARCHIVE) == before\n\n\n# covers: AC1\ndef test_ac1_manifest_and_local_assets():\n    assert os.path.exists(os.path.join(ROOT, \"pyproject.toml\")), \"no manifest\"\n    pages = _pages()\n    assert pages, \"no page yet\"\n    for p in pages:\n        with open(p, encoding=\"utf-8\") as f:\n            assert \"https://\" not in f.read(), p\n\n\n# covers: AC4\ndef test_ac4_page_has_a_factor_field_and_no_upload():\n    text = \"\"\n    for p in _pages():\n        with open(p, encoding=\"utf-8\") as f:\n            text += f.read().lower()\n    assert 'type=\"file\"' not in text\n    assert \"factor\" in text and \"scale\" in text\n\n\n# covers: AC8\ndef test_ac8_readme_sections():\n    path = os.path.join(ROOT, \"README.md\")\n    assert os.path.exists(path), \"README.md missing\"\n    with open(path, encoding=\"utf-8\") as f:\n        text = f.read().lower()\n    for word in (\"setup\", \"factor\", \"rounding\"):\n        assert word in text, word\n"
+ },
+ "answer": {
+  "tests": [
+   {
+    "test_id": "tests/test_acceptance_scaler.py::test_ac2_archive_holds_forty_recipes",
+    "file": "tests/test_acceptance_scaler.py",
+    "covers": "AC2",
+    "expectation": "checks AC2"
+   },
+   {
+    "test_id": "tests/test_acceptance_scaler.py::test_ac7_archive_unchanged_by_reading",
+    "file": "tests/test_acceptance_scaler.py",
+    "covers": "AC7",
+    "expectation": "checks AC7"
+   },
+   {
+    "test_id": "tests/test_acceptance_scaler.py::test_ac1_manifest_and_local_assets",
+    "file": "tests/test_acceptance_scaler.py",
+    "covers": "AC1",
+    "expectation": "checks AC1"
+   },
+   {
+    "test_id": "tests/test_acceptance_scaler.py::test_ac4_page_has_a_factor_field_and_no_upload",
+    "file": "tests/test_acceptance_scaler.py",
+    "covers": "AC4",
+    "expectation": "checks AC4"
+   },
+   {
+    "test_id": "tests/test_acceptance_scaler.py::test_ac8_readme_sections",
+    "file": "tests/test_acceptance_scaler.py",
+    "covers": "AC8",
+    "expectation": "checks AC8"
+   }
+  ],
+  "untestable": [
+   {
+    "item": "AC3, AC5, AC6 (scaling, the pinch display, downloads)",
+    "reason": "The repository has no application code yet, so there is no module or endpoint to test against. Tests that guess an interface would be arbitrary."
+   },
+   {
+    "item": "AC1 launch command; AC7 unsafe archive paths",
+    "reason": "These depend on an entry point that is not defined yet."
+   }
+  ]
+ },
+ "base_results": {
+  "tests/test_acceptance_scaler.py::test_ac2_archive_holds_forty_recipes": "passed",
+  "tests/test_acceptance_scaler.py::test_ac7_archive_unchanged_by_reading": "passed",
+  "tests/test_acceptance_scaler.py::test_ac1_manifest_and_local_assets": "failed",
+  "tests/test_acceptance_scaler.py::test_ac4_page_has_a_factor_field_and_no_upload": "failed",
+  "tests/test_acceptance_scaler.py::test_ac8_readme_sections": "failed"
+ }
+}

@@ -1,0 +1,28 @@
+id: test-design
+version: 1
+order: 20
+name: "Implementation: tests first"
+short: Tests first
+purpose: "Implementation's Write the tests first option: a test engineer turns the definition of done into an acceptance contract and behavioural tests before anything is built; every candidate is measured against them."
+useful_when: "The definition of done lists behaviours that each need a test, or a defect should be shown failing first."
+workflows: [build]
+steps: [test_design]
+inputs:
+  - {artifact: task}
+outputs:
+  - {artifact: acceptance-tests}
+roles:
+  - profile: test-engineer
+    responsibility: "Writes the acceptance contract (interfaces and behaviours) and a behavioural test for each criterion, or says why one cannot be tested and how it will be verified instead."
+checks:
+  - "Fixed rules read the tests before any builder starts: a criterion covered only by a test that looks at files or names, or not at all, is a problem."
+  - "The tests run on the base first (they should fail there) and then on every candidate, inside Haskap's tests on each candidate."
+completion:
+  - "Every criterion has a behavioural test or a stated reason and method; one correction turn is given for what the rules find, and what remains is recorded and given to the builders."
+revision: "Written once, before round 1. Revision rounds are measured against the same tests."
+order_why: "Tests are written before anything is built."
+requires:
+  - [implement, implement-delegated]
+requires_why: "tests written first need a candidate to measure."
+sharing:
+  - [test-engineer, builder]

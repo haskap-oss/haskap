@@ -1,0 +1,124 @@
+# Quality refinement. Informed by Anthropic, "Harness design for long-running
+# application development" (2026-03-24): a generator and a separate sceptical
+# evaluator, hard thresholds per criterion with design and originality
+# weighted against generic output, calibration with scored exemplars, refine
+# or pivot until scores plateau, and stubbed features as an observed failure;
+# and the multi-agent research system's single-call rubric judge with
+# pass/fail on the end state.
+id: quality-refinement
+version: 1
+order: 36
+phase_rank: 36
+name: Quality refinement
+short: Refine
+purpose: "A producer makes the artifact, or Haskap adopts the verified candidate Long-horizon project or Measured optimization hands over as the first version (after Measured optimization, Haskap re-measures every version it judges with the fixed evaluator, which must still meet the target); Haskap measures the rubric's mechanical criteria and an independent Evaluator scores the judged ones against the protected rubric with evidence; failing criteria go back for a targeted revision of the best version so far, and the loop keeps the best verified version until every threshold is met, scores stop improving, or a bound is reached. Meeting the thresholds is confirmed by a fresh evaluation that has not seen earlier scores."
+useful_when: "An artifact with explicit quality criteria: a user interface, a document, a README, code style. The rubric is a protected file the task names."
+workflows: [loop]
+inputs:
+  - {artifact: task}
+  - {artifact: candidate, optional: true}
+outputs:
+  - {artifact: candidate}
+  - {artifact: scores}
+roles:
+  - profile: builder
+    key: producer
+    title: Builder
+    responsibility: "Builds the artifact, then revises the best version so far for the failing criteria it is given with the evaluator's evidence. Cannot change the rubric."
+  - profile: evaluator
+    key: evaluator
+    title: Evaluator
+    responsibility: "Scores each judged criterion of the protected rubric with evidence and failing examples, flags generic output, and confirms a passing version in a fresh evaluation. Sees Haskap's screenshots for an interface."
+checks:
+  - "The rubric is a protected input; mechanical criteria are measured by Haskap, judged ones by the Evaluator from another family than the builder."
+  - "A version is better only if no criterion that met its threshold falls below it and the weighted score rises beyond the margin; length, tokens, files and tool calls never count."
+  - "Each revision starts from the best verified version, not the latest."
+completion:
+  - "Every criterion meets its threshold on the kept version, confirmed by a fresh evaluation, and the version passes Haskap's final checks and the independent reviews."
+revision: "Failing criteria with the evaluator's evidence go back to the builder, within the iteration bound; after `patience` iterations without improvement the best verified version is offered as below target."
+order_why: "It refines the candidate an earlier loop hands it, or builds its own first version, and comes before the checks and reviews of the result."
+requires:
+  - [independent-review]
+requires_why: "the refined artifact is reviewed independently before Haskap's final checks."
+excludes: [implement, implement-delegated]
+excludes_why: "a stack has one implementation: Quality refinement makes its own first version, or refines the candidate Long-horizon project or Measured optimization hands it, never an Implementation's."
+informed_by:
+  - "S1.a Planner, generator and evaluator: a producer and a separate evaluator."
+  - "S1.c Hard thresholds per criterion: any criterion below its threshold fails the iteration."
+  - "S1.d Evaluator calibration: the rubric's scored exemplars."
+  - "S1.e Self-grading is lenient: the evaluator is from another family, and confirmation is a fresh evaluation."
+  - "S1.g Iterate, then plateau: refine the best version until scores stop improving (target_unmet)."
+  - "S1.h Observed failures: stubbed features and generic output are flagged."
+  - "S4.h Rubric judge on the end state: pass/fail per criterion on the artifact, not the path."
+outcomes:
+  completed: "Every criterion meets its threshold, confirmed by a fresh evaluation, and the version passed the final checks and reviews."
+  target_unmet: "Scores stopped improving below a threshold: the best verified version is offered with its scores."
+  resources_exhausted: "A bound ended refinement first: the best verified version is offered with its scores."
+  external_blocker: "Nothing new could be produced to score (the producer committed nothing after one send-back, or would only repeat a failed attempt); why is named."
+loop:
+  start: produce
+  bounds: {iterations: 6, requests: 500, concurrency: 1, patience: 2, repairs_per_requirement: 2}
+  success: ["thresholds_met & confirmed & verified"]
+  states:
+    produce:
+      action: build
+      agent: producer
+      assignment: "Produce the artifact the task describes. (Not asked when an earlier loop of the plan hands over its verified candidate: Haskap adopts that candidate as the first version.)"
+      next: [{if: no_candidate, to: diagnose}, {else: mechanical}]
+    mechanical:
+      action: measure
+      purpose: candidate
+      iteration: true
+      next: [{else: score}]
+    score:
+      action: evaluate
+      agent: evaluator
+      schema: EvaluationOut
+      assignment: "Score each judged rubric criterion with evidence and failing examples; flag generic output."
+      next: [{else: decide}]
+    decide:
+      action: select
+      next:
+        - {if: thresholds_met, to: confirm}
+        - {if: "not patience_left", to: unmet}
+        - {if: "not bounds_left", to: exhausted}
+        - {else: revise}
+    revise:
+      action: build
+      agent: producer
+      session: fresh
+      assignment: "Revise the best version so far for the failing criteria named, with the evaluator's evidence."
+      next: [{if: no_candidate, to: diagnose}, {else: mechanical}]
+    confirm:
+      action: evaluate
+      agent: evaluator
+      schema: EvaluationOut
+      session: fresh
+      assignment: "Score the version afresh against the rubric; you are not shown earlier scores."
+      next:
+        - {if: confirmed, to: final}
+        - {if: bounds_left, to: revise}
+        - {else: unmet}
+    final:
+      action: judge
+      next:
+        - {if: verified, to: done}
+        # Only what a change can fix goes back to the producer; a check on
+        # Haskap's side is diagnosed (never sent to a builder).
+        - {if: "repairable & repairs_left & bounds_left", to: revise}
+        # Confirmed, then the final checks failed: diagnosed, never "unmet".
+        - {else: diagnose}
+    done: {action: end, outcome: completed}
+    unmet: {action: end, outcome: target_unmet}
+    exhausted: {action: end, outcome: resources_exhausted}
+    diagnose:
+      action: check
+      check: diagnose
+      next:
+        - {if: cause_tool_defect, to: blocked}
+        - {if: cause_environment, to: blocked}
+        - {if: cause_missing_context, to: blocked}
+        # A model's unusable output or a stalled approach is never an external
+        # blocker: the bounds end it.
+        - {else: exhausted}
+    blocked: {action: end, outcome: external_blocker}

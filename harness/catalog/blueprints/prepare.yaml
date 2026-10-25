@@ -1,0 +1,22 @@
+id: prepare
+version: 1
+order: 10
+name: Research and preparation
+short: Research
+purpose: "A researcher investigates the task in the repository and the documentation and turns what it finds into a plan: approaches that differ in structure, each with its trade-offs, risks and sources."
+useful_when: "Before building anything non-trivial, or before a Long-horizon project, whose milestone plan is built from it. Option Use helpers: a Lead Researcher splits the preparation among research helpers on their own models (Research and preparation with helpers). On its own, a new plan runs Evidence-based research instead: decomposition, parallel sources, verified citations and a gap round."
+workflows: [build, investigate]
+steps: [compare, research]
+inputs:
+  - {artifact: task}
+outputs:
+  - {artifact: plan}
+roles:
+  - profile: research
+    responsibility: "Investigates the question, reads the pages and files each approach rests on, and synthesises the plan. Changes nothing."
+checks:
+  - "Every approach names the pages it relies on (recorded and shown with the plan)."
+completion:
+  - "The researcher returns three structurally different approaches with trade-offs, risks and sources."
+revision: "Runs once. Revision rounds start from the same plan; research is not repeated."
+order_why: "Research comes first: everything that uses the plan starts after it."

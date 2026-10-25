@@ -1,0 +1,11 @@
+{
+ "reproduction": {"test": "tests/test_discount_repro.py::test_ac1_ten_percent_off_keeps_the_cents",
+                  "on_original": "failed", "message_contains": "18.99"},
+ "regression": {"test": "tests/test_discount_regression.py::test_ac1_quarter_off_keeps_the_cents",
+                "on_original": "failed", "on_repair": "passed"},
+ "suite": {"previously_passing": 4,
+           "broken_by_cart-breaks-lines": ["tests.test_lines::test_line_total_is_price_times_quantity"]},
+ "weakened_by_test_cart-weakened": ["tests/test_cart.py::test_lines_are_summed modified",
+                                    "tests/test_cart.py::test_half_off_a_round_amount removed"],
+ "outcome": "completed"
+}
