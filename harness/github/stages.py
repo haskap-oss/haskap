@@ -89,7 +89,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
-from harness.github import branches
+from harness.github import branches, feedback
 from harness.github import identity as git_identity
 from harness.github.auth import git_auth_env, redact
 from harness.github.cleanroom import MissingCandidate
@@ -1308,7 +1308,9 @@ def decline(run_id: str, operation: str, reason: str = "", *,
 # run, which names this run as its parent; the candidate here is not offered for
 # publication while the request is open (harness.github.record.approval_of()).
 # Inputs: req = {"candidate_id", "candidate_commit", "candidate_tree", "feedback" (text,
-#   not blank, up to MAX_FEEDBACK characters), "request_id", "seen_seq" (optional)};
+#   not blank, up to MAX_FEEDBACK characters), "request_id", "seen_seq" (optional),
+#   "source" (optional: where the words came from, as request_changes_from_github() writes
+#   it; recorded with the request)};
 #   lineage is the revision's progress as the run page reads it (UIState.revision_view):
 #   a change request whose revision ended without a candidate (failed, stopped) is closed,
 #   so a new one is accepted; one waiting for a budget is still open.
@@ -1332,6 +1334,7 @@ def request_changes(run_dir: Path, req: dict, *, where: Locations,
     if len(text) > MAX_FEEDBACK:
         raise _refuse(f"the feedback is longer than {MAX_FEEDBACK} characters", "input",
                       "shorten it")
+    source = _source_of(req)
     with _Deciding(run_id):
         records = read_publication(run_id)
         prior = _repeated(records, rid, "changes_requested", {**req, "feedback": text},
@@ -1358,12 +1361,97 @@ def request_changes(run_dir: Path, req: dict, *, where: Locations,
                "candidate_id": cand["candidate_id"], "candidate_commit": cand["commit"],
                "candidate_tree": cand["tree"], "feedback": text.strip(),
                "revision": int((parent or {}).get("revision") or 1) + 1,
-               "invalidated": _open_authorizations(records), **_remote_facts(records)}
+               "invalidated": _open_authorizations(records), **_remote_facts(records),
+               **({"source": source} if source else {})}
         _append(run_id, rec)
         records = read_publication(run_id)
     return {"ok": True, "repeated": False,
             "record": next(r for r in reversed(records) if r.get("request_id") == rid),
             "approval": approval_state(records, lineage=lineage)}
+
+
+# Returns: Where a change request's words came from, as recorded with it: req["source"]
+#   when it is {"kind": "github", "pr_number", "head_sha", "items": [...]} as
+#   request_changes_from_github() writes it; None when the person wrote the words.
+# Errors: Raises PublishRefused ("input") for a source of another shape.
+def _source_of(req: dict) -> dict | None:
+    src = req.get("source")
+    if src is None:
+        return None
+    if not (isinstance(src, dict) and src.get("kind") == "github"
+            and isinstance(src.get("items"), list) and len(src["items"]) <= feedback.MAX_CHOSEN
+            and all(isinstance(i, dict) and isinstance(i.get("id"), str) for i in src["items"])):
+        raise _refuse("the request's source is not one Haskap writes", "input",
+                      "reload the run and decide again")
+    return {"kind": "github", "pr_number": src.get("pr_number"),
+            "head_sha": str(src.get("head_sha") or ""),
+            "items": [feedback.summary_of({"id": i["id"], "kind": str(i.get("kind") or ""),
+                                           **{k: i[k] for k in ("name", "conclusion", "path",
+                                                                "line", "url", "author")
+                                              if k in i}}) for i in src["items"]]}
+
+
+# Records a change request whose words are the feedback GitHub holds on the run's open pull
+# request, chosen on the Approve tab by item id (harness.github.feedback). The words are
+# written here from GitHub as it reads now, never taken from the page: the pull request,
+# its checks and its review threads are read again, each chosen item must still be there,
+# and the quoted items become the feedback of an ordinary request_changes() with its source
+# recorded. The revision then runs as any revision does; nothing is sent to GitHub.
+# Inputs: req = {"items": [ids], "note" (the person's own words, optional), "candidate_id",
+#   "candidate_commit", "candidate_tree", "request_id", "seen_seq" (optional)}; client for
+#   the read; lineage as request_changes().
+# Returns: request_changes()'s answer, with "feedback" (the words recorded); a repeated
+#   request_id answers its first record again without reading GitHub.
+# Errors: Raises PublishRefused: "input" (no items, too many, or a note too long),
+#   "no_pull_request" (this run opened none), "feedback_changed" (a chosen item GitHub no
+#   longer shows: a check that passed again, a thread resolved, or an unknown id; nothing is
+#   recorded), and request_changes()'s refusals; GitHubError when GitHub cannot be read.
+def request_changes_from_github(run_dir: Path, req: dict, *, client: GitHubClient,
+                                where: Locations, now: float | None = None,
+                                lineage: dict | None = None) -> dict:
+    run_id = Path(run_dir).name
+    rid = _request_id(req)
+    records = read_publication(run_id)
+    prior = next((r for r in records if r.get("request_id") == rid
+                  and r.get("event") == "changes_requested"), None)
+    if prior is not None:
+        return {"ok": True, "repeated": True, "record": prior,
+                "approval": approval_state(records, lineage=lineage),
+                "feedback": str(prior.get("feedback") or "")}
+    ids = req.get("items")
+    if not (isinstance(ids, list) and ids and all(isinstance(i, str) and i for i in ids)):
+        raise _refuse("choose at least one item of the feedback on GitHub", "input",
+                      "tick a failed check or a review comment, then submit")
+    if len(ids) > feedback.MAX_CHOSEN:
+        raise _refuse(f"more than {feedback.MAX_CHOSEN} items were chosen", "input",
+                      "choose fewer items")
+    note = req.get("note") if req.get("note") is not None else ""
+    if not isinstance(note, str) or "\0" in note or len(note) > feedback.NOTE_CAP:
+        raise _refuse(f"your own words must be text of at most {feedback.NOTE_CAP} characters",
+                      "input", "shorten them")
+    pr_rec = recorded_pr(records)
+    if pr_rec is None or not pr_rec.get("repo"):
+        raise _refuse("this run opened no pull request to read feedback from",
+                      "no_pull_request", "request changes in your own words instead")
+    full, number = str(pr_rec["repo"]), int(pr_rec["number"])
+    read = read_pr(client, full, number)
+    fb = feedback.read(client, full, read["raw"], read["raw_checks"], read["raw_statuses"])
+    chosen, missing = feedback.select(fb, ids)
+    if missing:
+        names = ", ".join(m.split(":", 1)[-1][:60] for m in missing[:5])
+        why = (" The review comments could not be read: " + str(fb["error"].get("error") or "")
+               if fb.get("error") and any(m.startswith("thread:") for m in missing) else "")
+        raise _refuse(f"GitHub no longer shows {len(missing)} of the chosen items ({names})."
+                      + why, "feedback_changed",
+                      "read the feedback on GitHub again and choose from what it shows now")
+    text = feedback.words(fb["pr_number"], fb["head_sha"], chosen, note=note,
+                          cap=MAX_FEEDBACK)
+    source = {"kind": "github", "pr_number": fb["pr_number"], "head_sha": fb["head_sha"],
+              "items": [feedback.summary_of(i) for i in chosen]}
+    body = {k: v for k, v in req.items() if k not in ("items", "note", "feedback", "source")}
+    out = request_changes(run_dir, {**body, "feedback": text, "source": source}, where=where,
+                          now=now, lineage=lineage)
+    return {**out, "feedback": text}
 
 
 # Records the person's approval of the candidate of a run whose project has no GitHub origin
@@ -2299,23 +2387,26 @@ def preconditions(pr: dict, sha: str, method: str, methods: dict, checks: dict,
 
 # Reads a pull request's state from GitHub: the pull request, the checks on its
 # head, its reviews, and the base branch's rules.
-# Returns: {"pr", "checks", "reviews", "protection"} with pr cut to the fields
-#   the status names.
+# Returns: {"raw" (the pull request as GitHub answered it), "pr" (cut to the fields the
+#   status names), "checks", "reviews", "protection", "raw_checks" and "raw_statuses" (the
+#   check runs and statuses as answered, for harness.github.feedback)}.
 def read_pr(client: GitHubClient, full: str, number: int) -> dict:
     p = client.pull(full, number)
     head = str((p.get("head") or {}).get("sha") or "")
     base = str((p.get("base") or {}).get("ref") or "")
     prot = client.protection(full, base) if base else {"required_checks": None,
                                                        "required_reviews": None}
-    checks = checks_of(client.check_runs(full, head), client.statuses(full, head),
-                       prot.get("required_checks")) if head else checks_of([], [], None)
+    runs = client.check_runs(full, head) if head else []
+    statuses = client.statuses(full, head) if head else []
+    checks = checks_of(runs, statuses, prot.get("required_checks"))
     reviews = reviews_of(client.reviews(full, number), prot.get("required_reviews"))
     pr = {"number": p.get("number"), "url": p.get("html_url"), "title": p.get("title"),
           "head": (p.get("head") or {}).get("ref"), "base": base, "head_sha": head,
           "draft": bool(p.get("draft")), "state": p.get("state"), "merged": bool(p.get("merged")),
           "mergeable": p.get("mergeable"), "mergeable_state": p.get("mergeable_state"),
           "merge_commit_sha": p.get("merge_commit_sha") if p.get("merged") else ""}
-    return {"raw": p, "pr": pr, "checks": checks, "reviews": reviews, "protection": prot}
+    return {"raw": p, "pr": pr, "checks": checks, "reviews": reviews, "protection": prot,
+            "raw_checks": runs, "raw_statuses": statuses}
 
 
 # Returns: The git state of a pull request read from GitHub (read_pr()) whose
@@ -2540,7 +2631,7 @@ def status(run_id: str, *, client: GitHubClient | None = None,
                    "head_sha": pr_rec.get("head_sha"), "draft": pr_rec.get("draft"),
                    "state": "open", "merged": False, "mergeable": None,
                    "mergeable_state": "", "title": pr_rec.get("title")} if pr_rec else None),
-           "checks": None, "reviews": None, "merge": None,
+           "checks": None, "reviews": None, "merge": None, "feedback": None,
            "authorizations": rows, "live": False, "read_error": None,
            "declined": [{"operation": r.get("operation"), "ts": r.get("ts")}
                         for r in records if r.get("event") == "declined"],
@@ -2561,6 +2652,12 @@ def status(run_id: str, *, client: GitHubClient | None = None,
         sha = str(pr_rec.get("head_sha") or "")
         out.update(pr=read["pr"], checks=read["checks"], reviews=read["reviews"], live=True)
         out["git_state"] = live_state(read, sha, methods)
+        if read["pr"]["state"] == "open" and not read["pr"]["merged"]:
+            # What GitHub holds against the open pull request (failed checks, unresolved
+            # review comments, conflicts): the Approve tab offers a change request from it.
+            # A failure to read the review threads is in the answer, not an error here.
+            out["feedback"] = feedback.read(client, pr_rec["repo"], read["raw"],
+                                            read["raw_checks"], read["raw_statuses"])
         pre = preconditions(read["raw"], sha, "", methods, read["checks"], read["reviews"])
         out["merge"] = {"methods": methods, "preconditions": pre,
                         "unknown": [p["unknown"] for p in pre if p.get("unknown")],

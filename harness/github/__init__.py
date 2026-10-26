@@ -21,6 +21,9 @@
 #     authorization: prepare the final commit, push it to a branch (or, as an
 #     advanced choice, the default branch), open a draft or ready pull
 #     request, mark a draft ready for review, merge it.
+#   * feedback: what GitHub reports on an open pull request (failed checks,
+#     unresolved review comments, conflicts), and the chosen items quoted as a
+#     change request; it writes nothing to GitHub.
 #   * branches: feature branch names, checked and suggested.
 #   * drafts: the commit message and pull request texts, drafted, edited and
 #     approved.
