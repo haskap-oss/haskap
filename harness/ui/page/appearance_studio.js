@@ -63,7 +63,7 @@
   .as-presets{margin-bottom:24px}.as-grid + .as-inline{margin-top:22px}
   .as-inline{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.as-inline button{min-height:36px;font-size:12px}.as-value{color:var(--dim);font-variant-numeric:tabular-nums;font-weight:400;margin-left:auto}.as-heading{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-bottom:12px}.as-heading h3{margin:0}
   .as-state{font-size:12px;color:var(--dim);min-height:20px}.as-invalid:empty{display:none}.as-invalid{color:var(--st-failed);font-size:12px}.as-color input[aria-invalid=true]{border-color:var(--st-failed)!important}
-  .as-region-grabbable,.as-shell-grabbable{position:relative;touch-action:pan-y}.as-region-drag{display:inline-flex!important;position:absolute;right:0;top:0;width:24px!important;min-width:24px;max-width:100%;min-height:28px!important;height:28px;padding:4px!important;border:0!important;border-radius:6px;background:transparent!important;color:var(--dim);justify-self:start;align-self:start;opacity:0;visibility:hidden;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab;z-index:5;pointer-events:none;box-shadow:none!important}.as-region-drag svg{pointer-events:none;width:13px;height:18px;fill:currentColor}.as-arranging .as-region-drag{opacity:.75;visibility:visible;pointer-events:auto}.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{touch-action:none;user-select:none;cursor:grab}.as-is-dragging{cursor:grabbing}.as-region-drag:focus-visible{opacity:1}.as-region-drag:active{cursor:grabbing}.as-drop-region{outline:2px solid var(--accent);outline-offset:5px}.side>.as-shell-drag{top:13px;right:9px}.composer>.as-shell-drag{top:13px;right:28px}
+  .as-region-grabbable,.as-shell-grabbable{position:relative;touch-action:pan-y}.as-region-drag{display:inline-flex!important;position:absolute;right:0;top:0;width:24px!important;min-width:24px;max-width:100%;min-height:28px!important;height:28px;padding:4px!important;border:0!important;border-radius:6px;background:transparent!important;color:var(--dim);justify-self:start;align-self:start;opacity:0;visibility:hidden;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab;z-index:5;pointer-events:none;box-shadow:none!important}.as-region-drag svg{pointer-events:none;width:13px;height:18px;fill:currentColor}.as-arranging .as-region-drag{opacity:.75;visibility:visible;pointer-events:auto}.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{touch-action:none;user-select:none;cursor:grab}.as-is-dragging,.as-is-dragging *{cursor:grabbing!important}.as-arranging .as-region-grabbable *,.as-arranging .as-shell-grabbable *{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important;cursor:grab}.as-drag-origin{opacity:.25}.as-drag-preview{opacity:.92;box-shadow:var(--shadow-md);overflow:hidden}.as-region-drag:focus-visible{opacity:1}.as-region-drag:active{cursor:grabbing}.as-drop-region{outline:2px solid var(--accent);outline-offset:5px}.side>.as-shell-drag{top:13px;right:9px}.composer>.as-shell-drag{top:13px;right:28px}
   .as-grip-holder{position:absolute;top:0;right:0;width:24px;height:28px;list-style:none}.as-arrange-button svg{width:13px;height:18px;fill:currentColor}.as-arrange-button{opacity:.65}.as-arrange-button:hover{opacity:1}.as-arrange-done{position:fixed;right:24px;bottom:24px;z-index:1100;border-radius:999px;padding:0 22px;min-height:42px;background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill);box-shadow:var(--shadow-md)}
   .as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{animation:as-wiggle .25s ease-in-out infinite alternate;outline:1px dashed var(--line);outline-offset:3px;transform-origin:50% 50%}.as-arranging .as-shell-grabbable .as-region-grabbable{animation:none}
   @keyframes as-wiggle{from{transform:rotate(-.2deg)}to{transform:rotate(.2deg)}}
@@ -129,23 +129,23 @@
   function cancelHold(){if(hold){clearTimeout(hold.timer);hold=null;}}
   function enter(){cancelHold();editing=true;document.documentElement.classList.add('as-arranging');decorate();
     let done=document.querySelector('.as-arrange-done');if(!done){done=make('button','as-arrange-done','Done');done.type='button';done.setAttribute('aria-label','Finish arranging workspace');done.onclick=()=>exit();document.body.append(done);}
-    if(status)status.textContent='Arrange workspace. Drag a grip, or use its arrow keys. Press Escape or Done to finish.';
+    if(status)status.textContent='Arrange workspace. Drag any part of a section, or use a grip’s arrow keys. Press Escape or Done to finish.';
   }
   function exit(){cancelHold();editing=false;cancelPointer();document.documentElement.classList.remove('as-arranging');document.querySelector('.as-arrange-done')?.remove();document.querySelector('.as-arrange-button')?.focus();}
   function armHold(event,surface){
     if(editing||event.button>0||event.isPrimary===false)return;
-    if(event.target?.closest?.('input,textarea,select,button,a,code,pre,[contenteditable]:not([contenteditable=false])'))return;
+    if(event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])'))return;
     cancelHold();const pending={x:event.clientX,y:event.clientY,surface,timer:null};hold=pending;
     pending.timer=setTimeout(()=>{if(hold!==pending)return;hold=null;if(surface.isConnected===false||window.getSelection?.()?.isCollapsed===false)return;enter();startSurfacePointer(event,surface);},550);
   }
   function moveHold(event){if(hold&&Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>8)cancelHold();}
   const held=new WeakSet();
-  function prepareHold(surface){if(held.has(surface))return;held.add(surface);surface.addEventListener('pointerdown',event=>{if(editing)startSurfacePointer(event,surface);else armHold(event,surface);});}
+  function prepareHold(surface){if(held.has(surface))return;held.add(surface);surface.addEventListener('pointerdown',event=>{if(editing)startSurfacePointer(event,surface);else armHold(event,surface);},true);surface.addEventListener('click',event=>{if(editing){event.preventDefault();event.stopPropagation();}},true);}
   document.addEventListener('pointermove',event=>{moveHold(event);movePointer(event);},{passive:false});document.addEventListener('pointerup',event=>{cancelHold();finishPointer(event);},{passive:true});document.addEventListener('pointercancel',()=>{cancelHold();cancelPointer();},{passive:true});
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&editing){event.preventDefault();exit();}});
   function clearDropzones(){document.documentElement.classList.remove('as-is-dragging');}
   function startSurfacePointer(event,surface){
-    if(event.target?.closest?.('input,textarea,select,button,a,code,pre,[contenteditable]:not([contenteditable=false])'))return;
+    // Arrangement mode makes the entire surface a drag target, including its controls.
     const id=surface.dataset.appearanceRegion;
     const description=id?{group:ORDERS.welcome.includes(id)?'welcome':'run',id}:{shell:surface.classList.contains('side')?'sidebar':'composer'};
     beginPointer(event,description,surface);
@@ -153,15 +153,26 @@
   function beginPointer(event,description,handle){
     if(!editing||event.button>0||event.isPrimary===false)return;
     event.preventDefault();event.stopPropagation();handle.focus();cancelHold();
-    drag={...description,pointerId:event.pointerId,x:event.clientX,y:event.clientY,moved:false,target:null,initialLayout:JSON.parse(JSON.stringify(prefs.layout)),handle};
-    try{handle.setPointerCapture(event.pointerId);}catch(_){}
+    drag={...description,pointerId:event.pointerId,x:event.clientX,y:event.clientY,moved:false,target:null,initialLayout:JSON.parse(JSON.stringify(prefs.layout)),handle,capture:document.documentElement};
+    try{drag.capture.setPointerCapture(event.pointerId);}catch(_){}
   }
   function pointerHit(event){return document.elementFromPoint?.(event.clientX,event.clientY);}
   function movePointer(event){
     if(!drag||drag.pointerId===undefined||event.pointerId!==drag.pointerId)return;
     if(!drag.moved&&Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<5)return;
     event.preventDefault();
-    if(!drag.moved){drag.moved=true;document.documentElement.classList.add('as-is-dragging');}
+    if(!drag.moved){
+      drag.moved=true;document.documentElement.classList.add('as-is-dragging');
+      const surface=drag.shell?document.querySelector(drag.shell==='sidebar'?'.side':'.composer'):regionNodes(drag.group).find(n=>n.dataset.appearanceRegion===drag.id);
+      if(surface?.cloneNode){
+        const rect=surface.getBoundingClientRect(),ghost=surface.cloneNode(true);drag.surface=surface;drag.offsetX=drag.x-rect.left;drag.offsetY=drag.y-rect.top;
+        for(const node of [ghost,...ghost.querySelectorAll('*')]){node.removeAttribute('id');node.removeAttribute('data-appearance-region');node.removeAttribute('data-appearance-shell');}
+        ghost.querySelectorAll('.as-region-drag').forEach(n=>n.remove());ghost.setAttribute('aria-hidden','true');ghost.setAttribute('inert','');ghost.classList.add('as-drag-preview');
+        ghost.style.cssText+=';position:fixed!important;z-index:1001!important;pointer-events:none!important;margin:0!important;animation:none!important;transform:none!important;width:'+rect.width+'px!important;height:'+rect.height+'px!important;';
+        document.body.append(ghost);drag.ghost=ghost;surface.classList.add('as-drag-origin');
+      }
+    }
+    if(drag.ghost){drag.ghost.style.left=(event.clientX-drag.offsetX)+'px';drag.ghost.style.top=(event.clientY-drag.offsetY)+'px';}
     if(drag.shell){
       const span=drag.shell==='sidebar'?document.documentElement.clientWidth:document.documentElement.clientHeight;
       const coordinate=drag.shell==='sidebar'?event.clientX:event.clientY;
@@ -178,9 +189,9 @@
     list.splice(from,1);list.splice(to,0,drag.id);reorder(drag.group);
   }
   function cancelPointer(restore=true){
-    const current=drag;drag=null;clearDropzones();
+    const current=drag;drag=null;clearDropzones();current?.ghost?.remove();current?.surface?.classList.remove('as-drag-origin');
     if(restore&&current?.initialLayout){prefs.layout=current.initialLayout;apply();}
-    if(current?.pointerId!==undefined)try{current.handle.releasePointerCapture(current.pointerId);}catch(_){}
+    if(current?.pointerId!==undefined)try{current.capture.releasePointerCapture(current.pointerId);}catch(_){}
   }
   function finishPointer(event){
     if(!drag||drag.pointerId===undefined||event.pointerId!==drag.pointerId)return;
