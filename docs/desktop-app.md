@@ -23,7 +23,7 @@ Leave the app installed and the runtime stopped when it is not needed. Do not de
 
 ## Prerequisites and small-machine settings
 
-**macOS.** The shared source overlay in `desktop/macos/runtime` is also used by the native Swift builder. The managed new-VM defaults are 2 virtual CPUs, 2 GiB RAM and a 32 GiB sparse disk. Sparse capacity is a maximum allocation, not 32 GiB committed at installation; image/source downloads still consume actual disk. Existing VMs are not silently resized. The runtime requires the supported Lima/QEMU/Python installation described by the Mac setup view. Apple Silicon uses full x86-64 emulation, which can be slower than native execution.
+**macOS.** The shared source overlay in `desktop/macos/runtime` is also used by the native Swift builder. The managed new-VM defaults are 4 virtual CPUs, 4 GiB RAM and a 32 GiB sparse disk. Sparse capacity is a maximum allocation, not 32 GiB committed at installation; image/source downloads still consume actual disk. Existing VMs are not silently resized. The runtime requires the supported Lima/QEMU/Python installation described by the Mac setup view. Apple Silicon uses full x86-64 emulation, which can be slower than native execution.
 
 **Windows.** Install Python 3.10+ and a local Docker engine configured for Linux containers; start that engine yourself before using Haskap. The host ignores Windows Store Python execution aliases. The Python adapter refuses remote Docker contexts/endpoints, checks the daemon's native x86-64 Linux architecture, and probes the sandbox. The app never overwrites a global `.wslconfig` or another application's Docker settings.
 
@@ -31,8 +31,8 @@ For a small machine, configure Docker Desktop's own resource controls, or manual
 
 ```ini
 [wsl2]
-memory=2GB
-processors=2
+memory=4GB
+processors=4
 swap=1GB
 ```
 

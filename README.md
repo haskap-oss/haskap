@@ -58,7 +58,7 @@ The desktop project uses one canonical Haskap interface and backend. Open it fro
 
 | System | App package | Execution backend |
 | --- | --- | --- |
-| macOS | Haskap.app with a Dock icon; [install/build guide](docs/macos-app.md) | Private Linux VM, capped by default at 2 CPUs / 2 GiB RAM |
+| macOS | Haskap.app with a Dock icon; [install/build guide](docs/macos-app.md) | Private Linux VM, capped by default at 4 CPUs / 4 GiB RAM |
 | Windows | NSIS installer with Start Menu and desktop shortcuts | Checked local Docker Linux engine; its VM resources are managed in Docker/WSL |
 | Linux | AppImage or Debian package with application icon | Native x86-64 Linux, subject to the existing kernel and sandbox checks |
 

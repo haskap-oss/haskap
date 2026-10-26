@@ -71,7 +71,7 @@ import WebKit
         actions.addArrangedSubview(NSButton(title: "Start Haskap", target: self, action: #selector(start)))
         actions.addArrangedSubview(NSButton(title: "Copy install command", target: self, action: #selector(copyInstall)))
         actions.addArrangedSubview(NSButton(title: "Startup log", target: self, action: #selector(showLog)))
-        let note = NSTextField(wrappingLabelWithString: "First start downloads Linux and builds the backend. Apple Silicon uses x86-64 emulation and can take substantially longer. Your data stays in Haskap's private VM. New VMs use 2 CPU / 2 GiB RAM; heavy tools may need more. Nothing starts at login. This app is not Developer ID signed or notarized.")
+        let note = NSTextField(wrappingLabelWithString: "First start downloads Linux and builds the backend. Apple Silicon uses x86-64 emulation and can take substantially longer. Your data stays in Haskap's private VM. New VMs use 4 CPU / 4 GiB RAM; heavy tools may need more. Nothing starts at login. This app is not Developer ID signed or notarized.")
         note.textColor = .secondaryLabelColor; note.font = NSFont.systemFont(ofSize: 12)
         [title, intro, status, lightweight, actions, note].forEach(setup.addArrangedSubview)
         host.addSubview(setup)

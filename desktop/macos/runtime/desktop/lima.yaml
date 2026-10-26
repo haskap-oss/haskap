@@ -11,8 +11,8 @@ arch: x86_64
 base:
   - template:_images/ubuntu-26.04
 
-cpus: 2
-memory: 2GiB
+cpus: 4
+memory: 4GiB
 disk: 32GiB
 mounts: []
 

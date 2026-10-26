@@ -22,9 +22,9 @@ The native host preserves the upstream owner sign-in, same-origin, review and Gi
 
 ## Compact resource defaults
 
-New fallback VMs use **2 virtual CPUs, 2 GiB RAM and a sparse 32 GiB disk**. The disk limit is a maximum; allocation grows as data is written. Existing larger disks are never shrunk. CPU and memory can be changed while a VM is stopped; disk data must not be reduced to fit the new default. A stopped VM consumes no guest CPU or RAM.
+New fallback VMs use **4 virtual CPUs, 4 GiB RAM and a sparse 32 GiB disk**. The disk limit is a maximum; allocation grows as data is written. Existing larger disks are never shrunk. CPU and memory can be changed while a VM is stopped; disk data must not be reduced to fit the new default. A stopped VM consumes no guest CPU or RAM.
 
-The full setup remains the default. For a smaller first install, explicitly select **Lightweight setup** before starting or rebuilding; it skips optional toolchains, browser, CAD and document tools, so those workflows need a later full rebuild. Heavy builds, browser/CAD workloads and local models may require more than 2 GiB. These caps are an initial footprint, not a promise that every workload fits.
+The full setup remains the default. For a smaller first install, explicitly select **Lightweight setup** before starting or rebuilding; it skips optional toolchains, browser, CAD and document tools, so those workflows need a later full rebuild. Heavy builds, browser/CAD workloads and local models may require more than 4 GiB. These caps are an initial footprint, not a promise that every workload fits.
 
 ## Update an existing Mac backend
 
