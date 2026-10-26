@@ -104,7 +104,12 @@ vec3 col=mix(uA,uB,smoothstep(-1.,1.,fold));col=mix(col,uC,smoothstep(.1,.95,sil
       if(target.addEventListener){target.addEventListener(event,refresh);bindings.push(()=>target.removeEventListener(event,refresh));}
       else if(target.addListener){target.addListener(refresh);bindings.push(()=>target.removeListener(refresh));}
     }
-    if(typeof window.IntersectionObserver==='function'){observer=new window.IntersectionObserver(entries=>{inView=entries[0]?.isIntersecting!==false;refresh();});observer.observe(layer);}
+    if(typeof window.IntersectionObserver==='function'){
+      observer=new window.IntersectionObserver(entries=>{inView=entries[0]?.isIntersecting!==false;refresh();});
+      // Observe the stable workspace, never the layer we hide when Off.
+      // Observing that layer traps it offscreen and prevents later activation.
+      observer.observe(container);
+    }
     const api={refresh,destroy(){if(destroyed)return;destroyed=true;stop();release();bindings.forEach(fn=>fn());if(observer)observer.disconnect();canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored);layer.remove();if(instance===api)instance=null;}};
     instance=api;refresh();return api;
   }

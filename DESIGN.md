@@ -89,7 +89,7 @@ Body and heading faces are independently selectable. Advanced controls support t
 
 The default desktop shell has a sidebar (246px), a flexible main pane, separation (24px) and outer inset (18px). Below the drawer breakpoint (860px), navigation uses the existing focus-managed mobile drawer. Welcome remains an editorial introduction, quiet setup sequence and editable draft suggestions; working conversation content uses a stable scrolling region.
 
-Appearance is compact: three theme preview tiles precede one rounded group with Theme, Accent, Background, Text and Font rows. Advanced is collapsed by default and contains extra surface colors, typography, material controls and background effects. Fields use explicit accessible labels, separation between labels and controls (8px), advanced grid rows (20px) and section groups (28px). Reset remains outside Advanced and preserves the panel's position before the history settings.
+Appearance is compact: a horizontal carousel of all twelve theme previews precedes one rounded group with Accent, Background, Text and Font rows. Advanced is collapsed by default and contains extra surface colors, typography, material controls and background effects. Fields use explicit accessible labels, separation between labels and controls (8px), advanced grid rows (20px) and section groups (28px). Reset remains outside Advanced and preserves the panel's position before the history settings.
 
 Layout changes happen in the workspace. Hold a noninteractive part of a movable region for approximately 550ms, or activate the header's Arrange workspace control. The regions then gently jiggle and expose grips. Pointer dragging reorders welcome introduction/setup/suggestions and run status/pipeline/tabs. The layout reflows during pointer movement. Dragging the sidebar or composer directly across the workspace changes its side or vertical position, without labeled drop zones. Empty parts of movable regions can also be grabbed in arrangement mode. Arrow Up/Down on a focused region or composer grip and Arrow Left/Right on a sidebar grip provide keyboard equivalents. Done or Escape exits arrangement. There are no centralized layout-reorder lists or arrangement-mode checkboxes in Settings.
 
@@ -109,7 +109,7 @@ Defaults distinguish compact controls, content boxes and floating glass using th
 
 ## Components
 
-**Visual style.** Three preview tiles apply Pearl, Smoke or Midnight directly. The Theme dropdown exposes the full named set. Accent, Background and Text pair native color pickers with validated six-digit hex fields. Invalid input stays visible with an inline recovery message and does not enter CSS. The Font dropdown uses the authoritative catalog.
+**Visual style.** The scrollable preview carousel applies every named theme directly, without a duplicate Theme dropdown. Accent, Background and Text pair native color pickers with validated six-digit hex fields. Invalid input stays visible with an inline recovery message and does not enter CSS. The Font dropdown uses the authoritative catalog.
 
 **Advanced.** Surface colors, heading face, reading scale, density, glass and optional ambient effects remain functional controls behind one disclosure. They apply immediately and save in this browser. Reset removes appearance and backdrop overrides, restores the original design and retains the surrounding page order.
 

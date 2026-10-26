@@ -90,7 +90,7 @@ repositories. Export a portable copy with
 `python3 scripts/ui_preview.py --export preview/Preview-Haskap.html`;
 keep its generated `assets/` directory beside the HTML file.
 
-In **Settings → Appearance**, Visual style offers three quick preview tiles,
+In **Settings → Appearance**, Visual style offers a scrollable carousel of
 twelve named themes, custom Accent/Background/Text colors, and fourteen font
 choices. Colors form one palette across the workspace. **Advanced** contains
 extra surface colors, heading fonts, reading size, density, glass, corners,

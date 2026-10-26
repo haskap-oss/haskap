@@ -22,3 +22,5 @@ The preview uses fictional records. These checks do not establish real model,
 VM or backend execution, or independently revalidate approval enforcement.
 
 Follow-up: removed labeled drop-zone overlays per user feedback. Pointer moves now reflow sections and shell placement immediately; cancellation restores the starting layout. Empty region surfaces are draggable in arrangement mode. All 27 tests pass; actual browser dragging verified sidebar right, reordered sections and composer top.
+
+Follow-up: fixed background activation by observing the stable workspace rather than the hidden effect layer. Off-to-Aurora and Silk were verified visibly in the browser; a regression test covers the observer target. Replaced the duplicate Theme selector with a horizontal 12-theme card carousel, paging controls and arrow/Home/End navigation. Browser paging advances the strip without page overflow. All 27 tests pass (33 appearance and 26 backdrop behavior checks).

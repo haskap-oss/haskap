@@ -10,13 +10,15 @@ const window=new Target(),media=new Map(),storage=new Map(),frames=new Map();let
 window.innerWidth=4000;window.innerHeight=2000;window.devicePixelRatio=4;
 window.matchMedia=q=>{if(!media.has(q)){const m=new Target();m.matches=false;media.set(q,m);}return media.get(q);};
 window.requestAnimationFrame=fn=>{frames.set(++next,fn);return next;};window.cancelAnimationFrame=id=>frames.delete(id);
-window.IntersectionObserver=class{constructor(fn){this.fn=fn;observed=this;}observe(){}disconnect(){this.disconnected=true;}};
+window.IntersectionObserver=class{constructor(fn){this.fn=fn;observed=this;}observe(target){this.target=target;}disconnect(){this.disconnected=true;}};
 const context=vm.createContext({window,document,console,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}});
 vm.runInContext(source,context);const api=window.HaskapBackdrop;let checks=0;
 assert.equal(document.body.children.length,1);assert.equal(document.body.children[0].hidden,true);assert.equal(frames.size,0);
-assert.equal(api.get().effect,'off');assert.equal(api.validate({version:9,effect:'silk'}).effect,'off');checks++;
+assert.equal(observed.target,document.body);assert.notEqual(observed.target,document.body.children[0]);assert.equal(api.get().effect,'off');assert.equal(api.validate({version:9,effect:'silk'}).effect,'off');checks++;
 const safe=api.validate({version:1,effect:'url(evil)',colors:['red','#aabbcc','#fff;body{}'],speed:Infinity,intensity:900,paused:'yes'});
 assert.equal(safe.effect,'off');assert.equal(safe.colors[0],'#6F8F82');assert.equal(safe.colors[1],'#AABBCC');assert.equal(safe.intensity,.6);assert.equal(safe.speed,24);assert.equal(safe.paused,false);checks++;
+// Off must observe a stable visible host, so it can subsequently turn on.
+observed.fn([{isIntersecting:observed.target!==document.body.children[0]}]);api.apply({effect:'aurora'});assert.equal(document.body.children[0].hidden,false);api.apply({effect:'off'});assert.equal(document.body.children[0].hidden,true);checks++;
 const active={...api.get(),effect:'silk'};
 assert.equal(api.rendererState(active).animate,true);assert.equal(api.rendererState(active,{webgl:false}).renderer,'aurora');checks++;
 for(const env of [{hidden:true},{inView:false},{forcedColors:true},{reducedTransparency:true},{reducedMotion:true}]){assert.equal(api.rendererState(active,env).animate,false);checks++;}
