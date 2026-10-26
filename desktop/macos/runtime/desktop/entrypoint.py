@@ -1,0 +1,203 @@
+"""Small, dependency-free entry point for Haskap's isolated Linux backend.
+
+Installation still goes through setup.sh and its checked lockfiles. The
+container does not replace, bypass or emulate the agent confinement layer.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import os
+import platform
+import signal
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PYTHON = ROOT / ".venv" / "bin" / "python"
+MIN_LANDLOCK = 6
+
+
+def port_from_env() -> int:
+    """Return the published/UI port, refusing malformed configuration."""
+    value = os.environ.get("HASKAP_DESKTOP_PORT", "8765")
+    try:
+        port = int(value)
+    except ValueError as exc:
+        raise ValueError("HASKAP_DESKTOP_PORT must be a port number") from exc
+    if not 1024 <= port <= 65535:
+        raise ValueError("HASKAP_DESKTOP_PORT must be between 1024 and 65535")
+    return port
+
+
+def kernel_report() -> dict:
+    """Actually probe Linux confinement primitives before installing anything.
+
+    The daemon/VM kernel, not the image's distribution or a version string,
+    determines whether Haskap can run. In particular, a stock WSL kernel or
+    amd64 userspace emulation may not implement the required syscalls.
+    """
+    report = {"ok": False, "system": platform.system(), "machine": platform.machine(),
+              "kernel": platform.release(), "landlock_abi": 0, "problems": []}
+    problems = report["problems"]
+    if report["system"] != "Linux":
+        problems.append("The execution backend must run on Linux.")
+        return report
+    if report["machine"] not in ("x86_64", "AMD64"):
+        problems.append("The pinned tools require a native x86-64 Linux backend; "
+                        "use the full x86-64 Lima VM on Apple Silicon.")
+        return report
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    abi = max(0, int(libc.syscall(ctypes.c_long(444), None, ctypes.c_size_t(0),
+                                ctypes.c_uint32(1))))
+    report["landlock_abi"] = abi
+    if abi < MIN_LANDLOCK:
+        problems.append(f"The VM kernel provides Landlock ABI {abi}; ABI {MIN_LANDLOCK} "
+                        "or later is required. Update the Linux VM kernel with Landlock "
+                        "enabled; on Windows use a compatible Docker Desktop Linux VM "
+                        "backend. Updating the container image does not update its kernel.")
+    action = ctypes.c_uint32(0x7FC00000)  # SECCOMP_RET_USER_NOTIF
+    notify = libc.syscall(ctypes.c_long(317), 2, 0, ctypes.byref(action)) == 0
+    report["seccomp_user_notification"] = notify
+    if not notify:
+        problems.append("The VM kernel does not offer seccomp user notification.")
+    try:
+        probe = subprocess.run(
+            ["bwrap", "--ro-bind", "/", "/", "--unshare-pid", "--dev", "/dev",
+             "--proc", "/proc", "/bin/true"],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        report["bubblewrap"] = probe.returncode == 0
+        if probe.returncode:
+            detail = (probe.stderr or probe.stdout).strip()[-500:]
+            problems.append("bubblewrap cannot create its sandbox: " + detail)
+    except (OSError, subprocess.SubprocessError) as exc:
+        report["bubblewrap"] = False
+        problems.append(f"bubblewrap probe failed: {exc}")
+    report["ok"] = not problems
+    return report
+
+
+def healthy(port: int) -> bool:
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/healthz", timeout=2) as response:
+            payload = json.loads(response.read(1000))
+            return response.status == 200 and isinstance(payload, dict) and payload.get("ok") is True
+    except (OSError, ValueError):
+        return False
+
+
+def _run(args: argparse.Namespace) -> int:
+    report = kernel_report()
+    if not report["ok"]:
+        for problem in report["problems"]:
+            print("Haskap cannot start: " + problem, file=sys.stderr)
+        return 1
+    if os.getuid() == 0:
+        print("Run the image as its haskap user, not root.", file=sys.stderr)
+        return 1
+    port = port_from_env()
+    command = ["bash", str(ROOT / "setup.sh"), "--no-browser", "--no-start"]
+    if args.required_only:
+        command.append("--required-only")
+    result = subprocess.run(command, cwd=ROOT, check=False)
+    if result.returncode:
+        return result.returncode
+    # The CLI must run under the environment setup.sh just created. exec
+    # preserves signals and does not put any owner token into container logs.
+    os.execv(str(PYTHON), [str(PYTHON), str(Path(__file__).resolve()), "serve",
+                         "--port", str(port)])
+    return 1  # pragma: no cover - exec does not return
+
+
+def _serve(port: int) -> int:
+    # `docker stop` should unwind the UI's existing finally/cleanup blocks.
+    def stop(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
+    # The shipped upstream backend stays unchanged. Only this explicitly
+    # container-scoped adapter binds its interface for Lima's host-loopback
+    # port publish. Existing Host, Origin, owner and peer checks stay active.
+    if os.environ.get("HASKAP_DESKTOP_CONTAINER") != "1" or not Path("/.dockerenv").is_file():
+        raise RuntimeError("The desktop adapter may run only in its managed container.")
+    from harness.ui import server
+    original_server = server._UIServer
+
+    class ContainerUIServer(original_server):
+        def __init__(self, address, handler):
+            if address[0] != "127.0.0.1":
+                raise RuntimeError("Unexpected desktop UI bind request.")
+            super().__init__(("0.0.0.0", address[1]), handler)
+
+    server._UIServer = ContainerUIServer
+    from harness.cli import main
+
+    try:
+        return main(["ui", "--port", str(port)])
+    finally:
+        server._UIServer = original_server
+
+
+def _link(port: int, *, recover: bool = False) -> int:
+    if not healthy(port):
+        print("Haskap is not ready; check desktop logs and wait for installation.",
+              file=sys.stderr)
+        return 1
+    from harness.setup_cli import _link as setup_link
+
+    # The host captures this result, displays it only in its terminal, and
+    # opens a private local redirect file. Never add it to the container log.
+    url, _mode = setup_link(port, recover=recover)
+    print(url, flush=True)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("--required-only", action="store_true")
+    for command in ("serve", "link", "recover-owner"):
+        item = sub.add_parser(command)
+        item.add_argument("--port", type=int)
+    sub.add_parser("doctor")
+    sub.add_parser("health")
+    sub.add_parser("status")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == "doctor":
+            report = kernel_report()
+            print(json.dumps(report))
+            return 0 if report["ok"] else 1
+        explicit_port = getattr(args, "port", None)
+        port = port_from_env() if explicit_port is None else explicit_port
+        if not 1024 <= port <= 65535:
+            raise ValueError("port must be between 1024 and 65535")
+        if args.command == "health":
+            return 0 if healthy(port) else 1
+        if args.command == "status":
+            ready = healthy(port)
+            print(json.dumps({"ok": ready, "port": port, "installed": PYTHON.is_file()}))
+            return 0 if ready else 1
+        if args.command == "run":
+            return _run(args)
+        if args.command == "serve":
+            return _serve(port)
+        return _link(port, recover=args.command == "recover-owner")
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Haskap desktop: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

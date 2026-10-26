@@ -1,0 +1,64 @@
+name: Build desktop packages (no backend startup)
+on:
+  workflow_dispatch:
+  push:
+    branches: [ui/glass-desktop]
+    paths:
+      - 'desktop/**'
+      - 'harness/**'
+      - 'config/**'
+      - 'vendor/**'
+      - 'scripts/build_macos_app.py'
+      - 'setup.sh'
+      - 'pyproject.toml'
+      - 'requirements.lock'
+      - '.github/workflows/desktop-build.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: windows
+          - runner: ubuntu-latest
+            target: linux
+          - runner: macos-latest
+            target: macos
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/electron/package-lock.json
+      - run: npm ci
+        working-directory: desktop/electron
+      - run: npm test
+        working-directory: desktop/electron
+      - run: npm run dist:${{ matrix.target }}
+        working-directory: desktop/electron
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Build preferred native Swift Mac app
+        if: matrix.target == 'macos'
+        run: python3 scripts/build_macos_app.py --out desktop/electron/dist/native-macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Haskap-${{ matrix.target }}
+          path: |
+            desktop/electron/dist/*.exe
+            desktop/electron/dist/*.AppImage
+            desktop/electron/dist/*.deb
+            desktop/electron/dist/*.dmg
+            desktop/electron/dist/*.zip
+            desktop/electron/dist/native-macos/*.zip
+            desktop/electron/dist/native-macos/*.sha256
+            desktop/electron/dist/native-macos/BUILD-INFO.json
+          if-no-files-found: error

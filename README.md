@@ -52,6 +52,20 @@
   from other conversations in the same project, and shows which
   ([Project context](docs/workflows.md#project-context)).
 
+## Desktop apps: macOS, Windows and Linux
+
+The desktop project uses one canonical Haskap interface and backend. Open it from Applications, the Start Menu or a Linux application launcher; no browser tab or copied IP address is needed.
+
+| System | App package | Execution backend |
+| --- | --- | --- |
+| macOS | Haskap.app with a Dock icon; [install/build guide](docs/macos-app.md) | Private Linux VM, capped by default at 2 CPUs / 2 GiB RAM |
+| Windows | NSIS installer with Start Menu and desktop shortcuts | Checked local Docker Linux engine; its VM resources are managed in Docker/WSL |
+| Linux | AppImage or Debian package with application icon | Native x86-64 Linux, subject to the existing kernel and sandbox checks |
+
+See the [desktop installation, resource settings and build guide](docs/desktop-app.md). The native Swift Mac builder is `python3 scripts/build_macos_app.py --out /path/to/new/output-folder`; the shared packager under `desktop/electron` builds Windows/Linux installers and an optional Mac host. The [desktop build workflow](.github/workflows/desktop-build.yml) produces per-OS artifacts from this branch. Source archives below are different from installed desktop apps. A hosted release is available only when an actual release download is linked.
+
+Native macOS/Windows execution engines are not implemented: their app windows use the permitted Linux fallback to preserve agent isolation. No runtime starts at login or merely because the app opens. On Mac, **Start Haskap** starts it and **Stop backend and VM…** releases VM memory. Heavy tools may require a larger explicit budget; the compact cap does not promise every workload will fit. Builds are development packages without release signing/notarization. The Mac app's launch and package checks have been verified; first-time runtime setup, provider configuration, and complete agent runs still require real setup/testing. Windows/Linux packages require their own OS validation.
+
 ## Install
 
 You need Linux on x86_64 with kernel 6.12 or later, bubblewrap, and a user

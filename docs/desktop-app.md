@@ -1,0 +1,79 @@
+# Desktop applications
+
+Haskap has one canonical frontend and backend source tree. The native Swift macOS app and shared Electron host embed that same workspace inside an application window. Users do not need to keep a browser tab or enter an IP address. Internal transport stays on the backend's checked loopback origin; account-provider links may open the system browser after confirmation.
+
+## Platform capability, rather than a native-backend claim
+
+| Package | Desktop window | Agent execution |
+| --- | --- | --- |
+| macOS native Swift | AppKit + WebKit, built by `scripts/build_macos_app.py` | Private x86-64 Linux Lima VM; Linux confinement remains intact |
+| Windows shared host | Electron NSIS installer, Start Menu and desktop shortcuts | Existing local Docker Linux engine; its real kernel must pass Haskap's checks |
+| Linux shared host | Electron AppImage or Debian package, application icon/launcher | Native x86-64 Linux by default; compatible Landlock, seccomp and bubblewrap required |
+| macOS shared host (optional) | Electron DMG/ZIP | Same managed Lima adapter as the Swift app |
+
+macOS and Windows do **not** implement native replacements for Linux Landlock, seccomp or bubblewrap. The explicitly authorized Linux-engine fallback supplies those capabilities. An x86-64 userspace image running on an ARM kernel is insufficient. Windows ARM is not supported by this execution path. Docker Desktop/WSL compatibility is established by the actual sandbox probe, not assumed from a version number. A failed probe is an actionable prerequisite error; the app does not launch unsandboxed agents.
+
+The current Electron host/build configuration and pure policy tests can be checked on this computer. Windows/Linux installers must be built and runtime-tested on their respective OSes. CI packaging success alone does not verify owner enrollment, provider sign-in, VM/kernel confinement, attachments, downloads or complete agent runs on another OS. No foreign-OS runtime validation is claimed here.
+
+## Start and stop deliberately
+
+Installation, packaging and opening the shared startup window do not start a backend. Choose **Start Haskap** to initialize/start it; first setup can download dependencies. There is no login item or scheduled auto-start. Existing data is preserved. When a source fingerprint reports an older container image, finish active work and choose **Haskap → Rebuild backend…**. The app asks before stop/build/restart and preserves the data volume; normal startup never silently rebuilds a running backend. Closing the shared workspace window leaves existing backend work available; choose **Haskap → Stop backend** after finishing active work to release its resources. The Mac adapter also stops its private VM. Windows' shared Docker/WSL engine may remain active for other applications and must be stopped through its own controls when appropriate.
+
+Leave the app installed and the runtime stopped when it is not needed. Do not delete a VM or Docker volume merely to stop it.
+
+## Prerequisites and small-machine settings
+
+**macOS.** The shared source overlay in `desktop/macos/runtime` is also used by the native Swift builder. The managed new-VM defaults are 2 virtual CPUs, 2 GiB RAM and a 32 GiB sparse disk. Sparse capacity is a maximum allocation, not 32 GiB committed at installation; image/source downloads still consume actual disk. Existing VMs are not silently resized. The runtime requires the supported Lima/QEMU/Python installation described by the Mac setup view. Apple Silicon uses full x86-64 emulation, which can be slower than native execution.
+
+**Windows.** Install Python 3.10+ and a local Docker engine configured for Linux containers; start that engine yourself before using Haskap. The host ignores Windows Store Python execution aliases. The Python adapter refuses remote Docker contexts/endpoints, checks the daemon's native x86-64 Linux architecture, and probes the sandbox. The app never overwrites a global `.wslconfig` or another application's Docker settings.
+
+For a small machine, configure Docker Desktop's own resource controls, or manually merge suitable settings into your existing user `.wslconfig` if your engine uses WSL2:
+
+```ini
+[wsl2]
+memory=2GB
+processors=2
+swap=1GB
+```
+
+These are **user-managed shared-VM limits**, not per-Haskap guarantees. Review existing settings first. Applying WSL resource changes may require stopping other WSL work; the app does not run `wsl --shutdown` on your behalf. Containers, image builds and optional toolchains may need more memory than this small default. Increase limits deliberately when work requires it. Low caps can slow or fail builds; they do not justify weakening isolation.
+
+**Linux.** Use a compatible native x86-64 Linux kernel, installed system dependencies and Haskap's normal setup/preflight checks. The packaged canonical source is copied to the application's writable user-data directory before native installation; persistent backend data uses a separate `backend-data` directory. If system dependencies require an interactive `sudo` prompt, install them through the normal documented installer first; the GUI does not collect the system password. `HASKAP_DESKTOP_BACKEND=docker` explicitly selects a checked local Docker backend instead; this is optional, not the default.
+
+The shared host uses the full installer by default, including available optional toolchains. This can take extra time and storage, and heavy browser/CAD/document workflows may need a larger explicit memory budget. The native Mac app offers a clearly labeled Lightweight setup choice; it skips optional tools until a later full rebuild. Workflows remain subject to their real tool availability. Model/provider configurations, review gates, owner sign-in and Git approval retain the canonical backend's behavior.
+
+## Build the shared host
+
+Use Node.js 22.18+ and Python 3.10+ on the target build OS, plus Git and that platform's packaging dependencies. The build pins Electron and electron-builder in `desktop/electron/package-lock.json`. The optional Electron Mac host requires macOS 13+; the native Swift app has its own source-declared minimum.
+
+```sh
+cd desktop/electron
+npm ci
+npm test
+npm run stage
+# Choose the matching target OS:
+npm run dist:windows
+npm run dist:linux
+npm run dist:macos
+```
+
+`build.cjs` refuses a foreign-OS installer target. It stages current canonical source through the same source-only collector and desktop overlay as the Mac app, with credentials, data directories, Git history, dependencies and generated outputs excluded. It creates a source fingerprint and never starts an engine or app. Rebuilding replaces only generated `desktop/electron/staged/`; it never deletes user data.
+
+Outputs are in `desktop/electron/dist/`. Windows builds produce an NSIS `.exe` with an icon and shortcuts; Linux builds produce `.AppImage`/`.deb`; optional Mac builds produce `.dmg`/`.zip`. Icons derive from Haskap's existing `harness/ui/assets/icon-512.png`, not a replacement logo. Linux package installation installs its desktop entry. An AppImage must be marked executable and launched by the user; desktop integration depends on the user's environment.
+
+Developer-ID signing/notarization and Windows code signing require their respective release credentials. Without them, these are unsigned development packages; packaging does not imply OS trust or production release readiness. Build scripts never publish automatically. The GitHub Actions workflow builds each platform package on relevant pushes to `ui/glass-desktop`, or by manual dispatch when available, but does not start a VM or backend, nor does it claim end-to-end execution validation.
+
+## Host boundary
+
+The actual workspace has no Electron preload, Node integration, webview support or relaxed web security. Renderer sandbox and context isolation remain enabled. It can access only the selected backend's exact `http://127.0.0.1:PORT` origin, its blob downloads and in-page data resources; other ports/hosts and navigations are refused. New external HTTPS links require an application confirmation. Startup IPC is exposed only to the packaged prerequisite page and validates its sender/main frame.
+
+The canonical file input uses Electron's native file picker, and downloads use a native Save dialog. Clipboard writes are limited to the trusted backend. Startup logs redact setup grants and common token query parameters. This does not replace backend authentication or approval checks, and it does not grant the workspace a shell.
+
+## Checks
+
+```sh
+node --test desktop/electron/test/*.test.cjs
+python3 -m unittest discover -s tests/ui_refresh -v
+```
+
+The desktop tests cover origin/scheme refusal, bootstrap-grant redaction, renderer isolation preferences, native/fallback platform selection, argument-array launch behavior, architecture refusal and package/icon configuration. Platform installers and real Linux isolation must still be exercised on the target computers before a release is called supported end to end.
