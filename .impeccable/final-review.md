@@ -20,3 +20,5 @@ preferences, lifecycle cleanup, fixture APIs and bundled font provenance.
 
 The preview uses fictional records. These checks do not establish real model,
 VM or backend execution, or independently revalidate approval enforcement.
+
+Follow-up: removed labeled drop-zone overlays per user feedback. Pointer moves now reflow sections and shell placement immediately; cancellation restores the starting layout. Empty region surfaces are draggable in arrangement mode. All 27 tests pass; actual browser dragging verified sidebar right, reordered sections and composer top.

@@ -100,7 +100,7 @@ and pause controls. Fonts are local; the catalog in
 
 To move the actual interface, hold an empty part of a movable region for about
 550ms, or activate **Arrange workspace** in the header. Drag the grips to reorder
-welcome or run sections; sidebar and composer grips reveal edge targets.
+welcome or run sections. Sidebar and composer placement updates directly as you drag, without drop-zone overlays.
 Arrow Up/Down moves a focused section or composer grip; Arrow Left/Right moves
 the sidebar. **Done** or Escape finishes. Layout controls live in the workspace,
 rather than in a Settings reorder list.
