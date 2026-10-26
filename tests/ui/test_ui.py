@@ -197,6 +197,9 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         # A person's Request changes on the Approve tab (harness.github.stages), recorded
         # under the run's decision lock; nothing is sent to GitHub.
         "stages.request_changes": "records the person's change request for a candidate",
+        "stages.request_changes_from_github": "records a change request whose words Haskap "
+                                              "wrote from the feedback GitHub holds on the "
+                                              "run's pull request, chosen by item",
         "stages.approve_local": "records the person's approval of a candidate of a project with "
                                 "no GitHub origin; nothing is published",
         # The revision that request starts (harness.record.revision): its progress in the
