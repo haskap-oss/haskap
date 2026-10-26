@@ -125,3 +125,5 @@ Defaults distinguish compact controls, content boxes and floating glass using th
 - Do expose direct manipulation only in arrangement, with keyboard equivalents and reduced-motion treatment.
 - Don't restore separate palette-mode controls or centralized layout-reorder settings lists.
 - Don't treat a theme, background effect or layout preference as a backend permission or an approval action.
+
+Workspace corner controls open visibility menus in arrangement mode; dragging from them still reorders. Eight allowlisted regions can be hidden locally without removing their DOM or drafts. A persistent header control lists hidden regions and restores one or all; it stays outside hideable surfaces. Hiding an open mobile sidebar closes its existing drawer first. Escape closes the visibility menu before leaving arrangement. Hidden regions use display:none and their controls leave the accessibility tree.

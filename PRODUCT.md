@@ -25,3 +25,5 @@ Workspace layout is edited directly: hold a noninteractive region for about 550m
 
 ## Evidence and Preview
 The source is the user-provided Haskap-Mac.zip and the repository checkout. Reference research verified tryditto.com and opal.fashion. scripts/ui_preview.py assembles the actual production frontend with fictional in-memory records: it does not execute agents, connect accounts, call models or change repositories. The working pipeline and read-only review fixtures demonstrate real UI surfaces, with their evidence explicitly synthetic. Offline exports namespace storage to isolate preview preferences. Backend and VM execution remain separate from frontend verification.
+
+Arrangement corner menus let users hide individual presentation regions (welcome sections, run sections, sidebar and composer). Visibility saves locally and restores from Hidden sections in the always-visible header. Hiding preserves data and drafts, never cancels execution or changes approval state.
