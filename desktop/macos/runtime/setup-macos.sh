@@ -124,7 +124,7 @@ if [ "$START_VM" = 1 ]; then
 	else
 		# Parse with Lima's own YAML evaluator; never treat grep as a YAML
 		# security check. This also catches manually added mounts.
-		SAFE="$(limactl template yq "$LIMA_HOME/haskap/lima.yaml" '(.arch == "x86_64") and (.vmType == "qemu") and ((.mounts | length) == 0) and (.ssh.forwardAgent != true) and (.ssh.forwardX11 != true)')" ||
+		SAFE="$(limactl template yq "$LIMA_HOME/haskap/lima.yaml" '(.arch == "x86_64") and (.vmType == "qemu") and (((.mounts // []) | length) == 0) and (.ssh.forwardAgent != true) and (.ssh.forwardX11 != true)')" ||
 			fail "Lima could not validate the existing haskap VM configuration. Update Lima and retry."
 		[ "$SAFE" = true ] ||
 			fail "The haskap VM has host mounts, forwarded SSH/X11, or an incompatible architecture. Refusing to start it; keep its data and inspect its Lima configuration."
