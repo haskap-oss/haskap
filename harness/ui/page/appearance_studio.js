@@ -67,7 +67,7 @@
   .as-layout-hidden{display:none!important}.as-hidden-button{font-size:12px;min-height:32px;white-space:nowrap}.as-visibility-menu{position:fixed;z-index:1100;min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}.as-visibility-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:7px;min-height:40px;font-size:13px}.as-visibility-menu button:hover,.as-visibility-menu button:focus-visible{background:var(--panel)}
   .as-state{font-size:12px;color:var(--dim);min-height:20px}.as-invalid:empty{display:none}.as-invalid{color:var(--st-failed);font-size:12px}.as-color input[aria-invalid=true]{border-color:var(--st-failed)!important}
   .as-region-grabbable,.as-shell-grabbable{position:relative;touch-action:pan-y}.as-region-drag{display:inline-flex!important;position:absolute;right:0;top:0;width:24px!important;min-width:24px;max-width:100%;min-height:28px!important;height:28px;padding:4px!important;border:0!important;border-radius:6px;background:transparent!important;color:var(--dim);justify-self:start;align-self:start;opacity:0;visibility:hidden;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab;z-index:5;pointer-events:none;box-shadow:none!important}.as-region-drag svg{pointer-events:none;width:13px;height:18px;fill:currentColor}.as-arranging .as-region-drag{opacity:.75;visibility:visible;pointer-events:auto}.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{touch-action:none;user-select:none;cursor:grab}.as-is-dragging,.as-is-dragging *{cursor:grabbing!important}.as-arranging .as-region-grabbable *,.as-arranging .as-shell-grabbable *{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important;cursor:grab}.as-drag-origin{opacity:.25}.as-drag-preview{opacity:.92;box-shadow:var(--shadow-md);overflow:hidden}.as-region-drag:focus-visible{opacity:1}.as-region-drag:active{cursor:grabbing}.as-drop-region{outline:2px solid var(--accent);outline-offset:5px}.side>.as-shell-drag{top:13px;right:9px}.composer>.as-shell-drag{top:13px;right:28px}
-  .as-grip-holder{position:absolute;top:0;right:0;width:24px;height:28px;list-style:none}.as-arrange-button svg{width:13px;height:18px;fill:currentColor}.as-arrange-button{opacity:.65}.as-arrange-button:hover{opacity:1}.as-arrange-done{position:fixed;right:24px;bottom:24px;z-index:1100;border-radius:999px;padding:0 22px;min-height:42px;background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill);box-shadow:var(--shadow-md)}
+  .as-grip-holder{position:absolute;top:0;right:0;width:24px;height:28px;list-style:none}.as-arrange-done{position:fixed;right:24px;bottom:24px;z-index:1100;border-radius:999px;padding:0 22px;min-height:42px;background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill);box-shadow:var(--shadow-md)}
   .as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{animation:as-wiggle .25s ease-in-out infinite alternate;outline:1px dashed var(--line);outline-offset:3px;transform-origin:50% 50%}.as-arranging .as-shell-grabbable .as-region-grabbable{animation:none}
   @keyframes as-wiggle{from{transform:rotate(-.2deg)}to{transform:rotate(.2deg)}}
   @media(prefers-reduced-motion:reduce){.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{animation:none;transform:none}}
@@ -137,7 +137,8 @@
     let done=document.querySelector('.as-arrange-done');if(!done){done=make('button','as-arrange-done','Done');done.type='button';done.setAttribute('aria-label','Finish arranging workspace');done.onclick=()=>exit();document.body.append(done);}
     if(status)status.textContent='Arrange workspace. Drag any part of a section, or use a grip’s arrow keys. Press Escape or Done to finish.';
   }
-  function exit(){closeVisibilityMenu(false);cancelHold();editing=false;cancelPointer();document.documentElement.classList.remove('as-arranging');document.querySelector('.as-arrange-done')?.remove();document.querySelector('.as-arrange-button')?.focus();}
+  function focusWorkspaceHeader(){const header=document.querySelector('.hdr');header?.setAttribute('tabindex','-1');header?.focus();}
+  function exit(){closeVisibilityMenu(false);cancelHold();editing=false;cancelPointer();document.documentElement.classList.remove('as-arranging');document.querySelector('.as-arrange-done')?.remove();focusWorkspaceHeader();}
   function armHold(event,surface){
     if(editing||event.button>0||event.isPrimary===false)return;
     if(event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])'))return;
@@ -149,7 +150,7 @@
   function prepareHold(surface){if(held.has(surface))return;held.add(surface);surface.addEventListener('pointerdown',event=>{if(editing)startSurfacePointer(event,surface);else armHold(event,surface);},true);surface.addEventListener('click',event=>{if(editing&&!event.target?.closest?.('.as-region-drag')){event.preventDefault();event.stopPropagation();}},true);}
   document.addEventListener('pointermove',event=>{moveHold(event);movePointer(event);},{passive:false});document.addEventListener('pointerup',event=>{cancelHold();finishPointer(event);},{passive:true});document.addEventListener('pointercancel',()=>{cancelHold();cancelPointer();},{passive:true});
   document.addEventListener('pointerdown',event=>{if(visibilityMenu&&!visibilityMenu.contains(event.target)&&!menuOpener?.contains?.(event.target))closeVisibilityMenu(false);},true);
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&visibilityMenu){event.preventDefault();closeVisibilityMenu();return;}if(event.key==='Escape'&&editing){event.preventDefault();exit();}});
+  document.addEventListener('keydown',event=>{if(event.ctrlKey&&event.shiftKey&&event.key===' '){event.preventDefault();if(editing)exit();else enter();return;}if(event.key==='Escape'&&visibilityMenu){event.preventDefault();closeVisibilityMenu();return;}if(event.key==='Escape'&&editing){event.preventDefault();exit();}});
   function clearDropzones(){document.documentElement.classList.remove('as-is-dragging');}
   function startSurfacePointer(event,surface){
     // Arrangement mode makes the entire surface a drag target, including its controls.
@@ -213,7 +214,7 @@
   }
   function setHidden(id,hidden){
     if(id==='sidebar'&&hidden&&document.body.classList.contains('nav-open'))document.querySelector('#scrim')?.click?.();
-    const restore=document.querySelector('.as-arrange-button');restore?.focus();closeVisibilityMenu(false);
+    focusWorkspaceHeader();closeVisibilityMenu(false);
     prefs.hidden=hidden?[...new Set([...prefs.hidden,id])]:prefs.hidden.filter(value=>value!==id);persist((labelOf[id]||id)+(hidden?' hidden.':' shown.'));const announcement=document.querySelector('#announce');if(announcement)announcement.textContent=(labelOf[id]||id)+(hidden?' hidden. Restore it from Hidden sections in the header.':' shown.');
     document.querySelector('.as-hidden-button')?.focus();
   }
@@ -223,14 +224,14 @@
     const item=(text,action)=>{const button=make('button',null,text);button.type='button';button.setAttribute('role','menuitem');button.onclick=action;menu.append(button);return button;};
     if(id&&editing)item('Hide '+labelOf[id],()=>setHidden(id,true));
     for(const hidden of prefs.hidden)item('Show '+labelOf[hidden],()=>setHidden(hidden,false));
-    if(prefs.hidden.length>1)item('Show all hidden sections',()=>{closeVisibilityMenu(false);prefs.hidden=[];persist('All workspace sections shown.');const announcement=document.querySelector('#announce');if(announcement)announcement.textContent='All workspace sections shown.';document.querySelector('.as-arrange-button')?.focus();});
+    if(prefs.hidden.length>1)item('Show all hidden sections',()=>{closeVisibilityMenu(false);prefs.hidden=[];persist('All workspace sections shown.');const announcement=document.querySelector('#announce');if(announcement)announcement.textContent='All workspace sections shown.';focusWorkspaceHeader();});
     if(!menu.children.length){closeVisibilityMenu();return;}
     menu.onkeydown=event=>{const buttons=Array.from(menu.children),index=buttons.indexOf(document.activeElement),next=event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:event.key==='Home'?0:event.key==='End'?buttons.length-1:null;if(next!==null){event.preventDefault();buttons[next].focus();}else if(event.key==='Tab')closeVisibilityMenu(false);};
     document.body.append(menu);const rect=opener.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(rect.left,(window.innerWidth||1000)-260))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+8,(window.innerHeight||800)-menu.getBoundingClientRect().height-8))+'px';menu.children[0].focus();
   }
   function decorate(){
     apply();
-    const header=document.querySelector('.hdr');if(header&&!header.querySelector('.as-arrange-button')){const button=grip('workspace');button.className='as-arrange-button icon ghost';button.draggable=false;button.setAttribute('aria-label','Arrange workspace');button.title='Arrange workspace. You can also press and hold an empty part of the workspace.';button.onclick=()=>enter();header.append(button);}
+    const header=document.querySelector('.hdr');header?.setAttribute('aria-keyshortcuts','Control+Shift+Space');
     if(header){let restore=header.querySelector('.as-hidden-button');if(prefs.hidden.length){if(!restore){restore=make('button','as-hidden-button ghost');restore.type='button';restore.setAttribute('aria-haspopup','menu');restore.onclick=()=>openVisibilityMenu(null,restore);header.append(restore);}restore.textContent='Hidden sections ('+prefs.hidden.length+')';}else restore?.remove();}
     for(const group of ['welcome','run']) for(const region of regionNodes(group)) {
       const id=region.dataset.appearanceRegion;region.classList.add('as-region-grabbable');prepareHold(region);
