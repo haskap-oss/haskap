@@ -94,7 +94,8 @@ proven on every provider and computer.
   ([access.md](access.md), [remote.md](remote.md#ssh-tunnel)).
 * **GitHub**: token connect and disconnect, the repository picker.
 * **Installation**: `./setup.sh` and the Makefile on Linux x86_64 with apt;
-  pinned toolchains and hashed Python dependencies.
+  pinned toolchains and hashed Python dependencies. The toolchain pins also
+  cover Linux ARM64 (aarch64), which has not been verified.
 * **Command line**: `harness run`, `resume`, `resume-preview`, `spec`, `ui`,
   `preflight`, `sandbox-check`, `diff`, `publish`, `audit`, `access`, `setup`,
   `models`, `profiles`, and the operator commands `metrics`, `prune` and

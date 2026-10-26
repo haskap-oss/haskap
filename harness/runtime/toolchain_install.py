@@ -16,7 +16,7 @@
 # The destination is removed just before the rename, so an interruption at that moment
 # leaves nothing, and the next run installs it again. The URLs come from the YAML file;
 # this module does not require https.
-# Google Chrome (Debian or Ubuntu, x86_64): Google's signing key must have the pinned
+# Google Chrome (Debian or Ubuntu, x86_64 or aarch64): Google's signing key must have the pinned
 # fingerprint, gpgv must report a valid signature by that primary key on the repository's
 # InRelease, the package list must match the signed index's sha256, and the .deb must match
 # the list's sha256 (and size). apt then installs it with sudo. Chrome's version is not
@@ -29,7 +29,6 @@ import gzip
 import hashlib
 import json
 import os
-import platform
 import shutil
 import subprocess
 import sys
@@ -100,7 +99,7 @@ def install_codex() -> str:
     return f"Codex {decl['version']} installed at {dest} (sha512 and sha256 checked)"
 
 
-# Installs the pinned Claude Code (Anthropic's linux-x64 package, unpacked unchanged) unless
+# Installs the pinned Claude Code (Anthropic's linux-x64 or linux-arm64 package, unpacked unchanged) unless
 # it is installed and its binary does not fail its pinned binary_sha256.
 # Inputs: wait is how many seconds to wait for running Claude Code processes to finish.
 # Returns: A line for the person.
@@ -138,7 +137,8 @@ def _wait_for_claude_code(wait: float, only: Path | None) -> None:
     def busy() -> list[dict]:
         procs = toolchains.running_claude_code()
         if only is not None:
-            procs = [p for p in procs if p["version"] == only.name[len("claude-code-"):-len("-linux-x64")]]
+            tag = "-" + toolchains.platform_tag()
+            procs = [p for p in procs if p["version"] == only.name[len("claude-code-"):-len(tag)]]
         return procs
 
     if wait <= 0 and only is None:
@@ -194,7 +194,7 @@ def _install_package(decl: dict, dest: Path) -> str:
         binary = unpacked / decl["binary"]
         if decl.get("binary_sha256"):
             # The executable itself, as its publisher lists it (Claude Code:
-            # the signed release manifest's checksum for linux-x64).
+            # the signed release manifest's checksum for this platform).
             got = toolchains.file_sha256(binary) if binary.is_file() else ""
             if got != decl["binary_sha256"]:
                 _refuse(f"refused: {decl['binary']} in {archive.name} has sha256 {got or 'none'}, "
@@ -399,13 +399,18 @@ def _sha256_section(index: str) -> dict[str, tuple[str, int]]:
     return listed
 
 
+# Debian's architecture name for each machine Google publishes Chrome for.
+_DEB_ARCH = {"x86_64": "amd64", "aarch64": "arm64"}
+
+
 # Downloads and verifies Google Chrome's package from the declared repository.
 # Inputs: dest_dir receives the keyring, InRelease, the verified Release and the .deb.
 # Returns: (path of the .deb, its Version field). The package is the last
 # google-chrome-stable stanza in the signed list; the version is not pinned.
 # Errors: InstallError when the repository or key is not pinned, gpgv is missing, the key's
 # primary fingerprint is not the pinned one, gpgv fails or reports no VALIDSIG whose primary
-# key is the pinned fingerprint, the signed index lists no main/binary-amd64/Packages.gz or
+# key is the pinned fingerprint, the signed index lists no main/binary-<arch>/Packages.gz
+# (amd64 or arm64, _DEB_ARCH) or
 # its sha256 differs, the list has no google-chrome-stable, or the .deb's sha256 (or declared
 # size) differs. Size caps: key 200 KB, InRelease 1 MB, package list 10 MB; the .deb itself is
 # not capped. Network errors propagate.
@@ -437,9 +442,10 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
     if check.returncode != 0 or want.replace(" ", "") not in signers:
         _refuse("refused: Google's repository index is not signed by the pinned key")
     listed = _sha256_section(release.read_text())
-    path = "main/binary-amd64/Packages.gz"
+    arch = _DEB_ARCH.get(toolchains.machine(), "amd64")
+    path = f"main/binary-{arch}/Packages.gz"
     if path not in listed:
-        _refuse("refused: Google's repository index lists no amd64 package list")
+        _refuse(f"refused: Google's repository index lists no {arch} package list")
     raw = _fetch(f"{repo}/dists/stable/{path}", limit=10_000_000)
     if hashlib.sha256(raw).hexdigest() != listed[path][0]:
         _refuse("refused: Google's package list does not match its signed index")
@@ -460,15 +466,16 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
 
 # Installs Google Chrome with sudo apt-get unless chrome_installed().
 # Returns: A line for the person.
-# Errors: InstallError when the machine is not x86_64 Debian or Ubuntu with apt-get, sudo is
+# Errors: InstallError when the machine is not x86_64 or aarch64 Debian or Ubuntu with apt-get, sudo is
 # missing, apt fails or Chrome is still not found afterwards; and through download_chrome.
 # Side effects: Downloads into a temporary directory (made 0755 so apt's own user can read
 # the package), prints a line, and runs sudo apt-get install -y --no-install-recommends with
-# this process's stdin, so sudo may ask for a password. Installs a system package.
+# this process's stdin, so sudo may ask for a password, after sudo apt-get update. Installs a
+# system package.
 def install_chrome() -> str:
     if chrome_installed():
         return "Google Chrome is installed"
-    if platform.machine() != "x86_64" or not (Path("/etc/debian_version").exists()
+    if toolchains.machine() not in _DEB_ARCH or not (Path("/etc/debian_version").exists()
                                               and shutil.which("apt-get")):
         _refuse("setup installs Google Chrome on Debian and Ubuntu; on this system install it "
                 "from google.com/chrome (Chromium does not do)")
@@ -480,6 +487,10 @@ def install_chrome() -> str:
         os.chmod(deb, 0o644)
         print(f"    Google Chrome {version}: checked; installing with apt (sudo may ask for "
               "your password)", flush=True)
+        # Chrome's dependencies come from the system's repositories, whose lists a fresh
+        # or slimmed system (a container image) may not have yet.
+        subprocess.run(["sudo", "apt-get", "update", "-qq"], stdin=sys.stdin, check=False,
+                       env=subprocess_env())
         done = subprocess.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends",
                                str(deb)], stdin=sys.stdin, check=False, env=subprocess_env())
     if done.returncode != 0 or not chrome_installed():

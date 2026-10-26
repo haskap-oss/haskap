@@ -9,12 +9,12 @@ The app is ad-hoc signed for local execution. It is **not Developer ID signed or
 1. Install [Homebrew](https://brew.sh/) if it is not already installed.
 2. Open Haskap.app. If prerequisites are missing, click **Copy install command**, paste it into Terminal and run:
    ```bash
-   brew install lima qemu lima-additional-guestagents python
+   brew install lima python
    ```
 3. Return to Haskap and click **Start Haskap**. The app does not install these tools automatically. It creates Haskap's private Linux VM and builds the execution backend on first start. Use **Haskap → Show startup log** to follow progress.
 4. When ready, the real Haskap interface opens inside the app. Finish owner setup and configure your model providers. No browser URL needs to be copied.
 
-The download does not include a preinstalled Linux image, Python environment or model credentials. First setup requires internet access and can take a long time. Apple Silicon uses full x86-64 emulation to preserve the Linux agent sandbox; it can be substantially slower than Intel. Startup errors are shown in the app rather than presented as a working backend.
+The download does not include a preinstalled Linux image, Python environment or model credentials. First setup requires internet access and can take a long time. The Linux VM runs at the Mac's own architecture (aarch64 on Apple Silicon, x86-64 on Intel) with Lima's `vz` type, which uses Apple's Virtualization.framework, so there is no CPU emulation. Agents still run in Linux, not natively on macOS. ARM64 Linux support is new and has not been verified end to end. A VM from an earlier version that emulated x86-64 with QEMU is refused, with instructions to move it aside or delete it; it cannot be converted. Startup errors are shown in the app rather than presented as a working backend.
 
 Haskap's data lives in its existing private Lima area at `~/Library/Application Support/Haskap/lima`. Mac folders, the SSH agent and the host Docker socket are not shared into it. Repositories must be cloned inside Haskap. Nothing starts at login or until you click **Start Haskap**. Choose **Haskap → Stop backend and VM…** to release VM memory; the app asks before interrupting active work. Quitting while the VM is running offers **Stop VM and quit**, **Leave running and quit**, or **Cancel**. Stopping preserves the data volume. Do not delete the VM to stop it.
 

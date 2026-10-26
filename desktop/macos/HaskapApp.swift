@@ -15,7 +15,7 @@ import WebKit
     var logWindow: NSWindow?
     var quitAfterStop = false
     let lightweight = NSButton(checkboxWithTitle: "Lightweight setup: skip optional toolchains, browser, CAD and document tools", target: nil, action: nil)
-    let install = "brew install lima qemu lima-additional-guestagents python"
+    let install = "brew install lima python"
     var source: URL { Bundle.main.resourceURL!.appendingPathComponent("Haskap", isDirectory: true) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -71,7 +71,7 @@ import WebKit
         actions.addArrangedSubview(NSButton(title: "Start Haskap", target: self, action: #selector(start)))
         actions.addArrangedSubview(NSButton(title: "Copy install command", target: self, action: #selector(copyInstall)))
         actions.addArrangedSubview(NSButton(title: "Startup log", target: self, action: #selector(showLog)))
-        let note = NSTextField(wrappingLabelWithString: "First start downloads Linux and builds the backend. Apple Silicon uses x86-64 emulation and can take substantially longer. Your data stays in Haskap's private VM. New VMs use 4 CPU / 4 GiB RAM; heavy tools may need more. Nothing starts at login. This app is not Developer ID signed or notarized.")
+        let note = NSTextField(wrappingLabelWithString: "First start downloads Linux and builds the backend. The VM runs natively on this Mac's chip with Apple's Virtualization framework, without CPU emulation. Your data stays in Haskap's private VM. New VMs use 4 CPU / 4 GiB RAM; heavy tools may need more. Nothing starts at login. This app is not Developer ID signed or notarized.")
         note.textColor = .secondaryLabelColor; note.font = NSFont.systemFont(ofSize: 12)
         [title, intro, status, lightweight, actions, note].forEach(setup.addArrangedSubview)
         host.addSubview(setup)
@@ -85,7 +85,7 @@ import WebKit
         }
     }
     func checkPrerequisites() {
-        let missing = ["python3", "limactl", "qemu-system-x86_64"].filter { !tool($0) }
+        let missing = ["python3", "limactl"].filter { !tool($0) }
         status.stringValue = missing.isEmpty
             ? "Ready to start. No account or model calls occur until you configure Haskap."
             : "Install the prerequisites once in Terminal, then return here:\n\n" + install + "\n\nMissing: " + missing.joined(separator: ", ")
@@ -96,7 +96,7 @@ import WebKit
     }
     @objc func start() {
         guard process == nil else { showLog(); return }
-        if !["python3", "limactl", "qemu-system-x86_64"].allSatisfy({ tool($0) }) { checkPrerequisites(); return }
+        if !["python3", "limactl"].allSatisfy({ tool($0) }) { checkPrerequisites(); return }
         status.stringValue = "Starting Haskap's private backend… First setup may take a while. Open Startup log for progress."
         run("run", args: ["--no-browser"] + (lightweight.state == .on ? ["--required-only"] : []))
     }

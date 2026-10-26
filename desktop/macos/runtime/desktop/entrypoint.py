@@ -46,9 +46,9 @@ def kernel_report() -> dict:
     if report["system"] != "Linux":
         problems.append("The execution backend must run on Linux.")
         return report
-    if report["machine"] not in ("x86_64", "AMD64"):
-        problems.append("The pinned tools require a native x86-64 Linux backend; "
-                        "use the full x86-64 Lima VM on Apple Silicon.")
+    if report["machine"] not in ("x86_64", "AMD64", "aarch64"):
+        problems.append("The pinned tools require a native x86-64 or ARM64 Linux backend; "
+                        "on a Mac use its native Lima VM.")
         return report
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
@@ -61,7 +61,9 @@ def kernel_report() -> dict:
                         "enabled; on Windows use a compatible Docker Desktop Linux VM "
                         "backend. Updating the container image does not update its kernel.")
     action = ctypes.c_uint32(0x7FC00000)  # SECCOMP_RET_USER_NOTIF
-    notify = libc.syscall(ctypes.c_long(317), 2, 0, ctypes.byref(action)) == 0
+    # seccomp(SECCOMP_GET_ACTION_AVAIL): the system call's number is per architecture.
+    seccomp_nr = {"x86_64": 317, "AMD64": 317, "aarch64": 277}[report["machine"]]
+    notify = libc.syscall(ctypes.c_long(seccomp_nr), 2, 0, ctypes.byref(action)) == 0
     report["seccomp_user_notification"] = notify
     if not notify:
         problems.append("The VM kernel does not offer seccomp user notification.")

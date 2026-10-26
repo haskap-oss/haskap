@@ -193,7 +193,7 @@ def test_a_fresh_install_checks_the_package_and_the_binary_and_status_shows_both
     assert (c.state, c.name, c.binary_sha256) == ("missing", f"Claude Code {NEW}", "")
     ok, line = install.install_component("claude-code")
     assert ok, line
-    home = pins.root / f"claude-code-{NEW}-linux-x64"
+    home = pins.root / f"claude-code-{NEW}-{toolchains.platform_tag()}"
     assert toolchains.claude_code() == {"version": NEW, "home": home, "binary": home / "package/claude"}
     assert (home / toolchains.MARKER).read_text().strip() == decl["sha256"]
     assert decl["binary_sha256"] in line, "the binary's own digest is said"
@@ -256,7 +256,7 @@ def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configura
 
     pins.use(EARLIER)
     assert install.install_component("claude-code")[0]
-    earlier_home = pins.root / f"claude-code-{EARLIER}-linux-x64"
+    earlier_home = pins.root / f"claude-code-{EARLIER}-{toolchains.platform_tag()}"
     claude_dir, glm_dir = _seed_configurations()
     assert claude_dir != glm_dir and claude_dir not in glm_dir.parents and glm_dir not in claude_dir.parents
     before = _files(claude_dir, glm_dir, earlier_home)
@@ -276,7 +276,7 @@ def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configura
     ok, line = install.install_component("claude-code")
     assert ok, line
     found = toolchains.claude_code()
-    assert found["version"] == NEW and found["home"] == pins.root / f"claude-code-{NEW}-linux-x64"
+    assert found["version"] == NEW and found["home"] == pins.root / f"claude-code-{NEW}-{toolchains.platform_tag()}"
     assert toolchains.verify_binary("claude_code")["sha256"] == decl["binary_sha256"]
     # Nothing of the earlier version or of either configuration was touched.
     assert _files(claude_dir, glm_dir, earlier_home) == before
@@ -314,12 +314,12 @@ def test_a_running_claude_code_of_haskaps_is_waited_for_and_one_installed_elsewh
         pins, tmp_path):
     pins.use(EARLIER)
     assert install.install_component("claude-code")[0]
-    session = _sleeper(pins.root / f"claude-code-{EARLIER}-linux-x64" / "bin-copy" / "claude")
+    session = _sleeper(pins.root / f"claude-code-{EARLIER}-{toolchains.platform_tag()}" / "bin-copy" / "claude")
     own = _sleeper(tmp_path / ".vscode/extensions/anthropic.claude-code-2.1.296-linux-x64"
                    / "resources/native-binary/claude")
     # Another installation's (another Haskap checkout's) toolchains folder.
     other = _sleeper(tmp_path / "other-checkout/haskap-data/toolchains"
-                     / f"claude-code-{EARLIER}-linux-x64/package/claude")
+                     / f"claude-code-{EARLIER}-{toolchains.platform_tag()}/package/claude")
     try:
         procs = toolchains.running_claude_code()
         assert [p["version"] for p in procs if p["pid"] == session.pid] == [EARLIER]
@@ -330,7 +330,7 @@ def test_a_running_claude_code_of_haskaps_is_waited_for_and_one_installed_elsewh
         assert not ok and "still running" in line and str(session.pid) in line, line
         assert time.monotonic() - began >= 1, "it waited first"
         assert toolchains.claude_code() is None, "nothing was changed"
-        assert not (pins.root / f"claude-code-{NEW}-linux-x64").exists()
+        assert not (pins.root / f"claude-code-{NEW}-{toolchains.platform_tag()}").exists()
         session.kill()
         session.wait()
         ok, line = install.install_component("claude-code", wait=5)
@@ -421,7 +421,7 @@ def test_the_runtime_refuses_to_update_itself_in_haskaps_sandbox(claude):
 # digests match its pin, or None.
 def _earlier_real() -> Path | None:
     for root in [toolchains_root(), *toolchains.search_roots()]:
-        home = Path(root) / f"claude-code-{EARLIER}-linux-x64"
+        home = Path(root) / f"claude-code-{EARLIER}-{toolchains.platform_tag()}"
         binary = home / "package/claude"
         if binary.is_file() and toolchains._marker(home) == EARLIER_PIN["sha256"] \
                 and toolchains.file_sha256(binary) == EARLIER_BINARY_SHA256:
@@ -442,7 +442,7 @@ def test_a_sign_in_made_with_the_earlier_runtime_is_read_again_by_the_new_one_wi
 
     root = tmp_path / "toolchains"
     root.mkdir()
-    (root / f"claude-code-{EARLIER}-linux-x64").symlink_to(_earlier_real(), target_is_directory=True)
+    (root / f"claude-code-{EARLIER}-{toolchains.platform_tag()}").symlink_to(_earlier_real(), target_is_directory=True)
     monkeypatch.setenv("HASKAP_TOOLCHAINS", str(root))
     real = toolchains.declared()
     monkeypatch.setattr(toolchains, "declared", lambda: {**real, "claude_code": EARLIER_PIN})

@@ -17,7 +17,7 @@ Two commands give a first overview, on the execution computer, in the checkout:
 |---|---|
 | "Unknown option: ... ./setup.sh --help lists the options. Nothing was changed." | `./setup.sh` refuses an option it does not know before it installs anything. `-y` and `--yes` do not exist. Run `./setup.sh --help`. |
 | "--port needs a port number" | Give a number, for example `./setup.sh --port 8800`. |
-| "Haskap runs on Linux only" or "Haskap runs on x86_64 Linux only" | Haskap supports Linux on x86_64 only ([capabilities.md](capabilities.md#unsupported)). |
+| "Haskap runs on Linux only" or "Haskap runs on x86_64 Linux only" | Haskap supports Linux on x86_64 and ARM64 (aarch64) only; ARM64 is not verified ([capabilities.md](capabilities.md#unsupported)). |
 | "Run ./setup.sh as your own user, not as root" | Run it without `sudo`. It asks for sudo itself, only to install system packages. |
 | "Haskap's sandbox needs Landlock ABI 6" | The kernel is older than Linux 6.12. Use a newer kernel. Setup names one way each for Ubuntu 24.04 (the hardware-enablement kernel, `linux-generic-hwe-24.04`) and Debian 12 (a bookworm-backports kernel, or Debian 13); neither was verified. |
 | "Install these with your system's package manager" | Setup installs system packages itself only on Debian and Ubuntu. Install the packages it names, then run `./setup.sh` again. |
@@ -29,7 +29,7 @@ Two commands give a first overview, on the execution computer, in the checkout:
 | "The uv download does not match its pinned sha256" | The file was not used. Run `./setup.sh` again. If it keeps happening, something on the way alters the download. |
 | "config/toolchains.yaml has no complete uv pin" | The checkout is damaged. `git status` shows what changed. |
 | "Installing the Python packages failed" or "Installing Haskap into .venv failed" | The error above says why. Every package is checked against its hash in `requirements.lock`. Run `./setup.sh` again: what was downloaded is kept. |
-| "Haskap cannot run on this computer yet", then a list | A required part is missing: Linux on x86-64, git, a working bubblewrap sandbox or Landlock ABI 6. Each line marked `!!` or `--` says what to do. |
+| "Haskap cannot run on this computer yet", then a list | A required part is missing: Linux on x86-64 or ARM64, git, a working bubblewrap sandbox or Landlock ABI 6. Each line marked `!!` or `--` says what to do. |
 | "git: Too old (2.43.0); Haskap builds its own git" or "refused: building git ... failed" | The computer's git is older than 2.45.1, so setup builds git for Haskap from its checked source. The build needs `gcc`, `libc6-dev`, `make`, `libcurl4-gnutls-dev` and `zlib1g-dev`, which setup installs with apt. Run `./setup.sh` again; the error above says what failed. |
 | "Haskap is not installed in ... yet" | `./setup.sh status`, `stop`, `link`, `recover-owner` and `install` need a finished installation. Run `./setup.sh` first. |
 | "Port N is in use by another program" | You gave `--port N` and another program holds it. Stop that program, or choose another port. Without `--port`, setup chooses a free port between 8765 and 8799 itself. |

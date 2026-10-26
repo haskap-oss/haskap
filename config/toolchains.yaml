@@ -7,7 +7,11 @@
 # Codex is the OpenAI runtime a role runs through on a connected ChatGPT
 # plan (harness/subscription). It runs outside the run's sandbox, started by
 # the run's supervisor, and is never on an agent's PATH. Pinned to the npm
-# package's linux-x64 build, checked against the registry's sha512.
+# package's linux-x64 build (linux-arm64 on aarch64), checked against the registry's sha512.
+#
+# Each declaration's own keys are for x86_64 Linux. An "aarch64:" block inside one
+# replaces the keys it names on ARM64 Linux, the Mac app's Linux VM on Apple Silicon
+# (harness/runtime/toolchains.py, declared; setup.sh, pin).
 #
 # Kimi Code CLI is the runtime for Kimi Code sign-in (Continue with Kimi):
 # Haskap runs its local server, outside every sandbox, for the device-code
@@ -53,12 +57,21 @@ uv:
   sha256: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
   binary: uv-x86_64-unknown-linux-gnu/uv
   checked: "2026-10-08"          # against the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256
+  aarch64:
+    url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-aarch64-unknown-linux-gnu.tar.gz
+    sha256: 6524bd338177ed50d035d39354e12545e993bbeba2ecbddf0480c5b3a81d313f
+    binary: uv-aarch64-unknown-linux-gnu/uv
+    checked: "2026-10-26"        # against the release's uv-aarch64-unknown-linux-gnu.tar.gz.sha256
 node:
   version: "24.21.0"            # LTS "Krypton", released 2026-09-07, npm 11.19.0
   npm: "11.19.0"
   url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
   sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
   checked: "2026-10-04"          # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+  aarch64:
+    url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+    sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+    checked: "2026-10-26"        # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
 codex:
   version: "0.160.0"
   url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-linux-x64.tgz
@@ -66,6 +79,12 @@ codex:
   sha256: 37a41d61c3399182b8c727b77090cc7a1566bd849d0f09070a0bbc6fec4c58dc
   binary: package/vendor/x86_64-unknown-linux-musl/bin/codex
   checked: "2026-10-05"          # sha512 against the registry's dist.integrity
+  aarch64:
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-linux-arm64.tgz
+    sha512: "VnVdsS06YlDsL8OwaJjQ3xdqdJNG4i+eBJBV3LytddknzSaF/urijLzVg3ptkwvoj8C7Gn7iWpVE+y8WEaPiCg=="
+    sha256: 9286a7e01d500ab224c9e5b4b223b7adf5dd901fba23efd6a438316426798b17
+    binary: package/vendor/aarch64-unknown-linux-musl/bin/codex
+    checked: "2026-10-26"        # sha512 against the registry's dist.integrity
 kimi_code:
   version: "2.1.1"              # released 2026-09-24
   package: "@moonshot-ai/kimi-code"
@@ -88,6 +107,13 @@ claude_code:
   binary: package/claude
   binary_sha256: 24972e3bc859fab2b46ed4c1e51f7d6130f06d3bd550811a114640de3370d0de
   checked: "2026-10-13"          # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest
+  aarch64:
+    package: "@anthropic-ai/claude-code-linux-arm64"
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.296.tgz
+    sha512: "Q6Qh6qFmwuBG9rQFiDR6bY3XkFnwTN9AAPrnnDgBvr9sbg1Ql5wrf0lfoCDiV369EUHOzxI4i5OdHW9Vf2/oeA=="
+    sha256: 56abbe1cfc85e5b37afeef5ae8b4856ddc32bbe443b82689a3b5f99992045cd1
+    binary_sha256: f1f6e96e0d8342b9dbf41d7e88255397a6a52ce3d8736ad6a4c6b59c9b62fefa
+    checked: "2026-10-26"        # sha512 and shasum against the registry's dist; binary_sha256 against the manifest's linux-arm64
 # pnpm installs a pnpm project's dependencies in the application sandbox,
 # from exactly its lockfile (`pnpm install --frozen-lockfile`), as npm ci does
 # an npm project's: through the same registry relay, install scripts off,

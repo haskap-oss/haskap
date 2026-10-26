@@ -298,6 +298,7 @@ def test_setup_sh_installs_the_python_headers_the_cad_build_needs(tmp_path, args
         pytest.skip("setup installs system packages on Debian and Ubuntu")
     import yaml
 
+    from harness.runtime import toolchains
     from tests.installation.test_setup_cli import _bare_checkout, _path_without
 
     root = _bare_checkout(tmp_path)
@@ -307,7 +308,7 @@ def test_setup_sh_installs_the_python_headers_the_cad_build_needs(tmp_path, args
     for name in ("true", "tr", "realpath"):
         (Path(path) / name).symlink_to(shutil.which(name))
     uv = yaml.safe_load((root / "config/toolchains.yaml").read_text())["uv"]
-    home = tmp_path / "toolchains" / f"uv-{uv['version']}-x86_64-linux"
+    home = tmp_path / "toolchains" / f"uv-{uv['version']}-{toolchains.machine()}-linux"
     (home / uv["binary"]).parent.mkdir(parents=True)
     (home / uv["binary"]).write_text("#!/bin/sh\nexit 0\n")
     (home / uv["binary"]).chmod(0o755)

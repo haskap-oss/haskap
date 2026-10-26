@@ -31,6 +31,7 @@ from harness import install, paths
 from harness.runtime import sandbox, toolchains
 
 NODE_SCRIPT = "#!/bin/sh\necho v0.0.0-standin\n"
+TAG = toolchains.platform_tag()
 
 
 # Returns a gzipped tar archive holding `files` (name to text), each mode 0755.
@@ -79,7 +80,7 @@ def host():
 @pytest.fixture
 def pins(host, monkeypatch):
     served, base = host
-    node = _tar({"node-v0.0.0-linux-x64/bin/node": NODE_SCRIPT})
+    node = _tar({f"node-v0.0.0-{TAG}/bin/node": NODE_SCRIPT})
     codex = _tar({"package/vendor/x86_64-unknown-linux-musl/bin/codex": "#!/bin/sh\necho codex\n"})
     claude = _tar({"package/claude": "#!/bin/sh\necho claude\n"})
     served.update({"/node.tar.gz": node, "/codex.tgz": codex, "/claude.tgz": claude})
@@ -135,10 +136,10 @@ def test_what_setup_installs_is_found_where_the_server_and_the_provider_cards_lo
         assert ok, line
     _kimi(root, pins)
     # Installed where the data root says, each with the digest it was checked against.
-    assert toolchains.node()["home"] == root / "node-v0.0.0-linux-x64"
+    assert toolchains.node()["home"] == root / f"node-v0.0.0-{TAG}"
     assert toolchains.codex()["binary"].is_file() and toolchains.codex()["home"].parent == root
     assert toolchains.claude_code()["home"].parent == root
-    assert toolchains.kimi_code()["node"] == root / "node-v0.0.0-linux-x64" / "bin" / "node"
+    assert toolchains.kimi_code()["node"] == root / f"node-v0.0.0-{TAG}" / "bin" / "node"
     # What the setup status and the provider cards read.
     states = {c.id: c.state for c in install.components()}
     assert all(states[c] == "ready" for c in ("node", "codex", "kimi-code", "claude-code")), states
@@ -196,7 +197,7 @@ def test_runtimes_are_found_where_the_checkout_is_after_it_moves(pins, monkeypat
     moved = tmp_path / "moved"
     shutil.move(str(tmp_path / "checkout"), str(moved))
     monkeypatch.setenv("HASKAP_HOME", str(moved / "haskap-data"))
-    assert toolchains.codex()["home"] == moved / "haskap-data" / "toolchains" / "codex-0.0.1-linux-x64"
+    assert toolchains.codex()["home"] == moved / "haskap-data" / "toolchains" / f"codex-0.0.1-{TAG}"
 
 
 # Checks that a runtime whose marker digest differs from its pin is not found, and

@@ -6,12 +6,12 @@ Haskap has one canonical frontend and backend source tree. The native Swift macO
 
 | Package | Desktop window | Agent execution |
 | --- | --- | --- |
-| macOS native Swift | AppKit + WebKit, built by `scripts/build_macos_app.py` | Private x86-64 Linux Lima VM; Linux confinement remains intact |
+| macOS native Swift | AppKit + WebKit, built by `scripts/build_macos_app.py` | Private Lima VM running Linux at the Mac's architecture (Virtualization.framework); Linux confinement remains intact |
 | Windows shared host | Electron NSIS installer, Start Menu and desktop shortcuts | Existing local Docker Linux engine; its real kernel must pass Haskap's checks |
 | Linux shared host | Electron AppImage or Debian package, application icon/launcher | Native x86-64 Linux by default; compatible Landlock, seccomp and bubblewrap required |
 | macOS shared host (optional) | Electron DMG/ZIP | Same managed Lima adapter as the Swift app |
 
-macOS and Windows do **not** implement native replacements for Linux Landlock, seccomp or bubblewrap. The explicitly authorized Linux-engine fallback supplies those capabilities. An x86-64 userspace image running on an ARM kernel is insufficient. Windows ARM is not supported by this execution path. Docker Desktop/WSL compatibility is established by the actual sandbox probe, not assumed from a version number. A failed probe is an actionable prerequisite error; the app does not launch unsandboxed agents.
+macOS and Windows do **not** implement native replacements for Linux Landlock, seccomp or bubblewrap. The explicitly authorized Linux-engine fallback supplies those capabilities. A userspace image of a different architecture than its kernel is insufficient. Windows ARM is not supported by this execution path. Docker Desktop/WSL compatibility is established by the actual sandbox probe, not assumed from a version number. A failed probe is an actionable prerequisite error; the app does not launch unsandboxed agents.
 
 The current Electron host/build configuration and pure policy tests can be checked on this computer. Windows/Linux installers must be built and runtime-tested on their respective OSes. CI packaging success alone does not verify owner enrollment, provider sign-in, VM/kernel confinement, attachments, downloads or complete agent runs on another OS. No foreign-OS runtime validation is claimed here.
 
@@ -23,7 +23,7 @@ Leave the app installed and the runtime stopped when it is not needed. Do not de
 
 ## Prerequisites and small-machine settings
 
-**macOS.** The shared source overlay in `desktop/macos/runtime` is also used by the native Swift builder. The managed new-VM defaults are 4 virtual CPUs, 4 GiB RAM and a 32 GiB sparse disk. Sparse capacity is a maximum allocation, not 32 GiB committed at installation; image/source downloads still consume actual disk. Existing VMs are not silently resized. The runtime requires the supported Lima/QEMU/Python installation described by the Mac setup view. Apple Silicon uses full x86-64 emulation, which can be slower than native execution.
+**macOS.** The shared source overlay in `desktop/macos/runtime` is also used by the native Swift builder. The managed new-VM defaults are 4 virtual CPUs, 4 GiB RAM and a 32 GiB sparse disk. Sparse capacity is a maximum allocation, not 32 GiB committed at installation; image/source downloads still consume actual disk. Existing VMs are not silently resized. The runtime requires the supported Lima and Python installation (`brew install lima python`) described by the Mac setup view. The VM uses Lima's `vz` type (Apple's Virtualization.framework) at the Mac's own architecture, aarch64 on Apple Silicon and x86-64 on Intel, with no CPU emulation. ARM64 Linux support is new and has not been verified end to end. An older x86-64 QEMU VM is refused with instructions to move it aside or delete it; it cannot be converted.
 
 **Windows.** Install Python 3.10+ and a local Docker engine configured for Linux containers; start that engine yourself before using Haskap. The host ignores Windows Store Python execution aliases. The Python adapter refuses remote Docker contexts/endpoints, checks the daemon's native x86-64 Linux architecture, and probes the sandbox. The app never overwrites a global `.wslconfig` or another application's Docker settings.
 

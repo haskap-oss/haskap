@@ -13,7 +13,7 @@
 <p align="center">
   <img alt="Version 0.2.0-alpha.1" src="https://img.shields.io/badge/version-0.2.0--alpha.1-526B98">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-c9822b">
-  <img alt="Platform: Linux x86_64" src="https://img.shields.io/badge/platform-Linux%20x86__64-5c6670">
+  <img alt="Platform: Linux x86_64 and ARM64" src="https://img.shields.io/badge/platform-Linux%20x86__64%20%7C%20ARM64-5c6670">
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-5c6670">
 </p>
 
@@ -58,7 +58,7 @@ The desktop project uses one canonical Haskap interface and backend. Open it fro
 
 | System | App package | Execution backend |
 | --- | --- | --- |
-| macOS | Haskap.app with a Dock icon; [install/build guide](docs/macos-app.md) | Private Linux VM, capped by default at 4 CPUs / 4 GiB RAM |
+| macOS | Haskap.app with a Dock icon; [install/build guide](docs/macos-app.md) | Private Linux VM at the Mac's own architecture (no CPU emulation), capped by default at 4 CPUs / 4 GiB RAM |
 | Windows | NSIS installer with Start Menu and desktop shortcuts | Checked local Docker Linux engine; its VM resources are managed in Docker/WSL |
 | Linux | AppImage or Debian package with application icon | Native x86-64 Linux, subject to the existing kernel and sandbox checks |
 
@@ -68,8 +68,9 @@ Native macOS/Windows execution engines are not implemented: their app windows us
 
 ## Install
 
-You need Linux on x86_64 with kernel 6.12 or later, bubblewrap, and a user
-account with sudo. In the Haskap folder, run:
+You need Linux on x86_64 or ARM64 (aarch64) with kernel 6.12 or later,
+bubblewrap, and a user account with sudo. ARM64 support is new and has not
+been verified end to end. In the Haskap folder, run:
 
 ```bash
 ./setup.sh

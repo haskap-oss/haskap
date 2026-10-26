@@ -1,9 +1,10 @@
-# Haskap's x86-only toolchain runs in a real x86-64 Linux guest on both
-# Intel and Apple Silicon. Do not replace this with Rosetta/binfmt emulation:
-# the application needs Linux Landlock, seccomp, and namespace syscalls.
+# Haskap runs in a real Linux kernel at the Mac's own architecture (aarch64
+# on Apple Silicon, x86_64 on Intel) on Apple's Virtualization.framework, with
+# no CPU emulation. The launcher adds the guest's arch: when it renders this
+# template. Do not replace this with Rosetta/binfmt emulation: the application
+# needs Linux Landlock, seccomp, and namespace syscalls of a native kernel.
 minimumLimaVersion: "2.0.0"
-vmType: qemu
-arch: x86_64
+vmType: vz
 
 # The launcher resolves exactly one SHA256-pinned Ubuntu 26.04 image from
 # this installed Lima template, removing unchecked fallback URLs before
@@ -35,6 +36,9 @@ portForwards:
     hostPort: 8765
     proto: tcp
   - guestIP: "0.0.0.0"
+    # Every guest address, not only listeners bound to 0.0.0.0 (Lima 2.2
+    # otherwise fills true for this guestIP and loopback services escape).
+    guestIPMustBeZero: false
     guestPort: 0
     hostIP: "127.0.0.1"
     proto: any
@@ -61,11 +65,11 @@ provision:
 
 probes:
   - mode: readiness
-    description: Docker running in the x86-64 Linux guest
+    description: Docker running in the native Linux guest
     script: |
       #!/bin/bash
       set -euo pipefail
-      test "$(uname -m)" = x86_64
+      case "$(uname -m)" in x86_64 | aarch64) ;; *) exit 1 ;; esac
       sudo docker info >/dev/null
     hint: |
       Inspect the VM with limactl shell haskap. Docker must be running.

@@ -36,7 +36,7 @@ package declares.
 | Node.js | `config/toolchains.yaml` | nodejs.org | MIT, with the licences of its bundled components (`LICENSE` in its folder) |
 | Codex | `config/toolchains.yaml` | npm, `@openai/codex` | Apache-2.0 |
 | Kimi Code CLI | `config/toolchains.yaml` | npm, `@moonshot-ai/kimi-code` and the dependencies in `config/kimi-code/package-lock.json` | MIT; its dependencies, each its own |
-| Claude Code | `config/toolchains.yaml` | npm, `@anthropic-ai/claude-code-linux-x64` | Anthropic's own licence (`LICENSE.md` in the package); not open source |
+| Claude Code | `config/toolchains.yaml` | npm, `@anthropic-ai/claude-code-linux-x64` (x86-64) or `@anthropic-ai/claude-code-linux-arm64` (ARM64) | Anthropic's own licence (`LICENSE.md` in the package); not open source |
 | pnpm | `config/toolchains.yaml` | npm, `pnpm` | MIT |
 | Google Chrome | current stable | Google's apt repository | Google's terms of service |
 | Caddy (only when the HTTPS gateway is turned on) | `caddy:2` image | Docker Hub | Apache-2.0 |

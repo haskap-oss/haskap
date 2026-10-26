@@ -5,7 +5,7 @@ task. The [README](../README.md) gives the short version.
 
 ## Requirements
 
-- Linux on x86_64, kernel 6.12 or later (Landlock ABI 6).
+- Linux on x86_64 or ARM64 (aarch64), kernel 6.12 or later (Landlock ABI 6).
 - bubblewrap with unprivileged user namespaces allowed.
 - Your own user account with sudo (not root), and an internet connection.
 - Debian or Ubuntu, for the automatic installation of system packages and
@@ -17,9 +17,11 @@ task. The [README](../README.md) gives the short version.
 - About five minutes more on the first run, while setup builds the CAD tools
   from their source.
 
-Installation and operation are verified on Ubuntu 26.04 (x86_64) only. macOS,
-Windows, WSL, Nix and Guix, other processor architectures and kernels without
-Landlock ABI 6 are not supported. On Ubuntu 24.04, AppArmor blocks the sandbox
+Installation and operation are verified on Ubuntu 26.04 (x86_64) only. Linux
+ARM64 (aarch64) is supported by the pinned downloads but has not been verified.
+macOS (except through the Mac app, which runs Haskap in a Linux VM), Windows,
+WSL, Nix and Guix, other processor architectures and kernels without Landlock
+ABI 6 are not supported. On Ubuntu 24.04, AppArmor blocks the sandbox
 until you allow it: see [Troubleshooting](troubleshooting.md#installation).
 
 ## Install and start
@@ -31,7 +33,7 @@ until you allow it: see [Troubleshooting](troubleshooting.md#installation).
 `./setup.sh` is the only installation step. It does these steps, and each
 download is checked against a pinned digest or signature:
 
-1. It checks the computer (Linux x86_64, not root, Landlock ABI 6, bubblewrap).
+1. It checks the computer (Linux x86_64 or ARM64, not root, Landlock ABI 6, bubblewrap).
 2. It installs missing system packages with apt (`git`, `curl`, `tar`,
    `coreutils`, `iproute2`, `bubblewrap`, `gpgv`, `ca-certificates`, `gcc`,
    `g++`, and `python3.12-dev` when `.venv` uses the system's Python). sudo asks for your

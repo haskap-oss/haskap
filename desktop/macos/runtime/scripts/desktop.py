@@ -2,7 +2,8 @@
 """Run Haskap's Linux backend from macOS or Windows without exposing host files.
 
 Only the Python standard library is needed on the host. The original Linux
-installer and sandbox run in an x86-64 Linux VM; no native sandbox is bypassed.
+installer and sandbox run in a Linux VM at the host's own architecture; no native
+sandbox is bypassed.
 """
 from __future__ import annotations
 
@@ -39,6 +40,19 @@ EXCLUDED_PARTS = frozenset({
     ".ruff_cache", ".mypy_cache", "haskap-data", "dist", ".DS_Store",
     ".ssh", ".aws", ".azure", ".kube", ".gnupg", ".npmrc", ".pypirc", ".netrc",
 })
+
+
+
+# The container's own options. Haskap's sandbox inside it (bubblewrap, Landlock and
+# seccomp) is the boundary, as on native Linux, so the container must not stand in its
+# way: Docker's seccomp and AppArmor profiles block the namespaces and seccomp listener
+# it makes, and Docker's masked /proc paths stop bubblewrap mounting a fresh /proc for
+# its PID namespace (systempaths). No privilege, capability or host mount is added.
+SECURITY_OPTS = ("seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined")
+
+
+def security_args() -> list[str]:
+    return [arg for opt in SECURITY_OPTS for arg in ("--security-opt", opt)]
 
 
 class DesktopError(RuntimeError):
@@ -147,7 +161,7 @@ class DockerBackend:
                                     capture_output=capture, text=True, timeout=timeout,
                                     check=False)
         except FileNotFoundError as exc:
-            tool = {"lima": "Lima and QEMU (run ./setup-macos.sh)",
+            tool = {"lima": "Lima (run ./setup-macos.sh)",
                     "windows-vm": "the Haskap Windows VM (run setup-windows.ps1)",
                     "docker": "Docker Desktop"}[self.kind]
             raise DesktopError(f"Install and start {tool}, then try again.") from exc
@@ -184,11 +198,13 @@ class DockerBackend:
             raise DesktopError("Docker returned invalid server information. Start the Linux engine.")
         if info.get("OSType") != "linux":
             raise DesktopError("Switch Docker Desktop to Linux containers, then try again.")
-        if info.get("Architecture") not in {"x86_64", "amd64"}:
+        # The image is built for the engine's own architecture, so its kernel
+        # runs the backend natively; only the pinned machines are accepted.
+        if info.get("Architecture") not in {"x86_64", "amd64", "aarch64", "arm64"}:
             raise DesktopError(
-                "The backend must be a real x86-64 Linux kernel. AMD64 container emulation on ARM "
-                "cannot provide Haskap's syscall sandbox. On Apple Silicon use ./setup-macos.sh "
-                "to create the x86-64 QEMU VM. Windows ARM is not supported by this launcher."
+                "The backend must be a real x86-64 or ARM64 Linux kernel. Container emulation "
+                "cannot provide Haskap's syscall sandbox. On a Mac use ./setup-macos.sh to create "
+                "its native Linux VM."
             )
         return info
 
@@ -218,8 +234,7 @@ class DockerBackend:
     def run_arguments(self, port: int, required_only: bool = False) -> list[str]:
         args = ["run", "--detach", "--init", "--name", CONTAINER,
                 "--label", f"{MANAGED_LABEL}=1",
-                "--security-opt", "seccomp=unconfined",
-                "--security-opt", "apparmor=unconfined",
+                *security_args(),
                 "--publish", f"127.0.0.1:{port}:{port}",
                 "--mount", f"type=volume,source={VOLUME},target={DATA_PATH}",
                 "--env", f"HASKAP_DESKTOP_PORT={port}", IMAGE, "run"]
@@ -241,8 +256,7 @@ class DockerBackend:
                              stdin=source)
 
     def sandbox_probe(self) -> dict:
-        result = self.execute(["run", "--rm", "--security-opt", "seccomp=unconfined",
-                               "--security-opt", "apparmor=unconfined", IMAGE, "doctor"],
+        result = self.execute(["run", "--rm", *security_args(), IMAGE, "doctor"],
                               capture=True, check=False, timeout=45)
         try:
             report = json.loads(result.stdout)
@@ -297,9 +311,13 @@ def validate_container_config(record: dict) -> None:
             mounts[0].get("Type") == "volume" and mounts[0].get("Name") == VOLUME
             and mounts[0].get("Destination") == DATA_PATH and mounts[0].get("RW") is True):
         problems.append("the expected data volume is missing or extra mounts were attached")
-    security = host.get("SecurityOpt") or []
-    if set(security) != {"seccomp=unconfined", "apparmor=unconfined"}:
+    # Docker records systempaths=unconfined as empty masked and read-only /proc
+    # paths, not as a security option; some versions also keep the option.
+    security = set(host.get("SecurityOpt") or []) - {"systempaths=unconfined"}
+    if security != set(SECURITY_OPTS) - {"systempaths=unconfined"}:
         problems.append("unexpected sandbox/container security options")
+    if host.get("MaskedPaths") != [] or host.get("ReadonlyPaths") not in ([], None):
+        problems.append("/proc is masked, so bubblewrap cannot mount its own")
     environment = dict(value.split("=", 1) for value in config.get("Env", []) if "=" in value)
     if environment.get("HASKAP_HOME") != DATA_PATH or environment.get("HASKAP_DESKTOP_CONTAINER") != "1":
         problems.append("unexpected application data/sandbox configuration")

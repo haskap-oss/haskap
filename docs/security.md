@@ -754,8 +754,8 @@ Verified on one computer: Ubuntu 26.04.1 LTS, x86_64, kernel 7.0, bubblewrap
 namespaces. `make sandbox-check` prints this machine's versions beside the
 verified ones.
 
-Supported but not verified: other Linux x86_64 systems with kernel 6.12 or
-later (Landlock ABI 6), bubblewrap and unprivileged user namespaces. On such a
+Supported but not verified: other Linux x86_64 systems, and Linux ARM64
+(aarch64) systems, with kernel 6.12 or later (Landlock ABI 6), bubblewrap and unprivileged user namespaces. On such a
 host a tool may need an `/etc` entry the allow-list lacks; setting
 `HASKAP_SANDBOX_WHOLE_ROOT=<reason>` shows the whole root read-only, recorded
 in each run.
@@ -769,7 +769,8 @@ Refused rather than run with weaker confinement:
 * Nix and Guix, unless `HASKAP_SANDBOX_WHOLE_ROOT` is set.
 
 Unsupported and not tested: WSL, containers that run Haskap, and machines other
-than x86_64.
+than x86_64 and ARM64. The sandbox has aarch64 syscall numbers, but it has
+not been run on ARM64.
 
 Known restrictions: snap-installed commands do not run in a run, and the host's
 pip and uv configuration is not read.

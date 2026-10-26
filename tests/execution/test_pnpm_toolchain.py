@@ -101,7 +101,7 @@ def pin(host, monkeypatch, tmp_path):
     served, base = host
     real = toolchains.declared()
     root = tmp_path / "toolchains"
-    node = root / f"node-v{real['node']['version']}-linux-x64"
+    node = root / f"node-v{real['node']['version']}-{toolchains.platform_tag()}"
     (node / "bin").mkdir(parents=True)
     (node / "bin" / "node").write_text("#!/bin/sh\n")
     (node / toolchains.MARKER).write_text(real["node"]["sha256"])
@@ -154,7 +154,7 @@ def test_a_tampered_package_is_refused_and_nothing_is_installed(pin, wrong):
     ok, line = install.install_component("pnpm")
     assert not ok and "does not match the pinned digests" in line, line
     assert toolchains.pnpm() is None
-    assert sorted(p.name for p in pin.root.iterdir()) == [f"node-v{toolchains.declared()['node']['version']}-linux-x64"]
+    assert sorted(p.name for p in pin.root.iterdir()) == [f"node-v{toolchains.declared()['node']['version']}-{toolchains.platform_tag()}"]
 
 
 # A pin needs at least two digests: the registry's sha512 alone is refused.

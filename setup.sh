@@ -153,9 +153,13 @@ say ""
 say "Checking this computer"
 
 [ "$(uname -s)" = Linux ] ||
-	fail "Haskap runs on Linux only (x86_64, kernel 6.12 or newer). This computer runs $(uname -s)."
-[ "$(uname -m)" = x86_64 ] ||
-	fail "Haskap runs on x86_64 Linux only. This computer is $(uname -m)."
+	fail "Haskap runs on Linux only (x86_64 or aarch64, kernel 6.12 or newer). This computer runs $(uname -s)."
+# The machines config/toolchains.yaml pins tools for (toolchains.PLATFORMS).
+MACHINE="$(uname -m)"
+case "$MACHINE" in
+x86_64 | aarch64) ;;
+*) fail "Haskap runs on x86_64 or aarch64 Linux only. This computer is $MACHINE." ;;
+esac
 [ "$(id -u)" != 0 ] ||
 	fail "Run ./setup.sh as your own user, not as root. It asks for sudo only to install system packages."
 
@@ -293,15 +297,20 @@ Choose what suits this computer; setup changes neither."
 	fail "bubblewrap cannot make a sandbox here: ${probe##*$'\n'}${more}
 Haskap itself was not installed; run ./setup.sh again once bubblewrap works."
 fi
-say "  Linux $(uname -r) on x86_64, $abi_said, bubblewrap works"
+say "  Linux $(uname -r) on $MACHINE, $abi_said, bubblewrap works"
 
 # ------------------------------------------------------------------ uv
 
 # One value from config/toolchains.yaml: pin SECTION KEY.
+# A key in SECTION's block for this machine (aarch64:, as harness.runtime.toolchains.declared
+# reads it) is taken before the section's own key of that name.
 pin() {
-	awk -v s="$1:" -v k="$2:" '
-		/^[^ #]/ { here = ($1 == s) }
-		here && $1 == k { v = $2; gsub(/"/, "", v); print v; exit }' config/toolchains.yaml
+	awk -v s="$1:" -v k="$2:" -v m="$MACHINE:" '
+		/^[^ #]/ { here = ($1 == s); mine = 0 }
+		here && /^  [^ #]/ { mine = ($1 == m) }
+		here && mine && /^    [^ #]/ && $1 == k { v = $2; found = 1; exit }
+		here && !mine && /^  [^ #]/ && $1 == k && !base { base = 1; v = $2 }
+		END { if (found || base) { gsub(/"/, "", v); print v } }' config/toolchains.yaml
 }
 
 # >>> haskap-roots: where Haskap keeps its data, the same rule as
@@ -370,7 +379,7 @@ fi
 UV_VERSION="$(pin uv version)"
 UV_URL="$(pin uv url)"
 UV_SHA="$(pin uv sha256)"
-UV_HOME="$TOOLCHAINS/uv-$UV_VERSION-x86_64-linux"
+UV_HOME="$TOOLCHAINS/uv-$UV_VERSION-$MACHINE-linux"
 UV="$UV_HOME/$(pin uv binary)"
 [ -n "$UV_VERSION" ] && [ -n "$UV_URL" ] && [ -n "$UV_SHA" ] ||
 	fail "config/toolchains.yaml has no complete uv pin; this checkout looks damaged (git status shows what changed)."

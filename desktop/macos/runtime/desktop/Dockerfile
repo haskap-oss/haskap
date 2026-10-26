@@ -1,5 +1,5 @@
-# The Linux execution backend is native x86-64. Apple Silicon uses the full
-# x86-64 Lima VM, never an emulated amd64 container on an ARM kernel.
+# The Linux execution backend runs at the engine's own architecture: x86-64,
+# or ARM64 in the Mac's native Lima VM. Never an emulated container.
 FROM ubuntu:26.04
 
 ARG DEBIAN_FRONTEND=noninteractive
@@ -19,7 +19,10 @@ RUN apt-get update \
 
 WORKDIR /opt/haskap
 COPY --chown=haskap:haskap . /opt/haskap
-RUN chmod +x /opt/haskap/setup.sh \
+# WORKDIR made /opt/haskap as root and COPY --chown changes only what it
+# copies; setup makes .venv there.
+RUN chown haskap:haskap /opt/haskap \
+    && chmod +x /opt/haskap/setup.sh \
     && mkdir -p /home/haskap/haskap-data \
     && chown -R haskap:haskap /home/haskap/haskap-data
 

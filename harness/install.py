@@ -7,7 +7,7 @@
 # (GET /api/install, harness.ui.server):
 #   * Components: each thing Haskap uses on this computer, required or
 #     optional, whether it is ready, why not, and whether setup can install it.
-#     Required: Linux on x86-64, git (host_git.MIN_VERSION or later: where the
+#     Required: Linux on x86-64 or ARM64, git (host_git.MIN_VERSION or later: where the
 #     computer's is older, setup builds Haskap's own, harness.runtime.own_git, before
 #     anything else), bubblewrap able to make a sandbox, and
 #     Landlock ABI MIN_CONFINEMENT or later. Installed by setup, not needed to
@@ -77,14 +77,17 @@ class Component:
 
 # ------------------------------------------------------------------ components
 
-# Returns: The required platform component: ready on Linux on x86-64 only.
+# Returns: The required platform component: ready on Linux on x86-64 or ARM64
+# (toolchains.PLATFORMS, the machines config/toolchains.yaml pins tools for) only.
 def _platform() -> Component:
+    from harness.runtime import toolchains
+
     system, machine = platform.system(), platform.machine()
-    ok = system == "Linux" and machine in ("x86_64", "AMD64")
-    return Component("platform", "Linux on x86-64", True, "Where Haskap runs", "ready" if ok else
-                     "unavailable", "" if ok else
+    ok = system == "Linux" and toolchains.machine() in toolchains.PLATFORMS
+    return Component("platform", "Linux on x86-64 or ARM64", True, "Where Haskap runs",
+                     "ready" if ok else "unavailable", "" if ok else
                      f"This is {system} on {machine}. Haskap is supported on Linux on "
-                     "x86-64 only.", version=f"{system} {platform.release()}")
+                     "x86-64 and ARM64 only.", version=f"{system} {platform.release()}")
 
 
 # Returns: The required git component, for the git Haskap runs (host_git): ready when it is

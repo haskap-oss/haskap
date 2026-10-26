@@ -14,12 +14,13 @@ usage() {
 	cat <<'EOF'
 Usage: ./setup-macos.sh [COMMAND] [OPTIONS]
 
-Starts Haskap in an isolated x86-64 Linux VM, then opens your Mac's browser.
-Works on Intel and Apple Silicon; Apple Silicon uses slower full-system
-emulation so Haskap's Linux sandbox remains available.
+Starts Haskap in an isolated Linux VM, then opens your Mac's browser. The VM
+runs at the Mac's own architecture (arm64 on Apple Silicon, x86-64 on Intel)
+on Apple's Virtualization.framework, with no CPU emulation, so Haskap's Linux
+sandbox stays available at native speed.
 
 Prerequisites (install once yourself):
-  brew install lima qemu lima-additional-guestagents python
+  brew install lima python
 
 Commands:
   run (default)       build when needed, start Haskap, open the browser
@@ -62,7 +63,7 @@ SUPPORT="$ROOT/desktop/macos_bootstrap.py"
 VALIDATED="$("$PY" -I "$SUPPORT" arguments "$ROOT/scripts/desktop.py" "$@")" || exit $?
 IFS='|' read -r COMMAND REQUESTED_PORT <<<"$VALIDATED"
 command -v limactl >/dev/null 2>&1 ||
-	fail "Lima is missing. Run: brew install lima qemu lima-additional-guestagents python"
+	fail "Lima is missing. Run: brew install lima python"
 if ! limactl --version | "$PY" -I "$SUPPORT" check-lima; then
 	fail "Could not find a compatible Lima 2.0+ installation. Check the error above."
 fi
@@ -82,14 +83,22 @@ case "$COMMAND" in
 	*) START_VM=0 ;;
 esac
 
+# The guest's architecture is the Mac's own: never an emulated one.
+case "$(uname -m)" in
+	arm64) GUEST_ARCH=aarch64 ;;
+	x86_64) GUEST_ARCH=x86_64 ;;
+	*) fail "This Mac's architecture ($(uname -m)) is not supported." ;;
+esac
+
 if [ "$START_VM" = 1 ]; then
-	command -v qemu-system-x86_64 >/dev/null 2>&1 ||
-		fail "QEMU is missing. Run: brew install qemu"
-	# Lima's foreign-architecture guest agent is required for port forwarding
-	# on Apple Silicon. Inspect Lima's own inventory instead of assuming the
-	# files are installed at a Homebrew-specific location.
-	if ! limactl info | "$PY" -I -c 'import json, sys; sys.exit("x86_64" not in json.load(sys.stdin).get("guestAgents", []))'; then
-		fail "Lima's x86-64 guest agent is missing. Run: brew install lima-additional-guestagents (or brew upgrade lima lima-additional-guestagents)."
+	# Port forwarding needs Lima's guest agent for the guest's architecture,
+	# which Lima ships for the host's own. Inspect Lima's inventory instead of
+	# assuming the files are installed at a Homebrew-specific location.
+	if ! limactl info | "$PY" -I -c 'import json, sys; sys.exit(sys.argv[1] not in json.load(sys.stdin).get("guestAgents", []))' "$GUEST_ARCH"; then
+		fail "Lima's $GUEST_ARCH guest agent is missing. Run: brew reinstall lima"
+	fi
+	if ! limactl info | "$PY" -I -c 'import json, sys; sys.exit("vz" not in json.load(sys.stdin).get("vmTypes", []))'; then
+		fail "This Lima cannot use Apple's Virtualization.framework (vz). Run: brew upgrade lima (macOS 13 or later)."
 	fi
 	INSTANCES="$(limactl list --format '{{.Name}}|{{.Status}}|{{.Arch}}|{{.VMType}}')" ||
 		fail "Lima could not list its VMs. Check the error above."
@@ -98,23 +107,20 @@ if [ "$START_VM" = 1 ]; then
 	while IFS='|' read -r name status arch vmtype; do
 		[ "$name" = haskap ] || continue
 		FOUND=1
-		[ "$arch" = x86_64 ] && [ "$vmtype" = qemu ] ||
-			fail "The existing haskap VM is not x86-64 QEMU. Keep its data and choose a fresh LIMA_HOME for this launcher."
+		[ "$arch" = "$GUEST_ARCH" ] && [ "$vmtype" = vz ] ||
+			fail "The existing haskap VM is $arch $vmtype, not a native $GUEST_ARCH vz VM. Nothing was changed. Stop it, then move its folder ($LIMA_HOME/haskap) aside or delete it with: LIMA_HOME=\"$LIMA_HOME\" limactl delete haskap"
 		VM_STATUS="$status"
 	done <<<"$INSTANCES"
 	if [ "$FOUND" = 0 ]; then
 		SELECTED_PORT="${REQUESTED_PORT:-8765}"
-		say "Creating Haskap's private x86-64 Linux VM (first run can take a while)."
-		if [ "$(uname -m)" = arm64 ]; then
-			say "Apple Silicon: full-system emulation preserves the sandbox and is substantially slower."
-		fi
+		say "Creating Haskap's private $GUEST_ARCH Linux VM (first run can take a while)."
 		# Render a private temporary template instead of granting forwards to
 		# every guest service. Its base template locator is Lima-managed.
 		VM_TMP="$(mktemp -d "${TMPDIR:-/tmp}/haskap-lima.XXXXXX")" ||
 			fail "Could not create the temporary VM template."
 		trap 'rm -rf "$VM_TMP"' EXIT
 		if ! limactl template yq template:_images/ubuntu-26.04 '.images | to_json' |
-			"$PY" -I "$SUPPORT" render-template "$ROOT/desktop/lima.yaml" "$VM_TMP/lima.yaml" "$SELECTED_PORT"; then
+			"$PY" -I "$SUPPORT" render-template "$ROOT/desktop/lima.yaml" "$VM_TMP/lima.yaml" "$SELECTED_PORT" "$GUEST_ARCH"; then
 			fail "Could not resolve a checked Ubuntu image. Update Lima and retry; no unchecked fallback image was used."
 		fi
 		limactl start --tty=false --name=haskap --mount-none --timeout=45m "$VM_TMP/lima.yaml" ||
@@ -124,12 +130,13 @@ if [ "$START_VM" = 1 ]; then
 	else
 		# Parse with Lima's own YAML evaluator; never treat grep as a YAML
 		# security check. This also catches manually added mounts.
-		SAFE="$(limactl template yq "$LIMA_HOME/haskap/lima.yaml" '(.arch == "x86_64") and (.vmType == "qemu") and (((.mounts // []) | length) == 0) and (.ssh.forwardAgent != true) and (.ssh.forwardX11 != true)')" ||
+		# GUEST_ARCH is one of the two fixed names above (Lima disables yq's env).
+		SAFE="$(limactl template yq "$LIMA_HOME/haskap/lima.yaml" '(.arch == "'"$GUEST_ARCH"'") and (.vmType == "vz") and (((.mounts // []) | length) == 0) and (.ssh.forwardAgent != true) and (.ssh.forwardX11 != true)')" ||
 			fail "Lima could not validate the existing haskap VM configuration. Update Lima and retry."
 		[ "$SAFE" = true ] ||
 			fail "The haskap VM has host mounts, forwarded SSH/X11, or an incompatible architecture. Refusing to start it; keep its data and inspect its Lima configuration."
 		if ! limactl template yq "$LIMA_HOME/haskap/lima.yaml" '.images | to_json' |
-			"$PY" -I "$SUPPORT" check-images; then
+			"$PY" -I "$SUPPORT" check-images "$GUEST_ARCH"; then
 			fail "The existing VM's guest image configuration is not verified. Keep its data and inspect its Lima configuration; nothing was started."
 		fi
 		# Lima parses and fills its own YAML. The helper validates one app
