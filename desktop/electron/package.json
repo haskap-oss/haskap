@@ -4,6 +4,7 @@
   "version": "0.2.0-alpha.1",
   "description": "Haskap's shared desktop host for its canonical local workspace",
   "author": "Haskap contributors",
+  "homepage": "https://github.com/haskap-oss/Haskap",
   "license": "MIT",
   "private": true,
   "main": "main.cjs",
@@ -80,7 +81,8 @@
           "Comment": "Local agent workspace",
           "StartupWMClass": "Haskap"
         }
-      }
+      },
+      "maintainer": "Haskap contributors"
     },
     "mac": {
       "target": [
