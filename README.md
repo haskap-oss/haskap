@@ -80,6 +80,41 @@ and local stand-ins. Other commands: `make ui` runs the UI in a terminal, and
 `make preflight` checks the configuration and the sandbox without model
 requests.
 
+## Preview and customize the interface
+
+Run `python3 scripts/ui_preview.py` and open `http://127.0.0.1:8870` to
+explore the real frontend with fictional records. Use `?preview=working`
+for the live-agent pipeline or `?preview=review` for a read-only review
+example. This preview does not execute agents, connect accounts, or change
+repositories. Export a portable copy with
+`python3 scripts/ui_preview.py --export preview/Preview-Haskap.html`;
+keep its generated `assets/` directory beside the HTML file.
+
+In **Settings → Appearance**, Visual style offers three quick preview tiles,
+twelve named themes, custom Accent/Background/Text colors, and fourteen font
+choices. Colors form one palette across the workspace. **Advanced** contains
+extra surface colors, heading fonts, reading size, density, glass, corners,
+sidebar width, and optional Aurora/Silk effects with color, intensity, cycle
+and pause controls. Fonts are local; the catalog in
+`harness/ui/page/00_font_catalog.js` lists the available faces.
+
+To move the actual interface, hold an empty part of a movable region for about
+550ms, or activate **Arrange workspace** in the header. Drag the grips to reorder
+welcome or run sections; sidebar and composer grips reveal edge targets.
+Arrow Up/Down moves a focused section or composer grip; Arrow Left/Right moves
+the sidebar. **Done** or Escape finishes. Layout controls live in the workspace,
+rather than in a Settings reorder list.
+
+Preferences save in this browser. **Reset appearance** restores the original
+visual design and ambient-effect defaults. These settings never change provider
+access, agent execution, review evidence, approval or Git permissions. Code and
+diffs retain their dedicated monospace font. Reduced motion and transparency
+preferences take priority over jiggle, glass and ambient effects.
+
+Frontend checks: `python3 -m unittest discover -s tests/ui_refresh -v`,
+`node tests/ui_refresh/check_ui.js`, `node tests/ui_refresh/check_appearance.js`
+and `node tests/ui_refresh/check_backdrop.js`.
+
 ## Documentation
 
 - [Getting started](docs/getting-started.md)

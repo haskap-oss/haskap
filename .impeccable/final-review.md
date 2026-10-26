@@ -1,0 +1,22 @@
+# Final review
+
+Disposition: **ship for user preview approval**. This does not authorize a push.
+
+A fresh independent reviewer inspected the current product/design records, the
+craft floor, thirteen actual UI captures, and the appearance, font catalog,
+pipeline and background implementations. No material finding warranted another
+UI edit or rebuild. Default effects remain off.
+
+The reviewed surfaces include desktop and mobile home, the 557px app panel,
+graphite glass, compact Appearance, direct arrangement, the running pipeline,
+the WebGL background and synthetic read-only review. The sign-in image was an
+earlier capture of that unchanged light surface.
+
+Browser checks separately verified press-and-hold entry, real pointer section
+reordering, keyboard shell placement, Done, brand-home navigation, persisted
+customization, local font loading, Silk WebGL output and Aurora/pipeline pause.
+Automated checks cover the real assembled scripts, UI behavior, validated local
+preferences, lifecycle cleanup, fixture APIs and bundled font provenance.
+
+The preview uses fictional records. These checks do not establish real model,
+VM or backend execution, or independently revalidate approval enforcement.
