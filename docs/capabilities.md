@@ -122,6 +122,10 @@ These work and are tested, but are less complete or less verified.
 * **Marking a pull request ready, merging it, and a direct commit to the
   default branch** (advanced), each a separate approval
   ([workflows.md](workflows.md#publishing)).
+* **Feedback from GitHub**: failed checks, unresolved review comments and
+  conflicts read from an open pull request, and a change request made from the
+  chosen items ([workflows.md](workflows.md#feedback-from-github)). Tested
+  against the local GitHub stand-in only.
 * **Kimi Platform API** ([providers.md](providers.md#kimi)).
 * **GLM Coding Plan**, through Claude Code to Z.ai; one Task Planner turn was
   sent to Z.ai on an earlier revision

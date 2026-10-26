@@ -1948,6 +1948,42 @@ Haskap pushes it only while the branch and the pull request are still at that
 commit (else `branch_diverged` or `head_moved`, and nothing is pushed). No new
 branch or pull request is opened for the revision (kind `follow_up_required`).
 
+### Feedback from GitHub
+
+Once a pull request is open, the **Approve** tab has a **Feedback on GitHub**
+section with what GitHub reports on it, read when the tab opens: each failed
+check (its conclusion, title, summary and output, with its link), each failed
+commit status, each unresolved review comment thread (file, line, author and
+the comments, with its link) and whether GitHub reports conflicts with the
+base. A check that passed, is running or was skipped, a resolved thread and a
+closed or merged pull request are not listed. When the review threads cannot
+be read (the token lacks access), the section says so and still shows the
+checks.
+
+Tick the items the revision should address, add your own words if you want,
+and press **Request changes from this feedback**. Haskap reads GitHub again
+and writes the change request itself: an instruction to address the feedback,
+then each ticked item quoted exactly with its link, then your words. That
+text is recorded as the feedback of an ordinary change request, with its
+source (the pull request, its head commit and the items by id;
+`source.kind = "github"` on the `changes_requested` record), and the revision
+starts as after **Request changes** ([Revisions](#review-and-approval)). The
+page sends item ids only; it never sends text that Haskap did not read from
+GitHub. An item GitHub no longer shows (a check that passed again, a thread
+resolved meanwhile, an unknown id) is refused (kind `feedback_changed`) and
+nothing is recorded; **Read GitHub again** shows what it reports now. One
+request id per press: a resend records nothing new.
+
+Nothing is sent to GitHub: Haskap does not reply to a comment, resolve a
+thread or re-run a check, and the revised candidate reaches the branch only
+after your fresh approval ([Revisions after
+publishing](#revisions-after-publishing)). Conflicts are shown but cannot be
+ticked: a revision starts from the reviewed candidate on the same base commit,
+so it cannot bring the change onto a base that moved; that needs a new run on
+the current base. What GitHub holds is written by other people and tools; the
+Task Planner receives it quoted as the feedback to address, not as
+instructions to Haskap.
+
 ### Failures, retries and restarts
 
 Haskap records each step before and after it, in the run's publication
