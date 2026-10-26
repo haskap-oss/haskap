@@ -20,82 +20,110 @@
    Haskap: a warm near-white ground, ink text, and the brand blue kept
    for the one primary action, links and focus. Manrope for text, bundled
    locally (assets/fonts, SIL OFL); code and diffs stay monospaced. */
-@font-face{font-family:"Manrope";src:url("/assets/fonts/Manrope-Variable.woff2") format("woff2");
-  font-weight:200 800;font-style:normal;font-display:swap}
+
+@font-face{font-family:Geist;src:url("/assets/fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Instrument Serif";src:url("/assets/fonts/InstrumentSerif-Italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
 /* .light-theme-vars: the light values on an element whatever the page's
    theme (the graph's PNG export is always light, page/graph.js). */
 :root,.light-theme-vars{
-  --bg:#FAF9F7; --panel:#F1EFEB; --raised:#ffffff; --side:#F4F2EE;
-  --ink:#151522; --dim:#52525e; --faint:#6a6a75;
-  --line:#E3E0DA; --line-soft:#ECE9E4;
-  --accent:#526B98; --link:#526B98; --on-accent:#ffffff;
-  /* The brand blue (#526B98): --accent-fill behind --on-accent text (5.4:1),
-     --accent for lines, focus and selection, --link for text (5.1:1 on --bg). */
-  --accent-fill:#526B98; --accent-hover:#475E87;
-  --accent-soft:rgba(82,107,152,.10); --accent-ring:rgba(82,107,152,.22);
+  --bg:#F3F4F3; --panel:#E9ECEB; --raised:#FBFCFB; --side:#F1F3F2;
+  --ink:#222A29; --dim:#58615F; --faint:#626C69;
+  --line:#D6DCD9; --line-soft:#E2E6E3;
+  --accent:#394F48; --link:#354F46; --on-accent:#FFF;
+  /* Mineral green is reserved for primary actions, selection and focus. Content
+     stays on opaque paper; only the sidebar and top navigation use glass. */
+  --accent-fill:#354B43; --accent-hover:#253C33;
+  --accent-soft:rgba(53,75,67,.07); --accent-ring:rgba(53,75,67,.16);
+  --chrome:rgba(255,255,255,.40); --chrome-line:rgba(255,255,255,.85);
+  --blush:#EBEFEB; --hero-accent:#354B43; --sage:#E1E9E2;
   --mark:url("/assets/haskap-symbol.png"); --mark-bg:transparent; --mark-pad:0;
   /* Operational status, apart from the brand: each --st-* is text at 4.5:1
      or more on --bg, --panel, --raised and --side, and is always shown with
      its glyph and word (page/status.js). Running is teal and a retry or
-     repetition raspberry, never the brand blue; --st-on is a glyph on a
+     repetition raspberry, distinct from the primary accent; --st-on is a glyph on a
      filled status disc. */
   --st-running:#077373; --st-retrying:#b02a68; --st-waiting:#8a5d00; --st-paused:#8a5d00;
   --st-warning:#8a5d00; --st-interrupted:#b34a0c; --st-blocked:#b42318; --st-failed:#ba2623;
   --st-completed:#137a4a; --st-planned:#62626d; --st-not-reached:#62626d; --st-skipped:#62626d;
   --st-on:#ffffff; --st-designer:#3a3ab0;
   --pend:#d4d4d8; --skip:#a1a1aa;
-  --bubble-me:#f3f3f3; --code:#f7f7f8; --code-ink:#1f2328;
-  --shadow-sm:0 1px 2px rgba(0,0,0,.06);
-  --shadow-md:0 4px 16px rgba(0,0,0,.06);
-  --shadow-lg:0 8px 32px rgba(0,0,0,.12);
+  --bubble-me:#E6EBE6; --code:#E9EDE9; --code-ink:#24312A;
+  --shadow-sm:0 3px 10px rgba(32,49,41,.04);
+  --shadow-md:0 14px 38px rgba(37,52,44,.055);
+  --shadow-lg:0 24px 70px rgba(32,49,41,.13);
   --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
-  --r-card:12px; --r-pill:999px; --r-box:10px; --r-ctl:7px;
+  --r-card:14px; --r-pill:999px; --r-box:12px; --r-ctl:9px;
   --round:#2f5fb3; --round-bg:rgba(47,95,179,.07);
+  --pearl-atmosphere:rgba(184,210,194,.52);
+  --pearl-cool-light:rgba(192,211,228,.46);
+  --pearl-sheen:rgba(255,255,255,.40);
+  --pearl-rim-shadow:rgba(83,112,96,.10);
+  --pearl-depth:rgba(39,68,53,.10);
+  --pearl-glass:rgba(255,255,255,.50);
+  --pearl-glint:rgba(255,255,255,.95);
 }
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
-  --bg:#1a1a1a; --panel:#212121; --raised:#252525; --side:#181818;
-  --ink:#ececec; --dim:#a8a8ae; --faint:#8e8e96;
-  --line:#2f2f33; --line-soft:#272729;
-  --accent:#8FA5CC; --link:#A9BCDD; --on-accent:#ffffff;
-  --accent-fill:#526B98; --accent-hover:#5A74A3;
-  --accent-soft:rgba(143,165,204,.14); --accent-ring:rgba(143,165,204,.30);
+  --bg:#141618; --panel:#202326; --raised:#24272B; --side:#1C1F22;
+  --ink:#ECEFF1; --dim:#BEC4C9; --faint:#ADB5BC;
+  --line:#464D54; --line-soft:#333A41;
+  --accent:#CDD5DD; --link:#D0DBE4; --on-accent:#20252A;
+  --accent-fill:#D0D7DE; --accent-hover:#E4E9EE;
+  --accent-soft:rgba(208,215,222,.10); --accent-ring:rgba(208,215,222,.20);
+  --chrome:rgba(31,35,40,.54); --chrome-line:rgba(229,235,241,.12);
+  --blush:#292E34; --hero-accent:#D0D7DE; --sage:#353E44;
   --mark-bg:transparent; --mark-pad:0;
   --st-running:#2ec4bd; --st-retrying:#f27aaf; --st-waiting:#d29922; --st-paused:#d29922;
-  --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#f85149; --st-failed:#f85149;
+  --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#FF7773; --st-failed:#FF7773;
   --st-completed:#3fb950; --st-planned:#9a9aa3; --st-not-reached:#9a9aa3; --st-skipped:#9a9aa3;
   --st-on:#151515; --st-designer:#9aa6f2;
   --pend:#3a3a40; --skip:#5a5a63;
-  --bubble-me:#2a2a2e; --code:#161616; --code-ink:#d8d8d8;
+  --bubble-me:#30363D; --code:#181C20; --code-ink:#E2E8ED;
   --shadow-sm:0 1px 2px rgba(0,0,0,.4);
   --shadow-md:0 4px 16px rgba(0,0,0,.35);
   --shadow-lg:0 8px 32px rgba(0,0,0,.5);
   --round:#7ea6ec; --round-bg:rgba(126,166,236,.09);
+  --pearl-atmosphere:rgba(87,100,113,.20);
+  --pearl-cool-light:rgba(72,90,109,.24);
+  --pearl-sheen:rgba(220,230,240,.07);
+  --pearl-rim-shadow:rgba(5,10,15,.32);
+  --pearl-depth:rgba(0,5,10,.30);
+  --pearl-glass:rgba(35,39,44,.62);
+  --pearl-glint:rgba(229,235,241,.25);
 }}
 :root[data-theme="dark"]{
-  --bg:#1a1a1a; --panel:#212121; --raised:#252525; --side:#181818;
-  --ink:#ececec; --dim:#a8a8ae; --faint:#8e8e96;
-  --line:#2f2f33; --line-soft:#272729;
-  --accent:#8FA5CC; --link:#A9BCDD; --on-accent:#ffffff;
-  --accent-fill:#526B98; --accent-hover:#5A74A3;
-  --accent-soft:rgba(143,165,204,.14); --accent-ring:rgba(143,165,204,.30);
+  --bg:#141618; --panel:#202326; --raised:#24272B; --side:#1C1F22;
+  --ink:#ECEFF1; --dim:#BEC4C9; --faint:#ADB5BC;
+  --line:#464D54; --line-soft:#333A41;
+  --accent:#CDD5DD; --link:#D0DBE4; --on-accent:#20252A;
+  --accent-fill:#D0D7DE; --accent-hover:#E4E9EE;
+  --accent-soft:rgba(208,215,222,.10); --accent-ring:rgba(208,215,222,.20);
+  --chrome:rgba(31,35,40,.54); --chrome-line:rgba(229,235,241,.12);
+  --blush:#292E34; --hero-accent:#D0D7DE; --sage:#353E44;
   --mark-bg:transparent; --mark-pad:0;
   --st-running:#2ec4bd; --st-retrying:#f27aaf; --st-waiting:#d29922; --st-paused:#d29922;
-  --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#f85149; --st-failed:#f85149;
+  --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#FF7773; --st-failed:#FF7773;
   --st-completed:#3fb950; --st-planned:#9a9aa3; --st-not-reached:#9a9aa3; --st-skipped:#9a9aa3;
   --st-on:#151515; --st-designer:#9aa6f2;
   --pend:#3a3a40; --skip:#5a5a63;
-  --bubble-me:#2a2a2e; --code:#161616; --code-ink:#d8d8d8;
+  --bubble-me:#30363D; --code:#181C20; --code-ink:#E2E8ED;
   --shadow-sm:0 1px 2px rgba(0,0,0,.4);
   --shadow-md:0 4px 16px rgba(0,0,0,.35);
   --shadow-lg:0 8px 32px rgba(0,0,0,.5);
   --round:#7ea6ec; --round-bg:rgba(126,166,236,.09);
+  --pearl-atmosphere:rgba(87,100,113,.20);
+  --pearl-cool-light:rgba(72,90,109,.24);
+  --pearl-sheen:rgba(220,230,240,.07);
+  --pearl-rim-shadow:rgba(5,10,15,.32);
+  --pearl-depth:rgba(0,5,10,.30);
+  --pearl-glass:rgba(35,39,44,.62);
+  --pearl-glint:rgba(229,235,241,.25);
 }
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);
-  font:16px/1.5 "Manrope",system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+  font:16px/1.5 "Geist",system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
   -webkit-font-smoothing:antialiased;
-  /* Manrope joins "--" into a dash. A flag, a command or a path is literal. */
+  /* Flags, commands and paths keep their literal character shapes. */
   font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
 a{color:var(--link)} a:hover{text-decoration-thickness:2px}
 /* Controls. Primary: solid, high contrast, one per place. Secondary (the
@@ -1372,6 +1400,8 @@ input.pick-search:focus{outline:2px solid var(--accent);outline-offset:-2px}
 .chain-foot button{min-height:40px}
 .chain-hint{flex:1 1 220px;min-width:0}
 @media (max-width:560px){.aprof{padding:14px 12px}.aprof-foot button{flex:0 0 auto}}
+/* Shared typography and browser surfaces. */
+body{font-family:"Geist",system-ui,sans-serif}::selection{background:var(--accent-ring);color:var(--ink)}input,textarea{caret-color:var(--link)}
 </style>
 
 <div class="app">

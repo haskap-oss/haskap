@@ -3,7 +3,7 @@
 #   table, the page's policy refuses anything from elsewhere, a real browser loading the
 #   page asks nothing of another origin, and every icon is made from the one logo.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The page's assets are the symbol, favicon, app icons and the bundled Manrope font. Every
+# The page's assets are the symbol, favicon, app icons and the bundled Geist font. Every
 #   icon is assets/logo.png at the top of the repository, cropped and scaled whole by
 #   scripts/brand/build_assets.py: transparent, in the logo's proportions, with nothing
 #   behind it. The UI serves a byte-for-byte copy of the logo.
@@ -73,7 +73,7 @@ def _referenced() -> set[str]:
 def test_every_asset_the_page_names_is_served_with_its_type(ui):
     refs = _referenced()
     assert {"/favicon.ico", "/assets/favicon.svg", "/assets/haskap-symbol.png",
-            "/assets/fonts/Manrope-Variable.woff2", "/assets/site.webmanifest"} <= refs
+            "/assets/fonts/Geist-Variable.woff2", "/assets/fonts/InstrumentSerif-Italic.woff2", "/assets/site.webmanifest"} <= refs
     for ref in sorted(refs):
         status, headers, body = _fetch(ui["base"] + ref)
         assert status == 200 and body, ref
@@ -188,7 +188,7 @@ def browser(test):
 
 
 # Checks in headless Chrome that every request the signed-in page makes (favicon and font
-#   included) goes to this server, Manrope is the font in use, and the title, brand text and
+#   included) goes to this server, Geist is the font in use, and the title, brand text and
 #   hidden symbol are right.
 @browser
 def test_a_browser_loading_the_page_asks_nothing_of_any_other_origin(ui, tmp_path):
@@ -203,7 +203,7 @@ def test_a_browser_loading_the_page_asks_nothing_of_any_other_origin(ui, tmp_pat
             await until(() => view.kind === 'none' && document.getElementById('thread').childElementCount);
             await document.fonts.ready;
             const mark = document.querySelector('[data-part=brand] > span');
-            return [document.fonts.check('800 16px Manrope'), getComputedStyle(document.body).fontFamily,
+            return [document.fonts.check('800 16px Geist'), getComputedStyle(document.body).fontFamily,
                     document.title, mark.getAttribute('aria-hidden'),
                     document.querySelector('[data-part=brand]').textContent.trim(),
                     performance.getEntriesByType('resource').map(r => r.name)];""")
@@ -214,9 +214,9 @@ def test_a_browser_loading_the_page_asks_nothing_of_any_other_origin(ui, tmp_pat
     finally:
         page.close()
     loaded, family, title, hidden, brand, _ = out
-    assert loaded and family.lstrip('"').startswith("Manrope"), family
+    assert loaded and family.lstrip('"').startswith("Geist"), family
     assert title == "Haskap" and brand == "Haskap" and hidden == "true"
-    assert any(r.split("?v=")[0].endswith("/assets/fonts/Manrope-Variable.woff2") for r in requests), requests
+    assert any(r.split("?v=")[0].endswith("/assets/fonts/Geist-Variable.woff2") for r in requests), requests
     assert all(r.startswith(ui["base"]) for r in requests + fav), requests + fav
 
 
