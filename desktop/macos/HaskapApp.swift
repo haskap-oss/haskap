@@ -3,7 +3,7 @@ import WebKit
 
 // A native macOS host for the real local application. The existing Linux
 // execution backend runs in its isolated Lima VM; no browser window is opened.
-@MainActor final class HaskapApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+@MainActor final class HaskapApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, NSMenuItemValidation {
     var window: NSWindow!
     var web: WKWebView!
     let setup = NSStackView()
@@ -24,8 +24,11 @@ import WebKit
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 820),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Haskap"
+        window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 720, height: 560)
         window.center()
+        window.setFrameAutosaveName("HaskapWorkspaceWindow")
+        _ = window.setFrameUsingName("HaskapWorkspaceWindow")
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         web = WKWebView(frame: .zero, configuration: config)
@@ -39,22 +42,93 @@ import WebKit
     }
     func makeMenu() {
         let menu = NSMenu()
-        let item = NSMenuItem(); menu.addItem(item)
-        let app = NSMenu(); item.submenu = app
-        for (title, action, key) in [("Start Haskap", #selector(start), "r"),
-            ("Show startup log", #selector(showLog), "l"), ("Stop backend and VM…", #selector(stopBackend), ""),
-            ("Rebuild backend…", #selector(rebuildBackend), ""),
-            ("Copy prerequisite command", #selector(copyInstall), "")] {
-            let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            entry.target = self; app.addItem(entry)
+        func addMenu(_ title: String) -> NSMenu {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: title); item.submenu = submenu; menu.addItem(item)
+            return submenu
         }
-        app.addItem(.separator())
-        app.addItem(withTitle: "Quit Haskap", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let edit = NSMenuItem(); menu.addItem(edit); let edits = NSMenu(title: "Edit"); edit.submenu = edits
-        edits.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edits.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edits.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        func command(_ parent: NSMenu, _ title: String, _ action: Selector, _ key: String = "", target: AnyObject? = nil) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = target; parent.addItem(item)
+        }
+        let appMenu = addMenu("Haskap")
+        command(appMenu, "About Haskap", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp)
+        appMenu.addItem(.separator())
+        command(appMenu, "Settings…", #selector(openSettings), ",", target: self)
+        appMenu.addItem(.separator())
+        command(appMenu, "Hide Haskap", #selector(NSApplication.hide(_:)), "h", target: NSApp)
+        let others = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        others.keyEquivalentModifierMask = [.command, .option]; others.target = NSApp; appMenu.addItem(others)
+        command(appMenu, "Show All", #selector(NSApplication.unhideAllApplications(_:)), target: NSApp)
+        appMenu.addItem(.separator())
+        command(appMenu, "Quit Haskap", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
+        let file = addMenu("File")
+        command(file, "New Conversation", #selector(newConversation), "n", target: self)
+        file.addItem(.separator())
+        command(file, "Close Window", #selector(NSWindow.performClose(_:)), "w")
+        let edit = addMenu("Edit")
+        command(edit, "Undo", Selector(("undo:")), "z")
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]; edit.addItem(redo)
+        edit.addItem(.separator())
+        command(edit, "Cut", #selector(NSText.cut(_:)), "x")
+        command(edit, "Copy", #selector(NSText.copy(_:)), "c")
+        command(edit, "Paste", #selector(NSText.paste(_:)), "v")
+        command(edit, "Select All", #selector(NSText.selectAll(_:)), "a")
+        let view = addMenu("View")
+        command(view, "Home", #selector(openHome), target: self)
+        let windows = addMenu("Window")
+        command(windows, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
+        command(windows, "Zoom", #selector(NSWindow.performZoom(_:)))
+        NSApp.windowsMenu = windows
+        let backend = addMenu("Runtime")
+        for (title, action) in [("Start / Reconnect", #selector(start)), ("Startup Log", #selector(showLog)),
+            ("Stop Backend and VM…", #selector(stopBackend)), ("Rebuild Backend…", #selector(rebuildBackend)),
+            ("Copy Prerequisite Command", #selector(copyInstall))] {
+            command(backend, title, action, target: self)
+        }
         NSApp.mainMenu = menu
+    }
+    // Native menu actions can only operate on the loaded, checked workspace.
+    // They expose no native API to page content and do not start the runtime.
+    static func workspaceScript(_ command: String) -> String? {
+        let target: String
+        switch command {
+        case "new": target = "#newchat"
+        case "settings": target = "#nav-settings"
+        case "home": target = "#brand-home"
+        default: return nil
+        }
+        return """
+        (() => {
+          const app = document.querySelector('.app');
+          const target = document.querySelector('\(target)');
+          if (!app || app.inert || app.hasAttribute('inert') || document.querySelector('.modal') || !target || target.disabled || target.getAttribute('aria-disabled') === 'true' || target.closest('[inert]')) return false;
+          target.click(); return true;
+        })()
+        """
+    }
+    func workspaceAvailable() -> Bool {
+        guard let web = web, window.contentView === web, let current = web.url, let base = bootURL else { return false }
+        return current.scheme == "http" && current.host == "127.0.0.1" && current.port == base.port
+    }
+    func workspaceCommand(_ command: String) {
+        guard workspaceAvailable(), let script = Self.workspaceScript(command) else { return }
+        window.makeKeyAndOrderFront(nil)
+        web.evaluateJavaScript(script, completionHandler: nil)
+    }
+    @objc func newConversation() { workspaceCommand("new") }
+    @objc func openSettings() { workspaceCommand("settings") }
+    @objc func openHome() { workspaceCommand("home") }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if [#selector(newConversation), #selector(openSettings), #selector(openHome)].contains(item.action) { return workspaceAvailable() }
+        if [#selector(start), #selector(stopBackend), #selector(rebuildBackend)].contains(item.action) { return process == nil }
+        return true
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        window.deminiaturize(nil)
+        window.makeKeyAndOrderFront(nil)
+        return true
     }
     func buildSetup() {
         for view in setup.arrangedSubviews { setup.removeArrangedSubview(view); view.removeFromSuperview() }
@@ -151,7 +225,7 @@ import WebKit
                 self.receive("\n")
                 self.process = nil
                 if finished.terminationStatus != 0 {
-                    self.status.stringValue = "Haskap could not start. Open Startup log for the error. If an older bundled backend is reported, finish active runs and choose Haskap → Rebuild backend. Your VM data is kept."
+                    self.status.stringValue = "Haskap could not start. Open Startup log for the error. If an older bundled backend is reported, finish active runs and choose Runtime → Rebuild Backend. Your VM data is kept."
                     self.showLog()
                     if self.quitAfterStop { self.quitAfterStop = false; NSApp.reply(toApplicationShouldTerminate: false) }
                 } else if self.quitAfterStop {
@@ -280,17 +354,25 @@ import WebKit
         }
         return .terminateCancel
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 @main struct HaskapMain {
     @MainActor static func main() {
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--workspace-script" {
+            guard let script = HaskapApp.workspaceScript(CommandLine.arguments[2]) else { exit(2) }
+            print(script); return
+        }
         if CommandLine.arguments.contains("--self-test") {
             let accepted = ["http://127.0.0.1:8765/", "http://127.0.0.1:8765/#setup=private"]
             let rejected = ["https://evil.example/", "http://127.0.0.1:80/", "http://user@127.0.0.1:8765/", "http://127.0.0.1:8765/?token=x", "http://127.0.0.1:8765/path", "file:///tmp/index.html"]
             precondition(accepted.allSatisfy { HaskapApp.appURL($0) != nil })
             precondition(rejected.allSatisfy { HaskapApp.appURL($0) == nil })
             precondition(HaskapApp.safeLog("Grant: http://127.0.0.1:8765/#setup=secret-token") == "Grant: http://127.0.0.1:8765/#setup=[private]")
-            print("Native URL and log privacy checks passed (2 accepted, 6 rejected, token redaction).")
+            precondition(HaskapApp.workspaceScript("new")?.contains("#newchat") == true)
+            precondition(HaskapApp.workspaceScript("settings")?.contains("#nav-settings") == true)
+            precondition(HaskapApp.workspaceScript("home")?.contains("#brand-home") == true)
+            precondition(HaskapApp.workspaceScript("shell") == nil)
+            print("Native URL, log privacy and workspace command allowlist checks passed.")
             return
         }
         let app = NSApplication.shared

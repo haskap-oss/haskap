@@ -477,8 +477,8 @@ def verify_packaged_image(backend: DockerBackend) -> None:
                              capture=True, check=False)
     actual = (result.stdout or "").strip()
     if result.returncode or actual != expected:
-        raise DesktopError("This Mac has an older Haskap backend image. It was not stopped or replaced. "
-                           "Finish any active runs, then choose Haskap > Rebuild backend in the Mac app. "
+        raise DesktopError("This installation has an older Haskap backend image. It was not stopped or replaced. "
+                           "Finish any active runs, then choose the app’s Rebuild Backend action. "
                            "That confirmed action rebuilds the bundled UI and preserves VM data.")
 
 

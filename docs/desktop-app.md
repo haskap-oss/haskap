@@ -17,7 +17,7 @@ The current Electron host/build configuration and pure policy tests can be check
 
 ## Start and stop deliberately
 
-Installation, packaging and opening the shared startup window do not start a backend. Choose **Start Haskap** to initialize/start it; first setup can download dependencies. There is no login item or scheduled auto-start. Existing data is preserved. When a source fingerprint reports an older container image, finish active work and choose **Haskap → Rebuild backend…**. The app asks before stop/build/restart and preserves the data volume; normal startup never silently rebuilds a running backend. Closing the shared workspace window leaves existing backend work available; choose **Haskap → Stop backend** after finishing active work to release its resources. The Mac adapter also stops its private VM. Windows' shared Docker/WSL engine may remain active for other applications and must be stopped through its own controls when appropriate.
+Installation, packaging and opening the shared startup window do not start a backend. Choose **Start Haskap** to initialize/start it; first setup can download dependencies. There is no login item or scheduled auto-start. Existing data is preserved. When a source fingerprint reports an older container image, finish active work and choose **Backend → Rebuild backend…**. The app asks before stop/build/restart and preserves the data volume; normal startup never silently rebuilds a running backend. Closing the shared workspace window leaves existing backend work available; choose **Backend → Stop backend…** after finishing active work to release its resources. The Mac adapter also stops its private VM. Windows' shared Docker/WSL engine may remain active for other applications and must be stopped through its own controls when appropriate.
 
 Leave the app installed and the runtime stopped when it is not needed. Do not delete a VM or Docker volume merely to stop it.
 
@@ -77,3 +77,7 @@ python3 -m unittest discover -s tests/ui_refresh -v
 ```
 
 The desktop tests cover origin/scheme refusal, bootstrap-grant redaction, renderer isolation preferences, native/fallback platform selection, argument-array launch behavior, architecture refusal and package/icon configuration. Platform installers and real Linux isolation must still be exercised on the target computers before a release is called supported end to end.
+
+## Desktop navigation
+
+Native File menus provide New Conversation (**⌘N / Ctrl+N**). Settings uses **⌘, / Ctrl+,**, in the Mac application menu or the Windows/Linux File menu. Home uses the existing workspace home control. Edit and Window menus follow platform conventions; backend start/stop/rebuild actions remain separate and have no keyboard accelerators. Browser reload/developer-tool entries are omitted from the shared View menu. Commands remain unavailable outside the current loaded workspace and follow its sign-in, modal and disabled-control guards. The visual design and backend approval flow are unchanged. See the native Mac guide for its Dock/window lifecycle and **Runtime** menu.

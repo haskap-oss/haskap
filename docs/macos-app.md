@@ -11,12 +11,12 @@ The app is ad-hoc signed for local execution. It is **not Developer ID signed or
    ```bash
    brew install lima python
    ```
-3. Return to Haskap and click **Start Haskap**. The app does not install these tools automatically. It creates Haskap's private Linux VM and builds the execution backend on first start. Use **Haskap → Show startup log** to follow progress.
+3. Return to Haskap and click **Start Haskap**. The app does not install these tools automatically. It creates Haskap's private Linux VM and builds the execution backend on first start. Use **Runtime → Startup Log** to follow progress.
 4. When ready, the real Haskap interface opens inside the app. Finish owner setup and configure your model providers. No browser URL needs to be copied.
 
 The download does not include a preinstalled Linux image, Python environment or model credentials. First setup requires internet access and can take a long time. The Linux VM runs at the Mac's own architecture (aarch64 on Apple Silicon, x86-64 on Intel) with Lima's `vz` type, which uses Apple's Virtualization.framework, so there is no CPU emulation. Agents still run in Linux, not natively on macOS. ARM64 Linux support is new and has not been verified end to end. A VM from an earlier version that emulated x86-64 with QEMU is refused, with instructions to move it aside or delete it; it cannot be converted. Startup errors are shown in the app rather than presented as a working backend.
 
-Haskap's data lives in its existing private Lima area at `~/Library/Application Support/Haskap/lima`. Mac folders, the SSH agent and the host Docker socket are not shared into it. Repositories must be cloned inside Haskap. Nothing starts at login or until you click **Start Haskap**. Choose **Haskap → Stop backend and VM…** to release VM memory; the app asks before interrupting active work. Quitting while the VM is running offers **Stop VM and quit**, **Leave running and quit**, or **Cancel**. Stopping preserves the data volume. Do not delete the VM to stop it.
+Haskap's data lives in its existing private Lima area at `~/Library/Application Support/Haskap/lima`. Mac folders, the SSH agent and the host Docker socket are not shared into it. Repositories must be cloned inside Haskap. Nothing starts at login or until you click **Start Haskap**. Choose **Runtime → Stop Backend and VM…** to release VM memory; the app asks before interrupting active work. Quitting while the VM is running offers **Stop VM and quit**, **Leave running and quit**, or **Cancel**. Stopping preserves the data volume. Do not delete the VM to stop it.
 
 The native host preserves the upstream owner sign-in, same-origin, review and Git approval behavior. Setup grants are passed directly into the embedded window and redacted from its visible startup log. External provider/documentation links can open your normal browser; the Haskap workspace itself stays in its app window.
 
@@ -28,7 +28,7 @@ The full setup remains the default. For a smaller first install, explicitly sele
 
 ## Update an existing Mac backend
 
-A prior ZIP installation can leave an older backend image in the private VM. The app checks its bundled source fingerprint against the image before starting; a mismatch is refused without stopping or replacing an existing run. Finish all active runs, choose **Haskap → Rebuild backend…**, and explicitly confirm **Stop and rebuild**. This stops the old backend, builds the source and UI bundled in this app, and starts it again. The VM data volume is preserved. Normal startup never silently replaces a running backend.
+A prior ZIP installation can leave an older backend image in the private VM. The app checks its bundled source fingerprint against the image before starting; a mismatch is refused without stopping or replacing an existing run. Finish all active runs, choose **Runtime → Rebuild Backend…**, and explicitly confirm **Stop and rebuild**. This stops the old backend, builds the source and UI bundled in this app, and starts it again. The VM data volume is preserved. Normal startup never silently replaces a running backend.
 
 ## Build from source
 
@@ -45,3 +45,9 @@ The isolated `desktop/macos/runtime` support originates in the supplied macOS di
 ## Verification limits
 
 The build can verify native compilation, universal architecture, bundle metadata/icon, source inclusion and host/runtime parser tests without provisioning Linux. A successful build does not prove first-time VM provisioning, real owner email, provider sign-in or an agent run. Those require a real first start with the listed prerequisites. The app presents missing prerequisites honestly and preserves VM data after failed startup.
+
+## Mac app controls
+
+Use **⌘N** for New Conversation and **⌘,** for Settings once the workspace is open. **View → Home** returns to the existing home view. These controls follow the existing sign-in and modal guards; they do not start agents or the runtime. Edit provides standard Undo, Redo, Cut, Copy, Paste and Select All. Runtime lifecycle actions have no keyboard accelerators, so **⌘R** no longer starts or reconnects a backend.
+
+Closing the main window keeps Haskap and any running work available. Click its Dock icon to reopen the same window; its size and position are remembered. **⌘Q** quits, using the existing prompt to stop the VM or leave it running. Closing a window is not a request to stop an agent run.

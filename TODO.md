@@ -41,3 +41,9 @@ Canonical checkout: `work/pearl` beneath the task workspace. Preview: `outputs/p
 - Theme carousel navigation refreshes after a layout resize or delayed insertion, and its previous resize observer is disconnected when Appearance is remounted.
 - Tab closes workspace visibility menus through the normal focus-return path before continuing keyboard navigation.
 - Validation: 27 UI tests (including 44 appearance checks) and 14 desktop tests passed. Browser checks retained focus on a usable control after tabbing out of the menu. These source fixes do not update or restart the installed app or VM.
+
+## Desktop behavior pass
+
+- Native File/Settings/Home commands now follow desktop conventions, using the existing workspace controls and sign-in/modal guards. Runtime lifecycle actions have no accelerators; Cmd+R no longer starts a backend. Edit/Window menus support platform conventions.
+- Native Mac window size/position are retained; closing keeps the app available and Dock reopening restores its window. Quit retains the existing explicit VM-stop choice. The current visual design is preserved.
+- Checked without starting a VM: signed Apple Silicon preview build, native URL/command self-tests, 23 Mac packaging/bootstrap/command tests and 19 shared desktop tests. Installed app replacement is separate; no existing app/runtime was restarted by these checks.

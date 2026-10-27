@@ -2,7 +2,7 @@
 # Explicit user-confirmed update; never invoked as part of normal startup.
 set -euo pipefail
 [ "${1:-}" = --confirmed-no-active-runs ] || {
-  printf '%s\n' 'Finish active runs, then use Haskap > Rebuild backend and confirm.' >&2
+  printf '%s\n' 'Finish active runs, then use the app’s Rebuild Backend action and confirm.' >&2
   exit 2
 }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

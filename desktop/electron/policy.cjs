@@ -10,5 +10,19 @@ function backendResource(raw,origin){if(backendNavigation(raw,origin))return tru
 function externalURL(raw){try{const url=new URL(raw);return url.protocol==='https:'&&!url.username&&!url.password?url:null;}catch{return null;}}
 function redact(text){return String(text).replace(/(#(?:setup|token|grant)=)[^\s]+/gi,'$1[private]').replace(/([?&](?:token|access_token|code|password)=)[^\s&]+/gi,'$1[private]');}
 function bootLink(text){const candidates=String(text).match(/http:\/\/127\.0\.0\.1:\d+(?:\/[^\s<>"']*)?/g)||[];for(const raw of candidates.reverse()){const value=/^http:\/\/127\.0\.0\.1:\d+$/.test(raw)?raw+'/':raw;const url=backendURL(value);if(url&&url.pathname==='/'&&!url.search)return url.href;}return null;}
+// Fixed scripts use existing UI controls, never a renderer bridge or backend command.
+function clickWorkspaceControl(selector){
+  const app=document.querySelector('.app');
+  if(!app||app.inert||app.hasAttribute('inert')||document.querySelector('.modal'))return false;
+  const control=document.querySelector(selector);
+  if(!control||control.disabled||control.getAttribute('aria-disabled')==='true'||control.closest('[inert]'))return false;
+  control.click();return true;
+}
+const WORKSPACE_COMMAND_SCRIPTS=Object.freeze({
+  newConversation:'('+clickWorkspaceControl.toString()+')('+JSON.stringify('#newchat')+')',
+  settings:'('+clickWorkspaceControl.toString()+')('+JSON.stringify('#nav-settings')+')',
+  home:'('+clickWorkspaceControl.toString()+')('+JSON.stringify('#brand-home')+')'
+});
+function workspaceCommandScript(command){return Object.hasOwn(WORKSPACE_COMMAND_SCRIPTS,command)?WORKSPACE_COMMAND_SCRIPTS[command]:null;}
 const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false});
-module.exports={STARTUP,backendURL,startupURL,backendNavigation,backendResource,externalURL,redact,bootLink,WORKSPACE_PREFERENCES};
+module.exports={STARTUP,backendURL,startupURL,backendNavigation,backendResource,externalURL,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};
