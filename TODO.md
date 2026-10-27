@@ -5,9 +5,18 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
 ## Finish next
 
 - Validate owner/provider setup, attachments/downloads and an agent run on the Mac's native arm64 VM. Backend first start, the full install and the sandbox probe are verified (below); these are **not**. The owner setup needs the user's own Gmail and passwords. Agents still run in Linux, now in a native-architecture VM: do not claim native macOS agent execution. Never bypass confinement checks.
-- Run the full test suite on ARM64 Linux (inside the Mac VM's container: set `HASKAP_TEST_ISOLATED_TOOLCHAINS=/home/haskap/haskap-data/toolchains`). The security suite was started there at commit time; its result is not recorded here.
+- Run the full test suite on ARM64 Linux (inside the Mac VM's container: set `HASKAP_TEST_ISOLATED_TOOLCHAINS=/home/haskap/haskap-data/toolchains`). The security suite on aarch64: 1012 passed, 7 failed, 26 errors, 3 skipped. The errors are in `tests/security/test_check_network.py` (every network-kind case) and `test_checkout_data_hidden_under_another_root.py`; the 7 failures' names were not kept. A second run to get the reasons was killed (exit 137, likely out of memory in the 4 GiB VM). Re-run with more VM memory and fix or explain each one.
 - The unused x86-64 QEMU VM was moved to `~/Library/Application Support/Haskap/haskap-x86-qemu-unused`. It never finished booting and holds no work; delete it when the user agrees.
 - Linux Electron packages and the Windows Docker path are still x86-64 only.
+
+## Known problems in the Mac app (reported by the user, not yet investigated)
+
+The backend runs in Linux inside the VM, but the person uses it from a Mac app. Parts of the UI and backend still assume they run on the same Linux computer as the person.
+
+- **Connectors don't work.** Not yet diagnosed. A likely cause: sign-ins and connectors that use a local callback or a local server (Claude subscription, Codex/ChatGPT, Kimi Code device sign-in, GitHub, other OAuth flows) listen on ports inside the VM. The VM forwards only the app's port (8765) and ignores every other guest port by design, so the browser on the Mac can't reach them. Check each connector's flow and decide, per flow, whether to forward that one port or change the flow. Never open a catch-all forward.
+- **Commands shown in the UI are Linux commands.** Setup and troubleshooting text tells the person to run `./setup.sh`, `./setup.sh link`, `sudo apt-get …` and so on. On the Mac those must run inside the VM's container, so the person can't run them as written. The Mac app needs its own wording or buttons (for example Haskap > Rebuild backend, or a menu item for a fresh setup link), or the UI must know it runs behind the desktop app (`HASKAP_DESKTOP_CONTAINER=1` is already set in the container).
+- **Addresses and hosts are wrong.** The user reports that things are "not on 127.0.0.1" and some behaviour is wrong because of it. Inside the container the server is on the container's loopback, reached through Docker's port publish and Lima's forward. Links, origins, redirect URLs or "open in browser" addresses that the backend builds from its own view of the host may not match what the Mac sees. Audit every place the backend builds a URL or checks an origin (sign-in callbacks, setup links, CORS/origin checks, links to local servers for previews, CAD viewer, browser checks) under the Mac app.
+- Overall: test the Mac app as a person would, from owner setup through a connector sign-in and an agent run, and list each Linux-only assumption found.
 
 ## Already verified
 
