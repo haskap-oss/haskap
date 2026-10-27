@@ -52,7 +52,7 @@
     return out;
   }
   let prefs; try { const saved=JSON.parse(localStorage.getItem(KEY)||'null');prefs=validate(saved);if(saved?.version===1&&saved.palette!=='universal')try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){} } catch (_) { prefs=defaults(); }
-  let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null;
+  let host=null, status=null, drag=null, editing=false, hold=null, visibilityMenu=null, menuOpener=null, carouselResizeObserver=null;
   const make=(tag,cls,text)=>{const n=document.createElement(tag); if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const style=make('style'); style.id='appearance-studio-css'; document.head.append(style);
   const live=make('style'); live.id='appearance-studio-live'; document.head.append(live);
@@ -226,7 +226,7 @@
     for(const hidden of prefs.hidden)item('Show '+labelOf[hidden],()=>setHidden(hidden,false));
     if(prefs.hidden.length>1)item('Show all hidden sections',()=>{closeVisibilityMenu(false);prefs.hidden=[];persist('All workspace sections shown.');const announcement=document.querySelector('#announce');if(announcement)announcement.textContent='All workspace sections shown.';focusWorkspaceHeader();});
     if(!menu.children.length){closeVisibilityMenu();return;}
-    menu.onkeydown=event=>{const buttons=Array.from(menu.children),index=buttons.indexOf(document.activeElement),next=event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:event.key==='Home'?0:event.key==='End'?buttons.length-1:null;if(next!==null){event.preventDefault();buttons[next].focus();}else if(event.key==='Tab')closeVisibilityMenu(false);};
+    menu.onkeydown=event=>{const buttons=Array.from(menu.children),index=buttons.indexOf(document.activeElement),next=event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:event.key==='Home'?0:event.key==='End'?buttons.length-1:null;if(next!==null){event.preventDefault();buttons[next].focus();}else if(event.key==='Tab')closeVisibilityMenu();};
     document.body.append(menu);const rect=opener.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(rect.left,(window.innerWidth||1000)-260))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+8,(window.innerHeight||800)-menu.getBoundingClientRect().height-8))+'px';menu.children[0].focus();
   }
   function decorate(){
@@ -276,7 +276,7 @@
     function refresh(){const value=backdrop.get();controls.effect.value=value.effect;controls.intensity.input.value=value.intensity*100;controls.intensity.out.textContent=Math.round(value.intensity*100)+'%';controls.speed.input.value=value.speed;controls.speed.out.textContent=value.speed+' seconds';controls.pause.checked=value.paused;value.colors.forEach((color,i)=>{controls.colors[i].picker.value=color;controls.colors[i].hex.value=color;});}
     sec.append(grid,colorgrid);container.append(sec);refresh();let unsubscribe=null;if(backdrop.subscribe)unsubscribe=backdrop.subscribe(()=>{if(sec.isConnected===false){unsubscribe?.();return;}refresh();});
   }
-  function mount(container){host=make('div','appearance-studio');container.append(host);
+  function mount(container){carouselResizeObserver?.disconnect();carouselResizeObserver=null;host=make('div','appearance-studio');container.append(host);
     const fontOptions=Object.keys(FONTS).map(id=>[id,FONT_LABELS[id]]),editors=[],tiles=[];
     const overview=make('section','as-overview'),heading=make('div','as-theme-heading'),tools=make('div','as-theme-tools'),currentTheme=make('span','as-theme-current');heading.append(make('h3',null,'Visual style'),tools);tools.append(currentTheme);overview.append(heading);
     const previews=make('div','as-theme-previews');previews.setAttribute('role','group');previews.setAttribute('aria-label','Theme previews');
@@ -284,6 +284,8 @@
     function updateScroll(){const left=previews.scrollLeft||0,max=Math.max(0,(previews.scrollWidth||0)-(previews.clientWidth||0));previous.disabled=left<=1;next.disabled=max-left<=1;}
     function scrollThemes(direction){const amount=Math.max(previews.clientWidth||0,240)*.85*direction;if(previews.scrollBy)previews.scrollBy({left:amount,behavior:window.matchMedia?.('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});else previews.scrollLeft=Math.max(0,(previews.scrollLeft||0)+amount);updateScroll();}
     previous.onclick=()=>scrollThemes(-1);next.onclick=()=>scrollThemes(1);previews.addEventListener('scroll',updateScroll,{passive:true});
+    // Layout can change without scrolling (window resize or a newly inserted Settings view).
+    if(window.ResizeObserver){carouselResizeObserver=new window.ResizeObserver(updateScroll);carouselResizeObserver.observe(previews);}
 
     for(const id of Object.keys(PRESETS)){const button=make('button','as-theme-tile');button.type='button';button.setAttribute('aria-label','Apply '+THEME_LABELS[id]+' theme');const preview=make('span','as-theme-preview'),palette=PRESETS[id];preview.setAttribute('aria-hidden','true');preview.style.background=palette[0];const nav=make('span','as-theme-mini-nav');nav.style.background=palette[3];const content=make('span','as-theme-mini-content');for(const width of [48,72,60]){const line=make('span');line.style.width=width+'%';line.style.background=palette[1];content.append(line);}preview.append(nav,content);button.append(preview,make('span','as-theme-name',THEME_LABELS[id]));button.onclick=()=>chooseTheme(id);button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();const target=tiles[to].button;target.focus();target.scrollIntoView?.({block:'nearest',inline:'nearest',behavior:window.matchMedia?.('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});};tiles.push({id,button});previews.append(button);}overview.append(previews);host.append(overview);
     const group=make('div','as-primary-group');group.setAttribute('aria-label','Visual style controls');

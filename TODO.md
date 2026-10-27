@@ -34,3 +34,10 @@ The backend runs in Linux inside the VM, but the person uses it from a Mac app. 
 ## Local locations
 
 Canonical checkout: `work/pearl` beneath the task workspace. Preview: `outputs/pearl/Preview.html`. Native app installation screenshot: `outputs/screenshots/macos-installed.png`.
+
+## Small UI/desktop bugs fixed
+
+- Shared desktop startup failures and completed diagnostics retain their result instead of being overwritten by generic ready/finished messages. A successful retry clears the old failure.
+- Theme carousel navigation refreshes after a layout resize or delayed insertion, and its previous resize observer is disconnected when Appearance is remounted.
+- Tab closes workspace visibility menus through the normal focus-return path before continuing keyboard navigation.
+- Validation: 27 UI tests (including 44 appearance checks) and 14 desktop tests passed. Browser checks retained focus on a usable control after tabbing out of the menu. These source fixes do not update or restart the installed app or VM.
