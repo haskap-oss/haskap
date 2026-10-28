@@ -13,6 +13,9 @@ import WebKit
     var pending = ""
     var bootURL: URL?
     var logWindow: NSWindow?
+    var logChunks: [String] = []
+    var logFlushScheduled = false
+    var workspaceFailureVisible = false
     var quitAfterStop = false
     let lightweight = NSButton(checkboxWithTitle: "Lightweight setup: skip optional toolchains, browser, CAD and document tools", target: nil, action: nil)
     let install = "brew install lima python"
@@ -262,11 +265,42 @@ import WebKit
               parts.query == nil, parts.path == "/" || parts.path.isEmpty else { return nil }
         return parts.url
     }
+    // Build output can arrive in thousands of short lines. Batch UI updates
+    // instead of laying out and scrolling NSTextView for every line, and keep
+    // a bounded recent tail even when the startup log has never been opened.
     func append(_ text: String) {
-        log.textStorage?.append(NSAttributedString(string: text))
-        log.scrollToEndOfDocument(nil)
+        logChunks.append(text)
+        guard !logFlushScheduled else { return }
+        logFlushScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.flushLog() }
+    }
+    nonisolated static func retainedLog(_ text: String, limit: Int = 200_000) -> String {
+        let source = text as NSString
+        guard source.length > limit else { return text }
+        let start = source.length - limit
+        let newline = source.range(of: "\n", options: [], range: NSRange(location: start, length: limit))
+        if newline.location != NSNotFound { return source.substring(from: NSMaxRange(newline)) }
+        // A single long line is unusual but still bounded. Preserve Unicode
+        // character boundaries if the cut falls inside a composed character.
+        let character = source.rangeOfComposedCharacterSequence(at: start)
+        let boundary = character.location == start ? start : NSMaxRange(character)
+        return source.substring(from: boundary)
+    }
+    func flushLog() {
+        logFlushScheduled = false
+        guard !logChunks.isEmpty else { return }
+        let text = logChunks.joined(); logChunks.removeAll(keepingCapacity: true)
+        guard let storage = log.textStorage else { return }
+        storage.beginEditing()
+        storage.append(NSAttributedString(string: text))
+        if storage.length > 200_000 {
+            storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: Self.retainedLog(storage.string))
+        }
+        storage.endEditing()
+        if logWindow?.isVisible == true { log.scrollToEndOfDocument(nil) }
     }
     @objc func showLog() {
+        flushLog()
         if logWindow == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 520), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             w.title = "Haskap startup log"; w.isReleasedWhenClosed = false
@@ -276,6 +310,27 @@ import WebKit
             scroll.documentView = log; w.contentView = scroll; logWindow = w
         }
         logWindow?.makeKeyAndOrderFront(nil)
+    }
+    func reportWorkspaceFailure(_ message: String) {
+        append(Self.safeLog(message) + "\n")
+        guard window.contentView === web, !workspaceFailureVisible else { return }
+        workspaceFailureVisible = true
+        let alert = NSAlert()
+        alert.messageText = "Haskap's workspace connection was interrupted"
+        alert.informativeText = message + "\n\nThe backend has not been restarted or stopped. When ready, choose Runtime → Start / Reconnect. The app will not reload your workspace automatically."
+        alert.addButton(withTitle: "OK")
+        alert.beginSheetModal(for: window) { _ in self.workspaceFailureVisible = false }
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        reportWorkspaceFailure("The Mac web content process ended.")
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        reportWorkspaceFailure("The local workspace could not load: " + error.localizedDescription)
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        reportWorkspaceFailure("The local workspace connection failed: " + error.localizedDescription)
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
@@ -372,7 +427,16 @@ import WebKit
             precondition(HaskapApp.workspaceScript("settings")?.contains("#nav-settings") == true)
             precondition(HaskapApp.workspaceScript("home")?.contains("#brand-home") == true)
             precondition(HaskapApp.workspaceScript("shell") == nil)
-            print("Native URL, log privacy and workspace command allowlist checks passed.")
+            let longLog = String(repeating: "old build output\n", count: 20_000) + "latest failure\n"
+            let keptLog = HaskapApp.retainedLog(longLog)
+            precondition(keptLog.utf16.count <= 200_000 && keptLog.hasSuffix("latest failure\n"))
+            let unicodeLog = HaskapApp.retainedLog(String(repeating: "👩🏽‍💻", count: 50_000), limit: 31)
+            precondition(unicodeLog == String(repeating: "👩🏽‍💻", count: unicodeLog.count))
+            precondition(unicodeLog.utf16.count <= 31)
+            let combiningLog = "a" + String(repeating: "\u{0301}", count: 250_000)
+            precondition(HaskapApp.retainedLog(combiningLog, limit: 31).utf16.count <= 31)
+            precondition(HaskapApp.retainedLog("short output\n") == "short output\n")
+            print("Native URL, log privacy, workspace allowlist and bounded Unicode log checks passed.")
             return
         }
         let app = NSApplication.shared

@@ -1294,10 +1294,10 @@ a.aprow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;backgr
 .ar-more{font-size:12.5px;color:var(--faint)} .ar-more .kb{font-size:11px;padding:0 5px}
 .ar-go{color:var(--faint);font-size:18px;line-height:1}
 /* States: Saved, Unsaved changes and Not set look different, not only say so. */
-.ar-state{justify-self:start;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:var(--r-pill);border:1px solid transparent;white-space:nowrap}
+.ar-state{display:inline-flex;align-items:center;justify-content:center;text-align:center;align-self:center;justify-self:start;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:var(--r-pill);border:1px solid transparent;white-space:nowrap}
 .ar-state.saved{color:var(--st-completed);border-color:currentColor}
 .ar-state.unsaved{color:var(--on-accent);background:var(--st-warning);border-color:var(--st-warning)}
-.ar-state.empty{color:var(--faint);border:1px dashed var(--line)}
+.ar-state.unset{color:var(--faint);border:1px dashed var(--line)}
 a.aprow[data-state=unsaved]{box-shadow:inset 1px 0 0 var(--st-warning)}
 /* Subscription and API: a small badge, the two clearly apart. */
 .kb{display:inline-block;font-size:11.5px;font-weight:600;line-height:1.5;padding:0 7px;border-radius:var(--r-pill);white-space:nowrap;letter-spacing:.01em}
@@ -1575,7 +1575,9 @@ textarea,input{caret-color:var(--accent)}
 
 /* A compact new-conversation welcome: one mark, a local-time greeting, and explicit setup pills. */
 .main:has([data-part=welcome]) > .hdr .title:empty{display:none}
-.empty .welcome-logo{display:block;width:72px;height:72px;object-fit:contain;margin:0 0 16px}
+.empty .welcome-intro{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
+.empty .welcome-logo{display:block;width:72px;height:72px;object-fit:contain;margin:0 auto 16px}
+.empty .welcome-intro h2{width:100%;margin-inline:auto;text-align:center;text-wrap:balance}
 .empty h2{font-size:clamp(34px,3.4vw,48px);line-height:1.16;max-width:28ch;margin-bottom:0;overflow-wrap:anywhere}
 .empty .steps{display:flex;flex-direction:row;flex-wrap:wrap;gap:10px;border:0;margin-top:28px}
 .empty .step{flex:1 1 190px;min-width:0;display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px 9px;padding:13px 16px;border:1px solid var(--line)!important;border-radius:22px;background:var(--pearl-glass);align-items:start}
@@ -2953,6 +2955,8 @@ async function loadSidebar(quiet){
   // page's scripts are still loading, and projSet is called only once the answers are in.
   const [{runs}, {sessions}, convs] = await Promise.all([api('/api/runs'), api('/api/sessions'),
     api('/api/conversations').catch(() => null)]);
+  // A background poll that completed after the window hid waits for its next visible refresh.
+  if (quiet && document.hidden) return;
   // The poll's read (quiet) draws nothing when the answers and what is open are as last drawn.
   const k = JSON.stringify([runs, sessions, convs, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
@@ -3293,6 +3297,8 @@ function paintGithub(){
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !metaLoaded) return;
   Promise.all([loadMeta(), loadGithub()]).then(() => { if (view.kind === 'none' && !paintSteps()) render(); });
+  // Catch up immediately on return; hidden windows do not poll or repaint.
+  poll(); pollStream();
 });
 // After Disconnect: what Haskap removed, what it kept, and the one step that is GitHub's (revoking
 // the token there, at the server's r.revoke_url).
@@ -5119,7 +5125,7 @@ function profileRow(p){
   const cmTag = typeof contextRowTag === 'function' ? contextRowTag(p) : null; if (cmTag) route.append(cmTag);
   // A custom agent that is disabled or cannot be used says so (page/myagents.js).
   const caTag = typeof customRowTag === 'function' ? customRowTag(p) : null; if (caTag) who.append(caTag);
-  const st = el('span', 'ar-state ' + state, PROFILE_STATE_LABEL[state]); st.id = 'aprow-state-' + p.id;
+  const st = el('span', 'ar-state ' + (state === 'empty' ? 'unset' : state), PROFILE_STATE_LABEL[state]); st.id = 'aprow-state-' + p.id;
   const go = el('span', 'ar-go', '›'); go.setAttribute('aria-hidden', 'true');
   a.append(who, route, st, go);
   a.onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); profilesScroll = $('#chat').scrollTop; open('profiles', '', p.id); };
@@ -5273,7 +5279,7 @@ function drawProfileEditor(page, p, opts){
   const dirty = () => chainDirty() || !!(ws && ws.dirty()) || !!(net && net.dirty()) || !!(cm && cm.dirty()) || !!(det && det.dirty());
   // Sets the editor's data-state, status line and state mark.
   const show = (state, text) => { c.dataset.state = state; status.textContent = text;
-    mark.className = 'ar-state ' + (state === 'error' || state === 'saving' ? 'unsaved' : state);
+    mark.className = 'ar-state ' + (state === 'error' || state === 'saving' ? 'unsaved' : state === 'empty' ? 'unset' : state);
     mark.textContent = PROFILE_STATE_LABEL[state] || PROFILE_STATE_LABEL.unsaved; c.classList.toggle('dirty', state === 'unsaved' || state === 'error'); };
   // The saved chain's status (the server's routing decision), shown while
   // nothing unsaved is in the editor: a draft is judged when it is saved.
@@ -13323,20 +13329,20 @@ let streaming = false;
 // working bubble, one request at a time; when the turn is done, the conversation is read again and
 // drawn. Errors are ignored: the next call retries.
 async function pollStream(){
-  if (streaming || view.kind !== 'session') return;
+  if (document.hidden || streaming || view.kind !== 'session') return;
   const sid = view.id, s = sessionData.get(sid), tid = ((s || {}).turn || {}).id;
   if (!s || !s.in_flight || !tid) return;
   streaming = true;
   try {
     const d = turnDrafts.get(sid), same = d && d.turn === tid;
     const r = await api('/api/session/' + sid + '/stream?turn=' + encodeURIComponent(tid) + '&after=' + (same ? d.seq : 0));
-    if (!r || r.error || view.kind !== 'session' || view.id !== sid) return;
+    if (document.hidden || !r || r.error || view.kind !== 'session' || view.id !== sid) return;
     const cur = {turn: tid, seq: r.seq, text: r.text || '', done: r.done};
     const changed = !same || d.text !== cur.text;
     turnDrafts.set(sid, cur);
     if (changed) paintDraft(cur.text);
     if (r.done) { const s2 = await api('/api/session/' + sid);
-      if (view.kind === 'session' && view.id === sid) drawSession(s2); }
+      if (!document.hidden && view.kind === 'session' && view.id === sid) drawSession(s2); }
   } catch (e) { /* the two-second poll still runs */ } finally { streaming = false; }
 }
 // Draws the streamed draft in the working bubble, keeping the view at the
@@ -13360,10 +13366,11 @@ let offline = false, provPolled = 0, polling = false;
 // server is said once, in a banner, and cleared when it answers again. A slow poll does not stack:
 // a new call returns while one is still running.
 async function poll(){
-  if (polling) return;
+  if (document.hidden || polling) return;
   polling = true;
   try {
     await loadSidebar(true);
+    if (document.hidden) return;
     // What a connection can do changes when a call completes or is refused: the cards and the Task
     // Planner's line are read again from the local records (nothing is asked of a provider).
     if (document.getElementById('provider-cards') && !document.hidden && Date.now() - provPolled > 4000) { provPolled = Date.now(); await refreshRoutes('', null, true); }
@@ -13371,7 +13378,7 @@ async function poll(){
     if (view.kind === 'run') await renderRun(view.id);
     else if (view.kind === 'session') {
       const s = await api('/api/session/' + view.id);
-      if (view.kind === 'session' && view.id === s.session_id) {
+      if (!document.hidden && view.kind === 'session' && view.id === s.session_id) {
         const before = sessionData.get(s.session_id);
         if (!before || JSON.stringify([before.turns, before.status, before.turn, before.progress,
             before.spend_usd]) !== JSON.stringify([s.turns, s.status, s.turn, s.progress, s.spend_usd]))

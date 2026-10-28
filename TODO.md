@@ -57,3 +57,12 @@ Canonical checkout: `work/pearl` beneath the task workspace. Preview: `outputs/p
 - Added System installation checks, a guarded complete-suite launcher for source installations, and downloadable confirmed removal instructions. No removal was executed; the existing app and stopped VM were preserved.
 - Developer implementations moved to optional dev/tools; runtime retains tests and the isolated runner. Separate reproducible developer artifact added to CI. Complete source tests require the matching developer package; installation checks do not.
 - Platform packaging remains as previously configured: Mac AppKit, Windows/Linux Electron. This feedback pass does not claim connector sign-in, full ARM64 security-suite completion or end-to-end agent execution; unresolved items above still apply.
+
+
+## 2026-10-28 theme, alignment and Mac responsiveness fixes
+
+- Sidebar/message CSS marks and welcome images now use the same saved seasonal logo. Home and Designer welcome headings/logo are centered. Unset profile labels no longer inherit the welcome page’s `.empty` layout.
+- Theme tiles show miniature workspace layouts. Web-search badges use readable theme neutrals; primary/setup hover and active states keep matched text/background colors. Run and workflow graphs derive their frames, loop areas, dots and connectors from the current palette while retaining status glyphs and labels. Print-light PNG exports retain their existing contract.
+- Hidden workspace/stream polling now pauses and catches up on visibility return, retaining stream cursors. Native Mac startup logs batch layout updates and retain a Unicode-safe bounded tail. WebKit failures report explicit recovery without an automatic reload/backend restart.
+- Targeted validation: 30 UI tests, including 612 real-Chrome control/contrast checks across 17 palettes; 30 graph theme checks; six polling-visibility cases; 23 native Mac packaging/bootstrap/command tests and native self-tests. Browser preview confirms seasonal marks, centered welcome/Designer, unset badges and populated graph colors.
+- The Mac workspace remains a shared HTML interface inside WKWebView, not a SwiftUI port. No live workload performance benchmark, provider callback fix, complete ARM64 security-suite rerun or end-to-end Mac agent run is claimed. Existing app/VM state was not changed.

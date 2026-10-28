@@ -24,13 +24,10 @@ const WEBSEARCH_CSS = `
 .ws-prof{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin:12px 0 0;padding:8px 0 0;border-top:1px solid var(--line-soft)}
 .ws-prof .ws-k{font-weight:600;font-size:14px}
 .ws-prof .ws-said,.ws-run .ws-said{font-size:13px;color:var(--dim)}
-.ar-ws{font-size:12px;color:var(--dim);white-space:nowrap}
-/* On: its own colour, apart from the status colours (green, blue, amber) and the brand blue. */
-:root{--ws-on:#7a3fb0}
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){--ws-on:#c9a0f0}}
-:root[data-theme="dark"]{--ws-on:#c9a0f0}
-.ar-ws.ws-on{color:var(--ws-on);font-weight:600}
-.ar-ws.ws-auto{color:var(--ws-on)}
+.ar-ws{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:1.4;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 7px;white-space:nowrap}
+/* Mode words and edges distinguish permission states in every custom palette. */
+.ar-ws.ws-on{font-weight:600;border-style:double;border-width:3px;padding:0 5px}
+.ar-ws.ws-auto{border-style:dashed}
 .ws-settings fieldset{border:1px solid var(--line);border-radius:var(--r-box);padding:10px 14px 12px;margin:0 0 12px;min-width:0}
 .ws-settings legend{font-weight:600;padding:0 4px}
 .ws-settings .ws-line{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0}
@@ -164,7 +161,7 @@ function networkProfileControl(p, onChange){
 }
 
 // The tag on an agent's row on Agent profiles: its Web search mode, for every agent that can search
-// (On and Auto, which may search, in their own colour; Off quiet). Returns the span, or null.
+// (On, Auto and Off have explicit labels and distinct edges). Returns the span, or null.
 function webSearchRowTag(p){
   const w = p.web_search; if (!w || !w.capable) return null;
   const tone = w.mode === 'on' ? ' ws-on' : w.mode === 'auto' ? ' ws-auto' : '';

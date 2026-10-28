@@ -36,6 +36,7 @@ function fixture() {
         add: x => this.classList.toggle(x, true), remove: x => this.classList.toggle(x, false),
       };
     }
+    get lastChild() { return this.children[this.children.length - 1]; }
     append(...nodes) { for (const child of nodes) { this.children.push(child); if (typeof child === 'object') child.parentElement = this; } }
     replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
     setAttribute(key, value) { this.attributes[key] = String(value); }
@@ -227,6 +228,16 @@ function drawerFixture() {
   const modal = context.sheet('A dialog replaces the drawer');
   assert(!document.body.classList.contains('nav-open')); assert(!nodes.main.inert);
   assert(document.contains(modal.wrap)); checks++;
+}
+
+{
+  // An unset status must not inherit the welcome page's .empty layout.
+  const {context} = fixture();
+  Object.assign(context,{profileDrafts:new Map(),savedChainOf:()=>[],PROFILE_STATE_LABEL:{empty:'Not set'},hashOf:()=> '#agent-profiles/example'});
+  vm.runInContext(actualFunction('profileRow'),context);
+  const row=context.profileRow({id:'example',name:'Example',purpose:'A profile with no model.'});
+  const state=descendants(row,x=>x.classList.contains('ar-state'))[0];
+  assert(state.classList.contains('unset'));assert(!state.classList.contains('empty'));assert.equal(state.textContent,'Not set');checks++;
 }
 
 (async () => {

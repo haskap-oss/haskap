@@ -1,0 +1,56 @@
+// Real Chrome computed-style regression for the actual source CSS and search tags.
+// Uses a temporary blank tab; no Haskap backend, credentials or model requests.
+'use strict';
+const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+const {spawn} = require('node:child_process');
+const root = process.argv[2] || path.resolve(__dirname, '../..');
+const chromeCandidates = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ...['PROGRAMFILES','PROGRAMFILES(X86)','LOCALAPPDATA'].filter(key=>process.env[key]).map(key=>path.join(process.env[key],'Google','Chrome','Application','chrome.exe')), ...(process.env.PATH||'').split(path.delimiter).flatMap(dir=>['google-chrome','chromium','chromium-browser'].map(name=>path.join(dir,name)))];
+const chrome = process.env.HASKAP_CONTROL_TEST_CHROME || chromeCandidates.find(p => fs.existsSync(p));
+if (!chrome) { console.log(JSON.stringify({browser:false, skipped:'Chrome not installed'})); process.exit(0); }
+const html = fs.readFileSync(path.join(root, 'harness/ui/index.html'), 'utf8');
+const base = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+const styleSources = [];
+const context = vm.createContext({document:{createElement:()=>({}), head:{append:style=>styleSources.push(style.textContent)}}});
+for (const name of ['control_states.js','websearch.js']) vm.runInContext(fs.readFileSync(path.join(root,'harness/ui/page',name),'utf8'),context);
+const appearance = fs.readFileSync(path.join(root, 'harness/ui/page/appearance_studio.js'),'utf8');
+const appearanceContext = vm.createContext({});
+vm.runInContext(appearance.match(/const COLORS = [^\n]+/)[0] + '\n' + appearance.match(/const MAP = [^\n]+/)[0] + '\n' + appearance.match(/const PRESETS = \{[\s\S]*?\n  \};/)[0] + '\n' + appearance.slice(appearance.indexOf('  function onAccent('),appearance.indexOf('  function regionNodes(')),appearanceContext);
+const palettes = vm.runInContext('Object.entries(PRESETS)', appearanceContext);
+palettes.push(['custom purple',['#481866','#FFFFFF','#7A3FB0','#582078','#F0E8FF','#997AAA']],['custom yellow',['#FAF5D9','#2F2F22','#FFFF00','#FFFEF5','#53533B','#AABBAA']],['custom magenta',['#080809','#FFFFFF','#FF00FF','#151515','#EEEEEE','#555555']]);
+const profile = fs.mkdtempSync(path.join(os.tmpdir(),'haskap-control-css-'));
+const proc = spawn(chrome,['--headless=new','--disable-gpu','--no-sandbox','--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+let ws, seq=0, checks=0;
+const pending = new Map();
+const pause = ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function send(method,params={}) { const id=++seq; return new Promise((resolve,reject)=>{const timeout=setTimeout(()=>{pending.delete(id);reject(Error('Chrome command timed out: '+method));},10000);pending.set(id,{resolve:value=>{clearTimeout(timeout);resolve(value);},reject:error=>{clearTimeout(timeout);reject(error);}});ws.send(JSON.stringify({id,method,params}));}); }
+async function evaluate(expression) {const result=await send('Runtime.evaluate',{expression,returnByValue:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.text+': '+JSON.stringify(result.exceptionDetails.exception));return result.result.value;}
+(async()=>{
+  const portFile=path.join(profile,'DevToolsActivePort');
+  for(let n=0;n<150&&!fs.existsSync(portFile);n++)await pause(50);
+  assert(fs.existsSync(portFile),'Chrome did not open its local debugging endpoint');
+  const port=fs.readFileSync(portFile,'utf8').split('\n')[0];
+  let target;
+  for(let n=0;n<30&&!target;n++){const targets=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();target=targets.find(x=>x.type==='page');if(!target)await pause(50);}
+  assert(target);ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+  ws.onmessage=event=>{const data=JSON.parse(event.data);if(!data.id)return;const call=pending.get(data.id);if(!call)return;pending.delete(data.id);data.error?call.reject(Error(JSON.stringify(data.error))):call.resolve(data.result);};
+  await send('DOM.enable');await send('CSS.enable');
+  const markup='<button id="plain">Action</button><button id="primary" class="primary">Action</button><button id="ghost" class="ghost">Action</button><button id="disabled" class="primary" disabled>Unavailable</button><a id="anchor" href="#" class="button primary">Action</a><div class="empty"><div class="step"><button id="connect" class="primary">Connect</button><button id="change" class="ghost">Change</button></div></div><button class="as-theme-tile"><span id="preview-art" style="background:#FF00AA;color:#007744">Theme</span></button><button class="as-font-option"><span id="font-sample" style="font-family:Georgia;color:#661188">Font sample</span></button><div id="tags"></div>';
+  await evaluate('document.head.innerHTML='+JSON.stringify('<style>'+base+'\n'+styleSources.join('\n')+'\nbody{background-image:none}button,a.button{transition:none}</style>')+';document.body.innerHTML='+JSON.stringify(markup)+';');
+  const tagFunction = fs.readFileSync(path.join(root,'harness/ui/page/websearch.js'),'utf8').match(/function webSearchRowTag\(p\)\{[\s\S]*?\n\}/)[0];
+  await evaluate(`const el=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls||'';n.textContent=text||'';return n;};const WS_MODE_LABEL={auto:'Auto',on:'On',off:'Off'};${tagFunction};for(const mode of ['auto','on','off']){const tag=webSearchRowTag({web_search:{mode,capable:true}});tag.id='tag-'+mode;document.getElementById('tags').append(tag);}if(webSearchRowTag({web_search:{mode:'auto',capable:false}})!==null)throw Error('Incapable agent has a tag');`);
+  const doc=await send('DOM.getDocument');
+  const names=['plain','primary','ghost','connect','change','anchor','disabled'];
+  const nodes={};for(const name of names)nodes[name]=(await send('DOM.querySelector',{nodeId:doc.root.nodeId,selector:'#'+name})).nodeId;
+  for(const [name,colors]of palettes){
+    appearanceContext.colors=colors;const vars=vm.runInContext('colorCSS(Object.fromEntries(COLORS.map((key,index)=>[key,colors[index]])))',appearanceContext);
+    await evaluate('document.documentElement.style.cssText='+JSON.stringify(vars));
+    for(const state of ['normal','hover','active','focus-visible']){
+      for(const name of names)await send('CSS.forcePseudoState',{nodeId:nodes[name],forcedPseudoClasses:state==='normal'?[]:[state]});
+      const result=await evaluate(`(()=>{const rgb=s=>{const a=s.match(/[\\d.]+/g).map(Number);return [a[0],a[1],a[2],a[3]??1];};const blend=(f,b)=>[0,1,2].map(i=>f[i]*f[3]+b[i]*(1-f[3])).concat(1);const background=n=>{const layers=[];for(let e=n;e;e=e.parentElement)layers.unshift(rgb(getComputedStyle(e).backgroundColor));return layers.reduce((b,f)=>blend(f,b),[255,255,255,1]);};const lum=c=>{const a=c.slice(0,3).map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;});return .2126*a[0]+.7152*a[1]+.0722*a[2];};const contrast=(a,b)=>{const l=[lum(a),lum(b)].sort((a,b)=>b-a);return (l[0]+.05)/(l[1]+.05);};return {controls:${JSON.stringify(names)}.map(id=>{const e=document.getElementById(id),s=getComputedStyle(e);return {id,ratio:contrast(rgb(s.color),background(e)),outline:s.outlineStyle,outlineWidth:s.outlineWidth,opacity:s.opacity,disabled:e.disabled||false};}),tags:['auto','on','off'].map(mode=>{const e=document.getElementById('tag-'+mode),s=getComputedStyle(e);return {mode,text:e.textContent,color:s.color,ratio:contrast(rgb(s.color),background(e)),edge:s.borderTopStyle};}),body:getComputedStyle(document.body).color,art:getComputedStyle(document.getElementById('preview-art')).backgroundColor,font:getComputedStyle(document.getElementById('font-sample')).fontFamily,fontColor:getComputedStyle(document.getElementById('font-sample')).color};})()`);
+      for(const control of result.controls){if(control.disabled){assert.equal(control.opacity,'0.45');continue;}assert(control.ratio>=4.5,name+' '+state+' '+control.id+' contrast '+control.ratio);if(state==='focus-visible'){assert.equal(control.outline,'solid');assert.equal(control.outlineWidth,'2px');}checks++;}
+      for(const tag of result.tags){assert.equal(tag.color,result.body);assert(tag.ratio>=4.5,name+' tag '+tag.mode);assert.equal(tag.text,'Web search '+({auto:'Auto',on:'On',off:'Off'})[tag.mode]);assert.equal(tag.edge,({auto:'dashed',on:'double',off:'solid'})[tag.mode]);checks++;}
+      assert.equal(result.art,'rgb(255, 0, 170)');assert.equal(result.font,'Georgia');assert.equal(result.fontColor,'rgb(102, 17, 136)');
+    }
+  }
+  console.log(JSON.stringify({browser:true,palettes:palettes.length,contrast_and_state_checks:checks,backend_started:false}));
+})().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{ws?.close();if(proc.exitCode===null&&proc.signalCode===null){proc.kill('SIGTERM');await Promise.race([new Promise(resolve=>proc.once('exit',resolve)),pause(5000)]);if(proc.exitCode===null&&proc.signalCode===null)proc.kill('SIGKILL');}try{fs.rmSync(profile,{recursive:true,force:true});}catch(_){} });

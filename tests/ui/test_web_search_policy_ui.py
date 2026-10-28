@@ -401,9 +401,9 @@ def test_a_required_search_the_policy_rules_out_blocks_start_with_its_reason(wor
         page.quit()
 
 
-# On the profiles overview, the Web search tag shows On in bold violet, Auto in the same
-# colour but lighter weight, and Off in a different colour.
-def test_a_profile_set_to_on_says_so_in_its_own_colour(world, tmp_path):
+# Web search tags use the current theme foreground and explicit mode labels;
+# edge styles distinguish On, Auto and Off without a fixed status color.
+def test_profile_search_modes_use_legible_theme_colors_and_distinct_edges(world, tmp_path):
     assert ss.save_profile("evaluator", "on").get("ok", True) is not False
     assert ss.save_profile("research", "off").get("ok", True) is not False
     page = _page(world, tmp_path, "/#agent-profiles")
@@ -412,14 +412,17 @@ def test_a_profile_set_to_on_says_so_in_its_own_colour(world, tmp_path):
         got = page.js("""const tag = id => document.querySelector('#aprow-' + id + ' [data-part=profile-web-search-tag]');
           const of = id => { const t = tag(id); if (!t) return null;
             const s = getComputedStyle(t); return {text: t.innerText, on: t.classList.contains('ws-on'),
-              color: s.color, weight: s.fontWeight}; };
+              color: s.color, weight: s.fontWeight, border: s.borderTopStyle,
+              ink: getComputedStyle(document.body).color}; };
           return {evaluator: of('evaluator'), research: of('research'), builder: of('builder')}""")
         on, off = got["evaluator"], got["research"]
         assert on["text"] == "Web search On" and on["on"], got
         assert off["text"] == "Web search Off" and not off["on"], got
-        assert on["color"] != off["color"] and on["color"] == "rgb(122, 63, 176)", got
+        assert on["color"] == off["color"] == on["ink"], got
+        assert on["border"] == "double" and off["border"] == "solid", got
         auto = got["builder"]
         assert auto["text"] == "Web search Auto" and auto["color"] == on["color"], got
+        assert auto["border"] == "dashed", got
         assert int(auto["weight"]) < int(on["weight"]), got
         _both(page, "profiles-overview-web-search-on", "#aprow-evaluator")
         assert page.errors == [], page.errors

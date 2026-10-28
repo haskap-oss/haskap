@@ -68,6 +68,8 @@ Native macOS/Windows execution engines are not implemented: their app windows us
 
 Desktop controls include New Conversation (⌘N / Ctrl+N) and Settings (⌘, / Ctrl+,) through the native application menus. On Mac, closing the main window keeps work available and the Dock icon reopens it; Quit retains the explicit VM-stop choice. These desktop behaviors use the existing authenticated UI and preserve the current visual design.
 
+The Mac host uses native AppKit menus and windows, with the shared HTML interface rendered by WKWebView; it is not a SwiftUI interface. Workspace polling pauses while the view is hidden and refreshes when it becomes visible. Startup-log updates are batched and bounded, and a WebKit failure shows recovery guidance without automatically restarting work.
+
 ## Install
 
 You need Linux on x86_64 or ARM64 (aarch64) with kernel 6.12 or later,
