@@ -4,6 +4,36 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
 
 ## Finish next
 
+- **Latest direction: Electron, exact Linux UI, no VM on Mac.** The SwiftUI
+  experiment is not the requested UI and is not shipped. The Electron Mac host
+  now starts a local authenticated Python API, preserves the complete canonical
+  frontend, and refuses the old Lima path. Finish a verified macOS replacement
+  for both outer agent isolation and inner terminal/editor/Git/browser
+  confinement before claiming full native workflows. Do not remove safety gates.
+- Package a relocatable Python runtime and finish native provider/broker
+  integration. Official Claude Code login completed on this Mac; Codex already
+  had a ChatGPT login, and both fixed no-tools live model probes succeeded.
+  These are CLI account checks, not proof of Haskap workflow execution or imported
+  backend provider connections. Complete the local owner enrollment in the app
+  using the user's own credentials, then validate actual provider flows.
+- Check the rebuilt Electron Mac app's canonical frontend, setup window,
+  theme/font/effect/layout parity, process cleanup and package signature. Keep
+  the stopped VM untouched. No VM is a permitted fallback for this new request.
+
+### Electron checkpoint validation
+
+- Apple Silicon Electron app packaged successfully. The running app reached the
+  real owner setup page via its locally started API; the user deferred completing
+  setup and further app testing, and requested this checkpoint be pushed.
+- 24 Electron policy/process/menu tests and nine native runtime tests passed,
+  including the real API in a temporary store. Packaging verified all 71 frontend
+  files match canonical Linux bytes (digest
+  `31df74b5e3804ec7c6afb062e203430761cdb9218a50c2418148fccc1301961b`).
+- The local pinned Python runtime is installed on this Mac. The Electron build
+  was launched from its output folder; replacing `/Applications/Haskap.app`,
+  completing owner enrollment and validating full native agent execution are
+  not claimed. The retained VM was not started, altered or deleted.
+
 - Validate owner/provider setup, attachments/downloads and an agent run on the Mac's native arm64 VM. Backend first start, the full install and the sandbox probe are verified (below); these are **not**. The owner setup needs the user's own Gmail and passwords. Agents still run in Linux, now in a native-architecture VM: do not claim native macOS agent execution. Never bypass confinement checks.
 - Run the full test suite on ARM64 Linux (inside the Mac VM's container: set `HASKAP_TEST_ISOLATED_TOOLCHAINS=/home/haskap/haskap-data/toolchains`). The security suite on aarch64: 1012 passed, 7 failed, 26 errors, 3 skipped. The errors are in `tests/security/test_check_network.py` (every network-kind case) and `test_checkout_data_hidden_under_another_root.py`; the 7 failures' names were not kept. A second run to get the reasons was killed (exit 137, likely out of memory in the 4 GiB VM). Re-run with more VM memory and fix or explain each one.
 - The unused x86-64 QEMU VM was moved to `~/Library/Application Support/Haskap/haskap-x86-qemu-unused`. It never finished booting and holds no work; delete it when the user agrees.

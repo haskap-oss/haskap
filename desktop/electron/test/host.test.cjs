@@ -1,15 +1,15 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{EventEmitter}=require('node:events');
-async function hostFixture(launch=async()=> 'http://127.0.0.1:8765/#setup=private',{platform=process.platform}={}){
- const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],ui={authenticated:true,modal:false,loaded:true};let menu;
+async function hostFixture(launch=async()=> 'http://127.0.0.1:8765/#setup=private',{platform=process.platform,backend='docker'}={}){
+ const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],ui={authenticated:true,modal:false,loaded:true};let menu,stopCalls=0,quits=0;
  const controls=Object.fromEntries(['#newchat','#nav-settings','#brand-home'].map(selector=>[selector,{disabled:false,getAttribute:()=>null,closest:()=>null,click:()=>clicks.push(selector)}]));
  const document={querySelector:selector=>selector==='.app'?(ui.loaded?{inert:!ui.authenticated,hasAttribute:()=>false}:null):selector==='.modal'?(ui.modal?{}:null):controls[selector]||null};
  class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},on(){}};this.webContents.send=(channel,value)=>messages.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.executeJavaScript=async script=>{scripts.push(script);return vm.runInNewContext(script,{document});};this.webContents.setWindowOpenHandler=()=>{};windows.push(this);}isDestroyed(){return false;}loadURL(url){this.url=url;return Promise.resolve();}show(){}focus(){}close(){this.emit('closed');}}
- const app=new EventEmitter();Object.assign(app,{isPackaged:false,getPath:()=>'/tmp/haskap-policy-test',requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){}});
+ const app=new EventEmitter();Object.assign(app,{isPackaged:false,getPath:()=>'/tmp/haskap-policy-test',requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){quits++;}});
  const electron={app,BrowserWindow:Window,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{throw Error('No external link should open');}}};
- const runtime={backendFor:()=> 'docker',prepareRoot:()=>'/packaged/source',launch:async(root,action,options)=>{launches.push({root,action});return launch(root,action,options);}};
+ const runtime={backendFor:()=>backend,stopLocal:async()=>{stopCalls++;},prepareRoot:()=>'/packaged/source',launch:async(root,action,options)=>{launches.push({root,action});return launch(root,action,options);}};
  const main=path.join(__dirname,'../main.cjs');const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?require('../policy.cjs'):require(name),__dirname:path.dirname(main),process:{platform,env:process.env,resourcesPath:process.resourcesPath},URL,Response,console};vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await Promise.resolve();await Promise.resolve();
- return{windows,handlers,launches,messages,scripts,clicks,ui,get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
+ return{windows,handlers,launches,messages,scripts,clicks,ui,app,get stopCalls(){return stopCalls;},get quits(){return quits;},get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
 }
 test('opening app creates startup only; explicit trusted Start creates isolated workspace',async()=>{
  const host=await hostFixture(),{windows,launches,handlers}=host;
@@ -31,6 +31,13 @@ test('completed diagnostic keeps its result rather than the generic startup mess
 });
 
 function findMenuItem(menu,id){for(const item of menu){if(item.id===id)return item;const child=item.submenu&&findMenuItem(item.submenu,id);if(child)return child;}return null;}
+test('Mac no-VM quit stops only its owned local process and never launches a backend',async()=>{
+ const host=await hostFixture(undefined,{platform:'darwin',backend:'native-macos'});let prevented=0;
+ host.app.emit('before-quit',{preventDefault(){prevented++;}});await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(prevented,1);assert.equal(host.stopCalls,1);assert.equal(host.quits,1);assert.equal(host.launches.length,0);
+ host.app.emit('before-quit',{preventDefault(){prevented++;}});assert.equal(prevented,1);
+ const menu=host.menu.find(item=>item.label==='Backend');assert(!menu.submenu.some(item=>item.label==='Rebuild backend…'));
+});
 test('desktop shortcuts are disabled before workspace and never start a backend',async()=>{
  const host=await hostFixture();const create=findMenuItem(host.menu,'workspace-new'),settings=findMenuItem(host.menu,'workspace-settings');assert.equal(create.accelerator,'CmdOrCtrl+N');assert.equal(settings.accelerator,'CmdOrCtrl+,');assert.equal(create.enabled,false);assert.equal(settings.enabled,false);await create.click();await settings.click();assert.equal(host.launches.length,0);assert.equal(host.scripts.length,0);
 });

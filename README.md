@@ -54,21 +54,35 @@
 
 ## Desktop apps: macOS, Windows and Linux
 
+The latest Mac rebuild uses **Electron with the exact Linux frontend and all
+its existing customization**, rather than a separate SwiftUI design. Its local
+API runs without a VM. **Native macOS agent execution is still unfinished**;
+Linux isolation gates remain enforced. See the [current Mac Electron guide](docs/macos-electron.md)
+for installation, testing and the explicit migration limits. The older AppKit/VM
+package is retained separately and is no longer the preferred Mac build.
+
 The desktop project uses one canonical Haskap interface and backend. Open it from Applications, the Start Menu or a Linux application launcher; no browser tab or copied IP address is needed.
 
 | System | App package | Execution backend |
 | --- | --- | --- |
-| macOS | Haskap.app with a Dock icon; [install/build guide](docs/macos-app.md) | Private Linux VM at the Mac's own architecture (no CPU emulation), capped by default at 4 CPUs / 4 GiB RAM |
+| macOS | Electron Haskap.app with a Dock icon; [install/build guide](docs/macos-electron.md) | Local Python API, no VM; agent execution blocked pending the macOS isolation port |
 | Windows | NSIS installer with Start Menu and desktop shortcuts | Checked local Docker Linux engine; its VM resources are managed in Docker/WSL |
 | Linux | AppImage or Debian package with application icon | Native x86-64 Linux, subject to the existing kernel and sandbox checks |
 
-See the [desktop installation, resource settings and build guide](docs/desktop-app.md). The native Swift Mac builder is `python3 scripts/build_macos_app.py --out /path/to/new/output-folder`; the shared packager under `desktop/electron` builds Windows/Linux installers and an optional Mac host. The [desktop build workflow](.github/workflows/desktop-build.yml) produces per-OS artifacts from this branch. Source archives below are different from installed desktop apps. A hosted release is available only when an actual release download is linked.
+See the [desktop installation and build guide](docs/desktop-app.md) and [current Mac instructions](docs/macos-electron.md). The shared packager under `desktop/electron` builds macOS, Windows and Linux apps from the same frontend. `scripts/build_macos_app.py` is retained only for the legacy AppKit/VM package. The [desktop build workflow](.github/workflows/desktop-build.yml) produces per-OS artifacts from this branch. Source archives below are different from installed desktop apps. A hosted release is available only when an actual release download is linked.
 
-Native macOS/Windows execution engines are not implemented: their app windows use the permitted Linux fallback to preserve agent isolation. No runtime starts at login or merely because the app opens. On Mac, **Start Haskap** starts it and **Runtime → Stop Backend and VM…** releases VM memory. Heavy tools may require a larger explicit budget; the compact cap does not promise every workload will fit. Builds are development packages without release signing/notarization. The Mac app's launch and package checks have been verified; first-time runtime setup, provider configuration, and complete agent runs still require real setup/testing. Windows/Linux packages require their own OS validation.
+Native macOS agent isolation is not implemented: the new Mac app's local API
+works without a VM, but agent commands remain blocked by the existing safety
+checks. Windows keeps its local Docker Linux backend. No runtime starts at
+login or merely because the app opens. The legacy AppKit/VM build is documented
+separately in [its retained guide](docs/macos-app.md); the new Electron host does
+not invoke it. Builds are development packages without release notarization.
+Windows/Linux packages still require their own OS validation.
 
-Desktop controls include New Conversation (⌘N / Ctrl+N) and Settings (⌘, / Ctrl+,) through the native application menus. On Mac, closing the main window keeps work available and the Dock icon reopens it; Quit retains the explicit VM-stop choice. These desktop behaviors use the existing authenticated UI and preserve the current visual design.
-
-The Mac host uses native AppKit menus and windows, with the shared HTML interface rendered by WKWebView; it is not a SwiftUI interface. Workspace polling pauses while the view is hidden and refreshes when it becomes visible. Startup-log updates are batched and bounded, and a WebKit failure shows recovery guidance without automatically restarting work.
+Desktop controls include New Conversation (⌘N / Ctrl+N) and Settings (⌘, / Ctrl+,)
+through native application menus. The Mac Electron app closes its owned local
+API process on Quit, without touching the retained VM. Its renderer uses the
+canonical Haskap interface and all its existing appearance and layout controls.
 
 ## Install
 

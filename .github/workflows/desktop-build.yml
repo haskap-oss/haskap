@@ -48,16 +48,9 @@ jobs:
         working-directory: desktop/electron
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Build preferred native Swift Mac app
+      - name: Test no-VM Mac API launcher without starting a VM
         if: matrix.target == 'macos'
-        run: python3 scripts/build_macos_app.py --out desktop/electron/dist/native-macos
-      - name: Test native Mac workspace commands without starting the runtime
-        if: matrix.target == 'macos'
-        run: |
-          desktop/electron/dist/native-macos/Haskap.app/Contents/MacOS/Haskap --self-test
-          python3 -m unittest discover -s tests/macos_app -q
-        env:
-          HASKAP_MAC_TEST_EXECUTABLE: ${{ github.workspace }}/desktop/electron/dist/native-macos/Haskap.app/Contents/MacOS/Haskap
+        run: python3 -m unittest discover -s tests/native_runtime -q
       - uses: actions/upload-artifact@v4
         with:
           name: Haskap-${{ matrix.target }}
@@ -67,9 +60,6 @@ jobs:
             desktop/electron/dist/*.deb
             desktop/electron/dist/*.dmg
             desktop/electron/dist/*.zip
-            desktop/electron/dist/native-macos/*.zip
-            desktop/electron/dist/native-macos/*.sha256
-            desktop/electron/dist/native-macos/BUILD-INFO.json
           if-no-files-found: error
   developer-tools:
     runs-on: ubuntu-latest

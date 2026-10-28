@@ -1,0 +1,88 @@
+# Haskap for Mac: Electron and the Linux interface
+
+The Mac Electron build serves the **same `harness/ui/index.html`, page modules,
+fonts and assets as Linux**. It does not recreate the interface in SwiftUI.
+Theme presets, seasonal logos, custom colors, fonts, background effects,
+hold-to-arrange gestures, hide/restore controls and layout persistence all use
+the existing frontend implementation. The renderer has no Node access or
+privileged preload; Chromium sandboxing and same-origin restrictions stay on.
+
+## What works, and what is still being ported
+
+The application window and local authenticated API run on macOS, with **no VM,
+Lima, Docker or container startup**. Owner enrollment/sign-in and API access
+retain their existing session, email verification and same-origin checks.
+Opening the application does not start the backend; click **Start Haskap**.
+
+**Native agent execution is unfinished.** The current engine uses Linux
+namespaces, Landlock and seccomp for agent, terminal, editor, Git and browser
+isolation. Those checks remain enforced. This Mac build cannot yet run the
+complete planner/build/review pipeline without a macOS isolation port. An
+Electron package or successful model connection test does not prove that port
+is complete. It never silently falls back to a VM or unconfined agent commands.
+
+The existing stopped Haskap VM and its data are separate and untouched. The
+older AppKit/WebKit application remains a legacy build; the new Electron app
+does not use its VM launcher. Windows/Linux packaging keeps its existing
+platform backend and also uses the canonical frontend.
+
+## Build and install
+
+On macOS, with Node 22.18+ and Python 3.12+ installed:
+
+```bash
+npm ci --prefix desktop/electron
+CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist:macos --prefix desktop/electron
+```
+
+The output is under `desktop/electron/dist`. Use the architecture matching
+your Mac. To build only the unpacked app, use `npm run pack` instead.
+Development builds are not Developer ID signed or notarized. A packaged
+download exists only when a real artifact link is provided.
+
+Install the pinned local Python runtime explicitly, using
+[uv](https://docs.astral.sh/uv/):
+
+```bash
+python3 desktop/native-macos/runtime/bootstrap.py --install
+```
+
+This creates `~/Library/Application Support/Haskap Native/runtime` and installs
+the hashed dependencies plus the local vendored SDK. It installs no VM or
+system daemon and starts no model requests. Keep the source installation in
+place while its editable runtime packages are used. Re-run the bootstrap when
+moving/updating that source. A future release should bundle a relocatable
+Python runtime instead; this development package does not pretend to do so.
+
+Drag `Haskap.app` to Applications. Start it, click **Start Haskap**, and complete
+the normal owner setup form. Set the new owner password and Gmail app password
+yourself; do not enter them into a chat transcript. The app uses a distinct
+local store at `~/Library/Application Support/Haskap/backend-data`, not the VM
+volume. The API binds only `127.0.0.1:8765`. A conflicting listener is refused,
+never silently reused. Its setup grant is delivered privately to the workspace
+and is excluded from startup logs.
+
+**Backend → Stop backend** and quitting the app stop only the local process
+this Electron instance started. Neither action starts/stops/deletes the retained
+VM. Nothing starts at login.
+
+## Accounts and testing
+
+Claude Code and Codex maintain their own official local sign-ins. A successful
+CLI login or fixed-prompt model probe verifies that CLI account only; it does
+not enroll Haskap's owner or migrate the isolated backend's provider records.
+The Linux provider/broker execution integration still needs its macOS port.
+Credentials are never copied into Electron preferences or renderer IPC.
+
+Run desktop policy/process tests:
+
+```bash
+npm test --prefix desktop/electron
+python3 -m unittest discover -s tests/native_runtime -q
+```
+
+To exercise the real API in a temporary data folder, set
+`HASKAP_NATIVE_RUNTIME_PYTHON` to the installed runtime's Python before running
+the second command. This verifies health, owner/session protection,
+cross-origin refusal, first-run setup grant and owned-process cleanup; it makes
+no model call and does not claim a working native agent sandbox.

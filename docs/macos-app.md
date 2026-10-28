@@ -1,4 +1,8 @@
-# Install the Haskap Mac app
+# Legacy AppKit/VM Mac app
+
+The current requested Mac build uses Electron with the exact Linux interface
+and no VM. Use the [current Mac Electron guide](macos-electron.md). This page
+documents the retained older AppKit/WebKit host and its separate VM workflow.
 
 `Haskap-Mac.app.zip` contains **Haskap.app**, a native macOS application with its own Dock icon and WebKit window. Drag the app to Applications and open it there. This is a local build artifact unless a release download is explicitly linked alongside it; the repository's source ZIP is a different package.
 
