@@ -3261,13 +3261,23 @@ function localRepoLabel(){
 function chosenRepoLabel(){
   return ghLoaded && !gh.connected && (meta.repo_clone_of || meta.repo_github) ? localRepoLabel() : repoLabel();
 }
+// The selected folder's actual name, independent of its optional GitHub origin.
+function localDirectoryName(){
+  return String(meta.repo_path || '').split(/[\\/]/).filter(Boolean).pop() || 'local directory';
+}
 // Paints the sidebar's repository button: the chosen repository and GitHub account; it opens
 // openGithub.
 function paintTarget(){
-  const b = $('#target');
+  const b = $('#target'), who = $('#gh'), local = meta.repo_chosen && !gh.connected;
+  who.textContent = gh.connected ? 'GitHub @' + gh.login
+    : local ? 'Connected to ' + localDirectoryName() : 'GitHub not connected';
+  who.dataset.state = gh.connected || local ? 'connected' : 'not-connected';
+  b.classList.toggle('needs', !gh.connected && !local);
   $('#target-name').textContent = meta.repo_chosen ? chosenRepoLabel() : 'Choose a repository';
   b.title = 'Repository: ' + (meta.repo_chosen ? chosenRepoLabel() : 'none chosen') + '. '
-    + (gh.connected ? 'GitHub connected as @' + gh.login : 'GitHub not connected') + '. Change the repository or GitHub account';
+    + (gh.connected ? 'GitHub connected as @' + gh.login : local
+      ? 'Connected to ' + localDirectoryName() + '. GitHub is not connected for publishing'
+      : 'GitHub not connected') + '. Change the repository or GitHub account';
   b.setAttribute('aria-label', b.title);
   b.onclick = openGithub;
 }
@@ -3286,10 +3296,6 @@ async function loadGithub(){
 }
 // Paints the GitHub account line and the repository button, and redraws the start page's steps.
 function paintGithub(){
-  const who = $('#gh');
-  who.textContent = gh.connected ? 'GitHub @' + gh.login : 'GitHub not connected';
-  who.dataset.state = gh.connected ? 'connected' : 'not-connected';
-  $('#target').classList.toggle('needs', !gh.connected);
   paintTarget(); paintSteps();
 }
 // Another tab (or this one, before) may have connected or disconnected
@@ -3801,6 +3807,7 @@ async function refreshRoutes(id, note, onlyIfChanged){
 // Inputs: mine is the render number (a later render wins); focusId scrolls to that route (or
 //   provider) and focuses its switch when off, else opens and focuses its key field.
 async function drawProviders(page, mine, focusId){
+  if (meta.native_macos && window.HaskapNativeMac) return window.HaskapNativeMac.providers(page, mine, focusId);
   page.classList.add('providers');
   const list = el('div', 'pcards'); list.id = 'provider-cards'; page.append(list);
   let data;
@@ -6399,6 +6406,7 @@ function renderWelcome(){
   const h = el('h2', null, designing ? 'Design a workflow with Designer' : welcomeHeading()); h.dataset.part = 'greeting';
   const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(mark, h);
   e.append(intro);
+  if (meta.native_macos && window.HaskapNativeMac) window.HaskapNativeMac.welcome(e);
   if (designing) { e.append(designing); $('#thread').append(e); paintNewPending(); return; }
   // Started from a project (page/projects.js): it opens there.
   const inProject = projNewInLine(); if (inProject) e.append(inProject);

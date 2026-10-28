@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import os
 import secrets
 import smtplib
 import socket
@@ -34,11 +35,13 @@ import time
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from harness.access import config, files, mail_presets
 from harness.paths import local_only
 
 GMAIL_STANDIN_ENV = "HASKAP_GMAIL_SMTP_STANDIN"
+NATIVE_DESKTOP_ENV = "HASKAP_NATIVE_DESKTOP"
 
 SUBJECT = "Haskap sign-in code"
 OUTBOX_SENDER = "haskap@localhost"
@@ -99,13 +102,34 @@ def transport_in_use(mail: config.MailSettings) -> str:
     return "smtp" if mail.transport == "smtp" else ""
 
 
+# Only the native runtime sets this process context; a renderer header never
+# changes it. Keep remote-browser origins visible even when its server is on a
+# Mac. This affects wording alone, never the login's actual origin or binding.
+def _native_desktop_mail(origin: str) -> bool:
+    if os.environ.get(NATIVE_DESKTOP_ENV) != "1":
+        return False
+    if not origin:
+        return True
+    try:
+        parsed = urlsplit(origin)
+        return (parsed.scheme in {"http", "https"} and parsed.hostname is not None
+                and _is_loopback_host(parsed.hostname)
+                and parsed.username is None and parsed.password is None)
+    except ValueError:
+        return False
+
+
 # Returns: The message text: the code, what it was asked for (PURPOSES), where
 #   to enter it, its expiry, and what to do about a code nobody asked for.
 def body(code: str, *, minutes: int = 10, origin: str = "", purpose: str = "sign_in") -> str:
-    where = f"the Haskap page at {origin}" if origin else "the Haskap page"
+    if _native_desktop_mail(origin):
+        instruction = "Enter it only in the Haskap app on the Mac where you requested it."
+    else:
+        where = f"the Haskap page at {origin}" if origin else "the Haskap page"
+        instruction = f"Enter it only on {where}."
     what = PURPOSES.get(purpose, PURPOSES["sign_in"])
     return (f"Your Haskap code is {code}.\n\n"
-            f"It was asked for to {what}. Enter it only on {where}. It expires in "
+            f"It was asked for to {what}. {instruction} It expires in "
             f"{minutes} minutes and works once.\n\n"
             "If you did not ask for it, do not share it with anyone. Someone who knows your "
             "Haskap password may be trying to sign in: change the password in Haskap, under "

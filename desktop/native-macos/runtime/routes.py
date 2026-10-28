@@ -1,0 +1,68 @@
+"""Native conversation endpoints on the real authenticated Haskap server.
+
+These endpoints do not launch Haskap's Linux agent engine or grant access to
+repository tools. Native conversation execution is a separate, tool-free path.
+"""
+from __future__ import annotations
+
+import hashlib
+from urllib.parse import urlparse
+
+
+def attach(server, accounts, chat):
+    """Extend only this local server instance, retaining all existing guards."""
+    base = server.RequestHandlerClass
+
+    class NativeHandler(base):
+        def _native_guard(self, *, write=False):
+            if not self._host_is_loopback():
+                self._json(403, {"error": "loopback only"})
+                return False
+            if write:
+                refusal = self._write_is_same_site()
+                if refusal:
+                    self._json(403, {"error": refusal})
+                    return False
+            if self._locked():
+                return False
+            if not self._is_local():
+                self._json(403, {"error": "Native account connections are available only on this Mac."})
+                return False
+            return True
+
+        def _native_scope(self):
+            return hashlib.sha256((self._session_header() or "").encode()).hexdigest()
+
+        def _json(self, status, body):
+            if urlparse(self.path).path == "/api/meta" and status == 200 and isinstance(body, dict):
+                body = {**body, "native_macos": {"conversation_only": True, "agent_execution": False}}
+            return super()._json(status, body)
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path.startswith("/api/native-macos/"):
+                if not self._native_guard():
+                    return
+                if path == "/api/native-macos/accounts":
+                    return self._json(200, accounts.accounts_status())
+                if path.startswith("/api/native-macos/chat/"):
+                    ident = path.removeprefix("/api/native-macos/chat/")
+                    return self._json(*chat.status(self._native_scope(), ident))
+                return self._json(404, {"error": "no such native endpoint"})
+            return super().do_GET()
+
+        def _do_post(self):
+            path = urlparse(self.path).path
+            if path.startswith("/api/native-macos/"):
+                if not self._native_guard(write=True):
+                    return
+                if path == "/api/native-macos/chat":
+                    return self._json(*chat.submit(self._native_scope(), self._body()))
+                if path.startswith("/api/native-macos/connect/"):
+                    provider = path.removeprefix("/api/native-macos/connect/")
+                    return self._json(*accounts.connect_account(provider))
+                return self._json(404, {"error": "no such native endpoint"})
+            return super()._do_post()
+
+    server.RequestHandlerClass = NativeHandler
+    return server

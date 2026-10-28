@@ -44,6 +44,10 @@ class NativeAPIIntegration(unittest.TestCase):
                         urlopen(record["url"] + "/api/meta", timeout=5)
                     self.assertEqual(refused.exception.code, 401)
                     refused.exception.close()
+                    with self.assertRaises(HTTPError) as refused:
+                        urlopen(record["url"] + "/api/native-macos/accounts", timeout=5)
+                    self.assertEqual(refused.exception.code, 401)
+                    refused.exception.close()
                     request = Request(record["url"] + "/api/session", data=b'{"objective":"never run"}',
                                       headers={"Content-Type": "application/json", "Origin": "https://foreign.example"})
                     with self.assertRaises(HTTPError) as refused:

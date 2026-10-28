@@ -53,6 +53,7 @@ class NativeLauncherTests(unittest.TestCase):
                     "HASKAP_SANDBOX": "1", "HASKAP_SUBSCRIPTIONS": "/old/keys", "PATH": "/bin"}
         result = launcher.native_environment(Path("/native"), original)
         self.assertEqual(result["HASKAP_HOME"], "/native")
+        self.assertEqual(result["HASKAP_NATIVE_DESKTOP"], "1")
         self.assertEqual(result["PATH"], "/bin")
         for key in ("HASKAP_LAYOUT", "HASKAP_DATA_HOME", "HASKAP_SANDBOX", "HASKAP_SUBSCRIPTIONS"):
             self.assertNotIn(key, result)

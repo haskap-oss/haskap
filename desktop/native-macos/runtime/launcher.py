@@ -62,6 +62,7 @@ def native_environment(data: Path, base: dict[str, str]) -> dict[str, str]:
                  "HASKAP_SANDBOX_VIEW", "HASKAP_RELOCATION_PAIRS"):
         result.pop(name, None)
     result["HASKAP_HOME"] = str(data)
+    result["HASKAP_NATIVE_DESKTOP"] = "1"
     result["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     result["OPENHANDS_SUPPRESS_BANNER"] = "1"
     return result
@@ -89,6 +90,14 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     credentials.harden_environment(credential_env_names(config))
     server = backend_serve(config=config, config_path=config_path,
                            tickets_root=resolve("tickets"), port=port)
+    # Load the native-only extension from this launcher's fixed source folder.
+    # Its routes preserve owner, local-client and same-origin checks.
+    import accounts
+    from chat import ChatService
+    from routes import attach
+
+    native_chat = ChatService()
+    attach(server, accounts, native_chat)
     try:
         handshake = {**report(source, data), "ok": True,
                      "url": f"http://127.0.0.1:{server.server_address[1]}"}
@@ -106,6 +115,7 @@ def serve(source: Path, data: Path, port: int, output) -> int:
         except KeyboardInterrupt:
             pass
     finally:
+        native_chat.close()
         server.server_close()
     return 0
 

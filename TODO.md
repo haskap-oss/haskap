@@ -4,6 +4,24 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
 
 ## Finish next
 
+- **In-app Mac accounts and real conversation follow-up:** Native account
+  settings now recognize the existing Claude/ChatGPT sign-ins without Linux
+  install instructions. Claude has a separate actual text conversation with
+  tools explicitly disabled; ChatGPT native chat remains unavailable pending a
+  verified equivalent boundary. Existing workflow confinement is unchanged.
+  Owner setup was observed completed in the running Electron app. Finish the
+  live conversation test after quitting the old preview instance, which holds
+  the single-instance lock and prevents the installed update from opening.
+- The updated account/conversation Electron app was installed at
+  `/Applications/Haskap.app` and its deep signature verified. The old app is
+  recoverable under the task workspace's `work/app-backups`. Email wording and
+  local-directory footer fixes are in source; include them in the next packaged
+  update. No VM was started or modified.
+- New validation: 31 native runtime/account/chat/access tests (including the
+  real temporary API), 11 native frontend behavior/race cases, eight repository
+  footer cases and four desktop/browser email copy tests pass. These tests do
+  not replace the pending real app conversation test.
+
 - **Latest direction: Electron, exact Linux UI, no VM on Mac.** The SwiftUI
   experiment is not the requested UI and is not shipped. The Electron Mac host
   now starts a local authenticated Python API, preserves the complete canonical
