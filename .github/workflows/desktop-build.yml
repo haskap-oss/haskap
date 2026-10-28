@@ -8,7 +8,9 @@ on:
       - 'harness/**'
       - 'config/**'
       - 'vendor/**'
-      - 'scripts/build_macos_app.py'
+      - 'scripts/**'
+      - 'dev/**'
+      - 'tests/**'
       - 'setup.sh'
       - 'pyproject.toml'
       - 'requirements.lock'
@@ -68,4 +70,18 @@ jobs:
             desktop/electron/dist/native-macos/*.zip
             desktop/electron/dist/native-macos/*.sha256
             desktop/electron/dist/native-macos/BUILD-INFO.json
+          if-no-files-found: error
+  developer-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build optional developer archive
+        run: python dev/build_package.py --out /tmp/haskap-developer-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Haskap-DeveloperTools
+          path: /tmp/haskap-developer-package/*
           if-no-files-found: error

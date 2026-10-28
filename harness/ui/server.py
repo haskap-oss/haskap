@@ -8619,6 +8619,12 @@ class Handler(BaseHTTPRequestHandler):
         if self._locked():
             return None
 
+        if path == "/api/system/checks":
+            if not self._is_local():
+                return self._json(403, {"error": "System checks are available on the execution computer only."})
+            from harness.runtime import system_checks
+            return self._json(200, system_checks.snapshot())
+
         if path == "/api/meta":
             # Which repository this instance will build in. Two UIs on two
             # projects look identical otherwise, and the run button is the
@@ -9286,6 +9292,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._setup("POST", path)
         if self._locked():
             return None
+        if path == "/api/system/checks":
+            if not self._is_local():
+                return self._json(403, {"error": "System checks are available on the execution computer only."})
+            body = self._body()
+            from harness.runtime import system_checks
+            try:
+                return self._json(*system_checks.start(body.get("kind", "")))
+            except (ValueError, TypeError):
+                return self._json(400, {"error": "Choose installation checks or the full test suite."})
+        if path == "/api/system/removal-helper":
+            if not self._is_local():
+                return self._json(403, {"error": "Download removal instructions on the execution computer."})
+            # A source download only. The backend cannot uninstall its desktop
+            # host through the VM and never executes this helper.
+            helper = HERE.parents[1] / "desktop/uninstall.py"
+            if not helper.is_file():
+                return self._json(404, {"error": "This installation does not include the removal helper."})
+            return self._json(200, {"filename": "haskap-uninstall.py", "source": helper.read_text()})
         if path == "/api/attachments":
             # JSON like every other write (the same-site rule above depends on
             # it), with the file base64-encoded; read here, before the small
@@ -10259,6 +10283,9 @@ class _UIServer(ThreadingHTTPServer):
 
     # Stops the continuation scheduler, then UIState.stop_turns and UIState.stop_control.
     def _stop_continuations(self) -> None:
+        from harness.runtime import system_checks
+
+        system_checks.cancel()
         state = getattr(self.RequestHandlerClass, "state", None)
         sched = getattr(state, "continuations", None)
         if sched is not None:

@@ -73,7 +73,11 @@ to design ONE workflow for Haskap, and you decide nothing about a run.
 - type "workflow" makes a whole built-in workflow one stage, before or after the agent
   steps (roles: role id and agent id pairs, only to change who fills a role).
 - Haskap adds its own checks and the person's approval to every workflow. You cannot
-  remove them; never say a workflow skips them.
+  remove them; never say a workflow skips them. Independent review is also mandatory
+  for a code change. When using whole workflow stages (type "workflow"), an
+  "implement" or "implement-delegated" stage MUST be followed by the whole workflow
+  "independent-review". Include that stage explicitly, even when the person did not
+  ask for review. Agent steps instead receive Haskap's independent reviews automatically.
 - When the person asks for a change, propose the whole changed workflow again.
 - When Haskap's check sends a proposal back, correct exactly what it names and propose
   again. Do not tell the person about the check.
@@ -224,8 +228,8 @@ def catalogue_text() -> str:
                  "is used in place of the workflow, another is added as a stage):")
     stages = cw.stage_options()
     for bid, o in stages.items():
-        if "part" in o:
-            continue                    # said with its workflow, or by HASKAP ADDS
+        if "part" in o and bid != "independent-review":
+            continue                    # options are said with their whole workflow
         roles = ", ".join(f"{r['profile']} ({r['name']})" for r in o["roles"])
         opts = "; ".join(f"{x['label']}: {'use' if x['lead'] else 'add'} {x['part']}"
                          for x in o.get("options") or ())
@@ -234,10 +238,16 @@ def catalogue_text() -> str:
     lines.append(f"LIMITS: at most {composed.MAX_STEPS} steps; a review sends work back at most "
                  f"{composed.MAX_REVISIONS} times; a repeat runs at most {composed.MAX_REPEAT} "
                  "more times.")
-    lines.append("HASKAP ADDS: tests and checks of each candidate, the independent reviews, "
-                 "the final checks and the person's approval of a change. They are not steps "
-                 "and cannot be removed. A change made by whole workflows names the reviews as "
-                 "its last stage, independent-review, to choose its reviewers' agents.")
+    lines.append("HASKAP ADDS: tests and checks of each candidate, the final checks and the "
+                 "person's approval of a change. They are not steps and cannot be removed. "
+                 "Independent review is mandatory: a change made by agent steps receives "
+                 "Haskap's independent reviews automatically; a change made by whole workflows "
+                 "MUST explicitly include independent-review after implement or "
+                 "implement-delegated. It uses the reviewer roles listed above, not an "
+                 "agent step with an invented id. Web search is not required to design a "
+                 "workflow and Designer has no web tools; disabled search must not prevent "
+                 "a valid proposal. A run that truly requires current external evidence "
+                 "still needs that evidence before starting.")
     return "\n".join(lines)
 
 

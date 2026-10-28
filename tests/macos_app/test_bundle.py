@@ -23,8 +23,11 @@ class SourceSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             self.repository(root, ['harness/ui/index.html', '.env.example', 'node_modules/cache.js',
-                                   'haskap-data/private.json', '__pycache__/cache.pyc'])
-            self.assertEqual(set(builder.source_files(root)), {Path('.env.example'), Path('harness/ui/index.html')})
+                                   'haskap-data/private.json', '__pycache__/cache.pyc',
+                                   'dev/tools/ui_preview.py', 'tests/core/test_example.py',
+                                   'scripts/run_tests.py', 'scripts/test_timings_seed.json'])
+            self.assertEqual(set(builder.source_files(root)), {Path('.env.example'), Path('harness/ui/index.html'),
+                Path('tests/core/test_example.py'), Path('scripts/run_tests.py'), Path('scripts/test_timings_seed.json')})
 
     def test_credentials_are_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -50,6 +53,9 @@ class SourceSafetyTests(unittest.TestCase):
             self.assertTrue((destination / 'setup-macos.sh').is_file())
             self.assertTrue((destination / 'desktop/lima.yaml').is_file())
             self.assertFalse((destination / '.git').exists())
+            self.assertFalse((destination / 'dev').exists())
+            self.assertTrue((destination / 'tests').is_dir())
+            self.assertTrue((destination / 'scripts/run_tests.py').is_file())
             entry = (destination / 'desktop/entrypoint.py').read_text()
             self.assertIn('HASKAP_DESKTOP_CONTAINER', entry)
             self.assertIn('original_server', entry)

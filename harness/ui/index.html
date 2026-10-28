@@ -1572,6 +1572,32 @@ textarea,input{caret-color:var(--accent)}
 @media(prefers-contrast:more),(prefers-reduced-transparency:reduce){.side,.composer .box,.modal.signin .sheet{background:var(--raised);outline:1px solid var(--dim);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}}
 @media(forced-colors:active){body,.side,.composer .box,.modal.locked,.modal.signin .sheet{background:Canvas;background-image:none;color:CanvasText;border:1px solid CanvasText;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}.prompt-ideas button{color:LinkText}.empty .step.now{outline:1px solid Highlight;outline-offset:3px}.side .top #newchat{color:ButtonText;background:ButtonFace}.composer .send{background:Highlight;color:HighlightText}}
 
+
+/* A compact new-conversation welcome: one mark, a local-time greeting, and explicit setup pills. */
+.main:has([data-part=welcome]) > .hdr .title:empty{display:none}
+.empty .welcome-logo{display:block;width:72px;height:72px;object-fit:contain;margin:0 0 16px}
+.empty h2{font-size:clamp(34px,3.4vw,48px);line-height:1.16;max-width:28ch;margin-bottom:0;overflow-wrap:anywhere}
+.empty .steps{display:flex;flex-direction:row;flex-wrap:wrap;gap:10px;border:0;margin-top:28px}
+.empty .step{flex:1 1 190px;min-width:0;display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px 9px;padding:13px 16px;border:1px solid var(--line)!important;border-radius:22px;background:var(--pearl-glass);align-items:start}
+.empty .step .n{grid-column:1;grid-row:1;width:20px;height:20px;margin-top:1px}
+.empty .step .what{grid-column:2;grid-row:1;display:block}
+.empty .step .step-title{font-size:12px;font-weight:550;line-height:1.65;color:var(--ink)}
+.empty .step .what .dim{font-size:11px;line-height:1.5;margin-top:3px;overflow-wrap:anywhere}
+.empty .step.now{background:var(--accent-soft)}
+.empty .step > button{grid-column:2;justify-self:start;align-self:start;min-height:28px;margin-top:3px;font-size:12px}
+.empty .step.done .n{background:var(--st-completed);color:var(--raised);border-color:var(--st-completed)}
+.prompt-ideas{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin-top:20px}
+.prompt-ideas-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;width:100%}
+.prompt-ideas .prompt-idea{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:5px;min-height:66px;padding:4px 0;border:0;border-radius:4px;text-align:left;white-space:normal}
+.prompt-ideas .prompt-idea:first-child{padding-left:0}
+.prompt-ideas .prompt-idea-label{color:var(--ink);font:inherit;font-size:12px;font-weight:550}
+.prompt-ideas .prompt-idea-detail{color:var(--dim);font:inherit;font-size:11px;line-height:1.6}
+.prompt-ideas .prompt-idea:hover:not(:disabled){text-decoration:none;background:transparent}
+.prompt-ideas .prompt-idea:hover .prompt-idea-label{text-decoration:underline;text-underline-offset:4px}
+.prompt-ideas .prompt-more{padding:0;min-height:30px;border:0;font-size:11px;color:var(--link)}
+a.aprow:hover,a.aprow:focus-visible{background:color-mix(in srgb,var(--ink) 6%,var(--raised))}
+@media(max-width:620px){.empty .welcome-logo{width:56px;height:56px;margin-bottom:14px}.empty h2{font-size:36px;max-width:25ch}.empty .steps{flex-direction:column;gap:8px;margin-top:22px}.empty .step{flex:none;width:100%;padding:11px 14px;border-radius:20px}.empty .step .what .dim{font-size:11px}.prompt-ideas-list{grid-template-columns:minmax(0,1fr);gap:5px}.prompt-ideas .prompt-idea{min-height:52px;gap:2px}.prompt-ideas .prompt-idea-label{font-size:12px}}
+@media(forced-colors:active){.empty .step{background:Canvas!important;border-color:CanvasText!important}.empty .step.now{outline:2px solid Highlight;outline-offset:2px}.empty .step.done .n{background:Highlight;color:HighlightText}}
 </style>
 
 <a class="skip-link" href="#input">Skip to the conversation</a>
@@ -3462,7 +3488,7 @@ async function openGithub(opts){
 // (#workflows, one workflow at #workflows/<id>) is opened from the sidebar
 // too; a task's setup opens it for that task (#workflows?task=<id>), and only
 // then can it change it.
-const SETTINGS_SECTIONS = ['providers', 'search', 'access', 'execution', 'appearance'];
+const SETTINGS_SECTIONS = ['providers', 'search', 'access', 'execution', 'appearance', 'system'];
 const PAGE_KINDS = ['settings', 'workflows', 'help', 'profiles'];
 // Where Settings, Workflows, Agent profiles and Help return to: the last conversation, task or run.
 let workView = {kind: 'none'};
@@ -3658,6 +3684,7 @@ async function render(){
 // One page, a section per purpose. The section list is the only navigation:
 // no nested menus, nothing added to the sidebar.
 const SETTINGS = {
+  system: {title: 'System', lead: 'Check this installation and manage Haskap.'},
   providers: {title: 'Model providers', lead: 'Connect the model providers Haskap uses.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
   execution: {title: 'Execution', lead: 'Where Haskap runs agents and tools.'},
@@ -3703,7 +3730,7 @@ async function renderSettings(section, tab){
   body.append(h, el('p', 'lead', SETTINGS[section].lead)); body.lastChild.dataset.part = 'settings-lead';
   wrap.append(nav, body); $('#thread').append(wrap); $('#chat').scrollTop = 0;
   plannerAt = 0;       // a profile or a connection may change here: the composer asks again
-  const draw = {providers: drawProviders, access: drawAccess, execution: drawHosts, appearance: drawAppearance,
+  const draw = {system: typeof drawSystemSettings === 'function' ? drawSystemSettings : () => {}, providers: drawProviders, access: drawAccess, execution: drawHosts, appearance: drawAppearance,
     search: typeof drawWebSearchSettings === 'function' ? drawWebSearchSettings : () => {}}[section];
   await draw(body, mine, tab);
 }
@@ -6335,18 +6362,36 @@ function welcomeHeading(){
   try { sessionStorage.setItem('greeting', JSON.stringify({kind, text: greeting})); } catch (e) { /* private window */ }
   return greeting;
 }
+// A range of editable starting points. Repository-aware wording avoids claiming a checkout was inspected.
+function welcomeIdeas(chosen){
+  const inspect = chosen ? 'First inspect the selected repository.' : 'First ask what I want to make and which repository to use.';
+  return [
+    ['Plan a feature', 'Turn an idea into a small first change.', 'Help me plan a new feature. ' + inspect + ' Ask about the intended behavior, propose a focused first change and explain how we can verify it.'],
+    ['Track down a bug', 'Start with what happened and what you expected.', 'Help me investigate a bug. Ask me for the actual behavior, expected behavior and reproduction steps. Then trace the cause before proposing a fix.'],
+    ['Understand the code', 'Get oriented before changing anything.', 'Help me understand this project. ' + inspect + ' Explain its main parts, how to run it and where a new contributor should start. Do not edit files yet.'],
+    ['Review a change', 'Look for regressions and missing checks.', 'Review a change with me. Ask which branch, diff or files to review, then look for correctness issues, regressions and gaps in validation. Explain the evidence for each finding.'],
+    ['Polish an interface', 'Make a specific screen easier to use.', 'Help me improve an interface. Ask which screen and what feels wrong, inspect the existing design, and propose focused improvements while preserving its behavior.'],
+    ['Add useful tests', 'Cover a behavior that matters.', 'Help me add meaningful tests. ' + inspect + ' Identify an important behavior with weak coverage, explain the risk and propose tests that check outcomes rather than mirror implementation.'],
+    ['Improve performance', 'Find the bottleneck before optimizing.', 'Help me investigate a performance problem. Ask which operation is slow and how to reproduce it. Measure or trace it before proposing a targeted improvement.'],
+    ['Make it accessible', 'Check keyboard use, labels and contrast.', 'Help me check accessibility. Ask which screen to examine, then review keyboard navigation, focus, labels, contrast and reduced motion. Prioritize concrete fixes.'],
+    ['Update the docs', 'Make setup and everyday use clearer.', 'Help me improve the documentation. ' + inspect + ' Check the current setup and usage instructions against the code, identify confusing or outdated steps and propose accurate updates.'],
+    ['Refactor carefully', 'Simplify one area without changing behavior.', 'Help me refactor a difficult part of the code. Ask which area is causing trouble, examine its behavior and existing tests, and suggest a small change with clear verification.'],
+    ['Check dependencies', 'Understand updates and compatibility.', 'Help me review project dependencies. ' + inspect + ' Identify the relevant manifests and lockfiles, assess compatibility and maintenance concerns, and propose a focused update plan before changing versions.'],
+    ['Shape a workflow', 'Decide the steps and review points together.', 'Help me shape a workflow for a task. Ask about the goal, inputs and expected result, then suggest the agents, steps and review points needed. Keep execution and publishing behind the existing approvals.']
+  ];
+}
 // The empty page of a new conversation: the three first-change steps (connect
 // GitHub, choose a repository, describe the task) and the prompt, until the
 // first message is saved.
 function renderWelcome(){
-  $('#title').textContent = 'Haskap';
+  $('#title').textContent = '';
   const e = el('div', 'empty'); e.dataset.part = 'welcome';
-  const mark = el('span', 'mark lg'); mark.setAttribute('aria-hidden', 'true');
+  const mark = el('img', 'welcome-logo'); mark.alt = ''; mark.width = 72; mark.height = 72;
+  mark.dataset.brandLogo = ''; mark.src = '/assets/logo-' + (document.body.dataset.brandLogo || 'default') + '.png';
   // A conversation with Designer (page/myworkflows.js): it makes a workflow, so no repository steps.
   const designing = typeof designerNewInLine === 'function' ? designerNewInLine() : null;
-  const h = el('h2', null, designing ? 'Design a workflow with Designer' : 'What shall we make?'); h.dataset.part = 'greeting';
-  const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(h);
-  if (!designing) intro.append(el('p', 'welcome-copy', 'A place to think, build, and move things forward.\nYour agents do the work. You decide what ships.'));
+  const h = el('h2', null, designing ? 'Design a workflow with Designer' : welcomeHeading()); h.dataset.part = 'greeting';
+  const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(mark, h);
   e.append(intro);
   if (designing) { e.append(designing); $('#thread').append(e); paintNewPending(); return; }
   // Started from a project (page/projects.js): it opens there.
@@ -6368,21 +6413,30 @@ function renderWelcome(){
   e.append(steps);
   const ideas = el('div', 'prompt-ideas'); ideas.dataset.part = 'prompt-ideas'; ideas.dataset.appearanceRegion = 'suggestions';
   ideas.setAttribute('aria-label', 'Ideas to start a conversation');
-  for (const [label, prompt] of [
-    ['Build something new', 'Help me build a new feature. First, look through the repository and suggest a plan.'],
-    ['Find and fix a bug', 'Help me find and fix a bug. Ask me what is happening and what I expected.'],
-    ['Give it a second look', 'Review this repository and suggest the most useful improvements.']
-  ]) {
-    const idea = el('button', null, label); idea.type = 'button';
-    // Suggestions remain editable drafts, with the text itself naming the action.
-    idea.onclick = () => {
-      const input = $('#input');
-      // Suggestions are drafts. Never submit or replace an existing idea.
-      if (!input.value.trim()) { input.value = prompt; input.dispatchEvent(new Event('input', {bubbles: true})); }
-      input.focus({preventScroll: true});
-    };
-    ideas.append(idea);
-  }
+  const list = el('div', 'prompt-ideas-list');
+  const more = el('button', 'prompt-more', 'More ideas'); more.type = 'button';
+  more.setAttribute('aria-label', 'Show more conversation ideas');
+  let offset = 0, ideasChosen = null;
+  const drawIdeas = () => {
+    ideasChosen = !!meta.repo_chosen;
+    const catalogue = welcomeIdeas(ideasChosen); list.replaceChildren();
+    for (const [label, detail, prompt] of catalogue.slice(offset, offset + 3)) {
+      const idea = el('button', 'prompt-idea'); idea.type = 'button';
+      idea.append(el('span', 'prompt-idea-label', label), el('span', 'prompt-idea-detail', detail));
+      // A suggestion only prepares an editable draft. Existing text, attachments and sends stay untouched.
+      idea.onclick = () => {
+        const input = $('#input');
+        if (!input.value.trim()) {
+          input.value = prompt; input.dispatchEvent(new Event('input', {bubbles: true}));
+        } else announce('Your draft is kept. Clear it first to use a conversation idea.');
+        input.focus({preventScroll: true});
+      };
+      list.append(idea);
+    }
+  };
+  more.onclick = () => { offset = (offset + 3) % welcomeIdeas(!!meta.repo_chosen).length; drawIdeas(); };
+  ideas.refreshIdeas = () => { if (ideasChosen !== !!meta.repo_chosen) drawIdeas(); };
+  ideas.append(list, more); drawIdeas();
   e.append(ideas);
   $('#thread').append(e);
   if (window.HaskapAppearance) window.HaskapAppearance.decorate(e);
@@ -6433,6 +6487,8 @@ function paintSteps(){
        action: 'Choose', primary: now === 2});
   paintStep(all[2], {now: now === 3, title: 'Describe the task below',
     detail: 'Then review the proposed setup and start.'});
+  const ideas = w.querySelector('[data-part=prompt-ideas]');
+  if (ideas && ideas.refreshIdeas) ideas.refreshIdeas();
   return true;
 }
 // A repository was just chosen on the start page: step 3 is the step now, so the composer has the

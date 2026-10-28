@@ -64,6 +64,82 @@ def check(s) -> str:
     return designer.check(s, config=tw.config(), config_path=tw.CONFIG)
 
 
+@pytest.fixture
+def offline_designer_world(monkeypatch, tmp_path):
+    """A local-only Designer check, with no owner data, runtime or provider calls."""
+    from harness import paths
+    from harness.runtime import search_settings
+
+    paths.mark_scratch_root(tmp_path)
+    monkeypatch.setenv("HASKAP_LAYOUT", "xdg")
+    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "data"))
+    for key, directory in (("XDG_CONFIG_HOME", "config"), ("XDG_STATE_HOME", "state"),
+                           ("XDG_DATA_HOME", "data"), ("XDG_CACHE_HOME", "cache")):
+        monkeypatch.setenv(key, str(tmp_path / directory))
+    monkeypatch.delenv(search_settings.ENV, raising=False)
+    search_settings.save({"enabled": False})
+    return tw.routes(monkeypatch)
+
+
+def test_designer_catalogue_exposes_required_review_when_search_is_off(offline_designer_world):
+    # The failure in the reported screenshot was independent review being omitted from
+    # a whole-workflow proposal. Designer formerly hid that stage's id and roles behind
+    # the "Haskap adds" text, so its correction had no usable catalogue entry.
+    catalogue = designer.catalogue_text()
+    review = next(line for line in catalogue.splitlines()
+                  if line.startswith("- independent-review:"))
+    assert "reviewer-security" in review and "reviewer-architecture" in review
+    assert "MUST explicitly include independent-review" in catalogue
+    assert "Designer has no web tools" in catalogue
+
+
+def test_designer_whole_workflow_still_requires_review_without_search(offline_designer_world):
+    build = step("", "", type="workflow", workflow="implement")
+    review = step("", "", type="workflow", workflow="independent-review")
+    # Disabling search must neither reject a valid design nor skip the genuine
+    # independent-review requirement which produced the screenshot's error.
+    rejected = pending(None, proposal(build))
+    assert check(rejected) == "returned"
+    assert any("Needs Independent review" in line
+               for line in rejected.designer["last_problems"])
+    accepted = pending(None, proposal(build, review))
+    assert check(accepted) == "shown"
+    shown = designer.view(accepted)["proposals"][0]
+    assert shown["approvable"]
+    assert [s["workflow"] for s in shown["record"]["stages"]] == [
+        "implement", "independent-review"]
+    assert shown["record"]["settings"]["approval"] == "required"
+
+
+@pytest.mark.parametrize("global_off", [True, False])
+def test_optional_search_off_is_a_warning_and_not_a_start_failure(offline_designer_world,
+                                                                 global_off):
+    from harness.research import routes, search_policy
+    from harness.research import run as research_run
+    from harness.runtime import search_settings
+    from harness.workflow import agents, v4
+
+    rts = offline_designer_world
+    tw.save_team(rts)
+    search_settings.save({"enabled": not global_off})
+    params = v4.build_parameters(tw.config())
+    params.update(search_required=False, search_mode="profile" if global_off else "disable")
+    params = search_policy.attach(params)
+    # A repository workflow remains usable, without a tool grant or an implication that
+    # external evidence was checked. Genuinely search-dependent work still needs consent.
+    assert routes.start_refusal(params, rts=rts) == ""
+    notes = agents._search_notes(params, rts)
+    assert len(notes) == 1 and notes[0]["kind"] == "web_search_off"
+    assert "repository and supplied material" in notes[0]["message"]
+    assert "cannot check external sources" in notes[0]["message"]
+    permissions = search_policy.for_run({"parameters": params})
+    assert permissions is not None
+    assert not permissions.allows("web_search", agent="research")
+    assert not permissions.allows("fetch_url", agent="research")
+    assert routes.broker_grants(params, rts=rts) == (set(), set())
+    assert "web search" in routes.start_refusal({**params, "search_required": True}, rts=rts)
+
+
 # ------------------------------------------------------------------ the check
 
 # A proposal that fails Haskap's check never reaches the page: it goes back to Designer as

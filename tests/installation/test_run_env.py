@@ -240,6 +240,7 @@ _NOT_PYTHON = {
     # (scripts/negative_control/run.py) is covered, which is where the
     # environment it receives is actually decided.
     "scripts/scratch_repo.sh",
+    "dev/tools/scratch_repo.sh",
 }
 
 
@@ -248,6 +249,7 @@ _NOT_PYTHON = {
 def _every_spawning_source():
     paths = sorted((ROOT / "harness").rglob("*.py"))
     paths += sorted((ROOT / "scripts").rglob("*.py"))
+    paths += sorted((ROOT / "dev/tools").rglob("*.py"))
     return paths
 
 
@@ -262,7 +264,8 @@ def test_the_only_uncovered_spawner_is_the_one_with_no_python_process():
             f"{name} starts a Python process, so it is no longer out of scope")
 
     shell_scripts = {str(p.relative_to(ROOT))
-                     for p in (ROOT / "scripts").rglob("*.sh")}
+                     for top in (ROOT / "scripts", ROOT / "dev/tools")
+                     for p in top.rglob("*.sh")}
     assert shell_scripts == _NOT_PYTHON, (
         f"a shell script appeared that no one classified: "
         f"{shell_scripts ^ _NOT_PYTHON}")

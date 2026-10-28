@@ -1,13 +1,10 @@
-import pytest
-from durations import parse_duration
+# scripts/trial/template/tests/test_durations.py
+# Purpose: Compatibility entry point for the optional developer tool in dev/tools/trial/template/tests/test_durations.py.
+# Used by: Existing development commands and source-checkout tests.
+from pathlib import Path as _DeveloperPath
 
-
-@pytest.mark.parametrize("text, seconds", [("45s", 45), ("2m", 120), ("1h", 3600), (" 3M ", 180)])
-def test_single_units(text, seconds):
-    assert parse_duration(text) == seconds
-
-
-@pytest.mark.parametrize("text", ["", "10", "5x", "-1s", "1.5h"])
-def test_rejects_what_it_cannot_read(text):
-    with pytest.raises(ValueError):
-        parse_duration(text)
+_developer_source = _DeveloperPath(__file__).resolve().parents[4] / "dev/tools/trial/template/tests/test_durations.py"
+if not _developer_source.is_file():
+    raise ImportError("Optional Haskap developer tools are missing. Install the matching DeveloperTools archive into this source folder.")
+__file__ = str(_developer_source)
+exec(compile(_developer_source.read_bytes(), __file__, "exec"), globals(), globals())

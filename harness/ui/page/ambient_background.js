@@ -1,3 +1,6 @@
+// harness/ui/page/ambient_background.js
+// Purpose: Render optional local Aurora and Silk decorative effects.
+// Used by: Appearance Studio and production page assembly.
 // Optional local ambient backgrounds. No network, framework or execution access.
 (() => {
   'use strict';

@@ -1,4 +1,7 @@
 // harness/ui/page/00_font_catalog.js
+// Purpose: Define the local font choices for appearance controls.
+// Used by: Appearance Studio and bundled font validation.
+// harness/ui/page/00_font_catalog.js
 // Optional interface fonts, bundled locally with family licenses. The browser
 // only downloads a face when selected; no external font service is contacted.
 // This module sorts before Appearance Studio and keeps its original IDs stable.

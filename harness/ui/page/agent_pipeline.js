@@ -1,4 +1,7 @@
 // harness/ui/page/agent_pipeline.js
+// Purpose: Display the current run agents and their recorded working states.
+// Used by: Production page assembly and run activity views.
+// harness/ui/page/agent_pipeline.js
 // Purpose: A read-only view of agents actually working on a run. Motion is
 // decorative, optional, and driven entirely by the same recorded live view.
 // Used by: index.html runTabs; assembled in page/*.js order by the UI server.

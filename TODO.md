@@ -47,3 +47,13 @@ Canonical checkout: `work/pearl` beneath the task workspace. Preview: `outputs/p
 - Native File/Settings/Home commands now follow desktop conventions, using the existing workspace controls and sign-in/modal guards. Runtime lifecycle actions have no accelerators; Cmd+R no longer starts a backend. Edit/Window menus support platform conventions.
 - Native Mac window size/position are retained; closing keeps the app available and Dock reopening restores its window. Quit retains the existing explicit VM-stop choice. The current visual design is preserved.
 - Checked without starting a VM: signed Apple Silicon preview build, native URL/command self-tests, 23 Mac packaging/bootstrap/command tests and 19 shared desktop tests. Installed app replacement is separate; no existing app/runtime was restarted by these checks.
+
+
+## Boss feedback pass
+
+- Restored local-time greetings and supplied logo above new conversations; removed duplicated home branding/copy. Setup is explicit pills; suggestions have explanations and more editable starting points. Profile hover feedback restored.
+- Appearance now shows a theme grid with Christmas/Halloween and local logo variants. Font selection has searchable samples; detailed color editing remains under Advanced.
+- Fixed Designer hiding the independent-review stage it required for whole-workflow proposals. Disabled optional web access now reports an accurate warning; required research/review gates remain intact. Four deterministic regressions passed; no live Designer turn claimed.
+- Added System installation checks, a guarded complete-suite launcher for source installations, and downloadable confirmed removal instructions. No removal was executed; the existing app and stopped VM were preserved.
+- Developer implementations moved to optional dev/tools; runtime retains tests and the isolated runner. Separate reproducible developer artifact added to CI. Complete source tests require the matching developer package; installation checks do not.
+- Platform packaging remains as previously configured: Mac AppKit, Windows/Linux Electron. This feedback pass does not claim connector sign-in, full ARM64 security-suite completion or end-to-end agent execution; unresolved items above still apply.

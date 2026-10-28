@@ -107,13 +107,49 @@ repositories. Export a portable copy with
 `python3 scripts/ui_preview.py --export preview/Preview-Haskap.html`;
 keep its generated `assets/` directory beside the HTML file.
 
-In **Settings → Appearance**, Visual style offers a scrollable carousel of
-twelve named themes, custom Accent/Background/Text colors, and fourteen font
-choices. Colors form one palette across the workspace. **Advanced** contains
-extra surface colors, heading fonts, reading size, density, glass, corners,
-sidebar width, and optional Aurora/Silk effects with color, intensity, cycle
-and pause controls. Fonts are local; the catalog in
-`harness/ui/page/00_font_catalog.js` lists the available faces.
+In **Settings → Appearance**, choose from a grid of fourteen themes, including
+Christmas and Halloween with matching logos. The font picker shows searchable
+samples of fourteen local fonts. **Advanced** contains custom colors, a separate
+logo choice, heading fonts, reading size, density, glass, corners, sidebar width,
+and optional Aurora/Silk effects. Your colors and layout stay local.
+
+The new-conversation screen uses the existing 350 greetings, selected for your
+local time and retained while you work. Setup pills show what is complete and
+what comes next. Conversation ideas are editable starting points; they never
+send a message or overwrite a draft. Established conversations show their own
+content, without a welcome greeting.
+
+**Settings → System** runs offline installation checks for files, dependencies
+and Linux sandbox capabilities. A passing check does not verify account sign-in,
+model availability or a complete agent run. A full test-suite button is available
+in a source installation with the optional developer tools and test dependencies;
+it uses one worker, requires the existing test read guard and stops after
+30 minutes. Live provider tests are disabled. Results survive leaving the page,
+but are cleared when the backend restarts.
+
+Developer implementations live in [`dev/`](dev/README.md), separately from the
+desktop runtime. Desktop CI publishes an optional DeveloperTools ZIP with a
+checksum and manifest. The test suite remains in every runtime; complete source
+tests also require the developer tools they exercise. Legacy `scripts/` commands
+continue to work in a source checkout. Do not modify a signed app bundle to add
+developer tools.
+
+There are two ways to access removal: the **Remove Haskap** controls in
+**Settings → System** download a helper, or run the included helper directly:
+
+```sh
+python3 desktop/uninstall.py --mode app  # preview app-only removal; keep data
+python3 desktop/uninstall.py --mode all  # preview app and standard local data removal
+```
+
+Quit Haskap and stop its backend before removal. Both commands preview their
+scope; add `--execute` to proceed with interactive confirmation. Data removal
+requires an additional typed confirmation. The VM is kept by default; removing a
+verified stopped Haskap VM is a separate opt-in. Source repositories, custom data
+locations, shared Docker data and installed prerequisites are not silently removed.
+On Windows use `py` instead of `python3`; the helper guides native Installed Apps
+removal. On Linux, supply `--app /path/to/Haskap.AppImage`, or use your package
+manager for a `.deb` installation. See the helper's `--help` for exact options.
 
 To move the actual interface, hold an empty part of a movable region for about
 550ms, or press **Control+Shift+Space**. Drag the grips to reorder

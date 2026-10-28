@@ -228,17 +228,23 @@ def paid_search_rows(params: Mapping | None, rts=None) -> list[dict]:
 
 
 # Returns what to tell a person whose team has an agent declaring web search that has no search
-# route for this run (routes.agents_without_search): why, with fetching a known URL still
-# working. "" when no agent declares web search, when the paid search is selected and listed
+# route for this run (routes.agents_without_search): why, distinguishing an explicit web
+# permission restriction from a missing search route. "" when no agent declares web search,
+# when the paid search is selected and listed
 # among the paid routes, or when every such agent can search.
 def search_off_note(params: Mapping | None, rts=None) -> str:
-    from harness.research import routes
+    from harness.research import routes, search_policy
 
     params = dict(params or {})
     if not research_agents(params, held=False):
         return ""
+    permissions = search_policy.for_run({"parameters": params})
+    if permissions is not None and not permissions.global_on:
+        return ("Web search is off in Settings → Web search. This workflow can use the "
+                "repository and supplied material, but cannot check external sources.")
     if search_off(params):
-        return "Web search is off for this run. Fetching a known URL still works."
+        return ("Web search is off for this run. This workflow can use the repository and "
+                "supplied material, but cannot check external sources.")
     if routes.selection(params).connection == routes.KIMI_PLATFORM \
             and paid_search_rows(params, rts):
         # The paid search is selected and listed among the run's paid routes:

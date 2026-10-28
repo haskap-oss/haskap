@@ -37,6 +37,7 @@ function fixture() {
       };
     }
     append(...nodes) { for (const child of nodes) { this.children.push(child); if (typeof child === 'object') child.parentElement = this; } }
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
     setAttribute(key, value) { this.attributes[key] = String(value); }
     getAttribute(key) { return this.attributes[key]; }
     hasAttribute(key) { return Object.hasOwn(this.attributes, key); }
@@ -72,6 +73,7 @@ function fixture() {
   const context = vm.createContext({document, console, window: {}, Event: class Event {constructor(type, options) {this.type = type; Object.assign(this, options);}},
     el: (tag, cls, text) => new Element(tag, cls, text),
     $: selector => selector.startsWith('#') ? nodes[selector.slice(1)] : document.querySelector(selector), welcomeHeading: () => 'A useful idea starts here.',
+    meta: {repo_chosen: false}, announce: text => context.announcement = text,
     projNewInLine: () => null, wfNewInLine: () => null, paintSteps() {}, paintNewPending() {},
     setTimeout: callback => timers.push(callback), dialogSeq: 0,
     post() { throw new Error('Suggestion attempted to send a request'); },
@@ -86,23 +88,61 @@ function descendants(node, predicate) {
 let checks = 0;
 for (let which = 0; which < 3; which++) {
   const {context, nodes, document} = fixture();
-  vm.runInContext(actualFunction('renderWelcome'), context);
+  vm.runInContext(actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context);
   context.renderWelcome();
   const ideas = descendants(nodes.thread, x => x.dataset.part === 'prompt-ideas')[0];
-  assert(ideas); assert.equal(ideas.children.length, 3);
-  const button = ideas.children[which];
+  assert(ideas); assert.equal(ideas.children[0].children.length, 3);
+  const button = ideas.children[0].children[which];
   assert.equal(button.type, 'button'); button.onclick();
   assert(nodes.input.value.length > 20); assert.equal(nodes.input.dispatched.length, 1);
   assert.equal(nodes.input.dispatched[0].type, 'input'); assert.equal(document.activeElement, nodes.input);
   const ownDraft = 'Keep my existing idea exactly.'; nodes.input.value = ownDraft;
   button.onclick(); assert.equal(nodes.input.value, ownDraft); assert.equal(nodes.input.dispatched.length, 1);
+  assert(context.announcement.includes('Your draft is kept'));
+  assert.equal(nodes.title.textContent, '');
+  assert.equal(descendants(nodes.thread, x => x.dataset.part === 'greeting')[0].textContent, 'A useful idea starts here.');
+  assert.equal(descendants(nodes.thread, x => x.className === 'welcome-logo')[0].src, '/assets/logo-default.png');
   checks++;
 }
 {
   const {context, nodes, Element} = fixture();
   context.designerNewInLine = () => new Element('div');
-  vm.runInContext(actualFunction('renderWelcome'), context); context.renderWelcome();
+  vm.runInContext(actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context); context.renderWelcome();
   assert.equal(descendants(nodes.thread, x => x.dataset.part === 'prompt-ideas').length, 0); checks++;
+}
+
+{
+  const {context, nodes} = fixture();
+  context.document.body.dataset.brandLogo = 'christmas';
+  vm.runInContext(actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context); context.renderWelcome();
+  assert.equal(descendants(nodes.thread, x => x.className === 'welcome-logo')[0].src, '/assets/logo-christmas.png');
+  const ideas = descendants(nodes.thread, x => x.dataset.part === 'prompt-ideas')[0];
+  const list = ideas.children[0], more = ideas.children[1], labels = new Set();
+  for (let n = 0; n < 4; n++) {
+    for (const button of list.children) { labels.add(button.children[0].textContent); assert(button.children[1].textContent.length > 10); }
+    more.onclick();
+  }
+  assert.equal(labels.size, 12);
+  const first = list.children[0]; ideas.refreshIdeas(); assert.equal(list.children[0], first, 'poll preserves idea controls/focus');
+  context.meta.repo_chosen = true; ideas.refreshIdeas(); list.children[0].onclick();
+  assert(nodes.input.value.includes('First inspect the selected repository.'));
+  assert(!nodes.input.value.includes('which repository to use'));
+  checks++;
+}
+{
+  // Exercise the actual local-clock choice, redraw stability, reload retention and fresh-conversation rotation.
+  const catalogue = fs.readFileSync(path.join(root, 'harness/ui/page/greetings.js'), 'utf8');
+  const bags = new Map(), tab = new Map(); let hour = 6;
+  const context = vm.createContext({Date: class Date { getHours() {return hour;} },
+    store: {get: (key, fallback) => bags.get(key) || fallback, set: (key, value) => bags.set(key, value)},
+    sessionStorage: {getItem: key => tab.get(key), setItem: (key, value) => tab.set(key, value)} });
+  vm.runInContext(catalogue + '\nlet greeting = "", greetingKept = true, greetingBags = {};\n' + actualFunction('newGreeting') + '\n' + actualFunction('welcomeHeading'), context);
+  const first = context.welcomeHeading(); assert(vm.runInContext('GREETINGS.early.includes(greeting)', context));
+  hour = 23; assert.equal(context.welcomeHeading(), first, 'redraw keeps the current greeting');
+  context.newGreeting(); const late = context.welcomeHeading(); assert(vm.runInContext('GREETINGS.late.includes(greeting)', context));
+  assert.notEqual(late, first); context.newGreeting(); assert.notEqual(context.welcomeHeading(), late);
+  vm.runInContext('greeting = ""; greetingKept = true;', context); const stored = JSON.parse(tab.get('greeting')).text;
+  assert.equal(context.welcomeHeading(), stored, 'reload retains this tab greeting'); checks++;
 }
 {
   const {context, document} = fixture();

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# scripts/build_macos_app.py
+# Purpose: Build the native macOS application from the canonical source without starting a VM.
+# Used by: Desktop packaging CI and native app packaging tests.
 """Build Haskap's unsigned native macOS app and ZIP, without starting its VM.
 
 Requires macOS Command Line Tools (Swift and WebKit SDK). Uses no remote
@@ -36,6 +39,9 @@ def source_files(root: Path = ROOT) -> list[Path]:
         if not name:
             continue
         relative = Path(name)
+        # Developer implementations ship separately; tests and their isolated runner stay.
+        if relative.parts and relative.parts[0] == 'dev':
+            continue
         if relative.is_absolute() or '..' in relative.parts:
             raise ValueError('Source path leaves checkout: ' + name)
         if set(relative.parts) & SKIP_PARTS or relative.suffix in {'.pyc', '.pyo', '.zip', '.dmg', '.log'}:

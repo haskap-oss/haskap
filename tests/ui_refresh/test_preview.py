@@ -53,7 +53,7 @@ class AssemblyTests(unittest.TestCase):
     def test_real_page_and_every_ordered_page_part_are_assembled(self):
         page = preview.page_bytes()
         self.assertIn(b'id="input"', page)
-        self.assertIn(b'What shall we make?', page)
+        self.assertIn(b'designing ? \'Design a workflow with Designer\' : welcomeHeading()', page)
         parts = sorted((preview.UI / "page").glob("*.js"))
         positions = []
         for part in parts:
