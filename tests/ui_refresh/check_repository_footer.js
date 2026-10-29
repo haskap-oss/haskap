@@ -41,12 +41,16 @@ assert.equal(opens, 4);
 // loadMeta calls paintTarget directly: the local footer must change immediately.
 context.meta.repo_path = '/workspace/next-directory'; context.paintTarget();
 assert.equal(nodes['#gh'].textContent, 'Connected to next-directory'); checks++;
-context.meta = {repo_chosen: true, repo_path: '/workspace/local', repo_github: 'owner/remote', repo_branch: 'feature'};
+context.meta = {repo_chosen: true, repo_path: '/workspace/local', repo_github: 'owner/remote', repo_clone_of:'owner/remote', repo_branch: 'feature'};
 context.gh = {connected: true, login: 'actual-owner'}; context.paintGithub();
 assert.equal(nodes['#gh'].textContent, 'GitHub @actual-owner');
 assert(nodes['#target'].title.includes('GitHub connected as @actual-owner'));
 assert.equal(nodes['#target-name'].textContent, 'owner/remote · feature');
 assert(!nodes['#target'].title.includes('not connected')); assert.equal(stepPaints, 1); checks++;
+context.meta = {repo_chosen:true,repo_path:'/workspace/my-local-folder',repo_github:'owner/origin'};
+context.paintTarget();
+assert.equal(nodes['#gh'].textContent, 'Connected to my-local-folder');
+assert(nodes['#target'].title.includes('GitHub connected as @actual-owner')); checks++;
 context.meta = {repo_chosen: false}; context.gh = {connected: false}; context.paintTarget();
 assert.equal(nodes['#target-name'].textContent, 'Choose a repository');
 assert.equal(nodes['#gh'].textContent, 'GitHub not connected');

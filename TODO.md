@@ -9,18 +9,23 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   install instructions. Claude has a separate actual text conversation with
   tools explicitly disabled; ChatGPT native chat remains unavailable pending a
   verified equivalent boundary. Existing workflow confinement is unchanged.
-  Owner setup was observed completed in the running Electron app. Finish the
-  live conversation test after quitting the old preview instance, which holds
-  the single-instance lock and prevents the installed update from opening.
+  Owner setup is complete. The installed app's main-page composer sent `hi`
+  through the real connected Claude account and displayed `Hi! How can I help
+  you today?` in its main conversation area. No separate Settings chat page is
+  required. Preserve all original provider connector cards alongside the Mac
+  account section.
 - The updated account/conversation Electron app was installed at
   `/Applications/Haskap.app` and its deep signature verified. The old app is
   recoverable under the task workspace's `work/app-backups`. Email wording and
-  local-directory footer fixes are in source; include them in the next packaged
-  update. No VM was started or modified.
+  local-directory footer fixes are included in the installed update. Local
+  folder status takes precedence even when a GitHub account is signed in.
+  No VM was started or modified.
 - New validation: 31 native runtime/account/chat/access tests (including the
-  real temporary API), 11 native frontend behavior/race cases, eight repository
-  footer cases and four desktop/browser email copy tests pass. These tests do
-  not replace the pending real app conversation test.
+  real temporary API), 14 native frontend behavior/race/main-composer cases,
+  nine repository footer cases, four provider completeness/platform wording
+  cases and four desktop/browser email copy tests pass. The real app
+  conversation test now has screenshot evidence at
+  `outputs/screenshots/oct28-main-chat.jpg` in the task workspace.
 
 - **Latest direction: Electron, exact Linux UI, no VM on Mac.** The SwiftUI
   experiment is not the requested UI and is not shipped. The Electron Mac host

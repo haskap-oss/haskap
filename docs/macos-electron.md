@@ -71,7 +71,10 @@ VM. Nothing starts at login.
 On Mac, **Settings → Model providers** detects the Claude and ChatGPT accounts
 already signed in on this computer. It does not show the Linux `setup.sh install`
 instructions. For a connected Claude account, choose **Start conversation** and
-send a message in the app. This native conversation has an explicit empty tool
+send a message in the main home-page composer. The main box uses the connected
+Claude account directly, without a separate chat button or a Task Planner model
+setup requirement. All original API and subscription connector cards remain
+below the Mac account section. This native conversation has an explicit empty tool
 list, no repository access, commands, MCP servers or customizations. It is
 separate from the Task Planner/build/review workflow, whose isolation port is
 still unfinished. ChatGPT sign-in status is recognized, but native ChatGPT chat
@@ -81,7 +84,8 @@ No Linux workflow provider records or credentials are forged to enable this.
 Native code emails direct the person to enter the code in the Haskap app on the
 Mac where it was requested; browser emails still name their actual origin.
 Authentication origin/binding checks remain unchanged. When a local checkout is
-selected without GitHub connected, the sidebar says **Connected to folder-name**;
+selected, the sidebar says **Connected to folder-name**, including when a GitHub
+account is also connected;
 the tooltip still explains that publishing needs GitHub authorization.
 
 Claude Code and Codex maintain their own official local sign-ins. A successful

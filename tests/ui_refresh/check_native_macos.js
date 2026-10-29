@@ -42,11 +42,33 @@ function fixture(rows=accounts){
 (async()=>{
  let checks=0;
  {
+  const fx=fixture();const nodes={};
+  for(const id of ['input','send','composer','box','done','modeopts','planner-change','planner-line','attach','file','hint','thread'])nodes['#'+id]=new fx.Element(id==='input'?'textarea':'div');
+  const kept=new Map([['new',{text:'Keep my main-page draft',files:[]}]]);
+  Object.assign(fx.context,{meta:{native_macos:{}},view:{kind:'none'},composerFor:'',
+    $:selector=>nodes[selector],drafts:{get:key=>kept.get(key),set:(key,value)=>kept.set(key,value)},
+    draftFiles:key=>({files:kept.get(key)?.files||[]}),drawFiles(){},sendMode:mode=>{nodes['#send'].dataset.mode=mode;}});
+  const native=fx.context.window.HaskapNativeMac;
+  native.mainComposer();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(nodes['#input'].value,'Keep my main-page draft');assert(!nodes['#send'].disabled);
+  assert(nodes['#planner-change'].hidden);assert.match(nodes['#planner-line'].textContent,/Claude conversation/);
+  assert(!nodes['#hint'].textContent.includes('Task Planner has no model'));
+  let body;fx.context.post=async(_url,data)=>{body=data;return{status:'done',text:'Actual main-page response'};};
+  await native.sendMain();assert.equal(body.text,'Keep my main-page draft');
+  assert.equal(nodes['#input'].value,'');assert.equal(kept.get('new').text,'');
+  assert.equal(nodes['#thread'].children.length,2);assert.equal(nodes['#thread'].children[1].textContent,'Actual main-page response');checks++;
+  nodes['#input'].value='Keep attached files';native.mainInput('Keep attached files');kept.set('new',{text:'Keep attached files',files:['retained-file']});
+  native.mainComposer();assert(nodes['#send'].disabled);assert(nodes['#attach'].disabled);assert(nodes['#file'].disabled);
+  assert.match(nodes['#hint'].textContent,/Remove the attached files/);const before=fx.calls.length;
+  await native.sendMain();assert.equal(fx.calls.length,before);assert.equal(kept.get('new').files[0],'retained-file');checks++;
+  fx.context.meta={};assert.equal(native.isMain(),false);assert.equal(native.mainComposer(),false);checks++;
+ }
+ {
   const fx=fixture();assert.equal(fx.calls.length,0);assert.equal(fx.page.children.length,0);
-  assert.match(html,/if \(meta\.native_macos && window\.HaskapNativeMac\) return window\.HaskapNativeMac\.providers/);
-  assert.match(html,/if \(meta\.native_macos && window\.HaskapNativeMac\) window\.HaskapNativeMac\.welcome/);
+  assert.match(html,/await window\.HaskapNativeMac\.providers/);
+  assert(!html.includes('window.HaskapNativeMac.welcome(e)'));
   const parent=new fx.Element('section');fx.context.window.HaskapNativeMac.welcome(parent);
-  assert.equal(fx.calls.length,0);parent.children[0].children[0].onclick();assert.equal(JSON.stringify(fx.opens[0]),JSON.stringify(['settings','providers','native-chat']));checks++;
+  assert.equal(parent.children.length,0);assert.equal(fx.calls.length,0);checks++;
  }
  {
   const fx=fixture();await fx.context.window.HaskapNativeMac.providers(fx.page,1);

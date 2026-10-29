@@ -15,5 +15,5 @@ class RepositoryFooterTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         evidence = json.loads(result.stdout)
-        self.assertEqual(evidence['repository_footer_checks'], 8)
+        self.assertEqual(evidence['repository_footer_checks'], 9)
         self.assertEqual(evidence['network_calls'], 0)

@@ -3,19 +3,21 @@
 // Linux/Windows do not advertise this capability and keep their existing provider UI.
 (() => {
   'use strict';
-  const state = {route:'claude-code', accounts:[], messages:[], draft:'', pending:null, working:false, error:'', polling:false, repaint:null};
+  const state = {route:'claude-code', accounts:[], messages:[], draft:'', pending:null, working:false, error:'', polling:false, repaint:null, accountsLoaded:false, accountLoading:null, accountsError:'', mainImported:false};
   const name = route => state.accounts.find(x => x.id === route)?.name || (route === 'claude-code' ? 'Claude' : 'ChatGPT');
   const available = () => state.accounts.find(x => x.id === state.route)?.chatAvailable === true;
   const current = (page, mine) => page.isConnected && renderSeq === mine;
-  const openChat = () => open('settings', 'providers', 'native-chat');
-  const repaint = () => { if (state.repaint) state.repaint(); };
+  const openChat = () => {open('none'); const input = typeof $ === 'function' && $('#input'); if (input) input.focus({preventScroll:true});};
+  const repaint = () => { if (isMain()) {drawMain($('#thread')); mainComposer();} else if (state.repaint) state.repaint(); };
   function finish(result, pending){
     if (state.pending !== pending || !state.working) return;
     if (result.request_id && result.request_id !== pending.request_id) return;
     if (result.status === 'done') {
       state.messages.push({role:'user',text:pending.text,route:pending.route},
         {role:'assistant',text:result.text || '',route:pending.route});
-      state.pending = null; state.working = false; state.error = ''; state.draft = '';
+      state.pending = null; state.working = false; state.error = '';
+      if (state.draft === pending.text) state.draft = '';
+      if (pending.main) clearMainDraft(pending.text);
     } else if (result.error || result.status === 'error') {
       pending.failed = true; state.working = false;
       state.error = result.error || 'The provider could not answer. Your draft is kept.';
@@ -37,12 +39,103 @@
     }
   }
 
-  function welcome(parent){
-    const row = el('div', 'row');
-    const button = el('button', 'primary', 'Chat with a connected account'); button.type = 'button';
-    button.onclick = openChat;
-    row.append(button); parent.append(row);
+  function isMain(){
+    return typeof meta !== 'undefined' && !!meta.native_macos && typeof view !== 'undefined' && view.kind === 'none';
   }
+  function mainFiles(){
+    return typeof draftFiles === 'function' ? draftFiles('new').files || [] : [];
+  }
+  function clearMainDraft(sentText){
+    if (typeof drafts === 'undefined') return;
+    const draft = drafts.get('new');
+    if (draft && draft.text === sentText) drafts.set('new', {...draft,text:''});
+  }
+  function ensureAccounts(){
+    if (state.accountsLoaded || state.accountLoading) return;
+    state.accountLoading = (async () => {
+      try {
+        const result = await api('/api/native-macos/accounts');
+        if (result.error) {state.accountsError = result.error; state.accounts = [];}
+        else {state.accounts = result.accounts || []; state.accountsError = '';}
+      } catch (_) {state.accountsError = 'Could not check your Mac accounts. Open Model providers to check again.';}
+      state.accountsLoaded = true; state.accountLoading = null;
+      if (!available()) state.route = state.accounts.find(account => account.chatAvailable)?.id || 'claude-code';
+      repaint();
+    })();
+  }
+  function mainComposer(){
+    if (!isMain()) return false;
+    const input = $('#input'), send = $('#send');
+    if (!input || !send) return false;
+    if (!state.mainImported || composerFor !== 'new') {
+      if (!state.working) {
+        const draft = drafts.get('new');
+        if (draft && typeof draft.text === 'string') state.draft = draft.text;
+        else if (input.value) state.draft = input.value;
+      }
+      state.mainImported = true; composerFor = 'new';
+    }
+    ensureAccounts();
+    $('#composer').hidden = false; $('#box').hidden = false; $('#done').hidden = true;
+    $('#modeopts').hidden = false; $('#planner-change').hidden = true;
+    $('#planner-line').textContent = 'Claude conversation · no repository tools';
+    sendMode('send');
+    if (input.value !== state.draft) input.value = state.draft;
+    input.readOnly = state.working;
+    input.placeholder = 'A new idea, a small fix, a big what if…';
+    const files = mainFiles();
+    const attach = $('#attach'); if (attach) {attach.disabled = true; attach.title = 'Attachments are not supported in this native conversation yet.';}
+    const file = $('#file'); if (file) file.disabled = true;
+    if (typeof drawFiles === 'function') drawFiles();
+    const why = files.length ? 'Remove the attached files before sending. Native conversation sends text only; your files are kept.'
+      : state.accountsError || (!state.accountsLoaded ? 'Checking your connected accounts…'
+      : !available() ? 'No native conversation account is connected. Check Model providers.' : '');
+    send.disabled = state.working || !!why || !state.draft.trim();
+    send.setAttribute('aria-busy', String(state.working));
+    send.title = state.working ? 'Waiting for Claude…' : 'Send (Enter). Shift+Enter for a new line';
+    $('#hint').textContent = state.error || why || (state.working ? 'Waiting for Claude…' : 'Only your conversation text is sent. No files or Git operations can run.');
+    return true;
+  }
+  function mainInput(value){
+    if (!isMain()) return;
+    state.draft = String(value); mainComposer();
+  }
+  function drawMain(thread){
+    if (!isMain() || !thread || (!state.messages.length && !state.pending)) return false;
+    const rows = state.messages.map(message => bubble({who:message.role === 'user' ? 'human' : name(message.route),text:message.text}));
+    if (state.pending) rows.push(bubble({who:'human',text:state.pending.text}));
+    thread.replaceChildren(...rows); return true;
+  }
+  async function sendMain(){
+    if (!isMain()) return false;
+    state.draft = $('#input').value;
+    if (mainFiles().length) {state.error = 'Remove the attached files before sending. Native conversation sends text only; your files are kept.';mainComposer();return false;}
+    await submit(true); return true;
+  }
+  function newConversation(){
+    if (state.working) return false;
+    state.messages = []; state.pending = null; state.error = '';
+    const draft = typeof drafts !== 'undefined' && drafts.get('new');
+    state.draft = draft && typeof draft.text === 'string' ? draft.text : state.draft;
+    state.mainImported = false; return true;
+  }
+  async function submit(main=false){
+    if (state.working || !available() || !state.draft.trim()) return;
+    const body = {route:state.route,text:state.draft,history:state.messages.slice(-12).map(message=>({role:message.role,text:message.text}))};
+    const key = JSON.stringify(body);
+    if (!state.pending || state.pending.failed || state.pending.key !== key) state.pending = {...body,key,request_id:requestId()};
+    const pending = state.pending; pending.main = pending.main || main;
+    state.working = true; state.error = ''; repaint();
+    let result;
+    try {const {key:_,shown:__,failed:___,accepted:____,main:_____,...request} = pending;result = await post('/api/native-macos/chat',request);}
+    catch (_) {if (state.pending === pending) {state.working = false;state.error = 'Could not send. Your draft is kept; retry uses the same request.';repaint();}return;}
+    if (state.pending !== pending) return;
+    if (!result.error) {pending.shown = true;pending.accepted = true;}
+    finish(result,pending); repaint();
+    if (state.working) setTimeout(readJob,800);
+  }
+  // Native conversation now uses the original main composer, not a second welcome button.
+  function welcome(){}
 
   async function providers(page, mine, tab){
     const note = el('p', 'dim', 'Use the subscription accounts already signed in on this Mac. Conversations have no repository, file or command tools; code-changing workflows are still being ported.');
@@ -54,7 +147,7 @@
     if (!current(page, mine)) return;
     waiting.remove();
     if (data.error) { page.append(el('p', 'problem', data.error)); return; }
-    state.accounts = data.accounts || [];
+    state.accounts = data.accounts || []; state.accountsLoaded = true; state.accountsError = '';
     if (tab === 'native-chat') { chat(page, mine); return; }
     const list = el('div', 'pcards');
     for (const account of state.accounts) {
@@ -118,24 +211,10 @@
       if (state.pending?.shown) transcript.append(bubble({who:'human',text:state.pending.text}));
       paintControls();
     }
-    form.onsubmit = async event => {
-      event.preventDefault(); if (state.working || !available() || !state.draft.trim()) return;
-      const body = {route:state.route,text:state.draft,history:state.messages.slice(-12).map(x=>({role:x.role,text:x.text}))};
-      const key = JSON.stringify(body);
-      if (!state.pending || state.pending.failed || state.pending.key !== key) state.pending = {...body,key,request_id:requestId()};
-      const pending = state.pending;
-      state.working = true; state.error = ''; paintControls();
-      let result;
-      try { const {key:_,shown:__,failed:___,accepted:____,...request} = pending; result = await post('/api/native-macos/chat', request); }
-      catch (_) { if (state.pending === pending) {state.working = false; state.error = 'Could not send. Your draft is kept; retry uses the same request.'; repaint();} return; }
-      if (state.pending !== pending) return;
-      if (!result.error) {pending.shown = true; pending.accepted = true;}
-      finish(result, pending); repaint();
-      if (state.working) setTimeout(readJob, 800);
-    };
+    form.onsubmit = async event => {event.preventDefault();await submit();};
     state.repaint = () => { if (current(page, mine)) paint(); };
     paint();
     if (state.working && state.pending?.accepted) void readJob(); else input.focus({preventScroll:true});
   }
-  window.HaskapNativeMac = {providers,welcome};
+  window.HaskapNativeMac = {providers,welcome,isMain,mainComposer,mainInput,sendMain,drawMain,newConversation};
 })();

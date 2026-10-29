@@ -3268,16 +3268,16 @@ function localDirectoryName(){
 // Paints the sidebar's repository button: the chosen repository and GitHub account; it opens
 // openGithub.
 function paintTarget(){
-  const b = $('#target'), who = $('#gh'), local = meta.repo_chosen && !gh.connected;
-  who.textContent = gh.connected ? 'GitHub @' + gh.login
-    : local ? 'Connected to ' + localDirectoryName() : 'GitHub not connected';
+  const b = $('#target'), who = $('#gh'), local = meta.repo_chosen && (!gh.connected || !meta.repo_clone_of);
+  who.textContent = local ? 'Connected to ' + localDirectoryName()
+    : gh.connected ? 'GitHub @' + gh.login : 'GitHub not connected';
   who.dataset.state = gh.connected || local ? 'connected' : 'not-connected';
   b.classList.toggle('needs', !gh.connected && !local);
   $('#target-name').textContent = meta.repo_chosen ? chosenRepoLabel() : 'Choose a repository';
   b.title = 'Repository: ' + (meta.repo_chosen ? chosenRepoLabel() : 'none chosen') + '. '
+    + (local ? 'Connected to ' + localDirectoryName() + '. ' : '')
     + (gh.connected ? 'GitHub connected as @' + gh.login : local
-      ? 'Connected to ' + localDirectoryName() + '. GitHub is not connected for publishing'
-      : 'GitHub not connected') + '. Change the repository or GitHub account';
+      ? 'GitHub is not connected for publishing' : 'GitHub not connected') + '. Change the repository or GitHub account';
   b.setAttribute('aria-label', b.title);
   b.onclick = openGithub;
 }
@@ -3647,7 +3647,7 @@ function canonicalHash(){
 addEventListener('popstate', () => { setNav(false); const was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
   if (view.kind === 'none' && was !== 'none') newGreeting();
   render(); loadSidebar(); });
-$('#newchat').onclick = () => { if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); $('#input').focus(); };
+$('#newchat').onclick = () => { if (meta.native_macos && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); $('#input').focus(); };
 $('#brand-home').onclick = e => { e.preventDefault(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); };
 $('#nav-settings').onclick = e => { e.preventDefault(); open('settings', 'providers'); };
 $('#nav-workflows').onclick = e => { e.preventDefault(); open('workflows'); };
@@ -3807,7 +3807,11 @@ async function refreshRoutes(id, note, onlyIfChanged){
 // Inputs: mine is the render number (a later render wins); focusId scrolls to that route (or
 //   provider) and focuses its switch when off, else opens and focuses its key field.
 async function drawProviders(page, mine, focusId){
-  if (meta.native_macos && window.HaskapNativeMac) return window.HaskapNativeMac.providers(page, mine, focusId);
+  if (meta.native_macos && window.HaskapNativeMac) {
+    await window.HaskapNativeMac.providers(page, mine, focusId);
+    if (mine !== renderSeq) return;
+    page.append(el('h3', null, 'Agent workflow connections'), el('p', 'dim', 'All existing connectors remain available below. Repository-changing workflows still require the native execution layer; your connected Mac account can answer conversations on the main page.'));
+  }
   page.classList.add('providers');
   const list = el('div', 'pcards'); list.id = 'provider-cards'; page.append(list);
   let data;
@@ -3861,7 +3865,8 @@ function routeWarnings(r){
   const out = [], rt = r.runtime;
   if (rt && !rt.installed) {
     const n = el('div', 'warn-note'); n.id = 'runtime-' + r.id;
-    n.append((rt.update ? 'Needs an update on ' : 'Needs setup on ') + hostName() + '. Run ', el('code', null, rt.install_hint || './setup.sh'), ' in the Haskap folder there.');
+    if (meta.native_macos) n.append('This workflow runtime is not yet available in the Mac app. Connected Mac accounts above can be used for conversations on the main page.');
+    else n.append((rt.update ? 'Needs an update on ' : 'Needs setup on ') + hostName() + '. Run ', el('code', null, rt.install_hint || './setup.sh'), ' in the Haskap folder there.');
     out.push(n);
   } else if (['rejected', 'expired', 'limited', 'other_method'].includes(r.state) && r.reason) {
     const n = el('div', 'warn-note'); n.id = 'warn-' + r.id; n.append(here(r.reason));
@@ -6398,6 +6403,7 @@ function welcomeIdeas(chosen){
 // first message is saved.
 function renderWelcome(){
   $('#title').textContent = '';
+  if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.drawMain($('#thread'))) return;
   const e = el('div', 'empty'); e.dataset.part = 'welcome';
   const mark = el('img', 'welcome-logo'); mark.alt = ''; mark.width = 72; mark.height = 72;
   mark.dataset.brandLogo = ''; mark.src = '/assets/logo-' + (document.body.dataset.brandLogo || 'default') + '.png';
@@ -6406,7 +6412,6 @@ function renderWelcome(){
   const h = el('h2', null, designing ? 'Design a workflow with Designer' : welcomeHeading()); h.dataset.part = 'greeting';
   const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(mark, h);
   e.append(intro);
-  if (meta.native_macos && window.HaskapNativeMac) window.HaskapNativeMac.welcome(e);
   if (designing) { e.append(designing); $('#thread').append(e); paintNewPending(); return; }
   // Started from a project (page/projects.js): it opens there.
   const inProject = projNewInLine(); if (inProject) e.append(inProject);
@@ -12876,6 +12881,9 @@ function nextForTask(s){
 // reset time), attached files, the Change task note, a finished conversation's next step, and what
 // blocks sending. Reads GET /api/planner again when its reading is stale.
 function updateComposer(){
+  if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.mainComposer();
+  $('#attach').disabled = false;
+  $('#file').disabled = false; $('#input').readOnly = false;
   const inp = $('#input'), send = $('#send'), hint = $('#hint'), box = $('#box'), done = $('#done');
   // Only a conversation has a composer. Setting up and running are not
   // conversations; their one decision is on the page.
@@ -13069,6 +13077,7 @@ $('#input').addEventListener('input', e => {
   e.target.style.height = Math.min(200, e.target.scrollHeight) + 'px';
   const where = whereNow(), d = drafts.get(where) || {};
   if (e.target.value) drafts.set(where, {...d, text: e.target.value}); else drafts.clear(where);
+  if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) window.HaskapNativeMac.mainInput(e.target.value);
 });
 $('#input').addEventListener('keydown', e => {
   // Not while an input method is composing: Enter there picks a candidate.
@@ -13235,6 +13244,7 @@ function filesBlockSend(where){
 // cleared (text typed meanwhile is kept) and the conversation drawn; not sent: the text, files and
 // reason stay.
 $('#send').onclick = async () => {
+  if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.sendMain();
   if ($('#send').dataset.mode !== 'send') { stopTurn(); return; }
   const inp = $('#input'), text = inp.value.trim();
   if (!text || sending || $('#send').disabled || filesBlockSend(whereNow())) return;
