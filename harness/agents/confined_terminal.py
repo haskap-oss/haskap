@@ -31,6 +31,7 @@ import contextlib
 import logging
 import os
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -119,7 +120,11 @@ def check_session(session) -> list[str]:
         if not getattr(term, "address", ""):
             return ["the sealed terminal was given no application address to reach"]
         return []
-    if type(term) is not SubprocessTerminal:
+    native_stream = False
+    if sys.platform == "darwin":
+        from harness.agents.macos_terminal import NativeStreamTerminal
+        native_stream = type(term) is NativeStreamTerminal
+    if type(term) is not SubprocessTerminal and not native_stream:
         return [(f"the terminal library started a {type(term).__name__} session, not the "
                 "subprocess one that runs Haskap's confined shell")]
     if str(getattr(term, "shell_path", "")) != str(CONFINED_SHELL):
@@ -127,6 +132,8 @@ def check_session(session) -> list[str]:
     proc = getattr(term, "process", None)
     if proc is None or proc.poll() is not None:
         return ["the confined shell did not start: " + refusal_reason(term)]
+    if sys.platform == 'darwin':
+        return _check_native_session(term, proc)
     try:
         cmdline = Path(f"/proc/{proc.pid}/cmdline").read_bytes().split(b"\0")
     except OSError:
@@ -147,6 +154,34 @@ def check_session(session) -> list[str]:
         return [("the terminal's shell is not confined (no_new_privs "
                 f"{shell.get('NoNewPrivs', '?')}, seccomp mode {shell.get('Seccomp', '?')})")]
     return []
+
+
+def _check_native_session(term, proc):
+    """Observe the actual child's Seatbelt access decisions through the OS."""
+    from harness.runtime import macos_process, macos_seatbelt, macos_exec
+    if os.environ.get(macos_exec.AUTH_ENV):
+        return macos_exec.session_problems(proc.pid)
+    args, _ = macos_process.args_environment(proc.pid)
+    if str(confine.CONFINE_PY).encode() not in args:
+        return ["the native terminal supervisor is not Haskap's confine.py"]
+    deadline = time.monotonic() + SHELL_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        rows = macos_process.table()
+        children = [pid for pid, row in rows.items() if row['ppid'] == proc.pid and row['state'] != 'Z']
+        for child in children:
+            # The wrapper starts one sandbox-exec child, which execs bash.
+            # Query actual kernel decisions: no marker/ABI fabrication.
+            checks = [('file-write-data', '/private/tmp/haskap-terminal-denial-probe'),
+                      ('file-read-data', str(Path.home()/'.ssh'/'id_rsa')),
+                      ('syscall-unix', None)]
+            if (macos_seatbelt.sandbox_denies(child, *checks[0]) and
+                    macos_seatbelt.sandbox_denies(child, *checks[1]) and
+                    macos_seatbelt.sandbox_denies(child, 'signal')):
+                return []
+        if proc.poll() is not None:
+            return ['the native confined shell exited: ' + refusal_reason(term)]
+        time.sleep(.05)
+    return ['the native terminal child did not establish its Seatbelt filesystem/process boundary']
 
 
 # Raised by a closed terminal's screen read (_reads_end_with_close).
@@ -217,6 +252,11 @@ class ConfinedTerminalExecutor(TerminalExecutor):
     def __init__(self, working_dir: str, *, terminal_type: str | None = "subprocess",
                  shell_path: str | None = None, env: dict | None = None, **kw) -> None:
         env = dict(env or {})
+        if sys.platform == 'darwin':
+            import json
+            from harness.runtime import macos_seatbelt
+            env['HASKAP_CONFINE_PROTECTED'] = json.dumps(macos_seatbelt.protected_paths(
+                p for p in env.get(confine.ENV_WRITE, '').split(os.pathsep) if p))
         problems = []
         if terminal_type != "subprocess":
             problems.append(f"the terminal type {terminal_type!r} is not the subprocess one; "
@@ -558,7 +598,11 @@ class ConfinedTerminalTool(TerminalTool):
                 no_change_timeout_seconds=no_change_timeout_seconds, env=env,
                 full_output_save_dir=save_dir)
         else:
-            ex = ConfinedTerminalExecutor(
+            executor_type = ConfinedTerminalExecutor
+            if sys.platform == "darwin" and os.environ.get("HASKAP_MACOS_EXEC_AUTH"):
+                from harness.agents.macos_terminal import NativeConfinedTerminalExecutor
+                executor_type = NativeConfinedTerminalExecutor
+            ex = executor_type(
                 working_dir, username=username,
                 no_change_timeout_seconds=no_change_timeout_seconds,
                 terminal_type=terminal_type, shell_path=shell_path, env=env,

@@ -5872,6 +5872,11 @@ const HELP = [
     'Billed per token to your OpenAI organization; buy prepaid credits ($5 minimum) before first use. Some models need organization verification first. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance, auto recharge or spend limits. Settings: `platform.openai.com/settings`.'],
    links: [['Model providers', 'settings', 'providers']]},
+  {id: 'provider-openrouter', sub: true, q: 'OpenRouter API', a: [
+    'Save an OpenRouter API key in Model providers, then check the connection. Haskap verifies the key separately from the public model list. No model is called during the check.',
+    'Haskap can recommend supported models for each role from this connection. You keep control of saved profiles and approve an API spending limit before paid work starts. OpenRouter uses your OpenRouter balance; a ChatGPT or Claude subscription does not pay for these calls.',
+    'Requests name an explicit model and enforce the pinned token price ceiling. Independent review still uses a different training family: Claude through OpenRouter and Claude directly are the same family. Paid server tools and automatic model aliases are not used.'],
+   links: [['Model providers', 'settings', 'providers']]},
   {id: 'provider-kimi', sub: true, q: 'Kimi Platform (API)', a: [
     'Billed per token on the Kimi Open Platform, a separate account from Kimi Code: a key for one does not work on the other. Recharge at least $1 before first use; the total recharged sets your rate-limit tier, and the first tier allows one request at a time. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance or project budgets. Settings: `platform.kimi.ai`, or `platform.kimi.com` for China accounts.'],

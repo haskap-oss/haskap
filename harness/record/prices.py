@@ -504,6 +504,13 @@ _DATA_URL = "data:image/"
 #   generationConfig.maxOutputTokens; None when unset), whether it asks for a 1-hour
 #   cache, and any UNMODELLED pricing options it requests.
 def measure(provider: str, body: Any) -> RequestSize:
+    image_provider = provider
+    if provider == "openrouter" and isinstance(body, dict):
+        # An aggregator does not change the underlying model's image tokens.
+        # The routing provider still chooses the key and upstream endpoint.
+        from harness import providers
+
+        image_provider = providers.family_of("openrouter/" + str(body.get("model") or ""))
     chars = 0
     images: list[tuple[int, int]] = []
 
@@ -548,7 +555,7 @@ def measure(provider: str, body: Any) -> RequestSize:
     cfg = doc.get("generationConfig") if isinstance(doc.get("generationConfig"), dict) else {}
     limit = (doc.get("max_tokens") or doc.get("max_output_tokens")
              or doc.get("max_completion_tokens") or cfg.get("maxOutputTokens"))
-    tokens_img = sum(image_tokens(provider, w, h) for w, h in images)
+    tokens_img = sum(image_tokens(image_provider, w, h) for w, h in images)
     text_bytes = len(json.dumps(strip(doc), ensure_ascii=False).encode("utf-8"))
     flat = json.dumps(doc)[:2_000_000] if doc else ""
     unmodelled = tuple(f"{k}={doc.get(k)}" for k, bad in UNMODELLED.items()

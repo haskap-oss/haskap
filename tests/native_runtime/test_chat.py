@@ -69,7 +69,9 @@ class NativeChatTests(unittest.TestCase):
 
     def fake(self, folder: Path, program: str) -> Path:
         file = folder / "provider-fixture"
-        file.write_text("#!" + sys.executable + "\n" + program)
+        # Kernel shebang parsing splits at spaces (the installed venv lives
+        # in Application Support). The resolved interpreter is unambiguous.
+        file.write_text("#!" + str(Path(sys.executable).resolve()) + "\n" + program)
         file.chmod(0o700)
         return file
 

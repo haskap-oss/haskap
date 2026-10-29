@@ -3526,6 +3526,15 @@ def cmd_sandbox_check(args: argparse.Namespace) -> int:
     from harness.runtime import sandbox
 
     problems = sandbox.verify()
+    if sys.platform == "darwin":
+        from harness.runtime import confine_check
+        summary, refused = confine_check.probe()
+        problems += refused
+        print("runtime: native macOS; no virtual machine")
+        print("outer boundary: " + ("verified" if not sandbox.verify() else "refused"))
+        print("agent confinement: " + (summary or "NOT AVAILABLE"))
+        print("contained" if not problems else "NOT CONTAINED: " + "; ".join(problems))
+        return 0 if not problems else 7
     print(f"sandboxed: {os.environ.get(sandbox.MARKER) == '1'}")
     print(f"PID 1: {os.readlink('/proc/1/exe') if os.path.exists('/proc/1/exe') else '?'}")
     print(f"visible processes: {sum(1 for d in os.listdir('/proc') if d.isdigit())}")

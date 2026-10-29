@@ -656,6 +656,20 @@ def refresh_models(pid: str, *, models: list[str] | None = None,
 
     try:
         # A redirect is refused, never followed: it would carry the key to another address.
+        if a.credential_check_url:
+            from urllib.parse import urlsplit
+
+            auth = urlsplit(a.credential_check_url)
+            auth_url = (_override_base(pid) or f"{auth.scheme}://{auth.netloc}") + auth.path
+            auth_req = urllib.request.Request(auth_url, method="GET", headers=a.headers(key, saved_with))
+            # OpenRouter's /models is public. Only /key proves authentication;
+            # no account details or balances from its answer are persisted.
+            endpoint = f"GET {auth_url}"
+            with egress_guard.urlopen(auth_req, timeout=timeout, redirects=False) as resp:
+                auth_body = json.loads(resp.read(200_000) or b"{}")
+            if not isinstance(auth_body, dict) or not isinstance(auth_body.get("data"), dict):
+                raise ValueError("the credential check answer is malformed")
+            endpoint = f"GET {url}"
         with egress_guard.urlopen(req, timeout=timeout, redirects=False) as resp:
             body = json.loads(resp.read(2_000_000) or b"{}")
         if not isinstance(body, dict):
@@ -669,8 +683,10 @@ def refresh_models(pid: str, *, models: list[str] | None = None,
                   # Every id the provider listed for this key (at most 1000): what model
                   # resolution calls "offered by the provider".
                   "models": sorted(ids)[:1000],
-                  "detail": f"{p.name}'s model list accepted the key. That does not show access "
-                            "to every model or to paid usage."}
+                  "detail": (f"{p.name} accepted the key and returned its model list. That does not show access "
+                             if a.credential_check_url else
+                             f"{p.name}'s model list accepted the key. That does not show access ")
+                            + "to every model or to paid usage."}
     except urllib.error.HTTPError as exc:
         code = exc.code
         from harness.providers import limits

@@ -405,7 +405,11 @@ class View:
     def __init__(self, scope: Scope):
         self.scope = scope
         self.root = Path(scope.tickets_root)
-        self.stage = Path(tempfile.mkdtemp(prefix="haskap-records-"))
+        self.stage = Path(tempfile.mkdtemp(prefix="haskap-records-")).resolve()
+        # Seatbelt cannot mount a staging directory over the real tickets root.
+        # Native commands use this private root explicitly instead; the supervisor
+        # continues to validate/promote into the canonical root.
+        self.native = sys.platform == "darwin"
         self._sigs: dict[str, tuple | None] = {}
         self._lock = threading.Lock()
         self.placed: list[str] = []
@@ -432,6 +436,9 @@ class View:
     # for a writable conversation; each allowed ticket inside the folder read-only at its place.
     # A ticket outside the tickets folder is bound read-only where it is.
     def mount(self, binds) -> None:
+        if self.native:
+            self._native_mount(binds)
+            return
         from harness.decide import attachments, spec_session
 
         scope, root, stage = self.scope, self.root, self.stage
@@ -497,6 +504,95 @@ class View:
             (stage / rel).touch()
             binds.views.append((p, root / rel, False))
 
+    def _native_mount(self, binds) -> None:
+        """Stage only this scope's records; filesystem grants follow real targets.
+
+        Links provide stable names for streams/ledgers/attachments while the
+        native policy grants their resolved destinations, never the shared root.
+        A replaced link cannot grant access to a foreign destination.
+        """
+        from harness.decide import attachments, spec_session
+        from harness.subscription import planning_requests
+
+        root, stage, scope = self.root, self.stage, self.scope
+        root.mkdir(parents=True, exist_ok=True)
+        (stage / "sessions").mkdir()
+        (stage / "attachments").mkdir()
+        binds.add_rw(stage)
+
+        def link(real, dest, writable=False):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.symlink_to(real.resolve(), target_is_directory=real.is_dir())
+            (binds.add_rw if writable else binds.add_ro)(real)
+
+        for sid in scope.sessions:
+            real = spec_session.path_for(root, sid)
+            staged = stage / "sessions" / real.name
+            if sid in scope.writable_sessions:
+                if real.is_file():
+                    staged.write_text(self._rewrite_record(real.read_text(), root, stage))
+                self._sigs[sid] = _sig(staged)
+                streams = spec_session.sessions_root(root) / "streams" / sid
+                streams.mkdir(parents=True, exist_ok=True)
+                link(streams, stage / "sessions" / "streams" / sid, True)
+            elif real.is_file():
+                link(real, staged)
+            ledger = spec_session.sessions_root(root) / planning_requests.DIR / sid
+            if sid in scope.writable_sessions:
+                ledger.mkdir(parents=True, exist_ok=True)
+            if ledger.is_dir():
+                link(ledger, stage / "sessions" / planning_requests.DIR / sid,
+                     sid in scope.writable_sessions)
+        for att in scope.attachments:
+            real = attachments.root_of(root) / att
+            if real.is_dir():
+                link(real, stage / "attachments" / att, att in scope.writable_attachments)
+        for ticket in scope.tickets:
+            real = Path(ticket)
+            if not real.is_file():
+                continue
+            binds.add_ro(real)
+            try:
+                rel = real.resolve().relative_to(root.resolve())
+            except ValueError:
+                continue
+            link(real, stage / rel)
+        # The outer supervisor rewrites only --tickets-root. No global data
+        # relocation is performed: paths to runs, approvals and settings retain
+        # their canonical identity and normal service gates.
+        binds.native_records = (root.resolve(), stage.resolve())
+
+    @staticmethod
+    def _rewrite_record(text: str, source: Path, destination: Path) -> str:
+        """Translate JSON path strings, never unrestricted textual substrings."""
+        prefix = str(source.resolve())
+        def move(value):
+            if isinstance(value, str) and (value == prefix or value.startswith(prefix + "/")):
+                return str(destination.resolve()) + value[len(prefix):]
+            if isinstance(value, list):
+                return [move(v) for v in value]
+            if isinstance(value, dict):
+                return {k: move(v) for k, v in value.items()}
+            return value
+        return "".join(json.dumps(move(json.loads(line))) + "\n" for line in text.splitlines()
+                       if line.strip())
+
+    def child_scope(self) -> Scope:
+        if not self.native:
+            return self.scope
+        raw = asdict(self.scope)
+        raw["tickets_root"] = str(self.stage.resolve())
+        # Read-only transcripts can still name canonical ticket paths. Both
+        # names represent the same pre-authorized ticket, never another one.
+        raw["tickets"] = list(self.scope.tickets)
+        for ticket in self.scope.tickets:
+            try:
+                rel = Path(ticket).resolve().relative_to(self.root.resolve())
+            except ValueError:
+                continue
+            raw["tickets"].append(str(self.stage.resolve() / rel))
+        return Scope(**raw)
+
     # Carrying changes back ---------------------------------------------
 
     # Tells whether path resolves to one of the scope's tickets or one placed by this view.
@@ -528,8 +624,10 @@ class View:
                 self._sigs[sid] = sig
                 try:
                     text = staged.read_text(encoding="utf-8")
+                    if self.native:
+                        text = self._rewrite_record(text, self.stage, self.root)
                     s = spec_session.parse(text, session_id=sid)
-                except (OSError, spec_session.SessionError) as exc:
+                except (OSError, ValueError, spec_session.SessionError) as exc:
                     record_refusal(self.scope, "session", sid, f"not promoted: {exc}",
                                    by="the supervisor")
                     continue
@@ -590,7 +688,7 @@ class View:
             copy = self.stage / path.name
             copy.write_text(text, encoding="utf-8")
             self.placed.append(_resolved(path))
-        return path
+        return copy if self.native else path
 
     # Takes and holds the command's claim on a task in <runs_root>/claims on the host.
     # Inputs: run_id must be the command's own run (the first of scope.runs).
@@ -819,7 +917,11 @@ def with_service(view: View, inner=None, *, roots=()):
     def services(private_tmp: Path):
         key = secrets.token_urlsafe(32)
         svc = Service(Path(private_tmp) / SOCKET_NAME, key, view)
-        env, stop = ({}, None) if inner is None else inner(private_tmp)
+        try:
+            env, stop = ({}, None) if inner is None else inner(private_tmp)
+        except BaseException:
+            svc.stop()
+            raise
 
         # Stops the record service, then inner's services.
         def stop_all():
@@ -828,7 +930,7 @@ def with_service(view: View, inner=None, *, roots=()):
                 stop()
 
         return {**env, SOCKET_ENV: "/tmp/" + SOCKET_NAME, KEY_ENV: key,
-                ENV: view.scope.to_env()}, stop_all
+                ENV: view.child_scope().to_env()}, stop_all
 
     return services
 

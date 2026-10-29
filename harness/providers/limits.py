@@ -204,6 +204,11 @@ def classify_http(adapter_id: str, status: int, body, reset_at: float | None = N
     if adapter_id in ("glm", "glm-coding"):
         return zai.classify(status, body, route=adapter_id, retry_after=reset_at)
     message, etype = _message(body)
+    if adapter_id == "openrouter" and status == 402:
+        # OpenRouter's documented insufficient-credit refusal. Keep it as a
+        # balance limit, so repeatedly retrying never burns the request budget.
+        return Failure(EXHAUSTED, message or "OpenRouter has insufficient credits.",
+                       status, "openrouter_insufficient_credits")
     low = message.strip().lower().replace("’", "'")
     if adapter_id == "kimi-code":
         for st, start, kind, code in KIMI_CODE:

@@ -30,6 +30,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -952,6 +953,7 @@ def availability_problems(definition: dict[str, Any], rts=None, *, tickets_root=
     rts = rts if rts is not None else accounts.routes()
     with custom.using(params):
         out: list[Problem] = list(agents.availability(params, rts)["problems"])
+        out += native_execution_problems(params)
     if tickets_root is not None and ticket_path:
         from harness.decide import image_inspection
 
@@ -960,6 +962,50 @@ def availability_problems(definition: dict[str, Any], rts=None, *, tickets_root=
     if ticket_path:
         out += [Problem("parameters.stack", why) for why in _ticket_problems(params, ticket_path)]
         out += _evaluator_vision_problems(params, ticket_path, tickets_root, rts)
+    return out
+
+
+def native_execution_problems(params: dict[str, Any], *, settings=None) -> list:
+    """Refuse unsupported native capabilities before a run spends a request.
+
+    Registry-only command execution and model-side web tools are separate from
+    general command egress. Never silently narrow a capability the owner
+    approved, or accept a browser step that cannot be isolated on this OS.
+    Called inside the run's custom-agent snapshot context by Start and resume.
+    """
+    if sys.platform != "darwin":
+        return []
+    from harness.catalog import protocols
+    from harness.research import search_policy
+    from harness.runtime import search_settings
+    from harness.workflow import agents
+    from harness.workflow.definition import Problem
+
+    members = params.get("agents") or {}
+    settings = settings if settings is not None else search_settings.current()
+    network_profiles = set(search_policy.network_profiles(members, settings))
+    out = []
+    for aid, member in members.items():
+        if not isinstance(member, dict):
+            continue                         # structural validation reports it
+        profile = str(member.get("profile") or "")
+        caps = protocols.capabilities_of(profile) or frozenset()
+        label = agents.label_of(params, aid)
+        path = f"parameters.agents.{aid}.profile"
+        anchor = agents.anchor(profile)
+        if {"browser", "attack_app"} & set(caps):
+            out.append(Problem(path,
+                f"{label} requires an isolated running application or browser, which "
+                "is not available in the native Mac runtime. This workflow cannot "
+                "start on this Mac with that capability.",
+                code="native_capability_unavailable", anchor=anchor))
+        if "network_commands" in caps or profile in network_profiles:
+            out.append(Problem(path,
+                f"{label} has Network in commands enabled, but general command "
+                "network access is not available in the native Mac runtime. Turn "
+                "that capability off explicitly before starting. Registry-only "
+                "package access and model web search keep their own permissions.",
+                code="native_capability_unavailable", anchor=anchor))
     return out
 
 

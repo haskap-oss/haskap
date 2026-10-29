@@ -26,6 +26,34 @@ older AppKit/WebKit application remains a legacy build; the new Electron app
 does not use its VM launcher. Windows/Linux packaging keeps its existing
 platform backend and also uses the canonical frontend.
 
+## Native workflow port status
+
+The source includes an experimental native workflow backend. It remains off
+in the application launcher while complete app-level build/review/Git approval
+validation is unfinished. It does not replace the installed chat path yet.
+
+Individual native tests now cover the outer filesystem boundary, scoped record
+promotion, real SDK editor and terminal execution, protected inputs and
+cancellation. A live canonical Claude Task Planner turn read a disposable
+repository successfully. Three complete existing engine fixtures also passed
+with simulated agents and real native Git/check execution; their model answers
+were scripted, so they do not establish live independent model review.
+
+macOS refuses a second Seatbelt policy inside an existing sandbox. The native
+implementation therefore keeps a scoped execution broker in the trusted outer
+supervisor. It applies each tool's policy in a separate child and requires a
+one-use pipe proof of actual read/write/signal denials before accepting that
+child as ready. Tools receive neither the broker authorization file nor its
+key. The trusted worker's local model and registry proxies receive exact
+per-run loopback ports. Browser isolation and open command networking are still
+refused. Native ChatGPT workflow execution still needs its own runtime port.
+
+The backend uses the deprecated macOS `sandbox-exec` interface and tests its
+behavior rather than assuming availability. Darwin process cancellation uses
+kernel start times and kqueue exit observation; it does not claim Linux's
+atomic pidfd signal guarantee. The stopped VM and the installed application
+remain unchanged during these disposable-fixture tests.
+
 ## Build and install
 
 On macOS, with Node 22.18+ and Python 3.12+ installed:
@@ -106,3 +134,25 @@ To exercise the real API in a temporary data folder, set
 the second command. This verifies health, owner/session protection,
 cross-origin refusal, first-run setup grant and owned-process cleanup; it makes
 no model call and does not claim a working native agent sandbox.
+
+
+## Experimental workflow port status (October 29)
+
+The app still uses its existing Claude conversation path. Native workflow
+execution remains disabled. The source includes a per-tool Seatbelt broker,
+protected input handling, native process supervision, fixed Claude MCP tools and
+an experimental publisher-pinned Codex adapter. The broker avoids unsupported
+nested Seatbelt policies by starting each tool from a trusted host service.
+
+Actual native tool and simulated-model engine fixtures pass. A real Claude Task
+Planner also read a disposable repository through the canonical tool path.
+These checks do not prove an app-level build with independent live review.
+Two blocking tests remain: a tool can read an unrelated process argument using
+KERN_PROCARGS2, and native Codex can fall back to defaults when managed
+preferences cannot synchronize. Readiness now checks the former; Codex checks
+its effective configuration and MCP server before any thread/model request.
+The app will not enable workflows until these boundaries are verified.
+
+OpenRouter is available in the shared Model providers settings. Its connector
+and automatic role recommendations apply to all desktop backends; the Mac
+execution limitation still applies. See [OpenRouter setup](providers.md#openrouter).

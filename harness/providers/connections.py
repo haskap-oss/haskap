@@ -40,6 +40,7 @@ NO_ROLE = ()
 # a promise that a provider cannot charge, and nothing here is a gate: no
 # acknowledgement is asked.
 WARNINGS: dict[str, str] = {
+    "openrouter": "Billed per token to your OpenRouter balance, within the API spending limit you approve in Haskap.",
     "anthropic": "Billed per token to your Anthropic account.",
     "claude-code": ("With usage credits on in your Claude account, Anthropic bills use past the "
                     "plan's limits to them, up to any monthly spend limit set."),
@@ -100,10 +101,16 @@ def _detail(r: accounts.Route) -> str:
 # that needs none.
 def _installed(route_id: str) -> bool | None:
     if route_id in ("claude-code", "glm-coding"):
-        from harness.subscription import claude_code
+        from harness.subscription import claude_code, native_claude
+
+        if native_claude.enabled() and route_id == "glm-coding":
+            return False
 
         return claude_code.installed() is not None
     if route_id == "chatgpt":
+        from harness.subscription import native_codex
+        if native_codex.enabled():
+            return native_codex.installed() is not None
         from harness.runtime import toolchains
 
         return toolchains.codex() is not None
@@ -407,6 +414,9 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
     inst = _installed(a.id)
     if inst is not None:
         out["runtime"] = {"installed": inst, "install_hint": INSTALL.get(a.id, "")}
+        from harness.subscription import native_claude
+        if native_claude.enabled():
+            out["runtime"]["install_hint"] = ""
         if not inst and a.id in ("claude-code", "glm-coding"):
             from harness.runtime import toolchains
 

@@ -81,6 +81,8 @@ class ConfinementUnavailable(RuntimeError):
 
 # Returns the kernel's Landlock ABI version, or 0 when Landlock is absent or disabled.
 def abi() -> int:
+    if not sys.platform.startswith('linux'):
+        return 0
     v =_libc.syscall(_SYS_CREATE_RULESET, None, ctypes.c_size_t(0),
                       ctypes.c_uint32(_CREATE_RULESET_VERSION))
     return max(0, v)
@@ -376,6 +378,18 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
             proxy: str = "", indexes: Sequence[str] = (), app: Sequence[str] = (),
             parent: int = 0,
             hidden: Sequence[Path | str] = (), readable: Sequence[Path | str] = ()) -> list[str]:
+    if sys.platform == 'darwin':
+        from harness.runtime import macos_exec, macos_seatbelt
+        remote = macos_exec.command(argv, writable, readable=readable, hidden=hidden,
+            net=net, proxy=proxy, indexes=indexes, app=app, parent=parent,
+            protected=macos_seatbelt.protected_paths(writable))
+        if remote is not None:
+            return remote
+        from harness.runtime import sandbox
+        return macos_seatbelt.command(argv, writable, net=net, proxy=proxy,
+                                      indexes=indexes, app=app, parent=parent,
+                                      hidden=hidden, readable=[p for p in readable if not str(p).startswith(LIST_ONLY)],
+                                      denied=sandbox.secret_paths())
     out = [sys.executable, *PYTHON_FLAGS, str(CONFINE_PY)]
     if parent:
         out += ["--parent", str(int(parent))]
@@ -571,6 +585,10 @@ def main(argv: list[str]) -> int:
     named = not network or bool(registries) or open_net or bool(app_targets)
     command_argv = args[1:]
     resolved = [str(Path(p).resolve()) for p in writable]
+    if sys.platform == 'darwin':
+        return _macos_main(command_argv, resolved, hidden, readable, network=network,
+                           registries=registries, open_net=open_net, indexes=indexes,
+                           app_targets=app_targets, parent=parent, named=named)
     if abi() < MIN_ABI:
         print(f"confine: refusing to run unconfined: the kernel offers Landlock ABI {abi()}, "
               f"below {MIN_ABI} (signal and socket scoping)", file=sys.stderr)
@@ -621,6 +639,36 @@ def main(argv: list[str]) -> int:
         os.kill(os.getpid(), -code)
         return 128 - code
     return code
+
+
+def _macos_main(argv, writable, hidden, readable, *, network, registries, open_net,
+                indexes, app_targets, parent, named):
+    # Fixed sibling import under -I -S; no workspace code runs before Seatbelt.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('_haskap_seatbelt', CONFINE_PY.with_name('macos_seatbelt.py'))
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    if not named:
+        print('confine: refusing to run: no network was named', file=sys.stderr)
+        return 126
+    net = NONE if not network else REGISTRIES if registries else OPEN if open_net else APP
+    try:
+        policy = module.profile(writable, readable=[p for p in readable if not p.startswith(LIST_ONLY)],
+                                hidden=hidden, net=net, proxy=registries,
+                                indexes=indexes, app=app_targets,
+                                protected=__import__('json').loads(os.environ.get('HASKAP_CONFINE_PROTECTED', '[]')))
+        if net == REGISTRIES:
+            os.environ.update(dict.fromkeys(PROXY_ENV, registries))
+        bridge_spec = importlib.util.spec_from_file_location('_haskap_macos_exec', CONFINE_PY.with_name('macos_exec.py'))
+        bridge = importlib.util.module_from_spec(bridge_spec); bridge_spec.loader.exec_module(bridge)
+        remote = bridge.command(argv,writable,readable=readable,hidden=hidden,net=net,proxy=registries,
+            indexes=indexes,app=app_targets,parent=parent,
+            protected=__import__('json').loads(os.environ.get('HASKAP_CONFINE_PROTECTED','[]')))
+        if remote is not None:
+            os.execv(remote[0],remote)
+        return module.supervise(parent, policy, argv)
+    except (OSError, ValueError) as exc:
+        print('confine: native confinement refused: ' + str(exc), file=sys.stderr)
+        return 126
 
 
 if __name__ == "__main__":

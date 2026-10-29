@@ -69,6 +69,8 @@
 # "Last used successfully" is not recorded here: it is what a completed request
 # showed for a connection (harness.providers.last_used).
 sources:
+  openrouter-models: "https://openrouter.ai/api/v1/models (read 2026-10-29); explicit model IDs, tools, modalities, context and output bounds"
+  openrouter-routing: "https://openrouter.ai/docs/guides/routing/provider-selection and /docs/quickstart (read 2026-10-29): Chat Completions, require_parameters and max_price"
   litellm: "litellm model table installed with Haskap"
   anthropic-models: "https://platform.claude.com/docs/en/about-claude/models/overview, /docs/en/build-with-claude/context-windows ('A single request to any of them can generate up to 128k output tokens'; 'For every model with a 1M-token context window, 1M is the default'; 'Thinking tokens are a subset of your max_tokens parameter, are billed as output tokens'), /docs/en/about-claude/model-deprecations (read 2026-10-16)"
   anthropic-compaction: "https://platform.claude.com/docs/en/build-with-claude/compaction-threshold (beta compact-2026-01-12: trigger default 150,000 input tokens, 'value must be at least 50,000'), /compaction-on-demand, /context-editing (read 2026-10-16)"
@@ -179,6 +181,31 @@ plan_entry:
 #                  turn can send past it before Haskap's stop lands
 #                  (``overshoot``)
 routes:
+  openrouter:
+    billing: pay_as_you_go
+    overage: per token, within the approved Haskap API allowance and pinned provider price ceiling
+    family: ''
+    runtime: haskap
+    images: image input sent by Haskap through Chat Completions
+    modes:
+      interactive: eligible
+      unattended: eligible
+    compaction:
+      native: Haskap condenses history before the model context window
+      threshold: documented
+      controls: []
+    output:
+      setting: max_tokens
+      kind: hard
+      documented: true
+    request_bound:
+      kind: hard
+      overshoot: 0
+      by: Haskap counts and reserves each request before forwarding it
+    sources:
+    - openrouter-models
+    - openrouter-routing
+    - haskap-proxy
   anthropic:
     billing: pay_as_you_go
     overage: "per token; Haskap admits a request only within the API spending limit approved for it"
@@ -515,3 +542,136 @@ models:
     {name: "GLM-5.3-Flash (Coding Plan)", caps: [tool_calls], context: 1000000, max_output: 131072,
      reasoning: reasons, status: {max_output: provisional}, source: zai,
      served_on: {glm-coding: {large_window: "[1m]", sources: [zai, zai-devpack]}}}
+
+  # OpenRouter: explicit models, with training identity retained for independent reviews.
+  openrouter/anthropic/claude-haiku-5.5:
+    name: "Claude Haiku 5.5 \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1000000
+    max_output: 128000
+    reasoning: in_output
+    underlying: anthropic/claude-haiku-5-5
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/openai/gpt-6.1-sol:
+    name: "GPT-6.1 Sol \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1050000
+    max_output: 128000
+    reasoning: in_output
+    underlying: openai/gpt-6.1-sol
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/anthropic/claude-sonnet-5.5:
+    name: "Claude Sonnet 5.5 \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1000000
+    max_output: 128000
+    reasoning: in_output
+    underlying: anthropic/claude-sonnet-5-5
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/openai/gpt-6-luna:
+    name: "GPT-6 Luna \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1050000
+    max_output: 128000
+    reasoning: in_output
+    underlying: openai/gpt-6-luna
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/openai/gpt-6-sol:
+    name: "GPT-6 Sol \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1050000
+    max_output: 128000
+    reasoning: in_output
+    underlying: openai/gpt-6-sol
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/anthropic/claude-opus-5.5:
+    name: "Claude Opus 5.5 \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1000000
+    max_output: 128000
+    reasoning: in_output
+    underlying: anthropic/claude-opus-5-5
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/openai/gpt-6-astra:
+    name: "GPT-6 Astra \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1050000
+    max_output: 128000
+    reasoning: in_output
+    underlying: openai/gpt-6-astra
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/z-ai/glm-5.3-flash:
+    name: "GLM-5.3-Flash \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1048575
+    max_output: 131072
+    reasoning: reasons
+    underlying: glm/glm-5.3-flash
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/z-ai/glm-5.3:
+    name: "GLM-5.3 \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    context: 1048576
+    max_output: 131072
+    reasoning: reasons
+    underlying: glm/glm-5.3
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/moonshotai/kimi-k3:
+    name: "Kimi K3 \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1048576
+    max_output: 943718
+    reasoning: in_output
+    underlying: kimi/kimi-k3
+    source: openrouter-models
+    served_on:
+      openrouter: {}
+  openrouter/anthropic/claude-sonnet-4.6:
+    name: "Claude Sonnet 4.6 \xB7 OpenRouter"
+    caps:
+    - tool_calls
+    - vision
+    context: 1000000
+    max_output: 128000
+    reasoning: in_output
+    underlying: anthropic/claude-sonnet-4-6
+    source: openrouter-models
+    served_on:
+      openrouter: {}

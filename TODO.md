@@ -4,6 +4,41 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
 
 ## Finish next
 
+- **OpenRouter (October 29): shared connector implemented.** Settings has a
+  separate OpenRouter card, authenticated key validation before public model
+  discovery, 11 curated models and pinned conservative prices. The proxy
+  enforces explicit model identity, parameter support, price ceilings and zero
+  request/image fees; paid server plugins and unmodelled modalities are refused.
+  New usable API connections can fill untouched agent profiles; manual choices,
+  independent-family reviews and spending approval remain intact. Nine focused
+  OpenRouter tests plus existing adapter/ranking regressions pass (51 combined).
+  No real OpenRouter key or paid inference was used. Test an owner-provided key
+  in the app when available; do not put it in chat or source.
+- **Native workflow port (October 29): experimental, disabled in the app.**
+  A real Claude Task Planner turn read `ANSWER = 42` in a disposable repository.
+  Actual SDK editor/terminal/protected-input/cancellation tests and three full
+  engine fixtures with simulated models and real Git/checks passed. Git approval
+  tests had 85 passes and one fixture error that passed on isolated rerun.
+  These results do not establish an actual two-provider app build/review run.
+  Current native unit/API suite: 66 cases, 63 passed and three explicit skips
+  (unavailable workflow acceptance and the opt-in kernel regression).
+  The stronger opt-in kernel security test FAILS: KERN_PROCARGS2 can read a nonsecret
+  unrelated process argument despite Seatbelt rules. The readiness probe now
+  checks this and refuses native workflow readiness even with the experimental
+  flag. Resolve the OS boundary before enabling it; never weaken this control.
+  Broker shutdown/attestation races, endpoint allowlists and protected-file
+  hardlinks were fixed; six focused tests pass. Native Codex publisher bytes are
+  verified, but managed-preference access can cause silent default configuration.
+  Effective configuration/MCP validation now refuses this before any model call.
+  Keep both blockers open. No VM was started or modified.
+
+- Finish a complete app-level task → Start approval → actual build → independent
+  review → Git approval smoke test before enabling `HASKAP_NATIVE_WORKFLOWS`
+  in the launcher. Preserve the different-family review rule. Port native
+  ChatGPT execution/account enrollment, browser isolation and open command
+  networking; unsupported paths must remain refused. The current app keeps
+  working Claude text chat until this validation is complete.
+
 - **In-app Mac accounts and real conversation follow-up:** Native account
   settings now recognize the existing Claude/ChatGPT sign-ins without Linux
   install instructions. Claude has a separate actual text conversation with

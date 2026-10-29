@@ -480,6 +480,14 @@ def status() -> dict:
 # Returns: {"removed", "error" ("" when removed), "account"}.
 def disconnect() -> dict:
     cancel()
+    from harness.subscription import native_claude
+    if native_claude.enabled():
+        # Disconnecting Haskap revokes its connection generation via accounts,
+        # without signing the person's shared official CLI out of other apps.
+        with _lock:
+            _save_account(None)
+            _attempt.clear()
+        return {"removed": True, "error": "", "account": {"connected": False, "auth_state": "not_connected"}}
     error, removed = "", False
     try:
         proc = cc.run(["auth", "logout"], timeout=60)
@@ -536,6 +544,9 @@ def _other_method_message(rec: dict) -> str:
 def run_refusal() -> str:
     rec = account()
     if cc.installed() is None:
+        from harness.subscription import native_claude
+        if native_claude.enabled():
+            return f"The native Claude workflow adapter requires Claude Code {cc.pinned_version()} installed and signed in on this Mac."
         return (f"the Claude subscription needs Claude Code {cc.pinned_version()} on the "
                 "execution computer. Run ./setup.sh install claude-code there")
     if rec is None:

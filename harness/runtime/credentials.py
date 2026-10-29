@@ -50,7 +50,7 @@ _SECRETS: dict[str, str] = {}
 # Code's own variables are included: in its non-interactive mode an ANTHROPIC_API_KEY or
 # ANTHROPIC_AUTH_TOKEN it can see is used instead of the Claude sign-in.
 PROVIDER_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
-                  "OPENAI_API_KEY", "ZAI_API_KEY", "ZAI_CODING_API_KEY", "ZHIPUAI_API_KEY",
+                  "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ZAI_API_KEY", "ZAI_CODING_API_KEY", "ZHIPUAI_API_KEY",
                   "ZAI_AUTH_TOKEN", "KIMI_API_KEY", "KIMI_CODE_API_KEY",
                   "MOONSHOT_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
                   "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",

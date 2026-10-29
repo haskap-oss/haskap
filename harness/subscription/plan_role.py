@@ -25,6 +25,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
+import sys
 import shutil
 import tempfile
 import threading
@@ -931,7 +933,8 @@ async def run_role_on_plan(
             hooks = HookManager(config=roles.pathguard_hooks(
                 config_path, sandbox_root, hook_log, read_only=reads_only,
                 run_id=run_id, role=role.value), working_dir=str(ws), session_id=str(key))
-            tools_socket = Path("/tmp") / f"haskap-tools-{uuid.uuid4().hex[:16]}.sock"
+            socket_root = Path(os.environ.get("HASKAP_TOOLS_SOCKET_ROOT", "/tmp")) if sys.platform == "darwin" else Path("/tmp")
+            tools_socket = socket_root / f"haskap-tools-{uuid.uuid4().hex[:16]}.sock"
             from harness.context.continuity import JOURNAL
 
             server = ToolServer(conversation, socket_path=tools_socket, hooks=hooks,

@@ -34,6 +34,7 @@ import http.client
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 import urllib.error
@@ -1070,6 +1071,16 @@ class _Handler(BaseHTTPRequestHandler):
                 f"{provider}/{size.model}")
             full = snap.full_name(size.model, provider) if snap is not None else ""
         call.model = full or size.model
+        routing_refusal = ""
+        if provider == "openrouter":
+            from harness.providers.openrouter import bound_request
+
+            try:
+                doc = bound_request(doc, price, input_tokens=size.bound_tokens,
+                                    one_hour=size.one_hour_cache)
+                body = json.dumps(doc).encode("utf-8")
+            except ValueError as exc:
+                routing_refusal = str(exc)
         requested = size.max_output or prices.DEFAULT_OUTPUT_LIMIT
         # The configured bound (``HASKAP_MAX_OUTPUT_TOKENS``) lowers the limit
         # before the reservation, which lowers it further to what the
@@ -1091,7 +1102,9 @@ class _Handler(BaseHTTPRequestHandler):
         # The context one request may carry and the run's input allowance
         # (harness.subscription.token_enforcement): measured, never sent past.
         token_refusal = self._token_check(grant, call, size, requested)
-        if token_refusal:
+        if routing_refusal:
+            refusal = routing_refusal
+        elif token_refusal:
             refusal = token_refusal
         elif ledger is not None and price is None:
             refusal = (f"no price is known for {size.model} in this run's price table, so the "
@@ -1556,7 +1569,12 @@ class Proxy:
         self.state = ProxyState(secrets_map, log_path, run_id=run_id, ledger=ledger,
                                 generations=generations)
         handler = type("Handler", (_Handler,), {"state": self.state})
-        self._server = _Server(("127.0.0.1", 0), handler)
+        native_port = 0
+        if sys.platform == "darwin" and os.environ.get("HASKAP_MACOS_OUTER_PROOF"):
+            native_port = int(os.environ.get("HASKAP_NATIVE_MODEL_PROXY_PORT", "0"))
+            if not 1 <= native_port <= 65535:
+                raise ValueError("the native model proxy has no exact listener grant")
+        self._server = _Server(("127.0.0.1", native_port), handler)
         self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05},
                                         daemon=True)
 

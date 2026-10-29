@@ -139,6 +139,12 @@ class TurnResult:
 # The installed pinned Codex binary.
 # Errors: RuntimeUnavailable when it is not installed.
 def binary() -> Path:
+    from harness.subscription import native_codex
+    if native_codex.enabled():
+        found = native_codex.installed()
+        if found is None:
+            raise RuntimeUnavailable("The verified native Codex 0.160.1 runtime is not installed on this Mac.")
+        return found["binary"]
     found = toolchains.codex()
     if found is None:
         raise RuntimeUnavailable("the Codex runtime is not installed: run `./setup.sh install codex`")
@@ -147,6 +153,10 @@ def binary() -> Path:
 
 # The installed Codex version, or "" when not installed.
 def version() -> str:
+    from harness.subscription import native_codex
+    if native_codex.enabled():
+        found = native_codex.installed()
+        return found["version"] if found else ""
     found = toolchains.codex()
     return found["version"] if found else ""
 
@@ -337,6 +347,10 @@ def config_args(*, base_url: str, catalog: Path, mcp: dict | None,
 # A Python for the bridge and hook that the runtime's sandbox can see (the system's).
 # Errors: RuntimeUnavailable when there is none.
 def system_python() -> str:
+    from harness.subscription import native_codex
+    if native_codex.enabled():
+        import sys
+        return str(Path(sys.executable).resolve())
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c
@@ -350,6 +364,10 @@ def system_python() -> str:
 # Errors: RuntimeUnavailable without bwrap; through ``jailed``.
 def jail_argv(argv: list[str], *, home: Path, workdir: Path, binary_dir: Path,
               sockets: list[Path] = ()) -> list[str]:
+    from harness.subscription import native_codex
+    if native_codex.enabled():
+        return native_codex.command(argv, home=home, workdir=workdir,
+                                    binary_dir=binary_dir, sockets=sockets)
     bwrap = shutil.which("bwrap")
     if not bwrap:
         raise RuntimeUnavailable("bubblewrap (bwrap) is not installed, so the runtime cannot be "
@@ -493,6 +511,10 @@ class AppServer:
     #   through ``request``.
     # Side effects: Starts the process through ``launcher.spawn`` and its reader threads.
     def start(self) -> dict:
+        from harness.subscription import native_codex
+        if native_codex.enabled() and self.search:
+            self.withdrawn = "Native Codex provider search is unavailable until its hook boundary is verified."
+            self.search = False
         self.home.mkdir(parents=True, exist_ok=True)
         self.workdir.mkdir(parents=True, exist_ok=True)
         catalog = model_catalog(self.home)
@@ -516,6 +538,8 @@ class AppServer:
             # bridge needs nothing of it, least of all the token.
             mcp = {"command": system_python(), "args": ["-I", str(bridge), str(self.tools_socket)],
                    "env": {"ACCESS_TOKEN": ""}}
+            if native_codex.enabled():
+                mcp = {"command": "/usr/bin/env", "args": ["-i", system_python(), "-I", str(bridge), str(self.tools_socket)]}
         gate = ""
         if self.search:
             # Haskap's search hook, in the runtime's home (all it sees of
@@ -565,6 +589,10 @@ class AppServer:
                          "web_search": self.search_mode if self.search else "disabled",
                          **({"search_strict": True} if self.search_strict else {}),
                          **({"search_withdrawn": self.withdrawn} if self.withdrawn else {})}
+        if native_codex.enabled():
+            self.boundary.update(native_macos=True, cli_version=version(),
+                                 executable_sha256=native_codex.BINARY_SHA256,
+                                 credential_owner="haskap-oauth-broker", native_config_verified=False)
         with self._plock:
             if self._cut:
                 raise RuntimeUnavailable("the connection was turned off")
@@ -582,6 +610,12 @@ class AppServer:
         info = self.request("initialize", {"clientInfo": {
             "name": CLIENT_NAME, "title": CLIENT_TITLE, "version": _haskap_version()}}, timeout=60)
         self._send({"jsonrpc": "2.0", "method": "initialized"})
+        if native_codex.enabled():
+            try:
+                native_codex.verify_configuration(self)
+            except Exception as exc:
+                self.close()
+                raise RuntimeUnavailable("Native Codex could not verify its effective isolated configuration; no model request was sent.") from exc
         if gate:
             self._trust_gate(gate)
             if self.search_strict and not self.gate:
@@ -776,6 +810,9 @@ class AppServer:
     # Starts a Codex thread (``thread/start``) with the role's instructions.
     # Returns: The thread. Errors: through ``request``.
     def start_thread(self, *, model: str, instructions: str) -> dict:
+        from harness.subscription import native_codex
+        if native_codex.enabled() and not self.boundary.get("native_config_verified"):
+            raise RuntimeUnavailable("Native Codex configuration is not verified; no thread was started.")
         self._hosted_check(model)
         res = self.request("thread/start", {
             "model": model, "cwd": str(self.workdir), "approvalPolicy": "never",
@@ -786,6 +823,9 @@ class AppServer:
     # Resumes a kept thread (``thread/resume``) without its earlier turns' items.
     # Returns: The thread. Errors: through ``request``.
     def resume_thread(self, thread_id: str, *, model: str, instructions: str) -> dict:
+        from harness.subscription import native_codex
+        if native_codex.enabled() and not self.boundary.get("native_config_verified"):
+            raise RuntimeUnavailable("Native Codex configuration is not verified; no thread was resumed.")
         self._hosted_check(model)
         res = self.request("thread/resume", {
             "threadId": thread_id, "model": model, "cwd": str(self.workdir),
@@ -893,6 +933,9 @@ class AppServer:
                  effort: str | None = None, timeout: float = 5400,
                  cancelled=lambda: False, max_requests: int | None = None,
                  idle_seconds: float | None = None) -> TurnResult:
+        from harness.subscription import native_codex
+        if native_codex.enabled() and not self.boundary.get("native_config_verified"):
+            raise RuntimeUnavailable("Native Codex configuration is not verified; no model request was sent.")
         if self.search and self.search_strict:
             # Strict limits: the hook failed open in an earlier turn, or no
             # search is left for this session: none from now on.

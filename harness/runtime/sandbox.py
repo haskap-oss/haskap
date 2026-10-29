@@ -142,6 +142,14 @@ def secret_paths() -> list[Path]:
         out += [h / ".ssh", h / ".git-credentials", h / ".config" / "gh",
                 h / ".config" / "git" / "credentials", h / ".netrc", h / ".docker" / "config.json",
                 h / ".gnupg", h / ".local" / "share" / "keyrings"]
+        if sys.platform == "darwin":
+            out += [h / ".claude", h / ".claude.json", h / ".codex",
+                    h / "Library" / "Keychains",
+                    h / "Library" / "Preferences" / "org.haskap.desktop.plist",
+                    h / "Library" / "Preferences" / "org.haskap.native.plist"]
+            electron = h / "Library" / "Application Support" / "Haskap"
+            out += [electron / name for name in ("Cookies", "Network", "Local Storage",
+                                                 "Session Storage", "Preferences", "Secure Preferences")]
     return out
 
 
@@ -151,6 +159,9 @@ def secret_paths() -> list[Path]:
 #   host_view.refusal reason.
 # Side effects: Runs the trial bwrap.
 def available() -> tuple[bool, str]:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_sandbox
+        return macos_sandbox.available()
     if not sys.platform.startswith("linux"):
         return False, "the sandbox uses Linux namespaces; this platform is not Linux"
     bwrap = shutil.which("bwrap")
@@ -238,6 +249,9 @@ def secret_state(path: Path | str) -> str:
 # The home check is that a tmpfs is mounted there, not that it is empty. The checks
 # cover the listed places only, not every file the process can read.
 def verify() -> list[str]:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_sandbox
+        return macos_sandbox.verify()
     problems: list[str] = []
     from harness.record.events import MIN_CONFINEMENT
     from harness.runtime import confine
@@ -517,6 +531,13 @@ def hide_haskap_places(b: Binds) -> Binds:
     default = paths.default_home()
     if default is not None and default.exists():
         places.append(default)
+    if sys.platform == "darwin":
+        # Hide app stores even when the person selected HOME or another broad
+        # checkout. Explicitly granted own records and the Python installation
+        # remain accessible through the policy's narrower carve-outs.
+        for home in homes():
+            places += [home / "Library" / "Application Support" / "Haskap",
+                       home / "Library" / "Application Support" / "Haskap Native"]
     for p in places:
         b.hidden += list({Path(os.path.abspath(p)), Path(p).resolve()})
     return b
@@ -878,6 +899,9 @@ def _plan(binds: Binds, *, home: Path, run_user: Path | None = None, view=None
 # Whether path (resolved) would be visible inside a sandbox made from binds with the
 # default host view, for a host process deciding where a secret may be kept.
 def shown_inside(binds: Binds, path: Path | str) -> bool:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_sandbox
+        return macos_sandbox.shown_inside(binds, path)
     layers = _plan(binds, home=_home(), run_user=Path(f"/run/user/{os.getuid()}"))[1]
     return _shown(Path(os.path.realpath(path)), layers)
 
@@ -886,6 +910,17 @@ def shown_inside(binds: Binds, path: Path | str) -> bool:
 # (confine_check.filter_path), and a note for each entry dropped. A command then resolves
 # to an allow-listed place or not at all.
 def path_inside(value: str, binds: Binds) -> tuple[str, list[str]]:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_sandbox, macos_seatbelt
+        system = [Path(p).resolve() for p in macos_seatbelt.default_readable()]
+        kept, notes = [], []
+        for entry in value.split(os.pathsep):
+            p = Path(entry).resolve()
+            if macos_sandbox.shown_inside(binds, p) or any(p == r or p.is_relative_to(r) for r in system):
+                kept.append(entry)
+            else:
+                notes.append(f"{entry}: outside the native workflow view")
+        return os.pathsep.join(kept), notes
     from harness.runtime import confine_check
 
     layers = _plan(binds, home=_home(), run_user=Path(f"/run/user/{os.getuid()}"))[1]
@@ -1021,6 +1056,10 @@ def _drop_alias(alias: Path) -> None:
 # bwrap in <cwd>/.venv/bin is not run.
 def run_supervised(argv: Sequence[str], binds: Binds, *, cwd: Path | None = None,
                    env_extra: dict[str, str] | None = None, services=None) -> int:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_sandbox
+        return macos_sandbox.run_supervised(argv, binds, cwd=cwd, env_extra=env_extra,
+                                            services=services)
     cwd = (cwd or Path.cwd()).resolve()
     if cwd not in binds.writable and not any(cwd.is_relative_to(p) for p in
                                              binds.read_only + binds.writable):

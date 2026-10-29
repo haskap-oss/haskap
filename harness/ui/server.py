@@ -213,6 +213,13 @@ _DIE_WITH_PARENT = (
 def _dies_with_this_thread(argv: list[str]) -> list[str]:
     import os
 
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        parent = macos_process.stat(os.getpid())
+        if parent is None:
+            raise RuntimeError("the native supervisor could not identify its parent")
+        return [sys.executable, "-I", "-S", str(Path(__file__).resolve().parents[1] / "runtime" / "macos_keeper.py"),
+                "", "--parent", str(os.getpid()), parent["start"], "--", *argv]
     return [sys.executable, "-I", "-S", "-c", _DIE_WITH_PARENT, str(os.getpid()), *argv]
 
 
@@ -836,6 +843,8 @@ class UIState:
                 self.control.release(key)
                 raise
             pid = getattr(process_of(out), "pid", None)
+            if isinstance(pid, int):
+                run_control.register_spawn(pid, token)
             ident = run_control.identify(pid, token) if isinstance(pid, int) else None
             # Its own session and process group (numbered by its pid), seen with
             # the identity checked: every session its tree makes is its own.
@@ -6709,7 +6718,9 @@ class UIState:
             return 404, {"ok": False, "error": str(exc)}
         rec = session.recommendation or {}
         seats = [x for x in body.get("agents") or () if isinstance(x, dict)][:64]
-        got = profile_defaults.suggest_for_run(seats, rec.get("requirements"), allow_api=False)
+        # Suggestions choose models; the separate Start/allowance approval is
+        # still required before any API-billed request can be sent.
+        got = profile_defaults.suggest_for_run(seats, rec.get("requirements"), allow_api=True)
         return 200, {"ok": True, "suggestions": got}
 
     # Applies the previewed default setup ("apply", only with the preview's digest, plus the

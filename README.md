@@ -19,6 +19,12 @@
 
 ## What it does
 
+Connect Claude, ChatGPT, Kimi, GLM Coding Plan or the supported paid APIs in
+**Settings → Model providers**. **OpenRouter** supplies 11 curated models through
+one API key on every desktop backend. Haskap recommends models by role and
+availability, keeps manual choices, and preserves spending approvals and
+independent reviews. See [provider setup](docs/providers.md#openrouter).
+
 - **Plan with the Task Planner.** Describe the change in a conversation. The
   Task Planner writes a task with acceptance criteria and shows a short proposed
   plan that you start or adjust.
@@ -57,7 +63,7 @@
 The latest Mac rebuild uses **Electron with the exact Linux frontend and all
 its existing customization**, rather than a separate SwiftUI design. Its local
 API runs without a VM. **Native macOS agent execution is still unfinished**;
-Linux isolation gates remain enforced. See the [current Mac Electron guide](docs/macos-electron.md)
+The experimental port has passed native planner, editor, terminal and cancellation checks; complete app-level build/review validation is still pending. See the [current Mac Electron guide](docs/macos-electron.md)
 for installation, testing and the explicit migration limits. The older AppKit/VM
 package is retained separately and is no longer the preferred Mac build.
 
@@ -71,7 +77,7 @@ The desktop project uses one canonical Haskap interface and backend. Open it fro
 
 See the [desktop installation and build guide](docs/desktop-app.md) and [current Mac instructions](docs/macos-electron.md). The shared packager under `desktop/electron` builds macOS, Windows and Linux apps from the same frontend. `scripts/build_macos_app.py` is retained only for the legacy AppKit/VM package. The [desktop build workflow](.github/workflows/desktop-build.yml) produces per-OS artifacts from this branch. Source archives below are different from installed desktop apps. A hosted release is available only when an actual release download is linked.
 
-Native macOS agent isolation is not implemented: the new Mac app's local API
+The native macOS workflow port is experimental and disabled in the app: its local API
 works without a VM, but agent commands remain blocked by the existing safety
 checks. Windows keeps its local Docker Linux backend. No runtime starts at
 login or merely because the app opens. The legacy AppKit/VM build is documented

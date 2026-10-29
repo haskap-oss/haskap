@@ -536,7 +536,14 @@ class AllowListProxy:
 
             do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_POST
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        import os
+        import sys
+        native_port = 0
+        if sys.platform == "darwin" and os.environ.get("HASKAP_MACOS_OUTER_PROOF"):
+            native_port = int(os.environ.get("HASKAP_NATIVE_REGISTRY_PROXY_PORT", "0"))
+            if not 1 <= native_port <= 65535:
+                raise ValueError("the native registry proxy has no exact listener grant")
+        self.server = ThreadingHTTPServer(("127.0.0.1", native_port), Handler)
         self.server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True,

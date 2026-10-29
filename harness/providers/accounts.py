@@ -1402,6 +1402,10 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
         return Route(a, True, True, "expired",
                      "The ChatGPT sign-in ended; sign in again in Settings, Model providers.",
                      offered)
+    from harness.subscription import native_codex
+    if native_codex.enabled() and native_codex.installed() is None:
+        return Route(a, True, True, "not_installed",
+                     "This Mac needs the verified Codex 0.160.1 runtime for ChatGPT workflows.", offered)
     return _limit_route(a, acc.limit, offered)
 
 
@@ -1458,6 +1462,9 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
         return Route(a, True, True, "expired",
                      "Z.ai says the GLM Coding Plan has expired; renew it, then save the key "
                      "again in Settings, Model providers.", None)
+    from harness.subscription import native_claude
+    if native_claude.enabled():
+        return Route(a, True, True, "unsupported", "The GLM Coding Plan runtime has not been ported to native Mac workflows.", None)
     if claude_code.installed() is None:
         return Route(a, True, True, "not_installed",
                      "The GLM Coding Plan needs Claude Code on this computer; run ./setup.sh "
@@ -1484,6 +1491,10 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
         return Route(a, True, True, "other_method",
                      claude_signin._other_method_message(acc), None)
     if claude_code.installed() is None:
+        from harness.subscription import native_claude
+        if native_claude.enabled():
+            return Route(a, True, True, "not_installed",
+                         f"This Mac needs the verified Claude Code {claude_code.pinned_version()} for native workflows.", None)
         return Route(a, True, True, "not_installed",
                      "The Claude subscription needs Claude Code on this computer; run ./setup.sh "
                      "install claude-code.", None)
