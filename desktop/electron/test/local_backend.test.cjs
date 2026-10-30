@@ -14,6 +14,10 @@ test('private startup grant goes only to the canonical loopback destination',()=
  for(const url of ['https://evil.example/','http://user:secret@127.0.0.1:8765/','http://127.0.0.1:8765/api/meta','http://127.0.0.1:8765/?token=secret'])assert.equal(handshake(JSON.stringify({...record,url})),null);
  assert.equal(handshake(JSON.stringify({...record,virtual_machine:true})),null);
  assert.equal(handshake(JSON.stringify({...record,agent_execution:true})),null);
+ const verified={agent_execution:true,conversation_only:false,confinement_verified:true};
+ assert.equal(handshake(JSON.stringify({...record,agent_execution:true,native_capabilities:verified})),'http://127.0.0.1:8765/#setup=fixture-grant');
+ for(const native_capabilities of [{...verified,confinement_verified:false},{...verified,conversation_only:true},{...verified,agent_execution:false}])assert.equal(handshake(JSON.stringify({...record,agent_execution:true,native_capabilities})),null);
+ assert.equal(handshake(JSON.stringify({...record,native_capabilities:verified})),null);
  assert.throws(()=>handshake(JSON.stringify({...record,setup_grant:'bad#value'})));
  assert.throws(()=>handshake(JSON.stringify({ok:false,error:'secret'})),error=>!error.message.includes('secret'));
 });

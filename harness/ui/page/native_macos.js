@@ -40,7 +40,7 @@
   }
 
   function isMain(){
-    return typeof meta !== 'undefined' && !!meta.native_macos && typeof view !== 'undefined' && view.kind === 'none';
+    return typeof meta !== 'undefined' && meta.native_macos?.conversation_only === true && typeof view !== 'undefined' && view.kind === 'none';
   }
   function mainFiles(){
     return typeof draftFiles === 'function' ? draftFiles('new').files || [] : [];

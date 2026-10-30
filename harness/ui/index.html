@@ -3647,7 +3647,7 @@ function canonicalHash(){
 addEventListener('popstate', () => { setNav(false); const was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
   if (view.kind === 'none' && was !== 'none') newGreeting();
   render(); loadSidebar(); });
-$('#newchat').onclick = () => { if (meta.native_macos && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); $('#input').focus(); };
+$('#newchat').onclick = () => { if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); $('#input').focus(); };
 $('#brand-home').onclick = e => { e.preventDefault(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); };
 $('#nav-settings').onclick = e => { e.preventDefault(); open('settings', 'providers'); };
 $('#nav-workflows').onclick = e => { e.preventDefault(); open('workflows'); };
@@ -3807,7 +3807,7 @@ async function refreshRoutes(id, note, onlyIfChanged){
 // Inputs: mine is the render number (a later render wins); focusId scrolls to that route (or
 //   provider) and focuses its switch when off, else opens and focuses its key field.
 async function drawProviders(page, mine, focusId){
-  if (meta.native_macos && window.HaskapNativeMac) {
+  if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) {
     await window.HaskapNativeMac.providers(page, mine, focusId);
     if (mine !== renderSeq) return;
     page.append(el('h3', null, 'Agent workflow connections'), el('p', 'dim', 'All existing connectors remain available below. Repository-changing workflows still require the native execution layer; your connected Mac account can answer conversations on the main page.'));
@@ -3865,7 +3865,8 @@ function routeWarnings(r){
   const out = [], rt = r.runtime;
   if (rt && !rt.installed) {
     const n = el('div', 'warn-note'); n.id = 'runtime-' + r.id;
-    if (meta.native_macos) n.append('This workflow runtime is not yet available in the Mac app. Connected Mac accounts above can be used for conversations on the main page.');
+    if (meta.native_macos?.conversation_only === true) n.append('This workflow runtime is not yet available in the Mac app. Connected Mac accounts above can be used for conversations on the main page.');
+    else if (meta.native_macos) n.append('This native provider runtime is unavailable. Check this connection’s requirements in Help.');
     else n.append((rt.update ? 'Needs an update on ' : 'Needs setup on ') + hostName() + '. Run ', el('code', null, rt.install_hint || './setup.sh'), ' in the Haskap folder there.');
     out.push(n);
   } else if (['rejected', 'expired', 'limited', 'other_method'].includes(r.state) && r.reason) {

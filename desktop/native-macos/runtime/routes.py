@@ -9,9 +9,19 @@ import hashlib
 from urllib.parse import urlparse
 
 
-def attach(server, accounts, chat):
+def attach(server, accounts, chat, *, capabilities=None):
     """Extend only this local server instance, retaining all existing guards."""
     base = server.RequestHandlerClass
+    # Only the trusted launcher supplies this snapshot. Accept no partial or
+    # contradictory claims; it is a state contract, not a substitute for OS
+    # validation performed by the launcher and by every execution boundary.
+    declared = capabilities if isinstance(capabilities, dict) else {}
+    workflows = (declared.get("agent_execution") is True
+                 and declared.get("confinement_verified") is True
+                 and declared.get("conversation_only") is False)
+    native = {"agent_execution": workflows, "conversation_only": not workflows,
+              "confinement_verified": workflows,
+              "unsupported": ["browser", "open-terminal-network"]}
 
     class NativeHandler(base):
         def _native_guard(self, *, write=False):
@@ -35,7 +45,7 @@ def attach(server, accounts, chat):
 
         def _json(self, status, body):
             if urlparse(self.path).path == "/api/meta" and status == 200 and isinstance(body, dict):
-                body = {**body, "native_macos": {"conversation_only": True, "agent_execution": False}}
+                body = {**body, "native_macos": dict(native)}
             return super()._json(status, body)
 
         def do_GET(self):

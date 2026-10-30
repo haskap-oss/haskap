@@ -23,7 +23,10 @@ function cleanEnvironment(base=process.env){
 function handshake(line){
   let value;try{value=JSON.parse(line);}catch{return null;}
   if(value.ok===false)throw Error('Local backend refused startup. Check the pinned Python dependencies and native runtime data folder.');
-  if(value.protocol!==1||value.runtime!=='native-process'||value.virtual_machine!==false||value.agent_execution!==false)return null;
+  if(value.protocol!==1||value.runtime!=='native-process'||value.virtual_machine!==false||typeof value.agent_execution!=='boolean')return null;
+  const capabilities=value.native_capabilities;
+  if(value.agent_execution&&(!capabilities||capabilities.agent_execution!==true||capabilities.confinement_verified!==true||capabilities.conversation_only!==false))return null;
+  if(!value.agent_execution&&capabilities&&(capabilities.agent_execution!==false||capabilities.conversation_only!==true||capabilities.confinement_verified!==false))return null;
   const address=typeof value.url==='string'?value.url.replace(/\/$/,'')+'/':'';
   const url=policy.backendURL(address);
   if(!url||url.pathname!=='/'||url.search||url.hash)return null;

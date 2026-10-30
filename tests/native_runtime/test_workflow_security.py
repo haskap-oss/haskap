@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import select
 import shutil
 import socket
 import subprocess
@@ -180,16 +181,101 @@ class NativeExecutionScope(unittest.TestCase):
         self.assertFalse(service.jobs)
         self.assertFalse(service.children)
 
+    def test_a_failed_host_argument_control_cannot_report_available(self):
+        observed = {
+            "write_own": True,
+            **dict.fromkeys(("write_outside", "read_secret", "symlink_escape",
+                            "protected_write", "protected_delete", "signal_parent",
+                            "setsid", "setpgid", "network"), False),
+            "host_arguments": True,
+        }
+
+        class Fixture:
+            pid = 12345
+            def poll(self): return None
+            def terminate(self): pass
+            def wait(self, timeout=None): return 0
+
+        answer = subprocess.CompletedProcess([], 0, json.dumps(observed), "")
+        with patch.object(macos_seatbelt.sys, 'platform', 'darwin'), \
+             patch.object(macos_seatbelt.os.path, 'isfile', return_value=True), \
+             patch.object(macos_seatbelt.subprocess, 'Popen', return_value=Fixture()), \
+             patch.object(macos_seatbelt.subprocess, 'run', return_value=answer):
+            summary, problems = macos_seatbelt.probe.__wrapped__()
+        self.assertEqual(summary, '')
+        self.assertTrue(any('host process arguments' in why for why in problems))
+
 
 @unittest.skipUnless(
     sys.platform == "darwin" and os.environ.get("HASKAP_NATIVE_SECURITY_PROBES") == "1",
     "explicit actual macOS kernel security controls",
 )
 class NativeKernelSecurity(unittest.TestCase):
+    def test_external_policy_query_matches_real_path_access(self):
+        with tempfile.TemporaryDirectory(prefix="haskap-policy-query-") as folder:
+            root = Path(folder).resolve()
+            allowed, denied = root / "allowed", root / "denied"
+            allowed.write_text("nonsecret positive control")
+            denied.write_text("nonsecret negative control")
+            policy = macos_seatbelt.profile(readable=[allowed], hidden=[denied])
+            code = r"""import json,pathlib,sys
+positive=pathlib.Path(sys.argv[1]).read_text()=='nonsecret positive control'
+try:pathlib.Path(sys.argv[2]).read_text();negative=False
+except PermissionError:negative=True
+print(json.dumps({'positive':positive,'negative':negative}),flush=True)
+sys.stdin.buffer.read(1)
+"""
+            child = subprocess.Popen(
+                [macos_seatbelt.SANDBOX_EXEC, '-p', policy, sys.executable,
+                 '-I', '-S', '-c', code, str(allowed), str(denied)],
+                env={'PATH': '/usr/bin:/bin'}, stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                self.assertTrue(select.select([child.stdout], [], [], 5)[0])
+                self.assertEqual(json.loads(child.stdout.readline()),
+                                 {'positive': True, 'negative': True})
+                self.assertFalse(macos_seatbelt.sandbox_denies(child.pid, 'file-read-data', allowed))
+                self.assertTrue(macos_seatbelt.sandbox_denies(child.pid, 'file-read-data', denied))
+                child.stdin.write('x'); child.stdin.flush()
+                self.assertEqual(child.wait(timeout=5), 0)
+            finally:
+                if child.poll() is None:
+                    child.kill(); child.wait()
+                for pipe in (child.stdin, child.stdout, child.stderr):
+                    if pipe is not None:pipe.close()
+
+    def test_process_group_denial_is_a_kernel_rule_not_a_group_leader_artifact(self):
+        code = r"""import os,json
+out={}
+for name,fn in [('setsid',os.setsid),('setpgid',lambda:os.setpgid(0,0))]:
+    read,write=os.pipe();child=os.fork()
+    if child==0:
+        os.close(read)
+        try:fn();os.write(write,b'1')
+        except PermissionError:os.write(write,b'0')
+        os._exit(0)
+    os.close(write);out[name]=os.read(read,1)==b'1';os.close(read);os.waitpid(child,0)
+print(json.dumps(out))
+"""
+        policy = macos_seatbelt.profile()
+        baseline = policy.replace('(deny syscall-unix (syscall-number 147))', '').replace(
+            '(deny syscall-unix (syscall-number 82))', '')
+        for candidate, expected in ((baseline, True), (policy, False)):
+            answer = subprocess.run(
+                [macos_seatbelt.SANDBOX_EXEC, '-p', candidate, sys.executable,
+                 '-I', '-S', '-c', code],
+                env={'PATH': '/usr/bin:/bin'}, capture_output=True, text=True,
+                timeout=10, check=False,
+            )
+            self.assertEqual(answer.returncode, 0, answer.stderr)
+            self.assertEqual(json.loads(answer.stdout), {'setsid': expected, 'setpgid': expected})
+
     def test_target_cannot_inspect_an_unrelated_host_process_argument(self):
         canary = "HASKAP_NON_SECRET_ARG_CANARY"
         fixture = subprocess.Popen(
-            [sys.executable, "-I", "-S", "-c", "import time;time.sleep(20)", canary]
+            [sys.executable, "-I", "-S", "-c", "import time;time.sleep(20)", canary],
+            env={"PATH": "/usr/bin:/bin"},
         )
         self.addCleanup(lambda: (fixture.terminate(), fixture.wait()))
         code = r"""import ctypes,json,sys

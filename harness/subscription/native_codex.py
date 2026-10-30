@@ -23,6 +23,15 @@ PACKAGE_URL = (
 PACKAGE_INTEGRITY = "sha512-6Znu97O7+Ie/cnUpsWLx6NlcPc7DNuj6sAs58xpt0/tKRgx4+xgE9zca1YrwqQUBjUQO1HexudyimmhpZjdWlA=="
 PACKAGE_MEMBER = "package/vendor/aarch64-apple-darwin/bin/codex"
 BINARY_SHA256 = "09fa44fdc37a5fc70dc1ace31235f90468a2e193d0e85f7552eab068ea2582be"
+# CFPreferences resolves the current UID through libinfo before synchronizing
+# managed policy. A live read-only forced-key→sync probe identifies this exact
+# dependency; neither cfprefsd, notification services nor preference writes are
+# needed. Domain filters follow Apple's installed /usr/share/sandbox profiles.
+# Keep these grants in the trusted model runtime, never agent tool policies.
+PREFERENCES_POLICY = '''
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+(allow user-preference-read (preference-domain "com.openai.codex"))
+'''
 
 
 def enabled() -> bool:
@@ -127,6 +136,7 @@ def command(
         sockets=sockets,
         trusted_outer=True,
     )
+    policy += PREFERENCES_POLICY
     return [macos_seatbelt.SANDBOX_EXEC, "-p", policy, *argv]
 
 
@@ -143,6 +153,8 @@ def verify_configuration(server) -> None:
         PROVIDER_ID,
         RuntimeUnavailable,
     )
+
+    server.boundary["native_config_verified"] = False
 
     response = server.request("config/read", {"includeLayers": False}, timeout=30)
     config = response.get("config") if isinstance(response, dict) else None
@@ -189,6 +201,9 @@ def verify_configuration(server) -> None:
             not isinstance(entry, dict)
             or entry.get("command") != "/usr/bin/env"
             or entry.get("args") != args
+            or entry.get("environment_id", "local") != "local"
+            or entry.get("enabled") is not True
+            or entry.get("required") is not True
         ):
             raise RuntimeUnavailable(
                 "Native Codex did not retain Haskap's isolated fixed MCP bridge."
@@ -204,6 +219,13 @@ def verify_configuration(server) -> None:
         raise RuntimeUnavailable(
             "Native Codex did not report only its expected Haskap MCP server."
         )
+    if expected:
+        row = rows[0]
+        info = row.get("serverInfo")
+        if (not isinstance(info, dict) or info.get("name") != "haskap"
+                or not isinstance(row.get("tools"), dict) or row.get("toolsError")
+                or row.get("httpOrigin") is not None or row.get("pluginId") is not None):
+            raise RuntimeUnavailable("Native Codex did not finish its fixed Haskap MCP handshake.")
     server.boundary.update(
         native_config_verified=True,
         native_tools=False,

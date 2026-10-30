@@ -20,17 +20,27 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   engine fixtures with simulated models and real Git/checks passed. Git approval
   tests had 85 passes and one fixture error that passed on isolated rerun.
   These results do not establish an actual two-provider app build/review run.
-  Current native unit/API suite: 66 cases, 63 passed and three explicit skips
+  Initial checkpoint unit/API suite: 66 cases, 63 passed and three explicit skips
   (unavailable workflow acceptance and the opt-in kernel regression).
   The stronger opt-in kernel security test FAILS: KERN_PROCARGS2 can read a nonsecret
   unrelated process argument despite Seatbelt rules. The readiness probe now
   checks this and refuses native workflow readiness even with the experimental
   flag. Resolve the OS boundary before enabling it; never weaken this control.
   Broker shutdown/attestation races, endpoint allowlists and protected-file
-  hardlinks were fixed; six focused tests pass. Native Codex publisher bytes are
-  verified, but managed-preference access can cause silent default configuration.
-  Effective configuration/MCP validation now refuses this before any model call.
-  Keep both blockers open. No VM was started or modified.
+  hardlinks were fixed. **Codex startup is now fixed:** exact read-only identity
+  and preference-domain grants resolve CFPreferences initialization. Eight tests
+  pass, including a real offline pinned-Codex session with verified effective
+  configuration, only Haskap MCP and actual filesystem negative controls.
+  No authentication or model request was made. The remaining identity boundary
+  is described in `desktop/native-macos/worker-helper/DESIGN.md`; it is a design
+  proposal, not an installed helper. No VM was started or modified.
+
+- **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
+  now share a consistent verified capability state. A rejected/throwing probe
+  cannot enable native adapters. The native chat composer intercepts only explicit
+  conversation-only mode; verified workflow mode routes to the canonical planner.
+  Six readiness contracts, 15 frontend cases and 24 Electron tests pass. The
+  current native suite has 76 cases (70 passed, six capability/opt-in skips).
 
 - Finish a complete app-level task → Start approval → actual build → independent
   review → Git approval smoke test before enabling `HASKAP_NATIVE_WORKFLOWS`

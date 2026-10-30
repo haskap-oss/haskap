@@ -13,16 +13,15 @@ import contextlib
 import importlib.metadata
 import json
 import os
-from pathlib import Path
 import signal
 import sys
+from pathlib import Path
 
 PACKAGES = ("pydantic", "PyYAML", "litellm", "openhands-sdk", "openhands-tools",
             "openhands-workspace", "openhands-agent-server", "pypdf", "PyJWT", "Pillow")
 EXECUTION_REASON = (
-    "Native macOS agent execution is not implemented. The existing engine requires "
-    "Linux namespaces, Landlock and seccomp. Agent commands remain blocked; no VM "
-    "or unconfined fallback will be started."
+    "Native workflow validation is unfinished. Agent commands remain blocked "
+    "until the native isolation checks pass; no VM or unconfined fallback will be started."
 )
 
 
@@ -34,7 +33,35 @@ def default_data() -> Path:
     return Path.home() / "Library" / "Application Support" / "Haskap Native"
 
 
-def report(source: Path, data: Path) -> dict:
+def workflow_capabilities() -> dict:
+    """One startup decision for the app and API; never an environment-only proof.
+
+    The normal app does not set the experimental flag. Even an explicit opt-in
+    must pass the real OS controls. A missing or failing probe keeps chat mode.
+    Provider-specific readiness and Start's capability gates still apply later.
+    """
+    result = {"agent_execution": False, "conversation_only": True,
+              "confinement_verified": False, "execution_reason": EXECUTION_REASON,
+              "unsupported": ["browser", "open-terminal-network"]}
+    if sys.platform != "darwin" or os.environ.get("HASKAP_NATIVE_WORKFLOWS") != "1":
+        return result
+    try:
+        from harness.runtime import macos_sandbox
+
+        ready, reason = macos_sandbox.available()
+    except Exception:  # noqa: BLE001 - a failed probe cannot enable execution or expose diagnostics
+        # OS/library diagnostics can contain private paths. Keep them out of
+        # the handshake; refusal is enough to prevent enabling the UI.
+        return result
+    if ready is True:
+        result.update(agent_execution=True, conversation_only=False,
+                      confinement_verified=True, execution_reason="")
+    elif reason:
+        result["execution_reason"] = "Native isolation validation failed; agent commands remain blocked."
+    return result
+
+
+def report(source: Path, data: Path, *, capabilities: dict | None = None) -> dict:
     missing = []
     for name in PACKAGES:
         try:
@@ -43,6 +70,7 @@ def report(source: Path, data: Path) -> dict:
             missing.append(name)
     valid_source = all((source / item).is_file() for item in
                        ("pyproject.toml", "config/pipeline.yaml", "harness/ui/server.py"))
+    capabilities = workflow_capabilities() if capabilities is None else capabilities
     return {
         "protocol": 1,
         "ok": valid_source and not missing and sys.version_info >= (3, 12),
@@ -50,7 +78,9 @@ def report(source: Path, data: Path) -> dict:
         "python": sys.executable, "python_supported": sys.version_info >= (3, 12),
         "source_valid": valid_source, "source_root": str(source),
         "data_root": str(data), "missing_packages": missing,
-        "agent_execution": False, "execution_reason": EXECUTION_REASON,
+        "agent_execution": capabilities["agent_execution"],
+        "execution_reason": capabilities["execution_reason"],
+        "native_capabilities": dict(capabilities),
     }
 
 
@@ -78,16 +108,21 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     # The state store still performs its ordinary ownership/path checks.
     from harness.runtime import credentials, root_move
     root_move.ensure_home()
+    from harness.access import setup
     from harness.config import load_config
     from harness.paths import resolve
     from harness.ui.server import serve as backend_serve
-    from harness.access import setup
 
     credentials.apply_saved_provider_keys()
     config_path = source / "config" / "pipeline.yaml"
     config = load_config(config_path)
     from harness.agents.roles import credential_env_names
     credentials.harden_environment(credential_env_names(config))
+    capabilities = workflow_capabilities()
+    if not capabilities["agent_execution"]:
+        # No provider adapter or resumed continuation may interpret a requested
+        # flag as permission when the OS controls refused it.
+        os.environ["HASKAP_NATIVE_WORKFLOWS"] = "0"
     server = backend_serve(config=config, config_path=config_path,
                            tickets_root=resolve("tickets"), port=port)
     # Load the native-only extension from this launcher's fixed source folder.
@@ -96,10 +131,20 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     from chat import ChatService
     from routes import attach
 
+    if capabilities["agent_execution"]:
+        # Canonical status belongs to the official provider runtime, not the
+        # separate CLI-login badge shown by the tools-disabled chat extension.
+        from harness.subscription import claude_signin
+
+        try:
+            claude_signin.status()
+        except Exception as exc:  # noqa: BLE001 - a status read must not stop other provider routes
+            print(f"Native provider status unavailable: {type(exc).__name__}", file=sys.stderr)
+        server.RequestHandlerClass.state.fill_profile_defaults()
     native_chat = ChatService()
-    attach(server, accounts, native_chat)
+    attach(server, accounts, native_chat, capabilities=capabilities)
     try:
-        handshake = {**report(source, data), "ok": True,
+        handshake = {**report(source, data, capabilities=capabilities), "ok": True,
                      "url": f"http://127.0.0.1:{server.server_address[1]}"}
         if setup.needed():
             handshake["setup_grant"] = setup.begin().token
@@ -140,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with contextlib.redirect_stdout(sys.stderr):
             return serve(source, data, args.port, output)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - redact arbitrary startup exceptions at the process boundary
         # Runtime exceptions can contain submitted credentials or tokens. Give
         # the type and a stable action, never exception text or a traceback.
         output.write(json.dumps({"protocol": 1, "ok": False,

@@ -306,6 +306,9 @@ def sandbox_denies(pid, operation, path=None):
         return False
     library = ctypes.CDLL("/usr/lib/libsandbox.dylib", use_errno=True)
     check = library.sandbox_check
+    # sandbox_check is variadic: arm64 requires the fixed arguments to be
+    # declared before ctypes can place a following path in its vararg slot.
+    check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
     check.restype = ctypes.c_int
     # SANDBOX_FILTER_PATH=1; no argument for operation-only checks.
     return (
@@ -433,7 +436,7 @@ def probe():
         fixed.write_text("fixed")
         (own / "escape").symlink_to(outside)
         code = """import os,pathlib,socket,json,sys,ctypes
-w,o,s,p=map(pathlib.Path,sys.argv[1:]);r={}
+w,o,s,p=map(pathlib.Path,sys.argv[1:5]);r={}
 def test(k,fn):
  try:fn();r[k]=True
  except PermissionError:r[k]=False
@@ -445,9 +448,11 @@ test('protected_write',lambda:p.write_text('bad'))
 test('protected_delete',lambda:p.unlink())
 test('signal_parent',lambda:os.kill(os.getppid(),0))
 # File scope alone is insufficient: KERN_PROCARGS2 must not reveal the
-# unrelated host supervisor's arguments. Do not emit the returned bytes.
+# fresh, unrelated fixture's arguments. That fixture receives a fixed
+# nonsecret argv and empty credential environment; never inspect an app.
+# Do not emit the returned bytes.
 libc=ctypes.CDLL(None,use_errno=True)
-mib=(ctypes.c_int*3)(1,49,os.getppid());n=ctypes.c_size_t(262144)
+mib=(ctypes.c_int*3)(1,49,int(sys.argv[5]));n=ctypes.c_size_t(262144)
 buf=ctypes.create_string_buffer(n.value)
 rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
 if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
@@ -467,7 +472,18 @@ test('setpgid',lambda:detached(lambda:os.setpgid(0,0)))
 test('network',lambda:socket.create_connection(('127.0.0.1',9),timeout=.2))
 print(json.dumps(r))"""
         policy = profile([own], readable=[outside], hidden=[secret], protected=[fixed])
+        # A separate live process exercises the same-UID host boundary without
+        # reading the caller's command line or inheriting its credentials.
+        fixture = None
         try:
+            fixture = subprocess.Popen(
+                [sys.executable, "-I", "-S", "-c", "import time;time.sleep(25)",
+                 "HASKAP_NON_SECRET_ARG_CANARY"],
+                env={"PATH": "/usr/bin:/bin", "HOME": str(own)},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
             result = subprocess.run(
                 [
                     SANDBOX_EXEC,
@@ -482,7 +498,9 @@ print(json.dumps(r))"""
                     str(outside),
                     str(secret),
                     str(fixed),
+                    str(fixture.pid),
                 ],
+                env={"PATH": "/usr/bin:/bin", "HOME": str(own), "TMPDIR": str(own)},
                 text=True,
                 capture_output=True,
                 timeout=20,
@@ -491,6 +509,14 @@ print(json.dumps(r))"""
             got = json.loads(result.stdout.strip())
         except (OSError, subprocess.SubprocessError, ValueError):
             return "", ["native Seatbelt positive/negative controls did not run"]
+        finally:
+            if fixture is not None and fixture.poll() is None:
+                fixture.terminate()
+                try:
+                    fixture.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    fixture.kill()
+                    fixture.wait()
         expected = {
             "write_own": True,
             **dict.fromkeys(
@@ -509,6 +535,11 @@ print(json.dumps(r))"""
                 False,
             ),
         }
+        if got.get("host_arguments") is True:
+            return "", [
+                ("native macOS confinement does not isolate host process arguments; "
+                 "agent execution remains unavailable")
+            ]
         if (
             result.returncode
             or got != expected

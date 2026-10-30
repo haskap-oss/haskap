@@ -147,11 +147,23 @@ nested Seatbelt policies by starting each tool from a trusted host service.
 Actual native tool and simulated-model engine fixtures pass. A real Claude Task
 Planner also read a disposable repository through the canonical tool path.
 These checks do not prove an app-level build with independent live review.
-Two blocking tests remain: a tool can read an unrelated process argument using
-KERN_PROCARGS2, and native Codex can fall back to defaults when managed
-preferences cannot synchronize. Readiness now checks the former; Codex checks
-its effective configuration and MCP server before any thread/model request.
-The app will not enable workflows until these boundaries are verified.
+The remaining blocker is the tool identity boundary: a tool can read a same-user
+process argument using KERN_PROCARGS2. Readiness probes only a fresh harmless
+fixture and refuses execution when its arguments are visible. The proposed
+[native worker helper](../desktop/native-macos/worker-helper/DESIGN.md) uses
+separate non-login identities and requires administrator-reviewed installation.
+No helper, worker account or service has been installed.
+
+Native Codex's managed-preference startup problem is fixed with an exact
+read-only identity-service lookup and Codex preference-domain grant. A real
+offline session now verifies effective configuration, the sole Haskap MCP
+connection and positive/negative filesystem controls. No account or model was
+called. Effective configuration checks still run before any thread/model call.
+
+Launcher readiness, Electron handshake and API metadata share one capability
+decision. Only an explicit, verified workflow state bypasses the separate
+tools-disabled home conversation path. The default app remains in chat mode
+while the worker identity boundary is unfinished.
 
 OpenRouter is available in the shared Model providers settings. Its connector
 and automatic role recommendations apply to all desktop backends; the Mac

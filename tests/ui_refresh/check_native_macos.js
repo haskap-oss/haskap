@@ -45,7 +45,7 @@ function fixture(rows=accounts){
   const fx=fixture();const nodes={};
   for(const id of ['input','send','composer','box','done','modeopts','planner-change','planner-line','attach','file','hint','thread'])nodes['#'+id]=new fx.Element(id==='input'?'textarea':'div');
   const kept=new Map([['new',{text:'Keep my main-page draft',files:[]}]]);
-  Object.assign(fx.context,{meta:{native_macos:{}},view:{kind:'none'},composerFor:'',
+  Object.assign(fx.context,{meta:{native_macos:{conversation_only:true,agent_execution:false}},view:{kind:'none'},composerFor:'',
     $:selector=>nodes[selector],drafts:{get:key=>kept.get(key),set:(key,value)=>kept.set(key,value)},
     draftFiles:key=>({files:kept.get(key)?.files||[]}),drawFiles(){},sendMode:mode=>{nodes['#send'].dataset.mode=mode;}});
   const native=fx.context.window.HaskapNativeMac;
@@ -61,6 +61,11 @@ function fixture(rows=accounts){
   native.mainComposer();assert(nodes['#send'].disabled);assert(nodes['#attach'].disabled);assert(nodes['#file'].disabled);
   assert.match(nodes['#hint'].textContent,/Remove the attached files/);const before=fx.calls.length;
   await native.sendMain();assert.equal(fx.calls.length,before);assert.equal(kept.get('new').files[0],'retained-file');checks++;
+  fx.context.meta={native_macos:{conversation_only:false,agent_execution:true}};
+  const untouched=nodes['#input'].value, beforeReadyCalls=fx.calls.length;
+  assert.equal(native.isMain(),false);assert.equal(native.mainComposer(),false);
+  assert.equal(await native.sendMain(),false);
+  assert.equal(nodes['#input'].value,untouched);assert.equal(fx.calls.length,beforeReadyCalls);checks++;
   fx.context.meta={};assert.equal(native.isMain(),false);assert.equal(native.mainComposer(),false);checks++;
  }
  {
