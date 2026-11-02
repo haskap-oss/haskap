@@ -1,5 +1,5 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict');
+const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
 const {EventEmitter}=require('node:events');
 const {LocalBackend,cleanEnvironment,handshake}=require('../local_backend.cjs');
 const record={protocol:1,ok:true,runtime:'native-process',virtual_machine:false,agent_execution:false,url:'http://127.0.0.1:8765',setup_grant:'fixture-grant'};
@@ -29,7 +29,7 @@ test('local process has no VM environment or inherited Python injection',()=>{
 });
 test('real launcher uses explicit data/source paths and readiness, never a shell',async()=>{
  const f=fixture(),ready=f.backend.start('/source','/native/data');
- assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],'/source/desktop/native-macos/runtime/launcher.py');
+ assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],path.join('/source','desktop','native-macos','runtime','launcher.py'));
  assert(f.args.includes('/native/data'));assert(f.args.includes('8765'));assert(!f.args.includes('lima'));
  f.child.stderr.emit('data',Buffer.from('private diagnostic token'));
  f.child.stdout.emit('data',Buffer.from(JSON.stringify(record).slice(0,25)));

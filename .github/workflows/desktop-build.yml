@@ -89,6 +89,12 @@ jobs:
             expected=$([ "${{ matrix.arch }}" = arm64 ] && echo arm64 || echo amd64)
             for deb in desktop/electron/dist/*.deb; do test "$(dpkg-deb --field "$deb" Architecture)" = "$expected"; done
           fi
+      # The Python tests need PyYAML; install the hash-pinned wheel from the project lock.
+      - name: Install PyYAML from requirements.lock
+        if: matrix.target != 'windows'
+        run: |
+          awk '/^pyyaml==/{p=1} p{print} p&&!/\\$/{exit}' requirements.lock > "$RUNNER_TEMP/pyyaml.txt"
+          python3 -m pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/pyyaml.txt"
       - name: Test the Docker backend image architecture checks
         if: matrix.target == 'linux'
         run: python3 -m unittest tests/macos_app/test_backend_image_arch.py tests/macos_app/test_bundle.py
