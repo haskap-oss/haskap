@@ -1,9 +1,154 @@
-# Native worker identity boundary — review proposal
+# Native worker identity boundary
 
-Status: design only. No helper executable, installer, service registration, OS
-account, or administrator action is implemented or performed here. Native agent
-execution stays disabled. The existing failed host-argument control stays in the
-availability probe.
+Status (November 2): **implemented, not yet installed on any machine.** The
+helper, its installer/uninstaller and the readiness gate exist in source and
+are unit-tested. No worker account, LaunchDaemon or root-owned file has been
+created; that needs the person's own administrator command (below). Native
+agent execution stays disabled: readiness is refused while the helper is
+absent, and stays refused after installation until workflow workspaces are
+staged into worker run roots. The existing failed same-user host-argument
+control is unchanged and still reported.
+
+## What is implemented
+
+| Part | Where |
+| --- | --- |
+| Slot/identity model, launchd and config rendering, installation verification, owner-side leases, in-slot kernel controls, readiness | `harness/runtime/macos_worker.py` |
+| Fixed non-root slot launcher (runs as the slot UID, on demand) | `launcher.py` (installed as a root-owned copy) |
+| Installer / uninstaller (root, journaled, idempotent, `--dry-run`) | `install.py`, `install.sh`, `uninstall.sh` |
+| Tool launches inside a leased slot with the same per-tool policy | `macos_exec.Service(worker=lease)` |
+| Readiness gate | `macos_sandbox.available` → `macos_worker.readiness` |
+| Tests | `tests/native_runtime/test_worker_identity.py` |
+
+Install, from the repository root (review the plan first):
+
+```bash
+desktop/native-macos/worker-helper/install.sh --dry-run
+sudo desktop/native-macos/worker-helper/install.sh
+```
+
+Remove: `sudo desktop/native-macos/worker-helper/uninstall.sh` (add
+`--remove-worker-data` to delete leftover run data; without it, uninstall
+refuses while data remains). `/usr/bin/python3 -I install.py status` prints the
+verification result without changing anything.
+
+What the installer creates, all recorded in
+`/Library/Application Support/Haskap/WorkerHelper/journal.json`:
+
+- groups and hidden users `_haskapw1`, `_haskapw2` (free IDs in 460–499; shell
+  `/usr/bin/false`, home `/var/empty`, password `*`, no supplementary groups).
+  An account, group, file, directory or job it did not journal is a refused
+  collision, never repurposed;
+- root-owned `WorkerHelper/` with `launcher.py`, `tool_probe.py` (a copy of
+  `harness/runtime/macos_tool_probe.py`), `config.json` and `run/`;
+- `Workers/slotN`, `root:_haskapwN` mode `1770`, with two inheritable ACL
+  entries: the owner (to stage and collect run files) and that slot only;
+- `/Library/LaunchDaemons/com.haskap.worker.slotN.plist`, bootstrapped into the
+  system domain: the slot's `UserName`/`GroupName`, `InitGroups` false, an
+  owner-only (`SockPathOwner`, mode 0600) Unix socket, and no `RunAtLoad`,
+  `KeepAlive`, Mach services or login items. Nothing runs until the owner
+  connects.
+
+The launcher interpreter is the root-owned Command Line Tools Python 3.9; the
+installer checks that its whole path is root-owned and not writable by others.
+Re-running the installer changes nothing when nothing changed; when a file
+changed it boots the jobs out, replaces the files atomically and bootstraps
+them again. Each creation is journaled as soon as it succeeds, so a failed
+install can be reversed with the uninstaller.
+
+### Run protocol as built
+
+The owner connects to a slot's socket. The launcher refuses to start unless its
+real/effective UID and GID are exactly the slot's (never root or the owner) and
+it has no supplementary groups. It accepts only peers whose `LOCAL_PEERCRED`
+UID is the installed owner. Frames are length-prefixed JSON; stdio and the
+attestation pipe travel as `SCM_RIGHTS` descriptors.
+
+1. `hello` reports protocol, slot and UID; the owner refuses a mismatch.
+2. `begin` binds the slot's only lease to this connection. It first ends any
+   leftover process of the slot UID (from a crashed launcher) and quarantines
+   the slot if any survive, removes stale run folders, then creates a fresh
+   `run-<random>` root (0700) with `work/` and `proofs/`.
+3. `launch` requires the lease, a fresh deny-default child Seatbelt policy
+   (setsid/setpgid denied, no trusted-outer grants), a bounded argv/env and a
+   cwd inside the run, then runs `sandbox-exec -p POLICY …` in a new session.
+   `macos_exec.Service` builds that policy with the unchanged
+   `macos_seatbelt.profile`, requires every grant to lie in the run root (or
+   fixed system places), and keeps the existing one-use-pipe tool attestation.
+4. `signal` sends INT/TERM/HUP/KILL to an owned tool's group only.
+5. `end`, or a broken connection, revokes the lease first, kills each tool
+   group, then sends `kill(-1, SIGKILL)` as the slot UID until the kernel lists
+   no process of that UID, removes the run root and releases the slot. If
+   anything survives, the slot stays quarantined. The UID-wide kill refuses
+   unless the process is exactly a dedicated slot UID that is neither root nor
+   the owner.
+
+### Readiness as built
+
+`macos_sandbox.available()` still runs the unchanged same-user Seatbelt probe;
+any failure other than the known host-argument one refuses. It then requires
+`macos_worker.readiness()`:
+
+1. the installation verifies: root-owned files and parents, journaled hashes
+   equal to this source, accounts and groups as journaled, no admin
+   membership, slot folders and launchd descriptions exactly as rendered,
+   owner-only sockets present, at least two slots;
+2. `macos_seatbelt.CONTROL_CODE`, the same control program as the same-user
+   probe, runs as slot A under a per-tool policy against an owner-UID fixture
+   and a fixture running in slot B. Every same-user expectation must hold, plus
+   `peer_arguments`, `signal_host` and `signal_peer` denied, and the reported
+   UID must be slot A's. KERN_PROCARGS2 must fail for both fixtures;
+3. `STAGED_WORKSPACES` is true. It is false today: engine candidates,
+   snapshots and checks are still created at the owner's real paths, which
+   worker UIDs cannot reach, so routing workflows through slots would only
+   fail. The desktop shows a fixed, path-free explanation for each refusal.
+
+## Verified and not verified
+
+Verified here (macOS 27, Apple Silicon, no administrator action taken):
+
+- slot allocation, collision refusal and journaled reuse; launchd rendering
+  (`plutil -lint` passes); installer plans for a fresh install, an idempotent
+  re-run, foreign objects and uninstall; the real `install.sh --dry-run`
+  changes nothing; a real install without root is refused;
+- lease rules with injected process tables: exclusivity, reuse only after all
+  processes end, quarantine, leftover cleanup, revocation before cleanup,
+  policy/cwd/argv refusal and descriptor mapping;
+- the real launcher code, sandbox-exec, descriptor passing and tool
+  attestation end to end through `Service(worker=lease)`, **as the same user**
+  over a socketpair. This proves protocol and policy wiring only;
+- readiness logic; on this Mac (helper absent) native readiness is refused
+  with "helper is not installed".
+
+Not verified (needs the installed helper or later work):
+
+- everything that depends on a real worker UID: launchd socket activation with
+  `UserName`, the ACL layout, the in-slot KERN_PROCARGS2 and other controls,
+  and `kill(-1)` revocation. The `InstalledBoundary` tests cover these and skip
+  until the helper is installed;
+- the installer, update and uninstaller actually run as root;
+- XPC with code-signing requirements (see below), workspace staging, a bundled
+  immutable runtime, a real workflow through slots, and native Codex
+  execution (`harness/subscription/native_codex.py` still builds its own
+  same-user Seatbelt command and is outside this change).
+
+### Deviations from the proposal
+
+- **Unix socket with `LOCAL_PEERCRED`, not XPC with code-signing
+  requirements.** The peer is authenticated by UID (owner only) and the socket
+  is owner-only in a root-owned folder. Any owner-UID process can therefore
+  use the helper. That grants nothing the owner does not already have (workers
+  are less privileged), but it is weaker than an exact signed-peer requirement
+  and must be replaced before a signed release.
+- **System Python 3.9 (Command Line Tools)** instead of a bundled relocatable
+  runtime. A Command Line Tools update that moves the interpreter makes
+  verification fail until the installer is re-run.
+- A slot owns the files it creates and could remove the owner's inherited ACL
+  entry from them. That only denies the owner its own run's results; promotion
+  must fail closed.
+
+The original proposal follows; where it differs from the above, the sections
+above describe what was built.
 
 ## Why this is needed
 
@@ -192,12 +337,18 @@ simulation cannot establish this boundary.
 - A real workflow reaches its existing final review and Git approval screen;
   publishing remains an explicit, separately authorized action.
 
-## Why there is no executable prototype here
+## Remaining work before enabling
 
-A fixed launcher stub could compile without proving any of the identity,
-workspace-transfer, runtime-packaging or signed-peer requirements above. The
-current SDK and Git paths assume shared owner-readable real paths, so a helper
-alone is not a working port. A useful executable prototype requires the staged
-filesystem/runtime work and a human-approved temporary UID/service setup.
-Proceeding without those would repeat the misleading “app launches, workflows
-work” claim this change is intended to eliminate.
+The helper alone is still not a working port: the SDK and Git paths assume
+owner-readable real paths. That is why readiness keeps a separate staging gate.
+
+1. The person installs the helper (`sudo …/install.sh`), then runs the skipped
+   `InstalledBoundary` tests and the readiness probe with
+   `HASKAP_NATIVE_WORKFLOWS=1`.
+2. Stage candidates, snapshots, checks and SDK editor/terminal trees into
+   `Lease.work`, return results through the existing review and approval flow,
+   then set `STAGED_WORKSPACES` so `run_supervised` leases a slot per run.
+3. Replace UID-only peer authentication with exact signed-peer requirements
+   and bundle an immutable runtime before any release.
+4. Complete the validation list above, ending in the app-level build, review
+   and approval acceptance run.

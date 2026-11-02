@@ -147,12 +147,31 @@ nested Seatbelt policies by starting each tool from a trusted host service.
 Actual native tool and simulated-model engine fixtures pass. A real Claude Task
 Planner also read a disposable repository through the canonical tool path.
 These checks do not prove an app-level build with independent live review.
-The remaining blocker is the tool identity boundary: a tool can read a same-user
-process argument using KERN_PROCARGS2. Readiness probes only a fresh harmless
-fixture and refuses execution when its arguments are visible. The proposed
-[native worker helper](../desktop/native-macos/worker-helper/DESIGN.md) uses
-separate non-login identities and requires administrator-reviewed installation.
-No helper, worker account or service has been installed.
+A same-user tool can read another process's arguments with KERN_PROCARGS2;
+the same-user readiness control still detects and reports this.
+
+The [native worker identity helper](../desktop/native-macos/worker-helper/DESIGN.md)
+is now implemented: a pool of hidden non-login worker UIDs, a fixed non-root
+slot launcher started on demand by launchd `UserName`, connection-bound slot
+leases that are reused only after every slot process has ended, and the same
+per-tool Seatbelt policy inside the slot. Installing it needs administrator
+rights and is done by the person, from the repository root:
+
+```bash
+desktop/native-macos/worker-helper/install.sh --dry-run   # review the plan
+sudo desktop/native-macos/worker-helper/install.sh        # install / update
+sudo desktop/native-macos/worker-helper/uninstall.sh      # remove (journaled)
+```
+
+With `HASKAP_NATIVE_WORKFLOWS=1`, readiness now also requires that helper to
+be installed and valid, and its kernel controls to pass from inside a worker
+UID: KERN_PROCARGS2 cannot read an owner fixture's or another slot's
+arguments, plus every existing file, protected-input, signal, process-group
+and network control. Without the helper, readiness is refused and the app
+says the helper is not installed. Even with it, readiness stays refused until
+workflow candidates are staged into worker run roots (engine work, not done
+yet). No helper has been installed on the development Mac, so its real-UID
+controls have not run yet; tests that need it skip.
 
 Native Codex's managed-preference startup problem is fixed with an exact
 read-only identity-service lookup and Codex preference-domain grant. A real
@@ -163,7 +182,8 @@ called. Effective configuration checks still run before any thread/model call.
 Launcher readiness, Electron handshake and API metadata share one capability
 decision. Only an explicit, verified workflow state bypasses the separate
 tools-disabled home conversation path. The default app remains in chat mode
-while the worker identity boundary is unfinished.
+until the worker identity boundary is installed, verified and wired to staged
+workflow workspaces.
 
 OpenRouter is available in the shared Model providers settings. Its connector
 and automatic role recommendations apply to all desktop backends; the Mac
