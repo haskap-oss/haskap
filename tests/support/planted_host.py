@@ -8,7 +8,9 @@
 # library only, plus the mount helpers in harness/runtime/protect_mounts.py (as
 # tests/support/readguard.py). It unshares a user and a mount namespace (the user stays itself)
 # and, in it alone:
-# * mounts an empty tmpfs on each directory named in `planted` and writes the files given for it;
+# * mounts an empty tmpfs on each directory named in `planted` and writes the files given for it
+#   (one that holds this checkout or the command's Python keeps its entries, bound back, with the
+#   files planted beside them);
 # * replaces /home by a tmpfs holding every entry /home had (each bound back, with whatever is
 #   mounted under it) and the `homes` given, each with its files: another person's home directory
 #   beside the real ones;
@@ -44,7 +46,8 @@ def _write(root: str, files: dict) -> None:
 # Enters the new user and mount namespaces, plants what `spec` asks for and executes `argv`.
 # Errors: OSError (from protect_mounts' error helper) when a mount fails; os.execv does not return.
 def _launch(spec: dict, argv: list[str]) -> None:
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    checkout = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    sys.path.insert(0, checkout)
     from harness.runtime import protect_mounts as pm
 
     uid, gid = os.getuid(), os.getgid()
@@ -100,8 +103,17 @@ def _launch(spec: dict, argv: list[str]) -> None:
         beside(parent, {}, {first: {}})
         os.makedirs(d, exist_ok=True)
 
+    # What the command needs to start: the checkout and the Python it runs. A planted
+    # directory holding one of them (the desktop app's backend has its checkout at
+    # /opt/haskap) keeps its entries, bound back, with the files planted beside them.
+    needed = [os.path.realpath(p) for p in (checkout, argv[0], sys.executable)]
+
     for d, files in spec.get("planted", {}).items():
         ensure(d)
+        real = os.path.realpath(d)
+        if any(n == real or n.startswith(real.rstrip("/") + "/") for n in needed):
+            beside(d, files, {})
+            continue
         tmpfs(d)
         _write(d, files)
     # Symbolic links planted the same way: a snap's layout (/snap/bin/<tool>

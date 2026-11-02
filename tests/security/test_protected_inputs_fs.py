@@ -75,9 +75,9 @@ ATTACKS = {
                      " && git checkout -- {p}"),
 }
 # Attacks that need a program some systems lack (the desktop app's backend image has
-# neither rsync nor zip). Where it is missing the command cannot run at all, so its
+# neither rsync, zip nor unzip). Where it is missing the command cannot run at all, so its
 # unprotected twin cannot change either; the protected input is still checked unchanged.
-NEEDS = {"zip -d": "zip"}
+NEEDS = {"zip -d": "zip", "unzip": "unzip"}
 UNAVAILABLE = {n for n, tool in NEEDS.items() if shutil.which(tool) is None}
 
 
@@ -426,7 +426,7 @@ def test_protected_inputs_cannot_be_changed_by_any_program_in_the_sandbox(protec
 
     # Reading still works.
     for name, res in out["reads"].items():
-        assert res["rc"] == 0, (name, res)
+        assert res["rc"] == 0 or (name in UNAVAILABLE and res["rc"] == 127), (name, res)
     assert all(h in out["reads"]["sha256sum"]["out"] for h in originals.values())
     assert "ALPHA" in out["reads"]["zipfile"]["out"] and "BRAVO" in out["reads"]["zipfile"]["out"]
     # Writing beside them still works, and is committed.
