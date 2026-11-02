@@ -6467,6 +6467,9 @@ async function drawAccess(page, mine){
     if (d.local) { const off = el('button', null, 'Turn off browser access'); off.id = 'access-off'; off.type = 'button';
       off.onclick = async () => { off.disabled = true; const r = await post('/api/access/disable', {}).catch(reachError);
         if (r.ok) redraw(); else { off.disabled = false; msg.textContent = r.error || 'Browser access could not be turned off.'; } }; sec.append(off); }
+  } else if (d.unavailable) {
+    // Behind a desktop app: no other device can reach this backend (GET /api/access says why).
+    const why = el('p', 'dim', d.unavailable); why.id = 'access-unavailable'; sec.append(why);
   } else if (d.local) {
     const inp = el('input'); inp.type = 'text'; inp.id = 'access-origin'; inp.value = d.origin || (d.suggestions || [])[0] || '';
     inp.setAttribute('list', 'access-suggest');
