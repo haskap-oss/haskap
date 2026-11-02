@@ -15,6 +15,21 @@ on:
       - 'pyproject.toml'
       - 'requirements.lock'
       - '.github/workflows/desktop-build.yml'
+  # Pull requests into the desktop branch get the same package builds before merge.
+  pull_request:
+    branches: [ui/glass-desktop]
+    paths:
+      - 'desktop/**'
+      - 'harness/**'
+      - 'config/**'
+      - 'vendor/**'
+      - 'scripts/**'
+      - 'dev/**'
+      - 'tests/**'
+      - 'setup.sh'
+      - 'pyproject.toml'
+      - 'requirements.lock'
+      - '.github/workflows/desktop-build.yml'
 permissions:
   contents: read
 jobs:
