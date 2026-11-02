@@ -13,3 +13,12 @@ test('native Linux copy refuses an emulated build before touching user data',()=
 test('icons and same canonical source staging are configured on all three OSes',()=>{const pkg=require('../package.json');assert.equal(pkg.build.appId,'org.haskap.desktop');for(const os of ['win','linux','mac'])assert(pkg.build[os].icon);assert.equal(pkg.build.nsis.createDesktopShortcut,true);assert.equal(pkg.build.nsis.createStartMenuShortcut,true);assert.equal(pkg.build.publish,null);assert(pkg.build.extraResources.some(x=>x.to==='Haskap'));});
 
 test('workspace commands are a closed allowlist of existing control scripts',()=>{const vm=require('node:vm');for(const command of ['newConversation','settings','home']){const script=p.workspaceCommandScript(command);assert.equal(typeof script,'string');new vm.Script(script);assert(!script.includes('fetch('));assert(!script.includes('ipcRenderer'));}for(const unknown of ['constructor','run','doctor','javascript:alert(1)','settings; process.exit()'])assert.equal(p.workspaceCommandScript(unknown),null);});
+test('Mac doctor reports the real probe and status reports the verified state, never a VM',async()=>{
+ const calls=[];const host={python:'/fixture/python',start:async()=>{calls.push('start');return 'http://127.0.0.1:8765/';},stop:async()=>{calls.push('stop');},status:()=>'runtime: native macOS process; no virtual machine\nagent execution: blocked'};
+ const runDoctor=async(root,{python,onOutput})=>{calls.push(['doctor',root,python]);onOutput('NOT READY');return 'READINESS\nNOT READY';};
+ const seen=[];const report=await r.launch('/source','doctor',{platform:'darwin',backend:'native-macos',backendHost:host,runDoctor,onOutput:t=>seen.push(t)});
+ assert.match(report,/NOT READY/);assert.deepEqual(calls,[['doctor','/source','/fixture/python']]);assert.deepEqual(seen,['NOT READY']);
+ const status=await r.launch('/source','status',{platform:'darwin',backend:'native-macos',backendHost:host,runDoctor});assert.match(status,/agent execution: blocked/);assert.match(status,/no virtual machine/);
+ await assert.rejects(r.launch('/source','build',{platform:'darwin',backend:'native-macos',backendHost:host,runDoctor}),/unavailable/);
+ assert.deepEqual(calls,[['doctor','/source','/fixture/python']]);
+});

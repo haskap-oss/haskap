@@ -53,8 +53,46 @@ function handshake(line){
   return url.href;
 }
 
+// The agent-execution state the local API published in its accepted handshake. Only a
+// handshake() that passed (consistent, verified claims) reaches this; anything else is
+// reported as blocked. The reason is the launcher's fixed, path-free text.
+function executionState(line){
+  let value;try{value=JSON.parse(line);}catch{return{agent_execution:false,reason:''};}
+  const c=value.native_capabilities;
+  const enabled=value.agent_execution===true&&!!c&&c.agent_execution===true&&c.confinement_verified===true&&c.conversation_only===false;
+  const reason=typeof value.execution_reason==='string'?value.execution_reason.slice(0,600):'';
+  return{agent_execution:enabled,reason:enabled?'':reason};
+}
+// Read-only native isolation report: the launcher's --doctor runs the real Seatbelt and
+// worker-identity probes and prints READINESS. Exit 0 = the report ran (ready or not).
+// Stdout only: stderr may carry private diagnostics and is dropped.
+function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180000}={}){
+  const command=python||pythonFor();
+  const args=[path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root',root];
+  return new Promise((resolve,reject)=>{
+    let output='',settled=false;
+    const child=spawnProcess(command,args,{cwd:root,env:cleanEnvironment(),shell:false,stdio:['ignore','pipe','pipe']});
+    const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(value);};
+    const timer=setTimeout(()=>{if(!child.killed)child.kill('SIGTERM');finish(Error('The native isolation check did not finish in time. Agent execution stays blocked.'));},timeout);
+    child.stdout.on('data',data=>{const text=data.toString('utf8');output=(output+text).slice(-65536);onOutput(text);});
+    child.stderr.on('data',()=>{});
+    child.on('error',()=>finish(Error('Could not launch the local Python runtime for the isolation check.')));
+    child.on('close',code=>code===0?finish(null,output):finish(Error('The native isolation check could not run (exit '+code+'). Agent execution stays blocked. '+output.slice(-2000))));
+  });
+}
+
 class LocalBackend {
-  constructor({spawnProcess=spawn,python=null,timeout=45000}={}){this.spawnProcess=spawnProcess;this.python=python;this.timeout=timeout;this.child=null;this.url=null;}
+  constructor({spawnProcess=spawn,python=null,timeout=45000}={}){this.spawnProcess=spawnProcess;this.python=python;this.timeout=timeout;this.child=null;this.url=null;this.execution=null;}
+  // Status text in one fixed shape whether or not the API runs; agent execution is shown as
+  // enabled only from an accepted handshake whose verified capabilities said so.
+  status(){
+    const running=!!(this.child&&this.child.exitCode===null&&this.url);
+    const lines=['runtime: native macOS process; no virtual machine','backend: '+(running?'running (local API on 127.0.0.1)':'not running')];
+    if(!running||!this.execution)lines.push('agent execution: unknown until the backend starts; run Check backend sandbox for the native isolation report');
+    else if(this.execution.agent_execution)lines.push('agent execution: enabled (native isolation controls passed at startup)');
+    else lines.push('agent execution: blocked'+(this.execution.reason?' ('+this.execution.reason+')':''));
+    return lines.join('\n');
+  }
   start(root,dataHome){
     if(this.child&&!this.child.killed&&this.child.exitCode===null&&this.url)return Promise.resolve(this.url);
     if(this.child)return Promise.reject(Error('Local backend is already starting or stopping.'));
@@ -71,19 +109,19 @@ class LocalBackend {
         let newline;
         while((newline=pending.indexOf('\n'))!==-1){
           const line=pending.slice(0,newline);pending=pending.slice(newline+1);
-          try{const url=handshake(line);if(url&&!settled){settled=true;clearTimeout(timer);this.url=url;resolve(url);}}
+          try{const url=handshake(line);if(url&&!settled){settled=true;clearTimeout(timer);this.url=url;this.execution=executionState(line);resolve(url);}}
           catch(error){fail(error.message);}
         }
       });
       // Do not forward private diagnostics or JSON grants into renderer logs.
       child.stderr.on('data',()=>{});
       child.on('error',()=>fail('Could not launch the local Python runtime.'));
-      child.on('close',code=>{clearTimeout(timer);if(this.child===child){this.child=null;this.url=null;}if(!settled){settled=true;reject(Error('Local backend exited before becoming ready ('+code+').'));}});
+      child.on('close',code=>{clearTimeout(timer);if(this.child===child){this.child=null;this.url=null;this.execution=null;}if(!settled){settled=true;reject(Error('Local backend exited before becoming ready ('+code+').'));}});
     });
   }
   async stop(){
     const child=this.child;if(!child)return;
-    this.url=null;
+    this.url=null;this.execution=null;
     await new Promise(resolve=>{
       if(child.exitCode!==null){if(this.child===child)this.child=null;resolve();return;}
       const timer=setTimeout(()=>{if(child.exitCode===null)child.kill('SIGKILL');},10000);
@@ -92,4 +130,4 @@ class LocalBackend {
     });
   }
 }
-module.exports={LocalBackend,pythonFor,bundledRuntimes,cleanEnvironment,handshake};
+module.exports={LocalBackend,pythonFor,bundledRuntimes,cleanEnvironment,handshake,executionState,doctor};

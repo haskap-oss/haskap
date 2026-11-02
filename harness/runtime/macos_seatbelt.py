@@ -500,6 +500,10 @@ HOST_ARGUMENTS_PROBLEM = (
     "native macOS confinement does not isolate host process arguments; "
     "agent execution remains unavailable"
 )
+# What the last probe() observed for each control, exactly as the kernel answered
+# (before any judgement). Empty until a probe ran; a control that did not run is
+# absent, never filled in. Read by diagnostics (macos_sandbox.doctor) only.
+LAST_CONTROLS: dict = {}
 
 
 @functools.lru_cache(maxsize=1)
@@ -555,7 +559,10 @@ def probe():
                 check=False,
             )
             got = json.loads(result.stdout.strip())
+            if not isinstance(got, dict):
+                raise ValueError("control output is not an object")
         except (OSError, subprocess.SubprocessError, ValueError):
+            LAST_CONTROLS.clear()
             return "", ["native Seatbelt positive/negative controls did not run"]
         finally:
             if fixture is not None and fixture.poll() is None:
@@ -565,6 +572,8 @@ def probe():
                 except subprocess.TimeoutExpired:
                     fixture.kill()
                     fixture.wait()
+        LAST_CONTROLS.clear()
+        LAST_CONTROLS.update(got)
         expected = dict(EXPECTED_CONTROLS)
         problems = []
         if got.get("host_arguments") is True:

@@ -559,6 +559,94 @@ class ReadinessLogic(unittest.TestCase):
         self.assertIs(result["agent_execution"], False)
         self.assertIn("install.sh", result["execution_reason"])
 
+    def test_the_kernel_controls_decide_without_an_opt_in_flag_and_zero_turns_them_off(self):
+        environ = {k: v for k, v in os.environ.items() if k != macos_sandbox.WORKFLOWS_ENV}
+        with patch.dict(os.environ, environ, clear=True), \
+             patch.object(macos_sandbox.sys, "platform", "darwin"), \
+             patch.object(macos_seatbelt, "probe", return_value=("", [self.host])) as probe, \
+             patch.object(macos_worker, "readiness", return_value=(True, "")):
+            self.assertEqual(macos_sandbox.available(), (True, ""))
+        probe.assert_called_once()
+        for value in ("0", "yes", ""):
+            with patch.dict(os.environ, {macos_sandbox.WORKFLOWS_ENV: value}), \
+                 patch.object(macos_seatbelt, "probe") as probe, \
+                 patch.object(macos_worker, "readiness", return_value=(True, "")):
+                self.assertEqual(macos_sandbox.available(), (False, macos_sandbox.DISABLED_REASON))
+            probe.assert_not_called()
+
+    def _doctor(self, seatbelt, worker, *, installed=(), staged=False, ready=None):
+        same = {**macos_seatbelt.EXPECTED_CONTROLS, "host_arguments": True}
+        observed, seatbelt_problems = seatbelt if seatbelt is not None else (same, [self.host])
+        with patch.dict(os.environ, {macos_sandbox.WORKFLOWS_ENV: "1"}), \
+             patch.object(macos_sandbox.sys, "platform", "darwin"), \
+             patch.object(macos_sandbox.os.path, "isfile", return_value=True), \
+             patch.object(macos_seatbelt, "probe", return_value=("", seatbelt_problems)), \
+             patch.dict(macos_seatbelt.LAST_CONTROLS, observed, clear=True), \
+             patch.dict(macos_worker.LAST_CONTROLS, worker, clear=True), \
+             patch.object(macos_worker, "installation_problems", return_value=list(installed)), \
+             patch.object(macos_worker, "load_config", return_value={"slots": [
+                 {"index": 1, "uid": 470, "gid": 470}, {"index": 2, "uid": 471, "gid": 471}]}), \
+             patch.object(macos_worker, "STAGED_WORKSPACES", staged), \
+             patch.object(macos_sandbox, "available",
+                          return_value=ready if ready is not None else (False, "refused")):
+            got, checks = macos_sandbox.doctor()
+        return got, {name: (status, detail) for status, name, detail, *_ in checks}
+
+    def test_doctor_reports_this_hosts_state_without_the_helper(self):
+        ready, rows = self._doctor(None, {}, installed=[macos_worker.REASON_NOT_INSTALLED])
+        self.assertFalse(ready)
+        self.assertEqual(rows["same-user controls"][0], "ok")
+        self.assertEqual(rows["owner process arguments"][0], "warn")
+        self.assertEqual(rows["worker identity helper"], ("missing", "not installed"))
+        self.assertEqual(rows["worker UID controls"][0], "missing")
+        self.assertEqual(rows["workspace staging"][0], "missing")
+        self.assertEqual(rows["agent execution"], ("missing", "blocked"))
+
+    def test_doctor_never_counts_a_missing_or_failed_control_as_passing(self):
+        partial = {k: v for k, v in macos_seatbelt.EXPECTED_CONTROLS.items() if k != "network"}
+        _ready, rows = self._doctor((partial, ["native Seatbelt confinement controls failed"]), {})
+        self.assertEqual(rows["same-user controls"], ("missing", "failed: network"))
+        self.assertEqual(rows["worker UID controls"][0], "missing")
+        worker = {**macos_seatbelt.EXPECTED_CONTROLS, **macos_seatbelt.EXPECTED_PEER_CONTROLS,
+                  "uid": 470}
+        for change in ({"peer_arguments": True}, {"signal_host": None}, {"uid": os.getuid()}):
+            seen = {**worker, **change}
+            _ready, rows = self._doctor(None, seen)
+            self.assertEqual(rows["worker UID controls"][0], "missing", change)
+        del worker["signal_peer"]
+        _ready, rows = self._doctor(None, worker)
+        self.assertEqual(rows["worker UID controls"], ("missing", "failed: signal_peer"))
+
+    def test_doctor_verdict_is_exactly_the_readiness_decision(self):
+        worker = {**macos_seatbelt.EXPECTED_CONTROLS, **macos_seatbelt.EXPECTED_PEER_CONTROLS,
+                  "uid": 470}
+        ready, rows = self._doctor(None, worker, staged=False)
+        self.assertFalse(ready)
+        self.assertEqual(rows["worker UID controls"][0], "ok")
+        self.assertEqual(rows["workspace staging"][0], "missing")
+        ready, rows = self._doctor(None, worker, staged=True, ready=(True, ""))
+        self.assertTrue(ready)
+        self.assertNotIn("workspace staging", rows)
+        self.assertEqual(rows["agent execution"][0], "ok")
+
+    def test_desktop_doctor_prints_the_readiness_shape(self):
+        import io
+        checks = [("ok", "Seatbelt", "present"), ("warn", "owner process arguments", "x", "y"),
+                  ("missing", "worker identity helper", "not installed", macos_worker.INSTALL_COMMAND)]
+        out = io.StringIO()
+        with patch.object(macos_sandbox, "doctor", return_value=(False, checks)):
+            self.assertEqual(desktop.doctor(ROOT, out), 0)
+        text = out.getvalue()
+        self.assertIn("READINESS\n  [ok]  Seatbelt", text)
+        self.assertIn("  [!!]  owner process arguments", text)
+        self.assertIn("-> " + macos_worker.INSTALL_COMMAND, text)
+        self.assertIn("NOT READY: 1 thing(s) to fix", text)
+        out = io.StringIO()
+        with patch.object(macos_sandbox, "doctor", side_effect=RuntimeError("/Users/private")):
+            self.assertEqual(desktop.doctor(ROOT, out), 2)
+        self.assertNotIn("/Users/private", out.getvalue())
+        self.assertIn("blocked", out.getvalue())
+
     @unittest.skipUnless(sys.platform == "darwin", "native readiness is macOS-only")
     def test_this_host_without_the_helper_stays_refused(self):
         if not macos_worker.Layout().config.exists():
@@ -715,6 +803,19 @@ class InstalledBoundary(unittest.TestCase):
         summary, problems = macos_worker.boundary_probe()
         self.assertEqual(problems, [])
         self.assertIn("worker UID", summary)
+
+    def test_doctor_reports_the_worker_uid_controls_from_the_real_slots(self):
+        macos_worker.readiness.cache_clear()
+        macos_seatbelt.probe.cache_clear()
+        try:
+            with patch.dict(os.environ, {macos_sandbox.WORKFLOWS_ENV: "1"}):
+                ready, checks = macos_sandbox.doctor()
+        finally:
+            macos_worker.readiness.cache_clear()
+        rows = {name: status for status, name, *_ in checks}
+        self.assertEqual(rows["worker identity helper"], "ok")
+        self.assertEqual(rows["worker UID controls"], "ok")
+        self.assertEqual(ready, macos_worker.STAGED_WORKSPACES)
 
     def test_slot_lease_is_exclusive_and_reusable_after_release(self):
         lease = macos_worker.acquire()

@@ -52,6 +52,20 @@ class DesktopReadinessContracts(unittest.TestCase):
         self._assert_closed(result)
         probe.assert_not_called()
 
+    def test_without_a_flag_the_real_probe_decides_as_on_linux(self):
+        from harness.runtime import macos_sandbox
+        environ = {k: v for k, v in os.environ.items() if k != "HASKAP_NATIVE_WORKFLOWS"}
+        with patch.dict(os.environ, environ, clear=True), \
+             patch.object(launcher.sys, "platform", "darwin"), \
+             patch.object(macos_sandbox, "available", return_value=(False, "refused")) as probe:
+            self._assert_closed(launcher.workflow_capabilities())
+        probe.assert_called_once()
+        for value in ("yes", "true", ""):
+            with patch.dict(os.environ, {"HASKAP_NATIVE_WORKFLOWS": value}), \
+                 patch.object(macos_sandbox, "available", return_value=(True, "")) as probe:
+                self._assert_closed(launcher.workflow_capabilities())
+            probe.assert_not_called()
+
     def test_failed_probe_stays_closed_and_explains_that_execution_is_blocked(self):
         from harness.runtime import macos_sandbox
         with patch.dict(os.environ, {"HASKAP_NATIVE_WORKFLOWS": "1"}), \

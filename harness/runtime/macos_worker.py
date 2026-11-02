@@ -611,6 +611,11 @@ def acquire(layout: Layout = Layout(), *, exclude=(), timeout=0.0, connector=Non
 
 # ---------------------------------------------------------------- controls
 
+# What the last run_controls observed inside a worker slot, exactly as reported
+# (before judgement). Empty until controls ran; a control that did not run is
+# absent, never filled in. Read by diagnostics (macos_sandbox.doctor) only.
+LAST_CONTROLS: dict = {}
+
 
 def stage_controls(work: Path) -> dict:
     """The same fixture layout as macos_seatbelt.probe, in a slot work root."""
@@ -685,11 +690,15 @@ def run_controls(lease: Lease, *, host_pid: int, peer_pid=None) -> list:
     if peer_pid is not None:
         argv.append(str(peer_pid))
         expected.update(macos_seatbelt.EXPECTED_PEER_CONTROLS, uid=lease.slot.uid)
+    LAST_CONTROLS.clear()
     try:
         code, data = _launch_capturing(lease, argv, policy, paths["root"])
         got = json.loads(data.decode().strip() or "{}")
+        if not isinstance(got, dict):
+            raise ValueError("control output is not an object")
     except (OSError, ValueError, WorkerError, subprocess.TimeoutExpired):
         return [REASON_CONTROLS + ": the controls did not run in the worker slot"]
+    LAST_CONTROLS.update(got)
     return evaluate_controls(got, expected, code=code,
                              outside=paths["outside"].read_text(), fixed=paths["fixed"].read_text())
 
