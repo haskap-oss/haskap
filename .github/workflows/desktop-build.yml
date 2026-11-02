@@ -108,7 +108,11 @@ jobs:
         run: python3 -I scripts/desktop.py build --backend docker
       - name: Test no-VM Mac API launcher without starting a VM
         if: matrix.target == 'macos'
-        run: python3 -m unittest discover -s tests/native_runtime -q
+        # The native tests import Haskap itself (PyYAML, pydantic and the rest):
+        # install exactly the locked, hash-checked set, as the Mac runtime staging does.
+        run: |
+          python3 -m pip install -q --require-hashes --no-deps -r requirements.lock
+          python3 -m unittest discover -s tests/native_runtime -q
       - uses: actions/upload-artifact@v4
         with:
           name: Haskap-${{ matrix.target }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
