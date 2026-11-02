@@ -1478,8 +1478,14 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
     from harness.subscription import native_claude
     from harness.ui import platform_text
     if native_claude.enabled() or platform_text.native_mac():
-        # The key is kept; the Z.ai-only network sandbox it runs in is Linux-only.
-        return Route(a, True, True, "unsupported", "The GLM Coding Plan runtime has not been ported to native Mac workflows.", None)
+        # The key is kept. The Z.ai-only network enforcement exists for the Mac
+        # (harness.runtime.macos_net: a loopback allow-list gate that Seatbelt makes the
+        # only way out), but Claude Code's GLM session is not yet started under it, so
+        # the plan stays refused rather than run with a weaker boundary.
+        return Route(a, True, True, "unsupported",
+                     "The GLM Coding Plan does not run in the Mac app yet: its Z.ai-only network "
+                     "boundary is built for macOS but the Claude Code session is not started "
+                     "inside it. Your key is kept.", None)
     if claude_code.installed() is None:
         return Route(a, True, True, "not_installed",
                      "The GLM Coding Plan needs Claude Code on this computer; run ./setup.sh "

@@ -3822,7 +3822,7 @@ const SETTINGS = {
   system: {title: 'System & storage', lead: 'Check this installation, manage Haskap and set Library storage.'},
 };
 // The execution computer's name from meta, or a generic phrase.
-const hostName = () => meta.host_name || 'the execution computer';
+const hostName = () => meta.host_name || (nativeMac() ? 'this Mac' : 'the execution computer');
 // The back button's words (Settings, Workflows, Agent profiles, Help) for the work view it returns to.
 function backLabel(){
   const k = (workView || {}).kind;
@@ -6410,7 +6410,7 @@ function addHostForm(redraw){
   const fld = (id, label, value, type) => { const i = el('input'); i.type = type || 'text'; i.id = id; i.value = value || ''; return [field(id, label, i), i]; };
   const [a, label] = fld('host-label', 'Name', ''), [b, host] = fld('host-host', 'Host name or address', ''),
     [c, port] = fld('host-port', 'Port', '22', 'number'), [d, user] = fld('host-user', 'User', ''),
-    [e, key] = fld('host-key', 'Private key file on the execution computer', '~/.ssh/id_ed25519');
+    [e, key] = fld('host-key', platformText('Private key file on the execution computer'), '~/.ssh/id_ed25519');
   const grid = el('div', 'fieldgrid'); grid.append(a, b, c, d, e); f.append(grid);
   f.append(el('div', 'dim', 'The key file stays where it is and is never shown. It must be under your home directory and have no passphrase. Adding scans the host’s keys; nothing is trusted until you confirm them.'));
   const msg = el('div', 'pmsg'); msg.setAttribute('role', 'status');
@@ -6495,20 +6495,20 @@ async function drawAccess(page, mine){
     inp.setAttribute('list', 'access-suggest');
     const dl = el('datalist'); dl.id = 'access-suggest'; for (const o of d.suggestions || []) { const op = el('option'); op.value = o; dl.append(op); }
     sec.append(field('access-origin', 'Connection address (https) another device will open', inp), dl,
-      el('div', 'dim', 'The execution computer’s name on your network, or its private address. The gateway configuration below accepts private network addresses only.'));
+      el('div', 'dim', platformText('The execution computer’s name on your network, or its private address. The gateway configuration below accepts private network addresses only.')));
     const on = el('button', 'primary', 'Turn on browser access'); on.id = 'access-on'; on.type = 'button';
     on.onclick = async () => { on.disabled = true; const r = await post('/api/access/enable', {origin: inp.value}).catch(reachError);
       if (r.ok) redraw(); else { on.disabled = false; msg.textContent = r.error || 'Browser access could not be turned on.'; } };
     sec.append(on);
-  } else sec.append(el('p', 'dim', 'Only a browser on the execution computer, connected to it directly, can turn this on or off.'));
+  } else sec.append(el('p', 'dim', platformText('Only a browser on the execution computer, connected to it directly, can turn this on or off.')));
   sec.append(msg); page.append(sec);
   if (d.enabled) {
     const gw = el('section', 'pcard'); gw.id = 'access-gateway';
-    gw.append(el('h3', null, 'HTTPS gateway on the execution computer'),
-      el('p', null, 'Haskap listens only on 127.0.0.1. A gateway on the execution computer accepts HTTPS from other devices and passes requests to it. With Docker, Caddy can do this:'));
+    gw.append(el('h3', null, platformText('HTTPS gateway on the execution computer')),
+      el('p', null, platformText('Haskap listens only on 127.0.0.1. A gateway on the execution computer accepts HTTPS from other devices and passes requests to it. With Docker, Caddy can do this:')));
     const ol = el('ol', 'steps2');
     const gf = d.gateway_file || {};
-    const li1 = el('li'); li1.append(el('div', null, 'On the execution computer, save this as ' + (gf.path || '~/haskap-gateway/Caddyfile') + ':'), el('pre', 'code', d.caddyfile), copyBtn(d.caddyfile));
+    const li1 = el('li'); li1.append(el('div', null, platformText('On the execution computer, save this as ') + (gf.path || '~/haskap-gateway/Caddyfile') + ':'), el('pre', 'code', d.caddyfile), copyBtn(d.caddyfile));
     // Saving replaces only a file Haskap wrote and nobody edited since; an edited
     // file stays as it is and the answer says how to update it by hand.
     if (d.local) { const save = el('button', null, 'Save it there'); save.id = 'access-gateway-save'; save.type = 'button';
@@ -6523,11 +6523,11 @@ async function drawAccess(page, mine){
     const li2 = el('li'); li2.append(el('div', null, 'Start it there:'), el('pre', 'code', d.docker), copyBtn(d.docker));
     const ca = 'docker cp haskap-gateway:/data/caddy/pki/authorities/local/root.crt ./haskap-root.crt';
     const fp = 'openssl x509 -in haskap-root.crt -noout -fingerprint -sha256';
-    const li3 = el('li'); li3.append(el('div', null, 'Copy the gateway’s root certificate from the execution computer:'), el('pre', 'code', ca), copyBtn(ca),
-      el('div', null, 'On the other device, check its fingerprint matches the one on the execution computer, then import it as a trusted root certificate authority. Until it is trusted, the browser warns about the address; do not continue past that warning.'),
+    const li3 = el('li'); li3.append(el('div', null, platformText('Copy the gateway’s root certificate from the execution computer:')), el('pre', 'code', ca), copyBtn(ca),
+      el('div', null, platformText('On the other device, check its fingerprint matches the one on the execution computer, then import it as a trusted root certificate authority. Until it is trusted, the browser warns about the address; do not continue past that warning.')),
       el('pre', 'code', fp), copyBtn(fp));
     ol.append(li1, li2, li3); gw.append(ol);
-    gw.append(el('p', 'dim', 'Already run a reverse proxy? Forward ' + d.origin + ' to port ' + d.upstream_port + ' on 127.0.0.1 (plain HTTP, on the execution computer only), keep the Host header, and set X-Forwarded-For and X-Forwarded-Proto.'));
+    gw.append(el('p', 'dim', 'Already run a reverse proxy? Forward ' + d.origin + ' to port ' + d.upstream_port + platformText(' on 127.0.0.1 (plain HTTP, on the execution computer only), keep the Host header, and set X-Forwarded-For and X-Forwarded-Proto.')));
     if (d.local) { const chk = el('button', null, 'Check the gateway'); chk.id = 'access-check'; chk.type = 'button';
       const res = el('div', 'pmsg'); res.setAttribute('role', 'status');
       chk.onclick = async () => { chk.disabled = true; res.textContent = 'Checking…';
@@ -9618,8 +9618,8 @@ async function setupPanel(box, session, taskSha, opts = {}){
   const drawHost = () => {
     hostSec.textContent = '';
     hostSec.append(el('h2', null, 'Where it runs'));
-    if (!hostState) { hostSec.append(el('div', 'dim', 'Checking the execution computer…')); return; }
-    if (hostState.error) { hostSec.append(el('div', 'problem', 'Could not check the execution computer: ' + hostState.error)); return; }
+    if (!hostState) { hostSec.append(el('div', 'dim', platformText('Checking the execution computer…'))); return; }
+    if (hostState.error) { hostSec.append(el('div', 'problem', platformText('Could not check the execution computer: ') + hostState.error)); return; }
     const st = HOST_STATE[hostState.state] || ['', hostState.state];
     const line = el('div', 'hostline'); line.append(el('b', null, 'Execution computer · ' + hostName()), el('span', 'chip ' + st[0], st[1]));
     const more = el('a', 'small', 'Usage limits'); more.href = '#settings/models/usage';
@@ -9790,7 +9790,7 @@ async function setupPanel(box, session, taskSha, opts = {}){
   const blockOf = () => {
     if (!params || !tv) return {text: 'The team is still loading.', fix: null, fixes: []};
     const out = [];
-    if (hostShort()) out.push({text: 'The execution computer is missing ' + hostState.missing.join(', ') + ' for this team.',
+    if (hostShort()) out.push({text: platformText('The execution computer is missing ') + hostState.missing.join(', ') + ' for this team.',
       fix: {label: 'Execution settings', open: () => open('settings', 'running')}});
     // Agents with no saved model, said together; one whose saved models cannot run says its own reason.
     const stuck = missingList().filter(x => x.blocks_start !== false), m = stuck.filter(x => /has no model yet\./.test(x.why || ''));
