@@ -131,6 +131,9 @@ def command(
 
 
 class Service:
+    # Owner-UID execution unless a worker lease is supplied.
+    worker = None
+
     def __init__(
         self,
         private,
@@ -142,7 +145,12 @@ class Service:
         registry_proxy="",
         approved_indexes=(),
         approved_app=(),
+        worker=None,
     ):
+        # worker: a macos_worker.Lease. Each target then runs as that slot's
+        # worker UID under the same fresh per-tool Seatbelt policy, and every
+        # grant must be staged beneath the lease's work root.
+        self.worker = worker
         self.private = Path(private)
         self.allowed_read = [Path(p).resolve() for p in [*readable, *writable]]
         self.allowed_write = [Path(p).resolve() for p in writable]
@@ -232,6 +240,36 @@ class Service:
         return any(path == root or path.is_relative_to(root) for root in roots)
 
     def validate(self, body, *, probe_read=None, probe_deny=None):
+        """Owner-UID launch: the supervisor argv, environment and cwd."""
+        argv, writes, options, env, cwd = self._checked(
+            body, probe_read=probe_read, probe_deny=probe_deny
+        )
+        return sibling("macos_seatbelt").command(argv, writes, **options), env, cwd
+
+    def validate_worker(self, body, *, probe_read=None, probe_deny=None):
+        """Worker-UID launch: the identical per-tool policy, target argv, env, cwd.
+
+        Paths stay real; a slot UID can reach only its lease's run root and
+        fixed system places, so every grant must be staged in the lease.
+        """
+        if self.worker is None:
+            raise ValueError("native executor has no worker lease")
+        argv, writes, options, env, cwd = self._checked(
+            body, probe_read=probe_read, probe_deny=probe_deny
+        )
+        seatbelt = sibling("macos_seatbelt")
+        run = [Path(self.worker.root).resolve()]
+        defaults = [Path(p) for p in seatbelt.default_readable()]
+        if any(not self.under(p, run) for p in writes) or any(
+            not self.under(Path(p).resolve(), [*run, *defaults])
+            for p in [cwd, *options["readable"]]
+        ):
+            raise ValueError("native worker grants must be staged in the worker run")
+        # The root-owned attestation script itself, read-only (not its folder).
+        options["readable"] = [*options["readable"], Path(self.worker.tool_probe)]
+        return seatbelt.profile(writes, **options), argv, env, cwd
+
+    def _checked(self, body, *, probe_read=None, probe_deny=None):
         argv = body.get("argv")
         if (
             not isinstance(argv, list)
@@ -302,28 +340,23 @@ class Service:
             seatbelt._endpoint(body["proxy"], url=True)
             env.update({name: body["proxy"] for name in confine.PROXY_ENV})
             env.update(NO_PROXY=confine.NO_PROXY, no_proxy=confine.NO_PROXY)
-        return (
-            seatbelt.command(
-                argv,
-                writes,
-                readable=[*reads, *([probe_read] if probe_read else [])],
-                hidden=[*self.hidden, *body["hidden"]],
-                net=body["net"],
-                proxy=body.get("proxy", ""),
-                indexes=body.get("indexes", ()),
-                app=body.get("app", ()),
-                protected=body["protected"],
-                denied=[
-                    *self.denied,
-                    self.auth,
-                    self.path,
-                    self.private / "requests",
-                    *([probe_deny] if probe_deny else []),
-                ],
-            ),
-            env,
-            str(cwd),
+        options = dict(
+            readable=[*reads, *([probe_read] if probe_read else [])],
+            hidden=[*self.hidden, *body["hidden"]],
+            net=body["net"],
+            proxy=body.get("proxy", ""),
+            indexes=body.get("indexes", ()),
+            app=body.get("app", ()),
+            protected=body["protected"],
+            denied=[
+                *self.denied,
+                self.auth,
+                self.path,
+                self.private / "requests",
+                *([probe_deny] if probe_deny else []),
+            ],
         )
+        return argv, writes, options, env, str(cwd)
 
     def handle(self, connection):
         proc = None
@@ -347,7 +380,13 @@ class Service:
             ):
                 raise ValueError("native executor authorization refused")
             if body.get("action") == "probe":
-                summary, problems = sibling("macos_seatbelt").probe()
+                if self.worker is not None:
+                    # The same kernel controls, as this run's worker UID.
+                    from harness.runtime import macos_worker
+
+                    summary, problems = macos_worker.run_slot_controls(self.worker)
+                else:
+                    summary, problems = sibling("macos_seatbelt").probe()
                 send({"summary": summary, "problems": problems})
                 return
             if body.get("action") == "status":
@@ -369,44 +408,30 @@ class Service:
             if not acquired or self.stopped.is_set():
                 raise ValueError("native executor is busy or stopping")
             ident = secrets.token_hex(16)
-            proof = self.private / "tool-proofs" / ident
+            if self.worker is not None:
+                # The slot UID must be able to read its proof; the owner's
+                # private directory stays unreachable for it.
+                proof = Path(self.worker.proofs) / ident
+            else:
+                proof = self.private / "tool-proofs" / ident
             proof.mkdir(parents=True, mode=0o700)
             value = secrets.token_hex(24)
             readonly, denied = proof / "readonly", proof / "denied"
             readonly.write_text(value)
             denied.write_text(value)
-            argv, env, cwd = self.validate(body, probe_read=readonly, probe_deny=denied)
             read_fd, write_fd = os.pipe()
-            separator = argv.index("--")
-            argv = [
-                *argv[: separator + 1],
-                sys.executable,
-                "-I",
-                "-S",
-                str(HERE.with_name("macos_tool_probe.py")),
-                str(write_fd),
-                ident,
-                str(readonly),
-                str(denied),
-                value,
-                "--",
-                *argv[separator + 1 :],
-            ]
             try:
-                with self.lock:
-                    if self.stopped.is_set():
-                        raise ValueError("native executor is stopping")
-                    proc = subprocess.Popen(
-                        argv,
-                        env=env,
-                        cwd=cwd,
-                        stdin=subprocess.PIPE,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        start_new_session=True,
-                        pass_fds=(write_fd,),
+                if self.worker is not None:
+                    proc = self._launch_worker(
+                        body, ident, readonly, denied, value, write_fd
                     )
-                    self.children.add(proc)
+                else:
+                    proc = self._launch_owner(
+                        body, ident, readonly, denied, value, write_fd
+                    )
+            except BaseException:
+                os.close(read_fd)
+                raise
             finally:
                 os.close(write_fd)
             try:
@@ -510,6 +535,96 @@ class Service:
             if file is not None:
                 file.close()
             connection.close()
+
+    def _launch_owner(self, body, ident, readonly, denied, value, write_fd):
+        argv, env, cwd = self.validate(body, probe_read=readonly, probe_deny=denied)
+        separator = argv.index("--")
+        argv = [
+            *argv[: separator + 1],
+            sys.executable,
+            "-I",
+            "-S",
+            str(HERE.with_name("macos_tool_probe.py")),
+            str(write_fd),
+            ident,
+            str(readonly),
+            str(denied),
+            value,
+            "--",
+            *argv[separator + 1 :],
+        ]
+        with self.lock:
+            if self.stopped.is_set():
+                raise ValueError("native executor is stopping")
+            proc = subprocess.Popen(
+                argv,
+                env=env,
+                cwd=cwd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+                pass_fds=(write_fd,),
+            )
+            self.children.add(proc)
+        return proc
+
+    def _launch_worker(self, body, ident, readonly, denied, value, write_fd):
+        """Run the attested target as the leased slot UID, never the owner.
+
+        The launcher applies this exact per-tool policy with sandbox-exec as
+        the worker UID; the root-owned copy of macos_tool_probe.py attests its
+        denials over the passed pipe before the target is executed.
+        """
+        from harness.runtime import macos_worker
+
+        policy, argv, env, cwd = self.validate_worker(
+            body, probe_read=readonly, probe_deny=denied
+        )
+        argv = [
+            self.worker.python,
+            "-I",
+            "-S",
+            self.worker.tool_probe,
+            macos_worker.FD_TOKEN.format(0),
+            ident,
+            str(readonly),
+            str(denied),
+            value,
+            "--",
+            *argv,
+        ]
+        pipes = [os.pipe() for _ in range(3)]
+        child = (pipes[0][0], pipes[1][1], pipes[2][1])
+        owner = (
+            os.fdopen(pipes[0][1], "wb"),
+            os.fdopen(pipes[1][0], "rb"),
+            os.fdopen(pipes[2][0], "rb"),
+        )
+        try:
+            with self.lock:
+                if self.stopped.is_set():
+                    raise ValueError("native executor is stopping")
+                proc = self.worker.launch(
+                    argv,
+                    policy,
+                    env=env,
+                    cwd=cwd,
+                    stdin=child[0],
+                    stdout=child[1],
+                    stderr=child[2],
+                    extra_fds=(write_fd,),
+                    owner_pipes=owner,
+                )
+                self.children.add(proc)
+        except BaseException:
+            for pipe in owner:
+                pipe.close()
+            raise
+        finally:
+            for fd in child:
+                os.close(fd)
+        return proc
 
 
 def client(path):

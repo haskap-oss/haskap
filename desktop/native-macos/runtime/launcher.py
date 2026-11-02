@@ -57,8 +57,35 @@ def workflow_capabilities() -> dict:
         result.update(agent_execution=True, conversation_only=False,
                       confinement_verified=True, execution_reason="")
     elif reason:
-        result["execution_reason"] = "Native isolation validation failed; agent commands remain blocked."
+        result["execution_reason"] = refusal_reason(str(reason))
     return result
+
+
+# Fixed, path-free explanations keyed by macos_worker's stable reason prefixes.
+# Probe text itself never reaches the handshake (it can name private paths).
+WORKER_REASONS = (
+    ("the native worker identity helper is not installed",
+     "Native workflows need the worker identity helper, which is not installed. "
+     "Agent commands remain blocked. An administrator can install it with "
+     "`sudo desktop/native-macos/worker-helper/install.sh`."),
+    ("the native worker identity helper installation is not valid",
+     "The native worker identity helper is installed but failed verification. "
+     "Agent commands remain blocked; re-run the helper installer."),
+    ("the native worker identity controls failed",
+     "The native worker identity controls failed. Agent commands remain blocked."),
+    ("the native worker slots are busy",
+     "Native worker slots were busy during validation. Agent commands remain blocked."),
+    ("the native worker identity boundary passed its controls",
+     "The native worker identity boundary passed its controls, but workflow "
+     "workspaces are not yet staged into worker run roots. Agent commands remain blocked."),
+)
+
+
+def refusal_reason(reason: str) -> str:
+    for marker, text in WORKER_REASONS:
+        if marker in reason:
+            return text
+    return "Native isolation validation failed; agent commands remain blocked."
 
 
 def report(source: Path, data: Path, *, capabilities: dict | None = None) -> dict:
