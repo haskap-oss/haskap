@@ -105,9 +105,59 @@ setup requirement. All original API and subscription connector cards remain
 below the Mac account section. This native conversation has an explicit empty tool
 list, no repository access, commands, MCP servers or customizations. It is
 separate from the Task Planner/build/review workflow, whose isolation port is
-still unfinished. ChatGPT sign-in status is recognized, but native ChatGPT chat
-remains unavailable until an equivalent complete tool restriction is verified.
-No Linux workflow provider records or credentials are forged to enable this.
+still unfinished. No Linux workflow provider records or credentials are forged
+to enable this.
+
+**ChatGPT conversation.** A ChatGPT account signed in to the official Codex CLI
+(`codex login`) can also answer on the main page, with the same boundary. Haskap
+runs `codex exec` from an empty private folder with the user's Codex
+configuration and rules ignored, the MCP server table emptied, every tool
+feature off (shell, patching, browser/computer use, apps, plugins, skills,
+sub-agents, web search), approval `never`, a read-only sandbox, nothing
+persisted, and a model list rewritten so no model carries a patch, code-mode or
+search tool. `tests/native_runtime/test_chat_codex.py` runs the real CLI against
+a local fixture Responses server and checks that the request offers the model
+**no tools** and none of a user-configured MCP server. A reply that arrives with
+any command, file, MCP, search or warning event is discarded. Chat is offered
+only with the verified Codex CLI version (`native_codex.CHAT_VERSION`, 0.160.1)
+and is refused while managed Codex settings (`/etc/codex`, a managed
+`com.openai.codex` preference) exist, since those are not covered by
+`--ignore-user-config`.
+
+### Mac wording instead of Linux commands
+
+The canonical frontend is byte-identical to Linux. In the Mac app the API adds
+`native_macos.platform = "macos"` and a wording table (from
+`harness/ui/platform_text.py`) to `/api/meta`, `/api/auth/status` and
+`/api/setup/status`; the page uses it to replace Linux-only instructions, and
+the API rewrites the same text in setup, sign-in, provider, installation and
+capability answers (never conversation or run records). In practice:
+
+- A new setup link: **Backend → Stop backend**, then **Backend → Start / reconnect**
+  (the launcher issues a fresh grant while no owner exists).
+- Owner recovery (`./setup.sh recover-owner` on Linux) is said to be not yet
+  available in the Mac app; the Electron **Backend → Owner recovery** item has no
+  native implementation yet.
+- Install hints name the official macOS CLI (`claude auth login`, `codex login`)
+  instead of `./setup.sh install …`; components the Mac app cannot install (CAD
+  tools, document readers) say so.
+- Restriction texts name Seatbelt rather than Landlock/bubblewrap; browser roles,
+  Kimi Code and the app-scoped probe mode are said to be unavailable on the Mac.
+
+Linux and Windows send no `native_macos`, so they keep their existing text.
+
+### Connectors in the Mac app
+
+| Connector | Mac app status |
+| --- | --- |
+| Claude subscription (Mac accounts) | Works: the official CLI's own sign-in, text conversation only. |
+| Claude subscription (workflow card) | Unavailable until native workflows are enabled; the Linux terminal sign-in command is not shown. |
+| ChatGPT (Mac accounts) | Works with Codex CLI 0.160.1 and no managed Codex settings; text conversation only. |
+| ChatGPT (Continue with ChatGPT card) | Sign-in works natively (OpenAI returns to a 127.0.0.1 listener on this Mac); workflow use waits for native workflows. In Electron the sign-in page opens through the link the card shows, after the app's external-link confirmation. |
+| Kimi Code | Unavailable: its CLI runs only inside bubblewrap and has no macOS sandbox. |
+| GLM Coding Plan | Key can be saved; unavailable to run (its Z.ai-only network sandbox is Linux-only). |
+| Anthropic, OpenAI, OpenRouter, Kimi Platform API keys | Keys are checked and stored natively; agent use waits for native workflows. |
+| GitHub | Token paste works natively (no callback). |
 
 Native code emails direct the person to enter the code in the Haskap app on the
 Mac where it was requested; browser emails still name their actual origin.

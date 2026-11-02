@@ -61,6 +61,21 @@ class NativeAPIIntegration(unittest.TestCase):
                                   headers={"X-Haskap-Setup": record["setup_grant"]})
                 with urlopen(request, timeout=5) as response:
                     self.assertEqual(response.status, 200)
+                    status = json.loads(response.read())
+                # The signed-out page learns it runs in the Mac app, so it shows
+                # Mac steps instead of ./setup.sh (harness.ui.platform_text).
+                self.assertEqual(status["native_macos"]["platform"], "macos")
+                with urlopen(record["url"] + "/api/auth/status", timeout=5) as response:
+                    self.assertEqual(json.loads(response.read())["native_macos"]["platform"], "macos")
+                # A refused setup link names the Mac app's Backend menu, not ./setup.sh.
+                request = Request(record["url"] + "/api/setup/status",
+                                  headers={"X-Haskap-Setup": "expired-or-wrong-grant"})
+                with self.assertRaises(HTTPError) as refused:
+                    urlopen(request, timeout=5)
+                said = json.loads(refused.exception.read())["error"]
+                refused.exception.close()
+                self.assertNotIn("setup.sh", said)
+                self.assertIn("Backend > Start / reconnect", said)
             finally:
                 if process.poll() is None:
                     process.terminate()
