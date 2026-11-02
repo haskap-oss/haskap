@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 
 from harness import install
 
@@ -139,8 +140,12 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
-# Returns: True when DISPLAY or WAYLAND_DISPLAY is set.
+# Returns: True when DISPLAY or WAYLAND_DISPLAY is set; on macOS, which has neither,
+#   True for a local session (webbrowser uses `open`) and False over SSH, where a
+#   browser would open on someone else's screen or not at all.
 def _display() -> bool:
+    if sys.platform == "darwin":
+        return not (os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 

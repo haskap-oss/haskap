@@ -5,19 +5,35 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const policy=require('./policy.cjs');
+const runtimeManifest=require('./runtime_manifest.cjs');
 
-function pythonFor(env=process.env,home=os.homedir()){
-  const candidates=[env.HASKAP_NATIVE_PYTHON,path.join(home,'Library','Application Support','Haskap Native','runtime','bin','python')];
-  for(const candidate of candidates){
-    if(!candidate||!path.isAbsolute(candidate))continue;
-    try{fs.accessSync(candidate,fs.constants.X_OK);return candidate;}catch{}
+// The bundled runtimes this app may carry: the packaged app's Resources/runtime, then a
+// development build's staged/runtime. Each holds RUNTIME-MANIFEST.json (stage_runtime.py).
+function bundledRuntimes(resources=process.resourcesPath){
+  return [resources&&path.join(resources,'runtime'),path.join(__dirname,'staged','runtime')].filter(Boolean);
+}
+// The Python the local API runs on: an explicit HASKAP_NATIVE_PYTHON (development), else the
+// app's bundled pinned Python, whose interpreter must match its manifest (a changed one is
+// refused, never replaced by another Python), else a runtime installed by bootstrap.py.
+// Homebrew or other system Pythons are never searched.
+function pythonFor(env=process.env,home=os.homedir(),runtimes=bundledRuntimes()){
+  const explicit=env.HASKAP_NATIVE_PYTHON;
+  if(explicit&&path.isAbsolute(explicit)){try{fs.accessSync(explicit,fs.constants.X_OK);return explicit;}catch{}}
+  for(const runtime of runtimes){
+    if(!fs.existsSync(path.join(runtime,runtimeManifest.MANIFEST)))continue;
+    return runtimeManifest.verifyInterpreter(runtime);
   }
-  throw Error('The local Python runtime is not installed. Run desktop/native-macos/runtime/bootstrap.py --install using uv. No VM was started.');
+  const installed=path.join(home,'Library','Application Support','Haskap Native','runtime','bin','python');
+  try{fs.accessSync(installed,fs.constants.X_OK);return installed;}catch{}
+  throw Error('This Haskap build has no bundled Python runtime and none is installed. Use a packaged Haskap app, or run desktop/native-macos/runtime/bootstrap.py --install. No VM was started.');
 }
 function cleanEnvironment(base=process.env){
   const env={...base,PYTHONUNBUFFERED:'1'};
   for(const key of Object.keys(env))if(key.startsWith('HASKAP_')||key.startsWith('PYTHON')&&key!=='PYTHONUNBUFFERED')delete env[key];
-  env.PATH='/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
+  // The bundled runtime ships checked bytecode; nothing is written inside the application.
+  env.PYTHONDONTWRITEBYTECODE='1';
+  // System folders only: the app needs no Homebrew (or other user-installed) programs.
+  env.PATH='/usr/bin:/bin:/usr/sbin:/sbin';
   return env;
 }
 function handshake(line){
@@ -76,4 +92,4 @@ class LocalBackend {
     });
   }
 }
-module.exports={LocalBackend,pythonFor,cleanEnvironment,handshake};
+module.exports={LocalBackend,pythonFor,bundledRuntimes,cleanEnvironment,handshake};

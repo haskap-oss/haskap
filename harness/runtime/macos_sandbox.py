@@ -26,7 +26,17 @@ PROOF_ENV = "HASKAP_MACOS_OUTER_PROOF"
 
 
 def available() -> tuple[bool, str]:
-    from harness.runtime import macos_seatbelt
+    """Ready only with every Seatbelt control and the worker identity boundary.
+
+    The same-user Seatbelt probe still runs unchanged. Its host-argument
+    control fails on current macOS (KERN_PROCARGS2 only compares UIDs); that is
+    the exposure the worker identity boundary closes, so it is re-checked from
+    inside a worker UID (against an owner fixture and another slot's fixture)
+    together with every file, network, signal and process-group control.
+    Any other same-user failure, a missing/invalid helper, a failed worker
+    control or unstaged workspaces keeps native workflows refused.
+    """
+    from harness.runtime import macos_seatbelt, macos_worker
 
     if os.environ.get("HASKAP_NATIVE_WORKFLOWS") != "1":
         return (
@@ -36,7 +46,12 @@ def available() -> tuple[bool, str]:
     if sys.platform != "darwin":
         return False, "the native Seatbelt backend requires macOS"
     _summary, problems = macos_seatbelt.probe()
-    return not problems, "; ".join(problems)
+    if [p for p in problems if p != macos_seatbelt.HOST_ARGUMENTS_PROBLEM]:
+        return False, "; ".join(problems)
+    ready, reason = macos_worker.readiness()
+    if not ready:
+        return False, "; ".join([*problems, reason])
+    return True, ""
 
 
 def verify() -> list[str]:
@@ -155,6 +170,7 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
     previous = {}
     proc = None
     executor = None
+    lease = None
     try:
         scratch = private / "scratch"
         home = private / "home"
@@ -210,8 +226,13 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
             "value": value,
             "parent": os.getpid(),
         }
+        from harness.runtime import macos_worker
         from harness.runtime.macos_exec import Service
 
+        if macos_worker.routing_enabled():
+            # Every tool of this run executes as one leased worker UID. Its
+            # release (finally) revokes the lease and ends all slot processes.
+            lease = macos_worker.acquire(timeout=60)
         executor = Service(
             private,
             readable=ro,
@@ -219,6 +240,7 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
             hidden=hidden,
             denied=[*binds.masked, *sandbox.secret_paths()],
             registry_proxy=f"http://127.0.0.1:{ports[1]}",
+            worker=lease,
         )
         extra.update(executor.environment)
         base = sandbox.without_secrets(subprocess_env(cwd=cwd))
@@ -279,6 +301,8 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
             signal.signal(sig, handler)
         if executor is not None:
             executor.close()
+        if lease is not None:
+            lease.release()
         if stop_service is not None:
             stop_service()
         shutil.rmtree(private, ignore_errors=True)

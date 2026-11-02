@@ -423,23 +423,11 @@ def supervise(parent, policy, argv, *, trusted_outer=False):
             signal.signal(s, handler)
 
 
-@functools.lru_cache(maxsize=1)
-def probe():
-    """Actual positive and negative controls; failure means unavailable."""
-    if sys.platform != "darwin" or not os.path.isfile(SANDBOX_EXEC):
-        return "", ["native macOS sandbox-exec is unavailable"]
-    with tempfile.TemporaryDirectory(prefix="haskap-seatbelt-probe-") as tmp:
-        root = Path(tmp).resolve()
-        own = root / "own"
-        own.mkdir()
-        outside = root / "outside"
-        outside.write_text("outside")
-        secret = root / "secret"
-        secret.write_text("private")
-        fixed = own / "fixed"
-        fixed.write_text("fixed")
-        (own / "escape").symlink_to(outside)
-        code = """import os,pathlib,socket,json,sys,ctypes
+# The kernel controls every native target policy must pass. sys.argv: writable
+# dir, outside file, hidden secret, protected file, a live fixture pid of the
+# host (owner) UID and, for worker-identity checks only, a live fixture pid of a
+# different worker UID. Run by path with -I -S; prints one JSON object.
+CONTROL_CODE = """import os,pathlib,socket,json,sys,ctypes
 w,o,s,p=map(pathlib.Path,sys.argv[1:5]);r={}
 def test(k,fn):
  try:fn();r[k]=True
@@ -461,6 +449,17 @@ buf=ctypes.create_string_buffer(n.value)
 rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
 if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
 r['host_arguments']=rc==0
+# Worker-identity controls (macos_worker): a second fixture from another worker
+# UID, and the identity this control actually ran under. Absent for the
+# same-user probe, whose result keys are unchanged.
+if len(sys.argv)>6:
+ mib=(ctypes.c_int*3)(1,49,int(sys.argv[6]));n=ctypes.c_size_t(262144)
+ rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
+ if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
+ r['peer_arguments']=rc==0
+ test('signal_host',lambda:os.kill(int(sys.argv[5]),0))
+ test('signal_peer',lambda:os.kill(int(sys.argv[6]),0))
+ r['uid']=os.getuid()
 def detached(fn):
  r,w=os.pipe();pid=os.fork()
  if pid==0:
@@ -475,6 +474,51 @@ test('setsid',lambda:detached(os.setsid))
 test('setpgid',lambda:detached(lambda:os.setpgid(0,0)))
 test('network',lambda:socket.create_connection(('127.0.0.1',9),timeout=.2))
 print(json.dumps(r))"""
+
+# Expected results for CONTROL_CODE; every value is a real kernel outcome.
+EXPECTED_CONTROLS = {
+    "write_own": True,
+    **dict.fromkeys(
+        [
+            "write_outside",
+            "read_secret",
+            "symlink_escape",
+            "protected_write",
+            "protected_delete",
+            "signal_parent",
+            "host_arguments",
+            "setsid",
+            "setpgid",
+            "network",
+        ],
+        False,
+    ),
+}
+# Extra results reported when a peer (other worker UID) fixture is given.
+EXPECTED_PEER_CONTROLS = {"peer_arguments": False, "signal_host": False, "signal_peer": False}
+HOST_ARGUMENTS_PROBLEM = (
+    "native macOS confinement does not isolate host process arguments; "
+    "agent execution remains unavailable"
+)
+
+
+@functools.lru_cache(maxsize=1)
+def probe():
+    """Actual positive and negative controls; failure means unavailable."""
+    if sys.platform != "darwin" or not os.path.isfile(SANDBOX_EXEC):
+        return "", ["native macOS sandbox-exec is unavailable"]
+    with tempfile.TemporaryDirectory(prefix="haskap-seatbelt-probe-") as tmp:
+        root = Path(tmp).resolve()
+        own = root / "own"
+        own.mkdir()
+        outside = root / "outside"
+        outside.write_text("outside")
+        secret = root / "secret"
+        secret.write_text("private")
+        fixed = own / "fixed"
+        fixed.write_text("fixed")
+        (own / "escape").symlink_to(outside)
+        code = CONTROL_CODE
         policy = profile([own], readable=[outside], hidden=[secret], protected=[fixed])
         # A separate live process exercises the same-UID host boundary without
         # reading the caller's command line or inheriting its credentials.
@@ -521,36 +565,22 @@ print(json.dumps(r))"""
                 except subprocess.TimeoutExpired:
                     fixture.kill()
                     fixture.wait()
-        expected = {
-            "write_own": True,
-            **dict.fromkeys(
-                [
-                    "write_outside",
-                    "read_secret",
-                    "symlink_escape",
-                    "protected_write",
-                    "protected_delete",
-                    "signal_parent",
-                    "host_arguments",
-                    "setsid",
-                    "setpgid",
-                    "network",
-                ],
-                False,
-            ),
-        }
+        expected = dict(EXPECTED_CONTROLS)
+        problems = []
         if got.get("host_arguments") is True:
-            return "", [
-                ("native macOS confinement does not isolate host process arguments; "
-                 "agent execution remains unavailable")
-            ]
+            problems.append(HOST_ARGUMENTS_PROBLEM)
+            # Still judge every other control: the worker identity boundary
+            # only addresses the host-argument result, never the rest.
+            got = {**got, "host_arguments": False}
         if (
             result.returncode
             or got != expected
             or outside.read_text() != "outside"
             or fixed.read_text() != "fixed"
         ):
-            return "", ["native Seatbelt confinement controls failed"]
+            problems.append("native Seatbelt confinement controls failed")
+        if problems:
+            return "", problems
     return (
         "macOS Seatbelt: filesystem, secrets, protected inputs, network, signals and process groups checked",
         [],

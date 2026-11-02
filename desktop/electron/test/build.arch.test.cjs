@@ -10,10 +10,10 @@ test('Windows/Linux targets leave the architecture to the per-runner flag; macOS
   assert(pkg.build.artifactName.includes('${arch}'),'artifact names must differ per architecture');
 });
 test('packaging flags follow the requested architecture and default to the host',()=>{
-  assert.deepEqual(builderFlags('linux','arm64'),['--linux','--arm64']);
-  assert.deepEqual(builderFlags('windows','arm64'),['--win','--arm64']);
-  assert.deepEqual(builderFlags('windows','x64'),['--win','--x64']);
-  assert.deepEqual(builderFlags('macos','x64'),['--mac']);
+  assert.deepEqual(builderFlags('linux','linux','arm64'),['--linux','--arm64']);
+  assert.deepEqual(builderFlags('windows','win32','arm64'),['--win','--arm64']);
+  assert.deepEqual(builderFlags('windows','win32','x64'),['--win','--x64']);
+  assert.deepEqual(builderFlags('linux','linux','x64'),['--linux','--x64']);
   assert.deepEqual(options(['linux'],'linux','arm64'),{target:'linux',arch:'arm64'});
   assert.deepEqual(options(['windows'],'win32','x64'),{target:'windows',arch:'x64'});
   assert.deepEqual(options(['linux','x64'],'linux','arm64'),{target:'linux',arch:'x64'});

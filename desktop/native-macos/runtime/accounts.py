@@ -5,7 +5,8 @@ conversation without importing credentials or claiming Linux workflows work.
 Used by: The authenticated native-macos HTTP routes and native chat adapter.
 
 The CLI owns its credentials. This module invokes only its fixed local status
-command, from an empty private folder, never a model call or a shell. The result
+command (and, for a signed-in Codex, ``codex --version``), from an empty private
+folder, never a model call or a shell. The result
 intentionally contains no email, account identifier, credential or raw output.
 """
 from __future__ import annotations
@@ -55,22 +56,65 @@ def account_environment(*, home: Path | None = None,
     return result
 
 
-def _view(provider_id: str, *, installed: bool, connected: bool, reason: str) -> dict:
+def _view(provider_id: str, *, installed: bool, connected: bool, reason: str,
+          chat: bool = False) -> dict:
     provider = PROVIDERS.get(provider_id)
     return {
         "id": provider_id,
         "name": provider["name"] if provider else "Unknown provider",
         "installed": installed,
         "connected": connected,
-        "chatAvailable": connected and provider_id == "claude-code",
+        "chatAvailable": connected and (provider_id == "claude-code" or chat),
         "nativeConversationOnly": True,
         "agentExecution": False,
         "reason": reason,
     }
 
 
-def parse_status(provider_id: str, returncode: int, stdout: str, stderr: str = "") -> dict:
-    """Reduce provider output to a bounded, public connection state."""
+# Codex settings an administrator can impose that ``--ignore-user-config`` does not
+# remove (managed configuration, requirements, MDM preferences). Their presence could
+# add MCP servers or tools the text-only boundary was not verified against, so native
+# ChatGPT chat is refused while any exists.
+MANAGED_CODEX = (Path("/etc/codex"), Path("/Library/Managed Preferences/com.openai.codex.plist"))
+
+
+def codex_chat_refusal(command: Path, *, home: Path | None = None,
+                       managed: tuple[Path, ...] = MANAGED_CODEX) -> str:
+    """Why ChatGPT text chat cannot run with this Codex CLI, or "" when it can.
+
+    Runs only ``codex --version`` (no network, no account). The tools-off settings
+    were verified against exactly ``native_codex.CHAT_VERSION``.
+    """
+    from harness.subscription import native_codex
+
+    user = os.environ.get("USER", "")
+    places = (*managed, *([Path("/Library/Managed Preferences") / user / "com.openai.codex.plist"]
+                          if user and managed is MANAGED_CODEX else []))
+    if any(place.exists() for place in places):
+        return ("Native ChatGPT conversation is unavailable: this Mac has managed Codex settings "
+                "that Haskap cannot verify keep tools off.")
+    try:
+        with tempfile.TemporaryDirectory(prefix="haskap-native-account-") as temporary:
+            result = subprocess.run([str(command), "--version"], cwd=temporary,
+                                    env=account_environment(home=home), stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True, encoding="utf-8",
+                                    errors="replace", timeout=10, check=False, shell=False)
+    except (OSError, subprocess.SubprocessError):
+        return "Native ChatGPT conversation is unavailable: the Codex version could not be read."
+    if result.returncode != 0 or result.stdout.strip() != f"codex-cli {native_codex.CHAT_VERSION}":
+        return (f"Native ChatGPT conversation needs Codex CLI {native_codex.CHAT_VERSION}, the "
+                "version whose tools-off settings Haskap verified. Install that version, then "
+                "check again.")
+    return ""
+
+
+def parse_status(provider_id: str, returncode: int, stdout: str, stderr: str = "", *,
+                 chat_refusal: str | None = None) -> dict:
+    """Reduce provider output to a bounded, public connection state.
+
+    ``chat_refusal`` (ChatGPT only) is ``codex_chat_refusal``'s answer: "" makes
+    text chat available; None (not checked) or a reason keeps it unavailable.
+    """
     if provider_id not in PROVIDERS:
         return _view(provider_id, installed=False, connected=False,
                      reason="This native conversation provider is not supported.")
@@ -92,11 +136,14 @@ def parse_status(provider_id: str, returncode: int, stdout: str, stderr: str = "
         connected = any(line.strip() == "Logged in using ChatGPT"
                         for line in (stdout + "\n" + stderr).splitlines())
     reason = "Sign in with your subscription using the official provider CLI, then check again."
-    if connected:
-        reason = ("Connected for native conversation with tools disabled."
-                  if provider_id == "claude-code" else
-                  "Signed in on this Mac. Native ChatGPT conversation is not yet available.")
-    return _view(provider_id, installed=True, connected=connected, reason=reason)
+    chat = False
+    if connected and provider_id == "claude-code":
+        reason = "Connected for native conversation with tools disabled."
+    elif connected:
+        chat = chat_refusal == ""
+        reason = ("Connected for native conversation with tools disabled." if chat else
+                  chat_refusal or "Signed in on this Mac. Native ChatGPT conversation is not yet available.")
+    return _view(provider_id, installed=True, connected=connected, reason=reason, chat=chat)
 
 
 def account_status(provider_id: str, *, home: Path | None = None) -> dict:
@@ -116,7 +163,12 @@ def account_status(provider_id: str, *, home: Path | None = None) -> dict:
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=10, check=False, shell=False,
             )
-        return parse_status(provider_id, result.returncode, result.stdout, result.stderr)
+        refusal = None
+        if provider_id == "chatgpt" and parse_status(provider_id, result.returncode, result.stdout,
+                                                      result.stderr)["connected"]:
+            refusal = codex_chat_refusal(command, home=home)
+        return parse_status(provider_id, result.returncode, result.stdout, result.stderr,
+                            chat_refusal=refusal)
     except (OSError, subprocess.SubprocessError):
         # Exception and CLI text may contain private identifiers or paths.
         return _view(provider_id, installed=True, connected=False,

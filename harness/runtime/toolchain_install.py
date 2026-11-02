@@ -16,6 +16,10 @@
 # The destination is removed just before the rename, so an interruption at that moment
 # leaves nothing, and the next run installs it again. The URLs come from the YAML file;
 # this module does not require https.
+# macOS (Apple Silicon and Intel): Node, Codex and Claude Code install from their darwin-arm64
+# or darwin-x64 pins with the same checks; a toolchain with no pin for this Mac, Google Chrome
+# (no verifiable Mac build is pinned) and the writing tools (Linux-only pins) are refused
+# before any download, with the reason.
 # Google Chrome (Debian or Ubuntu, x86_64 or aarch64): Google's signing key must have the pinned
 # fingerprint, gpgv must report a valid signature by that primary key on the repository's
 # InRelease, the package list must match the signed index's sha256, and the .deb must match
@@ -52,6 +56,17 @@ def _refuse(message: str):
     raise InstallError(message)
 
 
+# Refuses a declaration that cannot be installed on this machine (toolchains.unavailable: on
+# macOS, one with no darwin-arm64/darwin-x64 pin, or one whose block says why), before any
+# download, so a Linux artifact is never fetched for a Mac.
+# Errors: InstallError naming the toolchain and the reason.
+def _require_pin(name: str, decl: dict) -> None:
+    why = toolchains.unavailable(decl)
+    if why:
+        _refuse(f"refused: {name} cannot be installed on this {toolchains.platform_tag()} "
+                f"computer: {why}; nothing was downloaded")
+
+
 # Installs the pinned Node from its declared URL unless node() already reports it installed.
 # Returns: A line for the person (already installed, or installed with sha256 checked).
 # Errors: InstallError when the tarball's sha256 is not the pinned one (nothing unpacked);
@@ -64,6 +79,7 @@ def install_node() -> str:
     node_decl = toolchains.declared().get("node") or {}
     if toolchains.node():
         return f"Node {node_decl['version']} is installed at {toolchains.node_home(node_decl)}"
+    _require_pin("Node", node_decl)
     dest = toolchains.install_root() / toolchains.node_home(node_decl).name
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
@@ -86,6 +102,40 @@ def install_node() -> str:
     return f"Node {node_decl['version']} installed at {dest} (sha256 checked)"
 
 
+# Installs the pinned uv (on Linux ./setup.sh does this itself; the Mac has no setup.sh) unless
+# pinned_uv() already reports it.
+# Returns: A line for the person.
+# Errors: InstallError when no uv is pinned for this machine, the archive's sha256 is not the
+# pinned one (nothing unpacked) or it does not hold the declared binary; network, tarfile and
+# OSError errors propagate.
+# Side effects: Downloads into a temporary directory under install_root(), unpacks it with the
+# data filter, writes the marker with the pinned sha256 and renames it to uv_home_dir()'s name.
+def install_uv() -> str:
+    decl = toolchains.declared().get("uv") or {}
+    found = toolchains.pinned_uv()
+    if found is not None:
+        return f"uv {decl['version']} is installed at {found}"
+    _require_pin("uv", decl)
+    dest = toolchains.install_root() / toolchains.uv_home_dir(decl).name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / Path(decl["url"]).name
+        with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+        got = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if got != decl["sha256"]:
+            _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned {decl['sha256']}")
+        unpacked = Path(tmp) / "unpacked"
+        with tarfile.open(archive) as tar:
+            tar.extractall(unpacked, filter="data")
+        if not (unpacked / decl["binary"]).is_file():
+            _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        unpacked.rename(dest)
+    return f"uv {decl['version']} installed at {dest} (sha256 checked)"
+
+
 # Installs the pinned Codex package from its declared URL unless codex() already reports it.
 # Returns: A line for the person.
 # Errors: Through _install_package.
@@ -94,6 +144,7 @@ def install_codex() -> str:
     decl = toolchains.declared().get("codex") or {}
     if toolchains.codex():
         return f"Codex {decl['version']} is installed at {toolchains.codex_home_dir(decl)}"
+    _require_pin("Codex", decl)
     dest = toolchains.install_root() / toolchains.codex_home_dir(decl).name
     _install_package(decl, dest)
     return f"Codex {decl['version']} installed at {dest} (sha512 and sha256 checked)"
@@ -115,6 +166,7 @@ def install_claude_code(wait: float = 0) -> str:
     if found and (check is None or check["ok"] is not False):
         return (f"Claude Code {decl['version']} is installed at {found['home']}"
                 + (" (its binary matches the pinned sha256)" if check and check["ok"] else ""))
+    _require_pin("Claude Code", decl)
     dest = toolchains.install_root() / toolchains.claude_code_home_dir(decl).name
     _wait_for_claude_code(wait, only=dest if dest.exists() else None)
     _install_package(decl, dest)
@@ -308,6 +360,16 @@ def install_kimi_code() -> str:
 
 # ------------------------------------------------------------------ Google Chrome
 
+# Returns why setup installs no Chrome on this computer ("" where it can): on macOS, the
+# reason config/toolchains.yaml's browser darwin block gives (Chrome for Testing has no
+# published digest or signature and its Mac app is ad-hoc signed, so nothing could verify it).
+def chrome_unavailable() -> str:
+    if not toolchains.is_darwin():
+        return ""
+    return (toolchains.unavailable(toolchains.declared().get("browser") or {})
+            or "no verifiable Chrome is pinned for macOS")
+
+
 # Returns whether google-chrome or google-chrome-stable is on PATH or /opt/google/chrome/chrome exists.
 def chrome_installed() -> bool:
     return bool(shutil.which("google-chrome") or shutil.which("google-chrome-stable")
@@ -473,6 +535,10 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
 # this process's stdin, so sudo may ask for a password, after sudo apt-get update. Installs a
 # system package.
 def install_chrome() -> str:
+    if toolchains.is_darwin():
+        # macOS: no Chrome is downloaded (config/toolchains.yaml, browser: its darwin blocks
+        # say why); browser roles stay refused there.
+        _refuse("refused: " + (chrome_unavailable() or "no verifiable Chrome is pinned for macOS"))
     if chrome_installed():
         return "Google Chrome is installed"
     if toolchains.machine() not in _DEB_ARCH or not (Path("/etc/debian_version").exists()
@@ -522,6 +588,12 @@ def install_documents() -> str:
 def install_writing() -> str:
     from harness.writing.install import install_writing as put
 
+    if toolchains.is_darwin():
+        # Its Tectonic pins are Linux builds (x86_64 and aarch64 musl) and its M4 carries a
+        # glibc patch: nothing here is pinned for macOS, so nothing is downloaded.
+        _refuse("refused: the offline writing and diagram tools are pinned for Linux only "
+                "(config/toolchains.yaml, writing: no macOS Tectonic build); nothing was "
+                "downloaded")
     return put()
 
 
@@ -534,7 +606,7 @@ def install_git() -> str:
     return own_git.install()
 
 
-INSTALLERS = {"node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
+INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
               "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
               "cad": install_cad, "documents": install_documents, "writing": install_writing,
               "git": install_git}

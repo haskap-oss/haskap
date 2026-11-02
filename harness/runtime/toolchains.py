@@ -21,10 +21,20 @@ from harness.paths import env, harness_root
 
 DECLARED = "config/toolchains.yaml"
 
-# The Linux machines the pins cover, each with the platform tag of its toolchain directories'
-# names (the publishers' own: node-v24-linux-arm64, claude-code-linux-arm64). A declaration's
-# own keys are x86_64's; an "aarch64:" mapping inside it replaces them on aarch64.
-PLATFORMS = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
+# The machines the pins cover, (system, machine) to the platform tag of its toolchain
+# directories' names (the publishers' own: node-v24-linux-arm64, claude-code-darwin-arm64).
+PLATFORMS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
+             ("Darwin", "aarch64"): "darwin-arm64", ("Darwin", "x86_64"): "darwin-x64"}
+
+# The key of each platform's block inside a declaration in config/toolchains.yaml. A
+# declaration's own keys are x86_64 Linux's, so linux-x64 has no block; ARM64 Linux's block
+# keeps its original name "aarch64".
+BLOCKS = {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64", "darwin-x64": "darwin-x64"}
+BLOCK_KEYS = frozenset(BLOCKS.values())
+
+# The keys a declaration without a block for this Mac loses on macOS: its base keys name
+# x86_64 Linux artifacts, which must never be installed on a Mac.
+_PER_MACHINE_KEYS = ("url", "sha256", "sha512", "shasum", "binary", "binary_sha256", "package")
 
 
 # Returns this computer's machine name as the kernel reports it, with AMD64 and arm64 (the
@@ -34,15 +44,45 @@ def machine() -> str:
     return {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
 
 
+# Returns this computer's operating system as the kernel names it (Linux, Darwin, ...).
+def system() -> str:
+    return os.uname().sysname
+
+
+# Returns whether this is macOS.
+def is_darwin() -> bool:
+    return system() == "Darwin"
+
+
 # Returns the platform tag of this machine's toolchain directories (PLATFORMS); linux-x64 on a
 # machine the pins do not cover, whose installs harness.install refuses before any download.
 def platform_tag() -> str:
-    return PLATFORMS.get(machine(), PLATFORMS["x86_64"])
+    return PLATFORMS.get((system(), machine()), "linux-x64")
+
+
+# Resolves one declaration for a platform tag: the platform's block (BLOCKS) replaces the keys
+# it names, and every block is removed. linux-x64 keeps the base keys; so does ARM64 Linux
+# without a block (as before). On macOS, a declaration that has per-machine blocks but none
+# for this Mac keeps none of its per-machine keys and gets "unavailable" saying so; a block
+# may also set "unavailable" itself. The installers refuse such a declaration.
+def resolve(decl, tag: str):
+    if not isinstance(decl, dict) or not BLOCK_KEYS & set(decl):
+        return decl
+    own = decl.get(BLOCKS.get(tag, ""))
+    out = {k: v for k, v in decl.items() if k not in BLOCK_KEYS}
+    if isinstance(own, dict):
+        out.update(own)
+    elif tag.startswith("darwin-"):
+        for k in _PER_MACHINE_KEYS:
+            out.pop(k, None)
+        out["unavailable"] = f"config/toolchains.yaml pins no {tag} build of this"
+    return out
 
 
 # Reads config/toolchains.yaml from the checkout with yaml.safe_load, each declaration resolved
-# for this machine: on aarch64 its "aarch64:" mapping replaces the keys it names; every
-# machine's mapping is then removed.
+# for this machine (resolve): on ARM64 Linux its "aarch64:" mapping replaces the keys it
+# names, on macOS its "darwin-arm64:" or "darwin-x64:" mapping; every machine's mapping is
+# then removed.
 # Returns: The resolved mapping, or {} when the file cannot be read, is not valid YAML, is empty
 # or is not a mapping. The file is read again on every call.
 def declared() -> dict:
@@ -54,15 +94,13 @@ def declared() -> dict:
         return {}
     if not isinstance(doc, dict):
         return {}
-    here = machine()
-    for key, decl in list(doc.items()):
-        if isinstance(decl, dict) and any(m in decl for m in PLATFORMS):
-            own = decl.get(here) if here != "x86_64" else None
-            decl = {k: v for k, v in decl.items() if k not in PLATFORMS}
-            if isinstance(own, dict):
-                decl.update(own)
-            doc[key] = decl
-    return doc
+    tag = platform_tag()
+    return {key: resolve(decl, tag) for key, decl in doc.items()}
+
+
+# Returns why a resolved declaration cannot be installed on this machine ("" when it can).
+def unavailable(decl: dict | None) -> str:
+    return str((decl or {}).get("unavailable") or "")
 
 
 # Returns where toolchains are installed: $HASKAP_TOOLCHAINS (~ expanded) when set and not
@@ -359,26 +397,56 @@ def running_claude_code() -> list[dict]:
     roots = [str(r) for r in search_roots()]
     pattern = re.compile(r"/claude-code-([0-9][0-9A-Za-z.\-]*)-" + re.escape(platform_tag()) + r"(?:/|$)")
     out = []
-    for proc in Path("/proc").iterdir():
-        if not proc.name.isdigit() or int(proc.name) == os.getpid():
+    for pid, args in _processes():
+        if pid == os.getpid():
             continue
-        try:
-            args = (proc / "cmdline").read_bytes().split(b"\0")
-        except OSError:
-            continue
-        for a in args:
-            text = a.decode("utf-8", "replace")
+        for text in args:
             m = pattern.search(text)
             if m and any(text.startswith(root.rstrip("/") + "/") for root in roots):
-                out.append({"pid": int(proc.name), "version": m.group(1)})
+                out.append({"pid": pid, "version": m.group(1)})
                 break
     return out
 
 
-# Returns the directory of the pinned uv (uv-<version>-<machine()>-linux) for the given or declared declaration.
+# Lists the processes this user can see as (pid, arguments): from /proc on Linux; where there
+# is no /proc (macOS) from `/bin/ps -axww -o pid=,command=`, whose command line is one string
+# (the arguments joined by spaces), given as a one-item list. [] when neither can be read.
+def _processes() -> list[tuple[int, list[str]]]:
+    proc_root = Path("/proc")
+    out: list[tuple[int, list[str]]] = []
+    if proc_root.is_dir():
+        for proc in proc_root.iterdir():
+            if not proc.name.isdigit():
+                continue
+            try:
+                args = (proc / "cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            out.append((int(proc.name), [a.decode("utf-8", "replace") for a in args]))
+        return out
+    import subprocess
+
+    from harness.runtime.run_env import subprocess_env
+
+    try:
+        listing = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,command="],
+                                 capture_output=True, text=True, timeout=20, check=False,
+                                 env=subprocess_env()).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    for line in listing.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        if pid.isdigit():
+            out.append((int(pid), [command.strip()]))
+    return out
+
+
+# Returns the directory of the pinned uv (uv-<version>-<machine()>-linux, -darwin on macOS)
+# for the given or declared declaration.
 def uv_home_dir(decl: dict | None = None) -> Path:
     decl = decl if decl is not None else (declared().get("uv") or {})
-    return _home(f"uv-{decl.get('version', '')}-{machine()}-linux",
+    kind = "darwin" if is_darwin() else "linux"
+    return _home(f"uv-{decl.get('version', '')}-{machine()}-{kind}",
                  _binary_ok(decl, str(decl.get("binary") or "uv")))
 
 

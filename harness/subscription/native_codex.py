@@ -1,16 +1,22 @@
 # harness/subscription/native_codex.py
 # Purpose: Publisher-verified macOS Codex for Haskap's own OpenAI OAuth sessions, never the user's Codex CLI configuration.
-# Used by: harness.providers.accounts, harness.providers.availability, harness.providers.connections, harness.subscription.codex_runtime.
+# Used by: harness.providers.accounts, harness.providers.availability, harness.providers.connections, harness.subscription.codex_runtime,
+#   desktop/native-macos/runtime/chat.py (the text-only conversation settings at the end of this file).
 
 """Publisher-verified macOS Codex for canonical Haskap OAuth sessions.
 
-This adapter never imports the user's Codex CLI auth/configuration. The existing
-OpenAI OAuth broker supplies its own token to a private app-server process;
-Haskap's tools remain behind the canonical scoped MCP server.
+The workflow adapter never imports the user's Codex CLI auth/configuration. The
+existing OpenAI OAuth broker supplies its own token to a private app-server
+process; Haskap's tools remain behind the canonical scoped MCP server.
+
+The separate text-only Mac conversation (``chat_arguments``) runs the person's
+own signed-in Codex CLI with its configuration ignored and every tool surface
+off; it never reads or copies that sign-in itself.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
@@ -235,3 +241,130 @@ def verify_configuration(server) -> None:
         native_tools=False,
         verified_mcp_servers=sorted(expected),
     )
+
+
+# ---- Text-only Mac conversation (desktop/native-macos/runtime/chat.py) --------
+#
+# Not the workflow runtime above. It runs the person's own signed-in Codex CLI
+# (`codex exec`) for one text reply, with every tool surface turned off by
+# Codex's own settings and checked again on the events it reports:
+#   * the user's config.toml and execpolicy rules are not loaded, and the MCP
+#     server table is emptied, so no MCP server, profile, hook or customization
+#     the person configured is started;
+#   * shell/exec, patching, image viewing, browser/computer use, plugins, apps,
+#     skills, goals, sub-agents, tool search and web search are off
+#     (``codex_runtime.FEATURES_OFF`` plus the settings below); approval is
+#     ``never`` and the sandbox read-only, so a tool call could change nothing;
+#   * the working directory is an empty private folder, no project instructions
+#     or environment context are sent, and nothing is persisted (``--ephemeral``).
+# tests/native_runtime/test_chat_codex.py runs the real pinned CLI against a local
+# fixture Responses server and asserts the request offers the model no tools
+# (``chat_tools_refusal``). The reply is accepted only when every reported item
+# is an agent message or reasoning (``chat_reply``): any command, file change,
+# MCP call or web search event discards it. Only the Codex version whose
+# behaviour was checked (``CHAT_VERSION``) is used for this.
+CHAT_VERSION = VERSION
+CHAT_ITEMS = frozenset({"agent_message", "reasoning"})
+
+
+def chat_catalog(binary: Path, directory: Path, env: dict[str, str]) -> Path:
+    """Codex's own offline bundled model list with each model's tool modes removed.
+
+    The same edits as ``codex_runtime.model_catalog``: no code mode, sub-agents,
+    patch tool or tool search on any model, so the model is offered no tool
+    (``apply_patch`` otherwise comes from the model entry, not a feature flag).
+    Raises ValueError (no CLI text) when the list cannot be read.
+    """
+    import subprocess
+
+    proc = subprocess.run([str(binary), "debug", "models", "--bundled"], cwd=directory, env=env,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=30, check=False, shell=False)
+    catalog = json.loads(proc.stdout) if proc.returncode == 0 else None
+    models = catalog.get("models") if isinstance(catalog, dict) else None
+    if not isinstance(models, list) or not models or any(not isinstance(m, dict) for m in models):
+        raise ValueError("unreadable Codex model list")
+    for m in models:
+        m.update(tool_mode=None, multi_agent_version=None, apply_patch_tool_type=None,
+                 supports_search_tool=False, include_skills_usage_instructions=False,
+                 include_apps_usage_instructions=False, include_plugin_usage_instructions=False)
+        messages = m.get("model_messages")
+        if isinstance(messages, dict):
+            for k in ("multi_agent", "collaboration_modes", "auto_review", "guardian_v2",
+                      "token_budget"):
+                messages.pop(k, None)
+    out = Path(directory) / "models.json"
+    out.write_text(json.dumps(catalog))
+    return out
+
+
+def chat_overrides(system: str, catalog: Path) -> list[str]:
+    """The ``-c`` settings that turn every Codex tool surface off for chat."""
+    from harness.subscription.codex_runtime import FEATURES_OFF
+
+    over = [
+        'approval_policy="never"', 'sandbox_mode="read-only"', 'web_search="disabled"',
+        "agents.enabled=false", "tools.experimental_request_user_input.enabled=false",
+        "project_doc_max_bytes=0", "include_environment_context=false",
+        "include_apps_instructions=false", "include_permissions_instructions=false",
+        "include_collaboration_mode_instructions=false", "skills.include_instructions=false",
+        "skills.bundled.enabled=false", 'shell_environment_policy.inherit="none"',
+        'history.persistence="none"', "check_for_update_on_startup=false",
+        "analytics.enabled=false", "mcp_servers={}",
+        f"developer_instructions={json.dumps(system)}",
+        f"model_catalog_json={json.dumps(str(catalog))}",
+    ]
+    over += [f"features.{name}=false" for name in FEATURES_OFF]
+    return over
+
+
+def chat_arguments(system: str, catalog: Path) -> list[str]:
+    """Fixed ``codex exec`` arguments for one text-only reply read from stdin."""
+    args = ["exec", "--json", "--ephemeral", "--skip-git-repo-check",
+            "--ignore-user-config", "--ignore-rules", "--sandbox", "read-only",
+            "--color", "never"]
+    for value in chat_overrides(system, catalog):
+        args += ["-c", value]
+    return [*args, "-"]
+
+
+def chat_tools_refusal(tools: object) -> str:
+    """Why a Responses request's tool list is not text-only, or "" when it offers none."""
+    if tools in (None, []):
+        return ""
+    if not isinstance(tools, list):
+        return "Codex sent an unreadable tool list."
+    names = sorted({str(t.get("name") or t.get("type")) if isinstance(t, dict) else "?" for t in tools})
+    return "Codex offered tools: " + ", ".join(names)
+
+
+def chat_reply(output: bytes) -> str:
+    """The agent's text from ``codex exec --json`` events, refusing any tool event.
+
+    Raises ValueError (with no provider text) when the stream is unreadable,
+    reports an error or failure, never completes, or contains any item other
+    than a message or reasoning: a reply that came with a tool event is never shown.
+    """
+    text, finished = "", False
+    for line in output.decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        event = json.loads(line)
+        if not isinstance(event, dict):
+            raise ValueError("unreadable event")
+        kind = event.get("type")
+        if kind in ("error", "turn.failed"):
+            raise ValueError("turn failed")
+        if isinstance(kind, str) and kind.startswith("item."):
+            item = event.get("item")
+            if not isinstance(item, dict) or item.get("type") not in CHAT_ITEMS:
+                raise ValueError("tool event")
+            if kind == "item.completed" and item.get("type") == "agent_message":
+                if not isinstance(item.get("text"), str):
+                    raise ValueError("unreadable message")
+                text = item["text"]
+        elif kind == "turn.completed":
+            finished = True
+    if not finished:
+        raise ValueError("turn did not complete")
+    return text

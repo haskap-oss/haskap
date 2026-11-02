@@ -31,9 +31,24 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   and preference-domain grants resolve CFPreferences initialization. Eight tests
   pass, including a real offline pinned-Codex session with verified effective
   configuration, only Haskap MCP and actual filesystem negative controls.
-  No authentication or model request was made. The remaining identity boundary
-  is described in `desktop/native-macos/worker-helper/DESIGN.md`; it is a design
-  proposal, not an installed helper. No VM was started or modified.
+  No authentication or model request was made. No VM was started or modified.
+  **Worker identity boundary (November 2): implemented, not installed.** Per
+  `desktop/native-macos/worker-helper/DESIGN.md`: hidden non-login worker UIDs
+  (two slots), a fixed non-root launcher started on demand by launchd
+  `UserName`, connection-bound leases (a slot is reused only after every
+  process of its UID has ended; otherwise quarantined), the same per-tool
+  Seatbelt policy applied inside the slot, and a journaled, idempotent
+  installer/uninstaller. Readiness now also requires the helper installed and
+  its controls passing as a worker UID (owner and other-slot KERN_PROCARGS2,
+  files, signals, process groups, network); without it readiness is refused
+  as "helper not installed". 46 new tests (44 pass, 2 skip pending the
+  installed helper); full native suite 123 (114 pass, 9 skips). The same-user
+  opt-in kernel test still fails, as expected; the same-user probe now also
+  judges every other control when that one fails (all pass on this Mac). Next: the person runs
+  `sudo desktop/native-macos/worker-helper/install.sh` (after reviewing
+  `--dry-run`), then run the skipped installed-boundary tests; then stage
+  engine candidates/checks into lease run roots and set
+  `macos_worker.STAGED_WORKSPACES` (readiness stays refused until then).
 
 - **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
   now share a consistent verified capability state. A rejected/throwing probe

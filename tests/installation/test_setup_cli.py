@@ -199,6 +199,8 @@ def test_the_landlock_line_shows_what_was_found_and_what_is_needed(monkeypatch):
     from harness.record.events import MIN_CONFINEMENT
     from harness.runtime import confine
 
+    # The Linux row (on macOS the row is the native Seatbelt check, tested below).
+    monkeypatch.setattr(install.platform, "system", lambda: "Linux")
     monkeypatch.setattr(confine, "abi", lambda: MIN_CONFINEMENT + 2)
     c = next(x for x in install.components() if x.id == "landlock")
     assert c.state == "ready" and c.version == str(MIN_CONFINEMENT + 2)
@@ -207,6 +209,28 @@ def test_the_landlock_line_shows_what_was_found_and_what_is_needed(monkeypatch):
     monkeypatch.setattr(confine, "abi", lambda: MIN_CONFINEMENT - 1)
     c = next(x for x in install.components() if x.id == "landlock")
     assert c.state == "unavailable" and str(MIN_CONFINEMENT - 1) in install.report([c])
+
+
+# Checks that on macOS the confinement row is the native check's own answer: ready only when it
+# reports no problem, unavailable with its problems or when it cannot run; never Landlock's ABI.
+def test_the_macos_confinement_line_is_the_native_check(monkeypatch):
+    from harness.runtime import confine_check
+
+    monkeypatch.setattr(install.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(confine_check, "problems", lambda site: [])
+    c = next(x for x in install.components() if x.id == "landlock")
+    assert c.state == "ready" and "Seatbelt" in c.name and "Landlock" not in c.name
+    monkeypatch.setattr(confine_check, "problems", lambda site: ["process arguments are visible"])
+    c = next(x for x in install.components() if x.id == "landlock")
+    assert c.state == "unavailable" and "process arguments are visible" in c.detail
+
+    def broken(site):
+        raise OSError("probe failed")
+
+    monkeypatch.setattr(confine_check, "problems", broken)
+    c = next(x for x in install.components() if x.id == "landlock")
+    assert c.state == "unavailable" and "OSError" in c.detail
+    assert "apt" not in next(x for x in install.components() if x.id == "bubblewrap").detail
 
 
 # Checks that `setup status` lists the mail and owner steps as todo, then mail as

@@ -6,6 +6,7 @@
   'use strict';
   const state = {route:'claude-code', accounts:[], messages:[], draft:'', pending:null, working:false, error:'', polling:false, repaint:null, accountsLoaded:false, accountLoading:null, accountsError:'', mainImported:false};
   const name = route => state.accounts.find(x => x.id === route)?.name || (route === 'claude-code' ? 'Claude' : 'ChatGPT');
+  const short = route => route === 'chatgpt' ? 'ChatGPT' : 'Claude';
   const available = () => state.accounts.find(x => x.id === state.route)?.chatAvailable === true;
   const current = (page, mine) => page.isConnected && renderSeq === mine;
   const openChat = () => {open('none'); const input = typeof $ === 'function' && $('#input'); if (input) input.focus({preventScroll:true});};
@@ -79,7 +80,7 @@
     ensureAccounts();
     $('#composer').hidden = false; $('#box').hidden = false; $('#done').hidden = true;
     $('#modeopts').hidden = false; $('#planner-change').hidden = true;
-    $('#planner-line').textContent = 'Claude conversation · no repository tools';
+    $('#planner-line').textContent = short(state.route) + ' conversation · no repository tools';
     sendMode('send');
     if (input.value !== state.draft) input.value = state.draft;
     input.readOnly = state.working;
@@ -93,8 +94,8 @@
       : !available() ? 'No native conversation account is connected. Check Model providers.' : '');
     send.disabled = state.working || !!why || !state.draft.trim();
     send.setAttribute('aria-busy', String(state.working));
-    send.title = state.working ? 'Waiting for Claude…' : 'Send (Enter). Shift+Enter for a new line';
-    $('#hint').textContent = state.error || why || (state.working ? 'Waiting for Claude…' : 'Only your conversation text is sent. No files or Git operations can run.');
+    send.title = state.working ? 'Waiting for ' + short(state.route) + '…' : 'Send (Enter). Shift+Enter for a new line';
+    $('#hint').textContent = state.error || why || (state.working ? 'Waiting for ' + short(state.route) + '…' : 'Only your conversation text is sent. No files or Git operations can run.');
     return true;
   }
   function mainInput(value){
