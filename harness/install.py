@@ -258,10 +258,17 @@ def _chrome() -> Component:
 
     refused = toolchain_install.chrome_unavailable()
     if refused:
-        # macOS: no verifiable Chrome is pinned, so none is downloaded and browser roles stay off.
+        # macOS with no verifiable Chrome declared: none is downloaded and browser roles stay off.
         return Component("chrome", "Google Chrome", False, "Browser roles", "unavailable",
                          f"Browser roles are off on this Mac: {refused}.")
     ok = toolchain_install.chrome_installed()
+    if platform.system() == "Darwin":
+        # Installed into the toolchains from Google's signed, notarized disk image (no sudo).
+        return Component("chrome", "Google Chrome", False, "Browser roles",
+                         "ready" if ok else "missing",
+                         "" if ok else "Not installed yet: setup installs Google Chrome from "
+                                       "Google's signed disk image after checking its signature.",
+                         installable=True)
     here = Path("/etc/debian_version").exists() and shutil.which("apt-get") is not None
     return Component("chrome", "Google Chrome", False, "Browser roles",
                      "ready" if ok else "missing" if here else "unavailable",
@@ -317,12 +324,6 @@ def _writing() -> Component:
     from harness.writing import runtime as writing_runtime
 
     available = writing_runtime.preflight()
-    if platform.system() == "Darwin" and not all(available.values()):
-        # Pinned for Linux only (harness.runtime.toolchain_install.install_writing refuses).
-        return Component("writing", "Writing and diagram tools", False,
-                         "Offline LaTeX, Graphviz and Mermaid", "unavailable",
-                         "Not available on macOS yet: their Tectonic and build pins are for "
-                         "Linux only.")
     return Component("writing", "Writing and diagram tools", False,
                      "Offline LaTeX, Graphviz and Mermaid",
                      "ready" if all(available.values()) else "missing",

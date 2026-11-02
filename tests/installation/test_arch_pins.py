@@ -122,12 +122,15 @@ def test_declared_resolves_on_macos(monkeypatch, raw, tag, triple):
         assert mac[section] == linux[section] == RAW[section], section
 
 
-# Checks that a Mac never falls back to a Linux artifact: Chrome is refused with its reason, a
+# Checks that a Mac never falls back to a Linux artifact: Chrome resolves to Google's signed Mac
+#   disk image (team-pinned, no Linux repository), a
 #   declaration with only Linux blocks loses every download key on macOS, and the Linux-only
 #   bundled-Python declaration has no download on Linux.
 def test_macos_refuses_what_has_no_mac_pin(monkeypatch):
     mac = _declared(monkeypatch, "arm64", "Darwin")
-    assert "ad-hoc signed" in toolchains.unavailable(mac["browser"])
+    assert not toolchains.unavailable(mac["browser"])
+    assert mac["browser"]["url"].startswith("https://dl.google.com/chrome/mac/")
+    assert mac["browser"]["team_id"] == "EQHXZ8M8AV"
     linux_only = {"version": "1", "url": "https://x/linux-x64.tgz", "sha256": "a" * 64,
                   "binary": "b", "aarch64": {"url": "https://x/linux-arm64.tgz", "sha256": "c" * 64}}
     for tag in MAC_TAGS:
@@ -146,10 +149,10 @@ def test_installers_refuse_unpinned_toolchains_on_macos(monkeypatch):
     _as(monkeypatch, "arm64", "Darwin")
     monkeypatch.setattr(toolchain_install.urllib.request, "urlopen",
                         lambda *a, **k: pytest.fail("nothing may be downloaded"))
-    with pytest.raises(toolchain_install.InstallError, match="ad-hoc signed"):
-        toolchain_install.install_chrome()
-    with pytest.raises(toolchain_install.InstallError, match="Linux only"):
-        toolchain_install.install_writing()
+    # Graphviz has no Mac artifact: refused with its reason, before any download.
+    gv = toolchains.resolve(RAW["writing"]["graphviz"], "darwin-arm64")
+    with pytest.raises(toolchain_install.InstallError, match="Graphviz publishes no macOS binary"):
+        toolchain_install._require_pin("Graphviz", gv)
     with pytest.raises(toolchain_install.InstallError, match="pins no darwin-arm64 build"):
         toolchain_install._require_pin("Example", toolchains.resolve(
             {"version": "1", "url": "u", "aarch64": {"url": "v"}}, "darwin-arm64"))
@@ -199,8 +202,13 @@ def test_darwin_blocks_are_complete_pins_or_refusals(section, tag):
     if "unavailable" in block:
         assert set(block) == {"unavailable"} and len(block["unavailable"]) > 40
         return
-    assert block["url"].startswith("https://") and len(block["sha256"]) == 64
     assert "checked" in block
+    if "team_id" in block:
+        # Google Chrome for Mac has no publisher digest: it is pinned by Developer ID team.
+        assert block["url"].startswith("https://") and len(block["team_id"]) == 10
+        assert block["bundle_id"] and block["app"] and block["binary"]
+        return
+    assert block["url"].startswith("https://") and len(block["sha256"]) == 64
     if "url" in base:
         assert set(block) <= set(base), sorted(set(block) - set(base))
         for key in {"sha256", "sha512", "binary_sha256"} & set(base):

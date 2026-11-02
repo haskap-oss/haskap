@@ -82,8 +82,10 @@ interpreter again before every start. On a Mac, uv, Node, Codex and Claude Code
 install from their own `darwin-arm64`/`darwin-x64` pins in
 `config/toolchains.yaml`, checked against the publishers' digests as on Linux; the
 CAD tools and document readers install from their hash-locked macOS wheels.
-Browser roles stay off on macOS (no verifiable Chrome build is published for
-it), and the writing tools are Linux-only for now. Build it on a Mac with
+Google Chrome for the browser roles installs into the toolchains folder from Google's
+universal disk image, only after its Developer ID signature (team EQHXZ8M8AV) and
+notarization check out; Tectonic (release digest) and Mermaid CLI (npm lockfile) install for
+the writing tools, while Graphviz stays off on macOS (no verifiable Mac build). Build it on a Mac with
 `npm ci --prefix desktop/electron && CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist:macos --prefix desktop/electron`.
 
 See the [desktop installation and build guide](docs/desktop-app.md) and [current Mac instructions](docs/macos-electron.md). The shared packager under `desktop/electron` builds macOS, Windows and Linux apps from the same frontend. `scripts/build_macos_app.py` is retained only for the legacy AppKit/VM package. The [desktop build workflow](.github/workflows/desktop-build.yml) produces per-OS artifacts from this branch. Source archives below are different from installed desktop apps. A hosted release is available only when an actual release download is linked.

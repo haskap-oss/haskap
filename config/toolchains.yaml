@@ -193,14 +193,31 @@ browser:
   signing_key: https://dl.google.com/linux/linux_signing_key.pub
   signing_key_fingerprint: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
   checked: "2026-10-08"          # the key Google serves at signing_key, primary key since 2016
-  # macOS: no Chrome is downloaded. Chrome for Testing (the only version-pinnable Mac build)
-  # has no published digest or signature, and its mac-arm64 app is ad-hoc signed (no
-  # Developer ID team to check), so nothing could verify it (checked 2026-11-02 on
-  # 156.0.8078.80). Browser roles stay refused on macOS with this reason.
+  # macOS: Google Chrome (the universal build, Apple Silicon and Intel) from Google's download
+  # server. Google publishes no digest for it and does not pin versions (the URL is always the
+  # current stable), so, as the Linux apt route does with Google's signing key, the check is
+  # Google's own signature: the disk image must carry a Developer ID signature whose team is
+  # team_id and pass Gatekeeper's notarization assessment, and the copied app must pass
+  # `codesign --verify --strict --deep`, show the same team identifier and bundle identifier,
+  # and pass `spctl --assess --type execute` (harness/runtime/toolchain_install.py,
+  # install_chrome). It is copied into the toolchains folder (no sudo), never run from the
+  # image. Chrome for Testing is not used: it has no digest or signature and is ad-hoc signed.
+  # checked 2026-11-02 on 156.0.8078.80: image and app both "Developer ID Application:
+  # Google LLC (EQHXZ8M8AV)", notarized.
   darwin-arm64:
-    unavailable: "Chrome for Testing publishes no digest or signature for its Mac builds and its app is ad-hoc signed, so Haskap cannot verify one; browser roles stay off on macOS"
+    url: https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg
+    team_id: EQHXZ8M8AV
+    bundle_id: com.google.Chrome
+    app: "Google Chrome.app"
+    binary: "Contents/MacOS/Google Chrome"
+    checked: "2026-11-02"        # signature, team and notarization verified with codesign and spctl
   darwin-x64:
-    unavailable: "Chrome for Testing publishes no digest or signature for its Mac builds and its app is ad-hoc signed, so Haskap cannot verify one; browser roles stay off on macOS"
+    url: https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg
+    team_id: EQHXZ8M8AV
+    bundle_id: com.google.Chrome
+    app: "Google Chrome.app"
+    binary: "Contents/MacOS/Google Chrome"
+    checked: "2026-11-02"        # signature, team and notarization verified with codesign and spctl
 # The Python the Mac app runs its local API with: python-build-standalone's relocatable
 # CPython (install_only_stripped), checked against the sha256 in the release's SHA256SUMS,
 # bundled into the Electron Mac build by desktop/electron/stage_runtime.py together with
@@ -254,7 +271,8 @@ documents:
   checked: "2026-11-01"          # wheels against PyPI's sha256; declared licence of every installed file
 # Author and Illustrator: offline TeX and diagram engines, each in its own toolchain folder.
 # M4, Bison and Flex are built in user space from pinned sources, then Graphviz is built
-# with the existing recipe. M4 carries a reviewed glibc-2.42 macro-compatibility patch.
+# with the existing recipe. On macOS Tectonic and Mermaid are pinned (and Mermaid draws with the
+# Google Chrome that setup installs there, browser: above); Graphviz is refused. M4 carries a reviewed glibc-2.42 macro-compatibility patch.
 # M4/Bison are separate GPL build programs; Flex is BSD; Graphviz is EPL.
 writing:
   templates: config/writing/templates/registry.yaml
@@ -266,6 +284,17 @@ writing:
     aarch64:
       url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-unknown-linux-musl.tar.gz
       sha256: b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8
+    # macOS: the release's own Mac builds, checked against the sha256 GitHub records for each
+    # asset (the release API's "digest", the same value the Linux pins above carry); they link
+    # only system frameworks.
+    darwin-arm64:
+      url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-apple-darwin.tar.gz
+      sha256: a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667
+      checked: "2026-11-02"      # against the release asset's digest (gh api releases/tags/tectonic@0.17.0)
+    darwin-x64:
+      url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-apple-darwin.tar.gz
+      sha256: 7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80
+      checked: "2026-11-02"      # against the release asset's digest (gh api releases/tags/tectonic@0.17.0)
   m4:
     version: "1.4.20"
     url: https://ftp.gnu.org/gnu/m4/m4-1.4.20.tar.xz
@@ -287,6 +316,13 @@ writing:
     url: https://gitlab.com/graphviz/graphviz/-/archive/16.1.0/graphviz-16.1.0.tar.gz
     sha256: 1e028b2b3e84e946c1d3e8c47590f8f0741bba1041fe6eff36eee87e598ea249
     licence: EPL-2.0
+    # macOS: refused (checked 2026-11-02). Graphviz ships no Mac binary (its releases are source
+    # only), a source build needs CMake, Bison 3, Flex and Ghostscript's ps2pdf for PDF output, and
+    # Haskap pins no verified macOS build of any of them (Apple's bison is 2.3).
+    darwin-arm64:
+      unavailable: "Graphviz publishes no macOS binary: it would be built from source here, which needs CMake, Bison 3 and Flex plus Ghostscript (ps2pdf) for PDF output, and none of those has a pinned, verified macOS build; Mermaid renders diagrams on macOS instead"
+    darwin-x64:
+      unavailable: "Graphviz publishes no macOS binary: it would be built from source here, which needs CMake, Bison 3 and Flex plus Ghostscript (ps2pdf) for PDF output, and none of those has a pinned, verified macOS build; Mermaid renders diagrams on macOS instead"
   mermaid:
     version: "12.0.0"
     url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.0.0.tgz
@@ -296,6 +332,9 @@ writing:
     lockfile_sha256: a0f48ab282fd5e8df49548969e50a37b13f622c5385696572b34bdf4837f5566
     puppeteer_version: "25.10.0"
     puppeteer_sha256: 43a6eee31582e2aecab646a7ea40de67843166c3bcc61176d7de6f26c5c82030
+    # macOS uses this same package and lockfile on every machine: the tarball is platform-neutral,
+    # npm ci checks every dependency against the lockfile's sha512 (checked 2026-11-02), and its
+    # install scripts (Puppeteer's browser download) are off; the browser is the verified Chrome.
   checked: "2026-11-01"          # official source/package digests; tool/template licences in THIRD_PARTY_NOTICES.md
 # git for Haskap's own git calls (harness/runtime/host_git.py), built only where this
 # computer's git is older than host_git.MIN_VERSION (Ubuntu 24.04's 2.43): ./setup.sh builds it
