@@ -4508,7 +4508,7 @@ function claudeTerminal(s, btn, msg, redraw){
     if (r.ok && r.connected) { await redraw('Signed in.'); announce('Signed in to Claude.'); return; }
     msg.textContent = sentence(r.error || 'Claude Code on ' + hostName() + ' is not signed in yet.'); };
   const foot = el('div', 'row pactions'); foot.append(copyBtn(s.terminal || '', 'Copy command'), check);
-  box.append(why, el('p', 'pline', 'On ' + hostName() + ', run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:'), cmd, foot);
+  box.append(why, el('p', 'pline', (s.terminal_where || 'On ' + hostName()) + ', run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:'), cmd, foot);
   msg.before(box); btn.setAttribute('aria-expanded', 'true');
 }
 // What Claude Code reports now, read when the card is drawn (once a minute

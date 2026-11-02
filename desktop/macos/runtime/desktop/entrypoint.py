@@ -160,6 +160,34 @@ def _link(port: int, *, recover: bool = False) -> int:
     return 0
 
 
+def _claude_signin() -> int:
+    """Replace this process with Claude Code's own sign-in, at the attached terminal.
+
+    The same command a Linux install shows (``claude_signin.terminal_command``):
+    the pinned, verified Claude Code with Haskap's ``CLAUDE_CONFIG_DIR``. The
+    person pastes Anthropic's code at Claude Code's own prompt; Haskap reads
+    and relays nothing. API keys are left out so the subscription is used.
+    """
+    if not sys.stdin.isatty():
+        raise RuntimeError("Claude Code's sign-in needs a terminal: run it with docker exec -it.")
+    from harness.subscription import claude_code as cc
+
+    found = cc.installed()
+    if not found:
+        raise RuntimeError("Claude Code is not installed in this backend. Rebuild it with the full setup.")
+    refusal = cc.binary_refusal(found)
+    if refusal:
+        raise RuntimeError(refusal)
+    config = cc.config_dir()
+    config.mkdir(mode=0o700, parents=True, exist_ok=True)
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
+    env["CLAUDE_CONFIG_DIR"] = str(config)
+    binary = str(found["binary"])
+    os.execve(binary, [binary, "auth", "login", "--claudeai"], env)
+    return 1  # pragma: no cover - exec does not return
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -171,12 +199,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("doctor")
     sub.add_parser("health")
     sub.add_parser("status")
+    sub.add_parser("claude-signin")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "claude-signin":
+            return _claude_signin()
         if args.command == "doctor":
             report = kernel_report()
             print(json.dumps(report))

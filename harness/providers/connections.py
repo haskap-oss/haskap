@@ -259,7 +259,8 @@ def _signin(route_id: str) -> dict | None:
         if why := claude_signin.relay_refusal():
             # Claude Code's own sign-in, in a terminal on the execution
             # computer: the page shows the command, never a code field.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command())
+            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+                       terminal_where=claude_signin.terminal_where())
         return out
     if route_id == "kimi-code":
         from harness.providers import kimi_usage as ku
