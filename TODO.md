@@ -46,9 +46,13 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   opt-in kernel test still fails, as expected; the same-user probe now also
   judges every other control when that one fails (all pass on this Mac). Next: the person runs
   `sudo desktop/native-macos/worker-helper/install.sh` (after reviewing
-  `--dry-run`), then run the skipped installed-boundary tests; then stage
-  engine candidates/checks into lease run roots and set
-  `macos_worker.STAGED_WORKSPACES` (readiness stays refused until then).
+  `--dry-run`), then run the skipped installed-boundary tests.
+  **Workspace staging (November 2): built, same-user tested.** The broker
+  stages each requested tree into the lease run root and returns validated
+  changes (`harness/runtime/macos_staging.py`); `STAGED_WORKSPACES` is true,
+  readiness still requires the installed helper and all worker-UID controls.
+  Next after installing: `test_worker_staging.InstalledStagedRun`, then a real
+  workflow; orchestrator Unix-socket services are not reachable from a slot yet.
 
 - **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
   now share a consistent verified capability state. A rejected/throwing probe

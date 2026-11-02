@@ -321,13 +321,27 @@ execution state its verified startup handshake published.
 On the development Mac (macOS 27, Apple Silicon) the doctor currently shows:
 the 10 same-user controls hold; owner process arguments are readable as the
 same UID (expected; the worker UID closes this); the helper is not installed,
-so the worker-UID controls have not run; workflow workspaces are not staged
-into worker run roots; agent execution blocked. Without the helper, readiness
-is refused and the app says the helper is not installed. Even with it,
-readiness stays refused until workflow candidates, snapshots and checks are
-staged into worker run roots (`macos_worker.STAGED_WORKSPACES`, engine work,
-not done yet). No helper has been installed on the development Mac, so its
-real-UID controls have not run yet; tests that need it skip.
+so the worker-UID controls have not run; workspace staging is built but
+unused (`[!!]`, nothing runs as a worker UID yet); agent execution blocked
+(NOT READY). Without the helper, readiness is refused and the app says the
+helper is not installed.
+
+Workspace staging is now built (`harness/runtime/macos_staging.py`,
+`macos_worker.STAGED_WORKSPACES` is true): with a leased slot, the execution
+broker copies each tree a tool request names (candidate, snapshot, check,
+scratch, SDK editor and terminal trees, and read-only Haskap source or venv
+inputs a worker UID cannot reach) into the slot's run root, translates the
+request's paths, and returns changes to the owner's real trees only after
+validating them (no escaping links, special files, protected-input changes or
+conflicts). Credentials, the broker's own files and anything not named are
+never copied, and the existing review and Git approval flows are unchanged.
+This flag does not enable anything by itself: readiness still needs the
+installed, verified helper and every worker-UID control. Staging has been
+tested only as the same user (it proves wiring, not the UID boundary). No
+helper has been installed on the development Mac, so its real-UID controls
+and the staged worker-UID run have not run yet; tests that need it skip. See
+the helper's design notes for known staging limits (orchestrator Unix-socket
+services are not reachable from a slot yet).
 
 Native Codex's managed-preference startup problem is fixed with an exact
 read-only identity-service lookup and Codex preference-domain grant. A real
@@ -338,8 +352,8 @@ called. Effective configuration checks still run before any thread/model call.
 Launcher readiness, Electron handshake and API metadata share one capability
 decision. Only an explicit, verified workflow state bypasses the separate
 tools-disabled home conversation path. The default app remains in chat mode
-until the worker identity boundary is installed, verified and wired to staged
-workflow workspaces.
+until the worker identity boundary is installed and verified; staged workflow
+workspaces are wired but have not run under a real worker UID.
 
 OpenRouter is available in the shared Model providers settings. Its connector
 and automatic role recommendations apply to all desktop backends; the Mac

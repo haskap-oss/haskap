@@ -5,9 +5,10 @@ helper, its installer/uninstaller and the readiness gate exist in source and
 are unit-tested. No worker account, LaunchDaemon or root-owned file has been
 created; that needs the person's own administrator command (below). Native
 agent execution stays disabled: readiness is refused while the helper is
-absent, and stays refused after installation until workflow workspaces are
-staged into worker run roots. The existing failed same-user host-argument
-control is unchanged and still reported.
+absent, and after installation it is allowed only when the installation
+verifies and every worker-UID control passes. Workspace staging into worker
+run roots is now built (below) and tested as the same user only. The existing
+failed same-user host-argument control is unchanged and still reported.
 
 ## What is implemented
 
@@ -17,8 +18,9 @@ control is unchanged and still reported.
 | Fixed non-root slot launcher (runs as the slot UID, on demand) | `launcher.py` (installed as a root-owned copy) |
 | Installer / uninstaller (root, journaled, idempotent, `--dry-run`) | `install.py`, `install.sh`, `uninstall.sh` |
 | Tool launches inside a leased slot with the same per-tool policy | `macos_exec.Service(worker=lease)` |
+| Workspace staging into the lease's run root and validated return | `harness/runtime/macos_staging.py` |
 | Readiness gate | `macos_sandbox.available` → `macos_worker.readiness` |
-| Tests | `tests/native_runtime/test_worker_identity.py` |
+| Tests | `tests/native_runtime/test_worker_identity.py`, `test_worker_staging.py` |
 
 Install, from the repository root (review the plan first):
 
@@ -98,10 +100,69 @@ any failure other than the known host-argument one refuses. It then requires
    and a fixture running in slot B. Every same-user expectation must hold, plus
    `peer_arguments`, `signal_host` and `signal_peer` denied, and the reported
    UID must be slot A's. KERN_PROCARGS2 must fail for both fixtures;
-3. `STAGED_WORKSPACES` is true. It is false today: engine candidates,
-   snapshots and checks are still created at the owner's real paths, which
-   worker UIDs cannot reach, so routing workflows through slots would only
-   fail. The desktop shows a fixed, path-free explanation for each refusal.
+3. `STAGED_WORKSPACES` is true (it now is: the broker stages every tree a
+   tool request names, see below). This flag never makes readiness pass on
+   its own: items 1 and 2 still decide. On a Mac without the helper the
+   doctor reports NOT READY with "helper is not installed". The desktop shows
+   a fixed, path-free explanation for each refusal.
+
+`run_supervised` leases a slot only when the helper's configuration exists,
+and then refuses the run (instead of falling back to same-user execution)
+unless `readiness()` passed.
+
+### Workspace staging as built
+
+The engine is unchanged: it still creates candidates, snapshots, check trees
+and SDK editor/terminal working trees at the owner's real paths, and the
+orchestrator (owner UID, trusted outer Seatbelt) still reads and reviews them
+there. The translation happens at the broker boundary, in
+`macos_exec.Service` with a lease, using `macos_staging.Workspace` rooted at
+`Lease.work/stage` (0700):
+
+1. Each tool request is first authorised against the run's grants on the real
+   paths exactly as before (`Service._checked`).
+2. Every writable, readable and protected path it names, and its cwd, is
+   mapped to a copy beneath the stage. The topmost requested path becomes one
+   staged tree; later requests inside it reuse that copy (an outer request
+   absorbs inner trees once no tool uses them). argv elements, environment
+   path lists (`PATH`, `HOME`, `TMPDIR`, ...) and hidden paths are translated
+   with it. A cwd the request does not grant becomes an empty directory.
+3. Read-only inputs a worker UID cannot traverse are staged only when a
+   request names them: the fixed readable places of `default_readable()`
+   are split into world-readable system places (kept as they are) and owner
+   places such as the Haskap source, `vendor/` or a venv in the owner's home,
+   which are copied read-only (without `__pycache__`); a write grant into one
+   is refused. The worker policy gets only the system places as its fixed
+   readable set (`macos_seatbelt.profile(defaults=...)`), never an owner path.
+   Nothing is granted by owner-path ACLs or by loosening owner permissions.
+4. Never copied: the run's credential denials and masked places, the
+   broker's key, socket, request and proof files, special files, and any link
+   that leaves its tree (a link to a worker-readable system place, such as a
+   venv's interpreter, is kept). Links are never followed: every directory is
+   opened with `O_NOFOLLOW` from `/` down. A grant that names the stage
+   itself, a home folder or one of its parents is refused. Size limits:
+   250,000 entries and 8 GiB per tree.
+5. Staged files are owner-created with mode 0600/0700 (0700 directories); the
+   slot reaches them through the run root's inherited ACL, and its own new
+   files carry the owner's inherited entry.
+6. Results return only from the owner process, three-way against the state
+   recorded at the last transfer: before each chunk of a tool's output is
+   relayed (so what the owner side reads after a reply already holds the
+   tool's changes; rate-limited for large trees), after the tool ends, and
+   once more after every tool ended, before the lease is released. A return
+   is validated as a whole before anything is written: no special file, no
+   link (changed or not) that resolves outside its tree or through an
+   owner-only entry, no change to a protected input, no removed tree root,
+   and no path the owner side also changed. Owner-side writes go through
+   `O_NOFOLLOW` directory descriptors into temporary files that are renamed
+   into place; owner entries that were never staged are left alone. A refused
+   return fails the tool (`staged results were not returned: ...`), leaves the
+   owner's tree as it was, and a run with unreturned results exits non-zero.
+7. Nothing from a candidate is executed to transfer it. The existing
+   snapshot, review, final-check and Git approval flows read the owner's trees
+   as before; publishing remains a separate, explicit owner-side approval.
+8. `Service.close` removes the stage; the launcher then removes the run root
+   when the lease ends.
 
 ## Verified and not verified
 
@@ -118,7 +179,14 @@ Verified here (macOS 27, Apple Silicon, no administrator action taken):
   attestation end to end through `Service(worker=lease)`, **as the same user**
   over a socketpair. This proves protocol and policy wiring only;
 - readiness logic; on this Mac (helper absent) native readiness is refused
-  with "helper is not installed".
+  with "helper is not installed";
+- workspace staging as the same user: layout and modes in a temporary run
+  root, exclusions, runtime inputs, refusal of escaping or chained links,
+  special files, protected inputs and conflicts on return, root-to-link
+  replacement, cleanup, a policy that grants nothing outside the run root and
+  worker-readable system places, and a tool run end to end through
+  `Service(worker=lease)` over a socketpair whose changes reach the owner's
+  tree. Again this proves wiring, not the UID boundary.
 
 Not verified (needs the installed helper or later work):
 
@@ -127,10 +195,21 @@ Not verified (needs the installed helper or later work):
   and `kill(-1)` revocation. The `InstalledBoundary` tests cover these and skip
   until the helper is installed;
 - the installer, update and uninstaller actually run as root;
-- XPC with code-signing requirements (see below), workspace staging, a bundled
-  immutable runtime, a real workflow through slots, and native Codex
-  execution (`harness/subscription/native_codex.py` still builds its own
-  same-user Seatbelt command and is outside this change).
+- staging under a real worker UID: the ACL-based access to owner-created
+  staged files, worker-created files returning, and the installed staged-run
+  test (`test_worker_staging.InstalledStagedRun`, skipped until installed);
+- XPC with code-signing requirements (see below), a bundled immutable
+  runtime, a real workflow through slots, and native Codex execution
+  (`harness/subscription/native_codex.py` still builds its own same-user
+  Seatbelt command and is outside this change).
+
+Known staging limits: Unix sockets the orchestrator serves in its private
+folder (browser sessions, plan brokers) cannot be reached by a worker UID, so
+tools that need them do not work in a slot yet; an argument that embeds a
+path (`--file=/path`) is not translated; tools see staged paths in their own
+output; a venv whose interpreter lives in the owner's home cannot be staged
+usefully (its interpreter link is dropped) until an immutable runtime is
+bundled; staging a large repository or venv costs a copy per run.
 
 ### Deviations from the proposal
 
@@ -339,17 +418,20 @@ simulation cannot establish this boundary.
 
 ## Remaining work before enabling
 
-The helper alone is still not a working port: the SDK and Git paths assume
-owner-readable real paths. That is why readiness keeps a separate staging gate.
+Workspace staging (item 2) is built and tested as the same user; the rest
+needs the installed helper or later work.
 
 1. The person installs the helper (`sudo …/install.sh`), then runs the skipped
    `InstalledBoundary` tests and the readiness report (Backend → Check
    backend sandbox, or `desktop/native-macos/runtime/launcher.py --doctor`).
    No opt-in flag is needed any more: the controls decide, and
    `HASKAP_NATIVE_WORKFLOWS=0` only turns workflows off.
-2. Stage candidates, snapshots, checks and SDK editor/terminal trees into
-   `Lease.work`, return results through the existing review and approval flow,
-   then set `STAGED_WORKSPACES` so `run_supervised` leases a slot per run.
+2. Done in source: candidates, snapshots, checks and SDK editor/terminal trees
+   are staged into `Lease.work` by the broker and results return through the
+   existing review and approval flow; `STAGED_WORKSPACES` is set, so
+   `run_supervised` leases a slot per run once readiness passes. Still to do
+   under a real worker UID: the staged-run test, then an actual workflow, and
+   reaching the orchestrator's Unix-socket services from a slot.
 3. Replace UID-only peer authentication with exact signed-peer requirements
    and bundle an immutable runtime before any release.
 4. Complete the validation list above, ending in the app-level build, review

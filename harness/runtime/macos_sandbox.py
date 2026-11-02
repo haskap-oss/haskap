@@ -149,6 +149,14 @@ def doctor() -> tuple[bool, list[tuple[str, str, str, str]]]:
         checks.append(("missing", "workspace staging",
                        "workflow candidates, snapshots and checks are not yet staged into "
                        "worker run roots", "not available in this build"))
+    elif install_problems:
+        checks.append(("warn", "workspace staging",
+                       "built in; used only once the worker identity helper verifies",
+                       "nothing runs as a worker UID on this Mac yet"))
+    else:
+        checks.append(("ok", "workspace staging",
+                       "each run's trees are staged into its worker run root; results "
+                       "return validated through review and approval"))
     checks.append(("ok", "agent execution", "available: every control passed") if ready else
                   ("missing", "agent execution", "blocked", "fix the items marked [--] above"))
     return ready, checks
@@ -330,8 +338,15 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
         from harness.runtime.macos_exec import Service
 
         if macos_worker.routing_enabled():
-            # Every tool of this run executes as one leased worker UID. Its
-            # release (finally) revokes the lease and ends all slot processes.
+            # Every tool of this run executes as one leased worker UID, on
+            # staged copies of its trees. Never on a helper whose installation
+            # or worker-UID controls did not pass: refuse rather than fall back.
+            ready, reason = macos_worker.readiness()
+            if not ready:
+                from harness.runtime import confine_check
+
+                raise confine_check.ConfinementRefused("run", [reason])
+            # Its release (finally) revokes the lease and ends all slot processes.
             lease = macos_worker.acquire(timeout=60)
         executor = Service(
             private,
@@ -388,7 +403,7 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
 
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             previous[sig] = signal.signal(sig, forward)
-        return proc.wait()
+        code = proc.wait()
     finally:
         if proc is not None and proc.poll() is None:
             proc.terminate()
@@ -400,6 +415,8 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
         for sig, handler in previous.items():
             signal.signal(sig, handler)
         if executor is not None:
+            # With a lease: the final validated return of staged results and
+            # removal of the staged copies, before the lease is released.
             executor.close()
         if lease is not None:
             lease.release()
@@ -407,3 +424,10 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
             stop_service()
         shutil.rmtree(private, ignore_errors=True)
         shutil.rmtree(outside, ignore_errors=True)
+    problems = list(getattr(executor, "staging_problems", ()) or ())
+    for problem in problems:
+        print("native worker staging: " + problem, file=sys.stderr)
+    if problems and code == 0:
+        # A run whose results could not all be returned did not succeed.
+        return 1
+    return code

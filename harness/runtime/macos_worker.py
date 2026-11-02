@@ -67,12 +67,13 @@ LAUNCHER_SOURCE = SOURCE_DIR / "launcher.py"
 TOOL_PROBE_SOURCE = HERE.with_name("macos_tool_probe.py")
 INSTALL_COMMAND = "sudo desktop/native-macos/worker-helper/install.sh"
 
-# Workflow candidates, snapshots and checks are still created at the owner's
-# real paths by the engine. Until they are staged into a leased slot's run root
-# (``Lease.work``), routing workflow tools through a slot would only fail, so
-# workflows stay unavailable even with a verified boundary. Flip this only
-# together with that staging change and its acceptance tests.
-STAGED_WORKSPACES = False
+# The engine still creates candidates, snapshots and checks at the owner's real
+# paths; the broker (macos_exec.Service with a lease) stages every tree a tool
+# request names into the leased slot's run root (``Lease.work``) and returns
+# changes validated (harness.runtime.macos_staging). This only lets readiness
+# consider the boundary: readiness still requires the installed helper, its
+# verification and every worker-UID control (``readiness`` below).
+STAGED_WORKSPACES = True
 
 # Stable, path-free reasons the desktop launcher may show.
 REASON_NOT_INSTALLED = "the native worker identity helper is not installed"

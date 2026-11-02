@@ -542,9 +542,34 @@ class ReadinessLogic(unittest.TestCase):
         self.assertFalse(ready)
         readiness.assert_not_called()
 
-    def test_routing_stays_off_until_workspaces_are_staged(self):
-        self.assertFalse(macos_worker.STAGED_WORKSPACES)
-        self.assertFalse(macos_worker.routing_enabled())
+    def test_routing_needs_staged_workspaces_and_an_installed_helper(self):
+        self.assertTrue(macos_worker.STAGED_WORKSPACES)
+        with tempfile.TemporaryDirectory() as tmp:
+            layout = macos_worker.Layout(tmp)
+            self.assertFalse(macos_worker.routing_enabled(layout))
+            layout.helper.mkdir(parents=True)
+            layout.config.write_text("{}")
+            self.assertTrue(macos_worker.routing_enabled(layout))
+            with patch.object(macos_worker, "STAGED_WORKSPACES", False):
+                self.assertFalse(macos_worker.routing_enabled(layout))
+        if not macos_worker.Layout().config.exists():
+            self.assertFalse(macos_worker.routing_enabled())
+
+    def test_routing_refuses_a_run_when_readiness_does_not_pass(self):
+        from harness.runtime import confine_check
+
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as tmp:
+            binds = SimpleNamespace(views=[], read_only=[], writable=[Path(tmp)], hidden=[],
+                                    masked=[])
+            with patch.object(macos_worker, "routing_enabled", return_value=True), \
+                 patch.object(macos_worker, "readiness",
+                              return_value=(False, macos_worker.REASON_NOT_INSTALLED)), \
+                 patch.object(macos_worker, "acquire") as acquire, \
+                 patch.object(macos_exec, "Service") as service:
+                with self.assertRaises(confine_check.ConfinementRefused):
+                    macos_sandbox.run_supervised(["/usr/bin/true"], binds, cwd=tmp)
+            acquire.assert_not_called()
+            service.assert_not_called()
 
     def test_desktop_reasons_are_fixed_path_free_texts(self):
         for reason in (macos_worker.REASON_NOT_INSTALLED, macos_worker.REASON_INVALID,
@@ -595,14 +620,18 @@ class ReadinessLogic(unittest.TestCase):
         return got, {name: (status, detail) for status, name, detail, *_ in checks}
 
     def test_doctor_reports_this_hosts_state_without_the_helper(self):
-        ready, rows = self._doctor(None, {}, installed=[macos_worker.REASON_NOT_INSTALLED])
+        ready, rows = self._doctor(None, {}, installed=[macos_worker.REASON_NOT_INSTALLED],
+                                   staged=True)
         self.assertFalse(ready)
         self.assertEqual(rows["same-user controls"][0], "ok")
         self.assertEqual(rows["owner process arguments"][0], "warn")
         self.assertEqual(rows["worker identity helper"], ("missing", "not installed"))
         self.assertEqual(rows["worker UID controls"][0], "missing")
-        self.assertEqual(rows["workspace staging"][0], "missing")
+        self.assertEqual(rows["workspace staging"][0], "warn")
         self.assertEqual(rows["agent execution"], ("missing", "blocked"))
+        _ready, rows = self._doctor(None, {}, installed=[macos_worker.REASON_NOT_INSTALLED],
+                                    staged=False)
+        self.assertEqual(rows["workspace staging"][0], "missing")
 
     def test_doctor_never_counts_a_missing_or_failed_control_as_passing(self):
         partial = {k: v for k, v in macos_seatbelt.EXPECTED_CONTROLS.items() if k != "network"}
@@ -628,7 +657,7 @@ class ReadinessLogic(unittest.TestCase):
         self.assertEqual(rows["workspace staging"][0], "missing")
         ready, rows = self._doctor(None, worker, staged=True, ready=(True, ""))
         self.assertTrue(ready)
-        self.assertNotIn("workspace staging", rows)
+        self.assertEqual(rows["workspace staging"][0], "ok")
         self.assertEqual(rows["agent execution"][0], "ok")
 
     def test_desktop_doctor_prints_the_readiness_shape(self):
