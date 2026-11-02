@@ -120,6 +120,7 @@ def _environment(base: dict[str, str], scratch: Path, token: str,
 
     env = confine.environment(base, scratch)
     env[untrusted.CHECK_ENV] = token
+    env.update({"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"})
     if tmpdir is not None:
         env.update({k: str(tmpdir) for k in ("TMPDIR", "TMP", "TEMP")})
     return env
@@ -274,7 +275,7 @@ class Review:
             scratch.mkdir(exist_ok=True)
             self.kernel = Worker("CAD kernel", [str(py), "-I", str(KERNEL_WORKER),
                                                 json.dumps({"model": str(self.step)})], scratch,
-                                 readable=[self.work, HERE, *_runtime_places()])
+                                 readable=[self.work, HERE, HERE.parent / "cad", *_runtime_places()])
         return self.kernel
 
     # Asks the kernel one question.

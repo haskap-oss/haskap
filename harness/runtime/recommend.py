@@ -32,7 +32,7 @@ TIGHT_PERCENT = 90.0
 # of it (``harness.providers.availability.REVIEWER_PROFILES``).
 # The Documentation role's Markdown changes become part of the candidate too,
 # so it is a writer: reviewers stay outside its family.
-WRITERS = ("lead-builder", "builder", "builder-helper", "documentation")
+WRITERS = ("lead-builder", "builder", "builder-helper", "documentation", "author", "illustrator")
 # The Evaluator of a loop workflow judges the work as a reviewer does, and is
 # held to the same independence (``harness.agents.chain.is_reviewer``).
 REVIEWERS = ("reviewer-security", "reviewer-architecture", "lead-reviewer", "reviewer-helper",

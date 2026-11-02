@@ -3,7 +3,7 @@
 #   unfolded and folded, in Chrome at desktop and phone sizes.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The composed stack (Research and preparation, Long-horizon project, Quality
+# The composed stack (Plan a change, Build in milestones, Quality
 # refinement, the browser check and the reviews) first shows every step of every
 # workflow: its first view legible, readable at Fit and whole through the overview.
 # "Fold workflows" folds each workflow into one card, the plan readable at Fit (on a

@@ -17,7 +17,7 @@ Use for: electronics boxes, project boxes, battery boxes, housings with covers, 
   as holes too (here the lip's inner corners): read holes by diameter and position.
 
 ```python
-from smlibpy import *
+from build123d import *
 
 PARAMS = dict(l=100.0, w=64.0, h=35.0, wall=2.0, corner_r=8.0, lid_t=2.5, lip_h=3.0,
               clearance=0.3, boss_r=3.5, pilot_d=2.5, screw_clear_d=3.4, boss_inset=8.0)
@@ -25,23 +25,24 @@ P = PARAMS
 UNITS = "mm"
 MIN = (Align.CENTER, Align.CENTER, Align.MIN)
 
-outline = RoundedRectangle(P["l"], P["w"], P["corner_r"])
-inner = outline.offset(-P["wall"])
+outline = fillet(Rectangle(P["l"], P["w"]).vertices(), P["corner_r"])
+inner = offset(outline, -P["wall"])
 
-base = outline.extrude(P["h"])
-base = base.shell(P["wall"], base.faces().top())
+base = extrude(outline, P["h"])
+base = offset(base, -P["wall"], openings=base.faces().sort_by(Axis.Z)[-1])
 bx, by = P["l"] / 2 - P["boss_inset"], P["w"] / 2 - P["boss_inset"]
 corners = Locations((bx, by), (-bx, by), (bx, -by), (-bx, -by))
-boss = Cylinder(P["boss_r"], P["h"] - P["wall"] - P["lip_h"] - 0.5, align=MIN).translate(0, 0, P["wall"] - 0.01)
+boss = Cylinder(P["boss_r"], P["h"] - P["wall"] - P["lip_h"] - 0.5, align=MIN).translate((0, 0, P["wall"] - 0.01))
 base += corners * boss
 base -= corners * Cylinder(P["pilot_d"] / 2, 2 * P["h"])
-base = base.named("base")
+base.label = "base"
 
-lid = outline.extrude(P["lid_t"])
-lip_outline = inner.offset(-P["clearance"])
-lip = (lip_outline - lip_outline.offset(-P["wall"])).extrude(-P["lip_h"])
+lid = extrude(outline, P["lid_t"])
+lip_outline = offset(inner, -P["clearance"])
+lip = extrude(lip_outline - offset(lip_outline, -P["wall"]), -P["lip_h"])
 lid = (lid + lip) - corners * Cylinder(P["screw_clear_d"] / 2, 20)
-lid = lid.translate(0, 0, P["h"]).named("lid")
+lid = lid.translate((0, 0, P["h"]))
+lid.label = "lid"
 
 PARTS = [base, lid]
 ASSEMBLY = {"name": "enclosure", "parent": {"base": "enclosure", "lid": "enclosure"}}

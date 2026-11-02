@@ -503,8 +503,8 @@ def test_the_generated_setup_is_served_where_the_rules_say(monkeypatch, scene):
             assert len(why) == len(c.entries), (scene, pid, why)
 
 
-# Scenarios 10 to 12: search off in Settings or for one agent is refused at dispatch, and a run
-# that requires search where it is off is refused before it starts.
+# Scenarios 10 to 12: an agent without search permission is refused at dispatch, and a run
+# disabled for itself is refused before it starts. The legacy global value has no effect.
 @pytest.mark.usefixtures("web_search_on")
 def test_search_off_or_prohibited_is_refused_at_dispatch_and_required_search_stops(
         monkeypatch):
@@ -512,25 +512,26 @@ def test_search_off_or_prohibited_is_refused_at_dispatch_and_required_search_sto
 
     rts = world(monkeypatch, WORLDS["all"])
     chains = _chains(generated(rts))
-    settings_off = dataclasses.replace(ss.saved(), enabled=False)
+    ss.save({"paid_enabled": True})
+    settings = ss.saved()
     for pid, c in chains.items():
         for i, e in enumerate(c.entries):
             auth = dispatch_gate.Authorization(position=i, approved_usd=5.0, search=True,
                                                paid_search=True)
-            assert not dispatch_gate.decide(e.route, purpose=dispatch_gate.SEARCH, auth=auth,
-                                            state="on", search=settings_off).ok
+            assert dispatch_gate.decide(e.route, purpose=dispatch_gate.SEARCH, auth=auth,
+                                        state="on", search=settings).ok
             no_agent = dataclasses.replace(auth, search=False)
             d = dispatch_gate.decide(e.route, purpose=dispatch_gate.SEARCH, auth=no_agent,
-                                     state="on", search=ss.saved())
+                                     state="on", search=settings)
             assert not d.ok and d.code == dispatch_gate.SEARCH_PROHIBITED, (pid, e, d)
-    # Required but prohibited: the run is refused before it starts, saying so.
+    # Required but disabled for this run: refused before it starts, saying so.
     from harness.research import search_policy
 
-    params = {"search_required": True,
+    params = {"search_required": True, "search_mode": "disable",
               "agents": {"research": {"profile": "research",
                                       "chain": [e.view() for e in chains["research"].entries]}}}
-    why = search_policy.required_unavailable(params, rts=rts, settings=settings_off)
-    assert why is not None and "turned off in Settings" in why.message, why
+    why = search_policy.required_unavailable(params, rts=rts, settings=settings)
+    assert why is not None and "for this run" in why.message, why
 
 
 # Scenarios 15, 16 and 18: the Builder moves off Claude when it is used up, reviewers then skip

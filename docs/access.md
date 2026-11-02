@@ -2,7 +2,7 @@
 
 Haskap opens only after its owner signs in. An installation has one owner and no other accounts; there is no registration. The same sign-in applies to every way of reaching Haskap: a browser on the execution computer, a browser at the end of an SSH tunnel, and a browser on another device through the HTTPS gateway ([remote.md](remote.md)).
 
-Signing in to Haskap decides who may use this installation. Connecting a model provider is a separate step, done after sign-in in **Settings > Model providers** ([providers.md](providers.md)).
+Signing in to Haskap decides who may use this installation. Connecting a model provider is a separate step, done after sign-in in **Settings → Models & usage → Model providers** ([providers.md](providers.md)).
 
 ## First run
 

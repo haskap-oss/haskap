@@ -51,7 +51,7 @@ SHOTS = shots_folder("blueprint-previews")
 # its boundaries. Nothing else.
 EXPECTED = {
     # A workflow with options is drawn with every option on, each option's cards dashed
-    # (blueprints.OPTIONS): Use helpers' helpers, Write the tests first's test engineer, the
+    # (blueprints.OPTIONS): Use helpers' helpers, Write tests first's test engineer, the
     # appearance check's visual inspector and its findings.
     "prepare": ({"agent:research", "agent:research--research-helper"},
                 {"io:in:task", "io:out:plan"}),
@@ -59,9 +59,16 @@ EXPECTED = {
     "implement": ({"agent:test-engineer", "agent:builder-a", "agent:builder-a--builder-helper",
                    "agent:documentation"},
                   {"io:in:task", "io:in:optional", "io:in:revision", "io:out:candidate"}),
+    "implement-collaborate": ({"agent:builder-a", "agent:builder-a--builder-helper", "agent:documentation"},
+                              {"io:in:task", "io:in:optional", "io:in:revision", "io:out:candidate"}),
+    "implement-compete": ({"agent:builder-a", "agent:builder-b", "agent:documentation"},
+                          {"io:in:task", "io:in:optional", "io:in:revision", "io:out:candidate"}),
     "browser-validation": ({"agent:browser-acceptance", "agent:visual-inspector"},
                            {"io:in:candidate", "io:in:task", "io:out:browser-results",
                             "io:out:visual-findings"}),
+    "independent-review": ({"agent:security-reviewer", "agent:design-reviewer", "agent:coordinator"},
+                           {"io:in:candidate", "io:in:task", "io:in:optional",
+                            "io:out:verdict", "io:out:revision"}),
 }
 
 
@@ -146,7 +153,7 @@ def test_each_blueprint_draws_only_its_own_workflow_readably(leads, tmp_path, si
         cards = page.js("""await until(() => document.getElementById('workflow-cards'), 30000);
             return [...document.querySelectorAll('[data-part=workflow-card]')].map(c => ({id: c.id,
               graph: !!c.querySelector('button[id^=graph-]')}))""")
-        # Every workflow has its card (CAD design, made agent by agent, beside the blueprints),
+        # Every workflow has its card (Design a CAD part, made agent by agent, beside the blueprints),
         # and every card its graph button.
         assert sorted(c["id"] for c in cards) == sorted(
             f"wcard-{x}" for x in [*bp.selectable(), *builtin_workflows.listing()]), cards
@@ -174,14 +181,18 @@ def test_each_blueprint_draws_only_its_own_workflow_readably(leads, tmp_path, si
             assert ("Final checks" in g["gates"]) == ("build" in b.workflows), (bid, g["gates"])
             assert ("Report written" in g["gates"]) == ("investigate" in b.workflows), bid
             # The independent reviews are Haskap's around every workflow that makes a change.
-            assert ("Independent reviews" in g["gates"]) == (bid == "implement"), (bid, g["gates"])
+            assert ("Independent reviews" in g["gates"]) == any(
+                "independent-review" in group for group in b.requires), (bid, g["gates"])
             # Each option's cards are dashed: they run only with it.
             dashed = set(page.js("return [...document.querySelectorAll('#plan-graph-host .g-node.g-cond[data-node]')]"
                                  ".map(n => n.dataset.node)"))
             want = {"prepare": {"agent:research--research-helper"},
                     "implement": {"agent:test-engineer", "agent:builder-a--builder-helper",
                                   "agent:documentation"},
-                    "browser-validation": {"agent:visual-inspector"}}[bid]
+                    "implement-collaborate": {"agent:documentation"},
+                    "implement-compete": {"agent:documentation"},
+                    "browser-validation": {"agent:visual-inspector"},
+                    "independent-review": set()}[bid]
             assert want <= dashed, (bid, dashed)
             # Every planned card at full strength, its title readable.
             for r in g["read"]:
@@ -210,7 +221,7 @@ def test_the_stacked_plan_graph_is_the_compiled_plan(leads, tmp_path, size):
     stack = ["prepare-delegated", "test-design", "implement-delegated", "browser-validation",
              "browser-screenshots", "independent-review"]
     # The rows the Workflow box shows: the workflows (an option's part is a check box).
-    rows = ["prepare-delegated", "implement-delegated", "browser-validation"]
+    rows = ["prepare-delegated", "implement-delegated", "browser-validation", "independent-review"]
     sid = _task(leads, {"stack": stack, "delegation": True,
                         "explanation": "Delegated research, tests first, a Lead Builder, checks."})
     page = _page(leads, tmp_path, size, f"/#setup/{sid}")
@@ -237,9 +248,9 @@ def test_the_stacked_plan_graph_is_the_compiled_plan(leads, tmp_path, size):
         assert not page.js("return document.querySelectorAll('#plan-graph-host .g-cannot').length")
         assert "handoff:agent:research->agent:builder-a" in g["edges"]
         wiring = page.js("return document.querySelector('#plan-graph-dialog [data-part=plan-wiring]').textContent")
-        assert "Research and preparation with helpers → Plan → Implementation with helpers" \
+        assert "Plan a change → Plan → Build" \
             in wiring
-        assert "Implementation: tests first → Acceptance tests →" in wiring
+        assert "Write tests first → Acceptance tests →" in wiring
         _shot(page, f"stacked-plan-{size}-PREVIEW.png")
         assert _model_requests(leads) == ZERO
     finally:
@@ -261,19 +272,20 @@ def _settled(page, ids, timeout=90000):
         await new Promise(r => setTimeout(r, 600)); return 1""", timeout=timeout / 1000 + 30)
 
 
-# Turning on Implementation's Use helpers on the setup page (the stack then holds the
-# delegated part) turns delegation on, says so in the stack notes, shows no "turn delegation
+# Choosing Build's How builders work = As a team on the setup page (the stack then holds the
+# collaborating part) turns delegation on, says so in the stack notes, shows no "turn delegation
 # on" refusal, and leaves Start enabled.
 def test_composing_a_delegated_workflow_turns_delegation_on_and_says_so(leads, tmp_path):
     sid = _task(leads, {"stack": ["prepare", "implement", "independent-review"],
                         "delegation": False, "explanation": "One builder."})
     page = _page(leads, tmp_path, "desktop", f"/#setup/{sid}")
     try:
-        _settled(page, ["prepare", "implement"])
-        page.js("document.querySelector('#stack-implement input[data-option=helpers]').click(); return 1")
-        _settled(page, ["prepare", "implement-delegated"])
+        _settled(page, ["prepare", "implement", "independent-review"])
+        page.js("const e = document.querySelector('#stack-implement select[data-option=builders]');"
+                " e.value = 'team'; e.dispatchEvent(new Event('change', {bubbles: true})); return 1")
+        _settled(page, ["prepare", "implement-collaborate", "independent-review"])
         assert page.js(f"return setupCache.get('{sid}').choice.stack") == [
-            "prepare", "implement-delegated", "independent-review"]
+            "prepare", "implement-collaborate", "independent-review"]
         page.js("await until(() => !document.getElementById('start').disabled"
                 " || document.getElementById('start-blocked').textContent, 60000); return 1", timeout=90)
         got = page.js(f"""return {{notes: (document.querySelector('[data-part=stack-notes]') || {{}}).innerText || '',
@@ -290,7 +302,7 @@ def test_composing_a_delegated_workflow_turns_delegation_on_and_says_so(leads, t
 
 
 # With the builder helper's profile cleared, Start is disabled and its visible, linked
-# explanation names Builder helper and Implementation with helpers.
+# explanation names Builder helper and Build.
 def test_start_says_why_when_a_required_helper_has_no_model(leads, tmp_path):
     from harness.runtime import agent_profiles as ap
 
@@ -300,7 +312,7 @@ def test_start_says_why_when_a_required_helper_has_no_model(leads, tmp_path):
                         "explanation": "A Lead Builder with a helper."})
     page = _page(leads, tmp_path, "desktop", f"/#setup/{sid}")
     try:
-        _settled(page, ["prepare", "implement-delegated"])
+        _settled(page, ["prepare", "implement-delegated", "independent-review"])
         got = page.js("""await until(() => document.getElementById('start-blocked').textContent, 60000);
             return {blocked: document.getElementById('start-blocked').textContent,
               hidden: document.getElementById('start-blocked').hidden,
@@ -308,7 +320,7 @@ def test_start_says_why_when_a_required_helper_has_no_model(leads, tmp_path):
               described: document.getElementById('start').getAttribute('aria-describedby')}""",
                       timeout=90)
         assert got["disabled"] and not got["hidden"] and got["described"] == "start-blocked", got
-        assert "Builder helper" in got["blocked"] and "Implementation with helpers" in got["blocked"], got
+        assert "Builder helper" in got["blocked"] and "Build" in got["blocked"], got
         if SHOTS.name:
             SHOTS.mkdir(parents=True, exist_ok=True)
             page.js("document.getElementById('start').scrollIntoView({block: 'center'}); return 1")

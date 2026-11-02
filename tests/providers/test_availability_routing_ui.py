@@ -165,7 +165,7 @@ def test_the_coding_plan_off_its_api_backup_in_use_and_back_again(world, tmp_pat
         row = overview_row(page)
         shot(page, f"c-profiles-builder-on-backup{sfx}.png", "aprow-builder", "center")
         # Its editor says the same, and the picker marks each connection Subscription or Paid API.
-        page.click("#aprow-builder")
+        page.click("#aprow-builder [data-part=profile-who]")
         page.js("await until(() => document.querySelector('#aprof-eff-builder #aprof-avail-builder-state')); return 1")
         editor = page.js("return document.getElementById('aprof-eff-builder').innerText")
         page.click("#pick-builder-1")

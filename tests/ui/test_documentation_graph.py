@@ -4,7 +4,7 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_documentation_node.py (_preview, _shot).
 #
-# In a real Chrome, the Implementation preview draws Documentation as its own stage
+# In a real Chrome, the Build preview draws Documentation as its own stage
 # between the build and the tests, and the Long-horizon preview draws it under each
 # build state; both graphs keep their padding, their bounded zoom and a complete 300-DPI
 # export with the Documentation card in it.
@@ -77,10 +77,10 @@ def _shot(page, name):
         page.shot(SHOTS / name)
 
 
-# Documentation cards are drawn (one stage in Implementation, three in Long-horizon),
+# Documentation cards are drawn (one stage in Build, three in Long-horizon),
 # and the graph fits with padding, zoom stays bounded and the export is a whole,
 # untruncated 300-DPI PNG with clear edges.
-# Implementation at desktop 1440x900 and phone 390x844, Long-horizon at desktop.
+# Build at desktop 1440x900 and phone 390x844, Long-horizon at desktop.
 @pytest.mark.parametrize("bid,size", [("implement", "desktop"), ("implement", "phone"),
                                       ("long-horizon", "desktop")])
 def test_the_documentation_role_is_drawn_and_the_graph_keeps_padding_zoom_and_export(

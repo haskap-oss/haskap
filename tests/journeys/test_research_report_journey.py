@@ -85,7 +85,7 @@ def test_the_repaired_answer_reads_the_repository_and_ends_report_ready(tmp_path
         # The file viewer's result in the conversation is notes/cli.py's text.
         assert any("def store() -> Path" in o for o in seen[-1]["outputs"]), seen[-1]["outputs"]
         [outcome] = _events(run_dir, "ticket_outcome")
-        assert outcome["status"] == "report_ready"
+        assert outcome["status"] == "awaiting_review"
         [found] = _events(run_dir, "approaches")
         assert [a["id"] for a in found["approaches"]] == ["A1", "A2"]
         report = (run_dir / "report.md").read_text()

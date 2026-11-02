@@ -7,7 +7,7 @@
 # (GET /api/install, harness.ui.server):
 #   * Components: each thing Haskap uses on this computer, required or
 #     optional, whether it is ready, why not, and whether setup can install it.
-#     Required: Linux on x86-64, git (host_git.MIN_VERSION or later: where the
+#     Required: Linux on x86-64 or ARM64, git (host_git.MIN_VERSION or later: where the
 #     computer's is older, setup builds Haskap's own, harness.runtime.own_git, before
 #     anything else), bubblewrap able to make a sandbox, and
 #     Landlock ABI MIN_CONFINEMENT or later. Installed by setup, not needed to
@@ -49,7 +49,7 @@ DEFAULT_PORT = 8765
 PORT_RANGE = range(8765, 8800)
 START_SECONDS = 60
 TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "pnpm")
-INSTALLABLE = (*TOOLCHAINS, "chrome", "cad", "documents", "git")
+INSTALLABLE = (*TOOLCHAINS, "chrome", "cad", "documents", "writing", "git")
 
 
 # One setup component's status as setup, the CLI and the page show it.
@@ -77,14 +77,17 @@ class Component:
 
 # ------------------------------------------------------------------ components
 
-# Returns: The required platform component: ready on Linux on x86-64 only.
+# Returns: The required platform component: ready on Linux on x86-64 or ARM64
+# (toolchains.PLATFORMS, the machines config/toolchains.yaml pins tools for) only.
 def _platform() -> Component:
+    from harness.runtime import toolchains
+
     system, machine = platform.system(), platform.machine()
-    ok = system == "Linux" and machine in ("x86_64", "AMD64")
-    return Component("platform", "Linux on x86-64", True, "Where Haskap runs", "ready" if ok else
-                     "unavailable", "" if ok else
+    ok = system == "Linux" and toolchains.machine() in toolchains.PLATFORMS
+    return Component("platform", "Linux on x86-64 or ARM64", True, "Where Haskap runs",
+                     "ready" if ok else "unavailable", "" if ok else
                      f"This is {system} on {machine}. Haskap is supported on Linux on "
-                     "x86-64 only.", version=f"{system} {platform.release()}")
+                     "x86-64 and ARM64 only.", version=f"{system} {platform.release()}")
 
 
 # Returns: The required git component, for the git Haskap runs (host_git): ready when it is
@@ -234,11 +237,12 @@ def _cad() -> Component:
         said = "Ready; the CAD reference is " + str(ref.get("detail") or "").removeprefix(
             "CAD reference: ")
     ready = pre["state"] == "ready" and ref.get("state") == "ready"
-    return Component("cad", "CAD tools", False, "The CAD design workflow",
+    return Component("cad", "CAD tools", False, "The Design a CAD part workflow",
                      "ready" if ready else "missing",
                      "" if ready else said[:1].upper() + said[1:],
                      installable=True,
-                     version=" ".join(f"{k} {versions[k]}" for k in ("smlibpy", "numpy")
+                     version=" ".join(f"{k} {versions[k]}" for k in
+                                      ("build123d", "cadquery-ocp-novtk", "bd-warehouse")
                                       if versions.get(k)))
 
 
@@ -258,10 +262,23 @@ def _documents() -> Component:
                                       if versions.get(k)))
 
 
+# Returns: The offline writing tools component, including all five TeX templates and both diagram tools.
+def _writing() -> Component:
+    from harness.writing import runtime as writing_runtime
+
+    available = writing_runtime.preflight()
+    return Component("writing", "Writing and diagram tools", False,
+                     "Offline LaTeX, Graphviz and Mermaid",
+                     "ready" if all(available.values()) else "missing",
+                     "" if all(available.values()) else
+                     "In the Haskap checkout, run ./setup.sh install writing.",
+                     installable=True)
+
+
 # Returns: Every component, required ones first.
 def components() -> list[Component]:
     return [_platform(), _git(), _sandbox(), _landlock(), *(_toolchain(c) for c in TOOLCHAINS),
-            _chrome(), _cad(), _documents()]
+            _chrome(), _cad(), _documents(), _writing()]
 
 
 # Returns: The required components that are not ready (from found, or from a

@@ -1,4 +1,4 @@
-# Long-horizon project. Informed by Anthropic, "Effective harnesses for
+# Build in milestones. Informed by Anthropic, "Effective harnesses for
 # long-running agents" (2025-11-26): an initializer and then incremental
 # sessions, a protected requirement list only verification flips, a commit
 # and progress record per session, one feature per session, getting bearings
@@ -9,8 +9,8 @@ id: long-horizon
 version: 1
 order: 32
 phase_rank: 31
-name: Long-horizon project
-short: Long-horizon
+name: Build in milestones
+short: Build in milestones
 purpose: "A builder breaks the approved scope into milestones that together cover every requirement; then each milestone is built in a fresh session from Haskap's record of the run, verified by Haskap's tests, checks and the stack's reviewers on the cumulative work, checkpointed, and only then is the next one started. A milestone that fails verification goes back with the specific unmet items; a stall is diagnosed rather than retried."
 useful_when: "A deliverable too large for one session: several features or parts that build on each other, where earlier decisions and constraints must hold to the end."
 workflows: [loop]

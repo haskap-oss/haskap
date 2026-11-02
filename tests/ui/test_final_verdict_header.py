@@ -35,7 +35,7 @@ def _write(d: Path, rows: list[dict]) -> None:
     (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 
 
-# Returns the records of one pass through Quality refinement's verdict state in round
+# Returns the records of one pass through Refine against a rubric's verdict state in round
 # rnd: the decision into it, browser acceptance, a security review, completeness and a
 # gate that failed on fails plus human approval.
 def _judge(rnd: int, *, browser: str, review: str, covered: int, blocking=(), fails=(),
@@ -263,7 +263,7 @@ def test_the_page_names_the_repository_and_keeps_earlier_verdicts_apart(tmp_path
     assert (hb["text"], hb["local"]) == ("acme/notes · main", "false"), hb
     assert ot["text"] == "gitlab-notes · main" and "not a GitHub repository" in ot["title"], ot
     # An ended chain is named once, never "now".
-    assert " now " not in loc["loop"] and loc["loop"].startswith("Long-horizon project › Quality refinement")
+    assert " now " not in loc["loop"] and loc["loop"].startswith("Build in milestones › Refine against a rubric")
     v = got["verdict"]
     assert v["final"].startswith("Final verdict: 2 reviews passed, Browser acceptance: passed, "
                                  "2 of 2 acceptance criteria covered"), v

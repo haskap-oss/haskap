@@ -142,9 +142,8 @@ async def judge(*, ticket, outcome, audit, round_no: int, specialists=None, stag
     from harness.record import events
 
     outcome_c = resolve_consensus(branch=build.branch, verdicts=(), expected=0)
-    # A CAD candidate has no code independent review: it is judged by its own CAD Reviewer in 3D
-    # and measured by Haskap's CAD check, so the shared reviewers never run on it and the gate
-    # has no reviewer coverage or consensus to check (reviewed=False, set by the loop engine).
+    # reviewed=False means the artifact kinds do not declare shared code review: the gate
+    # has no reviewer coverage or consensus to check; declared specialist reviews still stand.
     if reviewed and stages is not None and getattr(stages, "review", None) is not None \
             and config is not None:
         failed_at: dict[int, datetime] = {}
@@ -244,9 +243,17 @@ async def judge(*, ticket, outcome, audit, round_no: int, specialists=None, stag
         # Said on Approve as the gate's reviewer_consensus finding; never a builder's repair.
         v.blocking = [b for b in v.blocking
                       if not any(b.startswith(f"the {r} review blocked:") for r in handed)]
+    # Unreviewed, the gate names the candidate it judged (no review's scrub_verified does).
+    commit = tree = ""
+    if not reviewed and build.commit_sha:
+        from harness.review.tree_binding import tree_of
+
+        commit = build.commit_sha
+        tree = tree_of(build.worktree_path, commit) if build.worktree_path else ""
     audit.record(events.Gate(ticket_id=ticket.id, round=round_no, branch=build.branch,
                              passed=result.passed, failures=[f.check for f in result.failures],
-                             findings=[f.model_dump() for f in result.findings]))
+                             findings=[f.model_dump() for f in result.findings],
+                             reviewed=reviewed, commit=commit, tree=tree))
     # Ready for a person: every check passed but, at most, their approval,
     # which can only come after the change exists (as the build workflow's
     # awaiting_approval).

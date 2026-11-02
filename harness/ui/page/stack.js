@@ -186,6 +186,17 @@ function stackEditor(opts){
       if ((c.options || []).length) {
         const ops = el('div', 'stack-opts'); ops.dataset.part = 'stack-options';
         for (const o of c.options) {
+          if (o.choices) {
+            const lab = el('label'), sel = el('select'); sel.disabled = st.busy;
+            sel.dataset.option = o.id; sel.title = o.rule; sel.setAttribute('aria-label', o.label);
+            for (const choice of o.choices) sel.append(new Option(choice.label, choice.id, false, choice.id === o.value));
+            sel.onchange = () => { const choice = o.choices.find(x => x.id === sel.value);
+              edit(d => stackOption(d, c.workflow, o, sel.value, rankOf),
+                o.label + ': ' + sel.selectedOptions[0].textContent + ' for ' + (c.name || id) + '.', '', choice.builders); };
+            lab.append(o.label, sel); ops.append(lab);
+            if (o.earlier) ops.append(el('span', 'stack-stage', 'Earlier version'));
+            continue;
+          }
           const lab = el('label'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !!o.on; cb.disabled = st.busy;
           cb.dataset.option = o.id; cb.title = o.rule;
           cb.onchange = () => edit(d => stackOption(d, c.workflow, o, cb.checked, rankOf),
@@ -205,7 +216,9 @@ function stackEditor(opts){
       const row = el('div', 'stack-add');
       const sel = el('select'); sel.id = 'stack-add-select'; sel.setAttribute('aria-label', 'Workflow to add');
       sel.append(new Option('Add a workflow…', ''));
-      for (const a of avail) sel.append(new Option(a.name + ' (' + a.stage.toLowerCase() + ')', a.id));
+      const categories = (typeof libData !== 'undefined' && libData && libData.categories) || [];
+      for (const group of workflowCategoryOptions(avail, categories,
+        a => a.name + ' (' + a.stage.toLowerCase() + ')')) sel.append(group);
       const add = el('button', 'small', 'Add'); add.type = 'button'; add.id = 'stack-add'; add.disabled = st.busy;
       add.onclick = () => {
         const a = avail.find(x => x.id === sel.value); if (!a) { sel.focus(); return; }
@@ -232,7 +245,7 @@ function stackEditor(opts){
   // applied or requested is handed to the setup (opts.apply); otherwise the draft is marked pending
   // (invalid) or settled. Announces `said` with the outcome and focuses the moved row's first enabled
   // button. An answer to an older edit is dropped (st.seq).
-  const check = async (said, focus) => {
+  const check = async (said, focus, builders) => {
     const mine = ++st.seq; st.busy = true; draw();
     // With the setup's parameters: a plan's agent steps are part of what the order compiles.
     const v = await post('/api/stack/check', {stack: st.draft, ...(st.opts.parameters ? {parameters: st.opts.parameters()} : {})}).catch(e => ({error: String(e)}));
@@ -247,7 +260,7 @@ function stackEditor(opts){
       st.pending = false; st.requested = st.draft.slice();
       draw();
       if (said) announce(said);
-      await st.opts.apply(st.draft.slice());
+      await st.opts.apply(st.draft.slice(), builders);
       return;
     }
     st.pending = !v.ok;
@@ -260,16 +273,20 @@ function stackEditor(opts){
     if (f) f.focus();
   };
   // Applies mutate to the draft, then checks it; focus names the row whose button gets focus.
-  const edit = (mutate, said, focus) => { mutate(st.draft); check(said, focus && focus.split(':').length > 1 ? 'stack-' + focus.split(':')[1] : focus); };
+  const edit = (mutate, said, focus, builders) => { mutate(st.draft); check(said, focus && focus.split(':').length > 1 ? 'stack-' + focus.split(':')[1] : focus, builders); };
   if (!st.view) check(null); else draw();
   return box;
 }
 
-// Turns option o of workflow wf on or off in stack ids d (in place): an option with a lead swaps
-//   the workflow and its part (parameters.variants makes the same swap); another adds its part
-//   where it runs (before the first id of a later rank, rankOf(id)), or removes it
-//   (harness.workflow.blueprints.with_option).
+// Turns option o of workflow wf on or off, or selects one of its choices, in stack ids d (in place).
+// A lead or choice swaps the workflow's representative; another option adds or removes its part
+// (harness.workflow.blueprints.with_option).
 function stackOption(d, wf, o, on, rankOf){
+  if (o.choices) {
+    const choice = o.choices.find(c => c.id === on); if (!choice) return;
+    const family = [wf, ...o.choices.flatMap(c => [c.part, ...(c.legacy || [])])];
+    d.forEach((x, k) => { if (family.includes(x)) d[k] = choice.part; }); return;
+  }
   if (o.lead) { const frm = on ? wf : o.part, to = on ? o.part : wf; d.forEach((x, k) => { if (x === frm) d[k] = to; }); return; }
   const keep = d.filter(x => x !== o.part);
   if (on) { const at = keep.findIndex(x => rankOf(x) > o.rank); keep.splice(at < 0 ? keep.length : at, 0, o.part); }

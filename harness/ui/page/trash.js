@@ -234,7 +234,8 @@ async function trashConversation(cid, dontAsk){
   undoToast(cid, r.title || 'Conversation', (r.unapproved || []).length ? NOT_APPROVED : '');
   return true;
 }
-// The toast after a deletion: what moved to Trash (and note, when given), with Undo. Gone after 12 s.
+// The toast after a deletion: what moved to Trash (and note, when given), with Undo. Gone after 12 s
+//   unless held (toastLife).
 function undoToast(cid, title, note){
   const t = el('div', 'toast trash-toast'); t.setAttribute('role', 'status'); t.dataset.part = 'trash-toast';
   const body = el('div', 'tb'); const words = el('span', null, 'Moved to Trash: ' + title + '.' + (note ? ' ' + note : ''));
@@ -246,8 +247,7 @@ function undoToast(cid, title, note){
   const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss');
   x.onclick = e => { e.stopPropagation(); t.remove(); };
   t.append(body, x); t.onclick = e => { if (e.target === t) t.remove(); };
-  $('#toasts').append(t); announce('Moved to Trash: ' + title + '. Undo is available.');
-  setTimeout(() => t.remove(), 12000);
+  $('#toasts').append(toastLife(t, 12000)); announce('Moved to Trash: ' + title + '. Undo is available.');
 }
 // The refusal of a deletion while work is unfinished: each reason, what to do, and a link to its run.
 function showBlockers(r){

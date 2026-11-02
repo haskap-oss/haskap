@@ -91,16 +91,6 @@ def writes(steps: list[dict]) -> bool:
     return any(s.get("mode") == "write" for s in steps)
 
 
-# Returns: Whether a writing step produces a CAD candidate (a parametric model: an output of a
-#   CAD_KINDS kind). A CAD candidate is judged by its own CAD Reviewer in 3D and measured by
-#   Haskap's CAD check; the code independent reviewers do not apply, so Haskap does not add or
-#   require independent review for it (blueprint(), custom_workflows.stack_of, blueprints._team).
-def writes_cad(steps: list[dict]) -> bool:
-    return any(isinstance(s, dict) and {
-        str(o.get("kind") or "") for o in s.get("outputs") or [] if isinstance(o, dict)
-    } & CAD_KINDS for s in steps)
-
-
 # Returns: The steps in run units: a list of lists, consecutive steps that run alongside
 #   one another ("with" naming a step of the unit) forming one unit.
 def units(steps: list[dict]) -> list[list[dict]]:
@@ -154,6 +144,9 @@ def _state(s: dict) -> dict:
                           "assignment": str(s.get("assignment") or "")[:2000]}
     if s.get("needs"):
         st["needs"] = list(s["needs"])
+    if s.get("type") == "human":
+        st.update(action="human", of=s.get("of") or "", rounds=int(s.get("revisions") or 0))
+        return st
     if mode == "write":
         # Each work step builds on the current candidate (the previous step's, or the
         # one its review sent back), never on a fresh base.
@@ -178,7 +171,7 @@ def machine(steps: list[dict]) -> dict:
     rounds_total = 0
     last_writer = ""
     for i, u in enumerate(us):
-        reviewed = any(s.get("mode") == "review" for s in u)
+        reviewed = any(s.get("mode") == "review" or s.get("type") == "human" for s in u)
         nxt: list[dict] = [{"if": "blocker_open", "to": "blocked"},
                            {"if": "step_failed", "to": "blocked"}]
         writer = any(s.get("mode") == "write" for s in u)
@@ -192,7 +185,8 @@ def machine(steps: list[dict]) -> dict:
         if len(u) == 1:
             s = u[0]
             st = _state(s)
-            if s.get("mode") == "review" and int(s.get("revisions") or 0) > 0 and s.get("of"):
+            if (s.get("mode") == "review" or s.get("type") == "human") \
+                    and int(s.get("revisions") or 0) > 0 and s.get("of"):
                 nxt.append({"if": "review_revise & step_rounds_left", "to": where[s["of"]]})
                 rounds_total += int(s["revisions"])
             rep = s.get("repeat") or None
@@ -231,10 +225,9 @@ def machine(steps: list[dict]) -> dict:
     for end, (kind, _why) in _ENDS.items():
         if end in used:
             states[end] = {"action": "end", "outcome": kind}
-    _cad_checks(us, names, states, steps)
+    _artifact_checks(us, names, states, steps)
     rounds_total += sum(int(st.get("rounds") or 0) for n, st in states.items()
                         if n.endswith(CAD_SUFFIX))
-    _proof_rerun(us, names, states, steps)
     rounds_total += sum(int(st.get("rounds") or 0) for n, st in states.items()
                         if n.endswith(PROOFS_VERIFY_SUFFIX))
     groups = [len(u) for u in us if len(u) > 1]
@@ -247,29 +240,27 @@ def machine(steps: list[dict]) -> dict:
             "success": ["verified"] if write else ["not blocker_open"]}
 
 
-# The suffix of Haskap's CAD check state after a writing unit, and the kinds that bring it.
+# The suffix of Haskap's CAD check state after a writing unit.
 CAD_SUFFIX = "-cad"
-CAD_KINDS = frozenset({"cad-source", "cad-model", "cad-assembly"})
 
-# Security testing: the suffixes of Haskap's proofs re-run states (after the testing unit and
-# after the Builder), and the output kind that brings them (an Attacker's findings).
+# Test security: the suffixes of Haskap's proofs re-run states (after the testing unit and
+# after the Builder).
 PROOFS_FIND_SUFFIX = "-proofs-find"
 PROOFS_VERIFY_SUFFIX = "-proofs-verify"
-FINDINGS_KINDS = frozenset({"security-findings"})
 
 
 # Puts Haskap's protected proofs re-run (check "proofs", harness.specialists.proofs) after the
-# unit whose step makes security findings (the Attackers) and after the writing unit that fixes
-# them (the Builder). Haskap re-runs every proof on a fresh started copy of the application: the
+# unit whose artifacts declare it (the Attackers) and after the writing unit that fixes them
+# (the Builder). Haskap re-runs every proof on a fresh started copy of the application: the
 # first re-run keeps only the findings that still exploit (none reproduced ends the run with a
 # report, since there is nothing to fix); reproduced findings go to the Builder as failing
 # tests; the second re-run confirms the fix on a fresh copy, and a proof that still exploits
 # sends the work back to the Builder within its rounds, then ends unverified. Added by the
 # compiler, never by a record: no workflow can leave it out. Changes states in place.
 def _proof_rerun(us: list[list[dict]], names: list[str], states: dict, steps: list[dict]) -> None:
-    atk = next((k for k, u in enumerate(us)
-                if any({str(o.get("kind")) for o in s.get("outputs") or ()} & FINDINGS_KINDS
-                       for s in u)), None)
+    from harness.workflow import artifacts
+
+    atk = next((k for k, u in enumerate(us) if "proofs" in artifacts.checks_for(u)), None)
     if atk is None:
         return
     atk_name = names[atk]
@@ -307,20 +298,14 @@ def _proof_rerun(us: list[list[dict]], names: list[str], states: dict, steps: li
         {"if": "not proofs_cleared", "to": "unverified"}, *bonward]}
 
 
-# Puts Haskap's protected CAD check (check "cad", harness.cad.check) after every unit whose
-# writing step makes CAD source or a CAD model: the unit moves on only to the check, and
-# the check moves on as the unit did when it passes on the current candidate; a failed
-# check sends the work back to the unit within its rounds (the revisions of the review of
-# that step, else 1), and then ends unverified. A unit whose builder disputes the failed
-# check with a reason, committing nothing (cad_disputed, harness.loop.steps), goes to the
-# step that reviews its work in 3D, who decides; with no such step it moves on as a passed
-# check would, and the person decides on Approve (harness.decide.completeness: disputed).
-# Added by the compiler, never by a record: no workflow can leave it out. Changes states in
-# place.
+# Puts Haskap's protected CAD check after every writing unit whose artifacts declare it. The
+# unit moves on only to the check; failure sends it back within its rounds, then ends unverified.
+# A disputed failure goes to the declared CAD reviewer, else onward for the person to decide.
 def _cad_checks(us: list[list[dict]], names: list[str], states: dict, steps: list[dict]) -> None:
+    from harness.workflow import artifacts
+
     for k, u in enumerate(us):
-        if not any(s.get("mode") == "write" and {str(o.get("kind")) for o in s.get("outputs")
-                                                   or ()} & CAD_KINDS for s in u):
+        if "cad" not in artifacts.checks_for(u):
             continue
         name = names[k]
         ids = {s["id"] for s in u}
@@ -333,8 +318,8 @@ def _cad_checks(us: list[list[dict]], names: list[str], states: dict, steps: lis
                or (t.get("if") or "").startswith(("not ", "step_output_missing"))]
         onward = [t for t in head if t not in own]
         check = name + CAD_SUFFIX
-        seen = next((s["id"] for s in steps if s.get("mode") == "review" and s.get("cad_view")
-                     and s.get("of") in ids), "")
+        seen = next((s["id"] for s in steps if s.get("mode") == "review"
+                     and "cad_view" in reviewers_of(steps, s) and s.get("of") in ids), "")
         at = next((names[j] for j, v in enumerate(us) if any(s["id"] == seen for s in v)), "")
         disputed = ([{"if": "cad_disputed", "to": at}] if at else
                     [{"if": "cad_disputed & " + t["if"], "to": t["to"]} if "if" in t else
@@ -344,6 +329,55 @@ def _cad_checks(us: list[list[dict]], names: list[str], states: dict, steps: lis
             {"if": "blocker_open", "to": "blocked"},
             {"if": "not cad_check_passed & step_rounds_left", "to": name},
             {"if": "not cad_check_passed", "to": "unverified"}, *onward]}
+
+
+# Builds an offline rendering check adapter for an artifact kind's declared check id.
+def _render_checks(check_id: str):
+    def apply(us: list[list[dict]], names: list[str], states: dict, steps: list[dict]) -> None:
+        from harness.workflow import artifacts
+
+        for k, u in enumerate(us):
+            if check_id not in artifacts.checks_for(u):
+                continue
+            name = names[k]
+            ids = {s["id"] for s in u}
+            rounds = next((int(s.get("revisions") or 0) for s in steps
+                           if s.get("mode") == "review" and s.get("of") in ids), 0) or 1
+            head = states[name]["next"]
+            own = [t for t in head if t.get("to") in ("blocked", name)
+                   or (t.get("if") or "").startswith(("not ", "step_output_missing"))]
+            onward = [t for t in head if t not in own]
+            check = name + "-" + check_id
+            states[name]["next"] = own + [{"else": check}]
+            states[check] = {"action": "check", "check": check_id, "rounds": rounds, "next": [
+                {"if": "blocker_open", "to": "blocked"},
+                {"if": "not verified & step_rounds_left", "to": name},
+                {"if": "not verified", "to": "unverified"}, *onward]}
+    return apply
+
+
+# Existing check adapters by the id artifact kinds declare. A new kind needs no compiler branch.
+CHECK_ADAPTERS = {"cad": _cad_checks, "proofs": _proof_rerun,
+                  "latex": _render_checks("latex"), "diagram": _render_checks("diagram"),
+                  "figure": _render_checks("figure")}
+
+
+# Runs each declared check's compiler adapter, in registry order. Changes states in place.
+def _artifact_checks(us: list[list[dict]], names: list[str], states: dict, steps: list[dict]) -> None:
+    from harness.workflow import artifacts
+
+    declared = artifacts.checks_for(steps)
+    for check, adapter in CHECK_ADAPTERS.items():
+        if check in declared:
+            adapter(us, names, states, steps)
+
+
+# Returns: The reviewer adapter ids the step review's reviewed writer declares.
+def reviewers_of(steps: list[dict], review: dict) -> set[str]:
+    from harness.workflow import artifacts
+
+    writer = next((s for s in steps if s.get("id") == review.get("of")), None)
+    return artifacts.reviewers_for([writer] if writer is not None else [])
 
 
 # Returns: What each kind of end of the machine means, for the ends it has.
@@ -360,8 +394,8 @@ def outcomes(loop: dict) -> dict[str, str]:
 #   checks and says of it (label, agent, its name, mode, inputs, outputs, the step it
 #   reviews and the agent's instructions).
 def step_table(steps: list[dict]) -> dict[str, dict]:
-    keys = ("label", "agent", "agent_name", "mode", "inputs", "outputs", "of", "instructions",
-            "context", "cad_view")
+    keys = ("id", "label", "agent", "agent_name", "mode", "inputs", "outputs", "of",
+            "instructions", "context", "cad_view")
     return {s["id"]: {k: s.get(k) for k in keys if s.get(k) not in (None, "")} for s in steps}
 
 
@@ -428,6 +462,7 @@ def _ports(steps: list[dict], stack: list[str], bps: dict) -> tuple[list[str], l
 # Returns: harness.workflow.blueprints.Blueprint.
 # Errors: pydantic ValidationError for steps whose machine Haskap will not run.
 def blueprint(steps: list[dict], stack=()):
+    from harness.workflow import artifacts
     from harness.workflow import blueprints as bp
 
     loop = machine(steps)
@@ -451,12 +486,11 @@ def blueprint(steps: list[dict], stack=()):
                     *({"artifact": a} for a in gives)],
         "roles": roles,
         "completion": ["Every step finished and Haskap's checks passed."],
-        # A code change is reviewed independently before Haskap's final checks — but a CAD
-        # candidate is not: it is a parametric model its own CAD Reviewer judges in 3D and
-        # Haskap's CAD check measures, which the code reviewers cannot review.
+        # Shared code review runs only where an artifact kind declares it; other kinds
+        # use their declared checks and reviewers.
         **({"requires": [["independent-review"]],
             "requires_why": "a change is reviewed independently before Haskap's final checks."}
-           if write and not writes_cad(steps) else {}),
+           if write and artifacts.code_review_required(steps) else {}),
         "loop": loop, "outcomes": outcomes(loop)})
 
 
@@ -483,7 +517,7 @@ def writer_slots(params: Any) -> list[str]:
 # The keys a step of parameters.steps may have.
 STEP_KEYS = frozenset({"id", "agent", "agent_name", "label", "mode", "assignment",
                        "instructions", "inputs", "outputs", "needs", "of", "revisions", "with",
-                       "when", "repeat", "context", "cad_view"})
+                       "when", "repeat", "context", "cad_view", "parameters"})
 
 
 # Checks parameters.steps as a run takes them (whatever made them: a saved workflow, a

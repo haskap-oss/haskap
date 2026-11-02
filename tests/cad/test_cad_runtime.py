@@ -4,14 +4,11 @@
 # The preflight states are made with stand-in folders (an empty toolchains folder, a folder
 # whose Python cannot run the kernel, one without the viewer) and, for "ready" and the
 # licence scan, the real installed CAD tools (the `cad` fixture: skipped without them, failed
-# with HASKAP_CAD_TESTS set). The scan must find nothing OCCT-, LGPL- or GPL-licensed in the
-# installed tree, and must find each such part in a stand-in tree. ./setup.sh is run on a bare
-# copy with a stand-in sudo, as tests/installation/test_setup_cli.py does. Nothing is
-# downloaded or built here.
+# with HASKAP_CAD_TESTS set). The declared policy permits upstream weak-copyleft and font cases;
+# plain strong copyleft and unknown items must still be found. Nothing is downloaded or built here.
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,12 +18,7 @@ import pytest
 from tests.support.cad_world import cad_fixture  # noqa: F401 - the `cad` fixture
 
 ROOT = Path(__file__).resolve().parents[2]
-# Prints numpy's BLAS and LAPACK and what Text without a font raises.
-_NO_BLAS_NO_FONT = ("import numpy, smlibpy\n"
-                    "cfg = numpy.show_config(mode='dicts')['Build Dependencies']\n"
-                    "print(cfg['blas'].get('name'), cfg['lapack'].get('name'))\n"
-                    "try:\n    smlibpy.Text('A', 5)\nexcept Exception as e:\n"
-                    "    print('Text:', type(e).__name__)\n")
+_TEXT = "import build123d\nprint('Text:', build123d.Text('A', 5).wrapped is not None)\n"
 
 
 # Points the toolchains folder at an empty one of the test's own.
@@ -57,12 +49,9 @@ def _stand_in(python_says: str, code: int, *, viewer: bool = True) -> Path:
     return home
 
 
-# Not installed: the preflight says so and that ./setup.sh repairs the installation, adding what
-# the build needs when the computer lacks it (a compiler, the C headers of Python); the setup page
-# and `setup status` show the same.
+# Not installed: the preflight says so and that ./setup.sh repairs the installation; the setup
+# page and `setup status` show the same. Wheel installation has no compiler/header prerequisite.
 def test_not_installed_says_what_to_run(monkeypatch, tmp_path):
-    import sysconfig
-
     from harness import install
     from harness.cad import runtime
 
@@ -72,21 +61,12 @@ def test_not_installed_says_what_to_run(monkeypatch, tmp_path):
     assert pre["detail"].startswith("CAD tools: not installed. Run ./setup.sh to repair the "
                                     "installation."), pre["detail"]
     assert pre["fix"] == "./setup.sh"
+    assert "compiler" not in pre["detail"] and "Python.h" not in pre["detail"]
+    assert not hasattr(runtime, "missing_compilers") and not hasattr(runtime, "missing_headers")
     [c] = [c for c in install.components() if c.id == "cad"]
     assert (c.state, c.required, c.installable) == ("missing", False, True)
     assert c.detail.startswith("Not installed. Run ./setup.sh to repair"), c.detail
     assert "when asked" not in c.feature and "opt_in" not in c.view()
-    import shutil
-
-    real = shutil.which
-    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None
-                        if name in ("cc", "gcc", "c++", "g++") else real(name, *a, **k))
-    monkeypatch.setattr(sysconfig, "get_paths", lambda *a, **k: {"include": str(tmp_path)})
-    assert runtime.missing_headers() == ["Python.h"]
-    pre = runtime.preflight()
-    assert "a C and C++ compiler (sudo apt install gcc g++)" in pre["detail"], pre["detail"]
-    assert "the C headers of Python (sudo apt install python3." in pre["detail"], pre["detail"]
-    assert "./setup.sh installs them with apt" in pre["detail"] and pre["fix"] == "./setup.sh"
 
 
 # Broken: a folder marked installed whose Python cannot run the kernel, or without the viewer,
@@ -95,7 +75,7 @@ def test_a_broken_installation_says_why(monkeypatch, tmp_path):
     from harness.cad import runtime
 
     _empty_toolchains(monkeypatch, tmp_path)
-    _stand_in("ImportError: libsmlib.so: cannot open shared object file", 1)
+    _stand_in("ImportError: libTKBRep.so: cannot open shared object file", 1)
     pre = runtime.preflight()
     assert pre["state"] == "broken", pre
     assert pre["detail"].startswith("CAD tools: broken (its Python could not use the kernel")
@@ -107,87 +87,112 @@ def test_a_broken_installation_says_why(monkeypatch, tmp_path):
     assert runtime.preflight()["detail"].startswith("CAD tools: broken (the viewer files")
 
 
-# Ready: the installed CAD tools run the kernel; their tree holds only permissive components
-# (no OCCT library, no libquadmath, libgfortran or OpenBLAS, no LGPL, GPL or OFL text, no font),
-# numpy is built without BLAS, and Text has no bundled font.
-def test_the_installed_cad_tools_are_ready_and_only_permissive(cad):
+# Ready: the installed CAD tools run the kernel, satisfy the declared policy, keep upstream
+# fonts and notice texts, and can draw Text with the bundled font.
+def test_the_installed_cad_tools_are_ready_and_satisfy_the_declared_policy(cad):
+    import json
+
     from harness.cad import licences, runtime
 
     pre = runtime.preflight()
     assert pre["state"] == "ready" and pre["detail"] == "CAD tools: ready."
-    assert pre["versions"]["smlibpy"] == "0.3.5" and pre["versions"]["numpy"] == "2.5.4"
+    expected = {"build123d": "0.13.0", "cadquery-ocp-novtk": "8.0.1.1.0",
+                "bd-warehouse": "0.4.0", "numpy": "2.5.4"}
+    assert {k: pre["versions"][k] for k in expected} == expected
     meta = runtime.info(cad.home)
     assert licences.scan(cad.home, meta["viewer_licences"]) == []
     assert meta["viewer_licences"] == {"n8ao": "ISC", "postprocessing": "Zlib", "three": "MIT",
                                        "three-cad-viewer": "MIT"}
     site = next(cad.home.glob("python/lib/python3*/site-packages"))
-    assert not (site / "smlibpy" / "fonts").exists() and not (site / "smlibpy" / "mcp").exists()
-    assert not list(site.glob("numpy.libs")), "a PyPI numpy wheel's bundled libraries"
-    probe = subprocess.run([str(cad.python), "-I", "-c", _NO_BLAS_NO_FONT],
+    assert any(p.suffix.lower() in licences.FONT_SUFFIXES for p in site.rglob("*") if p.is_file())
+    notices = json.loads((cad.home / "licences" / "notices.json").read_text())
+    assert notices["policy"] == licences.POLICY_FILE and notices["components"]
+    assert all(row["texts"] for row in notices["components"])
+    probe = subprocess.run([str(cad.python), "-I", "-c", _TEXT],
                            capture_output=True, text=True, timeout=120, check=False)
     assert probe.returncode == 0, probe.stderr
-    assert probe.stdout.splitlines()[0] in ("none none", "None None")
-    assert probe.stdout.splitlines()[1].startswith("Text: ")
+    assert probe.stdout.splitlines()[0] == "Text: True"
 
 
-# The scan finds each kind of part that is not permissive in a stand-in tree: an LGPL
-# distribution, libquadmath and an OCCT library, a GPL licence text and a font.
-def test_the_licence_scan_finds_what_is_not_permissive(tmp_path):
+# The declared policy permits upstream weak copyleft, runtime exceptions, OFL fonts and the
+# numerical native libraries. Plain GPL/AGPL, unknown declarations and unknown native libs fail.
+def test_the_licence_scan_enforces_the_declared_upstream_policy(tmp_path):
+    import json
+
     from harness.cad import licences
 
     site = tmp_path / "python" / "lib" / "python3.12" / "site-packages"
-    (site / "fake-1.0.dist-info").mkdir(parents=True)
-    (site / "fake-1.0.dist-info" / "METADATA").write_text(
-        "Metadata-Version: 2.4\nName: fake\nLicense-Expression: MIT AND LGPL-2.1-or-later\n")
-    (site / "ok-1.0.dist-info").mkdir()
-    (site / "ok-1.0.dist-info" / "METADATA").write_text(
-        "Name: ok\nClassifier: License :: OSI Approved :: MIT License\n")
-    (site / "ok-1.0.dist-info" / "LICENSE").write_text("GNU GENERAL PUBLIC LICENSE Version 3\n")
+    declarations = {
+        "fake-1.0": "GPL-3.0-only",
+        "unknown-1.0": "LicenseRef-Unknown",
+        "weak-1.0": "LGPL-2.1-or-later",
+        "runtime-1.0": "GPL-3.0-only WITH GCC-exception-3.1",
+        "ok-1.0": "MIT",
+    }
+    for name, expression in declarations.items():
+        dist = site / f"{name}.dist-info"
+        dist.mkdir(parents=True)
+        (dist / "METADATA").write_text(
+            f"Metadata-Version: 2.4\nName: {name}\nLicense-Expression: {expression}\n")
+    (site / "weak-1.0.dist-info" / "LICENSE").write_text("GNU LESSER GENERAL PUBLIC LICENSE\n")
+    (site / "weak-1.0.dist-info" / "NOTICE").write_text("Mozilla Public License 2.0\n")
+    (site / "weak-1.0.dist-info" / "FONT-LICENSE").write_text("SIL OPEN FONT LICENSE\n")
+    (site / "runtime-1.0.dist-info" / "LICENSE").write_text(
+        "GCC RUNTIME LIBRARY EXCEPTION\n\nGNU GENERAL PUBLIC LICENSE\n")
+    (site / "ok-1.0.dist-info" / "LICENSE").write_text("GNU GENERAL PUBLIC LICENSE\n")
+    (site / "ok-1.0.dist-info" / "AGPL").write_text("GNU AFFERO GENERAL PUBLIC LICENSE\n")
     (site / "numpy.libs").mkdir()
-    (site / "numpy.libs" / "libquadmath-2284e583.so.0.0.0").write_bytes(b"\x7fELF")
+    for name in ("libquadmath-2284e583.so.0.0.0", "libgfortran.so.5", "libopenblas.so.0"):
+        (site / "numpy.libs" / name).write_bytes(b"\x7fELF")
     (site / "occ").mkdir()
     (site / "occ" / "libTKernel.so.8.0.1").write_bytes(b"\x7fELF")
+    (site / "occ" / "liboccCustom.so").write_bytes(b"\x7fELF")
     (site / "fonts").mkdir()
     (site / "fonts" / "Lato-Regular.ttf").write_bytes(b"\0\1\0\0")
-    found = " | ".join(licences.scan(tmp_path, {"viewer-x": "GPL-3.0"}))
-    for part in ("fake-1.0.dist-info declares the licence LGPL-2.1-or-later",
+    found = " | ".join(licences.scan(tmp_path, {"viewer-x": "GPL-3.0-only"}))
+    for part in ("fake-1.0.dist-info declares the licence GPL-3.0-only",
+                 "unknown-1.0.dist-info declares the licence LicenseRef-Unknown",
                  "ok-1.0.dist-info/LICENSE holds a GNU GENERAL PUBLIC LICENSE text",
-                 "libquadmath-2284e583.so.0.0.0 is a library that is not permissive",
-                 "libTKernel.so.8.0.1 is a library that is not permissive",
-                 "Lato-Regular.ttf is a font file", "viewer package viewer-x"):
+                 "ok-1.0.dist-info/AGPL holds a GNU AFFERO GENERAL PUBLIC LICENSE text",
+                 "liboccCustom.so is a native library outside the declared policy",
+                 "viewer package viewer-x"):
         assert part in found, part
-    assert "ok-1.0.dist-info declares" not in found
+    for allowed in ("weak-1.0.dist-info declares", "runtime-1.0.dist-info declares",
+                    "GNU LESSER GENERAL PUBLIC LICENSE", "Mozilla Public License",
+                    "SIL OPEN FONT LICENSE", "libquadmath", "libgfortran", "libopenblas",
+                    "libTKernel.so.8.0.1", "Lato-Regular.ttf"):
+        assert allowed not in found, allowed
+    assert not licences.forbidden_library("libTKBRep")
+    assert licences.forbidden_library("liboccCustom")
+
+    notices = json.loads(licences.write_notices(tmp_path, {"viewer-x": "GPL-3.0-only"}).read_text())
+    runtime = next(row for row in notices["components"] if row["name"] == "runtime-1.0")
+    assert runtime["licences"] == ["GCC-exception-3.1", "GPL-3.0-only"]
+    assert runtime["texts"] and all((tmp_path / path).is_file() for path in runtime["texts"])
+    assert any(row["name"] == "viewer-x" for row in notices["components"])
 
 
-# The installer refuses a source that is not the pinned one, a download whose sha256 differs
-# (keeping nothing), and a computer without a compiler (naming the packages).
-def test_the_installer_refuses_what_is_not_pinned(monkeypatch, tmp_path):
+# The installer consumes only the complete hash-pinned wheel lock (no source-build or compiler
+# path), and a download whose sha256 differs is refused without keeping it.
+def test_the_installer_uses_the_wheel_lock_and_refuses_a_bad_download(tmp_path):
     from harness.cad import install as cad_install
     from harness.cad import runtime
     from harness.runtime.toolchain_install import InstallError
 
-    src = tmp_path / "smlibpy-0.3.5"
-    (src / "src" / "smlibpy" / "fonts").mkdir(parents=True)
-    (src / "src" / "smlibpy" / "mcp").mkdir()
-    (src / "pyproject.toml").write_text('license = "MIT AND Apache-2.0 AND GPL-3.0"\n')
-    with pytest.raises(InstallError, match="pyproject.toml is not the pinned one"):
-        cad_install._strip_smlibpy(src, ["src/smlibpy/fonts", "src/smlibpy/mcp"])
-    with pytest.raises(InstallError, match="no folder src/smlibpy/nothing"):
-        cad_install._strip_smlibpy(src, ["src/smlibpy/nothing"])
+    declared = runtime.declared()
+    assert declared["requirements"] == "config/cad/requirements.txt"
+    lock = (ROOT / declared["requirements"]).read_text()
+    for name, version in (("build123d", "0.13.0"), ("cadquery-ocp-novtk", "8.0.1.1.0"),
+                          ("bd-warehouse", "0.4.0"), ("numpy", "2.5.4")):
+        assert f"{name}=={version}" in lock
+    source = Path(cad_install.__file__).read_text()
+    assert '"--require-hashes", "--only-binary", ":all:", "-r"' in source
+    assert "missing_compilers" not in source and "missing_headers" not in source
     blob = tmp_path / "numpy-2.5.4.tar.gz"
     blob.write_bytes(b"not the pinned numpy")
     with pytest.raises(InstallError, match="not the pinned"):
         cad_install._fetch(blob.as_uri(), "0" * 64, tmp_path / "downloads")
     assert not [p for p in (tmp_path / "downloads").rglob("*") if p.is_file()]
-    _empty_toolchains(monkeypatch, tmp_path)
-    monkeypatch.setattr(runtime, "missing_compilers", lambda: ["cc", "c++"])
-    with pytest.raises(InstallError, match="run ./setup.sh, which installs them with apt "
-                                           r"\(or: sudo apt install gcc g\+\+\)"):
-        cad_install.install_cad()
-    monkeypatch.setattr(runtime, "missing_compilers", list)
-    monkeypatch.setattr(runtime, "missing_headers", lambda: ["Python.h"])
-    with pytest.raises(InstallError, match="C headers of the Python Haskap runs on"):
-        cad_install.install_cad()
 
 
 # Makes a stand-in CAD tools folder whose Python answers the preflight's kernel check as the
@@ -197,7 +202,7 @@ def _ready_stand_in() -> Path:
 
     home = _stand_in("", 0)
     (home / "python" / "bin" / "python").write_text(
-        "#!/bin/sh\necho '{\"numpy\": \"2.5.4\", \"smlibpy\": \"0.3.5\", \"volume\": 6.0, "
+        "#!/bin/sh\necho '{\"numpy\": \"2.5.4\", \"build123d\": \"0.13.0\", \"volume\": 6.0, "
         "\"valid\": true}'\n")
     # The CAD reference the installer builds with them (an empty stand-in index).
     (home / reference.DIR).mkdir()
@@ -235,8 +240,8 @@ def test_a_default_setup_installs_the_cad_tools_and_status_lists_them(monkeypatc
     assert setup_cli._run(args) == 0
     assert "cad" in asked and asked[0] == "node", asked
     first = capsys.readouterr().out
-    assert "  CAD tools (The CAD design workflow) ..." in first and "cad installed" in first
-    assert "ok  CAD tools (The CAD design workflow)" in first, first
+    assert "  CAD tools (The Design a CAD part workflow) ..." in first and "cad installed" in first
+    assert "ok  CAD tools (The Design a CAD part workflow)" in first, first
     asked.clear()
     assert setup_cli._run(args) == 0
     assert "cad" not in asked, "a second run finds the CAD tools installed"
@@ -248,87 +253,3 @@ def test_a_default_setup_installs_the_cad_tools_and_status_lists_them(monkeypatc
     cad, node = status["cad"], status["node"]
     assert cad["state"] == "ready" and cad["installable"] and not cad["required"], cad
     assert set(cad) == set(node), "the same fields as a toolchain's: no opt-in"
-
-
-# Every ./setup.sh asks apt for the C and C++ compiler the CAD tools are built with together with
-# its other system packages (curl here, so nothing is downloaded), and refuses with the same words
-# when the computer has no sudo; --required-only (no CAD tools built) does not ask for the
-# compiler; --with-cad is no option.
-@pytest.mark.parametrize("args", [[], ["--required-only"], ["--with-cad"], ["no-sudo"]])
-def test_setup_sh_installs_the_compilers_with_apt(tmp_path, args):
-    if not Path("/etc/debian_version").exists():
-        pytest.skip("setup installs system packages on Debian and Ubuntu")
-    from tests.installation.test_setup_cli import _bare_checkout, _path_without
-
-    root = _bare_checkout(tmp_path)
-    path = _path_without(tmp_path, "cc", "c++", "curl")
-    for cmd in ("cc", "c++", "gcc", "g++"):
-        assert not (Path(path) / cmd).exists()
-    asked = tmp_path / "sudo-asked"
-    if args != ["no-sudo"]:
-        sudo = Path(path) / "sudo"
-        sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\n[ \"$1\" = -v ] && exit 0\nexit 1\n")
-        sudo.chmod(0o755)
-    out = subprocess.run(["bash", str(root / "setup.sh"), "--no-start",
-                          *(a for a in args if a != "no-sudo")], cwd=tmp_path,
-                         stdin=subprocess.DEVNULL, env={"PATH": path, "HOME": str(tmp_path / "home")},
-                         capture_output=True, text=True, timeout=60, check=False)
-    assert out.returncode == 1, out.stdout + out.stderr
-    if args == ["--with-cad"]:
-        assert "Unknown option: --with-cad" in out.stderr and not asked.exists()
-    elif args == ["--required-only"]:
-        assert "Installing curl with apt" in out.stdout, out.stdout + out.stderr
-        assert "gcc" not in out.stdout + out.stderr
-    elif args == ["no-sudo"]:
-        assert ("Installing curl gcc g++ needs sudo, which this computer does not have. As root, "
-                "run\n  apt-get update && apt-get install -y curl gcc g++") in out.stderr, out.stderr
-    else:
-        assert "Installing curl gcc g++ with apt" in out.stdout, out.stdout + out.stderr
-        assert asked.read_text().splitlines()[:2] == ["-v", "apt-get update -qq"]
-    assert os.path.exists(root / "setup.sh")
-
-
-# When .venv runs on a Python without its C headers (a system Python without its -dev package),
-# ./setup.sh asks apt for them, as for its other system packages; with --required-only (no CAD
-# tools built) it does not. uv and .venv are stand-ins that are found installed, so nothing is
-# downloaded; the stand-in Python has no Python.h.
-@pytest.mark.parametrize("args", [[], ["--required-only"]])
-def test_setup_sh_installs_the_python_headers_the_cad_build_needs(tmp_path, args):
-    if not Path("/etc/debian_version").exists():
-        pytest.skip("setup installs system packages on Debian and Ubuntu")
-    import yaml
-
-    from tests.installation.test_setup_cli import _bare_checkout, _path_without
-
-    root = _bare_checkout(tmp_path)
-    path = _path_without(tmp_path)
-    import shutil
-
-    for name in ("true", "tr", "realpath"):
-        (Path(path) / name).symlink_to(shutil.which(name))
-    uv = yaml.safe_load((root / "config/toolchains.yaml").read_text())["uv"]
-    home = tmp_path / "toolchains" / f"uv-{uv['version']}-x86_64-linux"
-    (home / uv["binary"]).parent.mkdir(parents=True)
-    (home / uv["binary"]).write_text("#!/bin/sh\nexit 0\n")
-    (home / uv["binary"]).chmod(0o755)
-    (home / ".haskap-sha256").write_text(uv["sha256"] + "\n")
-    py = root / ".venv" / "bin" / "python"
-    py.parent.mkdir(parents=True)
-    py.write_text("#!/bin/sh\ncase \"$*\" in *Python.h*) exit 1 ;; esac\nexit 0\n")
-    py.chmod(0o755)
-    asked = tmp_path / "sudo-asked"
-    sudo = Path(path) / "sudo"
-    sudo.write_text(f"#!/bin/sh\necho \"$*\" >> {asked}\n[ \"$1\" = -v ] && exit 0\nexit 1\n")
-    sudo.chmod(0o755)
-    out = subprocess.run(["bash", str(root / "setup.sh"), "--no-start", *args], cwd=tmp_path,
-                         stdin=subprocess.DEVNULL,
-                         env={"PATH": path, "HOME": str(tmp_path / "home"),
-                              "HASKAP_TOOLCHAINS": str(tmp_path / "toolchains")},
-                         capture_output=True, text=True, timeout=60, check=False)
-    said = out.stdout + out.stderr
-    assert "uv 0" in said and ": installed" in said, said
-    if args:
-        assert "python3.12-dev" not in said and not asked.exists(), said
-    else:
-        assert out.returncode == 1 and "Installing python3.12-dev with apt" in out.stdout, said
-        assert asked.read_text().splitlines()[:2] == ["-v", "apt-get update -qq"]

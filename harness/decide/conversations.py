@@ -700,6 +700,16 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
         return bool(sig) and rec.get("signal") != sig
     usable = [f for f in found if _ID.match(str(f.get("id") or ""))]
     placing = {f["id"] for f in usable if not f.get("origin") and open_(f)}
+    # Migration: a workflow draft (a conversation with Designer) that an earlier
+    # turn-time placement filed under a repository's or a folder's project — before
+    # drafts stopped carrying a repository — moves to the Workflow drafts folder in
+    # this same write. A person's own placement is never moved.
+    def stray_draft(f):
+        if not f.get("designer"):
+            return False
+        rec = convs.get(f["id"]) or {}
+        sig = str(rec.get("signal") or "")
+        return rec.get("project_source") == "auto" and sig.startswith(("repo:", "workspace:"))
     # A chain (a resumed run of a revision of a run) is followed to its end.
     while True:
         more = {f["id"] for f in usable if f.get("origin") and f["id"] not in placing
@@ -707,7 +717,7 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
         if not more:
             break
         placing |= more
-    todo = [f for f in usable if f["id"] in placing]
+    todo = [f for f in usable if f["id"] in placing or stray_draft(f)]
     if not todo:
         return []
 
@@ -735,6 +745,16 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
             rest = [f for f in rest if f not in ready]
         for f in order:
             rec = _entry(doc, f["id"], f.get("kind") or "session")
+            if f.get("designer") and rec.get("project_source") == "auto" \
+                    and str(rec.get("signal") or "").startswith(("repo:", "workspace:")):
+                # The migration above: the draft keeps its record, only its placement
+                # moves, to the folder every conversation with Designer belongs to.
+                rec["signal"] = "designer"
+                if by_designer is None:
+                    by_designer = _new_project(doc, "Workflow drafts", source="auto")["id"]
+                rec.update(project_id=by_designer, project_source="auto")
+                placed.append(f["id"])
+                continue
             if rec["project_source"]:
                 continue
             if f.get("origin"):

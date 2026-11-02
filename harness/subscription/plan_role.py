@@ -25,7 +25,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -759,9 +761,24 @@ async def run_role_on_plan(
         # Finished on the API path in the origin: the same answer.
         from harness.agents import resume_lineage
 
-        replayed = roles._replay(roles.finish_tool_for(response_schema),
-                                 resume_lineage.located(replay_from, found.hex),
+        origin_conv = resume_lineage.located(replay_from, found.hex)
+        replayed = roles._replay(roles.finish_tool_for(response_schema), origin_conv,
                                  Path(resume_dir) / key.hex)
+    person_note = ""
+    if replayed is None and replay_from is not None and resume_dir is not None:
+        from harness.record import interruptions
+
+        decided = interruptions.decision_for(replay_from.parent, origin_conv.name)
+        if decided is not None:
+            made, decision = decided["request"], decided["decision"]
+            interruptions.apply_decision(
+                replay_from.parent, request_id=made["id"], decision_id=decision["decision_id"],
+                new_run_id=Path(resume_dir).parent.name)
+            person_note = ("\n\nTHE PERSON ANSWERED YOUR INTERRUPTION. Your question was: "
+                           + str(made.get("question") or "") + "\nTheir decision was: "
+                           + str(decision.get("action") or "")
+                           + (". Their answer was: " + str(decision.get("answer") or "")
+                              if decision.get("answer") else "") + "\nContinue from that decision.")
     from harness.agents import answered_only
 
     if replayed is None and answered_only.ON.get():
@@ -828,6 +845,7 @@ async def run_role_on_plan(
     search_conn = search_routes.CONNECTION_OF.get(provider, "")
     own_research, search_cap = (research_tools.native_grant(research, search_conn, model)
                                 if research and search_conn else (research, None))
+    interrupt_scope = roles._interrupt_scope(role, config, resume_dir, key)
     agent = roles.build_agent(
         role=role, spec=spec, response_schema=response_schema, usage_id=usage_id or role.value,
         sandbox_root=sandbox_root, blank_env=roles.tool_blanked_env(config),
@@ -835,7 +853,7 @@ async def run_role_on_plan(
         llm=_placeholder_llm(sends_images(model, provider)), delegation=delegation,
         permissions=permissions,
         research=own_research, records=records, context=context, cad_review=cad_review,
-        dev=roles.dev_settings(config))
+        dev=roles.dev_settings(config), interrupt_scope=interrupt_scope)
     ws = Path(norepo.name) if norepo is not None else workspace
     conversation = Conversation(agent=agent, workspace=str(ws), max_iteration_per_run=1,
                                 stuck_detection=False)
@@ -924,14 +942,15 @@ async def run_role_on_plan(
         # turn's project context it was given
         # (``build_agent`` put them on its agent): never on the agent and
         # absent from the session.
-        if role not in TOOL_LESS_ROLES or delegation or research or records or context:
+        if role not in TOOL_LESS_ROLES or delegation or research or records or context or interrupt_scope:
             # The conversation's id as the hook's session, so each guard
             # record joins this call's span (``conversation_id``) the way an
             # API call's records do; and its run and role.
             hooks = HookManager(config=roles.pathguard_hooks(
                 config_path, sandbox_root, hook_log, read_only=reads_only,
                 run_id=run_id, role=role.value), working_dir=str(ws), session_id=str(key))
-            tools_socket = Path("/tmp") / f"haskap-tools-{uuid.uuid4().hex[:16]}.sock"
+            socket_root = Path(os.environ.get("HASKAP_TOOLS_SOCKET_ROOT", "/tmp")) if sys.platform == "darwin" else Path("/tmp")
+            tools_socket = socket_root / f"haskap-tools-{uuid.uuid4().hex[:16]}.sock"
             from harness.context.continuity import JOURNAL
 
             server = ToolServer(conversation, socket_path=tools_socket, hooks=hooks,
@@ -1084,6 +1103,7 @@ async def run_role_on_plan(
                                     else "the run paused at a plan limit")
             else:
                 text = message
+            text += person_note
             if plan.resumed or plan.handoff:
                 # A browser role's session is a new one, on the same revision:
                 # what it already recorded, and where the page is now.
@@ -1261,6 +1281,14 @@ async def run_role_on_plan(
                         save(turned_off=out["turned_off"])
                 spent += int(out.get("requests") or 0)
                 plan.add_usage(out)
+                if resume_dir is not None:
+                    from harness.record import interruptions
+
+                    person = next((r for r in interruptions.pending(Path(resume_dir).parent)
+                                   if r.get("conversation_id") == key.hex), None)
+                    if person is not None:
+                        save(status="paused")
+                        raise interruptions.PersonPaused(person, key.hex)
                 if refused_search and research_tools.search_required(own_research or research):
                     # Search this research needs was refused: never finished from
                     # the repository alone; the run waits for the person.

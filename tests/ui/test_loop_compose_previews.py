@@ -3,9 +3,9 @@
 #   real page with no model request.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Measured optimization hands its candidate to Quality refinement, which keeps its fixed
-# evaluator; Delegated research and preparation hands its plan to Long-horizon project;
-# and Research and preparation before a loop that takes no plan is refused beside it
+# Improve a measured result hands its candidate to Refine against a rubric, which keeps its fixed
+# evaluator; Delegated research and preparation hands its plan to Build in milestones;
+# and Plan a change before a loop that takes no plan is refused beside it
 # with that loop's reason.
 # HASKAP_TEST_SHOTS names a directory for screenshots.
 
@@ -36,8 +36,8 @@ def _add(page, bid: str) -> None:
             " document.getElementById('stack-add').click(); return 1")
 
 
-# Quality refinement added after Measured optimization receives its candidate and keeps
-# the fixed evaluator from Measured optimization, with readable, non-overlapping labels.
+# Refine against a rubric added after Improve a measured result receives its candidate and keeps
+# the fixed evaluator from Improve a measured result, with readable, non-overlapping labels.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_refinement_after_optimisation_is_drawn_keeping_the_fixed_evaluator(team, tmp_path,  # noqa: F811
                                                                            size):
@@ -54,9 +54,9 @@ def test_refinement_after_optimisation_is_drawn_keeping_the_fixed_evaluator(team
         cards = page.js("return Object.fromEntries([...document.querySelectorAll("
                         "'#plan-graph-host .g-node[data-node^=\"io:quality-refinement:in:\"]')]"
                         ".map(n => [n.dataset.node, n.textContent]))")
-        assert "From Measured optimization" in cards["io:quality-refinement:in:candidate"], cards
+        assert "From Improve a measured result" in cards["io:quality-refinement:in:candidate"], cards
         kept = cards["io:quality-refinement:in:evaluator"]
-        assert kept.startswith("Fixed evaluator") and "Kept from Measured optimizat" in kept, kept
+        assert kept.startswith("Fixed evaluator") and "Kept from Improve a measured result" in kept, kept
         assert not _overlaps(_labels(page)), _overlaps(_labels(page))
         for r in g["read"]:
             assert r["op"] >= 0.99 and r["contrast"] >= 4.5, r
@@ -66,7 +66,7 @@ def test_refinement_after_optimisation_is_drawn_keeping_the_fixed_evaluator(team
         page.quit()
 
 
-# Research and preparation with its Use helpers option, added before Long-horizon project,
+# Plan a change with its Use helpers option, added before Build in milestones,
 # hands its plan on through a hand-off edge, with no overlapping labels.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_delegated_research_hands_its_plan_to_long_horizon_in_the_preview(team, tmp_path, size):  # noqa: F811
@@ -86,8 +86,8 @@ def test_delegated_research_hands_its_plan_to_long_horizon_in_the_preview(team, 
         page.quit()
 
 
-# Research and preparation added before Quality refinement is refused beside it because
-# Quality refinement takes no plan; the plan graph is disabled and the stack is not
+# Plan a change added before Refine against a rubric is refused beside it because
+# Refine against a rubric takes no plan; the plan graph is disabled and the stack is not
 # changed.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_research_before_a_loop_that_takes_no_plan_is_refused_beside_it(team, tmp_path, size):  # noqa: F811
@@ -101,7 +101,7 @@ def test_research_before_a_loop_that_takes_no_plan_is_refused_beside_it(team, tm
                 " return 1", timeout=60)
         bad = {r["id"]: r["why"] for r in _rows(page) if r["bad"]}
         assert list(bad) == ["prepare"], bad
-        assert bad["prepare"].startswith("Its plan has no use here: Quality refinement does not "
+        assert bad["prepare"].startswith("Its plan has no use here: Refine against a rubric does not "
                                          "take a plan (it produces one version"), bad
         assert page.js("return document.getElementById('view-plan-graph').disabled") is True
         assert page.js(f"return setupCache.get('{sid}').choice.stack") == stack

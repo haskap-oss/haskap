@@ -4,6 +4,9 @@ name: Task Planner
 class: Plan
 group: Planning
 executor: conversation.spec
+web_search: auto
+communication: handoffs
+interrupts: asks
 purpose: Answers questions about the project and asks until your request is one clear task, then proposes how to run it.
 useful_when: In every conversation, before a run.
 runs: In the conversation, before the run.

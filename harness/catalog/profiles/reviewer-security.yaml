@@ -4,6 +4,9 @@ name: Security reviewer
 class: Inspect
 group: Review
 executor: pipeline.review.security
+web_search: "off"
+communication: blind
+interrupts: silent
 purpose: Examines the candidate for security problems and reports findings with supporting evidence.
 useful_when: Every candidate, in every build workflow.
 runs: Every candidate, every round.

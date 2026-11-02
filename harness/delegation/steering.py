@@ -40,12 +40,22 @@ def append(run_dir: Path, action: str, **fields) -> dict:
     if action not in ACTIONS:
         raise ValueError(f"unknown steering action {action!r}")
     text = str(fields.get("text") or "")[:4000]
-    if action in ("note", "redirect_helper", "revision") and not text.strip():
+    annotation = fields.get("annotation") if isinstance(fields.get("annotation"), dict) else None
+    board_post = fields.get("board_post") if isinstance(fields.get("board_post"), dict) else None
+    if action in ("note", "redirect_helper", "revision") and not text.strip() and annotation is None:
         raise ValueError("say what the run should know")
     if action in ("stop_helper", "redirect_helper") and not str(fields.get("node_id") or ""):
         raise ValueError("name the helper")
+    if annotation is not None and len(json.dumps(annotation)) > 60000:
+        raise ValueError("the annotation is too large")
+    if board_post is not None and len(json.dumps(board_post)) > 60000:
+        raise ValueError("the board post is too large")
     rec = {"at": time.time(), "action": action, "node_id": str(fields.get("node_id") or ""),
            "text": text, "by": str(fields.get("by") or "")[:200]}
+    if annotation is not None:
+        rec["annotation"] = annotation
+    if board_post is not None:
+        rec["board_post"] = board_post
     p = Path(run_dir) / FILE
     with open(p, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec, sort_keys=True) + "\n")
@@ -76,6 +86,8 @@ class Steering:
         self.run_dir, self.tree, self.audit = Path(run_dir), tree, audit
         self.applied = 0
         self.notes: list[str] = []
+        self.annotations: list[dict] = []
+        self.board_posts: list[dict] = []
 
     # Applies the steering records written since the last call: stop and redirect
     # cancel the helper in the tree (a redirect also sets its error to the
@@ -101,6 +113,10 @@ class Steering:
                 outcome = "applied" if ok else "no such running helper"
             elif action == "note":
                 self.notes.append(text)
+                if isinstance(r.get("annotation"), dict):
+                    self.annotations.append(r["annotation"])
+                if isinstance(r.get("board_post"), dict):
+                    self.board_posts.append(r["board_post"])
             elif action == "revision":
                 outcome = "recorded; a change of scope, permissions or spending needs approval"
             if self.audit is not None:
@@ -111,10 +127,18 @@ class Steering:
 
     # Returns: The notes block a role call starting now is told first, or "".
     def preface(self) -> str:
-        if not self.notes:
+        if not self.notes and not self.annotations and not self.board_posts:
             return ""
-        return ("NOTES FROM THE PERSON RUNNING THIS (they apply to your work; they do not "
+        text = ("NOTES FROM THE PERSON RUNNING THIS (they apply to your work; they do not "
                 "change what you may do):\n" + "\n".join(f"- {n}" for n in self.notes) + "\n\n")
+        if self.annotations:
+            text += ("ANNOTATIONS FROM THE PERSON (each anchor's artifact and version are "
+                     "recorded; all anchors belong to the note):\n"
+                     + "\n".join(json.dumps(a, sort_keys=True) for a in self.annotations) + "\n\n")
+        if self.board_posts:
+            text += ("TYPED POSTS FROM THE PERSON ON THE SHARED BOARD:\n"
+                     + "\n".join(json.dumps(p, sort_keys=True) for p in self.board_posts) + "\n\n")
+        return text
 
     # Applies new instructions every POLL_SECONDS until cancelled; errors are
     # ignored.

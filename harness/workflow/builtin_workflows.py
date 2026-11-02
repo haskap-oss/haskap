@@ -1,5 +1,5 @@
 # harness/workflow/builtin_workflows.py
-# Purpose: Haskap's own workflows made agent by agent (CAD design): their records, whether this computer can run them, and their lines for the Task Planner.
+# Purpose: Haskap's own workflows made agent by agent (Design a CAD part): their records, whether this computer can run them, and their lines for the Task Planner.
 # Used by: harness.agents.spec (custom_set, recommendation_from), harness.ui.server (setup),
 #   harness.workflow.custom_workflows (to_parameters), harness.workflow.composed (name_of),
 #   harness.workflow.v4 (snapshot_problems), harness.ui.plan_view (workflow_words),

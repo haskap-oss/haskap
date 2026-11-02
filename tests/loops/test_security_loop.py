@@ -1,5 +1,5 @@
 # tests/loops/test_security_loop.py
-# Purpose: The Security testing workflow runs end to end on the loop engine, with Haskap's proofs
+# Purpose: The Test security workflow runs end to end on the loop engine, with Haskap's proofs
 #   re-run on real sealed copies of the application: the Attackers' proofs reproduce on the
 #   started copy, a non-reproducing finding is dropped, the proven ones go to the Builder as
 #   failing tests, the Builder's fix (SAFE mode) clears them on a fresh copy, and the run reaches
@@ -24,7 +24,7 @@ from tests.support import loop_world as lw
 from tests.support import vulnerable_app as va
 
 
-# The real Security testing steps, compiled from the built-in workflow.
+# The real Test security steps, compiled from the built-in workflow.
 def _steps() -> list[dict]:
     body, problems = custom_workflows.parse(builtin_workflows.get("security-testing")["body"])
     assert body is not None, problems

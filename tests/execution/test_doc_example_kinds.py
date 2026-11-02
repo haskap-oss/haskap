@@ -236,7 +236,8 @@ def test_haskap_make_targets_are_what_their_recipes_run():
 # Every command in README, CONTRIBUTING and docs/ passes its shell syntax check and its
 # references (make targets and variables, harness subcommands and options, ./setup.sh commands)
 # against the real Makefile and argparse, without being run and without pinned CLI help;
-# more than 100 are reference-checked and at most 10 whole commands stay unknown.
+# more than 100 are reference-checked. A command no rule can check (npm, node or python3 on
+# a file) still names only scripts that exist, so a moved or deleted one fails here.
 def test_haskap_own_documentation_names_nothing_that_does_not_exist():
     files = ["README.md", "CONTRIBUTING.md",
              *sorted(str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md"))]
@@ -248,8 +249,21 @@ def test_haskap_own_documentation_names_nothing_that_does_not_exist():
     bad = [(e.file, e.line, e.text, c) for e in cmds for c in e.checks if c["ok"] is False]
     assert bad == [], bad
     assert sum(1 for e in cmds if e.verified == "reference_checked") > 100
-    unknown = [(e.file, e.line, e.text) for e in cmds if e.cls == dx.UNKNOWN and not e.fragment]
-    assert len(unknown) <= 10, unknown
+    import re
+    import shlex
+
+    missing = []
+    for e in cmds:
+        if e.cls != dx.UNKNOWN or e.fragment:
+            continue
+        try:
+            words = shlex.split(e.text, comments=True)
+        except ValueError:
+            words = e.text.split()
+        for w in words:
+            if re.fullmatch(r"[\w./*-]+\.(?:py|js|cjs|mjs|sh)", w) and not list(ROOT.glob(w)):
+                missing.append((e.file, e.line, w))
+    assert missing == [], missing
 
 
 # ------------------------------------------------------------------ checked without running

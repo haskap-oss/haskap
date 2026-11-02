@@ -1001,24 +1001,15 @@ def test_a_restricted_terminal_has_no_udp_and_no_other_transport(terminals, mode
     assert not [d for d in terminals["heard"] if mode.encode() in d]
 
 
-# An open terminal sends UDP (heard by the LAN stand-in) and binds a UDP server
-# on loopback, leaves a client's port 0 as asked, and is refused raw, SCTP,
-# UDP-Lite and packet sockets.
+# Open uses the public-address proxy, so direct datagrams and other transports are refused too.
 @needs_sandbox
-def test_an_open_terminal_sends_udp_but_no_raw_or_sctp(terminals):
+def test_an_open_terminal_has_no_udp_or_other_direct_transport(terminals):
     r = terminals["open"]
-    assert r["udp6"] == r["udp_proto"] == "made"
-    asked, got = r["udp_bind_any"]
-    assert got == ["127.0.0.1", asked], r["udp_bind_any"]
-    assert r["udp_bind_zero"] == "0.0.0.0"
-    for name in ("raw", "raw6", "sctp", "sctp_seq", "udplite", "packet"):
-        assert r[name] == "PermissionError", (name, r[name])
-    if terminals["has"]["lan"]:
-        assert r["udp_lan"] == "sent"
-        deadline = time.monotonic() + 5
-        while b"udp open" not in terminals["heard"] and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert b"udp open" in terminals["heard"]
+    for name in ("udp_lan", "quic_443", "udp6", "udp_proto", "udp_bind_any", "udp_bind_zero",
+                 "raw", "raw6", "sctp", "sctp_seq", "udplite", "packet"):
+        if name in r:
+            assert r[name] == "PermissionError", (name, r[name])
+    assert not [d for d in terminals["heard"] if b"open" in d]
 
 
 # A registry-only terminal reaches the registry over TLS naming it, while a

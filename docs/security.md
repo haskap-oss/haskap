@@ -53,22 +53,23 @@ See [Network permissions](#network-permissions).
 subscription credentials stay with their runtime outside the sandbox, and the
 GitHub token stays with the publisher. See [Credentials](#credentials).
 
-**Review is blind and independent.** Each reviewer works in a snapshot with no
-git history, branch names or author, under an opaque candidate id, and does not
-see the other reviewer's verdict. Its terminal and file editor cannot read
-another reviewer's snapshot, a builder's working copy, another call's scratch
-folder or the run's records: inside the run's sandbox Landlock lets an agent's
-tools read only their own place, Haskap's program files and the system's
-([What the kernel enforces](#what-the-kernel-enforces)). A builder can still
-read what other candidates of the run committed through the working copy's
-shared git history. A candidate is never
-reviewed by the family of its builder, or of any helper whose work the builder
-took, at any depth. For a revision candidate, which holds code that earlier
-builders wrote, a family that wrote no part of it is preferred; when no such
-family is available, the reviewer is still never from the family of the
-current builder. A reviewer's
-own helpers are evidence for its one verdict and never count as more
-independent reviews.
+**Build review is blind and independent by default.** Each reviewer works in a
+snapshot with no git history, branch names or author, under an opaque candidate
+id, and does not see the other reviewer's verdict. Its terminal and file editor
+cannot read another reviewer's snapshot, a builder's working copy, another
+call's scratch folder or the run's records: inside the run's sandbox Landlock
+lets an agent's tools read only their own place, Haskap's program files and the
+system's ([What the kernel enforces](#what-the-kernel-enforces)). A builder can
+still read what other candidates of the run committed through the working
+copy's shared git history. A workflow can set a review or judging step to a
+non-Blind Communication value, but Haskap warns that the review is no longer
+independent and records the warning. Model-family separation still applies: a
+candidate is never reviewed by the family of its builder, or of any helper whose
+work the builder took, at any depth. For a revision candidate, which holds code
+that earlier builders wrote, a family that wrote no part of it is preferred;
+when no such family is available, the reviewer is still never from the family
+of the current builder. A reviewer's own helpers are evidence for its one
+verdict and never count as more independent reviews.
 
 **Every block counts.** A reviewer's block prevents approval of that candidate
 for the round, whatever its evidence. Haskap runs the block's evidence again in
@@ -122,8 +123,8 @@ may change files there, and the path guard judges that path as a write.
 runs in the same sandbox as every agent, with the same path guard, protected
 files, network permission, credentials handling and request accounting. It
 gets only the tools it has, and in a step only those that the step's role
-allows; without **Network in commands** its commands reach only the package
-registries, with or without **Web access**. Its instructions are text after Haskap's own instructions: no
+allows; its **Downloads** setting makes its commands Offline, limited to the
+package registries or Open, with or without **Web access**. Its instructions are text after Haskap's own instructions: no
 text sets a tool, a path, a network permission or a spending authorization. A
 custom workflow is a list of steps: it cannot remove independent review, the
 final checks or your approval, and it carries no authorization. An imported
@@ -306,8 +307,8 @@ the caller's role:
   evidence in the loop's state, which are the loop's feedback.
 * A security or architecture reviewer reads its own records and its helpers', never
   the other review's or the Evaluator's.
-* The Evaluator reads all of them, except in a confirming evaluation (Quality
-  refinement's confirmation), which gets no `run_records` and a brief without
+* The Evaluator reads all of them, except in a confirming evaluation (Refine
+  against a rubric's confirmation), which gets no `run_records` and a brief without
   earlier scores.
 
 These rules decide what the tool returns. Like the review blinding, they are
@@ -484,14 +485,13 @@ a fixed set, decided by what the process is (`harness/runtime/untrusted.py`,
 * **app**: only the given addresses of an application Haskap started on this
   computer (`terminal_net.TARGETS`, `confine_net` app allow-list); every other
   address is refused, and with no address given it reaches nothing. The Attacker
-  agent of the Security testing workflow is given this mode, inside a sealed
+  agent of the Test security workflow is given this mode, inside a sealed
   network namespace (see "The sealed target" below) that makes it the whole of
   the terminal's reach. Because a process in the run sandbox cannot join a
   namespace, that terminal's shell runs on the supervisor side (the run's
   broker), sandboxed and joined to the sealed namespace.
 * **open**: the run sandbox's network, with the limits below. Only the
-  terminal of an agent with **Network in commands** gets it: a custom agent
-  with that tool, or a built-in agent whose profile has it On.
+  terminal of an agent whose effective **Downloads** setting is **Open** gets it.
 
 | What runs | Permission |
 |---|---|
@@ -501,11 +501,11 @@ a fixed set, decided by what the process is (`harness/runtime/untrusted.py`,
 | Documentation examples and documented `--help` | none |
 | git in a working copy (and any filter it names), the file editor, the archive reader | none |
 | Browser checks | browser-app |
-| An agent's terminal | none (Documentation role, and an agent with **Build CAD models**, such as the CAD Builder), open (a custom agent with Network in commands, or a built-in agent whose profile has it On), registries (every other agent) |
+| An agent's terminal | none (Downloads Offline, including Documentation and the CAD Builder), registries (Downloads Registries only), open (Downloads Open) |
 
 The run's web search setting decides none of these rows: web search and the
 page reader are Haskap's own tools ([research.md](research.md#who-may-search)),
-and **Network in commands** alone opens an agent's terminal. An agent that
+and **Downloads** alone opens an agent's terminal. An agent that
 builds CAD models has no network in its terminal without it: the CAD library
 runs only through Haskap's CAD tools, and no other CAD package can be installed
 beside the pinned one. Haskap's CAD check also refuses a model that does not
@@ -532,7 +532,7 @@ provider directly from their own sandbox ([Credentials](#credentials)).
 
 ### The sealed target
 
-Security testing tests the copy of an application Haskap starts on this
+Test security tests the copy of an application Haskap starts on this
 computer. It runs that copy, and the testing agents' terminals, inside a sealed
 network namespace: one private network namespace per run
 (`harness/runtime/sealed_net.py`). Because a process in a run's own sandbox
@@ -575,20 +575,17 @@ fresh sealed copy, the ground truth that decides which findings go on.
 
 ### Agent terminals
 
-* **none**: the Documentation role. Haskap runs the documentation's examples
+* **none**: an agent whose effective **Downloads** is **Offline**, including
+  Documentation and the CAD Builder. Haskap runs the documentation's examples
   itself, offline, and checks its links itself.
-* **registries**: every agent without **Network in commands**: each built-in
-  agent whose profile has it Off (the default) and each custom agent without
-  it, whatever its **Web access**, the
-  run's web search and Settings allow, and a terminal that no decided call
-  set (its call's record says so). `pip`, `uv` and `npm` installs work; `curl`
-  to a web page does not, and neither does a connection to another program on
-  this computer.
-* **open**: a custom agent with **Network in commands**, in a step that
-  offers it (`terminal_net.decide`, `network_of`; the run's copy of the agent
-  is read), or a built-in agent whose profile has **Network in commands** On
-  (Agent profiles; the run keeps the value it had at Start with its search
-  permissions; never Documentation). `pip`, `git` and `curl` work, and so does UDP. This is within its policy; it is not an egress
+* **registries**: an agent whose effective **Downloads** is **Registries only**,
+  whatever its **Web access**, the run's web search and Settings allow, and a
+  terminal that no decided call set (its call's record says so). `pip`, `uv`
+  and `npm` installs work; `curl` to a web page does not, and neither does a
+  connection to another program on this computer.
+* **open**: an agent whose effective **Downloads** is **Open** in that step
+  (`terminal_net.decide`, `network_of`; a custom agent's run copy is read).
+  The run keeps the value it had at Start. `pip`, `git` and `curl` work, and so does UDP. This is within its policy; it is not an egress
   boundary. On loopback it still reaches only what its own processes listen on,
   and port 53 on any loopback address (name lookups), and Unix sockets only in
   its own places and the system resolver's folder, so never
@@ -679,7 +676,7 @@ terminals and checks:
 grant that means nothing outside the process that issued it. Every request
 the proxy forwards is logged in `proxy.jsonl` and reconciled against the run's
 spans. Keys come from, in order: a variable exported in the shell that started
-a command-line run, then a key saved in **Settings > Model providers**
+a command-line run, then a key saved in **Settings → Models & usage → Model providers**
 (`haskap-data/config/provider-keys.json`, mode 600, hidden from the sandbox).
 The page never receives
 a key back, only its first characters and last four, and saving a key sends
@@ -754,8 +751,8 @@ Verified on one computer: Ubuntu 26.04.1 LTS, x86_64, kernel 7.0, bubblewrap
 namespaces. `make sandbox-check` prints this machine's versions beside the
 verified ones.
 
-Supported but not verified: other Linux x86_64 systems with kernel 6.12 or
-later (Landlock ABI 6), bubblewrap and unprivileged user namespaces. On such a
+Supported but not verified: other Linux x86_64 systems, and Linux ARM64
+(aarch64) systems, with kernel 6.12 or later (Landlock ABI 6), bubblewrap and unprivileged user namespaces. On such a
 host a tool may need an `/etc` entry the allow-list lacks; setting
 `HASKAP_SANDBOX_WHOLE_ROOT=<reason>` shows the whole root read-only, recorded
 in each run.
@@ -769,7 +766,8 @@ Refused rather than run with weaker confinement:
 * Nix and Guix, unless `HASKAP_SANDBOX_WHOLE_ROOT` is set.
 
 Unsupported and not tested: WSL, containers that run Haskap, and machines other
-than x86_64.
+than x86_64 and ARM64. The sandbox has aarch64 syscall numbers, but it has
+not been run on ARM64.
 
 Known restrictions: snap-installed commands do not run in a run, and the host's
 pip and uv configuration is not read.

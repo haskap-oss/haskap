@@ -65,6 +65,7 @@ STALL_SECONDS = 900
 STATUS_LABEL = {
     "ready_for_pr": "Ready for PR",
     "awaiting_approval": "Waiting for your approval",
+    "awaiting_review": "Waiting for your review",
     "no_change_needed": "No change needed",
     "report_ready": "Report ready",
     "paused_budget": "Paused at the spending threshold",
@@ -79,6 +80,7 @@ STATUS_LABEL = {
     "escalated_context_overflow": "Prompt outgrew the context window",
     "ticket_invalid": "Malformed ticket",
     "budget_exceeded": "Hit the spend ceiling",
+    "storage_limit_reached": "Storage limit reached",
     "interrupted": "Stopped before it finished",
     "run_failed": "Haskap fault",
     "agent_failed": "An agent could not finish",
@@ -115,6 +117,7 @@ STATUS_MEANING = {
     "ready_for_pr": "the gate passed; a human still opens the PR",
     "awaiting_approval":
         "every check passed except human approval; read the diff and approve it",
+    "awaiting_review": "the viewable result is ready for your review in Preview",
     "no_change_needed": "every builder found nothing to fix",
     "report_ready": "the investigation finished; read its report",
     "paused_budget": "the run reached its working allowance; its work is saved and it can continue if you approve more",
@@ -143,6 +146,7 @@ STATUS_MEANING = {
     "ticket_invalid": "the ticket was malformed; no work was started",
     "no_work_started": "every ticket was already claimed by another run",
     "budget_exceeded": "a spend ceiling was hit and the run was stopped",
+    "storage_limit_reached": "the Library storage limit was reached; finished work is kept and the run can resume after space is freed or the limit is raised",
     "interrupted":
         "the run was stopped; what finished is recorded, and "
         "`harness resume` continues it",
@@ -544,7 +548,7 @@ def read_audit(run_dir: Path) -> list[events.AuditEvent]:
         audit = events.parse_all(raw, headless_schema=marker_schema(run_dir))
     except events.UnreadableEvent as exc:
         raise UnreadableRun(str(exc)) from exc
-    why = run_build.unsupported_because(run_dir, raw)
+    why = run_build.unsupported_because(run_dir, raw, for_read=True)
     if why:
         raise UnreadableRun(run_build.SENTENCE) from events.UnreadableEvent(why)
     return audit
@@ -557,7 +561,7 @@ def unsupported_note(run_dir: Path) -> dict | None:
     from harness.record import run_build
 
     try:
-        why = run_build.unsupported_because(run_dir)
+        why = run_build.unsupported_because(run_dir, for_read=True)
     except Exception:  # noqa: BLE001 - a diagnosis, never a reason the list fails
         return None
     return unreadable_note(run_dir) if why else None
@@ -641,6 +645,15 @@ def build_view(run_dir: Path, *, source: str = "") -> RunView:
         # A headless log (no run_start) still has a first event with a time.
         view.started = audit[0].ts.isoformat()
     _fill_decision(view, audit)
+    if view.decision.status == "awaiting_review":
+        from harness.record import person_review
+
+        reviewed = person_review.latest(run_dir, inherited=False)
+        if reviewed.get("state") == "approved" \
+                and ":phase-" not in str(reviewed.get("request_id") or ""):
+            view.decision.status = "report_ready"
+            view.decision.reason = "approved in Preview"
+            view.decision.meaning = STATUS_MEANING["report_ready"]
     _fill_liveness(view, run_dir, audit)
     view.state = operations.state_of_status(view.decision.status, running=view.running,
                                             liveness=view.liveness)
@@ -1078,14 +1091,15 @@ _AGENT_FAILURE_WORDS = {"agent_failed": "an agent could not finish",
 # Outcomes after which nothing more will happen to this run.
 TERMINAL_STATUSES = frozenset({
     "escalated_deadline", "escalated_no_valid_branch",
-    "ready_for_pr", "awaiting_approval", "no_change_needed", "report_ready", "paused_budget",
+    "ready_for_pr", "awaiting_approval", "awaiting_review", "no_change_needed", "report_ready",
+    "paused_budget",
     "paused_limit", "escalated_gate", "escalated_request_bound", "paused_scope", "agent_failed",
     "escalated_round_cap",
     "escalated_undecided", "ticket_invalid", "budget_exceeded", "interrupted",
     "escalated_context_overflow", "run_failed", "no_work_started",
     "spec_ticket_written", "spec_refused", "spec_no_ticket", "spec_paused",
     "spec_interrupted",
-    "paused_by_owner", "target_unmet", "blocked_external",
+    "paused_by_owner", "target_unmet", "blocked_external", "storage_limit_reached",
 })
 
 
@@ -1697,7 +1711,7 @@ LANE_STATUS_LABELS: dict[LaneStatus, tuple[str, str]] = {
 
 # What each role is called wherever a person reads it: the setup page, the
 # run's lanes, its activity and its checks. One table, served to the page, so
-# the same agent is not "Implementation A" on one screen, `builder-anthropic`
+# the same agent is not "Build A" on one screen, `builder-anthropic`
 # on the next and `candidate-b` on a third.
 ROLE_NAME = {
     "spec": "Task Planner", "planner": "Objective splitter", "rnd_compare": "Research",
@@ -2157,6 +2171,8 @@ _PHASE_OF_STATUS = {
     "running": ("working", "", ""),
     "awaiting_approval": ("awaiting", "approve",
                           "Read the change and the checks, then approve it to open a draft PR."),
+    "awaiting_review": ("awaiting", "approve",
+                        "Review the artifacts in Preview, then approve them or send them back."),
     "ready_for_pr": ("awaiting", "approve",
                      "Approved before it ran and every check passed; open the draft PR."),
     "spec_paused": ("awaiting", "answer", "Haskap asked you something."),
@@ -2195,6 +2211,8 @@ _PHASE_OF_STATUS = {
     "ticket_invalid": ("blocked", "revise",
                        "The task could not be turned into a valid ticket; reword it."),
     "interrupted": ("blocked", "resume", "The run was stopped; resume it to continue."),
+    "storage_limit_reached": ("blocked", "resume",
+                              "The Library storage limit was reached; free space or raise it, then resume."),
     "run_failed": ("blocked", "report", "The harness failed; the detail says where."),
     "no_work_started": ("blocked", "", "Another run already holds this ticket."),
     "spec_refused": ("blocked", "revise", "Haskap would not write this task; rephrase the request."),
@@ -2572,7 +2590,7 @@ def unreadable_note(run_dir: Path, exc: BaseException | None = None, *, other: s
                 different = True
             if 1 not in lines:
                 try:
-                    why = run_build.unsupported_because(run_dir, tol.records)
+                    why = run_build.unsupported_because(run_dir, tol.records, for_read=True)
                 except Exception:  # noqa: BLE001 - a diagnosis, never a reason the list fails
                     why = ""
     if schema is None:
@@ -2631,7 +2649,7 @@ def is_record_only(run_dir: Path) -> bool:
     from harness.record import run_build
 
     raw = read_jsonl(run_dir / "audit.jsonl")
-    if events.untrusted_because(raw[0] if raw else {}) or run_build.unsupported_because(run_dir, raw):
+    if events.untrusted_because(raw[0] if raw else {}) or run_build.unsupported_because(run_dir, raw, for_read=True):
         return True
     for rec in raw:
         if rec.get("event") == "working_copy":
@@ -2660,7 +2678,7 @@ def historical_reason(run_dir: Path) -> str:
         return "an evaluation trial"
     if head.get("event") == events.SpecStart.EVENT:
         return ""
-    return events.untrusted_because(head) or run_build.unsupported_because(run_dir, raw)
+    return events.untrusted_because(head) or run_build.unsupported_because(run_dir, raw, for_read=True)
 
 
 # Says why a run's record can be read here and not acted on, as one diagnosis for every
@@ -4387,7 +4405,15 @@ def workflow_view(run_dir: Path) -> dict:
     # The file is checked against the digest the run recorded when it started:
     # the record of what executed is the log, not a file's mode.
     sha = wf.sha256(saved)
+    from harness.catalog import agent_settings
+
+    recorded = start.get("agent_settings") if isinstance(start.get("agent_settings"), dict) \
+        else agent_settings.recorded(params)
     return {"recorded": True, "sha256": sha, "matches_record": sha == recorded_sha,
+            "agent_settings": {aid: agent_settings.describe(row) for aid, row in recorded.items()},
+            "review_warnings": list(start.get("review_warnings") or params.get("review_warnings")
+                                    or []),
+            "setting_choices": agent_settings.declarations(),
             "version": saved.get("version", 1),
             "workflow_ref": wf.workflow_ref(saved),
             "stack": _stack_selected(saved),

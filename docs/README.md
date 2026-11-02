@@ -57,7 +57,7 @@ Other pages link to these sections and do not restate them.
 | Billing and spending approval | [Subscription and API billing](billing-and-limits.md#subscription-and-api-billing), [API spending limit](billing-and-limits.md#api-spending-limit) |
 | Resource limits | [Request limits](billing-and-limits.md#request-limits), [Token limits](billing-and-limits.md#token-limits), [Plan-limit pauses](billing-and-limits.md#plan-limit-pauses) |
 | Web search | [Who may search](research.md#who-may-search), [Search limits](research.md#search-limits) |
-| Agent configuration | [Agent profiles](agents.md#agent-profiles), [Backups](agents.md#backups), [Context management](agents.md#context-management) |
+| Agent configuration | [Agent profiles](agents.md#agent-profiles), [Web search, Communication and Interrupts](agents.md#web-search-communication-and-interrupts), [Backups](agents.md#backups), [Context management](agents.md#context-management) |
 | Workflow execution | [Execution](workflows.md#execution), [Stopping, pausing and resuming](workflows.md#stopping-pausing-and-resuming) |
 | Approval | [Review and approval](workflows.md#review-and-approval) |
 | Git publishing | [Publishing](workflows.md#publishing), [Merging](workflows.md#merging) |

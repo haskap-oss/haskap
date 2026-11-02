@@ -87,28 +87,37 @@ FORMAT = 2
 # the team from, ``RoleSpec.since``; a plan of an earlier revision is compiled
 # without it, so its team and catalogue digest are what were approved).
 # 11 (hand-offs between workflows, harness.loop.handoff: a plan may compose
-# loops whose artifacts a contract carries from one to the next (Research
-# and preparation's plan, a sourced report, a candidate) and records each
+# loops whose artifacts a contract carries from one to the next (Plan a
+# change's plan, a sourced report, a candidate) and records each
 # loop phase's ``handoff``, whether its verdict is the run's ``final`` one
 # (the shared reviews, browser checks and gate), the task inputs it uses and
 # the whole run's bounds; incompatible combinations are refused with why).
-# 12 (Measured optimization hands its candidate to Quality
-# refinement, which keeps the fixed evaluator as a required check: the
-# loop's ``handoff`` gains ``keeps``; Delegated research and preparation
-# hands its plan to Long-horizon project; Quality refinement's revised text).
-# 13 (Delegated research and preparation's purpose and when it helps: preparing a
+# 12 (Improve a measured result hands its candidate to Refine against a rubric,
+# which keeps the fixed evaluator as a required check: the
+# loop's ``handoff`` gains ``keeps``; Delegated Plan a change
+# hands its plan to Build in milestones; Refine against a rubric's revised text).
+# 13 (Delegated Plan a change's purpose and when it helps: preparing a
 # change, never answering a question about the project, which the Task Planner
 # answers in the conversation).
-# 14 (the workflow lineup: Independent review, the delegated variants, Test
+# 14 (the workflow lineup: Review independently, the delegated variants, Test
 # design and the appearance check are parts of a workflow (PARTS), chosen by its
-# options (OPTIONS); Visual assessment became Browser validation's appearance
+# options (OPTIONS); Visual assessment became Test in a browser's appearance
 # option, browser-screenshots; Simulated user journey was removed; revision 15: the
 # architecture reviewer's wording, "a design reviewer" to "an architecture reviewer",
 # matching its renamed display name).
+# 16 (agent-setting parameters on roles: Review independently declares Blind Communication).
+# 17 (artifact kinds declare checks/reviewers: report-only kinds no longer imply code review;
+# optional mid-workflow human steps).
+# 18 (Collaborate and Compete blueprints; a lead step's agent settings apply to its helpers).
+# 19 (Author and Illustrator profiles and their optional computational-research stages).
+# 20 (standalone workflow names; Build choices retain every earlier implementation id and
+# its tests-first requirements; earlier compiler records open read-only with current aliases).
+# 21 (review and writing workflows are selectable; their recorded-producer requirements are
+# declared explicitly, with category presentation kept separate).
 # A blueprint's own machine changing is not a compiler revision: a plan that
 # records a loop machine this build no longer resumes is refused by
 # harness.record.run_build (CHANGED_LOOPS), for that workflow only.
-COMPILER = 15
+COMPILER = 21
 
 # What a blueprint consumes and produces. ``task`` comes from Haskap's task
 # check, never from a blueprint.
@@ -150,6 +159,12 @@ ARTIFACTS: dict[str, tuple[str, str]] = {
                                   "requirements and the evidence that verified it.")),
     "scores": ("Scores", ("Each version's score on each rubric criterion, with the evidence for "
                           "it.")),
+    "latex-source": ("LaTeX sources", "Paper sources and bibliography for Haskap's offline compile."),
+    "diagram-source": ("Diagram source", "Graphviz or Mermaid source with stable element ids."),
+    "figure-source": ("Figure source", "A figure specification and its recorded run-output references."),
+    "paper": ("Paper", "A PDF Haskap compiles offline with SyncTeX and numeric provenance."),
+    "figure": ("Figure", "A vector figure Haskap renders from recorded outputs with point provenance."),
+    "diagram": ("Diagram", "A vector diagram Haskap renders with a source element map."),
 }
 
 # What one blueprint's output of a shared artifact kind is called, and what it holds, where
@@ -210,7 +225,7 @@ GATES: dict[str, dict[str, Any]] = {
 # The roles Haskap's own gates bring to every change (conditional: each runs
 # only in its case).
 INFRA_ROLES = (("dependency-check", "conditional"), ("escalation", "conditional"))
-IMPLEMENTATIONS = ("implement", "implement-delegated")
+IMPLEMENTATIONS = ("implement", "implement-delegated", "implement-collaborate", "implement-compete")
 DEFAULT = ["prepare", "implement", "independent-review"]
 
 # Returns: What loop outcome kind is called for blueprint bid (its
@@ -227,45 +242,55 @@ LEAD_SWAP = {"prepare": ("research", "lead-researcher", "prepare-delegated"),
               "implement": ("builder", "lead-builder", "implement-delegated")}
 
 
-# The blueprints that run only as a part of a workflow and are never chosen on their
-# own: part id -> the workflow it belongs to. Independent review ("") is Haskap's: it
-# runs inside every workflow that makes a change (each one requires it) and is said
-# under "Haskap around it".
-PARTS: dict[str, str] = {"independent-review": "", "prepare-delegated": "prepare",
-                         "implement-delegated": "implement", "test-design": "implement",
+# The blueprints that run only as an add-on part of a workflow and are never chosen on
+# their own: part id -> the workflow it belongs to.
+PARTS: dict[str, str] = {"prepare-delegated": "prepare",
+                         "implement-delegated": "implement", "implement-collaborate": "implement",
+                         "implement-compete": "implement", "test-design": "implement",
                          "browser-screenshots": "browser-validation"}
 # A workflow's options. Each is a parameter the stack already has: an option with a
 # lead runs the workflow's role as that lead with helpers (parameters.variants
 # {role: lead}; the stack then holds its part in place of the workflow, sync_lead); an
-# option without one adds its part to parameters.stack. rule: what the optional cards
-# of the workflow's graph say; tag: their short name for the option.
+# option without one adds its part to parameters.stack. A choices option instead selects
+# exactly one representative part. rule: what the optional cards of the workflow's graph
+# say; tag: their short name for the option. A choice's legacy ids select it for display
+# only, preserving the earlier plan's actual blueprint.
 OPTIONS: dict[str, tuple[dict, ...]] = {
     "prepare": ({"id": "helpers", "label": "Use helpers", "tag": "Use helpers",
                  "part": "prepare-delegated",
                  "lead": ("research", "lead-researcher"),
                  "rule": "Only with Use helpers: a Lead Researcher splits the preparation among "
                          "research helpers and answers for the plan."},),
-    "implement": ({"id": "helpers", "label": "Use helpers", "tag": "Use helpers",
-                   "part": "implement-delegated",
-                   "lead": ("builder", "lead-builder"),
-                   "rule": "Only with Use helpers: a Lead Builder splits the work among builder "
-                           "helpers and integrates their changes into one candidate."},
-                  {"id": "tests_first", "label": "Write the tests first", "tag": "Tests first",
+    "implement": ({"id": "builders", "label": "How builders work", "tag": "Builder mode",
+                   "choices": ({"id": "alone", "label": "Alone", "part": "implement"},
+                               {"id": "team", "label": "As a team", "part": "implement-collaborate",
+                                "legacy": ("implement-delegated",)},
+                               {"id": "competing", "label": "Competing", "part": "implement-compete"}),
+                   "rule": "How builders work: Alone uses one builder; As a team shares parts on "
+                           "the board; Competing reviews two independent approaches."},
+                  {"id": "tests_first", "label": "Write tests first", "tag": "Tests first",
                    "part": "test-design",
-                   "rule": "Only with Write the tests first: a test engineer writes the "
+                   "rule": "Only with Write tests first: a test engineer writes the "
                            "acceptance tests before anything is built."}),
-    "browser-validation": ({"id": "screenshots",
-                            "label": "Also check appearance at each screen size",
-                            "tag": "Appearance check",
+    "computational-research": (
+        {"id": "illustrate", "label": "Make figures and diagrams", "tag": "Figures",
+         "part": "illustrate",
+         "rule": "Only with Make figures and diagrams: recorded outputs become provenance-linked "
+                 "figures and method diagrams."},
+        {"id": "paper", "label": "Write a paper", "tag": "Paper",
+         "part": "author-paper",
+         "rule": "Only with Write a paper: a local LaTeX template, offline compile "
+                 "with SyncTeX, and every number traced to a recorded run."}),
+    "browser-validation": ({"id": "screenshots", "label": "Check appearance", "tag": "Appearance",
                             "part": "browser-screenshots",
-                            "rule": "Only with Also check appearance at each screen size: "
-                                    "advisory, its findings block nothing."},),
+                            "rule": "Only with Check appearance: advisory findings at each screen "
+                                    "size; they block nothing."},),
 }
 # Workflows Haskap no longer has, by id, with the sentence a saved plan or workflow that
 # names one is refused with. Nothing maps one to another workflow.
 REMOVED: dict[str, str] = {
-    "visual-review": ("Visual assessment is no longer a workflow of its own: choose Browser "
-                      "validation with Also check appearance at each screen size."),
+    "visual-review": ("Visual assessment is no longer a workflow of its own: choose Test in a "
+                      "browser with Check appearance."),
     "user-journey": "Haskap no longer has the Simulated user journey workflow.",
 }
 
@@ -282,13 +307,23 @@ def workflow_of(bid: str) -> str:
     return PARTS.get(bid, bid)
 
 
+# Returns: True when bid represents its parent workflow as a lead or selected choice.
+def _representative(wf: str, bid: str) -> bool:
+    for o in OPTIONS.get(wf, ()):
+        if o.get("part") == bid and o.get("lead"):
+            return True
+        for c in o.get("choices") or ():
+            if bid == c["part"] or bid in (c.get("legacy") or ()):
+                return True
+    return False
+
+
 # Returns: True when bid is a part a plan shows as no workflow of its own: an option's part
-#   that adds steps (not a lead option's, which stands for its workflow), or Haskap's
+#   that adds steps (not a lead or choice, which stands for its workflow), or Haskap's
 #   independent reviews.
 def hidden_part(bid: Any) -> bool:
     wf = PARTS.get(bid) if isinstance(bid, str) else None
-    return wf is not None and not any(o["part"] == bid and o.get("lead")
-                                      for o in OPTIONS.get(wf, ()))
+    return wf is not None and not _representative(wf, bid)
 
 
 # Returns: The ids a person or the Task Planner chooses from: every blueprint but the
@@ -297,24 +332,64 @@ def selectable() -> list[str]:
     return [x for x in blueprints() if x not in PARTS]
 
 
-# Returns: Workflow wf's options with whether each is on in stack ids:
-#   [{id, label, part, lead (the role and its lead, or None), rule, on, rank (where its
-#   part runs)}].
-def options_of(wf: str, ids) -> list[dict]:
+# Returns: The blueprint ids an option can select or add, excluding legacy display aliases.
+def option_parts(option: dict) -> list[str]:
+    return [c["part"] for c in option.get("choices") or ()] or [option["part"]]
+
+
+# Returns: The representative part a choices option selects in ids, else its default part.
+def selected_part(option: dict, ids) -> str:
+    have = set(ids or ())
+    choices = option.get("choices") or ()
+    selected = next((c for c in choices if c["part"] in have
+                     or set(c.get("legacy") or ()) & have), choices[0] if choices else option)
+    return selected["part"]
+
+
+# Returns: Workflow wf's options with their state in stack ids. A choices option also has
+#   value, its selected choice, and earlier=True for a legacy blueprint or two-builder plan.
+def options_of(wf: str, ids, *, builders: int = 1) -> list[dict]:
     have = set(ids or ())
     bps = blueprints()
-    return [{**o, "lead": list(o["lead"]) if o.get("lead") else None, "on": o["part"] in have,
-             "rank": bps[o["part"]].rank if o["part"] in bps else 0}
-            for o in OPTIONS.get(wf, ())]
+    out = []
+    for o in OPTIONS.get(wf, ()):
+        choices = o.get("choices") or ()
+        if not choices:
+            out.append({**o, "lead": list(o["lead"]) if o.get("lead") else None,
+                        "on": o["part"] in have,
+                        "rank": bps[o["part"]].rank if o["part"] in bps else 0})
+            continue
+        selected = next((c for c in choices if c["part"] in have
+                         or set(c.get("legacy") or ()) & have), choices[0])
+        legacy = selected["part"] not in have and selected is not choices[0]
+        two_builder_legacy = wf == "implement" and builders > 1 and selected is choices[0]
+        if two_builder_legacy:
+            selected = next(c for c in choices if c["id"] == "competing")
+        out.append({**o, "lead": None, "part": selected["part"], "value": selected["id"],
+                    "on": selected is not choices[0], "earlier": legacy or two_builder_legacy,
+                    "rank": bps[selected["part"]].rank if selected["part"] in bps else 0,
+                    "choices": [{**c, "on": c["id"] == selected["id"],
+                                 "rank": bps[c["part"]].rank if c["part"] in bps else 0,
+                                 "builders": bps[c["part"]].builders.get("default", 1)
+                                 if c["part"] in bps else 1}
+                                for c in choices]})
+    return out
 
 
-# Returns: ids with option opt of workflow wf turned on or off: a lead option swaps the
-#   workflow and its part; another adds its part (the ids then in run order), or removes it.
-#   ids unchanged for an unknown option.
-def with_option(ids: list[str], wf: str, opt: str, on: bool) -> list[str]:
+# Returns: ids with option opt of workflow wf turned on or off, or with a choices option's
+#   named choice selected. A lead or choice swaps the workflow and its representative part;
+#   another option adds its part in run order or removes it. Unknown options/choices change nothing.
+def with_option(ids: list[str], wf: str, opt: str, on: bool | str) -> list[str]:
     o = next((x for x in OPTIONS.get(wf, ()) if x["id"] == opt), None)
     if o is None:
         return list(ids)
+    if o.get("choices"):
+        choice = next((c for c in o["choices"] if c["id"] == on), None)
+        if choice is None:
+            return list(ids)
+        family = {wf, *(p for c in o["choices"]
+                       for p in (c["part"], *(c.get("legacy") or ())))}
+        return [choice["part"] if x in family else x for x in ids]
     part = o["part"]
     if o.get("lead"):
         frm, to = (wf, part) if on else (part, wf)
@@ -376,6 +451,8 @@ class RoleSpec(BaseModel):
     key: str = ""
     # What it is called on the page when its key names a part (Critic).
     title: str = ""
+    # Agent-setting parameters this workflow sets for the role; absent keys inherit.
+    parameters: dict[str, str] = Field(default_factory=dict)
 
 
 # A blueprint's delegation requirement: whether required, the minimum
@@ -433,7 +510,7 @@ class Blueprint(BaseModel):
     # engine steps to rank them by).
     phase_rank: int | None = None
     # What an outcome is called for this work, where the general word would
-    # say less (Diagnose and repair's negative result is "Not reproduced"):
+    # say less (Fix a bug's negative result is "Not reproduced"):
     # the graph's end card, the run header, Activity and the outcome line use
     # it (``outcome_title``). The outcome kind itself is unchanged.
     outcome_titles: dict[str, str] = Field(default_factory=dict)
@@ -653,7 +730,7 @@ LIBRARY = BUILTIN.parent / "library.yaml"
 #   steps_workflows: [the same, for Haskap's workflows made agent by agent]}],
 #   where limits is "" when not set and differs is {from, text} or None. An
 #   entry is a blueprint or one of Haskap's workflows made agent by agent
-#   (harness.workflow.builtin_workflows, such as CAD design); workflows holds the
+#   (harness.workflow.builtin_workflows, such as Design a CAD part); workflows holds the
 #   blueprints only. A category groups workflows for reading and limits nothing
 #   about combining them.
 # Errors: Raises BlueprintError for an unreadable file, a category without an
@@ -746,7 +823,7 @@ def producers(kept: list[Blueprint]) -> dict[str, str]:
 # Returns: A stack.Compiled in execution order (rank, then order), with wiring
 #   and team when there are no issues.
 def compose(ids: Any, steps: Any = None):
-    from harness.workflow import composed
+    from harness.workflow import artifacts
     from harness.workflow.stack import Compiled, Issue
 
     if not isinstance(ids, list | tuple) or not all(isinstance(x, str) for x in ids):
@@ -815,7 +892,7 @@ def compose(ids: Any, steps: Any = None):
                     and not any(x.index == i for x in issues):
                 if handoffs and b.id in handoff.RESEARCH_PHASES:
                     # Its plan is handed to the first loop when a contract
-                    # carries it (Long-horizon project's milestone plan); a
+                    # carries it (Build in milestones's milestone plan); a
                     # delegated one only once its delegation condition is met.
                     why = handoff.research_refusal(b, first_loop)
                     if why:
@@ -839,7 +916,7 @@ def compose(ids: Any, steps: Any = None):
                 issues.append(Issue(i, b.id, (
                     "Runs only in a report (it changes nothing and checks no candidate)."
                     if b.workflows == ("investigate",) else
-                    "Runs only in a change: add Implementation.")))
+                    "Runs only in a change: add Build.")))
     # Order: a blueprint that uses an artifact runs after the one producing it.
     made = producers([b for _, b in kept])
     pos = {b.id: j for j, (_, b) in enumerate(kept)}
@@ -864,10 +941,9 @@ def compose(ids: Any, steps: Any = None):
     out.wiring = wiring(order, workflow)
     shared = _shared(order, workflow)
     notes += shared
-    # A CAD workflow's candidate (a parametric model) is reviewed by its own CAD Reviewer in 3D
-    # and measured by Haskap's CAD check; the code independent reviewers do not apply, so the team
-    # is not required to carry them (composed.writes_cad; also stack_of and composed.blueprint).
-    out.team = _team(order, workflow, notes, cad=bool(steps) and composed.writes_cad(steps))
+    # Shared code reviewers are required only where an artifact kind declares code review.
+    out.team = _team(order, workflow, notes,
+                     cad=bool(steps) and not artifacts.code_review_required(steps))
     return out
 
 
@@ -1009,8 +1085,8 @@ def _team(order: list[Blueprint], workflow: str, notes: list[str], cad: bool = F
                     notes.append(f"{cat.profile(r.profile).name} is already in the team through "
                                  f"{brought[r.profile]}; it runs once.")
                 continue
-            members[r.profile] = (cat_mod.Member(profile=r.profile, part=r.part)
-                                  if r.part != "required" else cat_mod.Member(profile=r.profile))
+            members[r.profile] = cat_mod.Member(profile=r.profile, part=r.part,
+                                                parameters=dict(r.parameters))
             brought[r.profile] = b.name
     makes = any(p.artifact == "candidate" for b in order for p in b.outputs)
     if workflow == "build" or (workflow == "loop" and makes):
@@ -1192,7 +1268,7 @@ def phases(ids, params: dict, slots: list[dict]) -> list[dict]:
                               if s["id"] in resolve.ROLE_SLOTS.get(role, ())]
                 if role == "builder" and not b.builders:
                     # One builder works this loop; parallel builders are a
-                    # blueprint's own declaration (Measured optimization).
+                    # blueprint's own declaration (Improve a measured result).
                     mine_slots = mine_slots[:1]
                 roles.append({"key": key, "profile": a["profile"], "role": role,
                               "lead": a["lead"], "slots": mine_slots,
@@ -1415,13 +1491,13 @@ def evaluator_needs(rubric: dict) -> tuple[str, ...]:
 
 
 # What a loop may take from the task rather than from an earlier workflow:
-# the fixed evaluator (``## Evaluator``) Measured optimization measures with.
+# the fixed evaluator (``## Evaluator``) Improve a measured result measures with.
 TICKET_INPUTS = ("evaluator",)
 
 
-# Returns: What the task must hold for this stack, in plain words: a Measured
-#   optimization without an upstream evaluator needs the task's ## Evaluator;
-#   a Quality refinement needs a ## Rubric.
+# Returns: What the task must hold for this stack, in plain words: an Improve a
+#   measured result without an upstream evaluator needs the task's ## Evaluator;
+#   a Refine against a rubric needs a ## Rubric.
 def ticket_problems(ids, ticket) -> list[str]:
     bps = blueprints()
     present = [x for x in ids if x in bps]
@@ -1429,11 +1505,11 @@ def ticket_problems(ids, ticket) -> list[str]:
     out = []
     if "measured-optimization" in present and "evaluator" not in made \
             and getattr(ticket, "evaluator", None) is None:
-        out.append("Measured optimization needs a fixed evaluator: add an `## Evaluator` "
+        out.append("Improve a measured result needs a fixed evaluator: add an `## Evaluator` "
                    "section to the task (its command, metric and direction, with its files "
                    "among the protected inputs).")
     if "quality-refinement" in present and not getattr(ticket, "rubric", ""):
-        out.append("Quality refinement scores against a rubric: add a `## Rubric` section to "
+        out.append("Refine against a rubric scores against a rubric: add a `## Rubric` section to "
                    "the task naming the rubric file, which must be a protected input.")
     return out
 
@@ -1569,10 +1645,10 @@ def repair(ids: list[str]) -> tuple[list[str], list[str]]:
             kept.remove(x)
             notes.append(f"{bps[x].name} was left out: it does not run in this kind of plan")
     # An option's part runs only with its workflow (PARTS): one without it is left out (a
-    # lead option's part is its workflow, run with helpers).
+    # lead or choice part represents its workflow).
     for x in list(kept):
         owner = PARTS.get(x)
-        if owner and not any(o["part"] == x and o.get("lead") for o in OPTIONS.get(owner, ())) \
+        if owner and not _representative(owner, x) \
                 and not any(workflow_of(k) == owner for k in kept if k != x):
             kept.remove(x)
             notes.append(f"{bps[x].name} was left out: it is an option of {bps[owner].name}, "
@@ -1586,19 +1662,19 @@ def repair(ids: list[str]) -> tuple[list[str], list[str]]:
     return ordered, notes
 
 
-# A report-only stack of Research and preparation alone is set up, in a new
-# setup only, as Evidence-based research, which adds its decomposition,
+# A report-only stack of Plan a change alone is set up, in a new
+# setup only, as Research from sources, which adds its decomposition,
 # verified citations and gap round.
-# Delegated research and preparation is not converted: on
+# Delegated Plan a change is not converted: on
 # its own it is a report whose lead must delegate, as its card says, and a
 # loop of another workflow would drop that requirement.
 REPORT_ONLY = frozenset({"prepare"})
-REPORT_NOTE = ("Research and preparation on its own runs as Evidence-based research: "
+REPORT_NOTE = ("Plan a change on its own runs as Research from sources: "
                "decomposition, parallel sources, verified citations and a gap round.")
 
 
-# Returns: For a new setup only: a report-only stack of Research and
-#   preparation turned into Evidence-based research, with REPORT_NOTE; any
+# Returns: For a new setup only: a report-only stack of Plan a change
+#   turned into Research from sources, with REPORT_NOTE; any
 #   other stack unchanged with no note. A saved definition is never passed
 #   through this.
 def report_now(ids: list[str]) -> tuple[list[str], list[str]]:
@@ -1610,7 +1686,7 @@ def report_now(ids: list[str]) -> tuple[list[str], list[str]]:
 # Returns: The stack for the setup page: each blueprint with the problem beside
 #   it, whether it compiles, its workflow and format, stack-wide problems, the
 #   notes, the wiring, and the blueprints that could be added.
-def view(ids: Any, steps: Any = None) -> dict:
+def view(ids: Any, steps: Any = None, *, builders: int = 1) -> dict:
     try:
         bps = with_steps(steps, ids)
     except ValidationError:
@@ -1623,19 +1699,18 @@ def view(ids: Any, steps: Any = None) -> dict:
     rows = []
     for i, bid in enumerate(ids if isinstance(ids, list) else []):
         b = bps.get(bid)
-        # A part shows as its workflow's option (a delegated part as its workflow, with
-        # Use helpers on); Haskap's own part and the other options' parts as no row.
+        # A selected lead or choice represents its workflow; add-on parts have no row.
         wf = workflow_of(bid)
-        lead_part = any(o["part"] == bid and o.get("lead") for o in OPTIONS.get(wf, ()))
-        own = bps.get(wf) if lead_part else b
+        representative = _representative(wf, bid)
+        own = bps.get(wf) if representative else b
         rows.append({"id": bid, "name": own.name if own else bid,
                      "short": (own.short or own.name) if own else bid,
                      "stage": _stage_word(own) if own else "", "rank": b.rank if b else 0,
                      "summary": own.purpose if own else "", "problem": by_index.get(i, ""),
                      "workflow": wf,
-                     "hidden": bid in PARTS and not lead_part,
-                     "options": options_of(wf, ids) if wf and (bid not in PARTS or lead_part)
-                     else []})
+                     "hidden": bid in PARTS and not representative,
+                     "options": options_of(wf, ids, builders=builders)
+                     if wf and (bid not in PARTS or representative) else []})
     return {"components": rows, "ok": c.ok,
             "workflow": c.workflow, "format": FORMAT,
             "problems": [x.message for x in c.issues if x.index < 0], "notes": c.notes,
@@ -1666,7 +1741,9 @@ def _stage_word(b: Blueprint) -> str:
 def context_of(bid: str) -> list[str]:
     bps = blueprints()
     b = bps[bid]
-    start = [bid]
+    owner = PARTS.get(bid) or bid
+    representative = _representative(owner, bid)
+    start = [bid] if representative else ([owner, bid] if owner != bid else [bid])
     if "investigate" not in b.workflows and bid not in IMPLEMENTATIONS and b.loop is None:
         start.append("implement")
     ids, _ = repair(start)
@@ -1694,6 +1771,7 @@ def library_card(b: Blueprint) -> dict:
             "permissions": list(prof.permissions), "changes": prof.changes,
             "authority": prof.authority.kind,
             "conditional": r.conditional_why,
+            "parameters": dict(r.parameters),
             "helpers": [{"profile": h.profile,
                          "name": ap.BY_ID[h.profile].name if h.profile in ap.BY_ID else h.profile,
                          "min": h.min, "responsibility": h.responsibility}
@@ -1715,7 +1793,7 @@ def library_card(b: Blueprint) -> dict:
              and not (b.loop is not None and g in (("report", "read") if makes
                                                    else ("gate", "approve")))]
     if makes and b.id not in PARTS and b.loop is None:
-        # Independent review runs inside every workflow that makes a change (PARTS; a
+        # Review independently runs inside every workflow that makes a change (PARTS; a
         # loop's are said with Haskap's part inside it, harness.ui.workflow_view).
         rv = bps.get("independent-review")
         at = 1 if gates and gates[0]["step"] == "ticket" else 0
@@ -1742,7 +1820,9 @@ def library_card(b: Blueprint) -> dict:
         "order_why": b.order_why, "gates": gates,
         "builders": dict(b.builders),
         "informed_by": list(b.informed_by),
-        "options": [{k: o[k] for k in ("id", "label", "rule")} | {"part": o["part"]}
+        "options": [{k: o[k] for k in ("id", "label", "rule")} | {"part": selected_part(o, ())}
+                    | ({"choices": [{k: c[k] for k in ("id", "label", "part")}
+                                    for c in o["choices"]]} if o.get("choices") else {})
                     for o in OPTIONS.get(b.id, ())],
         **({"loop": loop_card(b), "outcomes": [{"kind": k, "words": v}
                                                  for k, v in b.outcomes.items()]}

@@ -167,7 +167,7 @@ def _map_point(page, gx: float, gy: float) -> tuple[float, float]:
         return [r.left + ({gx} - x0) * r.width / bw, r.top + ({gy} - y0) * r.height / bh]"""))
 
 
-# The resumed composed chain opens and fits readable at Quality refinement with the
+# The resumed composed chain opens and fits readable at Refine against a rubric with the
 # overview; going to Long-horizon (map press on a desktop, stage list on a phone), Whole
 # graph, the fold switch and Fit keep the same views; the export is complete at 300 DPI;
 # reduced motion applies Fit at once.
@@ -230,7 +230,7 @@ def test_a_large_composed_run_is_readable_at_fit_with_an_overview(world, tmp_pat
         srv.shutdown()
         srv.server_close()
     # Too small to read whole: Fit is readable, a part of the graph: the
-    # latest workflow that ran (Quality refinement; nothing is going on),
+    # latest workflow that ran (Refine against a rubric; nothing is going on),
     # from its name; the overview shown with the whole graph and the part in
     # view outlined. The first view as readable, at the same workflow.
     assert first["min"] >= read - 0.01 and first["out"] and "group:quality-refinement" in first["heads"], first

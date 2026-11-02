@@ -21,9 +21,29 @@ from harness.paths import env, harness_root
 
 DECLARED = "config/toolchains.yaml"
 
+# The Linux machines the pins cover, each with the platform tag of its toolchain directories'
+# names (the publishers' own: node-v24-linux-arm64, claude-code-linux-arm64). A declaration's
+# own keys are x86_64's; an "aarch64:" mapping inside it replaces them on aarch64.
+PLATFORMS = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
 
-# Reads config/toolchains.yaml from the checkout with yaml.safe_load.
-# Returns: The parsed mapping, or {} when the file cannot be read, is not valid YAML, is empty
+
+# Returns this computer's machine name as the kernel reports it, with AMD64 and arm64 (the
+# names other systems use) given as x86_64 and aarch64.
+def machine() -> str:
+    m = os.uname().machine
+    return {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
+
+
+# Returns the platform tag of this machine's toolchain directories (PLATFORMS); linux-x64 on a
+# machine the pins do not cover, whose installs harness.install refuses before any download.
+def platform_tag() -> str:
+    return PLATFORMS.get(machine(), PLATFORMS["x86_64"])
+
+
+# Reads config/toolchains.yaml from the checkout with yaml.safe_load, each declaration resolved
+# for this machine: on aarch64 its "aarch64:" mapping replaces the keys it names; every
+# machine's mapping is then removed.
+# Returns: The resolved mapping, or {} when the file cannot be read, is not valid YAML, is empty
 # or is not a mapping. The file is read again on every call.
 def declared() -> dict:
     import yaml
@@ -32,7 +52,17 @@ def declared() -> dict:
         doc = yaml.safe_load((harness_root() / DECLARED).read_text(encoding="utf-8")) or {}
     except (OSError, ValueError, yaml.YAMLError):
         return {}
-    return doc if isinstance(doc, dict) else {}
+    if not isinstance(doc, dict):
+        return {}
+    here = machine()
+    for key, decl in list(doc.items()):
+        if isinstance(decl, dict) and any(m in decl for m in PLATFORMS):
+            own = decl.get(here) if here != "x86_64" else None
+            decl = {k: v for k, v in decl.items() if k not in PLATFORMS}
+            if isinstance(own, dict):
+                decl.update(own)
+            doc[key] = decl
+    return doc
 
 
 # Returns where toolchains are installed: $HASKAP_TOOLCHAINS (~ expanded) when set and not
@@ -93,14 +123,14 @@ def _checks() -> dict:
     return out
 
 
-# Returns the Node directory name for a declaration: node-v<version>-linux-x64.
+# Returns the Node directory name for a declaration: node-v<version>-<platform_tag()>.
 def _node_name(decl: dict) -> str:
-    return f"node-v{decl.get('version', '')}-linux-x64"
+    return f"node-v{decl.get('version', '')}-{platform_tag()}"
 
 
-# Returns the Codex directory name for a declaration: codex-<version>-linux-x64.
+# Returns the Codex directory name for a declaration: codex-<version>-<platform_tag()>.
 def _codex_name(decl: dict) -> str:
-    return f"codex-{decl.get('version', '')}-linux-x64"
+    return f"codex-{decl.get('version', '')}-{platform_tag()}"
 
 
 # Returns the Kimi Code CLI directory name for a declaration: kimi-code-<version>.
@@ -108,9 +138,9 @@ def _kimi_name(decl: dict) -> str:
     return f"kimi-code-{decl.get('version', '')}"
 
 
-# Returns the Claude Code directory name for a declaration: claude-code-<version>-linux-x64.
+# Returns the Claude Code directory name for a declaration: claude-code-<version>-<platform_tag()>.
 def _claude_name(decl: dict) -> str:
-    return f"claude-code-{decl.get('version', '')}-linux-x64"
+    return f"claude-code-{decl.get('version', '')}-{platform_tag()}"
 
 
 # Returns the pnpm directory name for a declaration: pnpm-<version>.
@@ -302,15 +332,16 @@ def _version_key(v: str) -> tuple:
 
 
 # Lists installed Claude Code versions other than the declared one, newest first.
-# Returns: [{version, home}] for each claude-code-*-linux-x64 directory in search_roots() that
+# Returns: [{version, home}] for each claude-code-*-<platform_tag()> directory in search_roots() that
 # has a marker (its value is not checked). An upgrade installs beside these; they are not
 # used to run anything.
 def earlier_claude_code() -> list[dict]:
     want = _claude_name(declared().get("claude_code") or {})
+    tag = "-" + platform_tag()
     out, seen = [], set()
     for r in search_roots():
-        for d in r.glob("claude-code-*-linux-x64"):
-            version = d.name[len("claude-code-"):-len("-linux-x64")]
+        for d in r.glob("claude-code-*" + tag):
+            version = d.name[len("claude-code-"):-len(tag)]
             if d.name == want or version in seen or not d.is_dir() or _marker(d) is None:
                 continue
             seen.add(version)
@@ -320,13 +351,13 @@ def earlier_claude_code() -> list[dict]:
 
 # Lists running Claude Code processes started from a directory under search_roots().
 # Returns: [{pid, version}] for each process (other than this one) with a command-line
-# argument that starts with a search root and contains claude-code-<version>-linux-x64.
+# argument that starts with a search root and contains claude-code-<version>-<platform_tag()>.
 # A Claude Code installed elsewhere is not counted. Unreadable /proc entries are skipped.
 def running_claude_code() -> list[dict]:
     import re
 
     roots = [str(r) for r in search_roots()]
-    pattern = re.compile(r"/claude-code-([0-9][0-9A-Za-z.\-]*)-linux-x64(?:/|$)")
+    pattern = re.compile(r"/claude-code-([0-9][0-9A-Za-z.\-]*)-" + re.escape(platform_tag()) + r"(?:/|$)")
     out = []
     for proc in Path("/proc").iterdir():
         if not proc.name.isdigit() or int(proc.name) == os.getpid():
@@ -344,10 +375,10 @@ def running_claude_code() -> list[dict]:
     return out
 
 
-# Returns the directory of the pinned uv (uv-<version>-x86_64-linux) for the given or declared declaration.
+# Returns the directory of the pinned uv (uv-<version>-<machine()>-linux) for the given or declared declaration.
 def uv_home_dir(decl: dict | None = None) -> Path:
     decl = decl if decl is not None else (declared().get("uv") or {})
-    return _home(f"uv-{decl.get('version', '')}-x86_64-linux",
+    return _home(f"uv-{decl.get('version', '')}-{machine()}-linux",
                  _binary_ok(decl, str(decl.get("binary") or "uv")))
 
 
@@ -428,6 +459,10 @@ def bind(binds, pnpm_too: bool = False) -> None:
     from harness.documents import runtime as doc_runtime
 
     doc_runtime.bind(binds)
+    # The offline writing and diagram tools, when installed (harness.writing).
+    from harness.writing import runtime as writing_runtime
+
+    writing_runtime.bind(binds.add_ro)
     # Haskap's own git, when setup built one (harness.runtime.own_git): Haskap's git calls in
     # the sandbox run it.
     from harness.runtime import own_git

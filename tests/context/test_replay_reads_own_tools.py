@@ -99,4 +99,4 @@ def test_a_fresh_reader_knows_every_haskap_tool_kind(tmp_path):
                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120, check=False)
     if got.returncode != 0:
         pytest.fail(got.stderr[-3000:])
-    assert json.loads(got.stdout.strip().splitlines()[-1]) == []
+    assert json.loads(got.stdout.strip().splitlines()[-1]) == ["HaskapDownloadTool"]

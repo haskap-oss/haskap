@@ -182,7 +182,7 @@ def test_evidence_research_checks_citations_and_claims_before_trusting_them():
     assert _paths_pass(er, write, claims)
 
 
-# Measured optimization completes only through verification and judging, Quality refinement only
+# Improve a measured result completes only through verification and judging, Refine against a rubric only
 # through a fresh-session confirmation, and each Long-horizon increment runs in a fresh session
 # after the milestone coverage check.
 def test_optimization_and_refinement_verify_the_best_before_offering_it():
@@ -208,7 +208,7 @@ def test_optimization_and_refinement_verify_the_best_before_offering_it():
 
 TABLE = [
     # Reproduce a paper or result is retired (a new definition naming
-    # it is refused); Diagnose and repair stacks with tests first and browser checks.
+    # it is refused); Fix a bug stacks with tests first and browser checks.
     (["test-design", "diagnose-repair", "browser-validation", "independent-review"],
      {"diagnose-repair": {"acceptance-tests": "test-design"},
       "browser-validation": {"candidate": "diagnose-repair"},
@@ -234,8 +234,8 @@ COMPOSED = [
      {"long-horizon": ("evidence-research", ["report"])}),
     (["long-horizon", "quality-refinement", "independent-review"],
      {"quality-refinement": ("long-horizon", ["candidate"])}),
-    # Quality refinement after Measured optimization keeps its fixed evaluator; Delegated research
-    # and preparation's plan is handed to Long-horizon project (tests/loops/test_loop_compose.py).
+    # Refine against a rubric after Improve a measured result keeps its fixed evaluator; Delegated research
+    # and preparation's plan is handed to Build in milestones (tests/loops/test_loop_compose.py).
     (["measured-optimization", "quality-refinement", "independent-review"],
      {"quality-refinement": ("measured-optimization", ["candidate"])}),
     (["prepare-delegated", "long-horizon", "independent-review"],
@@ -245,19 +245,19 @@ COMPOSED = [
 # reason, beside the later workflow.
 INCOMPATIBLE = [
     (["evidence-research", "quality-refinement", "independent-review"], "quality-refinement",
-     ("Quality refinement cannot follow Evidence-based research in one run: it takes a candidate "
-      "only from Long-horizon project or Measured optimization")),
+     ("Refine against a rubric cannot follow Research from sources in one run: it takes a candidate "
+      "only from Build in milestones or Improve a measured result")),
     (["evidence-research", "measured-optimization", "independent-review"], "measured-optimization",
-     ("Measured optimization cannot follow Evidence-based research in one run: it takes nothing "
+     ("Improve a measured result cannot follow Research from sources in one run: it takes nothing "
       "from an earlier workflow")),
     (["computational-research", "long-horizon", "independent-review"], "long-horizon",
-     "Long-horizon project cannot follow Computational scientific research in one run"),
+     "Build in milestones cannot follow Research by computation in one run"),
     (["prepare", "quality-refinement", "independent-review"], "prepare",
-     "Its plan has no use here: Quality refinement does not take a plan (it produces one version"),
+     "Its plan has no use here: Refine against a rubric does not take a plan (it produces one version"),
     (["prepare-delegated", "measured-optimization", "independent-review"], "prepare-delegated",
-     "Its plan has no use here: Measured optimization does not take a plan (its builders propose"),
+     "Its plan has no use here: Improve a measured result does not take a plan (its builders propose"),
     (["prepare", "diagnose-repair", "independent-review"], "prepare",
-     ("Its plan has no use here: Diagnose and repair does not take a plan (it starts by "
+     ("Its plan has no use here: Fix a bug does not take a plan (it starts by "
       "reproducing the failure")),
 ]
 
@@ -321,7 +321,7 @@ def test_an_incompatible_combination_is_refused_before_start_with_the_reason(wor
     assert any("was left out" in n for n in notes), notes
 
 
-# Research and preparation (or its delegated form) runs before a loop only when a contract hands
+# Plan a change (or its delegated form) runs before a loop only when a contract hands
 # its plan to it; before Computational research its plan would never be used, so compile_stack
 # refuses it with that loop's own reason.
 @pytest.mark.parametrize("ids", [["prepare", "computational-research"],
@@ -395,12 +395,12 @@ def test_a_definition_may_lower_a_loops_bounds_but_never_raise_them(world):  # n
 # review, two research steps, a research loop with browser checks) are refused in plain words.
 @pytest.mark.parametrize("ids,words", [
     (["long-horizon", "measured-optimization", "independent-review"],
-     "a stack has one producer of the candidate"),
+     "a stack has one builder of the candidate"),
     (["implement", "quality-refinement", "independent-review"],
      "a stack has one implementation"),
     # One candidate-producing loop without a review: the guard is uniform across the loops (same
     # branch, same message); each loop's candidate production is guarded by the composition tests.
-    (["long-horizon"], "Needs Independent review"),
+    (["long-horizon"], "Needs Review independently"),
     (["evidence-research", "prepare"], "a stack has one research step"),
     (["computational-research", "browser-validation"], "Runs with a change"),
 ])
@@ -409,7 +409,7 @@ def test_invalid_stacks_are_refused_with_plain_reasons(ids, words):
     assert not c.ok and any(words in x.message for x in c.issues), [x.message for x in c.issues]
 
 
-# Measured optimization needs an `## Evaluator` ticket section and Quality refinement a
+# Improve a measured result needs an `## Evaluator` ticket section and Refine against a rubric a
 # `## Rubric`; without it ticket_problems and Start's ticket check refuse the stack.
 def test_measured_optimization_without_an_evaluator_or_quality_refinement_without_a_rubric_cannot_start(
         tmp_path):
@@ -436,7 +436,7 @@ def test_measured_optimization_without_an_evaluator_or_quality_refinement_withou
 # ------------------------------------------------------------------ compatibility
 
 
-# A new stack of research alone becomes Evidence-based research with REPORT_NOTE; Delegated
+# A new stack of research alone becomes Research from sources with REPORT_NOTE; Delegated
 # research alone, and research before a build, are kept as they are.
 def test_a_new_report_only_research_setup_becomes_evidence_research_with_a_note():
     out, notes = stack.new_stack_of(["prepare"])
@@ -485,7 +485,7 @@ def test_the_documented_loop_example_is_a_valid_loop_blueprint():
     assert b.loop is not None and b.loop.start == "fix"
 
 
-# Evidence-based research admits research helpers under its lead, so the team needs one with a
+# Research from sources admits research helpers under its lead, so the team needs one with a
 # model and the run has delegation on whatever the proposal said.
 def test_a_loop_that_fans_out_needs_its_helpers_with_a_model_and_runs_with_delegation_on(
         world, monkeypatch):  # noqa: F811
@@ -505,7 +505,7 @@ def test_a_loop_that_fans_out_needs_its_helpers_with_a_model_and_runs_with_deleg
         [(x.path, x.message) for x in found]
 
 
-# For Quality refinement whose rubric judges a UI from screenshots (`artifact: ui`), Start holds
+# For Refine against a rubric whose rubric judges a UI from screenshots (`artifact: ui`), Start holds
 # the Evaluator's chain to the image-reading check: GLM alone is refused with the reason, a chain
 # with an image-reading backup starts, and the same rubric on a document asks nothing more.
 def test_an_evaluator_judging_an_interface_needs_a_model_that_reads_images(world, tmp_path):  # noqa: F811

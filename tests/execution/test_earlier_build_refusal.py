@@ -139,10 +139,25 @@ def test_a_run_an_unsupported_version_made_is_refused_at_resume(
     for action in reader.RESUMES:
         phase = reader.earlier_build(target, {"phase": "blocked", "action": action, "next": ""})
         assert phase["action"] == "" and phase["earlier_build"], phase
-    if where == "resumed":
-        # The run itself is not shown: the record restriction says the sentence only.
+    if where == "resumed" and kind != "a plan of an earlier compiler":
+        # Other unsupported runs are not shown: the record restriction says the sentence only.
         held = reader.record_restriction(target)
         assert held["kind"] == "unsupported" and held["sentence"] == run_build.SENTENCE
+
+
+# An earlier compiler's run opens read-only with current names and choices; resume stays refused.
+def test_an_earlier_compiler_run_opens_with_current_aliases_but_cannot_resume(tmp_path):
+    from harness.workflow import stack
+
+    saved = json.loads(json.dumps(PLAN))
+    saved["stack"]["components"] = ["implement-delegated"]
+    run = _run(tmp_path / "runs", "run-old", features=NOW, definition=saved)
+    assert run_build.WORDS in run_build.refusal_of(run)
+    assert len(reader.read_audit(run)) == 2
+    assert reader.record_restriction(run) is None
+    [component] = stack.selected_of(saved)["components"]
+    assert component == {"id": "implement-delegated", "name": "Build",
+                         "choice": {"id": "team", "label": "As a team"}, "earlier": True}
 
 
 # A run and its origin both made by this build (features in any order, a current plan

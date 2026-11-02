@@ -32,6 +32,17 @@ _ALLOWED = {
 }
 
 
+# Returns True when an assigned value cannot be a config object: an importlib module spec
+# (spec_from_file_location, find_spec), a .get() or [] lookup, or a dict literal.
+def _not_a_config(value) -> bool:
+    if isinstance(value, (ast.Dict, ast.Subscript)):
+        return True
+    if isinstance(value, ast.IfExp):
+        return _not_a_config(value.body) or _not_a_config(value.orelse)
+    return isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in (
+        "spec_from_file_location", "find_spec", "get")
+
+
 # Returns the attribute names used on the bare name `varname` in one Python file.
 # Returns an empty set when the file imports a module under that name.
 def _attribute_uses(path: Path, varname: str) -> set[str]:
@@ -42,6 +53,12 @@ def _attribute_uses(path: Path, varname: str) -> set[str]:
     imported = {a.asname or a.name.split(".")[0] for n in ast.walk(tree)
                 if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     if varname in imported:
+        return found
+    # A name the file binds to something no config can be (an import spec, a lookup in
+    # a dict, a dict literal) is a local value there, not a config object.
+    if any(isinstance(n, ast.Assign) and _not_a_config(n.value)
+           and any(isinstance(x, ast.Name) and x.id == varname for x in n.targets)
+           for n in ast.walk(tree)):
         return found
     for node in ast.walk(tree):
         if (
@@ -76,7 +93,8 @@ def test_config_attribute_references_are_real():
 
 
 # Checks the checker itself: a planted unknown attribute is reported, while a real
-# field and an imported module named "spec" are not.
+# field, an imported module named "spec", an importlib module spec and a dict named
+# "config" are not.
 def test_the_check_would_catch_a_removed_field(tmp_path):
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "bad.py").write_text(
@@ -84,5 +102,9 @@ def test_the_check_would_catch_a_removed_field(tmp_path):
     (tmp_path / "good.py").write_text("def f(config):\n    return config.run_usd\n")
     (tmp_path / "imported.py").write_text(
         "from harness.agents import spec\nspec.anything\n")
+    # Module specs and dicts that happen to be called spec or config are not config objects.
+    (tmp_path / "loaded.py").write_text(
+        "import importlib.util\nspec = importlib.util.spec_from_file_location('m', 'm.py')\nspec.loader\n")
+    (tmp_path / "answer.py").write_text("def f(r):\n    config = r.get('config')\n    return config.get('x')\n")
     assert _offenders(tmp_path) == ["pkg/bad.py: config.{max_budget_per_agent}",
                                     "pkg/bad.py: spec.{no_such_field}"]

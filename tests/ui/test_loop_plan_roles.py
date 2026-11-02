@@ -8,7 +8,7 @@
 # Its plan graph therefore does not draw them (harness.ui.loop_graph.NEVER_IN_A_LOOP),
 # while the reviewers and specialists that work inside each verdict are drawn; a plan
 # without a loop still draws its coordinator.
-# Quality refinement says which loops it may follow (Long-horizon project and Measured
+# Refine against a rubric says which loops it may follow (Build in milestones and Measured
 # optimization hand it a candidate) and is refused after any other loop workflow
 # (Evidence-based and Computational research).
 # Connections are simulated by the fixed team of tests/planning/test_blueprints.py;
@@ -61,7 +61,7 @@ def test_a_loop_plan_graph_draws_no_role_the_loop_never_runs(world, stack):  # n
         e for e in g["edges"] if e["from"] not in ids or e["to"] not in ids]
 
 
-# A plan of Implementation and Independent review draws the coordinator.
+# A plan of Build and Review independently draws the coordinator.
 def test_a_plan_without_a_loop_still_draws_its_coordinator(world):  # noqa: F811
     g = _graph(world, ["implement", "independent-review"])
     assert "agent:coordinator" in {n["id"] for n in g["nodes"]}
@@ -77,8 +77,8 @@ def test_the_loop_never_runs_what_its_plan_graph_leaves_out():
         assert "did not reach" not in engine._UNUSED_WHY[stage], (role, engine._UNUSED_WHY[stage])
 
 
-# Quality refinement's blueprint text names the loops it follows (Long-horizon project and
-# Measured optimization), it composes after each, and it is refused, with the reason naming
+# Refine against a rubric's blueprint text names the loops it follows (Build in milestones and
+# Improve a measured result), it composes after each, and it is refused, with the reason naming
 # the loop, after each other loop workflow.
 def test_quality_refinement_says_which_loop_it_follows_and_refuses_any_other():
     from tests.planning.test_loop_workflows import LOOPS
@@ -96,4 +96,4 @@ def test_quality_refinement_says_which_loop_it_follows_and_refuses_any_other():
         issues = bp.compose([other, "quality-refinement", "independent-review"]).issues
         name = bp.blueprint(other).name
         assert any(i.component == "quality-refinement" and i.message.startswith(
-            f"Quality refinement cannot follow {name} in one run") for i in issues), (other, issues)
+            f"Refine against a rubric cannot follow {name} in one run") for i in issues), (other, issues)

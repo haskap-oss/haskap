@@ -80,9 +80,9 @@ def test_an_off_profile_is_said_off_with_its_reason_and_an_allowance_as_allowed(
     assert team["policy"]["summary"].startswith("Search allowed for "), team["policy"]["summary"]
 
 
-# The summary counts allowed, not needed and off-by-profile agents and names disabled
-# and turned-off search; every allowing reason reads "Allowed: " and every prohibiting
-# reason "Off: " with words.
+# The summary counts allowed, not needed and off-by-profile agents and names run-disabled
+# search; every allowing reason reads "Allowed: " and every prohibiting reason "Off: " with words.
+# The removed global Settings switch has no summary argument.
 def test_each_reason_has_its_words_and_the_summary_counts_truthfully():
     rows = [{"agent": "research", "name": "Research", "search": True, "reason": sp.AUTO_TASK},
             {"agent": "builder", "name": "Builder", "search": True, "reason": sp.RUN_ENABLED},
@@ -96,7 +96,6 @@ def test_each_reason_has_its_words_and_the_summary_counts_truthfully():
         "Search allowed for 2 agents; not needed for this task for 1 agent (Auto); "
         "off by profile: Security reviewer, Architecture reviewer.")
     assert perm.summary(rows, mode=sp.DISABLE) == "No agent searches: web search is disabled for this run."
-    assert perm.summary(rows, enabled=False) == "No agent searches: web search is turned off in Settings."
     assert perm.summary([rows[3]]) == "No agent searches; off by profile: Security reviewer."
     for reason in sp.ALLOWED:
         assert perm.of({"search": True, "reason": reason})["line"].startswith("Allowed: ")

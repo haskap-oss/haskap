@@ -1,4 +1,4 @@
-# unique-speed (synthetic loop fixture: Measured optimization)
+# unique-speed (synthetic loop fixture: Improve a measured result)
 
 `repo/` is a tiny project with an order-preserving `unique()` that is quadratic
 (`repo/uniq/core.py`). The fixed evaluator is `repo/bench/evaluate.py`: it first runs

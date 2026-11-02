@@ -1,5 +1,5 @@
 {
- "about": "Held-out CAD design requests for evaluating the CAD Builder with real models (journeys through ordinary chat) and the CAD reference's retrieval. Plain requirements as a person writes them, with checkable criteria (most in the sentence forms Haskap's CAD check reads, harness/cad/criteria.py). Not part of the CAD reference: nothing here is indexed or quoted by it. 'techniques' names the reference recipes that teach what the part needs (the retrieval check's relevant entries).",
+ "about": "Held-out Design a CAD part requests for evaluating the CAD Builder with real models (journeys through ordinary chat) and the CAD reference's retrieval. Plain requirements as a person writes them, with checkable criteria (most in the sentence forms Haskap's CAD check reads, harness/cad/criteria.py). Not part of the CAD reference: nothing here is indexed or quoted by it. 'techniques' names the reference recipes that teach what the part needs (the retrieval check's relevant entries).",
  "format": 1,
  "parts": [
   {

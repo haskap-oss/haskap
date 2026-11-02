@@ -79,8 +79,8 @@ def test_a_refused_or_signed_out_connection_is_shown_with_why_and_not_offered(wo
                                               "WebSearch) cannot be chosen:")
 
 
-# With web search off in Settings, off for the run, or no agent allowed to search,
-# nothing is offered and a switch is refused with the same words.
+# With search off for the run or no agent allowed to search, nothing is offered and a switch
+# is refused with the same words. The legacy global case stays available.
 @pytest.mark.parametrize("how,words", [
     ("global_off", "web search is turned off in Settings"),
     ("run_off", "web search was turned off for this run"),
@@ -98,6 +98,9 @@ def test_nothing_is_offered_when_the_runs_permissions_let_no_one_search(world, h
         for e in d["parameters"]["search_policy"]["agents"].values():
             e["search"] = False
     view = sw.choices(d, world["rts"])
+    if how == "global_off":
+        assert not view["blocked"] and view["choices"]
+        return
     assert view["blocked"].startswith(words) and view["choices"] == []
     # The resume's Search connection line says it searches nowhere, not the connection's name.
     assert view["now"] == "none"

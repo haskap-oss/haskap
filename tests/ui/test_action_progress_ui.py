@@ -391,7 +391,7 @@ def _run2_alive(state, alive):
 
 
 # A revision under way, from its records: Feedback received, Reviewing existing work, Planning
-# changes and Revising candidate done, Running checks active, Independent review and Ready for
+# changes and Revising candidate done, Running checks active, Review independently and Ready for
 # your review to come. Its run has written nothing for ten minutes but its process runs: still
 # working, said to be quiet, never stopped. The same after a reload, in a new browser and on a UI
 # started again. Once its process is gone, the indicator says stopped (no spinner) and what to do.
@@ -439,7 +439,7 @@ def test_revision_stages_follow_its_records_and_a_dead_run_reads_stopped(ui, tmp
         assert got["quiet"] is True and got["activity"], got
         assert [x.split("(")[0].strip() for x in got["labels"]] == [
             "Feedback received", "Reviewing existing work", "Planning changes", "Revising candidate",
-            "Running checks", "Independent review", "Ready for your review"], got
+            "Running checks", "Review independently", "Ready for your review"], got
     assert stopped["p"]["stages"][4] == ["checks", "paused"] and stopped["spinning"] == 0, stopped
     assert not any(st in ("active", "pending") for _, st in stopped["p"]["stages"]), stopped
     assert stopped["p"]["words"].startswith("Revision 1 was stopped. Its process"), stopped

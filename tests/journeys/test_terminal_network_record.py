@@ -1,19 +1,11 @@
 # tests/journeys/test_terminal_network_record.py
-# Purpose: Checks the network each agent's terminal is given, decided by its Network in
-#   commands (never by its web search) and recorded with its start, through the production
-#   path (sdk_stages.run_traced_role under the run's per-agent chain).
+# Purpose: Checks each agent's terminal Downloads mode, independent of web search, and its start record.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The Documentation role's terminal has no network on every route, and
-# role_started says so (checked in tests/journeys/test_documentation_routes.py,
-# in the same call that shows the role answers on each route). A built-in builder
-# gets the package registries only whatever its kept web search permission, its
-# start naming them; a custom builder with Network in commands gets the open
-# network, one with Web access only does not; a helper never gets more than its
-# lead; a built-in builder's own Network in commands opens it. What a terminal of each mode
-# can reach is checked in
-# tests/security/test_terminal_egress.py. Stand-in accounts and scripted answers
-# only.
+# The Documentation role and built-in CAD Builder are Offline by declaration. Other agents
+# default to Open; Registries and explicit Offline still narrow the terminal. A helper never
+# gets more than its lead. The production path is sdk_stages.run_traced_role under the run's
+# per-agent chain. Stand-in accounts and scripted answers only.
 
 from __future__ import annotations
 
@@ -54,23 +46,15 @@ def _kept(setting: str, search: bool, fetch: bool, reason: str, network=()):
                                agents={"builder": entry}, network=frozenset(network))))
 
 
-# A built-in builder gets a registry-only terminal (PyPI, npm and the configured Python
-# index) whatever its kept web search permission allows, unless its own profile's Network in
-# commands is on; a custom builder gets the open network only with Network in commands (Web
-# access alone, with pages allowed, does not open it); role_started records the mode and
-# hosts.
-@pytest.mark.parametrize("kept,caps,mode", [
-    (("off", False, False, sp.PROFILE_OFF), None, terminal_net.REGISTRIES),
-    (("auto", False, True, sp.AUTO_NOT_NEEDED), None, terminal_net.REGISTRIES),
-    (("auto", True, True, sp.AUTO_TASK), None, terminal_net.REGISTRIES),
-    (("auto", True, True, sp.AUTO_TASK), ["web_access"], terminal_net.REGISTRIES),
-    (("off", False, False, sp.PROFILE_OFF), ["network_commands"], terminal_net.OPEN),
-    (("off", False, False, sp.PROFILE_OFF), "saved-on", terminal_net.OPEN),
-    (("auto", True, True, sp.AUTO_TASK), "saved-off", terminal_net.REGISTRIES),
-], ids=["profile-off", "auto-not-needed", "auto-search", "custom-web-access",
-        "custom-network", "builtin-network-on", "builtin-network-off"])
-def test_a_builders_terminal_follows_its_network_in_commands(
-        tmp_path, config, monkeypatch, apis, given, kept, caps, mode):  # noqa: F811
+# The effective Downloads row, never web search, selects and records the terminal mode.
+@pytest.mark.parametrize("kept,custom_agent,mode", [
+    (("off", False, False, sp.PROFILE_OFF), False, terminal_net.REGISTRIES),
+    (("auto", False, True, sp.AUTO_NOT_NEEDED), False, terminal_net.OPEN),
+    (("auto", True, True, sp.AUTO_TASK), True, terminal_net.OPEN),
+    (("off", False, False, sp.PROFILE_OFF), False, terminal_net.NONE),
+], ids=["registries", "default-open", "custom-open", "offline"])
+def test_a_builders_terminal_follows_its_downloads(
+        tmp_path, config, monkeypatch, apis, given, kept, custom_agent, mode):  # noqa: F811
     from harness.catalog import custom
     from harness.runtime import provider_keys
     from tests.support import provider_standin
@@ -78,22 +62,14 @@ def test_a_builders_terminal_follows_its_network_in_commands(
     provider_keys.save("anthropic", provider_standin.GOOD["anthropic"])
     apis.default = {"anthropic": {"tool": "finish", "args": BUILT}}
     monkeypatch.setenv("HASKAP_PYTHON_INDEX", "https://mirror.example.org/simple/")
-    from harness.runtime import search_settings
-
-    network = []
-    if isinstance(caps, str):
-        # The built-in Builder's own Network in commands, saved on its profile, as the run
-        # keeps it at Start (its search permissions record, read back as the run reads it).
-        assert search_settings.save_network("builder", caps == "saved-on")["ok"]
-        record = sp.compute({"agents": {"builder": {"profile": "builder"}}})
-        network = sp.persisted({"parameters": {"search_policy": record}}).network
-        caps = None
-    profile = "builder" if caps is None else custom.create({
-        "name": "My builder", "template": "builder",
-        "capabilities": ["read_files", "edit_files", "run_commands", *caps]}).id
+    profile = custom.create({"name": "My builder", "template": "builder",
+                             "capabilities": ["read_files", "edit_files", "run_commands"]}).id \
+        if custom_agent else "builder"
+    object.__setattr__(config, "effective_agent_settings",
+                       {"builder": {"downloads": mode, "interrupts": "silent"}})
     w = _world(tmp_path, config, monkeypatch, "builder", profile,
                ("anthropic", MODEL_OF["anthropic"]))
-    tok = research_run.RESEARCH.set(_kept(*kept, network=network))
+    tok = research_run.RESEARCH.set(_kept(*kept))
     try:
         w.call("builder", role=Role.BUILDER, schema=BuilderOut, message="Do the part.",
                stage="build", workspace=_copy(tmp_path))
@@ -110,25 +86,24 @@ def test_a_builders_terminal_follows_its_network_in_commands(
     assert given == [mode], given
 
 
-# An agent that builds CAD models has no network in its terminal unless it has Network in
-# commands: no package registry, so no other CAD package can be installed beside Haskap's
-# pinned CAD library (the built-in CAD Builder, and a custom agent with Build CAD models).
-@pytest.mark.parametrize("caps,mode", [
-    (None, terminal_net.NONE),
-    (["cad_modeling"], terminal_net.NONE),
-    (["cad_modeling", "network_commands"], terminal_net.OPEN),
-], ids=["builtin-cad-builder", "custom-cad", "custom-cad-network"])
-def test_a_cad_builders_terminal_has_no_network_by_default(
-        tmp_path, config, monkeypatch, apis, given, caps, mode):  # noqa: F811
+# The built-in CAD Builder is Offline by declaration; a custom agent can choose Open explicitly.
+@pytest.mark.parametrize("custom_agent,mode", [
+    (False, terminal_net.NONE),
+    (True, terminal_net.OPEN),
+], ids=["builtin-cad-builder", "custom-cad-open"])
+def test_a_cad_builders_terminal_follows_its_declared_downloads(
+        tmp_path, config, monkeypatch, apis, given, custom_agent, mode):  # noqa: F811
     from harness.catalog import custom
     from harness.runtime import provider_keys
     from tests.support import provider_standin
 
     provider_keys.save("anthropic", provider_standin.GOOD["anthropic"])
     apis.default = {"anthropic": {"tool": "finish", "args": BUILT}}
-    profile = "cad-builder" if caps is None else custom.create({
-        "name": "My CAD builder", "template": "builder",
-        "capabilities": ["read_files", "edit_files", "run_commands", *caps]}).id
+    profile = custom.create({"name": "My CAD builder", "template": "builder",
+                             "capabilities": ["read_files", "edit_files", "run_commands",
+                                              "cad_modeling"]}).id if custom_agent else "cad-builder"
+    object.__setattr__(config, "effective_agent_settings",
+                       {"builder": {"downloads": mode, "interrupts": "silent"}})
     w = _world(tmp_path, config, monkeypatch, "builder", profile,
                ("anthropic", MODEL_OF["anthropic"]))
     tok = research_run.RESEARCH.set(_kept("off", False, False, sp.PROFILE_OFF))
@@ -216,72 +191,26 @@ def test_only_network_in_commands_opens_a_terminal():
     assert not terminal_net.network_of("ca-0000000000")
 
 
-# A built-in profile's Network in commands is saved only for an agent that runs commands, never
-# for Documentation, Haskap's own capability agents or a custom agent (theirs is a tool), and
-# only as on or off; a run keeps its team's at Start (its search permissions record) and reads
-# only that, and the Agent profiles page shows it. Importing an agent leaves every built-in
-# setting as it was.
-def test_a_built_in_profiles_network_in_commands_setting(tmp_path):
-    import json
-
-    from harness.catalog import custom
+# Downloads saves beside the other settings, freezes at Start and appears with its declared defaults.
+def test_downloads_is_saved_frozen_and_shown_with_the_other_agent_settings(tmp_path):
+    from harness.catalog import agent_settings, custom
     from harness.runtime import search_settings
 
     mine = custom.create({"name": "My builder", "capabilities": [
-        "read_files", "edit_files", "run_commands", "network_commands"]})
-    for pid, why in (("documentation", "Documentation's commands never have a network."),
-                     ("evaluator", "Evaluator runs no commands."),
-                     ("cad-builder", "duplicate it into My agents"),
-                     (mine.id, "change it in My agents"), ("nobody", "no agent profile")):
-        got = search_settings.save_network(pid, True)
-        assert not got["ok"] and why in got["error"], (pid, got)
-    assert not search_settings.save_network("builder", "yes")["ok"]
-    assert search_settings.current().network == {}
-    team = {"parameters": {"agents": {
-        "builder-a": {"profile": "builder"}, "lead": {"profile": "lead-builder"},
-        "security-reviewer": {"profile": "reviewer-security"},
-        "test-engineer": {"profile": "test-engineer"}, "docs": {"profile": "documentation"},
-        "mine": {"profile": mine.id}}}}
+        "read_files", "edit_files", "run_commands"]})
+    assert search_settings.save_profile_settings("builder", {"downloads": "registries"})["ok"]
+    team = {"agents": {"builder-a": {"profile": "builder"}, "mine": {"profile": mine.id}}}
+    frozen = agent_settings.attach(team)
+    assert frozen["effective_agent_settings"]["builder-a"]["downloads"] == "registries"
+    assert frozen["effective_agent_settings"]["mine"]["downloads"] == "open"
+    assert search_settings.save_profile_settings("builder", {"downloads": "open"})["ok"]
+    assert agent_settings.recorded(frozen)["builder-a"]["downloads"] == "registries"
 
-    # Returns: the run's kept record of a fresh start of team now, as the run reads it back.
-    def kept():
-        return sp.for_run(sp.for_new_run(team))
-
-    assert kept().network == frozenset()
-    for pid in ("builder", "lead-builder", "reviewer-security", "test-engineer"):
-        assert search_settings.save_network(pid, True)["ok"]
-    assert search_settings.save_network("lead-builder", False)["ok"]
-    run = kept()
-    assert run.network == {"builder", "reviewer-security", "test-engineer"}
-    assert [p for p in ("builder", "lead-builder", "reviewer-security", "test-engineer",
-                        "documentation") if terminal_net.network_of(p, run)] == [
-        "builder", "reviewer-security", "test-engineer"]
-    assert not terminal_net.network_of("builder"), "no kept record: nothing opens"
-    assert terminal_net.network_of(mine.id), "a custom agent's is its own tool"
-    # A run keeps what it started with: turning it off later changes no started run.
-    assert search_settings.save_network("builder", False)["ok"]
-    assert terminal_net.network_of("builder", run) and not kept().network & {"builder"}
-    # An unusable saved value opens nothing.
-    path = search_settings._path()
-    doc = json.loads(path.read_text())
-    path.write_text(json.dumps({**doc, "network": {"test-engineer": "on"}}))
-    assert "test-engineer" not in kept().network
-    assert any("Network in commands of test-engineer" in p
-               for p in search_settings.current().problems)
-    path.write_text(json.dumps(doc))
-    # The page's view of each profile.
     from harness.ui import server
     from tests.support import team_world as tw
 
-    assert search_settings.save_network("reviewer-security", True)["ok"]
     state = server.UIState(tw.config(), tw.CONFIG, tmp_path / "tickets")
-    views = {v["id"]: v["network"] for v in state.agent_profiles()["profiles"]}
-    assert views["reviewer-security"] == {"on": True, "capable": True, "why": ""}
-    assert views["builder"] == {"on": False, "capable": True, "why": ""}
-    assert views["documentation"]["capable"] is False and not views["documentation"]["on"]
-    before = search_settings.current().network
-    exported = custom.export_agent(mine.id)
-    custom.delete(mine.id)
-    imported = custom.import_agent(exported)
-    assert "network_commands" not in imported.capabilities
-    assert search_settings.current().network == before
+    views = {v["id"]: v for v in state.agent_profiles()["profiles"]}
+    assert views["builder"]["profile_settings"]["downloads"] == "open"
+    assert views["documentation"]["setting_defaults"]["downloads"] == "offline"
+    assert views["cad-builder"]["setting_defaults"]["downloads"] == "offline"

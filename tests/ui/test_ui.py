@@ -158,13 +158,21 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "profile_defaults.restore": "puts a backup's profiles back",
         "profile_defaults.fill_new_connections": "fills empty profiles once a new subscription "
                                                  "connection is usable",
+        "agent_profiles.set_spread_reviewers": "saves the Spread reviewers across connections switch",
         "context_strategy.save_profile": "saves a profile's Context management mode",
         "request_settings.save": "saves the model requests per run",
         "token_settings.save": "saves the task token usage limit",
         "search_settings_view.save": "saves the web search settings",
         "search_settings_view.save_profile": "saves one profile's Web search mode",
-        "search_settings_view.save_network": "saves one profile's Network in commands",
+        "search_settings_view.save_profile_settings": "saves one profile's Downloads, Communication "
+                                                       "and Interrupts",
         "planning_requests.approve_more": "writes the approval of a conversation's larger budget",
+        # This PC's per-run compute limits, saved only when the owner changes them.
+        "settings.save_defaults": "saves the local compute resource's default limits",
+        # Library deletion and its limit, each only on an explicit owner action.
+        "library_view.delete": "permanently deletes selected Library bytes and records their tombstones",
+        "library_view.save_limit": "saves the Library storage limit",
+        "download_scope.set_enabled": "saves the Models & usage Safety checks switch",
         # A team a person saves on the setup page, after the server checked it.
         "saved_teams.save": "stores checked team parameters under a name",
         "saved_teams.forget": "removes a saved team",
@@ -178,8 +186,11 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "continuation.grant_try_again": "allows one attempt on a paused agent's connections",
         # Requests to a running run: read by the run, which writes its own records.
         "loop_engine.request_pause": "asks a running loop to pause at its next safe point",
+        "annotations.clear": "marks Preview notes cleared, with the pre-clear snapshot for Undo",
         "steering.append": "appends a person's instruction to the run's steering.jsonl",
         "run_control.append_event": "appends one of the UI's own events to the run's audit log",
+        "run_control.register_spawn": "writes a 0600 receipt binding a run the UI started to its "
+                                      "token (macOS keeps no environment to read it from)",
         # The commit message and pull request text a person edits (harness.github.drafts),
         # kept in the run's publication directory exactly as written.
         "drafts.save": "saves the person's commit message and pull request text for a candidate",
@@ -215,6 +226,8 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "spec_session.end_operation": "ends the turn in memory; spec_session.save writes it",
         "completeness_view.apply": "changes a view in memory",
         "reader.record_restriction": "reads a run's record",
+        "download_scope.enabled": "reads whether the Safety checker is enabled",
+        "interruptions.request_for": "reads the exact pending request before recording its decision",
         "agent_profiles.saved": "reads the saved chains",
         "auth.disconnected": "reads the disconnect marker",
         "_gh_auth.disconnected": "reads the disconnect marker",

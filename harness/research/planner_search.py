@@ -4,9 +4,9 @@
 
 # Web search for the Task Planner's conversation, which runs before any run exists and so
 # has no kept permissions, run level or overrides. Each turn is decided by the same policy
-# (harness.research.search_policy.decide) on what there is: Settings' switch, the Task
-# Planner profile's Web search setting (Off, On, Auto), and for Auto the rule classifier
-# on the person's own words in the conversation.
+# (harness.research.search_policy.decide) on what there is: the Task Planner profile's Web
+# search setting (Off, On, Auto), and for Auto the rule classifier on the person's own words
+# in the conversation. No global switch takes part.
 # Routing follows the run rules (harness.research.routes): the planner's own runtime's
 # search, else a subscription helper turn. Paid search is never used: research_for gives
 # it no approval, a zero cap and an UnavailableSearch backend. All the conversation's
@@ -59,9 +59,9 @@ def decide(session, *, settings=None) -> dict:
     # The rule's own members name a run's agents; here there is one agent.
     task = sp.TaskDecision(t.search, t.why, by=t.by)
     entry = sp.decide({AGENT: {"profile": PROFILE, "parent": None, "role": ROLE}},
-                      enabled=s.enabled, mode=sp.PROFILE, settings={PROFILE: s.mode_of(PROFILE)},
+                      mode=sp.PROFILE, settings={PROFILE: s.mode_of(PROFILE)},
                       overrides=(), task=task, capable={AGENT: True})[AGENT]
-    return {"version": sp.VERSION, "scope": "conversation", "global": s.enabled,
+    return {"version": sp.VERSION, "scope": "conversation", "global": True,
             "mode": sp.PROFILE, "required": False, "paid_enabled": False,
             "limit": s.limit_per_run, "fallback": s.fallback, "strict": s.strict,
             "task": task.view(), "agents": {AGENT: entry.view()}}
@@ -71,7 +71,7 @@ def decide(session, *, settings=None) -> dict:
 # switch on and its entry's search True).
 def allowed(record: Mapping | None) -> bool:
     entry = ((record or {}).get("agents") or {}).get(AGENT) or {}
-    return bool((record or {}).get("global")) and entry.get("search") is True
+    return entry.get("search") is True
 
 
 # Returns what a conversation turn's definition carries for search: MARK, the kept

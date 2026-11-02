@@ -18,7 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 # Seed content pushed into a disposable repository: its header would name a
 # Haskap path inside another project.
-NOT_HASKAP = ("scripts/trial/template/",)
+NOT_HASKAP = ("scripts/trial/template/", "dev/tools/trial/template/")
 
 COMMENT = {".py": "#", ".sh": "#", ".js": "//", "": "#"}
 
@@ -29,7 +29,7 @@ def _sources() -> list[Path]:
     out = [ROOT / "setup.sh", ROOT / "harness" / "ui" / "index.html",
            ROOT / "harness" / "runtime" / "confined_shell"]
     for top, pattern in (("harness", "*.py"), ("harness", "*.js"), ("scripts", "*.py"),
-                         ("scripts", "*.sh")):
+                         ("scripts", "*.sh"), ("dev", "*.py"), ("dev", "*.sh")):
         out += [p for p in (ROOT / top).rglob(pattern) if "__pycache__" not in p.parts]
     rel = sorted({p.relative_to(ROOT).as_posix() for p in out})
     return [ROOT / r for r in rel if not r.startswith(NOT_HASKAP)]

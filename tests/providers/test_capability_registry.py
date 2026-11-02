@@ -32,6 +32,7 @@ import yaml
 
 from harness import providers
 from harness.catalog import capabilities as cap
+from harness.review.families import model_family
 
 ROOT = Path(__file__).resolve().parents[2]
 KINDS = {"hard", "best_effort", "monitored"}
@@ -74,7 +75,10 @@ def test_every_selectable_model_has_a_complete_record_on_each_connection_that_se
     assert set(cap.route_ids()) == set(adapters), "one record per declared connection"
     for rid in cap.route_ids():
         r = cap.route(rid)
-        assert r.billing in cap.BILLINGS and r.family and r.runtime, rid
+        # A router serves several families: its models carry theirs, it has none of its own.
+        families = {model_family(ref) for ref in cap.models_on(rid)}
+        assert r.billing in cap.BILLINGS and r.runtime, rid
+        assert r.family or len(families) > 1, rid
         assert set(r.modes) == set(cap.MODES), rid
         assert all(v == cap.ELIGIBLE or v.endswith(".") for v in r.modes.values()), rid
         assert r.compaction.threshold in cap.THRESHOLDS and r.compaction.native, rid
@@ -147,11 +151,13 @@ def test_billing_follows_the_connection_and_its_endpoint_never_the_credentials_s
 # Every model's family is the model's own, never the runtime's: GLM through
 # Claude Code is "zai", and Kimi Code and Kimi Platform are "moonshot".
 def test_the_family_is_the_models_never_the_runtimes():
-    from harness.review.families import model_family
-
     for rid in cap.route_ids():
         for ref in cap.models_on(rid):
-            assert model_family(ref) == cap.family_of(rid), (rid, ref)
+            if cap.family_of(rid):
+                assert model_family(ref) == cap.family_of(rid), (rid, ref)
+            else:
+                # Through a router a model keeps the family of the provider that makes it.
+                assert model_family(ref) == model_family(ref.split("/", 1)[1]) != "", (rid, ref)
     # GLM through Claude Code is GLM; Kimi Code's aliases are Moonshot's.
     assert cap.family_of("glm-coding") == "zai" and cap.route("glm-coding").runtime == "claude-code"
     assert cap.family_of("kimi-code") == cap.family_of("kimi") == "moonshot"

@@ -1,7 +1,7 @@
 # harness/decide/attachments.py
 # Purpose: Stores files attached to a Task Planner conversation, reads them in a confined worker, and renders them for agents.
 # Used by: harness.agents.{roles,spec}, harness.config, harness.decide.image_inspection,
-#   harness.runtime.record_scope, harness.ui.server, harness.workflow.designer.
+#   harness.runtime.record_scope, harness.record.library, harness.ui.server, harness.workflow.designer.
 # What may be attached (kind_of, by the file's first bytes and its name): pictures (PNG,
 # JPEG, GIF, WebP), PDF, plain text (Markdown, JSON, YAML, XML, logs, CSV/TSV, source code),
 # Word and OpenDocument text, Excel and OpenDocument spreadsheets, SQLite databases and ZIP
@@ -192,6 +192,61 @@ def kind_of(name: str, data: bytes, limits: Limits | None = None) -> str:
                           + supported_sentence(limits or Limits()))
 
 
+# Returns: a display label and broad viewer family from the file's bytes and name. Unlike kind_of,
+# this also describes files that cannot be attached (Library items and unknown binary data).
+def file_type(name: str, data: bytes) -> dict[str, str]:
+    low = Path(name or "").name.lower()
+    suffix = Path(low).suffix
+    label = ""
+    if data.startswith(b"%PDF-"):
+        label = "PDF"
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+        label = "PNG"
+    elif data.startswith(b"\xff\xd8\xff"):
+        label = "JPEG"
+    elif data.startswith((b"GIF87a", b"GIF89a")):
+        label = "GIF"
+    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        label = "WEBP"
+    elif data.startswith(ZIP_MAGIC):
+        label = {".3mf": "3MF"}.get(suffix, suffix[1:].upper() if suffix in DOCUMENTS else "ZIP")
+    elif data.startswith(b"\x1f\x8b"):
+        label = "TAR.GZ" if low.endswith((".tar.gz", ".tgz")) else "GZ"
+    elif data.startswith(b"BZh"):
+        label = "TAR.BZ2" if low.endswith((".tar.bz2", ".tbz2")) else "BZ2"
+    elif data.startswith(b"\xfd7zXZ\x00"):
+        label = "TAR.XZ" if low.endswith((".tar.xz", ".txz")) else "XZ"
+    elif b"<svg" in data[:1024].lower():
+        label = "SVG"
+    if not label:
+        try:
+            kind = kind_of(name, data)
+        except AttachmentError:
+            kind = ""
+        if kind == "sqlite":
+            label = "SQLITE"
+        elif kind == "archive":
+            label = "ZIP"
+        elif kind in ("text", "document"):
+            label = {".py": "PY", ".js": "JS", ".ts": "TS", ".json": "JSON", ".jsonl": "JSONL",
+                     ".csv": "CSV", ".md": "MD", ".tex": "TEX", ".html": "HTML", ".css": "CSS",
+                     ".yaml": "YAML", ".yml": "YAML"}.get(suffix, suffix[1:].upper() if suffix else "")
+    if not label and low.endswith(".tar"):
+        label = "TAR"
+    if not label and suffix in (".step", ".stp", ".scad", ".fcstd"):
+        label = suffix[1:].upper()
+    if not label:
+        label = suffix[1:].upper()[:8] if suffix else "FILE"
+    family = ("archive" if label in {"ZIP", "TAR", "TAR.GZ", "TAR.BZ2", "TAR.XZ", "GZ", "BZ2", "XZ"} else
+              "image" if label in {"PNG", "JPEG", "GIF", "WEBP", "SVG"} else
+              "cad" if label in {"STEP", "STP", "SCAD", "FCSTD", "3MF"} else
+              "code" if label in {"PY", "JS", "TS", "HTML", "CSS", "YAML"} else
+              "data" if label in {"CSV", "JSON", "JSONL", "SQLITE"} else
+              "document" if label in {"PDF", "MD", "TEX", "TXT", "DOC", "DOCX", "ODT", "XLSX", "XLS"} else
+              "other")
+    return {"label": label or "FILE", "family": family}
+
+
 # Returns: The file's base name without control characters, at most 120 characters ("attachment" when empty).
 def _clean_name(name: str) -> str:
     base = Path(str(name or "")).name.strip() or "attachment"
@@ -237,6 +292,9 @@ def create(tickets_root: Path, name: str, data: bytes, limits: Limits) -> dict:
     if len(data) > limits.max_bytes:
         raise AttachmentError(f"{_clean_name(name)} is {len(data) / MB:.1f} MB, too large to "
                               "attach: " + supported_sentence(limits))
+    from harness.record import storage
+
+    storage.check(tickets_root, len(data), agent="upload", interrupts="")
     kind = kind_of(name, data, limits)
     att_id = "att-" + secrets.token_hex(8)
     d = root_of(tickets_root) / att_id

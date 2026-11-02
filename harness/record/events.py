@@ -183,6 +183,12 @@ class RunStart(AuditEvent):
     # Empty in older records.
     network: dict[str, str] = {}
     network_hosts: list[str] = []
+    # Effective agent settings and independence warnings frozen by the workflow definition.
+    # Empty in older records; their saved definition remains the fallback.
+    agent_settings: dict[str, dict] = {}
+    review_warnings: list[dict] = []
+    plan_options: list[dict] = []
+    chosen_plan_option: int = -1
 
 
 # The confinement a run's records need before they are treated as the
@@ -2391,6 +2397,13 @@ class Gate(AuditEvent):
     passed: bool
     failures: list[str]
     findings: list[dict[str, Any]]
+    # False for a candidate with no code independent review (a CAD workflow's: its own CAD
+    # Reviewer and Haskap's CAD check judge it), whose gate has no reviewer consensus. Such
+    # a gate names the candidate it judged itself (commit and tree), as reviews otherwise do
+    # (scrub_verified), so the post-run validation is bound to it.
+    reviewed: bool = True
+    commit: str = ""
+    tree: str = ""
 
 
 class Escalated(AuditEvent):
@@ -2455,7 +2468,7 @@ class BlueprintCondition(AuditEvent):
 # graph shows it; `role` is a `Role` value as everywhere else.
 
 LoopOutcomeKind = Literal["completed", "negative_result", "target_unmet",
-                          "resources_exhausted", "external_blocker"]
+                          "resources_exhausted", "external_blocker", "storage_limit_reached"]
 
 
 class LoopStarted(AuditEvent):
@@ -2652,7 +2665,7 @@ class Measurement(AuditEvent):
     EVENT = "measurement"
     ticket_id: str
     measurement_id: str
-    # The last three: Diagnose and repair (harness.loop.repair).
+    # The last three: Fix a bug (harness.loop.repair).
     purpose: Literal["baseline", "candidate", "replication", "analysis", "verification",
                      "reproduction", "regression", "suite"]
     candidate_id: str = ""

@@ -1,0 +1,104 @@
+{
+  "name": "haskap-desktop",
+  "productName": "Haskap",
+  "version": "0.2.0-alpha.1",
+  "description": "Haskap's shared desktop host for its canonical local workspace",
+  "author": "Haskap contributors",
+  "homepage": "https://github.com/haskap-oss/Haskap",
+  "license": "MIT",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "start": "electron .",
+    "stage": "node build.cjs stage",
+    "pack": "node build.cjs pack",
+    "dist": "node build.cjs",
+    "dist:windows": "node build.cjs windows",
+    "dist:linux": "node build.cjs linux",
+    "dist:macos": "node build.cjs macos"
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "org.haskap.desktop",
+    "productName": "Haskap",
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "policy.cjs",
+      "runtime.cjs",
+      "local_backend.cjs",
+      "startup/**/*",
+      "package.json",
+      "build/icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "staged/Haskap",
+        "to": "Haskap",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "artifactName": "Haskap-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Haskap",
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "build/icon.png",
+      "category": "Development",
+      "desktop": {
+        "entry": {
+          "Name": "Haskap",
+          "Comment": "Local agent workspace",
+          "StartupWMClass": "Haskap"
+        }
+      },
+      "maintainer": "Haskap contributors"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.developer-tools",
+      "minimumSystemVersion": "13.0",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false
+    },
+    "publish": null
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

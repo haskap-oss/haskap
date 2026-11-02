@@ -203,7 +203,7 @@ def test_revision_stages_follow_the_journal():
     assert planning["words"].startswith("Request received. Preparing the revision"), planning
     labels = [s["label"] for s in planning["stages"]]
     assert labels == ["Feedback received", "Reviewing existing work", "Planning changes",
-                      "Revising candidate", "Running checks", "Independent review",
+                      "Revising candidate", "Running checks", "Review independently",
                       "Ready for your review"], labels
     budget = ap.revision(REQ, {"revision": 2, "phase": "needs_budget"},
                          _journal("requested") + [{"event": "revision_not_started",

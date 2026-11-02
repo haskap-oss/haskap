@@ -640,7 +640,7 @@ def test_clearing_the_account_limits_leaves_a_paused_runs_own_pause_record(demo,
 # In the demo's main(), the limits are cleared after the teams step and before
 # "prepared:" is printed (read from the source).
 def test_the_demos_main_clears_the_limits_after_every_lane_and_before_it_says_prepared():
-    src = (ROOT / "scripts/demo_walkthrough.py").read_text()
+    src = (ROOT / "dev/tools/demo_walkthrough.py").read_text()
     main = src[src.index("def main()"):]
     assert main.index("_clear_account_limits(manifest)") < main.index('print("prepared: "')
     assert main.index("_clear_account_limits(manifest)") > main.index('("teams", lambda: _saved_teams')

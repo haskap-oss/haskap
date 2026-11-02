@@ -37,6 +37,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -160,8 +161,8 @@ class Phase:
     handoff: dict = field(default_factory=dict)
     final: bool = True
     ticket_inputs: tuple[str, ...] | None = None
-    # A person's agent steps (harness.workflow.composed.step_table): step id -> its label,
-    # agent, mode, inputs, outputs and instructions; {} for a blueprint's own loop.
+    # Agent steps (harness.workflow.composed.step_table or steps.BUILT_IN_STEPS): step id ->
+    # its label, agent, mode, inputs, outputs and renderer metadata; {} when there are none.
     steps: dict = field(default_factory=dict)
 
 
@@ -192,13 +193,17 @@ def phase_from(index: int, raw: Mapping) -> Phase:
     # the others end with a report.
     builds = any(s.action == "judge" for s in sp.states.values())
     composed = "final" in raw
-    return Phase(index=index, blueprint=str(raw["blueprint"]), name=str(raw.get("name") or raw["blueprint"]),
+    from harness.workflow import blueprints as bp
+
+    current = bp.blueprints().get(str(raw["blueprint"]))
+    return Phase(index=index, blueprint=str(raw["blueprint"]),
+                 name=current.name if current is not None else str(raw.get("name") or raw["blueprint"]),
                  spec=sp, bounds=bounds, roles=roles, consumes=dict(raw.get("consumes") or {}),
                  sha256=str(raw.get("sha256") or sp.sha256()), produces_candidate=builds,
                  delegated=bool(raw.get("delegated")), composed=composed,
                  handoff=dict(raw.get("handoff") or {}), final=bool(raw.get("final", True)),
                  ticket_inputs=(tuple(raw.get("ticket_inputs") or ()) if composed else None),
-                 steps=dict(raw.get("steps") or {}))
+                 steps=steps.for_phase(raw))
 
 
 # Lists the loop phases (raw phases with a loop) of a run's team, else of its definition, in
@@ -357,7 +362,7 @@ GUARDS: dict[str, Callable[[Mapping], bool]] = {
     # The target was met by a candidate Haskap verified by re-measurement, at
     # any point of the run (reviews may have blocked it since).
     "target_reached": lambda d: bool(_f(d).get("target_reached")),
-    # Diagnose and repair: the recorded reproduction failed on the original
+    # Fix a bug: the recorded reproduction failed on the original
     # version as Haskap ran it (harness.loop.repair).
     "symptom_reproduced": lambda d: bool(_f(d).get("symptom_reproduced")),
     # Agent steps (harness.loop.steps): the last review's combined verdict, the
@@ -376,7 +381,7 @@ GUARDS: dict[str, Callable[[Mapping], bool]] = {
     "cad_disputed": lambda d: bool(_f(d).get("cad_disputed"))
     and (_f(d).get("cad_dispute") or {}).get("commit")
     == ((d.get("artifacts") or {}).get("current") or {}).get("commit"),
-    # Security testing (steps proofs re-run, harness.specialists.proofs): the last re-run
+    # Test security (steps proofs re-run, harness.specialists.proofs): the last re-run
     # reproduced at least one finding on a fresh started copy; the last re-run cleared the
     # current candidate (no proof still exploited it). cleared is bound to the candidate's
     # commit, so a fix must be re-checked.
@@ -428,10 +433,10 @@ STATUS_OF_KIND = {"negative_result": "report_ready", "target_unmet": "target_unm
 # STATUS_OF_KIND, with no reason.
 # Errors: KeyError for an unknown kind.
 def status_of(kind: str, *, produces_candidate: bool, gate_passed: bool | None,
-              human_approved: bool, bound: str = "") -> tuple[str, str]:
+              human_approved: bool, bound: str = "", viewable: bool = False) -> tuple[str, str]:
     if kind == "completed":
         if not produces_candidate:
-            return "report_ready", ""
+            return "awaiting_review" if viewable else "report_ready", ""
         if gate_passed is False:
             # A candidate loop's completion stands on the gate.
             return "escalated_gate", "gate"
@@ -446,6 +451,8 @@ def status_of(kind: str, *, produces_candidate: bool, gate_passed: bool | None,
         if bound == "requests":
             return "escalated_request_bound", "request_bound"
         return "escalated_round_cap", "round_cap"
+    if kind == "negative_result" and viewable and not produces_candidate:
+        return "awaiting_review", ""
     return STATUS_OF_KIND[kind], ""
 
 
@@ -496,7 +503,7 @@ class Engine:
         self.final_loop = dict(final_loop or {})
         # The task as checked, and as this loop uses it: in a composed plan a
         # loop scores or measures with its own task inputs only (the rubric is
-        # Quality refinement's, the evaluator Measured optimization's); every
+        # Refine against a rubric's, the evaluator Improve a measured result's); every
         # protected input stays protected for every loop (``_protected_paths``).
         self.task = ticket
         self.ticket = ticket if phase.ticket_inputs is None else ticket.model_copy(update={
@@ -712,7 +719,7 @@ class Engine:
                              required=judged and c.id not in person) for c in criteria]
         procs = list(process_for(self.phase.blueprint, delegated=self.phase.delegated))
         if judged and (self.handed.get("keeps") or {}).get("evaluator"):
-            # Kept from Measured optimization (harness.loop.handoff.KEEPS).
+            # Kept from Improve a measured result (harness.loop.handoff.KEEPS).
             procs.append(KEPT_EVALUATOR)
         if judged and self._reviewed() and self.phase.final:
             procs.append(("P-final-checks", ("Haskap's final checks pass on the candidate offered "
@@ -1129,7 +1136,9 @@ class Engine:
             # takes up from the journal what finished.
             start = copy.deepcopy(self.doc)
             try:
-                await self._act(name, st)
+                ended = await self._act(name, st)
+                if isinstance(ended, LoopEnd):
+                    return ended
                 to, guard = self._choose(st)
                 self._transition(name, to, guard)
             except LoopDefect as exc:
@@ -1140,7 +1149,11 @@ class Engine:
             except BaseException as exc:
                 if type(exc).__name__ == "ContinuityRefused":
                     return self._conclude("external_blocker", f"Haskap defect: {exc}")
-                if _is_limit(exc):
+                if _is_person_pause(exc):
+                    self._at_limit(start)
+                    self._write("person", checkpoint="person")
+                    round_numbers.note(exc, self.iteration)
+                elif _is_limit(exc):
                     self._at_limit(start)
                     self._write("limit", checkpoint="limit")
                     # The paused outcome's rounds: this loop's iterations, the
@@ -1504,9 +1517,14 @@ class Engine:
             # kept on the record, said as not accepted (never an empty best).
             best = self._kept_best()
         gate = self.facts.get("gate_passed") if self.doc else None
+        from harness.record import artifacts
+
+        if kind in ("completed", "negative_result") and self.doc:
+            self._write_report(kind, detail)
         status, reason = status_of(kind, produces_candidate=self.phase.produces_candidate,
                                    gate_passed=gate, human_approved=self.human_approved,
-                                   bound=bound)
+                                   bound=bound,
+                                   viewable=any(a["viewable"] for a in artifacts.listing(self.run_dir)))
         if kind in ("resources_exhausted", "external_blocker") and self.doc and not bound \
                 and self.phase.produces_candidate and self.facts.get("cause") == "final_checks":
             # Haskap's final checks refused the version that met the bar: the
@@ -1520,8 +1538,6 @@ class Engine:
         if self.doc:
             self.doc["workflow"]["outcome"] = {"kind": kind, "status": status, "detail": detail}
             self._write(f"outcome:{kind}", checkpoint="stop")
-        if kind in ("completed", "negative_result") and self.doc:
-            self._write_report(kind, detail)
         self._record(events.LoopOutcome(
             ticket_id=self.tid, blueprint=self.phase.blueprint, kind=kind, status=status,
             detail=f"{self._outcome_word(kind)}: {detail}"[:2000], iterations=self.iteration,
@@ -1535,20 +1551,21 @@ class Engine:
 
     # Runs the state's action method (_a_<action>). A check, a judge or a verification
     # measurement first resets facts.verified to false; other actions leave it as it was.
-    async def _act(self, name: str, st: loopspec.State) -> None:
+    # A human action's LoopEnd is a durable pause, returned before any transition is chosen.
+    async def _act(self, name: str, st: loopspec.State) -> LoopEnd | None:
         # `verified` is the verdict of the last verifying step: a check, the
         # judge or a verification measurement sets it afresh; a report or a
         # selection after it leaves it as it was.
         if st.action in ("check", "judge") or (st.action == "measure" and st.purpose == "verification"):
             self.facts["verified"] = False
         fn = getattr(self, f"_a_{st.action}")
-        if st.step:
+        if st.step and st.action != "human":
             # An agent step: what it hands on is checked and summed up (steps.after).
             steps.before(self, [st.step])
             await fn(name, st)
             steps.after(self, name, [(st.step, st)])
-            return
-        await fn(name, st)
+            return None
+        return await fn(name, st)
 
     # How many times state name was entered (1 when not recorded).
     def _visit(self, name: str) -> int:
@@ -1622,7 +1639,7 @@ class Engine:
     # Whether an Evaluator's evaluate call confirms the current version: the last
     # evaluation met every threshold on this same version (as _took_EvaluationOut counts a
     # confirmation), so this call must be a fresh evaluation that has not seen earlier
-    # scores (Quality refinement's confirm state).
+    # scores (Refine against a rubric's confirm state).
     def _confirming(self, st: loopspec.State, role: str) -> bool:
         if role != "evaluator" or st.action != "evaluate":
             return False
@@ -2493,7 +2510,7 @@ class Engine:
                                 documentation=self._not_documented(st),
                                 slot=label if st.step else "", needs=tuple(st.needs)))
                 except BaseException as exc:
-                    if _is_limit(exc):
+                    if _is_limit(exc) or _is_person_pause(exc):
                         # Paused: the resume builds this round again, under its number.
                         round_numbers.give_back(self.facts, serial)
                     raise
@@ -3167,6 +3184,7 @@ class Engine:
             # so the reviews, checks and gate are this build's on every page;
             # the loop's iteration is in its own records (loop_decision).
             from harness.decide import completeness as _completeness
+            from harness.workflow import artifacts
 
             # Objective checks only of the criteria due now: one a later milestone
             # builds is never refuted before it is due (completeness.due_only).
@@ -3187,9 +3205,10 @@ class Engine:
                              ledger=self.budget, efficacy=efficacy,
                              measured=self._measured_rows(cid),
                              tests_not_required=self._tests_not_required(out),
-                             # A CAD candidate is reviewed by its CAD Reviewer, not the code
-                             # independent reviewers, so the shared reviews do not run on it.
-                             reviewed=not self._is_cad(),
+                             # Artifact kinds decide which reviews apply, including code review
+                             # where declared and each specialist reviewer where declared.
+                             reviewed=(not self.phase.steps or artifacts.code_review_required(
+                                 list(self.phase.steps.values()))),
                              **({"disputed": disputed} if disputed else {}))
             done = {"completeness": v.completeness, "gate_passed": v.gate_passed,
                     "gate_failures": v.gate_failures, "ref": v.ref, "tests_passed": v.tests_passed,
@@ -3284,7 +3303,7 @@ class Engine:
         if kept is not None and not kept["met"] and not any(
                 f.get("candidate_id") == cid and f["detail"] == kept["said"]
                 for f in ledger.open_findings(lg)):
-            # The fixed evaluator kept from Measured optimization: this version
+            # The fixed evaluator kept from Improve a measured result: this version
             # falls short of the target it reached, so it is not verified; the
             # producer is told what Haskap measured (a change can fix it).
             self._finding(detectors.Finding("check_failed", (), kept["said"],
@@ -3671,7 +3690,7 @@ class Engine:
         if kept is not None and self.task.evaluator is not None:
             ids = naming("evaluator", self.task.evaluator.metric, *self.task.evaluator.files)
             if ids:
-                rows.append({"name": "The fixed evaluator kept from Measured optimization, "
+                rows.append({"name": "The fixed evaluator kept from Improve a measured result, "
                                      "re-measured by Haskap on this version",
                              "criteria": ids, "passed": bool(kept["met"]),
                              "detail": kept["said"][:200]})
@@ -3755,7 +3774,7 @@ class Engine:
         met = bool(held and tests_ok)
         bar = (f"the target {float(tgt):.6g}" if tgt is not None
                else f"the baseline {k.get('baseline')} beyond its noise")
-        frm = (self.handed.get("from") or {}).get("name") or "Measured optimization"
+        frm = (self.handed.get("from") or {}).get("name") or "Improve a measured result"
         said = (f"The fixed evaluator kept from {frm}: {ev.metric} re-measured on this version is "
                 + (f"{med:.6g}" if med is not None else "not reported")
                 + (f", which {'meets' if held else 'misses'} {bar}" if med is not None else "")
@@ -3772,12 +3791,6 @@ class Engine:
     # run on the final verdict only when it does.
     def _reviewed(self) -> bool:
         return self.stages is not None and getattr(self.stages, "review", None) is not None
-
-    # Tells whether this loop makes a CAD candidate (a parametric model, which Haskap's CAD check
-    # measures, check "cad"). A CAD candidate is judged by its own CAD Reviewer in 3D, not by the
-    # code independent reviewers, so the shared reviews never run on it (judge(reviewed=...)).
-    def _is_cad(self) -> bool:
-        return any(getattr(s, "check", "") == "cad" for s in self.spec.states.values())
 
     # Lists the criterion ids a verdict judges.
     # Returns: every criterion at final or in a run without milestones; else those of the
@@ -3829,7 +3842,7 @@ class Engine:
 
         want = set(focus)
         # A measurement this loop does not make (a task input it does not
-        # measure with: Long-horizon project neither, Measured optimization
+        # measure with: Build in milestones neither, Improve a measured result
         # not the rubric) is the final loop's when it makes it.
         later = carry.measured_by(self.final_loop.get("inputs") or (),
                                   evaluator=self.task.evaluator is not None
@@ -3963,7 +3976,7 @@ class Engine:
             return [{"id": "evaluator", "argv": shlex.split(ev.command)}]
         rubric = self._rubric()
         if rubric and purpose == "candidate":
-            # Quality refinement: the rubric's mechanical criteria, each once.
+            # Refine against a rubric: the rubric's mechanical criteria, each once.
             return [{"id": f"rubric:{c['id']}", "argv": shlex.split(c["command"]), "once": True}
                     for c in rubric.get("criteria") or []
                     if c.get("check") == "mechanical" and c.get("command")]
@@ -4082,7 +4095,7 @@ class Engine:
     async def _a_measure(self, name: str, st: loopspec.State) -> None:
         purpose = st.purpose
         if purpose in repair.PURPOSES:
-            # Diagnose and repair's runs (reproduction, before/after, the
+            # Fix a bug's runs (reproduction, before/after, the
             # original suite): harness.loop.repair, which records them.
             try:
                 await repair.measure(self, name, st)
@@ -4666,6 +4679,12 @@ class Engine:
                            "why": ""})
         self.facts["improved"] = bool(best and best.get("candidate_id") in (self.facts.get("candidates") or []))
 
+    # A mid-workflow Person review pauses durably until Preview has a recorded decision.
+    async def _a_human(self, name: str, st: loopspec.State) -> LoopEnd | None:
+        from harness.loop import person_review
+
+        return person_review.act(self, name, st)
+
     # ---- report
 
     # The report action: writes the loop's report (kind "report") and sets facts reported.
@@ -4774,6 +4793,14 @@ class Engine:
             (d / "artifacts" / "comparison.json").write_text(json.dumps({
                 "baseline": f.get("baseline"), "best": self.doc["artifacts"].get("best"),
                 "candidates": self.doc.get("candidates")}, indent=1, sort_keys=True, default=str))
+        from harness.record import artifacts
+
+        current = self.doc["artifacts"].get("current") or {}
+        commit = str(current.get("commit") or "")
+        report_path = self.run_dir / "loop" / "report.md" if self.phase.composed else d / "report.md"
+        artifacts.record(self.run_dir, name="report.md", kind="report", step=self.phase.name,
+                         store=str(report_path.relative_to(self.run_dir)), agent="Haskap",
+                         commit=commit, tree=self._tree_sha(commit) if commit else "", final=True)
 
     # Returns where this loop's report goes, relative to the run directory: loop/ for a plan
     # of one loop; loop/phases/<index>-<blueprint> in a composed plan, so no loop's report
@@ -4833,6 +4860,162 @@ class Engine:
         self.facts.setdefault("cad_check", {})["failed"] = failed[:12]
         self._progress(f"CAD check {state_ or 'done'} on "
                        f"{str((rec.get('candidate') or {}).get('commit') or '')[:12]}")
+
+    # Returns the writing state whose declared source a render check verifies.
+    def _render_base(self, name: str, st) -> tuple[str, str]:
+        source_kind = {"latex": "latex-source", "diagram": "diagram-source",
+                       "figure": "figure-source"}[st.check]
+        base = next((state_name for state_name, state_ in self.spec.states.items()
+                     if any(o.get("kind") == source_kind
+                            for o in steps.info(self, state_).get("outputs") or ())),
+                    name.removesuffix("-" + st.check))
+        return base, source_kind
+
+    # Renders Author or Illustrator sources and records each output as a follower of its source.
+    # A figure reads only Haskap's staged recorded outputs; a paper's numbers come from the same
+    # records, and its handed figures are materialized from digest-checked snapshots.
+    def _render_artifacts(self, name: str, st) -> None:
+        from harness.record import artifacts as artifact_records
+        from harness.workflow import artifacts as kinds_mod
+
+        check_id = st.check
+        base, source_kind = self._render_base(name, st)
+        info = steps.info(self, self.spec.states[base])
+        cur = self.doc["artifacts"].get("current") or {}
+        commit = str(cur.get("commit") or "")
+        tree = self._tree_at(commit)
+        source_row = next((a for a in reversed(artifact_records.listing(self.run_dir))
+                           if a.get("kind") == source_kind and
+                           (not commit or (a.get("latest") or {}).get("commit") == commit)), None)
+        if source_row is None:
+            raise ValueError(f"no recorded {source_kind} is bound to this step")
+        source_version = int(source_row.get("latest_version") or 1)
+        out_dir = self.run_dir / "loop" / "render" / f"{self._visit(name)}-{base}"
+        recorded_dir, values = self._recorded(out_dir / handoff.RECORDED_DIR)
+        if check_id == "latex":
+            from harness.writing import latex
+
+            if (getattr(self, "handed", {}) or {}).get("rendered"):
+                try:
+                    handoff.materialize(self.handed, tree, dirs=self._dirs())
+                except ValueError as exc:
+                    raise latex.RenderError(str(exc)) from exc
+            entry = str(info.get("entry") or next((o.get("path") for o in info.get("outputs") or ()
+                                                   if o.get("kind") == source_kind and o.get("path")),
+                                                  "main.tex"))
+            result = latex.compile_document(tree, entry=entry, template=str(info.get("template") or ""),
+                                            recorded=values, out_dir=out_dir)
+            outputs = [(result["pdf"], "paper")]
+        elif check_id == "diagram":
+            from harness.writing import diagrams
+
+            path = next((o.get("path") for o in info.get("outputs") or ()
+                         if o.get("kind") == source_kind and o.get("path")), "")
+            result = diagrams.render(tree / path, out_dir=out_dir)
+            outputs = [(result["svg"], "diagram"), (result["pdf"], "diagram")]
+        else:
+            from harness.writing import figures
+
+            path = next((o.get("path") for o in info.get("outputs") or ()
+                         if o.get("kind") == source_kind and o.get("path")), "")
+            figure_spec = json.loads((tree / path).read_text(encoding="utf-8"))
+            data_ref = str(figure_spec.get("data") or figure_spec.get("source") or "")
+            data_path = recorded_dir / data_ref
+            try:
+                data_path.resolve().relative_to(recorded_dir.resolve())
+            except ValueError:
+                raise figures.RenderError(
+                    f"{path} must name its data in the recorded runs ({handoff.RECORDED_DIR}/), "
+                    "never a file of its own") from None
+            if not data_ref or not data_path.is_file():
+                raise figures.RenderError(f"{path} names no recorded run output ({data_ref or 'no data'})")
+            result = figures.render(figure_spec, data_dir=recorded_dir, out_dir=out_dir)
+            outputs = [(result["svg"], "figure"), (result["pdf"], "figure")]
+        for path, kind in outputs:
+            artifact_records.record(
+                self.run_dir, name=path.name, kind=kind, step=base, store=str(path.relative_to(self.run_dir)),
+                agent="Haskap", commit=commit, tree=self._tree_sha(commit),
+                source_artifact=source_row["id"], source_version=source_version,
+                elements=result["elements"], final=True)
+        self.facts.setdefault("render_provenance", {})[base] = result["provenance"]
+        failed = self.facts.get("render_failed")
+        sid = getattr(self.spec.states[base], "step", "") or base
+        if isinstance(failed, dict):
+            failed.pop(sid, None)
+        self.facts["verified"] = True
+        self._progress(f"{kinds_mod.words(source_kind)} rendered offline")
+
+    # Stages this phase's own and handed measurements as measurements.json and each run's kept
+    # outputs under recorded/<measurement id>/. JSON rows get their run identities from Haskap's
+    # record, not from the writer. Returns the staging directory and every value it holds.
+    def _recorded(self, where: Path) -> tuple[Path, list]:
+        own = handoff.measurements_of(self.doc, self.run_dir)
+        handed = getattr(self, "handed", {}) or {}
+        runs = {m["measurement_id"]: m for m in [*(handed.get("measurements") or ()), *own]}
+        if where.exists():
+            shutil.rmtree(where)
+        where.mkdir(parents=True)
+        rows, values = [], []
+        dirs = self._dirs() if hasattr(self, "_dirs") else [self.run_dir]
+        for mid, m in runs.items():
+            run_id = str(m.get("run_id") or mid)
+            rows.append({"measurement_id": mid, "run_id": run_id, "purpose": m.get("purpose"),
+                         "seed": m.get("seed"), "exit_code": m.get("exit_code"),
+                         **(m.get("metrics") or {})})
+            for f in m.get("outputs") or ():
+                rel = Path(str(f.get("path") or ""))
+                if not str(rel) or rel.is_absolute() or ".." in rel.parts \
+                        or Path(mid).name != mid or mid in ("", ".", ".."):
+                    continue
+                src = None
+                for directory in dirs:
+                    candidate = Path(directory) / rel
+                    if candidate.is_file() and not candidate.is_symlink():
+                        src = candidate
+                        break
+                if src is None:
+                    continue
+                dest = where / mid / rel.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest)
+                if dest.suffix != ".json":
+                    continue
+                try:
+                    data = json.loads(dest.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                values.append(data)
+                listed = data if isinstance(data, list) else next(
+                    (data[k] for k in ("rows", "results", "measurements", "metrics")
+                     if isinstance(data, dict) and isinstance(data.get(k), list)), None)
+                for row in listed or ():
+                    if isinstance(row, dict):
+                        row.setdefault("measurement_id", mid)
+                        row.setdefault("run_id", run_id)
+                dest.write_text(json.dumps(data))
+        (where / handoff.MEASUREMENTS_FILE).write_text(json.dumps({"rows": rows}, indent=1))
+        return where, [rows, *values]
+
+    # A declared render failure leaves the version unverified and gives the writer its reason.
+    def _c_render(self, name, st) -> None:
+        try:
+            self._render_artifacts(name, st)
+        except (ValueError, OSError) as exc:
+            base, _source_kind = self._render_base(name, st)
+            base_st = self.spec.states.get(base)
+            sid = getattr(base_st, "step", "") or base
+            cur = self.doc["artifacts"].get("current") or {}
+            self.facts["verified"] = False
+            self.facts.setdefault("render_failed", {})[sid] = {
+                "check": st.check, "commit": str(cur.get("commit") or ""), "why": str(exc)[:1200]}
+            self._progress(f"{st.check} check failed: {str(exc)[:200]}")
+
+    # Author: offline LaTeX compile with figure and numeric provenance.
+    _c_latex = _c_render
+    # Illustrator: offline Graphviz or Mermaid rendering with source elements.
+    _c_diagram = _c_render
+    # Illustrator: recorded-data figures with per-point provenance.
+    _c_figure = _c_render
 
     # The proofs re-run (security testing, harness.workflow.composed._proof_rerun): Haskap
     # starts a fresh sealed copy of the application (harness.specialists.proofs, on the Step-1
@@ -5578,6 +5761,13 @@ def _weighted(scores: Mapping[str, float], criteria: Sequence[Mapping]) -> float
     return sum(float(scores.get(c["id"], 0)) * float(c.get("weight", 1)) for c in criteria) / total
 
 
+# Tells whether an exception is an agent's durable request for a person decision.
+def _is_person_pause(exc: BaseException) -> bool:
+    from harness.record.budget import find_budget_error
+
+    return getattr(find_budget_error(exc), "scope", "") == "person"
+
+
 # Tells whether an exception stops the loop as a pause, with its state kept for the resume:
 # a _LimitStop (a call reported a usage limit), a plan_role.PlanPaused (a plan limit or an
 # expired sign-in), or a budget error in its cause chain that is a request-limit or
@@ -5880,6 +6070,19 @@ MEASUREMENT_CONTRACT = (
     "to $HASKAP_OUT/metrics.json, using the metric names the claims or the protocol use. Printed "
     "output is kept but is not a result.")
 
+
+def _sources_words() -> str:
+    from harness.sources import handed
+
+    rows = handed()
+    if not rows:
+        return ""
+    lines = ["APPROVED SOURCES (verified, read-only, offline):"]
+    lines += [f"- {r['id']}: {r['name']} ({r['licence']}): {r['path']}" for r in rows]
+    lines.append("Extract archives into your own scratch or $HASKAP_OUT, never into the commit.")
+    return "\n".join(lines)
+
+
 # How a claim names its source, as every research brief says it.
 CITING = (
     "CITING A SOURCE: source_id is the id of a source record you fetched (as the fetch tool "
@@ -5984,6 +6187,7 @@ def _assignment(e: Engine, name: str, st: loopspec.State) -> str:
         words.append(RESEARCH_RECORD)
     if builds and (not e.phase.produces_candidate or e.ticket.evaluator is not None):
         words.append(MEASUREMENT_CONTRACT)
+        words.append(_sources_words())
     if st.action == "build":
         ms = e._current_milestone()
         if ms:
@@ -6018,7 +6222,7 @@ def _assignment(e: Engine, name: str, st: loopspec.State) -> str:
 
 
 Engine._assignment = _assignment
-# Diagnose and repair (harness.loop.repair): its answers and its checks.
+# Fix a bug (harness.loop.repair): its answers and its checks.
 Engine._took_DiagnosisOut = repair.took_diagnosis
 Engine._took_ReproductionOut = repair.took_reproduction
 Engine._took_RepairOut = repair.took_repair
@@ -6319,7 +6523,7 @@ async def run(*, ticket, config, config_path, stages, audit, ledger_budget=None,
             # stopped: the hand-off made after the fix is this run's own).
             handed, stop = _handoff_for(ph, phases, known, done_docs, plan_handed,
                                         dirs=dirs, run_dir=run_dir, audit=audit, ticket=ticket,
-                                        taken_up_from=_handed_in(origin_dir, ph))
+                                        taken_up_from=_handed_in(origin_dir, ph), config=config)
             if stop:
                 return conclude(audit, TicketOutcome(
                     ticket_id=ticket.id, status="blocked_external", rounds_used=0,
@@ -6337,7 +6541,9 @@ async def run(*, ticket, config, config_path, stages, audit, ledger_budget=None,
             if handed.get("candidate") and "dependencies" not in handed:
                 handed["dependencies"] = dep_handoff.reconstruct(
                     handed, run_dir=run_dir, repo=Path(config.repo_path), dirs=dirs, audit=audit,
-                    ticket_id=ticket.id, to_phase=ph.index, to_blueprint=ph.blueprint)
+                    ticket_id=ticket.id, to_phase=ph.index, to_blueprint=ph.blueprint,
+                    config=config, agent=_outgoing_agent(str(ph.handoff.get("from") or ""),
+                                                         phases, done_docs))
             eng = Engine(ticket=ticket, run_dir=run_dir, audit=audit, phase=ph, agents=agents,
                          repo=Path(config.repo_path), run_id=run_id, root_run_id=root_run_id,
                          deadline=deadline, config=config, stages=stages,
@@ -6461,14 +6667,14 @@ async def _research_once(research, *, run_dir: Path, audit, ticket, root_run_id:
             audit.record(events.ResumeTakeUp(
                 kind="answer", origin_run_id=origin, ticket_id=ticket.id, stage="compare",
                 agent_role=Role.RND_COMPARE,
-                detail=(f"Taken up from {origin}: Research and preparation finished there (its plan "
+                detail=(f"Taken up from {origin}: Plan a change finished there (its plan "
                         f"is in its loop journal entry {oid}); it is not asked again and no request "
                         "is spent."), earlier=[f"loop journal {oid}"]))
             # Its slot is not called in this run: said so (the run's integrity
             # check reads a reason, never silence).
             audit.record(events.StageSkipped(
                 ticket_id=ticket.id, stage="compare", role=Role.RND_COMPARE,
-                condition=f"Research and preparation finished in {origin}; its plan was taken up"))
+                condition=f"Plan a change finished in {origin}; its plan was taken up"))
         return dict(done)
     j.start(oid, "call", agent="research", state=RESEARCH_OP)
     approaches = await research()
@@ -6533,22 +6739,27 @@ def _report_rel(index: int, blueprint: str, dirs: Sequence[Path]) -> tuple[Path,
 # It cannot be carried, and the run ends without starting ph (never from the run's base
 #   instead), when the upstream's concluded state is not on the record, a check ph must keep
 #   cannot be carried, or a named artifact (candidate, report, plan) is missing; each is
-#   recorded as a defect (_handoff_defect).
+#   recorded as a defect (_handoff_defect). The outgoing agent's Approve everything setting
+#   creates a durable handoff request and raises PersonPaused before the record is made.
 # Returns: (handed, "") or ({}, why).
 def _handoff_for(ph: Phase, phases: Sequence[Phase], known: Mapping | None,
                  done_docs: Mapping[int, Mapping], plan_handed: Mapping | None, *,
                  dirs: Sequence[Path], run_dir: Path, audit, ticket,
-                 taken_up_from: str = "") -> tuple[dict, str]:
+                 taken_up_from: str = "", config=None) -> tuple[dict, str]:
     src = str(ph.handoff.get("from") or "")
     arts = list(ph.handoff.get("artifacts") or ())
     down = {"index": ph.index, "blueprint": ph.blueprint, "name": ph.name}
+    outgoing = _outgoing_agent(src, phases, done_docs)
+    from harness.runtime import download_scope
+
+    level = str(download_scope._row(config, outgoing).get("interrupts") or "")
     if src in handoff.RESEARCH_PHASES:
         from harness.workflow import blueprints as bp
 
         name = bp.blueprints()[src].name if src in bp.blueprints() else src
         handed = handoff.payload(up={}, up_phase={"index": -1, "blueprint": src, "name": name},
                                  down=down, artifacts=arts, run_dir=run_dir,
-                                 plan=plan_handed or {})
+                                 plan=plan_handed or {}, agent=outgoing, interrupts=level)
         handed["requirements"], handed["constraints"] = [], []
     else:
         up_ph = next((x for x in phases if x.blueprint == src), None)
@@ -6568,7 +6779,8 @@ def _handoff_for(ph: Phase, phases: Sequence[Phase], known: Mapping | None,
                                  down=down, artifacts=arts, run_dir=rdir, report_rel=rel,
                                  keeps=keeps, evaluator=getattr(ticket, "evaluator", None),
                                  # A person's agent steps hand on their documents as a plan.
-                                 plan=steps.handed_plan(up_doc) if up_ph.steps else None)
+                                 plan=steps.handed_plan(up_doc) if up_ph.steps else None,
+                                 agent=outgoing, interrupts=level)
         lost = [k for k in keeps if k not in (handed.get("keeps") or {})]
         if lost:
             # A check the later loop must keep, which the hand-off cannot carry:
@@ -6586,8 +6798,32 @@ def _handoff_for(ph: Phase, phases: Sequence[Phase], known: Mapping | None,
             "which did not record one; it does not start from the run's base instead.",
             ph, phases, src=src, up_ph=up_ph, artifacts=arts, audit=audit, ticket=ticket,
             upstream_outcome=str(handed.get("outcome") or ""), taken_up_from=taken_up_from)
+    up_ph = next((x for x in phases if x.blueprint == src), None)
+    from harness.runtime import run_python
+
+    approval = run_python.approval_for(config, outgoing, run_dir)
+    if approval:
+        from harness.record import interruptions
+
+        key = f"{src}->{ph.blueprint}"
+        interruptions.require_approval(
+            run_dir, kind="handoff", key=key, agent=outgoing,
+            question=f"Approve the hand-off from {_phase_name(src, up_ph)} to {ph.name}?",
+            details={"from": src, "to": ph.blueprint, "artifacts": arts})
     _record_handoff(handed, ph, audit=audit, ticket=ticket, taken_up_from=taken_up_from)
     return handed, ""
+
+
+# Returns the outgoing step's last recorded agent, rather than an arbitrary profile.
+def _outgoing_agent(src: str, phases: Sequence[Phase], done_docs: Mapping[int, Mapping]) -> str:
+    if src in handoff.RESEARCH_PHASES:
+        return "research"
+    up_ph = next((x for x in phases if x.blueprint == src), None)
+    up_doc = done_docs.get(up_ph.index) if up_ph is not None else None
+    for attempt in reversed((up_doc or {}).get("attempts") or ()):
+        if attempt.get("agent"):
+            return str(attempt["agent"])
+    return next(reversed(up_ph.roles), "") if up_ph is not None else ""
 
 
 # Returns the phase's name, else the blueprint's name, else the blueprint id.

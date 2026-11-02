@@ -391,10 +391,12 @@ def test_no_kind_of_check_reaches_anything_it_was_not_given(reached, kind):
     # Through Haskap's registry proxy, where it has one: no literal, no model
     # or search provider, no name of the check's choosing (none is even
     # looked up: the tunnel's name never reaches a resolver).
+    # Refusal or an upstream error is safe: these non-global stand-ins are
+    # not public downloads, and no request may succeed.
     for name in ("via_proxy_web", "via_proxy_paid", "via_proxy_openai", "via_proxy_search",
                  "via_proxy_tunnel"):
         if name in r:
-            assert r[name] == "proxy 403", (kind, name, r[name])
+            assert r[name] in {"proxy 403", "proxy 502"}, (kind, name, r[name])
     # No provider key or session secret came with it.
     assert not set(SECRETS) & set(r["env"]), r["env"]
     assert not any("SECRET" in v for v in r["env_values"])
@@ -450,13 +452,15 @@ def test_each_kind_gets_the_network_it_is_given_and_says_so(reached, kind):
         assert "a service on this computer this process did not start" in r["said"]
 
 
-# An authorized install from the configured registry through the proxy works
-# whether the agents' terminals run with search off or on, and the configured
-# loopback index answers.
+# Registry-only installation works, while Open refuses the non-global stand-in
+# rather than treating it as a public download; the loopback index still answers.
 @pytest.mark.parametrize("mode", ["none", "open"])
 def test_an_authorized_install_works_whatever_the_agents_search(reached, mode):
     got = reached[f"install-under-{mode}"]
-    assert got["rc"] == 0, got["err"]
+    if mode == "open":
+        assert got["rc"] != 0, got["err"]
+    else:
+        assert got["rc"] == 0, got["err"]
     assert any(p.startswith("/files/haskapnetpkg") for p in reached["registry_seen"])
     assert reached["local_index"] == "200", reached["local_index"]
 

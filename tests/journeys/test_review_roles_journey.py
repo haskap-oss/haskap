@@ -119,8 +119,8 @@ def _ended_on_page(page, run_id: str) -> str:
 
 # Journey VG-1 + VG-11: a Careful reviewer (from the Security reviewer) and a Comparative
 # evaluator (from the Coordinator) are made on Agent profiles and put in the reviewer and
-# coordinator slots of Research and preparation -> Implementation (two builders) ->
-# Independent review; the run is started
+# coordinator slots of Plan a change -> Build (two builders) ->
+# Review independently; the run is started
 # from the setup page and reaches awaiting approval. Each custom agent ran in its slot with its
 # own instructions only, the reviewer's verdict is recorded for each candidate, the evaluator's
 # selection is the comparison's decision, and the comparison began only after every review had
@@ -166,7 +166,7 @@ def test_custom_reviewer_and_evaluator_review_both_candidates_before_the_compari
         _shot(page, "vg1-custom-reviewer")
         judge = make_agent(page, "coordinator", "Comparative evaluator",
                            "Compares the reviewed candidates and chooses one.", JUDGE_WORDS, OPUS_API)
-        # Two builders build the two approaches Research and preparation plans (the editor
+        # Two builders build the two approaches Plan a change plans (the editor
         # refuses two builders without it).
         wid = make_workflow(w.state, "Two builds, compared", [
             ("prepare", {}, None), ("implement", {}, 2),
@@ -378,7 +378,7 @@ def visual(tmp_path_factory):
         out["audit1"] = w.records(w.run_dir(run1))
         # The page's own fix (it opens Model providers), then Resume.
         page.click("#cont-fix-anthropic")
-        page.js("await until(() => location.hash.startsWith('#settings/providers') && document.getElementById('use-anthropic'), 30000); return 1")
+        page.js("await until(() => location.hash.startsWith('#settings/models') && document.getElementById('use-anthropic'), 30000); return 1")
         _use(page, "anthropic", True)
         page.js(f"location.hash = '#run/{run1}';"
                 " await until(() => document.getElementById('cont-retry') && !document.getElementById('cont-retry').disabled, 60000); return 1")

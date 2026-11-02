@@ -31,7 +31,7 @@ def test_search_settings_with_a_text_saved_at_are_read(monkeypatch):
     monkeypatch.delenv(search_settings.ENV, raising=False)
     _put(search_settings._path(), {"enabled": False, "saved_at": BAD})
     for s in (search_settings.saved(), search_settings.current()):
-        assert s.enabled is False and s.saved_at == 0.0
+        assert s.saved_at == 0.0 and s.problems == ()
 
 
 # Request, token and context settings with a list or text saved_at are read, from the file

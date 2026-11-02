@@ -70,7 +70,7 @@ CONTRIBUTING_READERS = ("research-helper", "lead-researcher")
 # Lead Builder is refused at run time, ``chain.independence_gap``).
 DUAL_READERS = ("research-helper",)
 # The writers whose families a reviewer's Backup 1 also stays outside.
-CORE_WRITERS = ("builder", "lead-builder", "documentation")
+CORE_WRITERS = ("builder", "lead-builder", "documentation", "author", "illustrator")
 # The reviewers whose family the helpers and readers leave free: a review
 # helper takes what is left (its findings carry no veto), so the reviewers'
 # family stays one and the writers keep every other.
@@ -196,7 +196,7 @@ ORDERS: dict[str, tuple[tuple[str, ...], ...]] = {
     # attached pictures itself; the spec profile needs vision, so GLM is never placed).
     "conversation": ((_OPUS, _SOL, _SONNET, _K3), (_ASTRA, _K3S, _PK3, _GSOL),
                      (_HAIKU, _KFC, _LUNA)),
-    # Implementation, tests, documentation: Sonnet's agentic-coding result and
+    # Build, tests, documentation: Sonnet's agentic-coding result and
     # accepted builds, then GLM-5.3 on its own subscription; Kimi Code's K3
     # last of these (level with GLM-5.3 by Z.ai's comparison; Moonshot says it
     # still trails the strongest proprietary models).
@@ -219,10 +219,11 @@ ROLE_ORDER: dict[str, str] = {
     "research": "deep", "lead-researcher": "deep", "lead-builder": "deep",
     "reviewer-security": "deep", "reviewer-architecture": "deep", "lead-reviewer": "deep",
     "evaluator": "deep",
-    "builder": "code", "documentation": "code", "test-engineer": "code",
+    "builder": "code", "documentation": "code", "author": "code", "illustrator": "code",
+    "test-engineer": "code",
     "builder-helper": "light", "research-helper": "light", "reviewer-helper": "light",
-    "coordinator": "light", "dependency-check": "light", "escalation": "light",
-    "browser-acceptance": "vision", "visual-inspector": "vision",
+    "coordinator": "light", "dependency-check": "light", "risk-checker": "light",
+    "escalation": "light", "browser-acceptance": "vision", "visual-inspector": "vision",
     "designer": "light",
     # Haskap's own capability agents (harness.catalog.custom.builtin_agents).
     "cad-builder": "code", "cad-reviewer": "vision", "attacker": "deep",
@@ -312,10 +313,19 @@ def _order(a: Seat) -> tuple[tuple[str, ...], ...]:
 
 # Returns the sort key (tier index, place in the tier, catalogue order) of an option for a
 # seat; lower is better. A model in no tier gets (number of tiers, 0, catalogue order).
+def _ranked_model(model: str) -> str:
+    if model.startswith("openrouter/"):
+        from harness.catalog import enforcement
+
+        return enforcement.model_info(model).get("underlying") or model
+    return model
+
+
 def rank(o: Option, a: Seat) -> tuple[int, int, int]:
+    model = _ranked_model(o.model)
     for t, tier in enumerate(_order(a)):
-        if o.model in tier:
-            return (t, tier.index(o.model), o.order)
+        if model in tier:
+            return (t, tier.index(model), o.order)
     return (len(_order(a)), 0, o.order)
 
 
@@ -488,7 +498,7 @@ WORK = {"spec": "planning the task", "research": "research", "lead-researcher": 
         "reviewer-architecture": "design review", "lead-reviewer": "leading review",
         "evaluator": "independent evaluation",
         "builder": "implementation", "test-engineer": "tests", "planner": "splitting objectives",
-        "documentation": "documentation",
+        "documentation": "documentation", "author": "research writing", "illustrator": "illustration",
         "coordinator": "summaries", "browser-acceptance": "browser checks",
         "visual-inspector": "visual inspection",
         "designer": "designing workflows",
@@ -502,7 +512,7 @@ WORK = {"spec": "planning the task", "research": "research", "lead-researcher": 
 # this role" before the sentence and is provisional; a model without evidence gives
 # ("", "", (), True) before that rule.
 def _why(o: Option, a: Seat) -> tuple[str, str, tuple[str, ...], bool]:
-    line, cited, srcs, prov = EVIDENCE.get(o.model, ("", "", (), True))
+    line, cited, srcs, prov = EVIDENCE.get(_ranked_model(o.model), ("", "", (), True))
     if not suited(o, a):
         line = "the best eligible model left for this role" + (f" ({line})" if line else "")
         prov = True
@@ -754,16 +764,18 @@ def propose(agents: list[Seat], options: dict[str, list[Option]], *, aux=(), nee
     why: dict[str, str] = {}
     missing = [a for a in agents if chosen.get(a.id) is None]
     if agents and not any(opts.values()):
-        gaps.append(f"No subscription is connected: connect {CONNECT_HINT} in Model providers; "
+        connection = "model connection" if allow_api else "subscription"
+        gaps.append(f"No {connection} is connected: connect {CONNECT_HINT} in Model providers; "
                     "every agent keeps its current choice.")
         for a in agents:
-            why[a.id] = "No subscription is connected; its current choice is kept."
+            why[a.id] = f"No {connection} is connected; its current choice is kept."
         missing = []
     vision = [a for a in missing if "vision" in a.needs and not opts[a.id]]
     if vision:
         without = " without API connections" if not allow_api and any(
             api_would.get(a.id) for a in vision) else ""
-        gaps.append(f"No subscription that sends images to a model is connected{without}: "
+        connection = "connection" if allow_api else "subscription"
+        gaps.append(f"No {connection} that sends images to a model is connected{without}: "
                     f"connect {IMAGE_HINT} for {rc._who(vision)} (no model that reads images "
                     "is usable).")
         for a in vision:
@@ -1441,18 +1453,16 @@ def restore(name: str, *, by: str = "ui") -> dict:
 # ------------------------------------------------------------------ new connections
 
 
-# Returns the ids of the subscription connections usable now (not in NEVER_ROUTES).
+# Returns the ids of model connections usable now (not in NEVER_ROUTES).
 def _connected(rts) -> set[str]:
-    from harness import providers
-
     return {rid for rid, r in rts.items()
-            if r.adapter.route == providers.SUBSCRIPTION and r.usable
+            if r.usable
             and rid not in rc.NEVER_ROUTES}
 
 
-# Fills profiles when a subscription connection has become usable since the last look (a
+# Fills profiles when a model connection has become usable since the last look (a
 # sign-in completed, a key was saved).
-# Returns: None when no usable subscription is new; else the event {"at", "routes",
+# Returns: None when no usable connection is new; else the event {"at", "routes",
 #   "route_names", "filled", "gaps"} (filled may be empty).
 # Fills profiles with no saved entry, and refreshes ones whose chain and saved_at still equal
 # what an automatic fill last wrote ("auto"); every other saved profile is kept and the proposal
@@ -1546,6 +1556,9 @@ def _paid_note(st: dict, filled: list[str]) -> str:
     if not any(paid(c) for chain in chains if isinstance(chain, list) for c in chain
                if isinstance(c, dict)):
         return ""
+    if any(paid(chain[0]) for chain in chains if isinstance(chain, list) and chain):
+        return (" Paid API choices are used only within approved API spending; "
+                "selecting a model does not approve charges.")
     return (" Where a paid API backup was added, after the subscriptions, it is used only "
             "within a run's approved API spending.")
 

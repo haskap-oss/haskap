@@ -131,7 +131,19 @@
     if (document.getElementById('graph-style')) return;
     const st = document.createElement('style'); st.id = 'graph-style';
     st.textContent = `
+/* Graph-only neutral, loop and state colours derive from the active workspace palette.
+   CSS references keep an already-mounted graph live during custom colour edits;
+   they never capture the page's initial light/dark tokens. States keep their
+   distinct glyphs, words and line patterns; the graph does not import fixed
+   red/blue status frames from the app's separate operational palette. */
 .g-host{position:relative;display:flex;flex-direction:column;gap:8px;margin-top:6px;
+  --pend:color-mix(in srgb,var(--dim) 26%,var(--bg));--skip:var(--dim);
+  --round:var(--accent);--round-bg:color-mix(in srgb,var(--accent) 8%,var(--bg));
+  --line-soft:color-mix(in srgb,var(--line) 50%,var(--bg));
+  --st-running:var(--accent);--st-retrying:var(--accent);--st-warning:var(--accent);
+  --st-waiting:var(--dim);--st-paused:var(--dim);--st-interrupted:var(--dim);
+  --st-failed:var(--ink);--st-blocked:var(--ink);--st-completed:var(--dim);
+  --st-planned:var(--dim);--st-not-reached:var(--dim);--st-skipped:var(--dim);--st-on:var(--bg);
   --gw:max(100%,min(1240px,calc(100vw - 344px)));width:var(--gw);margin-left:calc((100% - var(--gw)) / 2)}
 @media (max-width:860px){.g-host{width:100%;margin-left:0}}
 .g-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
@@ -179,7 +191,7 @@
 .g-elabel{font-size:11px;fill:var(--dim);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
 .g-elabel.k-retry,.g-elabel.k-failure{fill:var(--st-failed)} .g-elabel.k-revision{fill:var(--st-warning)}
 .g-node{cursor:pointer;outline:none}
-.g-node .g-card{fill:var(--raised);stroke:var(--line);stroke-width:1.2;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.07))}
+.g-node .g-card{fill:var(--raised);stroke:var(--line);stroke-width:1.2;filter:drop-shadow(0 1px 1.5px color-mix(in srgb,var(--ink) 9%,transparent))}
 .g-node .g-bar-l{fill:var(--pend)}
 .g-node .g-title{font-size:13px;font-weight:650;fill:var(--ink)}
 .g-node .g-title .g-profile{font-size:11.5px;font-weight:400;fill:var(--dim)}
@@ -189,7 +201,8 @@
 .g-node .g-word{font-size:11px;font-weight:650;fill:var(--dim)}
 .g-node .g-conn rect{fill:var(--panel);stroke:var(--line)} .g-node .g-conn text{font-size:11px;fill:var(--dim);font-weight:600}
 .g-node .g-conn.c-api rect{stroke:var(--st-warning);stroke-opacity:.55}
-.g-node .g-glyph circle{fill:var(--pend)} .g-node .g-glyph path{fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.g-node .g-glyph circle{fill:var(--pend)} .g-node .g-glyph path{fill:none;stroke:var(--st-on);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.g-node:is(.s-working,.s-running,.s-retrying,.s-repeating,.s-warning,.s-refused) .g-glyph path{stroke:var(--on-accent)}
 .g-node .g-ring{fill:none;stroke:var(--st-running);stroke-width:2;opacity:0}
 .g-node .g-focus{fill:none;stroke:var(--accent);stroke-width:2.4;opacity:0}
 .g-node:focus-visible .g-focus{opacity:1}
@@ -248,7 +261,7 @@
 }
 .g-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:14px;pointer-events:none;padding:20px;text-align:center}
 .g-more{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:0 10px;font-size:12.5px;font-weight:600;
-  border:1px solid var(--line);border-radius:var(--r-pill);background:var(--raised);color:var(--ink);box-shadow:0 1px 6px rgba(0,0,0,.12);cursor:pointer}
+  border:1px solid var(--line);border-radius:var(--r-pill);background:var(--raised);color:var(--ink);box-shadow:0 1px 6px color-mix(in srgb,var(--ink) 12%,transparent);cursor:pointer}
 .g-more[hidden]{display:none}
 .g-more[data-dir=right]{right:calc(8px + var(--g-side,0px));top:50%;transform:translateY(-50%)} .g-more[data-dir=left]{left:8px;top:50%;transform:translateY(-50%)}
 .g-more[data-dir=down]{bottom:8px;left:calc((100% - var(--g-side,0px)) / 2);transform:translateX(-50%)}
@@ -326,10 +339,18 @@ body.g-full-open{overflow:hidden}
 .g-edge.e-planned{stroke:var(--skip)}
 .g-edge.k-delegation.e-planned{stroke:var(--skip)}
 .g-node .g-pre rect{stroke-width:1.2} .g-node .g-pre text{font-size:11px;font-weight:700}
-.g-node .g-pre-err rect{fill:var(--st-failed);stroke:var(--st-failed)} .g-node .g-pre-err text{fill:#fff}
+.g-node .g-pre-err rect{fill:var(--st-failed);stroke:var(--st-failed)} .g-node .g-pre-err text{fill:var(--st-on)}
 .g-node .g-pre-warn rect{fill:var(--bg);stroke:var(--st-warning)} .g-node .g-pre-warn text{fill:var(--ink)}
 .g-node.g-cannot .g-card{stroke:var(--st-failed);stroke-width:2}
 .g-panel ul.g-chain{margin:4px 0 0;padding-left:18px} .g-panel ul.g-chain li{margin:2px 0}
+@media (forced-colors:active){
+  .g-host{--pend:GrayText;--skip:CanvasText;--round:Highlight;--round-bg:Canvas;--line-soft:Canvas;
+    --st-running:Highlight;--st-retrying:Highlight;--st-warning:CanvasText;--st-waiting:CanvasText;
+    --st-paused:CanvasText;--st-interrupted:CanvasText;--st-failed:CanvasText;--st-blocked:CanvasText;
+    --st-completed:CanvasText;--st-planned:CanvasText;--st-not-reached:CanvasText;--st-skipped:CanvasText;--st-on:Canvas;--on-accent:HighlightText}
+  .g-canvas{background-image:none}.g-node .g-card{filter:none}
+  .g-node:is(.s-warning,.s-refused) .g-glyph path{stroke:Canvas}
+}
 @media (max-width:640px){.g-host.g-full{padding:10px 10px 8px}.g-host.g-fill .g-canvas,.g-host.g-full .g-canvas{min-height:200px}}`;
     document.head.appendChild(st);
   }
@@ -347,7 +368,7 @@ body.g-full-open{overflow:hidden}
 .g-node.s-interrupted .g-glyph circle,.g-node.s-interrupted .g-bar-l{fill:var(--st-warning)}
 .g-node.s-interrupted .g-card{stroke:var(--st-warning);stroke-width:1.6}
 .g-node.s-skipped .g-glyph circle{fill:none;stroke:var(--skip);stroke-width:1.4}
-.g-node .g-fault rect{fill:var(--st-failed)} .g-node .g-fault text{fill:#fff;font-size:11px;font-weight:700}
+.g-node .g-fault rect{fill:var(--st-failed)} .g-node .g-fault text{fill:var(--st-on);font-size:11px;font-weight:700}
 .g-node.g-has-fault .g-card{stroke:var(--st-failed);stroke-width:2;stroke-dasharray:none}
 .g-rounds{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px}
 .g-rounds .g-rlabel{color:var(--dim)}
@@ -518,10 +539,10 @@ body.g-full-open{overflow:hidden}
     io: [240, 56], group: [236, 62]};
   let small = false, tight = false;
   // Whether g is a loop workflow's process (a run's process loop, or a graph with groups). A
-  // workflow view (g.view 'workflow', harness/ui/workflow_view.py) is drawn as Implementation's is.
+  // workflow view (g.view 'workflow', harness/ui/workflow_view.py) is drawn as Build's is.
   const isProcess = g => !!(g && ((g.view !== 'workflow' && (((g.run || {}).process) || {}).loop) || (g.groups || []).length));
   // Whether g is drawn as a graph of loop workflows (a process, or rows with a state machine).
-  // (A workflow view is drawn at Implementation's size, unless it is a plan of several workflows:
+  // (A workflow view is drawn at Build's size, unless it is a plan of several workflows:
   // those fold, and are drawn closer, as before.)
   const isLoops = g => !!g && (g.view !== 'workflow' ? isProcess(g) || (g.rows || []).some(r => r.machine)
     : !!(g.groups || []).length);
@@ -548,13 +569,15 @@ body.g-full-open{overflow:hidden}
   // application, its specialist, the report and your reading of it) on a
   // phone-width canvas: one stage under another, so the whole of it opens
   // fitted and readable, as a run's graph on a desktop does.
-  const COMPACT_W = 640, COMPACT_CARDS = 6;
+  const COMPACT_W = 640, COMPACT_ROWS = 6, COMPACT_CARDS = 8;
   // Whether graph g (default st.data) opens compact on this canvas: a canvas no wider than COMPACT_W,
-  // no rows within others, no loops, and at most COMPACT_CARDS top-level cards.
+  // no rows within others, no loops, and at most COMPACT_ROWS stages and COMPACT_CARDS top-level cards.
+  // A stage's parallel cards stack in its column, so they do not count as extra stages.
   function compact(st, g) {
     g = g || st.data;
     if (!g || box(st).w > COMPACT_W || (g.rows || []).some(r => r.within) || (g.loops || []).length) return false;
-    return g.nodes.filter(n => !n.parent && n.kind !== 'attempt').length <= COMPACT_CARDS;
+    return (g.rows || []).length <= COMPACT_ROWS
+      && g.nodes.filter(n => !n.parent && n.kind !== 'attempt').length <= COMPACT_CARDS;
   }
   // Places every node of graph `g` (see the layout notes above);
   // `collapsed` holds the leads whose helper groups are folded, `maxcol`
@@ -565,9 +588,9 @@ body.g-full-open{overflow:hidden}
   function layout(g, collapsed, maxcol = MAXCOL, opts) {
     small = isLoops(g);
     const wv = !small && g.view === 'workflow';
-    // A narrow view of a process (a phone): one stage under another, close
-    // together, without the stage names over each (its cards name them).
-    tight = small && !!(opts && opts.tight);
+    // A narrow view (a phone): one stage under another, close together,
+    // without the stage names over each (its cards name them).
+    tight = !!(opts && opts.tight);
     const colgap = small ? 40 : COLGAP, secgap = tight ? 32 : small ? 34 : SECGAP, sechead = tight ? 20 : SECHEAD;
     const byId = new Map(g.nodes.map(n => [n.id, n]));
     const kids = new Map(), atts = new Map();
@@ -1320,7 +1343,7 @@ body.g-full-open{overflow:hidden}
     const was = st.compact;
     st.compact = compact(st, g);
     if ((was !== undefined && was !== st.compact) || switched) st.pos = new Map();   // laid out afresh
-    const lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: tightOf(st)});
+    const lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
     st.lay = lay;
     st.pos = stabilise(st, lay);
     render(st);
@@ -1426,7 +1449,7 @@ body.g-full-open{overflow:hidden}
   }
   // A composed plan's workflows (harness/ui/composition.py), one
   // line each in the plan's order: a loop that ran with its own states,
-  // entries and outcome; Research and preparation with how it ended; a
+  // entries and outcome; Plan a change with how it ended; a
   // workflow that did not start with why. Between two, what was actually
   // handed (or why the chain stopped there); the final verdict (reviews,
   // browser checks, dependency check, final checks) on the loop whose
@@ -3241,7 +3264,7 @@ body.g-full-open{overflow:hidden}
   function relayout(st) {
     st.compact = compact(st);
     st.data = grouped(st, st.base || st.data);
-    st.lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: tightOf(st)});
+    st.lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
     st.pos = stabilise(st, st.lay);
     if (st.sel && hiddenBy(st.lay.byId.get(st.sel) || {}, st.lay.byId, st.collapsed)) closePanel(st, false);
     render(st); drawStatus(st); fillKey(st);
@@ -3381,6 +3404,12 @@ body.g-full-open{overflow:hidden}
         + (said ? ' ' + said : zero ? ' In this run: ' + (zero.occurred === true ? (zero.reason || 'it ran') + '.' : zero.occurred === false ? 'it did not apply (' + zero.reason + ').' : zero.reason) : ''), 'graph-condition');
     }
     p.append(dl);
+    if (typeof workflowAgentSettings === 'function') {
+      const settings = workflowAgentSettings(n, n.profile_settings || (typeof n.profile === 'object' ? n.profile : n),
+        {profileLink: true, source: 'profile', recorded: !!st.data.run, part: 'graph-agent-settings',
+          setting_choices: st.data.setting_choices});
+      if (settings.childNodes.length) { p.append(h('h4', null, 'Agent settings')); p.append(settings); }
+    }
     if ((n.preflight || []).length) {
       // A planned run (the setup page): what stops this agent starting, or changes how.
       p.append(h('h4', null, n.blocked_start ? 'Cannot start' : 'Before Start'));

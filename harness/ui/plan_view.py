@@ -207,24 +207,33 @@ def _steps(params: dict, ids: list[str], defined: list[str]) -> dict:
     return {"steps": kept, "checks": checks}
 
 
-# Returns: The question a step of the run in run_dir asked the person, when its loop stopped
-#   waiting for the answer (the latest loop state's facts.needs_input, harness.loop.steps):
-#   {"step", "label", "question", "options"}; None when it asked none or the state cannot be
-#   read. Read only.
+# Returns: The question a step or tool of the run asked the person, from the legacy loop
+#   state or the generic interruption journal: {"step", "label", "question", "options"};
+#   None when there is none. Read only.
 def step_question(run_dir) -> dict | None:
     from harness.loop import state
 
     try:
         doc = state.latest(run_dir)
-    except Exception:  # noqa: BLE001 - no readable loop state: no question to show
-        return None
+    except Exception:  # noqa: BLE001 - a non-loop run has only the generic journal
+        doc = None
     ask = ((doc or {}).get("facts") or {}).get("needs_input")
-    if not isinstance(ask, dict) or not str(ask.get("question") or "").strip():
+    if isinstance(ask, dict) and str(ask.get("question") or "").strip():
+        sid = str(ask.get("step") or "")
+        done = ((doc.get("artifacts") or {}).get("steps") or {}).get(sid) or {}
+        return {"step": sid, "label": str(done.get("label") or sid), "question": str(ask["question"]),
+                "options": [str(x) for x in ask.get("options") or []][:6], "legacy": True,
+                **({k: ask[k] for k in ("request_id", "request_sha256") if ask.get(k)})}
+    from harness.record import interruptions
+
+    generic = next((r for r in interruptions.pending(run_dir) if r.get("kind") == "ask"), None)
+    if generic is None:
         return None
-    sid = str(ask.get("step") or "")
-    done = ((doc.get("artifacts") or {}).get("steps") or {}).get(sid) or {}
-    return {"step": sid, "label": str(done.get("label") or sid), "question": str(ask["question"]),
-            "options": [str(x) for x in ask.get("options") or []][:6]}
+    return {"step": str(generic.get("agent") or "agent"),
+            "label": str(generic.get("agent") or "Agent"),
+            "question": str(generic.get("question") or ""),
+            "options": [str(x) for x in generic.get("options") or []][:6],
+            "request_id": generic["request_id"], "request_sha256": generic["request_sha256"]}
 
 
 # Returns: The run's request-limit info (request_budget.for_new_run's dict) held to a ceiling
@@ -251,12 +260,11 @@ def cad_evidence(definition: dict | None, ticket) -> str:
     from harness.cad import check as cad_check
     from harness.cad import criteria as cad_criteria
     from harness.decide.completeness import criteria_of
-    from harness.workflow import composed
+    from harness.workflow import artifacts, composed
 
     params = (definition or {}).get("parameters") if isinstance(definition, dict) else None
     steps = composed.steps_of(params if isinstance(params, dict) else {})
-    if ticket is None or not any(s.get("mode") == "write" and {str(o.get("kind")) for o in
-                                 s.get("outputs") or ()} & composed.CAD_KINDS for s in steps):
+    if ticket is None or not any("cad" in artifacts.checks_for([s]) for s in steps):
         return ""
     unread = cad_check.unread(ticket)
     # Without a CAD review in the plan, the person judges those on Approve (criteria_plan.for_plan).

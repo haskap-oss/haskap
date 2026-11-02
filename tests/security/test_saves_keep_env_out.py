@@ -92,7 +92,7 @@ def test_a_save_with_only_the_environment_writes_only_the_changed_field(monkeypa
     assert _fields(rs.NAME) == {"planning": 40, "tokens": _file(rs.NAME)["tokens"]}
     assert _file(rs.NAME)["tokens"]["task_limit"] == 900_000
     # The effective values stay the environment's while it is set.
-    assert ss.current().limit_per_run == 3 and ss.current().enabled is False
+    assert ss.current().limit_per_run == 3
     assert rs.current().planning == 66 and ts.current().task_limit == 654_321
     assert cs.current().mode_of("documentation") == cs.AUTO
     # Nothing from the environment in any file.
@@ -114,6 +114,7 @@ def test_a_save_keeps_the_saved_values_under_the_environment(monkeypatch):
     assert ts.save({"task_limit": 2_000_000})["ok"]
     assert cs.save_profile("research", "conserve")["ok"]
     doc = _file(ss.NAME)
+    doc["enabled"] = True
     doc["kept_by_another_version"] = {"x": 1}
     (paths.config_dir() / ss.NAME).write_text(json.dumps(doc))
     _hand_in(monkeypatch)
@@ -150,7 +151,7 @@ def test_an_explicit_change_is_saved_and_applies_once_the_variable_is_removed(mo
     assert ss.current().limit_per_run == 3 and rs.current().ceiling == 4321
     assert ts.current().task_limit == 654_321 and cs.current().mode_of("research") == cs.QUALITY
     # Checks outside every sandbox read the file, never the environment.
-    assert ss.saved().limit_per_run == 9 and ss.saved().enabled is True
+    assert ss.saved().limit_per_run == 9
     for view, env in ((ss.current().view(), ss.ENV), (rs.current().view(), rs.ENV),
                       (ts.current().view(), ts.ENV)):
         assert env in view["notice"] and "in force instead of the saved ones" in view["notice"]
@@ -165,9 +166,9 @@ def test_an_explicit_change_is_saved_and_applies_once_the_variable_is_removed(mo
     got = _restarted(
         "from harness.runtime import search_settings as ss, request_settings as rs, "
         "token_settings as ts, context_strategy as cs\n"
-        "print(json.dumps([ss.current().limit_per_run, ss.current().enabled, rs.current().ceiling,"
+        "print(json.dumps([ss.current().limit_per_run, rs.current().ceiling,"
         " ts.current().task_limit, cs.current().mode_of('research')]))")
-    assert got == [9, True, 1200, 3_000_000, "conserve"]
+    assert got == [9, 1200, 3_000_000, "conserve"]
 
 
 # Removing the variable with nothing saved for a field restores its default.
@@ -180,7 +181,7 @@ def test_removing_the_variable_restores_the_default_when_nothing_is_saved(monkey
     for env in (ss.ENV, rs.ENV, ts.ENV, cs.ENV):
         monkeypatch.delenv(env)
     assert ss.current().limit_per_run == routes.MAX_SEARCHES_PER_RUN
-    assert ss.current().enabled is True and ss.current().paid_enabled is False
+    assert ss.current().paid_enabled is False
     assert ss.current().mode_of("evaluator") == ss.OFF
     assert rs.current().ceiling == rs.CEILING_DEFAULT and rs.current().planning == 50
     assert ts.current().task_limit == ts.TASK_DEFAULT
@@ -249,7 +250,8 @@ def test_a_damaged_saved_value_is_kept_as_it_was_by_an_unrelated_save(monkeypatc
     assert _fields(rs.NAME) == {"ceiling": "lots", "planning": 25}
     assert _fields(ss.NAME) == {"enabled": "yes", "limit_per_run": 4,
                                 "profiles": {"builder": "on", "research": "sometimes"}}
-    assert ss.saved().enabled is False and ss.saved().mode_of("research") == ss.OFF
+    assert ss.saved().mode_of("research") == ss.OFF
+    assert "Allow agents to search the web" not in ss.saved().view()["notice"]
     monkeypatch.delenv(rs.ENV)
     assert rs.current().ceiling == rs.CEILING_MIN
 

@@ -1,5 +1,5 @@
 # tests/ui/test_not_reproduced_words.py
-# Purpose: Checks that Diagnose and repair's negative end reads "Not reproduced" in
+# Purpose: Checks that Fix a bug's negative end reads "Not reproduced" in
 #   every place the run is described.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -83,7 +83,7 @@ def _said(rd: Path) -> dict[str, str]:
     }
 
 
-# A Diagnose and repair run that ended unreproduced reads "Not reproduced" everywhere,
+# A Fix a bug run that ended unreproduced reads "Not reproduced" everywhere,
 # without a doubled prefix and never "Valid negative result".
 def test_the_run_says_not_reproduced_in_every_place(tmp_path):
     rd = ended(tmp_path / "runs")

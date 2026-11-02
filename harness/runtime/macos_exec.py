@@ -1,0 +1,610 @@
+# harness/runtime/macos_exec.py
+# Purpose: The scoped host-side child executor for Darwin's non-nestable Seatbelt: a fresh, narrowed policy per launched target.
+# Used by: harness.agents.confined_terminal, harness.runtime.confine, harness.runtime.confine_check, harness.runtime.macos_sandbox.
+
+"""Scoped host-side child executor for Darwin's non-nestable Seatbelt.
+
+The trusted outer supervisor owns this server outside its worker's sandbox.
+Only the worker can read its private authorization file. A child tool receives
+neither that file nor its key. Every launched target still gets a fresh native
+Seatbelt policy, built here and narrowed to this run's declared filesystem.
+The stdlib-only client relays streams; it cannot execute a target locally.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import hmac
+import importlib.util
+import json
+import os
+import secrets
+import select
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+AUTH_ENV = "HASKAP_MACOS_EXEC_AUTH"
+MAX_LINE = 1024 * 1024
+HERE = Path(__file__).resolve()
+
+
+def sibling(name):
+    spec = importlib.util.spec_from_file_location(
+        "_haskap_native_" + name, HERE.with_name(name + ".py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def authorization():
+    path = os.environ.get(AUTH_ENV, "")
+    if not path:
+        return None
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd) as file:
+        st = os.fstat(file.fileno())
+        if st.st_uid != os.getuid() or st.st_mode & 0o077:
+            raise ValueError("native executor authorization has unsafe permissions")
+        record = json.load(file)
+    if (
+        not isinstance(record, dict)
+        or not isinstance(record.get("key"), str)
+        or not record.get("socket")
+    ):
+        raise ValueError("invalid native executor authorization")
+    return record
+
+
+def ask(body):
+    auth = authorization()
+    if auth is None:
+        raise ValueError("native executor is not present")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(30)
+        sock.connect(auth["socket"])
+        with sock.makefile("rwb") as file:
+            file.write(json.dumps({**body, "key": auth["key"]}).encode() + b"\n")
+            file.flush()
+            return json.loads(file.readline(MAX_LINE))
+
+
+def probe():
+    try:
+        result = ask({"action": "probe"})
+        return result.get("summary", ""), result.get(
+            "problems", ["native executor did not attest its boundary"]
+        )
+    except (OSError, ValueError, TypeError):
+        return "", ["the native child executor could not be reached"]
+
+
+def command(
+    argv,
+    writable,
+    *,
+    readable=(),
+    hidden=(),
+    net="none",
+    proxy="",
+    indexes=(),
+    app=(),
+    parent=0,
+    protected=(),
+):
+    auth = authorization()
+    if auth is None:
+        return None
+    confine = sibling("confine")
+    env = confine.untrusted_environment(os.environ)
+    if net == "registries":
+        env.update({name: proxy for name in confine.PROXY_ENV})
+        env.update(NO_PROXY=confine.NO_PROXY, no_proxy=confine.NO_PROXY)
+    body = {
+        "key": auth["key"],
+        "action": "run",
+        "argv": list(map(str, argv)),
+        "writable": list(map(str, writable)),
+        "readable": list(map(str, readable)),
+        "hidden": list(map(str, hidden)),
+        "protected": list(map(str, protected)),
+        "net": net,
+        "proxy": proxy,
+        "indexes": list(indexes),
+        "app": list(app),
+        "cwd": os.getcwd(),
+        "env": env,
+    }
+    place = Path(os.environ[AUTH_ENV]).parent / "requests"
+    place.mkdir(mode=0o700, exist_ok=True)
+    fd, path = tempfile.mkstemp(prefix="exec-", suffix=".json", dir=place)
+    with os.fdopen(fd, "w") as file:
+        json.dump({**body, "socket": auth["socket"]}, file)
+    return [sys.executable, "-I", "-S", str(HERE), "--client", path]
+
+
+class Service:
+    def __init__(
+        self,
+        private,
+        *,
+        readable,
+        writable,
+        hidden=(),
+        denied=(),
+        registry_proxy="",
+        approved_indexes=(),
+        approved_app=(),
+    ):
+        self.private = Path(private)
+        self.allowed_read = [Path(p).resolve() for p in [*readable, *writable]]
+        self.allowed_write = [Path(p).resolve() for p in writable]
+        self.hidden = list(hidden)
+        self.denied = list(denied)
+        seatbelt = sibling("macos_seatbelt")
+        self.registry_proxy = (
+            seatbelt._endpoint(registry_proxy, url=True) if registry_proxy else ""
+        )
+        self.approved_indexes = frozenset(
+            seatbelt._endpoint(x) for x in approved_indexes
+        )
+        self.approved_app = frozenset(seatbelt._endpoint(x) for x in approved_app)
+        self.key = secrets.token_urlsafe(32)
+        self.path = self.private / "native-exec.sock"
+        self.auth = self.private / "native-exec.json"
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(str(self.path))
+        os.chmod(self.path, 0o600)
+        self.sock.listen(16)
+        self.sock.settimeout(0.5)
+        fd = os.open(self.auth, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as file:
+            json.dump({"key": self.key, "socket": str(self.path)}, file)
+        self.children = set()
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.slots = threading.BoundedSemaphore(16)
+        self.jobs = {}
+        self.handlers = set()
+        self.server_thread = threading.Thread(
+            target=self.serve, daemon=True, name="native-execution-broker"
+        )
+        self.server_thread.start()
+
+    @property
+    def environment(self):
+        return {AUTH_ENV: str(self.auth)}
+
+    def close(self):
+        # Spawn and registration share this lock: close cannot overlook a
+        # process which is waiting to attest, or admit a process after stopping.
+        with self.lock:
+            self.stopped.set()
+            children = list(self.children)
+            handlers = list(self.handlers)
+        self.sock.close()
+        for proc in children:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        for proc in children:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=3)
+            if proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    proc.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=3)
+        if threading.current_thread() is not self.server_thread:
+            self.server_thread.join(timeout=1)
+        for thread in handlers:
+            if threading.current_thread() is not thread:
+                thread.join(timeout=1)
+        self.path.unlink(missing_ok=True)
+        self.auth.unlink(missing_ok=True)
+
+    def serve(self):
+        while not self.stopped.is_set():
+            try:
+                connection, _ = self.sock.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            thread = threading.Thread(
+                target=self.handle, args=(connection,), daemon=True
+            )
+            with self.lock:
+                if self.stopped.is_set():
+                    connection.close()
+                    return
+                self.handlers.add(thread)
+                thread.start()
+
+    @staticmethod
+    def under(path, roots):
+        return any(path == root or path.is_relative_to(root) for root in roots)
+
+    def validate(self, body, *, probe_read=None, probe_deny=None):
+        argv = body.get("argv")
+        if (
+            not isinstance(argv, list)
+            or not argv
+            or len(argv) > 512
+            or not all(isinstance(arg, str) and "\0" not in arg for arg in argv)
+        ):
+            raise ValueError("invalid native command")
+        if sum(map(len, argv)) > 262144:
+            raise ValueError("native command is too large")
+        for field in ("writable", "readable", "hidden", "protected"):
+            if not isinstance(body.get(field), list) or len(body[field]) > 1024:
+                raise ValueError("invalid native path scope")
+            if not all(
+                isinstance(p, str) and os.path.isabs(p) and "\0" not in p
+                for p in body[field]
+            ):
+                raise ValueError("invalid native path")
+        writes = [Path(p).resolve() for p in body["writable"]]
+        reads = [Path(p).resolve() for p in body["readable"]]
+        if any(not self.under(p, self.allowed_write) for p in writes):
+            raise ValueError("native write scope exceeds this run")
+        seatbelt = sibling("macos_seatbelt")
+        defaults = [Path(p) for p in seatbelt.default_readable()]
+        if any(not self.under(p, [*self.allowed_read, *defaults]) for p in reads):
+            raise ValueError("native read scope exceeds this run")
+        cwd = Path(body.get("cwd", "")).resolve()
+        if not self.under(cwd, [*self.allowed_read, *defaults]):
+            raise ValueError("native cwd is outside this run")
+        if body.get("net") not in ("none", "registries", "app"):
+            raise ValueError("native network mode is unavailable")
+        for field in ("indexes", "app"):
+            values = body.get(field, ())
+            if (
+                not isinstance(values, (tuple, list))
+                or len(values) > 128
+                or not all(isinstance(x, str) for x in values)
+            ):
+                raise ValueError("invalid native network endpoints")
+        requested_indexes = {seatbelt._endpoint(x) for x in body.get("indexes", ())}
+        requested_app = {seatbelt._endpoint(x) for x in body.get("app", ())}
+        if not requested_indexes.issubset(self.approved_indexes):
+            raise ValueError("native index endpoint is not approved for this run")
+        if not requested_app.issubset(self.approved_app):
+            raise ValueError("native app endpoint is not approved for this run")
+        if body["net"] == "none" and (
+            body.get("proxy") or requested_indexes or requested_app
+        ):
+            raise ValueError("no-network request contains network endpoints")
+        if body["net"] == "registries":
+            requested_proxy = seatbelt._endpoint(body.get("proxy", ""), url=True)
+            if not self.registry_proxy or requested_proxy != self.registry_proxy:
+                raise ValueError("native registry proxy is not approved for this run")
+            if requested_app:
+                raise ValueError("registry request contains app endpoints")
+        if body["net"] == "app" and (
+            body.get("proxy") or requested_indexes or not requested_app
+        ):
+            raise ValueError("invalid app network request")
+        env = body.get("env")
+        if not isinstance(env, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in env.items()
+        ):
+            raise ValueError("invalid native environment")
+        confine = sibling("confine")
+        env = confine.untrusted_environment(env)
+        if body["net"] == "registries":
+            seatbelt._endpoint(body["proxy"], url=True)
+            env.update({name: body["proxy"] for name in confine.PROXY_ENV})
+            env.update(NO_PROXY=confine.NO_PROXY, no_proxy=confine.NO_PROXY)
+        return (
+            seatbelt.command(
+                argv,
+                writes,
+                readable=[*reads, *([probe_read] if probe_read else [])],
+                hidden=[*self.hidden, *body["hidden"]],
+                net=body["net"],
+                proxy=body.get("proxy", ""),
+                indexes=body.get("indexes", ()),
+                app=body.get("app", ()),
+                protected=body["protected"],
+                denied=[
+                    *self.denied,
+                    self.auth,
+                    self.path,
+                    self.private / "requests",
+                    *([probe_deny] if probe_deny else []),
+                ],
+            ),
+            env,
+            str(cwd),
+        )
+
+    def handle(self, connection):
+        proc = None
+        acquired = False
+        write_lock = threading.Lock()
+        file = None
+
+        def send(body):
+            with write_lock:
+                connection.sendall(json.dumps(body).encode() + b"\n")
+
+        try:
+            connection.settimeout(30)
+            file = connection.makefile("rwb", buffering=0)
+            line = file.readline(MAX_LINE + 1)
+            if len(line) > MAX_LINE:
+                raise ValueError("oversized native request")
+            body = json.loads(line)
+            if not isinstance(body, dict) or not hmac.compare_digest(
+                str(body.pop("key", "")), self.key
+            ):
+                raise ValueError("native executor authorization refused")
+            if body.get("action") == "probe":
+                summary, problems = sibling("macos_seatbelt").probe()
+                send({"summary": summary, "problems": problems})
+                return
+            if body.get("action") == "status":
+                with self.lock:
+                    record = self.jobs.get(body.get("id"))
+                send(
+                    {
+                        "ready": bool(
+                            record
+                            and record["verified"]
+                            and record["process"].poll() is None
+                        )
+                    }
+                )
+                return
+            if body.get("action") != "run":
+                raise ValueError("unknown native operation")
+            acquired = self.slots.acquire(False)
+            if not acquired or self.stopped.is_set():
+                raise ValueError("native executor is busy or stopping")
+            ident = secrets.token_hex(16)
+            proof = self.private / "tool-proofs" / ident
+            proof.mkdir(parents=True, mode=0o700)
+            value = secrets.token_hex(24)
+            readonly, denied = proof / "readonly", proof / "denied"
+            readonly.write_text(value)
+            denied.write_text(value)
+            argv, env, cwd = self.validate(body, probe_read=readonly, probe_deny=denied)
+            read_fd, write_fd = os.pipe()
+            separator = argv.index("--")
+            argv = [
+                *argv[: separator + 1],
+                sys.executable,
+                "-I",
+                "-S",
+                str(HERE.with_name("macos_tool_probe.py")),
+                str(write_fd),
+                ident,
+                str(readonly),
+                str(denied),
+                value,
+                "--",
+                *argv[separator + 1 :],
+            ]
+            try:
+                with self.lock:
+                    if self.stopped.is_set():
+                        raise ValueError("native executor is stopping")
+                    proc = subprocess.Popen(
+                        argv,
+                        env=env,
+                        cwd=cwd,
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        start_new_session=True,
+                        pass_fds=(write_fd,),
+                    )
+                    self.children.add(proc)
+            finally:
+                os.close(write_fd)
+            try:
+                if not select.select([read_fd], [], [], 10)[0]:
+                    raise ValueError("native tool did not attest confinement")
+                attestation = json.loads(os.read(read_fd, 4096))
+            finally:
+                os.close(read_fd)
+            if (
+                attestation.get("nonce") != ident
+                or attestation.get("verified") is not True
+            ):
+                raise ValueError("native tool confinement was not verified")
+            with self.lock:
+                if self.stopped.is_set() or proc.poll() is not None:
+                    raise ValueError("native executor stopped before tool readiness")
+                self.jobs[ident] = {"process": proc, "verified": True}
+                send({"ready": True, "id": ident})
+            connection.settimeout(None)
+
+            def read_input():
+                try:
+                    while True:
+                        raw = file.readline(MAX_LINE + 1)
+                        if not raw or len(raw) > MAX_LINE:
+                            if proc.poll() is None:
+                                proc.terminate()
+                            return
+                        item = json.loads(raw)
+                        if "stdin" in item:
+                            proc.stdin.write(
+                                base64.b64decode(item["stdin"], validate=True)
+                            )
+                            proc.stdin.flush()
+                        elif item.get("eof"):
+                            proc.stdin.close()
+                        elif item.get("signal") in (
+                            signal.SIGINT,
+                            signal.SIGTERM,
+                            signal.SIGHUP,
+                        ):
+                            proc.send_signal(item["signal"])
+                except (OSError, ValueError):
+                    if proc.poll() is None:
+                        with contextlib.suppress(OSError):
+                            proc.terminate()
+
+            threading.Thread(target=read_input, daemon=True).start()
+
+            def drain(pipe, field):
+                try:
+                    while chunk := os.read(pipe.fileno(), 32768):
+                        send({field: base64.b64encode(chunk).decode()})
+                except OSError:
+                    pass
+
+            threads = [
+                threading.Thread(target=drain, args=(proc.stdout, "out"), daemon=True),
+                threading.Thread(target=drain, args=(proc.stderr, "err"), daemon=True),
+            ]
+            for thread in threads:
+                thread.start()
+            code = proc.wait()
+            for thread in threads:
+                thread.join(timeout=5)
+            send({"exit": code})
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            if file is not None:
+                with contextlib.suppress(OSError):
+                    send({"error": "Native execution refused: " + type(error).__name__})
+        finally:
+            if proc is not None:
+                if proc.poll() is None:
+                    with contextlib.suppress(OSError):
+                        proc.terminate()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        proc.wait(timeout=3)
+                    if proc.poll() is None:
+                        with contextlib.suppress(OSError):
+                            proc.kill()
+                        with contextlib.suppress(subprocess.TimeoutExpired):
+                            proc.wait(timeout=3)
+                with self.lock:
+                    self.children.discard(proc)
+                    self.jobs = {
+                        key: value
+                        for key, value in self.jobs.items()
+                        if value["process"] is not proc
+                    }
+            if proc is not None:
+                for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                    if pipe is not None:
+                        with contextlib.suppress(OSError):
+                            pipe.close()
+            if acquired:
+                self.slots.release()
+            with self.lock:
+                self.handlers.discard(threading.current_thread())
+            with contextlib.suppress(OSError):
+                connection.shutdown(socket.SHUT_RDWR)
+            if file is not None:
+                file.close()
+            connection.close()
+
+
+def client(path):
+    request = Path(path)
+    fd = os.open(request, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd) as file:
+        st = os.fstat(file.fileno())
+        if st.st_uid != os.getuid() or st.st_mode & 0o077:
+            return 126
+        body = json.load(file)
+    request.unlink()
+    body["cwd"] = os.getcwd()
+    confine = sibling("confine")
+    body["env"] = confine.untrusted_environment(os.environ)
+    target = body.pop("socket")
+    lock = threading.Lock()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.connect(target)
+        with sock.makefile("rwb", buffering=0) as file:
+
+            def send(data):
+                with lock:
+                    sock.sendall(json.dumps(data).encode() + b"\n")
+
+            send(body)
+
+            def input_thread():
+                try:
+                    while chunk := os.read(0, 32768):
+                        send({"stdin": base64.b64encode(chunk).decode()})
+                    send({"eof": True})
+                except OSError:
+                    pass
+
+            threading.Thread(target=input_thread, daemon=True).start()
+            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(sig, lambda value, _frame: send({"signal": value}))
+            try:
+                for line in file:
+                    record = json.loads(line)
+                    if record.get("ready"):
+                        ready = request.with_suffix(".ready")
+                        fd = os.open(
+                            ready,
+                            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+                            0o600,
+                        )
+                        with os.fdopen(fd, "w") as output:
+                            json.dump({"id": record["id"]}, output)
+                    for field, out in (
+                        ("out", sys.stdout.buffer),
+                        ("err", sys.stderr.buffer),
+                    ):
+                        if field in record:
+                            out.write(base64.b64decode(record[field], validate=True))
+                            out.flush()
+                    if "exit" in record:
+                        return (
+                            record["exit"]
+                            if record["exit"] >= 0
+                            else 128 - record["exit"]
+                        )
+                    if record.get("error"):
+                        print(record["error"], file=sys.stderr)
+                        return 126
+            finally:
+                request.with_suffix(".ready").unlink(missing_ok=True)
+    return 126
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--client":
+        raise SystemExit(client(sys.argv[2]))
+    raise SystemExit(126)
+
+
+def session_problems(pid):
+    mp = sibling("macos_process")
+    arguments, _ = mp.args_environment(pid)
+    names = [os.fsdecode(arg) for arg in arguments]
+    if str(HERE) not in names or "--client" not in names:
+        return ["the native terminal is not the fixed execution client"]
+    try:
+        request = Path(names[names.index("--client") + 1])
+    except (ValueError, IndexError):
+        return ["native terminal request is missing"]
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            fd = os.open(request.with_suffix(".ready"), os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd) as file:
+                record = json.load(file)
+            if ask({"action": "status", "id": record["id"]}).get("ready") is True:
+                return []
+        except (OSError, ValueError, KeyError):
+            pass
+        time.sleep(0.05)
+    return ["the host executor did not verify the actual terminal sandbox"]

@@ -106,8 +106,11 @@ def test_the_default_definition_compiles_to_the_mode_unchanged(trial):
         assert [s.model for s in getattr(compiled, pool)] == [
             m for s in getattr(trial, pool) for m in (s.model, *s.fallbacks)]
     assert compiled.builders == trial.builders[:1]
-    assert compiled.model_copy(update={"budget": trial.budget, "builders": trial.builders,
-                                       **{p: getattr(trial, p) for p in pools}}) == trial
+    assert compiled.model_copy(update={
+        "budget": trial.budget, "builders": trial.builders,
+        "review_communication": trial.review_communication,
+        "effective_agent_settings": trial.effective_agent_settings,
+        **{p: getattr(trial, p) for p in pools}}) == trial
 
 
 # A chosen builder model, max_rounds and the run allowance reach the compiled settings; stage
@@ -219,7 +222,7 @@ def test_a_model_without_a_known_price_is_refused_before_start(trial, monkeypatc
 
 # A role a composed/custom-steps workflow's own parameters never name (its steps use other
 # profiles) still runs on whatever model compile_config gave that role from the base
-# configuration (harness.cli's "research" rnd_compare role for a Security testing workflow
+# configuration (harness.cli's "research" rnd_compare role for a Test security workflow
 # with no "read" step, reproducing run-62795fd6b1e5 and run-f253018562ee: two differently
 # shaped definitions, neither naming "research", that both tried to dispatch rnd_compare on
 # config/agents.yaml's model and both failed admission with "no price is known" because

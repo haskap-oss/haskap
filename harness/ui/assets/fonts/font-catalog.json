@@ -1,0 +1,253 @@
+{
+  "sourceRepository": "https://github.com/google/fonts",
+  "fonts": [
+    {
+      "file": "Inter-Variable.woff2",
+      "family": "Inter",
+      "style": "normal",
+      "weight": [
+        100.0,
+        900.0
+      ],
+      "axes": {
+        "opsz": [
+          14.0,
+          14.0,
+          32.0
+        ],
+        "wght": [
+          100.0,
+          400.0,
+          900.0
+        ]
+      },
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+      "sourceSha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "woff2Sha256": "1e301ade7bc998a153969a810415c6ece174ae9bc4f7996a84db348732df7dbb",
+      "license": "Inter-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/OFL.txt"
+    },
+    {
+      "file": "DMSans-Variable.woff2",
+      "family": "DM Sans 9pt",
+      "style": "normal",
+      "weight": [
+        100.0,
+        1000.0
+      ],
+      "axes": {
+        "opsz": [
+          9.0,
+          9.0,
+          40.0
+        ],
+        "wght": [
+          100.0,
+          400.0,
+          1000.0
+        ]
+      },
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/dmsans/DMSans%5Bopsz%2Cwght%5D.ttf",
+      "sourceSha256": "8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d",
+      "woff2Sha256": "dac48e7d1bea5e824f990aca79fe85314c78efc40921a3f4e03d1c4ce6309cd7",
+      "license": "DMSans-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/dmsans/OFL.txt"
+    },
+    {
+      "file": "Outfit-Variable.woff2",
+      "family": "Outfit Thin",
+      "style": "normal",
+      "weight": [
+        100.0,
+        900.0
+      ],
+      "axes": {
+        "wght": [
+          100.0,
+          100.0,
+          900.0
+        ]
+      },
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/outfit/Outfit%5Bwght%5D.ttf",
+      "sourceSha256": "fc7287273e66929776e2ba54f144fe699080bec29f61bf649d70d871468aeade",
+      "woff2Sha256": "74a13b77dfd26ecb402ec2f5b42fa350371ea88c9cb41ea3a1ad821f690aa6ff",
+      "license": "Outfit-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/outfit/OFL.txt"
+    },
+    {
+      "file": "SpaceGrotesk-Variable.woff2",
+      "family": "Space Grotesk Light",
+      "style": "normal",
+      "weight": [
+        300.0,
+        700.0
+      ],
+      "axes": {
+        "wght": [
+          300.0,
+          300.0,
+          700.0
+        ]
+      },
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf",
+      "sourceSha256": "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72",
+      "woff2Sha256": "b7093513f6bc32c142d2a93265a7fcbc578b5d2bee17d60c2a55e0c54b5bd6a3",
+      "license": "SpaceGrotesk-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/OFL.txt"
+    },
+    {
+      "file": "PlusJakartaSans-Variable.woff2",
+      "family": "Plus Jakarta Sans",
+      "style": "normal",
+      "weight": [
+        200.0,
+        800.0
+      ],
+      "axes": {
+        "wght": [
+          200.0,
+          400.0,
+          800.0
+        ]
+      },
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf",
+      "sourceSha256": "89b3fb38aa0d275d7a731d0d817a4f1622b316b4d7fbdedcf02ee9099ff68bc8",
+      "woff2Sha256": "0331fd88b6f94a5847d4f33635d0fe646bf9c25fb02456dc445c668f5597cc70",
+      "license": "PlusJakartaSans-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/OFL.txt"
+    },
+    {
+      "file": "Newsreader-Variable.woff2",
+      "family": "Newsreader 16pt",
+      "style": "normal",
+      "weight": [
+        200.0,
+        800.0
+      ],
+      "axes": {
+        "wght": [
+          200.0,
+          400.0,
+          800.0
+        ],
+        "opsz": [
+          6.0,
+          18.0,
+          72.0
+        ]
+      },
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/Newsreader%5Bopsz%2Cwght%5D.ttf",
+      "sourceSha256": "8a08d13f8a6c0d51be379a60af84f945f65369a67e509ee3c3bdcc421254d7c1",
+      "woff2Sha256": "ffc5be0895444f22e41e1763160c667e7ac6d0d2d9e4a3c5e57d6a69a6585777",
+      "license": "Newsreader-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/OFL.txt"
+    },
+    {
+      "file": "SourceSerif4-Variable.woff2",
+      "family": "Source Serif 4",
+      "style": "normal",
+      "weight": [
+        200.0,
+        900.0
+      ],
+      "axes": {
+        "wght": [
+          200.0,
+          400.0,
+          900.0
+        ],
+        "opsz": [
+          8.0,
+          20.0,
+          60.0
+        ]
+      },
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/sourceserif4/SourceSerif4%5Bopsz%2Cwght%5D.ttf",
+      "sourceSha256": "97b2d4da6e3cb494b5a1e66ae176914d852ccabef49e0c02c0df25f3e39aca0b",
+      "woff2Sha256": "49e539ba89392cf026e784f972119bd7cac84335f6b60d7931226fe0e453834f",
+      "license": "SourceSerif4-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/sourceserif4/OFL.txt"
+    },
+    {
+      "file": "IBMPlexMono-700.woff2",
+      "family": "IBM Plex Mono",
+      "style": "normal",
+      "weight": [
+        700,
+        700
+      ],
+      "axes": {},
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Bold.ttf",
+      "sourceSha256": "ac27abd6450a64dd94467580a02fe6235156d5b92f2926ebbc8e7489df64e0be",
+      "woff2Sha256": "bd9c1ce2ce63768a65321ae06fcdab91cec017d9fcf4f25a5831b4fa3c57f170",
+      "license": "IBMPlexMono-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/OFL.txt"
+    },
+    {
+      "file": "IBMPlexMono-500.woff2",
+      "family": "IBM Plex Mono Medium",
+      "style": "normal",
+      "weight": [
+        500,
+        500
+      ],
+      "axes": {},
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Medium.ttf",
+      "sourceSha256": "a9b4c49bb299e05b5f6c481e7fb5e78943d2793249a0c8874ab574a2d1ea6755",
+      "woff2Sha256": "e630605301f89b29ef3aaec899c683e85e6c082ca1e207815f48602fdac7d485",
+      "license": "IBMPlexMono-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/OFL.txt"
+    },
+    {
+      "file": "IBMPlexMono-400.woff2",
+      "family": "IBM Plex Mono",
+      "style": "normal",
+      "weight": [
+        400,
+        400
+      ],
+      "axes": {},
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Regular.ttf",
+      "sourceSha256": "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46",
+      "woff2Sha256": "1e3225eb413b8348b11c55f8633609aba0daf44048b2dc5e85c083f7628f0872",
+      "license": "IBMPlexMono-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/OFL.txt"
+    },
+    {
+      "file": "IBMPlexMono-600.woff2",
+      "family": "IBM Plex Mono SemiBold",
+      "style": "normal",
+      "weight": [
+        600,
+        600
+      ],
+      "axes": {},
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-SemiBold.ttf",
+      "sourceSha256": "d3c38e55c78f5b0f28009fddba4834ec503278936a5986032424c9bd2d23aa46",
+      "woff2Sha256": "03f482f33c9faf049d4431c23fcde931f2ce6763ef8f8f502fef54ec46a0498c",
+      "license": "IBMPlexMono-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/OFL.txt"
+    },
+    {
+      "file": "JetBrainsMono-Variable.woff2",
+      "family": "JetBrains Mono",
+      "style": "normal",
+      "weight": [
+        100.0,
+        800.0
+      ],
+      "axes": {
+        "wght": [
+          100.0,
+          400.0,
+          800.0
+        ]
+      },
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
+      "sourceSha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
+      "woff2Sha256": "5102142b0ce26ba04b81b430e6df9d070f3d7fdadc8566b4fda9962c675873a5",
+      "license": "JetBrainsMono-OFL.txt",
+      "licenseSource": "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/OFL.txt"
+    }
+  ]
+}

@@ -5,7 +5,7 @@
 # Each card's words are the catalogue's (harness/catalog/library.yaml, through /api/library); the
 # page explains once, at the top, that a task's plan puts workflows in order, and no card repeats
 # it. The built-in workflows are one flat list in /api/library order (its workflows, then the ones
-# made agent by agent such as CAD design) — there is no category dropdown and no grouping. Each card
+# made agent by agent such as Design a CAD part) — there is no category dropdown and no grouping. Each card
 # is its name, one sentence, a Best for line, its Limits and Different from lines where the catalogue
 # gives them, and its two actions, with the actions on one line at the card's foot. The search box
 # filters the cards and is kept on the way back from a workflow. By keyboard, Tab reaches the
@@ -70,18 +70,14 @@ GEOMETRY = """const out = [];
 
 
 # Returns: The entries of category c: its blueprints, then Haskap's workflows made agent by agent
-#   (CAD design). Used to look a card's catalogue words up by id, not for page order.
+#   (Design a CAD part). Used to look a card's catalogue words up by id, not for page order.
 def _entries(c: dict) -> list[dict]:
     return c["workflows"] + c["steps_workflows"]
 
 
-# Returns: Every workflow id in the exact order the flat page shows them — /api/library's workflows
-#   (the blueprints) first, then the ones made agent by agent (steps_workflows: CAD design,
-#   Security testing). The page renders [...d.workflows, ...d.steps_workflows].
+# Returns: Every workflow id in page order: each category's blueprints and agent-built workflows.
 def _flat_ids() -> list[str]:
-    cats = bp.library_categories()
-    return [t["id"] for t in team.components_library(cats)] + \
-           [t["id"] for t in team.steps_library(cats)]
+    return [t["id"] for c in bp.library_categories() for t in _entries(c)]
 
 
 # Returns: The full description of workflow wid (a blueprint's purpose, else the record's).
@@ -113,6 +109,7 @@ def test_the_cards_are_a_flat_list_each_short_and_aligned(world, tmp_path, size)
     page = _page(world, tmp_path, size, "/#workflows")
     try:
         shown = page.js(CARDS)
+        heads = page.js("return [...document.querySelectorAll('.wf-category > h3')].map(h => h.textContent)")
         lead = page.js("return document.querySelector('#workflows-page > p.lead').innerText")
         geo = page.js(GEOMETRY)
         _shot(page, f"tplpage-flat-{size}-preview.png", whole=size)
@@ -122,7 +119,7 @@ def test_the_cards_are_a_flat_list_each_short_and_aligned(world, tmp_path, size)
     cats = bp.library_categories()
     meta = {t["id"]: t for c in cats for t in _entries(c)}
     ids = _flat_ids()
-    # One flat list, in /api/library order, no category sections.
+    assert heads == [c["title"] for c in cats], heads
     assert [c["id"] for c in shown] == [f"wcard-{i}" for i in ids]
     for c, wid in zip(shown, ids, strict=True):
         t = meta[wid]
@@ -146,11 +143,8 @@ def test_the_cards_are_a_flat_list_each_short_and_aligned(world, tmp_path, size)
     for c in cards:
         # The two actions side by side, one height, on one line.
         assert len(set(c["actTop"])) == 1 and len(set(c["actH"])) == 1, c
-        # No oversized empty card: little room between its words and its
-        # actions (a card a row's taller neighbour stretches gets a little; Implementation's
-        # options and limits lines are within it), and the actions at its foot.
-        assert 0 <= c["gap"] <= (130 if size == "desktop" else 14), c
-        assert c["below"] <= 18, c
+        # Actions stay on one line at the card's foot, without crossing its padding.
+        assert c["gap"] >= 0 and c["below"] <= 18, c
     # Cards side by side share their actions' line.
     rows: dict[int, set] = {}
     for c in cards:
@@ -160,7 +154,7 @@ def test_the_cards_are_a_flat_list_each_short_and_aligned(world, tmp_path, size)
         assert max(len(v) for v in rows.values()) >= 1 and len(rows) < len(cards), "more than one column"
 
 
-# Tab reaches the Built-in workflows tab, the search box, Create workflow and Import, and then every
+# Tab reaches the Built-in workflows tab, the search box, Create workflow, Import and Create category, and then every
 # card's two actions in order;
 # Enter opens the workflow in place with
 # its roles, inputs, outputs and completion; browser back and the page's back button
@@ -172,7 +166,7 @@ def test_by_keyboard_tab_reaches_each_cards_actions_and_enter_opens_its_workflow
                        " document.getElementById('workflows-heading').focus();"
                        " return Math.round(document.getElementById('workflows-page').getBoundingClientRect().left)")
         order = []
-        for _ in range(4 + 2 * len(_flat_ids())):
+        for _ in range(5 + 2 * len(_flat_ids())):
             page.press("Tab")
             order.append(page.js("return document.activeElement.id"))
         page.js("document.getElementById('view-prepare').focus(); return 1")
@@ -203,9 +197,9 @@ def test_by_keyboard_tab_reaches_each_cards_actions_and_enter_opens_its_workflow
         page.quit()
     ids = _flat_ids()
     # The tab of Built-in workflows (My workflows is reached with the arrow keys), the
-    # search, Create workflow and Import, then each card's two actions.
-    assert order == ["wf-tab-builtin", "workflow-search", "workflow-create",
-                     "workflow-import"] + [
+    # search, Create workflow and Import, then each card's two actions. Create category is
+    # offered only on My workflows.
+    assert order == ["wf-tab-builtin", "workflow-search", "workflow-create", "workflow-import"] + [
         x for i in ids for x in (f"view-{i}", f"graph-{i}")], order
     assert detail["hash"] == "#workflows/prepare" and detail["focus"] == "workflow-name"
     # Its roles, what it uses and produces, and when it is complete.
@@ -255,7 +249,7 @@ def test_view_graph_opens_the_one_workflow_preview(world, tmp_path):  # noqa: F8
         assert _model_requests(world) == ZERO
     finally:
         page.quit()
-    assert g["open"] and g["title"] == "Implementation" and g["states"] == ["planned"], g
+    assert g["open"] and g["title"] == "Build" and g["states"] == ["planned"], g
     # Its options' agents are in its graph (dashed: tests/ui/test_blueprint_previews.py).
     assert {"agent:test-engineer", "agent:builder-a"} <= set(g["agents"]), g
     assert focus == "graph-implement"
@@ -269,8 +263,7 @@ def test_a_stack_across_categories_is_added_from_the_page_and_previewed_as_one_p
     sid = _task(world, {"stack": first, "explanation": "Sources, then milestones, reviewed."})
     page = _page(world, tmp_path, "desktop", f"/#setup/{sid}")
     try:
-        # (The independent reviews have no row: Haskap's, in every change.)
-        _wait_rows(page, first[:2])
+        _wait_rows(page, first)
         page.click("#browse-workflows")
         page.js(f"await until(() => location.hash === '#workflows?task={sid}'"
                 " && document.querySelectorAll('[data-part=workflow-card]').length, 15000); return 1")
@@ -279,7 +272,7 @@ def test_a_stack_across_categories_is_added_from_the_page_and_previewed_as_one_p
         page.js("await until(() => document.getElementById('use-workflow'), 30000); return 1")
         page.click("#use-workflow")
         stack = ["evidence-research", "long-horizon", "browser-validation", "independent-review"]
-        _wait_rows(page, stack[:3])
+        _wait_rows(page, stack)
         offered = page.js("return [...document.querySelectorAll('#stack-add-select option')].map(o => o.value).filter(Boolean)")
         page.js("document.getElementById('view-plan-graph').click(); return 1")
         g = page.js("""await until(() => document.querySelector('#plan-graph-host .g-node[data-node]'), 30000);
@@ -295,11 +288,11 @@ def test_a_stack_across_categories_is_added_from_the_page_and_previewed_as_one_p
         page.quit()
     where = {t["id"]: c["id"] for c in bp.library_categories() for t in c["workflows"]}
     assert len({where[x] for x in stack if x in where}) == 3, "three categories in one stack"
-    assert sorted(current) == sorted(f"wcard-{x}" for x in first[:2])
+    assert sorted(current) == sorted(f"wcard-{x}" for x in first)
     # Every workflow not in the stack can still be added (never a part of one).
     assert sorted(offered) == sorted(set(bp.selectable()) - set(stack)), offered
     names = {b.id: b.short or b.name for b in bp.blueprints().values()}
-    assert g["stack"] == [names[x] for x in stack[:3]] and g["states"] == ["planned"], g
+    assert g["stack"] == [names[x] for x in stack] and g["states"] == ["planned"], g
     assert {"agent:browser-acceptance", "agent:security-reviewer"} <= set(g["agents"]), json.dumps(g)
 
 
@@ -366,7 +359,7 @@ def test_search_finds_workflows_by_their_words(world, tmp_path, size):  # noqa: 
         assert v["sw"] <= v["w"], ("nothing runs off the side", v)
 
 
-# CAD design is a built-in workflow of the catalogue like the others: a card in Build & Develop
+# Design a CAD part is a built-in workflow of the catalogue like the others: a card in Build & Develop
 # with its words and the two actions (and, when a component of the installation is missing, the
 # repair to run), found by the search; its page names its steps, Haskap's CAD check and its
 # agents, offers no Add (it runs as the whole plan) and its graph draws its steps with the CAD

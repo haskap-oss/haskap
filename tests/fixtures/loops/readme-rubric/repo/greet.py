@@ -1,4 +1,4 @@
-"""Print a greeting (synthetic fixture for Quality refinement)."""
+"""Print a greeting (synthetic fixture for Refine against a rubric)."""
 
 from __future__ import annotations
 

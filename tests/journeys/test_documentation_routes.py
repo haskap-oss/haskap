@@ -306,7 +306,7 @@ def test_the_recommended_setup_includes_documentation_on_the_builders_side():
 
 # ------------------------------------------------------------------ the plan
 
-# Implementation, Delegated implementation and Long-horizon project compile with a
+# Build, Delegated implementation and Build in milestones compile with a
 # conditional Documentation slot run after each build and before its checks, and a new
 # setup without the role is refused.
 def test_a_new_plan_has_the_documentation_step_between_the_build_and_its_tests(monkeypatch):

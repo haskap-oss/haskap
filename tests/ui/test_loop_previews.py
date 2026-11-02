@@ -14,10 +14,10 @@
 # what it uses and produces. No state of another workflow is drawn, nothing is faded,
 # and every title is readable (contrast at least 4.5).
 # No two loop workflows draw the same graph.
-# A loop plan (a Long-horizon project with its independent review) draws its machine,
+# A loop plan (a Build in milestones with its independent review) draws its machine,
 # the reviewers and the conditional dependency check inside the verdict, and Haskap's
 # final checks and your decision.
-# Quality refinement added after it composes: the candidate is handed on and only the
+# Refine against a rubric added after it composes: the candidate is handed on and only the
 # final loop's verdict holds the reviews; an incompatible combination is refused beside
 # it, with its reason.
 # Connections are simulated (accounts.routes answers from a fixed state, through the
@@ -116,7 +116,7 @@ def _states(bid: str) -> set[str]:
 
 
 # Tells whether blueprint bid's final verdict can send the work back (its view then uses
-# Revision instructions, as Implementation does).
+# Revision instructions, as Build does).
 def _revises(bid: str) -> bool:
     from harness.ui import workflow_view
 
@@ -222,7 +222,7 @@ def _open_graph(page):
     return _graph(page)
 
 
-# A Long-horizon project with independent review draws its steps, Haskap's review card with the
+# A Build in milestones with independent review draws its steps, Haskap's review card with the
 # reviewers and the dependency check marked conditional ("If deps changed") under it, Haskap's
 # final checks and your decision, and no coordinator.
 @pytest.mark.parametrize("size", ["desktop"])
@@ -254,7 +254,7 @@ def test_a_loop_plan_draws_its_verdict_with_the_conditional_dependency_check(tea
         page.quit()
 
 
-# Quality refinement added after Long-horizon project receives its candidate, the groups
+# Refine against a rubric added after Build in milestones receives its candidate, the groups
 # switch folds and unfolds both workflows, and the reviews sit inside Quality
 # refinement's final verdict only.
 @pytest.mark.parametrize("size", ["desktop"])
@@ -280,22 +280,22 @@ def test_a_composed_plan_hands_the_candidate_on_and_reviews_the_final_loop_only(
         page.js("document.querySelector('#plan-graph-host [id$=graph-groups]').click(); return 1")
         g = _graph(page)
         assert set(g["ids"]) == drawn
-        # Long-horizon project's candidate into Quality refinement's input card
+        # Build in milestones's candidate into Refine against a rubric's input card
         # (its "Uses" column, where its workflow draws it), and on to its start.
         assert "handoff:state:long-horizon:checkpoint->io:quality-refinement:in:candidate" in g["edges"]
         assert "handoff:io:quality-refinement:in:candidate->state:quality-refinement:produce" in g["edges"]
-        # The reviews and the dependency check inside Quality refinement's final
+        # The reviews and the dependency check inside Refine against a rubric's final
         # verdict only: one line into the open verdict, from its verdict states.
         into = [e for e in g["edges"] if e.endswith("->group:verdict")]
         assert into and all(e.split(":", 1)[1].startswith("state:quality-refinement:") for e in into), into
         assert {"agent:security-reviewer", "agent:design-reviewer", "agent:dependency-check"} <= drawn
         labels = _labels(page)
         card = page.js("return document.querySelector('#plan-graph-host .g-node[data-node=\"io:quality-refinement:in:candidate\"]').textContent")
-        assert card.startswith("Candidate") and "From Long-horizon project" in card, card
+        assert card.startswith("Candidate") and "From Build in milestones" in card, card
         assert not _overlaps(labels), _overlaps(labels)
         row = page.js("return [...document.querySelectorAll('#plan-graph-host text')].map(t => t.textContent)"
                       ".find(t => /final verdict/.test(t)) || ''")
-        assert row == "Inside Quality refinement's final verdict", row
+        assert row == "Inside Refine against a rubric's final verdict", row
         for r in g["read"]:
             assert r["op"] >= 0.99 and r["contrast"] >= 4.5, r
         _shot(page, f"loop-composed-{size}-preview.png")
@@ -311,7 +311,7 @@ def test_a_composed_plan_hands_the_candidate_on_and_reviews_the_final_loop_only(
         page.quit()
 
 
-# Adding Evidence-based research before Quality refinement is refused beside Quality
+# Adding Research from sources before Refine against a rubric is refused beside Quality
 # refinement with the reason, the plan graph is disabled and the stack is not changed.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_an_incompatible_loop_is_refused_beside_it_with_its_reason(team, tmp_path, size):
@@ -327,7 +327,7 @@ def test_an_incompatible_loop_is_refused_beside_it_with_its_reason(team, tmp_pat
         bad = {r["id"]: r["why"] for r in _rows(page) if r["bad"]}
         assert list(bad) == ["quality-refinement"], bad
         assert bad["quality-refinement"].startswith(
-            "Quality refinement cannot follow Evidence-based research in one run"), bad
+            "Refine against a rubric cannot follow Research from sources in one run"), bad
         assert page.js("return document.getElementById('view-plan-graph').disabled") is True
         assert page.js(f"return setupCache.get('{sid}').choice.stack") == stack
         if SHOTS.name:

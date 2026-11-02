@@ -1,4 +1,4 @@
-# Computational scientific research. Informed by Sakana AI, "The AI
+# Research by computation. Informed by Sakana AI, "The AI
 # Scientist-v2" (README and arXiv:2504.08066): the question -> design ->
 # experiment -> analysis -> write-up loop, a bounded search with a maximum
 # debug depth, and LLM-written code run only in a sandbox; with Anthropic's
@@ -8,13 +8,13 @@
 # question (harness.loop.science.STAGES): a comparison, a benchmark or a
 # hypothesis test is one valid design, never a requirement. Novelty is never
 # claimed: background is limited to prior work found in the sources searched,
-# and only when stacked after Evidence-based research.
+# and only when stacked after Research from sources.
 id: computational-research
 version: 1
 order: 16
 phase_rank: 16
-name: Computational scientific research
-short: Computational research
+name: Research by computation
+short: Research by computation
 purpose: "A builder turns the question into a design: research questions and the stages they need (hypotheses, data, methods, experiments or simulations, outputs, analysis, a comparison, an uncertainty estimate, only as the question needs), with commands, seeds, dependencies and compute. Haskap checks the design against its stages and an independent Evaluator must accept it before Haskap freezes it as the preregistration. Haskap then runs every command itself in fresh sandbox copies, runs any analysis, runs every command again with fresh seeds, and the Evaluator, in a fresh conversation, answers each question from the recorded runs. Haskap refuses any result that no executed run recorded. A failed run, an unanswered question or an unsupported hypothesis is a valid result and is reported as one."
 useful_when: "A scientific or technical question that computational experiments, models, simulations or data analysis can answer, such as the accuracy of a model, the order of a numerical method, the cost of an algorithm or the behaviour of a detector. A need beyond the measurement environment is reported as a blocker before anything runs."
 workflows: [loop]
@@ -49,7 +49,7 @@ completion:
   - "Every claim in the report names the measurements it rests on; no reference, measurement or novelty claim is made that the records do not hold."
   - "A question the runs cannot answer, or a hypothesis they do not support, is reported as a negative result, which completes the study; a requested positive objective is never claimed when it was not met."
 revision: "The design is revised from the Evaluator's and Haskap's blocking issues, within the design-revision bound. An environment problem in an experiment allows one bounded redesign; an interpretation that disagrees with the preregistered rule, cites no executed run, states a value no run recorded or leaves out a failed run is sent back naming the mismatch, within the repair bound."
-order_why: "It comes after Evidence-based research when stacked with it: the design cites that report's verified claims as prior work."
+order_why: "It comes after Research from sources when stacked with it: the design cites that report's verified claims as prior work."
 excludes: [implement, implement-delegated]
 excludes_why: "a computational study and a change are separate runs."
 informed_by:

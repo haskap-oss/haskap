@@ -200,7 +200,8 @@ HEADING = """
   const w = document.querySelector('#thread [data-part=welcome]'), h = w && w.querySelector('h2');
   const cs = h ? getComputedStyle(h) : {};
   return {text: h ? h.textContent : '', part: h ? h.dataset.part : '',
-    order: w ? [...w.children].map(c => c.tagName + '.' + c.className) : [],
+    order: w ? [...w.children].map(c => c.dataset.appearanceRegion || c.tagName) : [],
+    intro: h ? !!h.closest('[data-appearance-region=intro]') && !!h.closest('[data-appearance-region=intro]').querySelector('[data-brand-logo], .mark') : false,
     size: cs.fontSize, animation: cs.animationName, transition: cs.transitionDuration,
     hour: new Date().getHours(), kind: view.kind, hash: location.hash};
 """
@@ -331,8 +332,10 @@ def test_the_start_page_greets_by_the_time_of_day(journey, tmp_path, size):
 
     # Early at 07:30, drawn as the old heading was: logo, heading, steps; same size; still.
     assert first["text"] in cat["early"] and first["part"] == "greeting", first
-    assert first["order"] == ["SPAN.mark lg", "H2.", "OL.steps"], first
-    assert first["size"] == ("24px" if phone else "28px") and first["animation"] == "none" and first["transition"] == "0s", first
+    # The greeting sits with the logo in the introduction, ahead of the setup steps (their
+    # order and the heading's size are the person's Appearance choices; these are the defaults).
+    assert first["intro"] and first["order"][:2] == ["intro", "setup"], first
+    assert float(first["size"].rstrip("px")) >= 24 and first["animation"] == "none" and first["transition"] == "0s", first
     assert kept["text"] == first["text"], (first, kept)
     assert reloaded["text"] == first["text"], (first, reloaded)
     shown = [first["text"], *(e["text"] for e in early)]

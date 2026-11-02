@@ -5,9 +5,9 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The world comes from tests/support/loop_compose_journeys.py, on a small web
-# application. Research and preparation's plan reaches Long-horizon project's
-# milestone plan; Long-horizon project builds and verifies two milestones with
-# no review, browser check or gate of its own; Quality refinement adopts the
+# application. Plan a change's plan reaches Build in milestones's
+# milestone plan; Build in milestones builds and verifies two milestones with
+# no review, browser check or gate of its own; Refine against a rubric adopts the
 # verified candidate without a rebuild and builds its revision on that commit.
 # The shared final verdict (acceptance tests, the browser worker in Chrome, the
 # independent reviews, the dependency check and the gate) runs once, on the
@@ -98,7 +98,7 @@ def test_the_preferred_stack_hands_each_artifact_on_and_verifies_the_final_candi
     [approaches] = [e for e in audit if e["event"] == "approaches"]
     assert plan_h["carried"]["approaches"] == [a["id"] for a in approaches["approaches"]]
     asked = _milestone_requests(w)
-    assert asked and "THE PLAN FROM RESEARCH AND PREPARATION" in asked[0]["text"]
+    assert asked and "THE PLAN FROM PLAN A CHANGE" in asked[0]["text"]
     assert approaches["approaches"][0]["summary"][:40] in asked[0]["text"]
     # The verified long-horizon candidate is what was handed, and adopted.
     st = _states(run_dir)
@@ -142,8 +142,8 @@ def test_the_preferred_stack_hands_each_artifact_on_and_verifies_the_final_candi
         assert items[rid]["status"] == "verified" and items[rid]["verified"]["commit"] == final["commit"]
         assert items[rid]["carried"]["candidate_id"] == judged["candidate_id"]
     # Each loop's report is its own.
-    for d, name in (("0-long-horizon", "Long-horizon project"), ("1-quality-refinement",
-                                                                  "Quality refinement")):
+    for d, name in (("0-long-horizon", "Build in milestones"), ("1-quality-refinement",
+                                                                  "Refine against a rubric")):
         assert name in (run_dir / "loop" / "phases" / d / "report.md").read_text()
     # Documentation reports on each build its rule applies to (the task names
     # the README): nothing to change, with why. The exception is the
@@ -192,7 +192,7 @@ def test_the_preferred_stack_hands_each_artifact_on_and_verifies_the_final_candi
     assert not [n["id"] for n in g["nodes"] if not n.get("parent") and n["id"] not in ends]
 
 
-# Quality refinement after Evidence-based research is refused on the setup page with its
+# Refine against a rubric after Research from sources is refused on the setup page with its
 # reason and by the workflow check, no run is created, and the compatible stack passes.
 def test_an_incompatible_combination_is_refused_before_start(tmp_path):
     w = lj.JourneyWorld(tmp_path / "w", script=lj.Scripted(), kimi=True)
@@ -207,13 +207,13 @@ def test_an_incompatible_combination_is_refused_before_start(tmp_path):
         assert not setup["stack_view"]["ok"]
         assert [r["id"] for r in rows if r["problem"]] == ["quality-refinement"], rows
         assert rows[1]["problem"].startswith(
-            "Quality refinement cannot follow Evidence-based research in one run: it takes a "
-            "candidate only from Long-horizon project"), rows
+            "Refine against a rubric cannot follow Research from sources in one run: it takes a "
+            "candidate only from Build in milestones"), rows
         params = w.state.setup(sid, 1, stack=ids[1:])["parameters"]
         checked = w.state.workflow_check(parameters={**params, "stack": ids,
                                                      "allowance_approved": True}, version=4)
         assert not checked["ok"], checked
-        assert any("cannot follow Evidence-based research" in p["message"]
+        assert any("cannot follow Research from sources" in p["message"]
                    for p in checked.get("problems", [])), checked
         assert not list(Path(w.state.runs_root).glob("run-*"))
         # The compatible stack is set up and passes the same check.

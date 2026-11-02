@@ -286,10 +286,10 @@ def test_the_api_saves_refreshes_and_disconnects_without_returning_a_key(journey
     assert r["ok"] and r["route"]["state"] == "ready"
     status, listing = _call(journey, "GET", "/api/providers")
     ids = [p["id"] for p in listing["providers"]]
-    # The GLM API is no longer supported: not offered (its card has the plan only).
-    assert sorted(ids) == ["anthropic", "chatgpt", "claude-code", "glm-coding", "kimi",
-                           "kimi-code", "openai"], ids
-    assert [c["id"] for c in listing["cards"]] == ["anthropic", "openai", "kimi", "glm"]
+    # The GLM API is no longer supported: not offered (its card has the plan only); every other
+    # connection Haskap knows is.
+    assert "glm" not in ids and sorted(ids) == sorted(r for r in accounts.routes() if r != "glm"), ids
+    assert "glm" in [c["id"] for c in listing["cards"]]
     _no_secret([r, listing], GOOD, WRONG)
     status, r = _call(journey, "POST", "/api/providers/anthropic/disconnect")
     assert status == 200 and r["ok"] and r["route"]["status"] == "Unavailable"
@@ -356,7 +356,7 @@ def test_a_rejected_key_is_replaced_on_the_providers_page_and_the_retry_uses_it(
         turn = page.js("return (await until(() => document.getElementById('failed-turn'), 90000)).innerText")
         action = page.js("return document.getElementById('manage-key').innerText")
         page.js("document.getElementById('manage-key').click();"
-                " await until(() => location.hash === '#settings/providers/anthropic'); return 1")
+                " await until(() => location.hash === '#settings/models/anthropic'); return 1")
         card = page.js("return (await until(() => document.getElementById('provider-anthropic'), 15000)).innerText")
         focused = page.js("await until(() => document.activeElement && document.activeElement.id === 'key-anthropic', 5000);"
                           " return document.activeElement.id")

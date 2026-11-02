@@ -11,91 +11,116 @@
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="manifest" href="/assets/site.webmanifest">
-<meta name="theme-color" content="#FAF9F7">
+<meta name="theme-color" content="#F3F4F3">
 <style>
 /* One file, no network. Everything below is built with createElement and
    textContent: reviewer prose, model replies, ticket bodies and paths all
    reach the DOM here, and none of them may be executed.
 
-   Haskap: a warm near-white ground, ink text, and the brand blue kept
-   for the one primary action, links and focus. Manrope for text, bundled
+   Haskap Pearl: luminous neutral surfaces, mineral ink and restrained
+   material depth. Geist for text and Instrument Serif for display, bundled
    locally (assets/fonts, SIL OFL); code and diffs stay monospaced. */
-@font-face{font-family:"Manrope";src:url("/assets/fonts/Manrope-Variable.woff2") format("woff2");
-  font-weight:200 800;font-style:normal;font-display:swap}
 /* .light-theme-vars: the light values on an element whatever the page's
    theme (the graph's PNG export is always light, page/graph.js). */
 :root,.light-theme-vars{
-  --bg:#FAF9F7; --panel:#F1EFEB; --raised:#ffffff; --side:#F4F2EE;
-  --ink:#151522; --dim:#52525e; --faint:#6a6a75;
-  --line:#E3E0DA; --line-soft:#ECE9E4;
-  --accent:#526B98; --link:#526B98; --on-accent:#ffffff;
-  /* The brand blue (#526B98): --accent-fill behind --on-accent text (5.4:1),
-     --accent for lines, focus and selection, --link for text (5.1:1 on --bg). */
-  --accent-fill:#526B98; --accent-hover:#475E87;
-  --accent-soft:rgba(82,107,152,.10); --accent-ring:rgba(82,107,152,.22);
+  --bg:#F3F4F3; --panel:#E9ECEB; --raised:#FBFCFB; --side:#F1F3F2;
+  --ink:#222A29; --dim:#58615F; --faint:#626C69;
+  --line:#D6DCD9; --line-soft:#E2E6E3;
+  --accent:#394F48; --link:#354F46; --on-accent:#FFF;
+  /* Mineral green is reserved for primary actions, selection and focus. Content
+     stays on opaque paper; only the sidebar and top navigation use glass. */
+  --accent-fill:#354B43; --accent-hover:#253C33;
+  --accent-soft:rgba(53,75,67,.07); --accent-ring:rgba(53,75,67,.16);
+  --chrome:rgba(255,255,255,.40); --chrome-line:rgba(255,255,255,.85);
+  --blush:#EBEFEB; --hero-accent:#354B43; --sage:#E1E9E2;
   --mark:url("/assets/haskap-symbol.png"); --mark-bg:transparent; --mark-pad:0;
   /* Operational status, apart from the brand: each --st-* is text at 4.5:1
      or more on --bg, --panel, --raised and --side, and is always shown with
      its glyph and word (page/status.js). Running is teal and a retry or
-     repetition raspberry, never the brand blue; --st-on is a glyph on a
+     repetition raspberry, distinct from the primary accent; --st-on is a glyph on a
      filled status disc. */
   --st-running:#077373; --st-retrying:#b02a68; --st-waiting:#8a5d00; --st-paused:#8a5d00;
   --st-warning:#8a5d00; --st-interrupted:#b34a0c; --st-blocked:#b42318; --st-failed:#ba2623;
   --st-completed:#137a4a; --st-planned:#62626d; --st-not-reached:#62626d; --st-skipped:#62626d;
   --st-on:#ffffff; --st-designer:#3a3ab0;
   --pend:#d4d4d8; --skip:#a1a1aa;
-  --bubble-me:#f3f3f3; --code:#f7f7f8; --code-ink:#1f2328;
-  --shadow-sm:0 1px 2px rgba(0,0,0,.06);
-  --shadow-md:0 4px 16px rgba(0,0,0,.06);
-  --shadow-lg:0 8px 32px rgba(0,0,0,.12);
+  --bubble-me:#E6EBE6; --code:#E9EDE9; --code-ink:#24312A;
+  --shadow-sm:0 3px 10px rgba(32,49,41,.04);
+  --shadow-md:0 14px 38px rgba(37,52,44,.055);
+  --shadow-lg:0 24px 70px rgba(32,49,41,.13);
   --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
-  --r-card:12px; --r-pill:999px; --r-box:10px; --r-ctl:7px;
+  --r-card:14px; --r-pill:999px; --r-box:12px; --r-ctl:9px;
   --round:#2f5fb3; --round-bg:rgba(47,95,179,.07);
+  --pearl-atmosphere:rgba(184,210,194,.52);
+  --pearl-cool-light:rgba(192,211,228,.46);
+  --pearl-sheen:rgba(255,255,255,.40);
+  --pearl-rim-shadow:rgba(83,112,96,.10);
+  --pearl-depth:rgba(39,68,53,.10);
+  --pearl-glass:rgba(255,255,255,.50);
+  --pearl-glint:rgba(255,255,255,.95);
 }
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
-  --bg:#1a1a1a; --panel:#212121; --raised:#252525; --side:#181818;
-  --ink:#ececec; --dim:#a8a8ae; --faint:#8e8e96;
-  --line:#2f2f33; --line-soft:#272729;
-  --accent:#8FA5CC; --link:#A9BCDD; --on-accent:#ffffff;
-  --accent-fill:#526B98; --accent-hover:#5A74A3;
-  --accent-soft:rgba(143,165,204,.14); --accent-ring:rgba(143,165,204,.30);
+  --bg:#141618; --panel:#202326; --raised:#24272B; --side:#1C1F22;
+  --ink:#ECEFF1; --dim:#BEC4C9; --faint:#ADB5BC;
+  --line:#464D54; --line-soft:#333A41;
+  --accent:#CDD5DD; --link:#D0DBE4; --on-accent:#20252A;
+  --accent-fill:#D0D7DE; --accent-hover:#E4E9EE;
+  --accent-soft:rgba(208,215,222,.10); --accent-ring:rgba(208,215,222,.20);
+  --chrome:rgba(31,35,40,.54); --chrome-line:rgba(229,235,241,.12);
+  --blush:#292E34; --hero-accent:#D0D7DE; --sage:#353E44;
   --mark-bg:transparent; --mark-pad:0;
   --st-running:#2ec4bd; --st-retrying:#f27aaf; --st-waiting:#d29922; --st-paused:#d29922;
-  --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#f85149; --st-failed:#f85149;
+  --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#FF7773; --st-failed:#FF7773;
   --st-completed:#3fb950; --st-planned:#9a9aa3; --st-not-reached:#9a9aa3; --st-skipped:#9a9aa3;
   --st-on:#151515; --st-designer:#9aa6f2;
   --pend:#3a3a40; --skip:#5a5a63;
-  --bubble-me:#2a2a2e; --code:#161616; --code-ink:#d8d8d8;
+  --bubble-me:#30363D; --code:#181C20; --code-ink:#E2E8ED;
   --shadow-sm:0 1px 2px rgba(0,0,0,.4);
   --shadow-md:0 4px 16px rgba(0,0,0,.35);
   --shadow-lg:0 8px 32px rgba(0,0,0,.5);
   --round:#7ea6ec; --round-bg:rgba(126,166,236,.09);
+  --pearl-atmosphere:rgba(87,100,113,.20);
+  --pearl-cool-light:rgba(72,90,109,.24);
+  --pearl-sheen:rgba(220,230,240,.07);
+  --pearl-rim-shadow:rgba(5,10,15,.32);
+  --pearl-depth:rgba(0,5,10,.30);
+  --pearl-glass:rgba(35,39,44,.62);
+  --pearl-glint:rgba(229,235,241,.25);
 }}
 :root[data-theme="dark"]{
-  --bg:#1a1a1a; --panel:#212121; --raised:#252525; --side:#181818;
-  --ink:#ececec; --dim:#a8a8ae; --faint:#8e8e96;
-  --line:#2f2f33; --line-soft:#272729;
-  --accent:#8FA5CC; --link:#A9BCDD; --on-accent:#ffffff;
-  --accent-fill:#526B98; --accent-hover:#5A74A3;
-  --accent-soft:rgba(143,165,204,.14); --accent-ring:rgba(143,165,204,.30);
+  --bg:#141618; --panel:#202326; --raised:#24272B; --side:#1C1F22;
+  --ink:#ECEFF1; --dim:#BEC4C9; --faint:#ADB5BC;
+  --line:#464D54; --line-soft:#333A41;
+  --accent:#CDD5DD; --link:#D0DBE4; --on-accent:#20252A;
+  --accent-fill:#D0D7DE; --accent-hover:#E4E9EE;
+  --accent-soft:rgba(208,215,222,.10); --accent-ring:rgba(208,215,222,.20);
+  --chrome:rgba(31,35,40,.54); --chrome-line:rgba(229,235,241,.12);
+  --blush:#292E34; --hero-accent:#D0D7DE; --sage:#353E44;
   --mark-bg:transparent; --mark-pad:0;
   --st-running:#2ec4bd; --st-retrying:#f27aaf; --st-waiting:#d29922; --st-paused:#d29922;
-  --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#f85149; --st-failed:#f85149;
+  --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#FF7773; --st-failed:#FF7773;
   --st-completed:#3fb950; --st-planned:#9a9aa3; --st-not-reached:#9a9aa3; --st-skipped:#9a9aa3;
   --st-on:#151515; --st-designer:#9aa6f2;
   --pend:#3a3a40; --skip:#5a5a63;
-  --bubble-me:#2a2a2e; --code:#161616; --code-ink:#d8d8d8;
+  --bubble-me:#30363D; --code:#181C20; --code-ink:#E2E8ED;
   --shadow-sm:0 1px 2px rgba(0,0,0,.4);
   --shadow-md:0 4px 16px rgba(0,0,0,.35);
   --shadow-lg:0 8px 32px rgba(0,0,0,.5);
   --round:#7ea6ec; --round-bg:rgba(126,166,236,.09);
+  --pearl-atmosphere:rgba(87,100,113,.20);
+  --pearl-cool-light:rgba(72,90,109,.24);
+  --pearl-sheen:rgba(220,230,240,.07);
+  --pearl-rim-shadow:rgba(5,10,15,.32);
+  --pearl-depth:rgba(0,5,10,.30);
+  --pearl-glass:rgba(35,39,44,.62);
+  --pearl-glint:rgba(229,235,241,.25);
 }
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);
-  font:16px/1.5 "Manrope",system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+  font:14px/1.5 Geist,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
   -webkit-font-smoothing:antialiased;
-  /* Manrope joins "--" into a dash. A flag, a command or a path is literal. */
+  /* A flag, command or path is literal; keep character sequences unchanged. */
   font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
 a{color:var(--link)} a:hover{text-decoration-thickness:2px}
 /* Controls. Primary: solid, high contrast, one per place. Secondary (the
@@ -103,9 +128,9 @@ a{color:var(--link)} a:hover{text-decoration-thickness:2px}
    Icon: a square with an accessible name. Status is text, never a button
    shape. */
 button,a.button{font:inherit;font-size:14.5px;font-weight:500;color:inherit;background:var(--raised);
-  border:1px solid var(--line);border-radius:var(--r-ctl);padding:0 14px;min-height:36px;cursor:pointer;
+  border:1px solid var(--line);border-radius:var(--r-ctl);padding:0 15px;min-height:38px;cursor:pointer;
   line-height:1.2;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;
-  transition:background .15s ease-out,border-color .15s ease-out}
+  transition:background .16s ease-out,border-color .16s ease-out,box-shadow .16s ease-out}
 button:hover:not(:disabled),a.button:hover{background:var(--panel);border-color:var(--faint)}
 button.primary,a.button.primary{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill);font-weight:600}
 button.primary:hover:not(:disabled),a.button.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
@@ -120,7 +145,7 @@ button.link{background:none;border:0;min-height:0;padding:0;color:var(--link);fo
   text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 button.link:hover:not(:disabled){background:none;text-decoration-thickness:2px}
 button:disabled{opacity:.45;cursor:default}
-button.icon{width:36px;min-width:36px;height:36px;padding:0;font-size:16px}
+button.icon{width:38px;min-width:38px;height:38px;min-height:38px;padding:0;font-size:16px}
 button.small{min-height:30px;font-size:13px;padding:0 10px}
 button.link.small{min-height:0;padding:0}
 textarea{font:inherit;color:inherit;background:var(--raised);
@@ -135,7 +160,8 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 /* The shell is exactly the viewport: one row that cannot grow with its content,
    so the sidebar list and the transcript each scroll inside their own region
    and the page itself never does. */
-.app{display:grid;grid-template-columns:272px 1fr;grid-template-rows:minmax(0,1fr);height:100vh;height:100dvh;overflow:hidden}
+.app{display:grid;grid-template-columns:264px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  gap:12px;padding:12px;height:100vh;height:100dvh;overflow:hidden}
 .app > .side,.app > .main{min-height:0}
 .menu{display:none}
 .scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:39}
@@ -155,13 +181,14 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
   .summary{padding:14px}}
 
 /* ---------------------------------------------------------------- sidebar */
-.side{background:var(--side);border-right:1px solid var(--line-soft);display:flex;
-  flex-direction:column;min-height:0}
-.side .top{padding:12px 12px 4px}
+.side{background:var(--chrome);border:1px solid var(--chrome-line);border-radius:26px;
+  box-shadow:var(--shadow-md);backdrop-filter:blur(24px) saturate(1.15);-webkit-backdrop-filter:blur(24px) saturate(1.15);
+  display:flex;flex-direction:column;min-height:0}
+.side .top{padding:20px 16px 4px}
 /* The product's name beside its symbol. The symbol is decorative here: the
    name next to it is the accessible text. */
-.brand{display:flex;align-items:center;gap:9px;padding:6px 8px 14px;font-weight:800;
-  font-size:17px;letter-spacing:-.01em;color:var(--ink)}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 25px;font-weight:750;
+  font-size:23px;letter-spacing:-.055em;color:var(--ink)}
 /* The logo, from its one image, in its own proportions (contain). */
 .mark{display:inline-block;flex:none;width:24px;height:22px;padding:var(--mark-pad);border-radius:6px;
   background:var(--mark-bg) var(--mark) no-repeat center/contain;background-origin:content-box}
@@ -179,7 +206,7 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 .conv{display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border-radius:var(--r-box);
   cursor:pointer;color:inherit;text-decoration:none;margin-bottom:1px}
 .conv:hover{background:var(--panel)}
-.conv.active{background:var(--panel)}
+.conv.active{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
 .dot{width:7px;height:7px;border-radius:50%;margin-top:7px;flex:none;background:var(--pend)}
 .dot.ok{background:var(--st-completed)} .dot.err{background:var(--st-failed)} .dot.warn{background:var(--st-warning)}
 .dot.run{background:var(--st-running);animation:pulse 1.4s ease-in-out infinite}
@@ -256,9 +283,9 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 
 /* ------------------------------------------------------------------ main */
 .main{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
-.hdr{display:flex;align-items:center;gap:10px;padding:12px 24px;
-  border-bottom:1px solid var(--line-soft);background:var(--bg);font-size:13px;
-  color:var(--dim);flex:none}
+.hdr{display:flex;align-items:center;gap:10px;padding:10px 20px;min-height:60px;
+  border:1px solid var(--chrome-line);border-radius:20px;background:var(--chrome);font-size:13px;
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);color:var(--dim);flex:none;box-shadow:var(--shadow-sm)}
 .hdr .title{color:var(--ink);font-weight:600;font-size:15px;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;margin:0}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -267,8 +294,8 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
   min-height:36px}
 /* The containing block of what is absolutely placed in the conversation (a screen reader's label):
    it stays inside the scroller, so the page itself never scrolls when focus moves down a long one. */
-.chat{flex:1;overflow:auto;padding:24px 0 8px;position:relative}
-.thread{max-width:820px;margin:0 auto;padding:0 24px;display:flex;
+.chat{flex:1;min-height:0;overflow:auto;padding:30px 0 16px;position:relative;scrollbar-gutter:stable}
+.thread{width:100%;max-width:940px;margin:0 auto;padding:0 40px;display:flex;
   flex-direction:column;gap:24px}
 .msg{display:flex;gap:12px;align-items:flex-start}
 .msg .av{width:28px;height:28px;border-radius:var(--r-pill);flex:none;display:grid;
@@ -277,9 +304,14 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 .msg.agent .av{background:var(--accent-fill)}
 .msg.sys .av{background:transparent}
 .msg.sys .av .mark{width:22px;height:20px}
-.msg .av.logo{background:#FAF9F7;box-shadow:inset 0 0 0 1px var(--line)}
+.msg .av.logo{background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
 .msg .av.logo img{display:block;width:18px;height:auto}
 .msg .body{flex:1;min-width:0}
+/* The two sides of a conversation: the person's messages sit on the right as
+   compact bubbles sized by their content; the agent's stay left and wide. */
+.msg.me{justify-content:flex-end}
+.msg.me .body{flex:0 1 auto;max-width:min(78%,44rem);display:flex;flex-direction:column;align-items:flex-end}
+.msg.me .txt{max-width:100%;white-space:pre-wrap}
 .msg .who{font-size:12px;color:var(--faint);margin-bottom:4px;font-weight:500}
 .msg .txt{background:var(--raised);border:1px solid var(--line-soft);
   border-radius:var(--r-card);padding:12px 16px;white-space:pre-wrap;
@@ -419,25 +451,24 @@ summary:hover{color:var(--ink)}
   word-break:break-word}
 
 /* -------------------------------------------------------------- composer */
-.composer{border-top:1px solid var(--line-soft);background:var(--bg);padding:16px 24px 20px;
-  flex:none}
-.composer .inner{max-width:820px;margin:0 auto}
+.composer{background:var(--bg);padding:12px 40px 10px;flex:none}
+.composer .inner{max-width:860px;margin:0 auto}
 /* One container: files, the text, and a bar with attach and send. The
    container shows focus as a whole; each control still shows its own. */
 .composer .box{display:flex;flex-direction:column;gap:4px;background:var(--raised);
-  border:1px solid var(--line);border-radius:12px;padding:6px 8px;box-shadow:var(--shadow-sm)}
+  border:1px solid var(--line);border-radius:24px;padding:12px 14px 10px;box-shadow:var(--shadow-md)}
 .composer .box:focus-within{border-color:var(--faint);box-shadow:0 0 0 3px var(--accent-ring)}
-.composer textarea{min-height:44px;max-height:200px;border:0;background:transparent;padding:8px 6px}
+.composer textarea{min-height:50px;max-height:200px;border:0;background:transparent;padding:8px 6px;font-size:16px}
 .composer textarea:focus-visible{outline:none!important}
 .box-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .box-note{flex:1;font-size:12.5px;color:var(--faint)}
 /* A refused file's sentence takes its own row above attach and send. */
 .box-note[data-part=attach-refused]{order:-1;flex-basis:100%;padding:2px 6px;color:var(--st-warning);line-height:1.4}
-.composer .send{border-radius:var(--r-ctl);margin-left:auto}
+.composer .send{border-radius:50%;width:40px;height:40px;min-width:40px;margin-left:auto;box-shadow:0 3px 8px var(--accent-ring)}
 .composer .send[aria-busy=true] .arrow{animation:pulse 1.2s ease-in-out infinite}
 /* While the Task Planner works the same frame is Stop: a light disc, breathing
    inside the frame (scaled about its centre, never past r=10 of 12), with a
-   steady brand-blue square on it. Stopping: still, and not pressable again. */
+   steady berry square on it. Stopping: still, and not pressable again. */
 .composer .send .stop{display:none}
 .composer .send:not([data-mode=send]) .arrow{display:none}
 .composer .send:not([data-mode=send]) .stop{display:block}
@@ -446,10 +477,8 @@ summary:hover{color:var(--ink)}
 .composer .send[data-mode=stop] .disc{animation:stop-breathe 1.6s ease-in-out infinite}
 .composer .send[data-mode=stopping]{opacity:.6;cursor:default}
 .composer .send[data-mode=stopping]:hover:not(:disabled){background:var(--accent-fill);border-color:var(--send-frame,var(--accent-fill))}
-/* In the dark the brand-blue frame is 2.9:1 on the composer (#252525), so its
-   border is the lighter brand blue (--accent, 6.2:1; WCAG 1.4.11), hovered
-   too. Its fill, size, radius, disc and square are the light theme's; the
-   light theme has no --send-frame and is unchanged. */
+/* In dark mode the brighter accent outlines Send so the circular
+   control stays distinct from the opaque composer surface. */
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .composer .send{--send-frame:var(--accent)}}
 :root[data-theme="dark"] .composer .send{--send-frame:var(--accent)}
 .composer .send{border-color:var(--send-frame,var(--accent-fill))}
@@ -472,12 +501,11 @@ summary:hover{color:var(--ink)}
 .composer select{width:auto;padding:5px 10px;border-radius:var(--r-pill);font-size:13px;
   background:var(--bg)}
 .composer .hint{font-size:12.5px;color:var(--faint);margin-top:8px;min-height:1.2em}
-.empty{color:var(--dim);text-align:center;padding:72px 20px}
-.empty .mark{margin:0 auto 14px;display:block}
-.empty h2{color:var(--ink);font-weight:700;margin:0 0 10px;font-size:28px;
-  letter-spacing:-.01em;overflow-wrap:break-word;text-wrap:balance}
-@media (max-width:620px){.empty h2{font-size:24px}}
-.empty p{max-width:540px;margin:8px auto;font-size:15px}
+.empty{color:var(--dim);text-align:left;padding:42px 0 16px}
+.empty > .mark{margin:0 0 18px;display:block;width:42px;height:38px}
+.empty h2{color:var(--ink);font-weight:650;margin:0 0 18px;font-size:clamp(32px,3.6vw,50px);line-height:1.12;
+  max-width:24ch;letter-spacing:-.055em;overflow-wrap:break-word;text-wrap:balance}
+.empty p{max-width:590px;margin:8px 0;font-size:15px;line-height:1.7}
 .warn-note{font-size:13px;color:var(--st-warning);margin-top:8px}
 .reassessed{font-size:13px;margin-top:8px;padding:6px 8px;border-left:3px solid var(--st-warning);background:color-mix(in srgb,var(--st-warning) 8%,transparent)}
 .reassessed .chip{margin-right:6px}
@@ -491,7 +519,7 @@ summary:hover{color:var(--ink)}
 .try-again .problem{flex-basis:100%}
 
 /* Dialogs (sheet()): a sheet over the dimmed page. */
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:grid;
+.modal{position:fixed;inset:0;background:rgba(37,25,33,.35);display:grid;
   place-items:center;z-index:50;padding:24px}
 /* Nothing of the app shows behind the sign-in screen: it cannot be used yet. */
 .modal.locked{background:var(--bg)}
@@ -539,13 +567,13 @@ summary:hover{color:var(--ink)}
 @media (max-width:620px){.modal.signin.wizard .sheet{max-height:100vh;max-height:100dvh}
   .wz-row{grid-template-columns:1fr}
   .wz-parts li{grid-template-columns:16px 1fr}.wz-parts li .dim{grid-column:2}}
-.sheet{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-card);
+.sheet{background:var(--raised);border:1px solid var(--line);border-radius:26px;
   box-shadow:var(--shadow-lg);width:min(660px,100%);max-height:80vh;display:flex;
   flex-direction:column;overflow:hidden}
-.sheet h3{margin:0;padding:16px 20px;font-size:15px;border-bottom:1px solid var(--line-soft)}
-.sheet .body{padding:14px 20px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.sheet h3{margin:0;padding:20px 24px;font-size:18px;font-weight:650;letter-spacing:-.03em;border-bottom:1px solid var(--line-soft)}
+.sheet .body{padding:20px 24px;overflow:auto;display:flex;flex-direction:column;gap:12px}
 .sheet .body p{overflow-wrap:anywhere}
-.sheet .foot2{padding:12px 20px;border-top:1px solid var(--line-soft);display:flex;
+.sheet .foot2{padding:16px 24px;border-top:1px solid var(--line-soft);display:flex;
   gap:8px;align-items:center;justify-content:flex-end}
 .crumb{font-family:var(--mono);font-size:12px;color:var(--dim);word-break:break-all}
 .dirs{border:1px solid var(--line-soft);border-radius:var(--r-box);overflow:auto;
@@ -709,6 +737,17 @@ fieldset.deleg-limits .fields{display:grid;grid-template-columns:repeat(auto-fil
   cursor:pointer;animation:rise .18s ease-out}
 .toast:hover{border-color:var(--faint)}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* Its life (toastLife): a thin bar draining along the bottom edge. A pointer on the toast, or focus
+   in it, holds it: the bar stops, turns the accent and "Paused" shows, so it is plain it stays. */
+.toast{position:relative;overflow:hidden}
+.toast .toast-life{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--faint);opacity:.6;
+  transform-origin:left;animation:toast-life linear forwards}
+.toast.held .toast-life{animation-play-state:paused;background:var(--accent);opacity:1}
+.toast .toast-held{position:absolute;right:10px;bottom:4px;font-size:10.5px;line-height:1;color:var(--dim);
+  letter-spacing:.02em;visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;pointer-events:none}
+.toast.held .toast-held{visibility:visible;opacity:1}
+@keyframes toast-life{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@media (prefers-reduced-motion:reduce){.toast .toast-life{animation:none;transform:none}.toast .toast-held{transition:none}}
 /* The text column may shrink below its content, so a long name ends in an
    ellipsis inside the box instead of running past its edge. */
 .toast .tb{flex:1 1 auto;min-width:0}
@@ -891,7 +930,7 @@ input[type=password]{font:inherit;color:inherit;background:var(--raised);border:
 .tl-tag{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-right:6px}
 .tl-tag.err{color:var(--st-failed)} .tl-tag.warn{color:var(--st-warning)}
 .tl-failed .tl-what,.problem-row .tl-what{color:var(--ink)}
-.problem-row{box-shadow:inset 3px 0 0 var(--st-failed)} .tl-interrupted{box-shadow:inset 3px 0 0 var(--st-warning)}
+.problem-row{box-shadow:inset 1px 0 0 var(--st-failed)} .tl-interrupted{box-shadow:inset 1px 0 0 var(--st-warning)}
 .sec-head{justify-content:space-between;align-items:center}
 .dfile2 > summary{list-style:none;cursor:pointer}
 .dfile2 > summary::-webkit-details-marker{display:none}
@@ -950,7 +989,6 @@ button.switch:hover:not(:disabled){background:var(--panel);border-color:transpar
   transition:left .15s ease-out}
 button.switch[aria-checked=true] .switch-track{background:var(--st-completed);border-color:var(--st-completed)}
 button.switch[aria-checked=true] .switch-thumb{left:18px;background:#fff}
-.use .use-note{font-size:13.5px;color:var(--dim)}
 @media (max-width:600px){.pactions .use{margin-left:0;width:100%}}
 .pfacts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;font-size:14px}
 .pfacts dt{color:var(--dim)} .pfacts dd{margin:0;overflow-wrap:anywhere}
@@ -1048,7 +1086,7 @@ table.spec-asserts tr.withdrawn td{color:var(--dim)}
 .settings-body{min-width:0}
 .settings-body pre{max-width:100%;overflow-x:auto}
 .settings-body code.big{overflow-wrap:anywhere}
-.settings-body h2{margin:2px 0 4px;font-size:20px}
+.settings-body h2{margin:2px 0 10px;font-size:30px;line-height:1.2;letter-spacing:-.045em;font-weight:650}
 .settings-body h2:focus{outline:none}
 .settings-body > .lead{margin:0 0 16px;color:var(--dim)}
 .settings-body .pcard{margin-bottom:14px}
@@ -1124,7 +1162,7 @@ fieldset.continuation{border:1px solid var(--line);border-radius:var(--r-box);pa
 .page.libpage{max-width:1100px;gap:10px}
 /* Workflows: the list and one workflow in one place, at one width. */
 #workflows-page{width:100%}
-.libpage > h2{margin:2px 0 0;font-size:20px} .libpage > h2:focus{outline:none}
+.libpage > h2{margin:2px 0 0;font-size:32px;line-height:1.2;letter-spacing:-.045em;font-weight:650} .libpage > h2:focus{outline:none}
 .libpage .task-note{margin:0;padding:8px 12px;border-radius:var(--r-box);background:var(--panel);font-size:14px}
 ol.flow{margin:4px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
 ol.flow ol.flow{margin-top:6px}
@@ -1255,7 +1293,7 @@ details.dx-more{border:1px solid var(--line-soft);border-radius:var(--r-card);pa
 .aprof-group > h3{margin:0;font-size:13px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
 ul.aprows{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);overflow:hidden}
 ul.aprows > li{border-top:1px solid var(--line-soft)} ul.aprows > li:first-child{border-top:0}
-a.aprow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 9.5em 14px;gap:4px 18px;align-items:center;
+a.aprow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) auto;gap:4px 18px;align-items:center;
   padding:11px 16px;color:var(--ink);text-decoration:none;min-height:56px}
 a.aprow:hover{background:var(--panel)}
 a.aprow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background:var(--panel)}
@@ -1270,20 +1308,23 @@ a.aprow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;backgr
 .ar-backups{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
 .ar-more{font-size:12.5px;color:var(--faint)} .ar-more .kb{font-size:11px;padding:0 5px}
 .ar-go{color:var(--faint);font-size:18px;line-height:1}
+/* The trailing group: the state pill and the chevron as one unit, content-sized
+   and set to the row's end, whatever the pill's words. */
+.ar-end{display:inline-flex;align-items:center;gap:8px;justify-self:end;white-space:nowrap}
 /* States: Saved, Unsaved changes and Not set look different, not only say so. */
-.ar-state{justify-self:start;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:var(--r-pill);border:1px solid transparent;white-space:nowrap}
+.ar-state{display:inline-flex;align-items:center;justify-content:center;text-align:center;align-self:center;justify-self:start;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:var(--r-pill);border:1px solid transparent;white-space:nowrap}
 .ar-state.saved{color:var(--st-completed);border-color:currentColor}
 .ar-state.unsaved{color:var(--on-accent);background:var(--st-warning);border-color:var(--st-warning)}
-.ar-state.empty{color:var(--faint);border:1px dashed var(--line)}
-a.aprow[data-state=unsaved]{box-shadow:inset 3px 0 0 var(--st-warning)}
+.ar-state.unset{color:var(--faint);border:1px dashed var(--line)}
+a.aprow[data-state=unsaved]{box-shadow:inset 1px 0 0 var(--st-warning)}
 /* Subscription and API: a small badge, the two clearly apart. */
 .kb{display:inline-block;font-size:11.5px;font-weight:600;line-height:1.5;padding:0 7px;border-radius:var(--r-pill);white-space:nowrap;letter-spacing:.01em}
 .kb.sub{background:var(--round-bg);color:var(--round);box-shadow:inset 0 0 0 1px var(--round)}
 .kb.api{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 @media (max-width:720px){
   a.aprow{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:12px 14px}
-  .ar-who{grid-column:1;grid-row:1} .ar-state{grid-column:2;grid-row:1;align-self:start;justify-self:end}
-  .ar-route{grid-column:1 / -1;grid-row:2} .ar-go{display:none}}
+  .ar-who{grid-column:1;grid-row:1} .ar-end{grid-column:2;grid-row:1;align-self:start;justify-self:end}
+  .ar-route{grid-column:1 / -1;grid-row:2} .ar-end .ar-go{display:none}}
 /* One agent's editor. */
 .aprof{border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:16px 18px;display:flex;flex-direction:column;gap:14px;
   min-width:0;max-width:760px;scroll-margin:16px 0 120px}
@@ -1372,14 +1413,223 @@ input.pick-search:focus{outline:2px solid var(--accent);outline-offset:-2px}
 .chain-foot button{min-height:40px}
 .chain-hint{flex:1 1 220px;min-width:0}
 @media (max-width:560px){.aprof{padding:14px 12px}.aprof-foot button{flex:0 0 auto}}
+
+/* ---------------------------------------------------- a calmer workspace
+   Content sits on opaque paper. Translucency belongs only to navigation;
+   related actions stay together, with one clearly tinted primary action. */
+body{background-image:radial-gradient(ellipse at 8% 0%,var(--blush) 0,transparent 48%)}
+::selection{background:var(--accent-soft);color:var(--ink)}
+button.primary:hover:not(:disabled){box-shadow:0 3px 12px var(--accent-ring)}
+input[type=password],input[type=url]{font:inherit;font-size:15px;color:inherit;background:var(--raised);
+  border:1px solid var(--line);border-radius:var(--r-box);min-height:42px;padding:0 12px;width:100%}
+textarea::placeholder,input::placeholder{color:var(--faint);opacity:1}
+input[type=radio],input[type=checkbox]{accent-color:var(--accent-fill)}
+.skip-link{position:fixed;top:18px;left:300px;z-index:100;transform:translateY(-160%);padding:10px 16px;
+  color:var(--on-accent);background:var(--accent-fill);border-radius:var(--r-ctl);font-size:14px;text-decoration:none}
+.skip-link:focus{transform:none}
+body:has(.modal) .skip-link{display:none}
+@media (max-width:860px){body.nav-open .skip-link{display:none}}
+.side .top button.close-nav{width:38px;min-width:38px;height:38px;padding:0}
+.side .top #newchat{min-height:44px;justify-content:flex-start;font-weight:650;box-shadow:0 3px 10px var(--accent-ring)}
+.side .mainnav{margin:14px 0 8px;gap:4px}
+.side .mainnav a{min-height:40px;padding:9px 12px}
+.side .mainnav a[aria-current=page]{background:var(--accent-soft);color:var(--link)}
+.side-search{padding:4px 16px 10px;min-height:54px}
+.side-search input{background:var(--raised);border-color:var(--line-soft);border-radius:12px;height:36px}
+.side .list{padding:2px 12px 12px}
+.side .foot{margin:0 10px 8px;padding:10px 2px 0;gap:4px}
+.side .foot .repo-switch{border-radius:12px;min-height:44px}
+.group{font-size:12px;letter-spacing:.09em;text-transform:uppercase;padding:20px 10px 8px}
+.conv{padding:10px;border-radius:12px;margin-bottom:3px}
+.conv .l{font-size:13px;font-weight:550}.conv .m{font-size:12px;margin-top:3px}
+.main > .hdr .title{font-weight:650;letter-spacing:-.02em}
+.main:has([data-part=welcome]) .chat{padding-top:0;display:flex;align-items:safe center}
+.main:has([data-part=welcome]) .thread{max-width:940px}
+.welcome-eyebrow{display:flex;align-items:center;gap:9px;color:var(--hero-accent);font-size:11px;font-weight:700;
+  letter-spacing:.13em;text-transform:uppercase;margin-bottom:20px}
+.welcome-eyebrow::before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.empty .welcome-copy{font-size:15px;line-height:1.75;max-width:47ch;margin-bottom:25px}
+.empty .steps{max-width:none;margin:30px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--raised)}
+.empty .step{border:0;border-radius:0;padding:17px 16px;align-content:start;align-items:start;display:grid;
+  grid-template-columns:24px minmax(0,1fr);gap:10px;background:transparent;box-shadow:none}
+.empty .step + .step{border-left:1px solid var(--line-soft)}
+.empty .step.now{background:var(--accent-soft);box-shadow:inset 0 2px var(--accent)}
+.empty .step .n{width:22px;height:22px;font-size:11px;margin-top:1px}
+.empty .step .step-title{font-size:13px;font-weight:650;line-height:1.6}
+.empty .step .what .dim{font-size:12px;line-height:1.55;margin-top:5px}
+.empty .step > button{grid-column:2;justify-self:start;min-height:30px;font-size:12px;padding:0 11px;margin:2px 0 0}
+.empty .step.done .n{background:var(--sage);color:var(--st-completed);border-color:transparent}
+.prompt-ideas{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 0}
+.prompt-ideas button{background:transparent;border-color:var(--line);min-height:38px;border-radius:999px;
+  padding:0 14px;font-size:13px;color:var(--dim);gap:10px}
+.prompt-ideas button span{color:var(--hero-accent);font-size:14px}
+.prompt-ideas button:hover:not(:disabled){color:var(--ink);border-color:var(--accent);background:var(--accent-soft)}
+.composer .opts{font-size:12px;padding:0 5px;gap:10px;margin-top:10px}
+.composer .hint{font-size:12px;padding:0 5px;margin-top:5px;min-height:0}
+.composer .hint:empty{display:none}
+.composer .box-note{font-size:12px}
+.composer .box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring),var(--shadow-md)}
+.msg .txt{padding:16px 20px;line-height:1.75}.msg .who{font-size:12px;margin-bottom:7px}
+.msg.agent .txt{background:transparent;border-color:transparent;padding:4px 0}
+.msg.me .txt{border-radius:18px 18px 5px 18px;padding:10px 16px}
+.msg.me .msg-editor{width:min(100%,44rem)}
+.card,.pcard,.summary,.aprof,ul.aprows{background:var(--raised)}
+.card,.summary{padding:22px 24px}.summary .headline{font-size:26px;letter-spacing:-.035em;line-height:1.25}
+.tabs{padding:5px;gap:4px;align-self:flex-start;border:1px solid var(--line);border-radius:14px;background:var(--panel);max-width:100%}
+.tabs button{background:transparent;border:0;border-radius:10px;padding:9px 15px;min-height:36px;font-size:13px}
+.tabs button[aria-selected=true]{background:var(--raised);color:var(--ink);box-shadow:var(--shadow-sm);border:0}
+.settings{grid-template-columns:180px minmax(0,1fr);gap:32px;padding-top:16px}
+.settings-nav a{padding:9px 12px;font-size:13px;border-radius:11px}
+.settings-nav a[aria-current=page]{background:var(--accent-soft);color:var(--link)}
+.settings-body > .lead{font-size:14px;line-height:1.7;margin-bottom:24px}
+.settings-body .pcard{padding:20px;border-radius:18px}
+.settings-body fieldset.pcard{padding:16px 20px}
+.settings-body label.check{padding:9px 0;font-size:14px}
+.modal:not(.locked){backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.modal.locked{background-image:radial-gradient(ellipse at 20% 10%,var(--blush),transparent 60%)}
+.modal.signin .sheet{border-radius:28px;box-shadow:var(--shadow-lg)}
+.modal.signin .sheet > h3{padding:30px 32px 14px;border:0;font-size:28px;line-height:1.2;letter-spacing:-.045em}
+.modal.signin .sheet > .body{padding:10px 32px 24px;gap:16px}
+.modal.signin .sheet > .foot2{padding:18px 32px 28px;border:0;justify-content:flex-start}
+.modal.signin .sheet > .foot2 button.primary{min-height:44px;padding:0 22px;border-radius:999px}
+.modal.signin .body > .mark{width:38px;height:34px;margin:0 0 4px}
+.modal.signin .field input,.modal.signin .pw-row input{height:46px}
+.modal.signin .field label{font-size:12px;font-weight:650}
+@supports not (backdrop-filter:blur(1px)){.side,.hdr{background:var(--side);border-color:var(--line)}}
+@media (max-width:1100px){.app{grid-template-columns:236px minmax(0,1fr)}.thread{padding:0 28px}.composer{padding-left:28px;padding-right:28px}
+  .empty .step{padding:14px 11px;gap:7px}.empty h2{font-size:40px}}
+@media (max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:8px;gap:0}.hdr{border-radius:17px;padding:9px 12px;min-height:56px}
+  body .side{inset:8px auto 8px 8px;border-radius:22px;width:min(300px,86vw)}
+  .side .top{padding-top:20px}.side .close-nav{display:inline-flex;position:absolute;right:18px;top:18px}
+  .brand{padding-right:30px}.thread{padding:0 22px}.composer{padding:10px 22px 8px}
+  .skip-link{left:20px}.empty{padding:34px 0 12px}.empty h2{font-size:40px}}
+@media (max-width:760px){.settings{grid-template-columns:minmax(0,1fr);gap:16px}.settings-nav{position:static}}
+@media (max-width:560px){.thread{padding:0 16px}.composer{padding:10px 16px 8px}.composer .box{border-radius:20px;padding:10px}
+  .main:has([data-part=welcome]) .chat{align-items:flex-start;padding-bottom:0}.empty{padding:28px 0 8px}
+  .empty h2{font-size:34px;max-width:22ch;margin-bottom:14px}.welcome-eyebrow{margin-bottom:14px;font-size:11px}
+  .empty > .mark{display:none}.empty .welcome-copy{font-size:14px;margin-bottom:18px;line-height:1.65}
+  .empty .steps{margin-top:20px;grid-template-columns:minmax(0,1fr);border-radius:16px}
+  .empty .step{display:flex;align-items:center;gap:10px;padding:12px}.empty .step + .step{border-left:0;border-top:1px solid var(--line-soft)}
+  .empty .step.now{box-shadow:inset 2px 0 var(--accent)}.empty .step .what{flex:1;flex-basis:0}.empty .step .what .dim{margin-top:2px}
+  .empty .step > button{margin:0;flex:none}.empty .step .step-title{font-size:12px}.empty .step .what .dim{font-size:12px}
+  .prompt-ideas{gap:6px;margin-top:16px}.prompt-ideas button{font-size:13px;min-height:36px;padding:0 10px;gap:6px}
+  .composer textarea{font-size:15px;min-height:44px}.composer .opts{font-size:12px;margin-top:8px}
+  .modal.signin{padding:12px;place-items:center}.modal.signin .sheet{min-height:0;border:1px solid var(--line);border-radius:24px;max-height:calc(100dvh - 24px)}
+  .modal.signin .sheet > h3{padding:24px 24px 12px;font-size:26px}.modal.signin .sheet > .body{padding:8px 24px 20px}
+  .modal.signin .sheet > .foot2{padding:14px 24px 24px}.modal.signin.wizard .sheet{max-height:calc(100dvh - 24px)}
+  .card,.summary{padding:18px}.summary .headline{font-size:23px}.tabs button{padding:8px 10px;font-size:12px}.tabs{gap:1px}}
+@media (max-height:700px) and (min-width:861px){.empty{padding-top:20px}.empty > .mark{display:none}.empty h2{font-size:36px}
+  .empty .steps{margin-top:20px}.prompt-ideas{margin-top:16px}.welcome-eyebrow{margin-bottom:14px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-contrast:more){.side,.hdr{background:var(--raised);border-color:var(--dim);backdrop-filter:none;-webkit-backdrop-filter:none}
+  :root{--line:var(--dim);--line-soft:var(--faint)}.prompt-ideas button{border-color:var(--dim)}}
+@media (forced-colors:active){body,.modal.locked{background:Canvas}.side,.hdr,.composer,.card,.pcard,.sheet,.tabs{background:Canvas;border:1px solid CanvasText;box-shadow:none;backdrop-filter:none}
+  button.primary,a.button.primary{background:Highlight;color:HighlightText;border-color:Highlight}.conv.active,.tabs button[aria-selected=true]{outline:2px solid Highlight}
+  :focus-visible{outline:2px solid Highlight!important}.empty .step.now{outline:2px solid Highlight;outline-offset:-2px}.welcome-eyebrow::before{background:CanvasText}}
+
+/* Pearl: an airy work surface, with glass reserved for floating navigation
+   and the composer. Shared product content and interaction contracts stay intact. */
+@font-face{font-family:Geist;src:url("/assets/fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Instrument Serif";src:url("/assets/fonts/InstrumentSerif-Italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
+
+body{font-family:Geist,system-ui,sans-serif;font-size:14px;background-image:radial-gradient(ellipse at 3% 20%,var(--pearl-cool-light),transparent 50%),radial-gradient(ellipse at 72% 100%,var(--pearl-atmosphere),transparent 57%);background-attachment:fixed;letter-spacing:-.012em}
+button,a.button,input,textarea,select{font-family:inherit}
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+textarea,input{caret-color:var(--accent)}
+.app{grid-template-columns:246px minmax(0,1fr);gap:24px;padding:18px}
+.side{border:0;border-radius:19px;background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 1px 0 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),8px 18px 40px var(--pearl-depth);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)}
+.side .top{padding:25px 16px 4px}.brand{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:29px;font-weight:400;line-height:1.1;letter-spacing:-.02em;padding:0 9px 29px;gap:11px}.brand .mark{width:23px;height:22px}.brand{text-decoration:none}.brand:hover{text-decoration:none;color:var(--ink)}
+.side .top #newchat{color:var(--ink);background:var(--pearl-glass);border-color:var(--line-soft);border-radius:10px;min-height:40px;font-size:13px;font-weight:500;box-shadow:none}
+.side .top #newchat:hover{background:var(--raised);border-color:var(--line)}
+.side .mainnav{margin:16px 0 10px;gap:2px}.side .mainnav a{font-size:12px;min-height:36px;padding:8px 11px;color:var(--dim)}
+.side .mainnav a svg{width:16px;height:16px;stroke-width:1.5}
+.side-search{padding:6px 17px 6px}.side-search input{font-size:12px;border-radius:8px;border-color:transparent;background:var(--accent-soft);height:32px}
+.group{font-size:10px;letter-spacing:.035em;text-transform:none;font-weight:500;padding-top:25px;color:var(--faint)}
+.conv{padding:9px 10px;border-radius:8px}.conv .l{font-size:12px;font-weight:450}.conv .m{font-size:11px;margin-top:4px}
+.side .foot{margin:0 14px 13px;padding-top:12px}.side .foot .repo-switch{border-radius:9px}.settings-link{font-size:12px}
+.hdr{padding:0 20px 0 9px;min-height:47px;border:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:0}
+.main > .hdr .title{font-size:12px;font-weight:500;letter-spacing:0;color:var(--dim)}
+.main:has([data-part=welcome]) > .hdr .title{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:23px;letter-spacing:-.02em;color:var(--ink)}
+.hdr .chip{font-size:11px;background:transparent;border-color:var(--line-soft)}
+.thread{max-width:930px;padding:0 46px;gap:28px}.main:has([data-part=welcome]) .thread{max-width:820px}
+.main:has([data-part=welcome]) .chat{padding:0 0 8px;align-items:center}
+.empty{padding:20px 0 18px;width:100%}.empty > .mark{display:none}
+.empty h2{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-style:italic;font-size:clamp(46px,4.9vw,68px);line-height:1.08;letter-spacing:-.025em;max-width:19ch;margin:0 0 22px;text-wrap:balance}
+.empty .welcome-copy{font-size:14px;line-height:1.8;max-width:48ch;margin:0;color:var(--dim);white-space:pre-line}
+.empty .steps{display:flex;flex-wrap:wrap;gap:0;max-width:none;margin:32px 0 0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;overflow:visible}
+.empty .step{display:flex;flex:1;min-width:145px;align-items:flex-start;gap:9px;padding:18px 12px 16px 0;background:none;border:0!important;box-shadow:none!important;border-radius:0}
+.empty .step .n{width:18px;height:18px;margin-top:1px;border:1px solid var(--line);background:transparent;color:var(--dim);font-size:10px;flex:none}
+.empty .step.done .n{background:var(--accent-soft);color:var(--link)}
+.empty .step .what{flex:1;min-width:0}.empty .step .step-title{font-size:11px;line-height:1.7;font-weight:500;color:var(--dim)}
+.empty .step .what .dim{font-size:11px;margin-top:4px;line-height:1.6}
+.empty .step.now{background:transparent;box-shadow:none!important}
+.empty .step.now .n{background:var(--accent-soft);border-color:var(--line)}
+.empty .step.now .step-title{color:var(--ink)}
+.empty .step > button{font-size:11px;border:0;background:none;min-height:24px;padding:0;box-shadow:none;color:var(--link);align-self:flex-start}
+.prompt-ideas{gap:0;margin-top:18px;flex-wrap:wrap}
+.prompt-ideas button{padding:0 13px;min-height:25px;border:0;border-left:1px solid var(--line);border-radius:0;background:none;font-size:11px;letter-spacing:0;color:var(--dim)}
+.prompt-ideas button:first-child{padding-left:0;border-left:0}.prompt-ideas button:hover:not(:disabled){border-color:var(--line);background:none;color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+.composer{background:transparent;padding:10px 46px 20px}.composer .inner{max-width:748px}.composer .box{padding:15px 16px 11px;border:0;border-radius:19px;background:linear-gradient(125deg,var(--pearl-sheen),transparent 58%),var(--pearl-glass);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 1px 0 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),4px 16px 38px var(--pearl-depth);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)}
+.composer .box:focus-within{border:0;outline:2px solid var(--link);outline-offset:2px;box-shadow:inset 0 1px 0 var(--pearl-glint),inset 1px 0 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),4px 16px 38px var(--pearl-depth)}
+.composer textarea{font-size:14px;min-height:50px;padding:5px 3px}.composer .box-note{font-size:11px}.composer .send{width:34px;height:34px;min-width:34px;min-height:34px;border-radius:10px;box-shadow:none}
+.composer .opts{font-size:11px;margin-top:14px;gap:8px}.composer .hint{font-size:11px;margin-top:6px}.composer select{border-radius:8px;background:transparent;font-size:11px}
+.card,.pcard,.summary,.aprof,ul.aprows{border-radius:12px;box-shadow:none;background:var(--raised)}
+.msg .txt{font-size:14px;line-height:1.8}.msg.me .txt{border-radius:14px 14px 4px 14px}.msg.agent .txt{max-width:72ch}.msg.me .body{max-width:min(82%,34rem)}
+.tabs{border:0;background:var(--accent-soft);border-radius:10px;padding:4px}.tabs button{border-radius:7px;font-size:12px;min-height:32px}
+.settings{gap:36px;padding-top:27px;grid-template-columns:166px minmax(0,1fr)}.settings-body h2,.libpage > h2,.page > h2{font-size:26px;font-weight:500;letter-spacing:-.03em}
+.settings-nav a{font-size:12px;border-radius:8px}.settings-body .pcard{border-radius:12px}.settings-body > .lead{font-size:13px}.settings-body label.check{font-size:13px}
+.modal:not(.locked){background:rgba(24,38,29,.24)}.modal.locked{background:var(--bg);background-image:radial-gradient(ellipse at 70% 80%,var(--pearl-atmosphere),transparent 60%)}
+.modal.signin .sheet{border:0;border-radius:20px;background:var(--raised);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);box-shadow:inset 0 1px 0 var(--pearl-glint),var(--shadow-lg)}
+.modal.signin .sheet > h3{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:39px;letter-spacing:-.025em}.modal.signin .sheet > .foot2 button.primary{border-radius:10px;font-size:13px}
+:focus-visible{outline-color:var(--link)!important;outline-offset:3px}a{text-underline-offset:3px}::selection{background:var(--accent-soft);color:var(--ink)}
+@media(max-width:1100px){.app{grid-template-columns:224px minmax(0,1fr);gap:16px;padding:14px}.thread{padding:0 30px}.composer{padding:10px 30px 18px}.empty h2{font-size:56px}.empty .step{min-width:130px}.empty .step .what .dim{font-size:10px}}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:9px}body .side{inset:10px auto 10px 10px;width:min(284px,86vw);border-radius:18px;background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
+@media(max-width:620px){.chat{padding-top:24px}.settings{grid-template-columns:minmax(0,1fr);gap:18px}.settings-nav ul{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:2px}.settings-nav a{padding:7px 9px}.thread{padding:0 18px}.composer{padding:10px 18px 12px}.empty h2{font-size:48px;max-width:14ch;margin-bottom:18px}.empty .welcome-copy{font-size:13px;max-width:36ch}.empty .steps{margin-top:25px;display:flex;flex-direction:column}.empty .step{flex:none;width:100%;min-width:0;padding:10px 0;gap:10px;align-items:center}.empty .step .what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.empty .step .what .dim{font-size:11px;margin:0;flex:none;line-height:1.55}.empty .step .step-title{font-size:11px}.empty .step > button{align-self:center}.prompt-ideas{margin-top:14px;gap:8px 0}.prompt-ideas button{font-size:11px;padding:0 9px;min-height:36px}.composer .box{border-radius:16px;padding:12px}.composer textarea{font-size:16px;min-height:46px}input[type=text],input[type=email],input[type=password],input[type=url],input[type=search],select{font-size:16px}.composer .opts,.composer .hint{font-size:10px}.main:has([data-part=welcome]) .chat{align-items:safe center}.empty{padding:26px 0 18px}.modal.signin .sheet{border-radius:18px}}
+@media(max-height:740px) and (min-width:861px){.empty{padding:12px 0}.empty h2{font-size:52px;margin-bottom:16px}.empty .steps{margin-top:23px}.prompt-ideas{margin-top:12px}.composer{padding-bottom:12px}}
+@media(max-height:600px) and (min-width:861px){.side .top{padding:8px 12px 2px}.brand{padding-bottom:10px}.side .mainnav{margin:6px 0 4px}.side-search{padding-top:2px;padding-bottom:2px;min-height:44px}.side .foot{margin-bottom:6px;padding-top:6px}}
+@supports not(backdrop-filter:blur(1px)){.side,.composer .box,.modal.signin .sheet{background:var(--raised)}}
+@media(prefers-contrast:more),(prefers-reduced-transparency:reduce){.side,.composer .box,.modal.signin .sheet{background:var(--raised);outline:1px solid var(--dim);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}}
+@media(forced-colors:active){body,.side,.composer .box,.modal.locked,.modal.signin .sheet{background:Canvas;background-image:none;color:CanvasText;border:1px solid CanvasText;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}.prompt-ideas button{color:LinkText}.empty .step.now{outline:1px solid Highlight;outline-offset:3px}.side .top #newchat{color:ButtonText;background:ButtonFace}.composer .send{background:Highlight;color:HighlightText}}
+
+
+/* A compact new-conversation welcome: one mark, a local-time greeting, and explicit setup pills. */
+.main:has([data-part=welcome]) > .hdr .title:empty{display:none}
+.empty .welcome-intro{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
+.empty .welcome-logo{display:block;width:72px;height:72px;object-fit:contain;margin:0 auto 16px}
+.empty .welcome-intro h2{width:100%;margin-inline:auto;text-align:center;text-wrap:balance}
+.empty h2{font-size:clamp(34px,3.4vw,48px);line-height:1.16;max-width:28ch;margin-bottom:0;overflow-wrap:anywhere}
+.empty .steps{display:flex;flex-direction:row;flex-wrap:wrap;gap:10px;border:0;margin-top:28px}
+.empty .step{flex:1 1 190px;min-width:0;display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px 9px;padding:13px 16px;border:1px solid var(--line)!important;border-radius:22px;background:var(--pearl-glass);align-items:start}
+.empty .step .n{grid-column:1;grid-row:1;width:20px;height:20px;margin-top:1px}
+.empty .step .what{grid-column:2;grid-row:1;display:block}
+.empty .step .step-title{font-size:12px;font-weight:550;line-height:1.65;color:var(--ink)}
+.empty .step .what .dim{font-size:11px;line-height:1.5;margin-top:3px;overflow-wrap:anywhere}
+.empty .step.now{background:var(--accent-soft)}
+.empty .step > button{grid-column:2;justify-self:start;align-self:start;min-height:28px;margin-top:3px;font-size:12px}
+.empty .step.done .n{background:var(--st-completed);color:var(--raised);border-color:var(--st-completed)}
+.prompt-ideas{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin-top:20px}
+.prompt-ideas-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;width:100%}
+.prompt-ideas .prompt-idea{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:5px;min-height:66px;padding:4px 0;border:0;border-radius:4px;text-align:left;white-space:normal}
+.prompt-ideas .prompt-idea:first-child{padding-left:0}
+.prompt-ideas .prompt-idea-label{color:var(--ink);font:inherit;font-size:12px;font-weight:550}
+.prompt-ideas .prompt-idea-detail{color:var(--dim);font:inherit;font-size:11px;line-height:1.6}
+.prompt-ideas .prompt-idea:hover:not(:disabled){text-decoration:none;background:transparent}
+.prompt-ideas .prompt-idea:hover .prompt-idea-label{text-decoration:underline;text-underline-offset:4px}
+.prompt-ideas .prompt-more{padding:0;min-height:30px;border:0;font-size:11px;color:var(--link)}
+a.aprow:hover,a.aprow:focus-visible{background:color-mix(in srgb,var(--ink) 6%,var(--raised))}
+@media(max-width:620px){.empty .welcome-logo{width:56px;height:56px;margin-bottom:14px}.empty h2{font-size:36px;max-width:25ch}.empty .steps{flex-direction:column;gap:8px;margin-top:22px}.empty .step{flex:none;width:100%;padding:11px 14px;border-radius:20px}.empty .step .what .dim{font-size:11px}.prompt-ideas-list{grid-template-columns:minmax(0,1fr);gap:5px}.prompt-ideas .prompt-idea{min-height:52px;gap:2px}.prompt-ideas .prompt-idea-label{font-size:12px}}
+@media(forced-colors:active){.empty .step{background:Canvas!important;border-color:CanvasText!important}.empty .step.now{outline:2px solid Highlight;outline-offset:2px}.empty .step.done .n{background:Highlight;color:HighlightText}}
+@media(max-width:620px){.page:has(>#recommendation){display:flex;flex-direction:column}.page>#team{order:-1}}
 </style>
 
+<a class="skip-link" href="#input">Skip to the conversation</a>
 <div class="app">
   <div class="scrim" id="scrim"></div>
   <nav class="side" id="side" aria-label="Conversations and runs">
     <div class="top"><button class="icon ghost close-nav" id="closeNav" aria-label="Close the list">✕</button>
-      <div class="brand" data-part="brand"><span class="mark" aria-hidden="true"></span>Haskap</div>
-      <button id="newchat">＋  New conversation</button>
+      <a class="brand" id="brand-home" href="#" aria-label="Haskap home" data-part="brand"><span class="mark" aria-hidden="true"></span>Haskap</a>
+      <button id="newchat" class="primary">＋  New conversation</button>
       <ul class="mainnav" aria-label="Pages" data-part="main-nav">
         <li><a href="#workflows" id="nav-workflows"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
           fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18"
@@ -1387,6 +1637,7 @@ input.pick-search:focus{outline:2px solid var(--accent);outline-offset:-2px}
         <li><a href="#agent-profiles" id="nav-profiles"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
           fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8"
           r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>Agent profiles</a></li>
+        <li><a href="#library" id="nav-library"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>Library</a></li>
       </ul></div>
     <div class="side-search" id="sidesearch" data-part="side-search"></div>
     <div class="scroll" id="sidescroll">
@@ -1408,7 +1659,7 @@ input.pick-search:focus{outline:2px solid var(--accent);outline-offset:-2px}
   </nav>
   <main class="main">
     <div class="hdr"><button class="icon menu" id="menu" aria-label="Show conversations and runs"
-        aria-controls="side" aria-expanded="false">☰</button><h1 class="title" id="title">Haskap</h1>
+        aria-controls="side" aria-expanded="false" aria-haspopup="dialog">☰</button><h1 class="title" id="title">Haskap</h1>
       <div class="right" id="hdrright"></div></div>
     <div id="announce" class="sr-only" aria-live="polite"></div>
     <template id="pencil-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none"
@@ -1419,7 +1670,7 @@ input.pick-search:focus{outline:2px solid var(--accent);outline-offset:-2px}
     <div class="composer" id="composer"><div class="inner">
       <div class="box" id="box">
         <div class="files" id="files" aria-label="Attached files" hidden></div>
-        <textarea id="input" rows="1" aria-label="Message" placeholder="Describe what you want changed…"></textarea>
+        <textarea id="input" rows="1" aria-label="Message" placeholder="A new idea, a small fix, a big what if…"></textarea>
         <div class="box-bar">
           <button type="button" class="icon ghost" id="attach" aria-label="Attach files"
             title="Attach pictures, documents, spreadsheets, data or text files"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
@@ -1457,6 +1708,20 @@ const $ = s => document.querySelector(s);
 // Creates an element with an optional class and text content (never HTML). Returns the element.
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls;
   if (text != null) e.textContent = text; return e; };
+// Skip navigation focuses the current view without changing the SPA route.
+// The composer is not present on settings/review pages, so use the page's
+// visible heading there. Enter on the link follows this same click handler.
+function skipToConversation(event){
+  event.preventDefault();
+  const input = $('#input');
+  const target = input && !input.disabled && input.getClientRects().length ? input
+    : document.querySelector('.settings-body h2, .libpage > h2, .page > h2, #title');
+  if (!target) return;
+  if (target !== input && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.focus({preventScroll: true});
+  if (target === input) target.scrollIntoView({block: 'nearest'});
+}
+$('.skip-link').addEventListener('click', skipToConversation);
 // Every /api call carries this browser's session, in a header rather than a
 // cookie: browsers send a cookie for 127.0.0.1 to every port on it, so a
 // server an agent started on another port would receive it. The only way to
@@ -1488,7 +1753,7 @@ const VIEWER_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions(
 //   lost server, so poll() tells it apart from a parse or draw fault. Set only inside api/apiRaw,
 //   so an error thrown by draw code never carries it.
 const taggedOffline = e => { if (e instanceof TypeError) e.offline = true; return e; };
-const api = async (p, o) => {
+let api = async (p, o) => {
   if (lockShown) throw new Error('locked');
   const opts = Object.assign({}, o || {});
   opts.headers = Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {}, opts.headers || {});
@@ -2116,7 +2381,7 @@ async function showReady(){
   s.body.append(el('h4', null, 'Next'), el('p', null, 'Connect a model provider: a Claude or ChatGPT subscription, a Kimi membership, a GLM Coding Plan, or an API key. Then choose each agent\'s models in Agent profiles, choose a repository and describe a change.'));
   const later = el('button', 'ghost', 'Later'); later.type = 'button'; later.onclick = () => s.close();
   const go = el('button', 'primary', 'Open Model providers'); go.type = 'button'; go.id = 'ready-providers';
-  go.onclick = () => { s.close(); open('settings', 'providers'); };
+  go.onclick = () => { s.close(); open('settings', 'models'); };
   s.foot.append(later, go);
 }
 // A session the server issued: kept in this origin's localStorage, the rest of the sign-in (and the
@@ -2314,6 +2579,8 @@ let dialogSeq = 0;
 // is .locked, Tab stays inside, and focus returns where it was on close.
 // Returns: {wrap, body, foot, close}.
 function sheet(title, cls){
+  // A sheet replaces the mobile drawer rather than nesting two modal layers.
+  if (document.body.classList.contains('nav-open')) setNav(false);
   const wrap = el('div', 'modal' + (cls ? ' ' + cls : '')); const sh = el('div', 'sheet');
   const hid = 'dlg-' + (++dialogSeq);
   sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true');
@@ -2456,6 +2723,7 @@ const THEME_LABEL = {system: 'Match the system', light: 'Light', dark: 'Dark'};
 function applyTheme(t){
   if (t === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', t);
+  if (window.HaskapAppearance) window.HaskapAppearance.apply();
 }
 let theme = THEMES.includes(store.get('theme', 'system')) ? store.get('theme', 'system') : 'system';
 applyTheme(theme);
@@ -2646,10 +2914,12 @@ function runItem(r){
   // Published, prepared or pushed: its Git state as the run header says it, without "Approved".
   // A damaged record (read only) is said as that, in two words.
   const damaged = r.status === 'unreadable' && (r.unreadable || {}).kind === 'damaged';
-  // Stopped for a step's question (the server's question): it waits for your answer in its
-  // conversation (page/plan.js stepQuestion).
+  // Agent questions, typed approvals and important notices wait for the person.
   const asks = !running && !resumedLater && !!r.question;
-  const word = damaged ? 'Damaged record' : asks ? 'Waiting for your answer' : sidebarWord((decided ?(apv.state === 'rejected' ? 'Rejected' : revisedWord(apv, r)) : '')
+  const approval = !running && !resumedLater && !!r.approval_request;
+  const important = !resumedLater && (r.notices || []).some(n => n.level === 'important');
+  const word = damaged ? 'Damaged record' : asks ? 'Waiting for your answer'
+    : approval ? 'Approval requested' : important ? 'Agent notice' : sidebarWord((decided ?(apv.state === 'rejected' ? 'Rejected' : revisedWord(apv, r)) : '')
     || (['published', 'prepared', 'pushed'].includes(pub) ? gitStateHead(r.publication).replace(/^Approved( and published)?: /, '').replace(/^./, x => x.toUpperCase()) : '')
     || (pub === 'in_progress' && (!apv || sent || ['publishing', 'approved'].includes(apv.state)) ? 'Publishing' : pub === 'failed' ? 'Publishing failed' : '')
     || (running ? 'Running' : resumedLater ? 'Continued in ' + (later === r.continued_in_run_id && r.continued_in_run_number
@@ -2672,7 +2942,7 @@ function runItem(r){
     // Changes requested: only a revision that needs more requests or did not finish waits for you.
     // A wait for a limit's reset, and a run no resume of which would start (the server's
     // resume_unrecoverable), wait for nothing of yours.
-    needs: asks ? true : resumedLater || waits ? false : decided ?['needs_budget', 'failed'].includes(revPh) : !running && !['published', 'prepared', 'pushed'].includes(pub)
+    needs: asks || approval || important ? true : resumedLater || waits ? false : decided ?['needs_budget', 'failed'].includes(revPh) : !running && !['published', 'prepared', 'pushed'].includes(pub)
       && (((phase === 'awaiting' || (r.phase || {}).paused) && !!action && !r.resume_unrecoverable
         && (!RETRY_ACTS.includes(action) || DECISION_STATUSES.includes(r.status)))
       || (pub === 'failed' && DECISION_ACTS.includes(action))),
@@ -2682,7 +2952,7 @@ function runItem(r){
     // Stopped by you: no failure mark, the header's own (page/status.js run).
     dot: running || (decided && REVISION_BUSY.includes(revPh)) ? 'run' : stoppedByYou ? '' : resumedLater || decided ? (['needs_budget', 'failed'].includes(revPh) ? 'warn' : '') : pausedRun(r) || r.status === 'target_unmet' || (r.phase || {}).loop ? 'warn' : phase === 'finished' && !['published', 'failed', 'in_progress'].includes(pub) && r.completeness && r.completeness.complete === false ? 'warn' : PHASE_DOT[phase] || '',
     // Its standing's mark (harness/ui/standing.py) where it is a record, or not a pass now.
-    st: running ? 'running' : asks ? 'waiting' : resumedLater ? 'stopped' : decided ?(apv.state === 'rejected' ? 'stopped' : REVISION_BUSY.includes(revPh) ? 'running'
+    st: running ? 'running' : asks || approval || important ? 'waiting' : resumedLater ? 'stopped' : decided ?(apv.state === 'rejected' ? 'stopped' : REVISION_BUSY.includes(revPh) ? 'running'
         : ['needs_budget', 'failed'].includes(revPh) ? 'warning' : 'waiting') : r.standing && (phase === 'record' || !standingOk(r.standing)) && !['published', 'failed', 'in_progress'].includes(pub) ? r.standing.icon
       : pausedRun(r) ? 'paused'
       : ['prepared', 'pushed'].includes(pub) ? ''
@@ -2693,6 +2963,7 @@ function runItem(r){
     // A box shortcut's second line, under its conversation's title: "Run 3 · Revision 2 · Ready for
     // review · 14:10"; a run with no conversation has its task as the first line.
     boxMeta: [named ? r.display_label : '', word, whenShort(r.started)].filter(Boolean).join(' · '),
+    approval_request: r.approval_request || null, notices: r.notices || [],
     session_id: r.session_id || '', conversation_id: r.conversation_id || r.session_id || ''};
 }
 let sidebarData = {runs: [], sessions: []};
@@ -2709,6 +2980,8 @@ async function loadSidebar(quiet){
   // page's scripts are still loading, and projSet is called only once the answers are in.
   const [{runs}, {sessions}, convs] = await Promise.all([api('/api/runs'), api('/api/sessions'),
     api('/api/conversations').catch(() => null)]);
+  // A background poll that completed after the window hid waits for its next visible refresh.
+  if (quiet && document.hidden) return;
   // The poll's read (quiet) draws nothing when the answers and what is open are as last drawn.
   const k = JSON.stringify([runs, sessions, convs, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
@@ -2881,6 +3154,12 @@ function noticeCompletions(items){
   for (const [k, it] of now) {
     const before = known.get(k);
     if (before && before.running && !it.running && !(view.id === it.id)) toast(it);
+    if (before && typeof toastInterruption === 'function') {
+      const seen = new Set((before.notices || []).map(n => n.id || n.request_id));
+      for (const notice of it.notices || []) {
+        if (!seen.has(notice.id || notice.request_id)) toastInterruption(it, notice);
+      }
+    }
   }
   known = now;
 }
@@ -2890,7 +3169,7 @@ function finishSeen(kind, id){
   const k = kind + ':' + id, it = known && known.get(k);
   if (it && it.running) known.set(k, {...it, running: false});
 }
-// A dismissable toast saying that it finished (removed after 20 s); clicking it opens the item.
+// A dismissable toast saying that it finished (removed after 20 s unless held); clicking it opens the item.
 function toast(it){
   const t = el('div', 'toast'); t.setAttribute('role', 'status');
   const body = el('div', 'tb');
@@ -2906,8 +3185,23 @@ function toast(it){
   x.onclick = e => { e.stopPropagation(); t.remove(); };
   t.append(el('span', 'dot ' + (it.dot || '')), body, x);
   t.onclick = () => { t.remove(); open(it.kind, it.id); };
-  $('#toasts').append(t);
-  setTimeout(() => t.remove(), 20000);
+  $('#toasts').append(toastLife(t, 20000));
+}
+// Removes toast t after ms, counted only while nothing holds it: a pointer on it or keyboard focus
+//   in it pauses the count (its bar stops and it says "Paused"), and leaving resumes what was left.
+//   Every toast's timing goes through here. Returns t.
+function toastLife(t, ms){
+  const bar = el('span', 'toast-life'); bar.setAttribute('aria-hidden', 'true'); bar.style.animationDuration = ms + 'ms';
+  const said = el('span', 'toast-held', 'Paused'); said.setAttribute('aria-hidden', 'true');
+  t.append(bar, said); t.dataset.life = String(ms);
+  let left = ms, since = performance.now(), timer = setTimeout(() => t.remove(), ms);
+  const hold = () => { if (t.classList.contains('held')) return;
+    clearTimeout(timer); left -= performance.now() - since; t.classList.add('held'); };
+  const go = () => { if (!t.classList.contains('held') || t.matches(':hover') || t.contains(document.activeElement)) return;
+    t.classList.remove('held'); since = performance.now(); timer = setTimeout(() => t.remove(), Math.max(0, left)); };
+  t.addEventListener('pointerenter', hold); t.addEventListener('pointerleave', go);
+  t.addEventListener('focusin', hold); t.addEventListener('focusout', () => setTimeout(go, 0));
+  return t;
 }
 // Places the toasts over the end of the conversation or run, above the composer or action bar
 // below it, and while they show gives the conversation room at its end as tall as they are: its
@@ -3013,13 +3307,23 @@ function localRepoLabel(){
 function chosenRepoLabel(){
   return ghLoaded && !gh.connected && (meta.repo_clone_of || meta.repo_github) ? localRepoLabel() : repoLabel();
 }
+// The selected folder's actual name, independent of its optional GitHub origin.
+function localDirectoryName(){
+  return String(meta.repo_path || '').split(/[\\/]/).filter(Boolean).pop() || 'local directory';
+}
 // Paints the sidebar's repository button: the chosen repository and GitHub account; it opens
 // openGithub.
 function paintTarget(){
-  const b = $('#target');
+  const b = $('#target'), who = $('#gh'), local = meta.repo_chosen && (!gh.connected || !meta.repo_clone_of);
+  who.textContent = local ? 'Connected to ' + localDirectoryName()
+    : gh.connected ? 'GitHub @' + gh.login : 'GitHub not connected';
+  who.dataset.state = gh.connected || local ? 'connected' : 'not-connected';
+  b.classList.toggle('needs', !gh.connected && !local);
   $('#target-name').textContent = meta.repo_chosen ? chosenRepoLabel() : 'Choose a repository';
   b.title = 'Repository: ' + (meta.repo_chosen ? chosenRepoLabel() : 'none chosen') + '. '
-    + (gh.connected ? 'GitHub connected as @' + gh.login : 'GitHub not connected') + '. Change the repository or GitHub account';
+    + (local ? 'Connected to ' + localDirectoryName() + '. ' : '')
+    + (gh.connected ? 'GitHub connected as @' + gh.login : local
+      ? 'GitHub is not connected for publishing' : 'GitHub not connected') + '. Change the repository or GitHub account';
   b.setAttribute('aria-label', b.title);
   b.onclick = openGithub;
 }
@@ -3038,10 +3342,6 @@ async function loadGithub(){
 }
 // Paints the GitHub account line and the repository button, and redraws the start page's steps.
 function paintGithub(){
-  const who = $('#gh');
-  who.textContent = gh.connected ? 'GitHub @' + gh.login : 'GitHub not connected';
-  who.dataset.state = gh.connected ? 'connected' : 'not-connected';
-  $('#target').classList.toggle('needs', !gh.connected);
   paintTarget(); paintSteps();
 }
 // Another tab (or this one, before) may have connected or disconnected
@@ -3049,6 +3349,8 @@ function paintGithub(){
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !metaLoaded) return;
   Promise.all([loadMeta(), loadGithub()]).then(() => { if (view.kind === 'none' && !paintSteps()) render(); });
+  // Catch up immediately on return; hidden windows do not poll or repaint.
+  poll(); pollStream();
 });
 // After Disconnect: what Haskap removed, what it kept, and the one step that is GitHub's (revoking
 // the token there, at the server's r.revoke_url).
@@ -3236,25 +3538,31 @@ async function openGithub(opts){
 // Three places, one per state of the work: a conversation (session), the
 // task and team before anything runs (setup), and a run with its review.
 // Pages that are not a record, by name alone: Settings, Workflows, Agent
-// profiles and Help. Settings is one page with a section each
-// (#settings/providers, /search, /access, /execution, /appearance).
+// profiles, Library and Help. Settings has five sections: Models & usage,
+// Compute, Access & devices, Appearance and System & storage.
 // Agent profiles (#agent-profiles, one agent's editor at
 // #agent-profiles/<id>) is a page of its own like Workflows, opened from the
 // sidebar, and every screen that needs a profile links to it. Workflows
 // (#workflows, one workflow at #workflows/<id>) is opened from the sidebar
 // too; a task's setup opens it for that task (#workflows?task=<id>), and only
 // then can it change it.
-const SETTINGS_SECTIONS = ['providers', 'search', 'access', 'execution', 'appearance'];
-const PAGE_KINDS = ['settings', 'workflows', 'help', 'profiles'];
+const SETTINGS_SECTIONS = ['models', 'running', 'access', 'appearance', 'system'];
+// Retired hashes open their new section and, where useful, its expanded card.
+const LEGACY_SETTINGS_REDIRECTS = {
+  sources: ['models', ''], providers: ['models', ''], search: ['models', 'search'],
+  execution: ['models', 'usage'], compute: ['running', 'compute'],
+};
+const PAGE_KINDS = ['settings', 'workflows', 'help', 'profiles', 'library'];
 // Where Settings, Workflows, Agent profiles and Help return to: the last conversation, task or run.
 let workView = {kind: 'none'};
 // The address of view v ('' for the empty page), in the form fromHash reads.
 function hashOf(v){
   if (v.kind === 'none') return '';
   if (v.kind === 'profiles') return '#agent-profiles' + (v.tab ? '/' + v.tab : '');
-  if (v.kind === 'settings') return '#settings/' + (v.id || 'providers') + (v.tab ? '/' + v.tab : '');
+  if (v.kind === 'settings') return '#settings/' + (v.id || 'models') + (v.tab ? '/' + v.tab : '');
   if (v.kind === 'help') return '#help' + (v.id ? '/' + v.id : '');
   if (v.kind === 'workflows') return '#workflows' + (v.tab ? '/' + v.tab : '') + (v.task ? '?task=' + v.task : '');
+  if (v.kind === 'library') return '#library' + (v.id ? '/' + v.id : '');
   if (v.kind === 'notfound') return v.id;
   return '#' + v.kind + '/' + v.id + (v.tab ? '/' + v.tab : '');
 }
@@ -3266,7 +3574,7 @@ function open(kind, id, tab, opts){
   if (!PAGE_KINDS.includes(view.kind)) workView = view;
   if (kind === 'none') newGreeting();
   view = {kind, id: id || '', tab: tab || '', task: (opts && opts.task) || ''}; lastLiveKey = '';
-  document.body.classList.remove('nav-open'); $('#menu').setAttribute('aria-expanded', 'false');
+  setNav(false);
   const want = hashOf(view);
   if (location.hash !== want) history.pushState(null, '', want || location.pathname);
   render(); loadSidebar(); }
@@ -3283,10 +3591,18 @@ function fromHash(){
   if (wk) return {kind: 'workflows', id: '', tab: wk[1] || '', task: wk[2] || ''};
   const hp = /^#help(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
   if (hp) return {kind: 'help', id: hp[1] || '', tab: ''};
-  if (location.hash === '#settings') return {kind: 'settings', id: 'providers', tab: ''};
+  const lib = /^#library(?:\/([a-f0-9]+))?$/.exec(location.hash || '');
+  if (lib) return {kind: 'library', id: lib[1] || '', tab: ''};
+  if (location.hash === '#settings') return {kind: 'settings', id: 'models', tab: ''};
   const st = /^#settings\/([a-z]+)(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
-  if (st) return {kind: 'settings', id: SETTINGS_SECTIONS.includes(st[1]) ? st[1] : 'providers', tab: st[2] || ''};
-  const m = /^#(run|session|setup)\/([A-Za-z0-9_.-]+)(?:\/(run|files|approve|changes|review|activity|graph))?$/.exec(location.hash || '');
+  if (st) {
+    if (st[1] === 'running' && ['execution', 'checker'].includes(st[2]))
+      return {kind: 'settings', id: 'models', tab: st[2] === 'checker' ? 'checker' : 'usage'};
+    const current = SETTINGS_SECTIONS.includes(st[1]), old = LEGACY_SETTINGS_REDIRECTS[st[1]];
+    return {kind: 'settings', id: current ? st[1] : old ? old[0] : 'models',
+      tab: st[2] || (!current && old ? old[1] : '')};
+  }
+  const m = /^#(run|session|setup)\/([A-Za-z0-9_.-]+)(?:\/(run|files|approve|changes|review|activity|graph|preview|board))?$/.exec(location.hash || '');
   if (m) return {kind:m[1], id:m[2], tab:m[3] === 'run' ? '' : m[3] || ''};
   // An address of no page (a mistyped or old one): said, with a way back, never the start page
   // silently. A setup link (#setup=...) is read on load (SETUP).
@@ -3318,19 +3634,68 @@ function syncDocTitle(){
   if (document.title !== want) document.title = want;
 }
 new MutationObserver(syncDocTitle).observe($('#title'), {childList: true, subtree: true, characterData: true});
-// Opens or closes the phone sidebar, moving focus into it or back to the menu button.
-function setNav(on){
-  document.body.classList.toggle('nav-open', on);
-  $('#menu').setAttribute('aria-expanded', String(on));
-  if (on) { const f = $('#side button, #side a'); if (f) f.focus(); } else $('#menu').focus();
+// The narrow-screen sidebar is a modal navigation drawer. Its background
+// is inert while open, but desktop navigation remains a normal landmark.
+// Preserve the main pane's prior state and never clear the app's auth lock.
+const navViewport = matchMedia('(max-width:860px)');
+let navMainWasInert = null;
+function navFocusable(){
+  return [...$('#side').querySelectorAll('button,input,select,textarea,a[href],[tabindex]')]
+    .filter(x => !x.disabled && x.getAttribute('tabindex') !== '-1'
+      && x.getAttribute('aria-disabled') !== 'true' && x.getClientRects().length);
+}
+// Opens/closes the drawer and restores focus after Escape, the close button,
+// a scrim click or navigation to a page. On desktop, opening is a no-op.
+function setNav(on, {restoreFocus = true} = {}){
+  const side = $('#side'), main = $('.app > .main'), menu = $('#menu'), app = $('.app');
+  const wasOpen = document.body.classList.contains('nav-open');
+  const opening = Boolean(on && navViewport.matches && !(app && app.inert));
+  if (opening && navMainWasInert === null) navMainWasInert = Boolean(main && main.inert);
+  if (main) {
+    if (opening) main.inert = true;
+    else if (navMainWasInert !== null) main.inert = navMainWasInert;
+  }
+  if (!opening) navMainWasInert = null;
+  document.body.classList.toggle('nav-open', opening);
+  menu.setAttribute('aria-expanded', String(opening));
+  if (opening) {
+    side.setAttribute('role', 'dialog'); side.setAttribute('aria-modal', 'true');
+    const first = navFocusable()[0];
+    if (first) first.focus(); else { side.setAttribute('tabindex', '-1'); side.focus(); }
+  } else {
+    side.removeAttribute('role'); side.removeAttribute('aria-modal');
+    side.removeAttribute('tabindex');
+    if (restoreFocus && wasOpen && !(app && app.inert) && menu.getClientRects().length) menu.focus();
+  }
+}
+function onNavKeydown(event){
+  if (!navViewport.matches || !document.body.classList.contains('nav-open')
+      || document.querySelector('.modal')) return;
+  if (event.key === 'Escape') { event.preventDefault(); setNav(false); return; }
+  if (event.key !== 'Tab') return;
+  const controls = navFocusable(), first = controls[0], last = controls[controls.length - 1];
+  if (!first) { event.preventDefault(); $('#side').focus(); return; }
+  const inside = controls.includes(document.activeElement);
+  if (event.shiftKey && (!inside || document.activeElement === first)) {
+    event.preventDefault(); last.focus();
+  } else if (!event.shiftKey && (!inside || document.activeElement === last)) {
+    event.preventDefault(); first.focus();
+  }
+}
+function syncNavViewport(){
+  if (navViewport.matches) return;
+  const hiddenClose = document.activeElement === $('#closeNav');
+  setNav(false, {restoreFocus: false});
+  // The wide sidebar stays visible, so keep its current focus unless the
+  // former mobile-only close control has just disappeared.
+  if (hiddenClose && !$('.app').inert) $('#newchat').focus();
 }
 $('#menu').onclick = () => setNav(!document.body.classList.contains('nav-open'));
 $('#scrim').onclick = () => setNav(false);
 $('#closeNav').onclick = () => setNav(false);
-addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.body.classList.contains('nav-open') && !document.querySelector('.modal'))
-    setNav(false);
-});
+addEventListener('keydown', onNavKeydown);
+if (navViewport.addEventListener) navViewport.addEventListener('change', syncNavViewport);
+else navViewport.addListener(syncNavViewport);
 // A page address not in its own form (#settings, an unknown Settings
 // section) is replaced, without a new history entry, by the page's address
 // as hashOf writes it.
@@ -3339,13 +3704,15 @@ function canonicalHash(){
   const want = hashOf(view);
   if (location.hash !== want) history.replaceState(null, '', want);
 }
-addEventListener('popstate', () => { const was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
+addEventListener('popstate', () => { setNav(false); const was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
   if (view.kind === 'none' && was !== 'none') newGreeting();
   render(); loadSidebar(); });
-$('#newchat').onclick = () => { if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); $('#input').focus(); };
-$('#nav-settings').onclick = e => { e.preventDefault(); open('settings', 'providers'); };
+$('#newchat').onclick = () => { if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); $('#input').focus(); };
+$('#brand-home').onclick = e => { e.preventDefault(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); };
+$('#nav-settings').onclick = e => { e.preventDefault(); open('settings', 'models'); };
 $('#nav-workflows').onclick = e => { e.preventDefault(); open('workflows'); };
 $('#nav-profiles').onclick = e => { e.preventDefault(); open('profiles'); };
+$('#nav-library').onclick = e => { e.preventDefault(); open('library'); };
 $('#nav-help').onclick = e => { e.preventDefault(); open('help'); };
 
 // Each render is numbered: one that a later render has overtaken while it
@@ -3371,6 +3738,7 @@ async function render(){
   else if (view.kind === 'session') await renderSession(view.id);
   else if (view.kind === 'setup') await renderSetup(view.id);
   else if (view.kind === 'workflows') await renderWorkflows(view.tab);
+  else if (view.kind === 'library') await renderLibrary();
   else if (view.kind === 'settings') await renderSettings(view.id, view.tab);
   else if (view.kind === 'profiles') await renderProfilesPage(view.tab);
   else if (view.kind === 'help') renderHelp(view.id);
@@ -3379,22 +3747,57 @@ async function render(){
   // The page on screen is the one marked in the sidebar.
   const here = {'nav-settings': view.kind === 'settings', 'nav-help': view.kind === 'help',
     'nav-workflows': view.kind === 'workflows',
-    'nav-profiles': view.kind === 'profiles'};
+    'nav-profiles': view.kind === 'profiles', 'nav-library': view.kind === 'library'};
   for (const [id, on] of Object.entries(here)) {
     const a = document.getElementById(id); if (!a) continue;
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   updateComposer();
 }
 
+// Shared loading transitions, defined with the main page so direct first navigation can use them.
+const UI_LOADING_CSS = `
+.ui-skeleton-line{display:block;height:10px;max-width:100%;border-radius:5px;background:var(--panel);animation:ui-skeleton-pulse 1.4s ease-in-out infinite}.ui-skeleton-line:first-child{width:42%;height:13px}.ui-skeleton-line:last-child{width:72%}.ui-skeleton-rows{display:grid;gap:9px}.ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-skeleton-pulse{50%{opacity:.45}}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-skeleton-line,.ui-loaded>*,.ui-crossfade-old{animation:none}}
+.ui-load-error{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}.ui-load-error p{margin:0;color:var(--dim)}
+`;
+(() => { const s = document.createElement('style'); s.id = 'ui-loading-css'; s.textContent = UI_LOADING_CSS; document.head.append(s); })();
+function uiSkeletonLines(count = 3){
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < count; i++) frag.append(el('span', 'ui-skeleton-line'));
+  return frag;
+}
+function uiLoading(parent, skeleton){
+  let shown = false, shownAt = 0, settled = false;
+  const timer = setTimeout(() => { parent.append(skeleton); shown = true; shownAt = performance.now(); }, 150);
+  const swap = async content => {
+    if (settled) return; settled = true; clearTimeout(timer);
+    if (!shown) { if (content) parent.append(content); return; }
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, 300 - (performance.now() - shownAt))));
+    if (!content) { skeleton.remove(); return; }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { skeleton.replaceWith(content); return; }
+    parent.style.position = 'relative';
+    const top = skeleton.offsetTop, left = skeleton.offsetLeft, width = skeleton.offsetWidth;
+    skeleton.classList.add('ui-crossfade-old');
+    Object.assign(skeleton.style, {position: 'absolute', top: top + 'px', left: left + 'px', width: width + 'px'});
+    parent.append(content);
+    await new Promise(resolve => setTimeout(resolve, 120)); skeleton.remove();
+  };
+  return {swap, error: (message, retry) => swap(uiLoadError(message, retry))};
+}
+function uiLoadError(message, retry){
+  const box = el('div', 'ui-load-error'); box.setAttribute('role', 'alert');
+  const button = el('button', 'ghost small', 'Retry'); button.type = 'button'; button.onclick = retry;
+  box.append(el('p', null, message), button); return box;
+}
+
 // ---------------------------------------------------------------- settings
-// One page, a section per purpose. The section list is the only navigation:
-// no nested menus, nothing added to the sidebar.
+// Five sections, with collapsible cards inside the merged pages so every former
+// setting remains reachable without one long scroll.
 const SETTINGS = {
-  providers: {title: 'Model providers', lead: 'Connect the model providers Haskap uses.'},
+  models: {title: 'Models & usage', lead: 'Connect model providers, choose web search and set usage limits.'},
+  running: {title: 'Compute', lead: 'Saved SSH connections and compute resources for measurement work.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
-  execution: {title: 'Execution', lead: 'Where Haskap runs agents and tools.'},
   appearance: {title: 'Appearance', lead: 'How Haskap looks, and how it keeps your conversations.'},
-  search: {title: 'Web search', lead: 'Whether agents may search the web, and how.'},
+  system: {title: 'System & storage', lead: 'Check this installation, manage Haskap and set Library storage.'},
 };
 // The execution computer's name from meta, or a generic phrase.
 const hostName = () => meta.host_name || 'the execution computer';
@@ -3412,11 +3815,67 @@ async function goSection(id){
   await render();
   const h = document.getElementById('settings-heading'); if (h) h.focus();
 }
-// Draws Settings: the section list and the chosen section (an unknown one shows Model providers),
-// whose drawer gets tab. Marks the Task Planner's reading stale (a profile or connection may change).
+// A named card group on a merged Settings page, expanded until the person folds it.
+function settingsFold(id, title){
+  const fold = el('details', 'pcard settings-fold'); fold.id = 'settings-group-' + id; fold.open = true;
+  fold.dataset.part = 'settings-fold'; fold.dataset.group = id;
+  fold.append(el('summary', null, title));
+  const body = el('div', 'settings-fold-body'); fold.append(body);
+  return [fold, body];
+}
+async function drawModelsSettings(page, mine, tab){
+  const [providerFold, providers] = settingsFold('providers', 'Model providers');
+  const [searchFold, search] = settingsFold('search', 'Web search');
+  const [usageFold, usage] = settingsFold('usage', 'Usage limits');
+  const [checkerFold, checker] = settingsFold('checker', 'Safety checks');
+  page.append(providerFold, searchFold, usageFold, checkerFold);
+  await drawProviders(providers, mine, tab === 'search' ? '' : tab);
+  await drawWebSearchSettings(search);
+  usage.append(await requestCeilingCard(), await tokenLimitsCard());
+  await drawRiskCheckerSettings(checker);
+}
+async function drawRunningSettings(page, mine, tab){
+  const [sshFold, ssh] = settingsFold('ssh', 'SSH connections');
+  const [computeFold, compute] = settingsFold('compute', 'Compute');
+  page.append(sshFold, computeFold);
+  await drawHosts(ssh, mine);
+  await drawComputeSettings(compute, mine);
+}
+function accessIntro(){
+  const intro = el('p', 'dim', 'Every browser signs in with the owner’s email address, password and a code emailed to the owner: on '
+    + hostName() + ', through the HTTPS gateway or through an SSH tunnel. ');
+  const how = el('a', null, 'How access works'); how.href = '#help/access'; intro.append(how); return intro;
+}
+function settingsSkeleton(section){
+  const box = el('div', 'ui-skeleton-settings'); box.dataset.part = 'loading-skeleton'; box.setAttribute('aria-label', 'Loading');
+  if (section === 'appearance' && window.HaskapAppearance) {
+    window.HaskapAppearance.mount(box);
+    for (const preview of box.querySelectorAll('.as-theme-preview')) { preview.textContent = ''; preview.append(uiSkeletonLines(2)); }
+    const history = el('fieldset', 'pcard'); history.append(el('legend', null, 'History'), uiSkeletonLines(2)); box.append(history);
+    return box;
+  }
+  if (section === 'access') box.append(accessIntro());
+  const groups = {models: [['providers', 'Model providers'], ['search', 'Web search'], ['usage', 'Usage limits'], ['checker', 'Safety checks']],
+    running: [['ssh', 'SSH connections'], ['compute', 'Compute']],
+    access: [['signin', 'Signed in'], ['account', 'Owner account'], ['devices', 'Signed-in browsers'], ['address', 'Browser access from another device']],
+    appearance: [['themes', 'Themes'], ['create', 'Create a theme']],
+    system: [['storage', 'Library storage'], ['checks', 'Check your installation'], ['removal', 'Remove Haskap']]}[section] || [];
+  for (const [id, title] of groups) {
+    let body;
+    if (section === 'models' || section === 'running') {
+      const [fold, content] = settingsFold(id, title); body = content; box.append(fold);
+    } else {
+      const card = el('section', 'pcard'); card.append(el('h3', null, title)); body = card; box.append(card);
+    }
+    const content = el('div', 'pcard'); content.append(uiSkeletonLines(3)); body.append(content);
+  }
+  return box;
+}
+// Draws Settings: the section list and the chosen section (an unknown one shows Models & usage).
+// Marks the Task Planner's reading stale (a profile or connection may change).
 async function renderSettings(section, tab){
   const mine = renderSeq;
-  section = SETTINGS[section] ? section : 'providers';
+  section = SETTINGS[section] ? section : 'models';
   $('#title').textContent = 'Settings';
   const wrap = el('div', 'settings'); wrap.dataset.part = 'settings';
   const nav = el('nav', 'settings-nav'); nav.setAttribute('aria-label', 'Settings sections'); nav.dataset.part = 'settings-nav';
@@ -3435,9 +3894,15 @@ async function renderSettings(section, tab){
   body.append(h, el('p', 'lead', SETTINGS[section].lead)); body.lastChild.dataset.part = 'settings-lead';
   wrap.append(nav, body); $('#thread').append(wrap); $('#chat').scrollTop = 0;
   plannerAt = 0;       // a profile or a connection may change here: the composer asks again
-  const draw = {providers: drawProviders, access: drawAccess, execution: drawHosts, appearance: drawAppearance,
-    search: typeof drawWebSearchSettings === 'function' ? drawWebSearchSettings : () => {}}[section];
-  await draw(body, mine, tab);
+  const draw = {models: drawModelsSettings, running: drawRunningSettings, access: drawAccess, appearance: drawAppearance,
+    system: typeof drawSystemSettings === 'function' ? drawSystemSettings : () => {}}[section];
+  const loading = uiLoading(body, settingsSkeleton(section)), loaded = el('div', 'ui-loaded');
+  try { await draw(loaded, mine, tab); }
+  catch (e) { await loading.error('Could not load this Settings section. ' + e, () => render()); return; }
+  for (const problem of loaded.querySelectorAll('.problem')) {
+    if (!problem.querySelector('button')) problem.append(' ', uiLoadError('', () => render()));
+  }
+  await loading.swap(loaded);
 }
 // Settings, Appearance: the theme choice and the hide-unreadable-runs choice, both kept in this
 // browser's localStorage only; the conversation settings (deleting, automatic cleanup, Trash:
@@ -3445,20 +3910,14 @@ async function renderSettings(section, tab){
 // (#settings/appearance/trash) draws Trash instead.
 function drawAppearance(page, _seq, tab){
   if (tab === 'trash') return drawTrash(page);
-  const tf = el('fieldset', 'pcard'); tf.append(el('legend', null, 'Theme'));
-  for (const t of THEMES) {
-    const lab = el('label', 'check'); const r = el('input'); r.type = 'radio'; r.name = 'theme'; r.value = t;
-    r.id = 'theme-' + t; r.checked = theme === t;
-    r.onchange = () => { theme = t; store.set('theme', t); applyTheme(t); announce('Theme: ' + THEME_LABEL[t] + '.'); };
-    lab.append(r, ' ' + THEME_LABEL[t]); tf.append(lab);
-  }
   const hf = el('fieldset', 'pcard'); hf.append(el('legend', null, 'History'));
   const lab = el('label', 'check'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'hideUnreadable';
   cb.checked = hideUnreadable;
   cb.onchange = () => { hideUnreadable = cb.checked; store.set('hideUnreadable', hideUnreadable ? '1' : '0'); loadSidebar(); };
   lab.append(cb, ' Hide runs this version cannot read');
   hf.append(lab, el('div', 'dim', 'They stay on disk and in the run records; this only hides them from the list in this browser.'));
-  page.append(tf, hf, convSettingsCard(), projSettingsCard());
+  if (window.HaskapAppearance) window.HaskapAppearance.mount(page);
+  page.append(hf, convSettingsCard(), projSettingsCard());
 }
 
 // ---------------------------------------------------------------- providers
@@ -3506,6 +3965,11 @@ async function refreshRoutes(id, note, onlyIfChanged){
 // Inputs: mine is the render number (a later render wins); focusId scrolls to that route (or
 //   provider) and focuses its switch when off, else opens and focuses its key field.
 async function drawProviders(page, mine, focusId){
+  if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) {
+    await window.HaskapNativeMac.providers(page, mine, focusId);
+    if (mine !== renderSeq) return;
+    page.append(el('h3', null, 'Agent workflow connections'), el('p', 'dim', 'All existing connectors remain available below. Repository-changing workflows still require the native execution layer; your connected Mac account can answer conversations on the main page.'));
+  }
   page.classList.add('providers');
   const list = el('div', 'pcards'); list.id = 'provider-cards'; page.append(list);
   let data;
@@ -3559,7 +4023,9 @@ function routeWarnings(r){
   const out = [], rt = r.runtime;
   if (rt && !rt.installed) {
     const n = el('div', 'warn-note'); n.id = 'runtime-' + r.id;
-    n.append((rt.update ? 'Needs an update on ' : 'Needs setup on ') + hostName() + '. Run ', el('code', null, rt.install_hint || './setup.sh'), ' in the Haskap folder there.');
+    if (meta.native_macos?.conversation_only === true) n.append('This workflow runtime is not yet available in the Mac app. Connected Mac accounts above can be used for conversations on the main page.');
+    else if (meta.native_macos) n.append('This native provider runtime is unavailable. Check this connection’s requirements in Help.');
+    else n.append((rt.update ? 'Needs an update on ' : 'Needs setup on ') + hostName() + '. Run ', el('code', null, rt.install_hint || './setup.sh'), ' in the Haskap folder there.');
     out.push(n);
   } else if (['rejected', 'expired', 'limited', 'other_method'].includes(r.state) && r.reason) {
     const n = el('div', 'warn-note'); n.id = 'warn-' + r.id; n.append(here(r.reason));
@@ -3665,7 +4131,9 @@ function manageLink(r, text){
 // of every other connection (a subscription and the API of the same provider included). Off keeps
 // the key or sign-in and every saved profile that names it; work moves to the next backup in each
 // agent's own list. Toggling (POST /api/providers/<id>/switch) sends nothing to any provider.
-// Disconnecting is separate. Returns the switch's box.
+// Disconnecting is separate. The switch's box keeps one shape on and off: no note appears beside
+// it; the change is said in the page's lower-right toast and to screen readers. Returns the
+// switch's box.
 function useSwitch(r){
   const on = r.switch !== false;
   const box = el('span', 'use'); box.id = 'use-box-' + r.id;
@@ -3674,15 +4142,12 @@ function useSwitch(r){
   const track = el('span', 'switch-track'); track.setAttribute('aria-hidden', 'true'); track.append(el('span', 'switch-thumb'));
   b.append(track, el('span', 'switch-label', 'Use this connection'));
   box.append(b);
-  if (!on) {
-    const note = el('span', 'use-note', !r.connected ? 'Off. Saved profiles are kept.'
-      : (r.key ? 'Off. The key' : 'Off. The sign-in') + ' and saved profiles are kept.');
-    note.id = 'use-note-' + r.id; b.setAttribute('aria-describedby', note.id); box.append(note);
-  }
   b.onclick = async () => { if (b.disabled) return; b.disabled = true;
     const res = await post('/api/providers/' + r.id + '/switch', {on: !on}).catch(e => ({ok: false, error: String(e)}));
     if (!res.ok) { b.disabled = false; box.append(el('span', 'problem', sentence(res.error || 'Not changed.'))); return; }
     announce(r.name + (on ? ' is turned off. Agents use their next backup.' : ' is turned on.'));
+    if (typeof customNote === 'function') customNote(on ? 'Connection disabled. Saved profiles are kept.'
+      : 'Connection enabled.');
     await refreshRoutes(r.id); const again = document.getElementById('use-' + r.id); if (again) again.focus(); };
   return box;
 }
@@ -4300,6 +4765,16 @@ function routeCard(r){
   const warnBox = warningBox(r); if (warnBox) c.append(warnBox);
   const who = routeIdentity(r) || (r.connected && r.detail ? el('p', 'pline dim', r.detail) : null);
   if (who) { if (!who.id) who.id = 'who-' + r.id; c.append(who); }
+  // The installed integration's own version, one quiet line apart from the model identifiers
+  // below (a runtime the route does not use says nothing; an unreadable version says so,
+  // never a made-up one).
+  const rt = r.runtime || {};
+  if (rt.installed && rt.tool) {
+    const v = el('p', 'pline dim runtime-version'); v.id = 'runtime-version-' + r.id; v.dataset.part = 'runtime-version';
+    v.textContent = rt.version ? 'Installed: ' + rt.tool + ' ' + rt.version + '.'
+      : 'Installed: ' + rt.tool + ' (version not detected).';
+    c.append(v);
+  }
   c.append(...routeWarnings(r));
   const row = el('div', 'row pactions'); row.id = 'actions-' + r.id;
   const act = r.id === 'claude-code' ? claudeActions(r, row, msg, redraw) : r.id === 'chatgpt' ? chatgptActions(r, row, msg, redraw)
@@ -4659,8 +5134,8 @@ function chainPicker(cfg){
       if (inf.available && inf.kind !== 'subscription' && i === 1) { const n = el('div', 'dim slot-note', 'Paid API: used only within a run’s approved API spending.'); n.dataset.part = 'slot-paid'; box.append(n); }
       // A connection that has to be made again is one click away.
       if (!inf.available && / in Settings, Model providers\.?$/.test(inf.reason || '')) {
-        const go = el('a', 'help-link', 'Open Model providers'); go.href = '#settings/providers'; go.id = id + '-connect';
-        go.onclick = e => { e.preventDefault(); goSection('providers'); }; st.append(' ', go); }
+        const go = el('a', 'help-link', 'Open Model providers'); go.href = '#settings/models'; go.id = id + '-connect';
+        go.onclick = e => { e.preventDefault(); goSection('models'); }; st.append(' ', go); }
       // A saved choice whose connection is at a limit that came with no reset time: Try again, for this agent's chain.
       if (inf.limit && cfg.isSaved && cfg.isSaved(s.sel)) {
         const ta = tryAgain(s.sel.route, inf.conn, inf.limit, {id: id + '-try-again', scope: {profile: pid},
@@ -4790,7 +5265,7 @@ function agentStatusView(s, id, compact){
 }
 // One agent on the overview: a link to its editor with its purpose, saved
 // primary and backups by name, and its state.
-function profileRow(p){
+function profileRow(p, settingChoices){
   const draft = profileDrafts.get(p.id), saved = savedChainOf(p);
   const state = draft ? 'unsaved' : saved.length ? 'saved' : 'empty';
   const a = el('a', 'aprow'); a.id = 'aprow-' + p.id; a.href = hashOf({kind: 'profiles', tab: p.id}); a.dataset.state = state; a.dataset.part = 'profile-row';
@@ -4820,22 +5295,47 @@ function profileRow(p){
       backs.slice(1).forEach((s, i) => { if (i) more.append(', '); more.append(item(s, i + 1)); }); b.append(more); }
     route.append(b);
   }
+  // The four agent settings, after its model line (page/agent_settings.js).
+  if (typeof agentSettingsGroup === 'function') {
+    const tags = agentSettingsGroup(p, {setting_choices: settingChoices, part: 'profile-agent-settings', profileId: p.id, label: 'Agent settings'});
+    const web = tags.querySelector('[data-setting=web_search]');
+    if (web) { web.dataset.part = 'profile-web-search-tag'; web.classList.add('ar-ws', web.dataset.value === 'on' ? 'ws-on' : web.dataset.value === 'auto' ? 'ws-auto' : 'ws-off'); }
+    route.append(tags);
+  }
   // The agent's status (the server's one routing decision): Available when an
   // entry of its saved chain is eligible; the primary that is not is said apart
   // and the backup in use is named.
   if (!draft && saved.length && p.status) route.append(agentStatusView(p.status, 'aprow-avail-' + p.id, true));
-  // Its Web search, when it is not Auto (page/websearch.js).
-  const wsTag = typeof webSearchRowTag === 'function' ? webSearchRowTag(p) : null; if (wsTag) route.append(wsTag);
   // And its Context management, when it is not Auto (page/context.js).
   const cmTag = typeof contextRowTag === 'function' ? contextRowTag(p) : null; if (cmTag) route.append(cmTag);
   // A custom agent that is disabled or cannot be used says so (page/myagents.js).
   const caTag = typeof customRowTag === 'function' ? customRowTag(p) : null; if (caTag) who.append(caTag);
-  const st = el('span', 'ar-state ' + state, PROFILE_STATE_LABEL[state]); st.id = 'aprow-state-' + p.id;
+  // The trailing group: the state pill and the chevron together, with one
+  // consistent space between them, sized by their content.
+  const st = el('span', 'ar-state ' + (state === 'empty' ? 'unset' : state), PROFILE_STATE_LABEL[state]); st.id = 'aprow-state-' + p.id;
   const go = el('span', 'ar-go', '›'); go.setAttribute('aria-hidden', 'true');
-  a.append(who, route, st, go);
+  const end = el('span', 'ar-end'); end.append(st, go);
+  a.append(who, route, end);
   a.onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); profilesScroll = $('#chat').scrollTop; open('profiles', '', p.id); };
   const li = el('li'); li.append(a);
   return li;
+}
+let profileSkeletonGroups = ['Planning'], profileSkeletonCount = 6;
+function profilesSkeleton(){
+  const profiles = [];
+  for (const group of profileSkeletonGroups) {
+    const count = Math.max(1, Math.ceil(profileSkeletonCount / profileSkeletonGroups.length));
+    for (let i = 0; i < count; i++) profiles.push({id: 'loading-' + group + i, name: '', description: '', group, chain: []});
+  }
+  const box = el('div'); box.dataset.part = 'loading-skeleton'; box.setAttribute('aria-label', 'Loading');
+  drawProfilesOverview(box, {profiles, connections: [], setting_choices: {}}, renderSeq);
+  for (const row of box.querySelectorAll('.aprow')) {
+    row.setAttribute('aria-hidden', 'true');
+    for (const part of row.querySelectorAll('.ar-name,.ar-purpose,.ar-route,.ar-end')) {
+      part.textContent = ''; part.append(uiSkeletonLines(part.classList.contains('ar-route') ? 3 : 1));
+    }
+  }
+  return box;
 }
 // Draws Agent profiles from GET /api/agent-profiles: the overview, or the editor of profile item
 // with its options (GET /api/agent-profiles/<id>/options, read before the editor is drawn). Stops
@@ -4852,12 +5352,17 @@ async function renderProfilesPage(item){
   $('#thread').append(page);
   plannerAt = 0;       // a profile may change here: the composer asks again
   let d;
+  const loading = uiLoading(page, profilesSkeleton());
   // Your agents' store is read with the listing (page/myagents.js): the overview is drawn once.
   // (And the recommended setup's notice, page/defaults.js, on the overview.)
   try { [d] = await Promise.all([api('/api/agent-profiles'), typeof customAgents === 'function' ? customAgents(true) : null,
     !item && typeof defLoad === 'function' ? defLoad() : null]); } catch (e) { d = {error: String(e)}; }
   if (mine !== renderSeq) return;
-  if (d.error || !Array.isArray(d.profiles)) { page.append(el('div', 'problem', 'Could not load the agent profiles: ' + (d.error || 'no answer'))); return; }
+  if (d.error || !Array.isArray(d.profiles)) {
+    await loading.error('Could not load the agent profiles. ' + (d.error || 'No answer.'), () => render()); return; }
+  profileSkeletonCount = Math.max(1, d.profiles.length);
+  const groups = [...new Set(d.profiles.map(p => p.group).filter(Boolean))];
+  profileSkeletonGroups = groups.length ? groups : ['Planning'];
   const p = item && d.profiles.find(x => x.id === item);
   if (p) {
     // The choices (and a custom agent's details, page/myagents.js) are read before the editor is
@@ -4867,10 +5372,11 @@ async function renderProfilesPage(item){
       .then(r => Array.isArray(r) ? r : (r.options || [])).catch(() => []),
       own ? customAgents(true) : null, own && typeof myWorkflows === 'function' ? myWorkflows(true).catch(() => null) : null]);
     if (mine !== renderSeq) return;
-    drawProfileEditor(page, p, opts); $('#chat').scrollTop = 0; return;
+    const loaded = el('div', 'ui-loaded'); drawProfileEditor(loaded, p, opts, d.setting_choices);
+    await loading.swap(loaded); $('#chat').scrollTop = 0; return;
   }
   if (item) { const pr = el('div', 'problem', 'No agent profile is named ' + item + '.'); pr.id = 'profiles-missing'; page.append(pr); }
-  drawProfilesOverview(page, d, mine);
+  const loaded = el('div', 'ui-loaded'); drawProfilesOverview(loaded, d, mine); await loading.swap(loaded);
   $('#chat').scrollTop = item ? 0 : profilesScroll || 0;
 }
 // The overview: the note that saving authorizes no spending, the recommended-setup actions
@@ -4879,7 +5385,7 @@ async function renderProfilesPage(item){
 // on Workflows (page/myagents.js myAgentsTabs).
 function drawProfilesOverview(page, d, mine){
   const note = el('p', 'pnote'); note.append('Saving a profile never authorizes spending. Connect models in ');
-  const to = el('a', null, 'Model providers'); to.href = '#settings/providers'; to.onclick = e => { e.preventDefault(); goSection('providers'); };
+  const to = el('a', null, 'Model providers'); to.href = '#settings/models'; to.onclick = e => { e.preventDefault(); goSection('models'); };
   note.append(to, '.');
   page.append(note);
   // Apply recommended setup and Restore previous profiles (page/defaults.js):
@@ -4888,7 +5394,7 @@ function drawProfilesOverview(page, d, mine){
   const bar = el('div', 'row rec-bar'); bar.id = 'profiles-actions'; page.append(bar);
   const again = () => { profilesScroll = $('#chat').scrollTop; render(); };
   if (typeof defaultsControl === 'function') defaultsControl(page, bar, again);
-  if (typeof myAgentsActions === 'function') myAgentsActions(page, bar, again);
+  if (typeof myAgentsActions === 'function') myAgentsActions(page, bar, again, d.profiles);
   // "Spread reviewers": a compact switch on the right of the actions row, shown only when two or
   // more connections are usable (reviewers can land on different ones only then). Off by default,
   // routing only — it never re-saves the profiles and never weakens independence (a reviewer is
@@ -4923,19 +5429,19 @@ function drawProfilesOverview(page, d, mine){
       const sec = el('section', 'aprof-group'); const gh = el('h3', null, g); gh.id = 'aprof-group-' + g.toLowerCase().replace(/[^a-z0-9]+/g, '-');
       sec.setAttribute('aria-labelledby', gh.id); sec.dataset.part = 'profile-group';
       const ul = el('ul', 'aprows'); ul.setAttribute('aria-labelledby', gh.id);
-      for (const p of profiles.filter(x => x.group === g)) ul.append(profileRow(p));
+      for (const p of profiles.filter(x => x.group === g)) ul.append(profileRow(p, d.setting_choices));
       sec.append(gh, ul); box.append(sec);
     }
   };
   page.append(holder);
   if (typeof myAgentsTabs === 'function') myAgentsTabs(page, d, holder, drawGroups); else drawGroups(holder, d.profiles);
 }
-// One agent's editor: purpose, pickers (chainPicker), Web search and Context management controls,
-//   Clear profile, and its own Save and Cancel. The section's data-state: empty (not set), saved,
-//   unsaved, saving, error. Unsaved edits are kept in profileDrafts.
+// One agent's editor: purpose, pickers (chainPicker), agent settings, Web search and Context
+//   management controls, Clear profile, and its own Save and Cancel. The section's data-state:
+//   empty (not set), saved, unsaved, saving, error. Unsaved edits are kept in their draft stores.
 // Side effects: Save sends PUT /api/agent-profiles/<id> {primary, backups} (DELETE to clear) when
-//   the models changed, then the web search and context saves; a refusal is shown at its slot.
-function drawProfileEditor(page, p, opts){
+//   the models changed, then the agent-setting, web search and context saves; a refusal is shown.
+function drawProfileEditor(page, p, opts, settingChoices){
   const all = el('a', 'small', '‹ All agent profiles'); all.id = 'profiles-all'; all.href = hashOf({kind: 'profiles', tab: ''});
   all.onclick = e => { e.preventDefault(); open('profiles'); };
   const c = el('section', 'aprof'); c.id = 'agent-profile-' + p.id; c.setAttribute('aria-labelledby', 'aprof-h-' + p.id);
@@ -4945,8 +5451,12 @@ function drawProfileEditor(page, p, opts){
   // Duplicate, and a custom agent's other actions (page/myagents.js).
   if (typeof agentEditorActions === 'function') head.append(agentEditorActions(p));
   c.append(head, el('p', 'aprof-purpose', typeof agentLead === 'function' ? agentLead(p) : p.purpose));
+  if (typeof agentSettingsGroup === 'function') {
+    const settings = agentSettingsGroup(p, {setting_choices: settingChoices, part: 'profile-editor-settings', profileId: p.id, label: 'Agent settings'});
+    settings.classList.add('aprof-settings'); c.append(settings);
+  }
   // A custom agent's details, part of this editor's draft (page/myagents.js).
-  const det = typeof customAgentDetails === 'function' && isCustomAgent(p) ? customAgentDetails(p, () => refresh()) : null;
+  const det = typeof customAgentDetails === 'function' && isCustomAgent(p) ? customAgentDetails(p, () => refresh(), settingChoices) : null;
   let saved = savedChainOf(p), chainNow = p.chain || [];
   // A choice with what the listing knows of it now (available, reason, limit), for showing it
   // before the options are read.
@@ -4972,19 +5482,20 @@ function drawProfileEditor(page, p, opts){
     onRetried: async () => { picker.setOptions(await reread()); }});
   // draftNow: the picker's draft, normalised; chainDirty/dirty: whether the models (or anything) differ from the saved.
   const draftNow = () => normDraft(picker.getDraft());
-  // Its Web search (Auto, On, Off), with its models: in the same draft, saved
-  // by Save and undone by Cancel (page/websearch.js).
-  const ws = typeof webSearchProfileControl === 'function' ? webSearchProfileControl(p, () => refresh()) : null;
-  // A built-in agent's Network in commands (Off, On), under its Web search, the same way.
-  const net = typeof networkProfileControl === 'function' ? networkProfileControl(p, () => refresh()) : null;
+  // Every non-custom profile (built-in, variant or Haskap-owned) edits Downloads, Communication and
+  // Interrupts here; a custom agent's shared form saves all four through its own store.
+  const as = !det && typeof agentProfileSettingsControl === 'function'
+    ? agentProfileSettingsControl(p, () => refresh(), settingChoices) : null;
+  // Web search keeps its existing control and store for both built-in and custom profiles.
+  const ws = !det && typeof webSearchProfileControl === 'function' ? webSearchProfileControl(p, () => refresh()) : null;
   // Its Context management (Auto, Favor quality, Conserve usage), the same way;
   // worked out again for each model as the chain changes (page/context.js).
   const cm = typeof contextProfileControl === 'function' ? contextProfileControl(p, () => refresh()) : null;
   const chainDirty = () => !sameDraft(draftNow(), saved);
-  const dirty = () => chainDirty() || !!(ws && ws.dirty()) || !!(net && net.dirty()) || !!(cm && cm.dirty()) || !!(det && det.dirty());
+  const dirty = () => chainDirty() || !!(as && as.dirty()) || !!(ws && ws.dirty()) || !!(cm && cm.dirty()) || !!(det && det.dirty());
   // Sets the editor's data-state, status line and state mark.
   const show = (state, text) => { c.dataset.state = state; status.textContent = text;
-    mark.className = 'ar-state ' + (state === 'error' || state === 'saving' ? 'unsaved' : state);
+    mark.className = 'ar-state ' + (state === 'error' || state === 'saving' ? 'unsaved' : state === 'empty' ? 'unset' : state);
     mark.textContent = PROFILE_STATE_LABEL[state] || PROFILE_STATE_LABEL.unsaved; c.classList.toggle('dirty', state === 'unsaved' || state === 'error'); };
   // The saved chain's status (the server's routing decision), shown while
   // nothing unsaved is in the editor: a draft is judged when it is saved.
@@ -5045,30 +5556,28 @@ function drawProfileEditor(page, p, opts){
       // A custom agent's notes on what its saved models cannot do for it (page/myagents.js).
       if (det && det.reread) await det.reread();
     }
-    // Its Web search, when changed: saved after the models, in the same Save.
+    // Downloads, Communication and Interrupts, Web search and Context: each only when changed.
+    const ar = as && as.dirty() ? await as.save() : {ok: true};
     const wr = ws && ws.dirty() ? await ws.save() : {ok: true};
-    const nr = net && net.dirty() ? await net.save() : {ok: true};
-    // Its Context management, when changed: in the same Save.
     const cr = cm && cm.dirty() ? await cm.save() : {ok: true};
     busy = false; refresh();
+    if (!ar.ok) { show('error', (models ? 'Models saved; agent settings not saved: ' : 'Agent settings not saved: ') + sentence(ar.error || 'try again')); return; }
     if (!wr.ok) { show('error', (models ? 'Models saved; web search not saved: ' : 'Web search not saved: ') + sentence(wr.error || 'try again')); return; }
-    if (!nr.ok) { show('error', (models ? 'Models saved; network in commands not saved: ' : 'Network in commands not saved: ') + sentence(nr.error || 'try again')); return; }
     if (!cr.ok) { show('error', (models ? 'Models saved; context management not saved: ' : 'Context management not saved: ') + sentence(cr.error || 'try again')); return; }
     status.textContent = models && empty ? 'Cleared. This agent has no model until you choose one.' : 'Saved.';
     save.blur(); h.focus({preventScroll: true});
   };
-  cancel.onclick = () => { picker.clearErrors(); picker.setChain(saved.map(withState)); if (ws) ws.reset(); if (net) net.reset(); if (cm) cm.reset(); if (det) det.reset(); profileDrafts.delete(p.id); refresh();
+  cancel.onclick = () => { picker.clearErrors(); picker.setChain(saved.map(withState)); if (as) as.reset(); if (ws) ws.reset(); if (cm) cm.reset(); if (det) det.reset(); profileDrafts.delete(p.id); refresh();
     status.textContent = 'Changes cancelled.'; const f = document.getElementById('pick-' + p.id + '-0'); if (f) f.focus(); };
   clear.onclick = () => { picker.clearErrors(); picker.setChain([]); refresh(); save.focus(); };
   const foot = el('div', 'aprof-foot'); foot.append(save, cancel, status, clear);
   c.append(eff);
   if (det) c.append(det);
   c.append(picker);
-  // A custom agent's More, after its models: its inputs, outputs and limits, then its Web search
-  // and Context management (page/myagents.js).
+  // A custom agent's More, after its models: its inputs, outputs and limits, then Context management.
   const into = det && det.moreExtra ? det.moreExtra : c;
+  if (as) into.append(as);
   if (ws) into.append(ws);
-  if (net) into.append(net);
   if (cm) into.append(cm);
   if (det && det.more) c.append(det.more);
   c.append(foot);
@@ -5133,6 +5642,21 @@ async function taskWorkflows(sid){
   if (st) return st.join(',');
   return s && s.ok && s.stack ? s.stack.join(',') : '';
 }
+let workflowSkeletonShape = [{id: 'research', title: 'Research', count: 3}, {id: 'build', title: 'Build', count: 3}];
+function workflowsSkeleton(){
+  const items = [], categories = workflowSkeletonShape.map(group => ({...group, ids: []}));
+  for (const group of categories) for (let i = 0; i < group.count; i++) {
+    const item = {id: 'loading-' + group.id + i, name: '', summary: '', best_for: '', purpose: '', options: []};
+    group.ids.push(item.id); items.push(item);
+  }
+  const box = el('div'); box.dataset.part = 'loading-skeleton'; box.setAttribute('aria-label', 'Loading');
+  drawWorkflows(box, {workflows: items, steps_workflows: [], categories}, '', {task: '', current: ''});
+  for (const card of box.querySelectorAll('[data-part=workflow-card]')) {
+    card.setAttribute('aria-hidden', 'true');
+    for (const part of card.querySelectorAll('h4,.tsum,.best-for')) { part.textContent = ''; part.append(uiSkeletonLines(2)); }
+  }
+  return box;
+}
 // Draws the Workflows page (GET /api/library): every workflow by category, or workflow item. Opened
 // for a task (view.task), it shows which workflows that task's stack holds and may add one.
 async function renderWorkflows(item){
@@ -5149,15 +5673,20 @@ async function renderWorkflows(item){
   if (!item) page.append(el('p', 'lead', WORKFLOWS_PAGE.lead));
   $('#thread').append(page);
   let d, current = '';
+  const loading = uiLoading(page, workflowsSkeleton());
   try { [d, current] = await Promise.all([libraryData(), task ? taskWorkflows(task) : '']); } catch (e) { d = {error: String(e)}; }
   if (mine !== renderSeq) return;
-  if (d.error) { page.append(el('div', 'problem', 'Could not load the workflows: ' + d.error)); return; }
+  if (d.error) { await loading.error('Could not load the workflows. ' + d.error, () => render()); return; }
+  const shown = [...(d.workflows || []), ...(d.steps_workflows || [])], byId = new Map(shown.map(x => [x.id, x]));
+  workflowSkeletonShape = (d.categories || []).map(c => ({id: c.id, title: c.title,
+    count: (c.ids || []).filter(id => byId.has(id)).length})).filter(c => c.count);
+  if (!workflowSkeletonShape.length) workflowSkeletonShape = [{id: 'workflows', title: 'Workflows', count: Math.max(1, shown.length)}];
   const ctx = {task: current === null ? '' : task, current: current || ''};
   if (task && current === null) page.append(el('div', 'problem', 'That task’s setup could not be read, so this page only describes.'));
   else if (task) { const n = el('p', 'task-note'); n.id = 'workflows-task-note';
     n.append('Choosing workflows for the task you are setting up.');
     page.append(n); }
-  drawWorkflows(page, d, item, ctx);
+  const loaded = el('div', 'ui-loaded'); drawWorkflows(loaded, d, item, ctx); await loading.swap(loaded);
   // Back where the person was on this page.
   $('#chat').scrollTop = item ? 0 : workflowsState.scroll || 0;
 }
@@ -5183,7 +5712,7 @@ function workflowWords(x){
 // each a card: its name, one sentence, what it is best for, its limits and how it
 // differs from a close sibling where the catalogue says, and its two actions. Above
 // them a search box filters the cards (each word must be in a workflow's words).
-// Haskap's workflows made agent by agent (d.steps_workflows, such as CAD design) are
+// Haskap's workflows made agent by agent (d.steps_workflows, such as Design a CAD part) are
 // cards in the same list.
 function drawWorkflows(page, d, item, ctx){
   const shown = [...d.workflows, ...(d.steps_workflows || [])];
@@ -5198,15 +5727,17 @@ function drawWorkflows(page, d, item, ctx){
   bar.append(q);
   const all = el('div', 'tsections'); all.id = 'workflow-cards';
   const cards = [];
-  const grid = el('div', 'tcards');
-  for (const x of shown) { const c = workflowCard(x, ctx); cards.push([c, workflowWords(x)]); grid.append(c); }
-  all.append(grid);
+  all.append(workflowCategorySections(shown, d.categories, x => {
+    const c = workflowCard(x, ctx); cards.push([c, workflowWords(x)]); return c;
+  }));
   // Shows the cards that match the search words, and says how many match.
   const apply = () => {
     workflowsState.q = q.value;
     const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     let n = 0;
     for (const [c, text] of cards) { c.hidden = !words.every(w => text.includes(w)); if (!c.hidden) n++; }
+    for (const sec of all.querySelectorAll('.wf-category'))
+      sec.hidden = ![...sec.querySelectorAll('[data-part=workflow-card]')].some(c => !c.hidden);
     status.textContent = !words.length ? '' : n ? n + ' of ' + cards.length + ' workflows' :
       'No workflow matches. Try other words.';
   };
@@ -5313,6 +5844,7 @@ function drawWorkflow(page, d, t, ctx){
     if (m.profile === 'builder' && builderWords(t)) who.append(el('span', 'dim', builderWords(t)));
     const tag = authTag(p); if (tag) who.append(el('span', 'auth ' + tag[0], tag[1]));
     const what = el('div', 'what'); what.append(el('div', null, m.purpose || p.purpose || ''));
+    if (typeof workflowAgentSettings === 'function') what.append(workflowAgentSettings(m, p, {profileLink: true, setting_choices: d.setting_choices}));
     if (m.option) what.append(el('div', 'dim', 'Only with ' + m.option + '.'));
     else if (m.sometimes) what.append(el('div', 'dim', 'Runs ' + lower(m.runs)));
     li.append(who, what); team.append(li);
@@ -5355,8 +5887,8 @@ function addComponentBox(t, ctx){
 // to where each setting is. #help opens the list; #help/<id> opens a section.
 const HELP = [
   {id: 'getting-started', q: 'Getting started', a: [
-    '1. **Sign in.** Each device asks for the owner’s email address, password and a 6-digit code emailed to you.\n2. **Connect a subscription.** In Model providers, sign in to a Claude, ChatGPT, Kimi Code or GLM Coding Plan subscription. Connecting sends no request to a model and uses no quota. API keys are optional and billed per token.\n3. **Start a task.** Say what you want in the conversation. The Task Planner proposes a task with a workflow and a team; check them, then choose Start.'],
-   links: [['Model providers', 'settings', 'providers'], ['Agent profiles', 'profiles', '']]},
+    '1. **Sign in.** Each device asks for the owner’s email address, password and a 6-digit code emailed to you.\n2. **Connect a subscription.** In Settings → Models & usage → Model providers, sign in to a Claude, ChatGPT, Kimi Code or GLM Coding Plan subscription. Connecting sends no request to a model and uses no quota. API keys are optional and billed per token.\n3. **Start a task.** Say what you want in the conversation. The Task Planner proposes a task with a workflow and a team; check them, then choose Start.'],
+   links: [['Model providers', 'settings', 'models'], ['Agent profiles', 'profiles', '']]},
   {id: 'tasks', q: 'Conversations and tasks', a: [
     'The **Task Planner** is the agent you talk to. It reads your project, asks what it needs and proposes a task. It changes nothing in your project. In a project, it can also use relevant information from the other conversations in the project (see Project context).',
     '**Attached files.** Attach pictures (.png, .jpg, .webp, .gif), PDF, Word and OpenDocument text (.docx, .odt), spreadsheets (.xlsx, .ods, .csv, .tsv), SQLite databases, ZIP archives, and plain text, Markdown, JSON, YAML, XML, logs and source code, up to 20 MB a file and 5 files a message. Any other file is refused when you attach it, with what is supported. The Task Planner sees pictures itself, so each of its models must read images (choose them in Agent profiles). It reads the other files with its read-only tools; a long file is read part by part, not pasted whole. Word, OpenDocument and Excel files need the document readers, which ./setup.sh installs.',
@@ -5404,13 +5936,24 @@ const HELP = [
     '**Moving and deleting.** Moving a conversation to another project, to Ungrouped or to Trash changes what can use it at once. **Restore** from Trash makes it available again. Deleting a project moves its conversations to Ungrouped, and their context is no longer shared.'],
    links: []},
   {id: 'workflows', q: 'Workflows', a: [
-    'A workflow is one piece of work, such as Implementation or Evidence-based research. A task’s plan puts one or more of them in the order the work depends on, and Haskap adds its shared checks, such as the independent reviews of every change and the final checks. Every role a workflow brings is required.',
-    'The **Workflows** page has two tabs, **Built-in workflows** and **My workflows**. Each card says what the workflow does and what it is best for, its options, its limits, and how it differs from a similar one. Search filters the cards. A task can combine any of them. The built-in ones belong to four areas — Research & Science, Build & Develop, Improve & Optimize, and Evaluate & Verify — which the Task Planner draws on; the page itself is one list, not browsed by area.',
-    '**Options.** Research and preparation and Implementation have **Use helpers**: a lead splits the work among helpers. Implementation has **Write the tests first**: a test engineer writes the acceptance tests before anything is built. Browser validation has **Also check appearance at each screen size**: its findings are advisory and block nothing. An option is off until the Task Planner or you turn it on; the graph shows its steps dashed.',
-    'The Task Planner proposes the workflows and their options. Before Start you can add, remove and reorder them, and turn options on or off; an order that cannot work is explained beside the workflow.',
+    'A workflow is one piece of work, such as Research from sources or Build. A task’s plan puts one or more of them in the order the work depends on, and Haskap adds its shared checks, such as the independent reviews of every change and the final checks. Every role a workflow brings is required.',
+    'The **Workflows** page has two tabs, **Built-in workflows** and **My workflows**. Each card says what the workflow does and what it is best for, its options, its limits, and how it differs from a similar one. Search filters the cards. A task can combine any of them. Built-in workflows are grouped as Research, Build, Improve, Verify and Write; your own categories appear after them, with Uncategorized last.',
+    '**Options.** Plan a change has **Use helpers**: a lead splits preparation among helpers. Build has **How builders work** (Alone, As a team or Competing) and **Write tests first**. Test in a browser has **Check appearance**: its findings are advisory and block nothing. The graph shows optional steps dashed.',
+    'The Task Planner proposes the workflows and their options. Before Start you can add, remove and reorder them, and change options; an order that cannot work is explained beside the workflow.',
     'The **plan graph** shows what will run: each step, its branches (such as a revision after a failed review), who leads whom and each agent’s model. Planned steps look different from recorded ones. Viewing or editing a graph sends no model request. Workflows shows the graph of each one.',
-    '**Security testing** (Evaluate & Verify) tests the copy of your application Haskap starts on this computer for weaknesses, never a live, production or third-party host. Attackers probe the started copy in parallel, one class each (injection, broken access control, path traversal, cross-site scripting), each finding carries an executable proof, Haskap re-runs every proof on a fresh copy and keeps only the ones that still exploit, and the Builder fixes them before your approval. The started copy and the testing terminals are sealed in one private network with no route off it.'],
+    '**Test security** (Verify) tests the copy of your application Haskap starts on this computer for weaknesses, never a live, production or third-party host. Attackers probe the started copy in parallel, one class each (injection, broken access control, path traversal, cross-site scripting), each finding carries an executable proof, Haskap re-runs every proof on a fresh copy and keeps only the ones that still exploit, and the Builder fixes them before your approval. The started copy and the testing terminals are sealed in one private network with no route off it.'],
    links: [['Workflows', 'workflows', '']]},
+  {id: 'library', q: 'Library and storage', a: [
+    'The **Library** lists recorded run outputs, your uploads and recorded downloads, including known-source caches. Items with the same SHA-256 appear once with every use. Search by name, run, conversation or project; sort Recent or Biggest; switch between grid and list. Image cards use the run’s Preview content.',
+    'Select items to **Delete** them permanently, with the total space stated first. An item used by an active run cannot be deleted. Old runs and citations remain and Preview says **File deleted**. Journals, toolchains and per-run environments are counted separately as **Other Haskap data**.',
+    'The optional storage limit is in **Settings → System & storage**, in GB, and counts Library items only. Haskap checks before outputs, downloads, uploads and hand-offs. An approval-capable step pauses so you can raise the limit or free space and retry; other steps end with **Storage limit reached** and can resume later. One large command write can briefly overshoot the boundary checks.'],
+   links: [['Library', 'library', ''], ['System & storage', 'settings', 'system']]},
+  {id: 'settings', q: 'Settings', a: [
+    '**Models & usage** holds Model providers, Web search, usage limits and the Safety checker, which is on by default for risky actions only. **Compute** holds SSH connections and compute resources.',
+    '**Access & devices** and **Appearance** keep their existing controls. **System & storage** holds Library storage use and its optional limit, installation checks and removal.',
+    'Card groups start expanded and can be collapsed. Addresses from earlier versions redirect to the new section and card.'],
+   links: [['Models & usage', 'settings', 'models'], ['Compute', 'settings', 'running'],
+     ['System & storage', 'settings', 'system']]},
   {id: 'terms', sub: true, q: 'Tools, agents, roles, steps, workflows and artifacts', a: [
     '**Tool**: one operation an agent can use, for example **Edit files**, **Run commands** or **Web search**.',
     '**Agent**: a purpose, instructions, tools, models and limits. Built-in agents come with Haskap. **My agents** are the agents you make.',
@@ -5419,7 +5962,7 @@ const HELP = [
     '**Workflow**: connected steps, with the rules for review, parallel work, conditions and repeats.',
     '**Artifact**: a concrete output, for example a candidate change, a document, measurements or review findings.'],
    links: [['Workflows', 'workflows', ''], ['Agent profiles', 'profiles', '']]},
-  {id: 'computational-research', sub: true, q: 'Computational scientific research', a: [
+  {id: 'computational-research', sub: true, q: 'Research by computation', a: [
     'Answers a scientific or technical question with computations that Haskap runs: experiments, models, simulations or data analysis, in any field. The investigator’s design chooses only the stages that the question needs, such as hypotheses, data, an analysis or a comparison of methods. A comparison is one choice, not a requirement.',
     '**Results come from runs, not from agents.** Haskap runs each command itself in a fresh sandbox copy, then runs it again with fresh seeds. An answer or a number counts only when a run that Haskap executed recorded it. A prediction is not evidence. Failed runs are reported. When the runs cannot answer a question, that is a valid negative result.',
     '**Limits.** Measurements use the CPU of the execution computer only: no GPU, cluster or cloud service. A study that needs more memory or time, data that is not in the project, or a module that the environment does not have, stops before anything runs and says what it needs.'],
@@ -5433,8 +5976,8 @@ const HELP = [
     '**Use it.** Choose **Use in a new task** on its card. The new conversation shows **Workflow:** and its name above the message box (**Remove** takes it away). Describe the task: the Task Planner plans it with your workflow as you saved it, and the Proposed plan says **My workflow**. You can also name it when you describe a task. You check the plan before Start. A run keeps the exact definition it started with. To change, disable or delete a workflow does not change a run that started. Use **⋯** on its card to duplicate, rename, disable, export or delete it.',
     '**Limits.** A step cannot use what a later step makes: reviews and repeats are the only way back, and each has a maximum. A change always has independent review and your approval.'],
    links: [['Workflows', 'workflows', '']]},
-  {id: 'cad-design', sub: true, q: 'CAD design', a: [
-    '**CAD design** is a workflow Haskap ships for a CAD model: a part, an enclosure or an assembly. It is in **Build & Develop** on the Workflows page. `./setup.sh` installs the CAD tools it uses, as it installs the other parts of Haskap. When they are missing or damaged, the workflow says so and does not start: run `./setup.sh` again to repair the installation.',
+  {id: 'cad-design', sub: true, q: 'Design a CAD part', a: [
+    '**Design a CAD part** is a workflow Haskap ships for a CAD model: a part, an enclosure or an assembly. It is in **Build** on the Workflows page. `./setup.sh` installs the CAD tools it uses, as it installs the other parts of Haskap. When they are missing or damaged, the workflow says so and does not start: run `./setup.sh` again to repair the installation.',
     'Describe the design in the conversation. The Task Planner asks for what you left open (units, dimensions, parts, clearances, tolerances, outputs) and writes each requirement as a criterion Haskap can measure. It says what it assumed.',
     'The **CAD Builder** writes editable parametric source and tests it. **Haskap’s CAD check** runs that source again, exports it as STEP, opens the export and measures it against the criteria; the builder’s report is not evidence, and a failed check sends the work back. The **CAD Reviewer** looks at the checked model in 3D and measures it; it cannot change it, and it needs a model that reads images. Then you approve. **Files** on the run page shows the model in 3D.',
     '**Changes.** While the result waits for your approval, say in the same conversation what to change, for example “Move the opening and increase the clearance”. The revision starts from that candidate; the export, the check and the review are made again. STEP files hold no construction history, and Haskap never claims strength or manufacturability.'],
@@ -5442,14 +5985,14 @@ const HELP = [
   {id: 'import-export', sub: true, q: 'Import and export', a: [
     '**Export** is in the **⋯** menu of your workflows and agents. Haskap shows the file, and **Download** saves it. The file holds the structure and your words only. It holds no model choices, keys, sign-ins, passwords, Web search, project context, paths, conversations or authorizations.',
     '**Import** is on Workflows and Agent profiles. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.',
-    'An imported agent has no model, Web search Off, project context Off, and no Web access or Network in commands. An import never gives paid API use, network or file access, Git publishing or access to other projects. Choose models for imported agents before you use them.'],
+    'An imported agent has no model, Web search Off, project context Off, and no Web access. A legacy import without Downloads stays Registries only, never gaining Open. An import never gives paid API use, network or file access, Git publishing or access to other projects. Choose models for imported agents before you use them.'],
    links: [['Workflows', 'workflows', ''], ['Agent profiles', 'profiles', '']]},
   {id: 'profiles', q: 'Agents and profiles', a: [
     'Each agent has a profile: the model to use first, then ordered backups. An agent moves to its next backup only when the one before is unavailable or at a limit, and never to a model outside its list. The page has two tabs: **Built-in agents** and **My agents**.',
     '**Apply recommended setup** shows the whole setup first: subscription models suited to each role, with the reasoning setting for each. It fills empty profiles and updates the ones that still hold an earlier recommended setup; profiles you chose yourself are kept unless you tick them. It backs up your profiles first; **Restore previous profiles** puts a backup back. See Model recommendations.',
     'Turning a connection off makes agents use their next eligible entry; the entry stays saved. Turning it back on makes it eligible again and starts nothing.',
     '**Web search** is off until you turn it on in Settings → Web search. Then each profile’s Web search (Auto, On or Off) and each run’s setting decide which agents may search. Paid search needs its own approval for each run.',
-    '**Network in commands** is Off for every built-in agent. Off: its commands reach the package registries only. On: its commands can reach the network beyond them. Set it on the agent’s profile; a run uses the value it started with. Documentation’s commands never have a network. For an agent of yours it is one of its tools.',
+    '**Downloads** is Offline, Registries only or Open on each agent’s profile. Offline allows no downloads; Registries only reaches package registries; Open also reaches other hosts. Documentation and the CAD Builder default to Offline, and other profiles default to Open. A run uses the value it started with.',
     '**Reviewer independence**: reviewers use a different model family from the work they review, helpers included. When your connections cannot provide that, Haskap says so. It never picks an API instead.',
     'A team page changes that run only; Save to profile keeps a change. A lead can hand work to helpers, each on its own model and with no more permissions than the lead. Keyboard: the arrow keys move between agents, Enter opens one, Left and Right fold its helpers.'],
    links: [['Agent profiles', 'profiles', '']]},
@@ -5457,8 +6000,8 @@ const HELP = [
     'A **custom agent** is an agent of yours: a name, a purpose, instructions, tools, models and limits. Its tools decide what it may do. Its name and instructions never do.',
     'On **Agent profiles**, choose **Create agent**: start blank or from a built-in agent, whose tools it gets. Or open a built-in agent and choose **Duplicate**: the built-in agent does not change. **Import** reads an agent file. Each new agent is in **My agents**, and you can choose it in a workflow step.',
     '**Purpose** tells the Task Planner and Designer when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. You write them yourself, or select **Draft with Designer** and type notes: Designer drafts the three fields in one subscription request (never a paid API). The draft is not saved until you select **Save**; **Undo draft** puts back your text.',
-    '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. Each tool has one line that says what it does. A tool that needs another tool turns it on too, and the editor says so. **Web access** gives the web search and web page reader tools; it is off until you turn it on, and Settings → Web search and each run must also allow it. **Network in commands** lets the agent’s commands reach the network beyond the package registries; it is off until you turn it on, and Web access does not change it. Without it, `pip`, `uv` and `npm` installs work and other network does not. **Roles it can take** lists the roles the agent can have in a step, and why not the others. **What holds it** lists the limits that Haskap enforces, and any that it does not. **More** has the expected inputs and outputs, the limits per call, Web search and Context management.',
-    '**Runs.** A run keeps a copy of each custom agent as it was at Start. To edit, disable or delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the run, the workflow and Settings also allow it. Use **⋯** in its editor to duplicate, disable, export or delete it. You cannot delete an agent that one of your workflows uses.',
+    '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. Each tool has one line that says what it does. A tool that needs another tool turns it on too, and the editor says so. **Web access** gives the web search and web page reader tools; it is off until you turn it on, and the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open. **Roles it can take** lists the roles the agent can have in a step, and why not the others. **What holds it** lists the limits that Haskap enforces, and any that it does not. **Agent settings** has Web search, Downloads, Communication and Interrupts with a live label preview. **More** has the expected inputs and outputs, the limits per call and Context management.',
+    '**Runs.** A run keeps a copy of each custom agent as it was at Start. To edit, disable or delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Use **⋯** in its editor to duplicate, disable, export or delete it. You cannot delete an agent that one of your workflows uses.',
     'An agent that an earlier build of Haskap made is listed as **Made by an earlier build: recreate it.** Haskap does not use it. Delete it and create it again.'],
    links: [['Agent profiles', 'profiles', '']]},
   {id: 'recommendations', sub: true, q: 'Model recommendations', a: [
@@ -5494,7 +6037,7 @@ const HELP = [
    links: []},
   {id: 'approval-progress', sub: true, q: 'Progress after you decide', a: [
     'A button you press shows **Sending…** at once. When Haskap has recorded your decision, it says so, for example **Approval recorded. Preparing commit.** or **Request received. Preparing the revision.** If Haskap refuses, the button is available again and the reason is shown.',
-    'A short list of stages then shows the progress from Haskap’s records. A publication shows only the stages of the action that you chose: **Prepare commit** has no push stage and no pull request stage. A revision shows **Feedback received**, **Reviewing existing work**, **Planning changes**, **Revising candidate**, **Running checks**, **Independent review** and **Ready for your review**, as they occur.',
+    'A short list of stages then shows the progress from Haskap’s records. A publication shows only the stages of the action that you chose: **Prepare commit** has no push stage and no pull request stage. A revision shows **Feedback received**, **Reviewing existing work**, **Planning changes**, **Revising candidate**, **Running checks**, **Review independently** and **Ready for your review**, as they occur.',
     'A turning ring marks the stage in progress, a check mark a completed stage, a cross a failed stage and two bars a stage that stopped or waits for you. With reduced motion, the ring does not turn. The time shown is the time since the stage started.',
     'Work that is quiet while its process runs stays in progress. If the process stopped, the list says so and tells you what to do. The list comes from the server: it is the same after a reload or a restart. **Details in Activity** shows each step.',
     'The words for Git: **Commit prepared locally** (nothing is on GitHub), **Pushed to branch** (no pull request), **Draft pull request opened**, **Pull request ready for review**, and **Merged** only when GitHub confirms the merge. When the pull request is open, the Approve tab links to it on GitHub.'],
@@ -5524,59 +6067,64 @@ const HELP = [
     '**Usage windows.** Each subscription card shows what the provider reports: plan, each window’s share used and left, and when it resets. Refresh reads it again without a model request. If a read fails, the last reading stays, marked as old. Unknown is never shown as zero.',
     '**Haskap’s own count** of the requests it sent is shown apart: the provider counts every device and tool on your account.',
     'Each subscription can also charge past the plan in its own way. Its provider section below says how.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'providers', q: 'Model providers', a: [
     '**Available** means connected, turned on and able to do what the agent needs. Haskap never sends a test request, so it means eligible, not proven. **Unavailable** always gives the reason.',
     'Keys stay on the execution computer, readable only by the user running Haskap, and are never shown again. A new key applies from the next turn or run. Disconnect stops Haskap using a key but does not revoke it at the provider.',
     'Haskap uses a subscription only as its provider allows. A connection it may not use says **Not available in Haskap** with the reason; your keys, sign-ins and profiles are kept and nothing is sent on it.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-claude-code', sub: true, q: 'Claude subscription', a: [
     '**How it runs.** Through Claude Code, unmodified, on the execution computer. Install it with `./setup.sh install claude-code`. API keys are never given to it.',
     '**Sign-in, in a terminal.** Anthropic does not let other apps offer Claude sign-in. Sign in with Claude shows a command to run in a terminal on the execution computer; paste any code into Claude Code there, then choose Check sign-in. Haskap never sees your password, the code or the token.',
     '**Haskap reads** the plan, the 5-hour and weekly windows with resets, usage credits used against their monthly limit, and whether credits can pay now. Claude Code may answer from a reading up to 1 hour old. Claude Code’s own small background requests count against the plan too.',
     '**Extra charges.** Usage credits (extra usage) are a separate setting in your Claude account, with their own monthly limit and auto-reload. If they are on, Anthropic bills use past the plan’s limits to them. Haskap pauses a run when Claude reports credits in use but cannot change the setting. Settings: Settings, Usage at `claude.ai/settings/usage`.',
     '**Models and limits.** Opus and Sonnet as your plan includes them; models billed only to usage credits are not offered. Each agent has a request limit per call and the stage’s time limit.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-chatgpt', sub: true, q: 'ChatGPT plan', a: [
     '**How it runs.** Through Codex, with OpenAI’s Sign in with ChatGPT (Continue with ChatGPT). Install it with `./setup.sh install codex`.',
     '**Haskap reads** the plan from the sign-in. OpenAI offers no usage read for this sign-in, so the card shows the windows Codex reported with Haskap’s last request.',
     '**Extra charges.** Past the plan’s limits, Codex can use credits bought for your account or workspace (OpenAI: Plus and Pro users who reach their usage limit can buy more credits). Credits are OpenAI’s setting: Haskap cannot read or change them. To avoid charges, buy no credits. Settings: `chatgpt.com/settings/usage`.',
     '**Models and limits.** GPT-6.1 Sol and lighter models, as your plan offers them. Codex has no answer-length setting, so an output limit does not apply here.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-kimi-code', sub: true, q: 'Kimi Code', a: [
     '**How it runs.** Through Haskap’s own Kimi Code CLI with Haskap’s tools only. Continue with Kimi opens Kimi’s sign-in in your browser. If the installed CLI does not match the version Haskap expects, nothing is sent: run `./setup.sh install kimi-code`.',
     '**Restrictions.** Membership keys are not used: Kimi does not say Haskap may use one, so a saved key is kept but unused. Every agent can use Kimi Code: the Task Planner, Designer and a run’s roles.',
     '**Haskap reads** the plan, the 5-hour, weekly and monthly windows with resets, and the Extra Usage wallet balance. **It cannot read** whether Extra Usage is on.',
     '**Extra charges.** With Extra Usage on, use past the membership limit is charged to the Extra Usage balance, up to any monthly cap. Turn it off on Kimi’s Subscription page (Settings, Subscription Management, Extra Usage) on kimi.ai, or kimi.com for China accounts.',
     '**Models and limits.** Plus and above. K3 is limited to 256K context on Plus (1M from Pro); HighSpeed needs Pro or above. Disconnect signs the CLI out; to end it on Kimi’s side too, remove the device under Device Management.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-glm-coding', sub: true, q: 'GLM Coding Plan (Z.ai)', a: [
     '**How it runs.** Through Claude Code, unmodified, against Z.ai’s coding endpoint, in a sandbox that can reach only Z.ai. Install it with `./setup.sh install claude-code`. Use a GLM Coding Plan key (Team Plan members: the Team Plan key). Create a **Personal Coding Plan** API key at `z.ai/manage-apikey/apikey-list` — not a **Standard** key, and not a legacy **Compatible** key, which Z.ai is phasing out.',
     '**Restrictions.** Z.ai allows the plan only for your own use in its supported tools; Haskap never calls it from its own client. At most 2 plan sessions run at once, a Haskap setting.',
     '**Haskap reads** the plan, the 5-hour and weekly windows with resets, and the monthly tool calls left (Z.ai documents this read for the Personal plan). **It cannot read** your cash or bonus balance or automatic recharge. A key shows as connected until Z.ai refuses it.',
     '**Extra charges.** Plan use draws on plan credits only, never your balance. **Automatic recharge** tops up the cash balance from your card when it runs low (a wallet top-up, not plan renewal or overage); Haskap shows it as not verified. Settings: `z.ai/manage-apikey/billing`, or the bigmodel.cn finance center for China keys.',
     '**Models and limits.** GLM-5.3 and GLM-5.3-Flash, on every plan. No image input. The pay-as-you-go GLM API is no longer supported; a saved GLM API key or choice is kept but not used.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-anthropic', sub: true, q: 'Anthropic API', a: [
     'Billed per token to your Anthropic account; buy credits in the Claude Console before first use. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance, auto-reload or Console spend limits. Settings: `console.anthropic.com`.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-openai', sub: true, q: 'OpenAI API', a: [
     'Billed per token to your OpenAI organization; buy prepaid credits ($5 minimum) before first use. Some models need organization verification first. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance, auto recharge or spend limits. Settings: `platform.openai.com/settings`.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-openrouter', sub: true, q: 'OpenRouter API', a: [
+    'Save an OpenRouter API key in Model providers, then check the connection. Haskap verifies the key separately from the public model list. No model is called during the check.',
+    'Haskap can recommend supported models for each role from this connection. You keep control of saved profiles and approve an API spending limit before paid work starts. OpenRouter uses your OpenRouter balance; a ChatGPT or Claude subscription does not pay for these calls.',
+    'Requests name an explicit model and enforce the pinned token price ceiling. Review independently still uses a different training family: Claude through OpenRouter and Claude directly are the same family. Paid server tools and automatic model aliases are not used.'],
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-kimi', sub: true, q: 'Kimi Platform (API)', a: [
     'Billed per token on the Kimi Open Platform, a separate account from Kimi Code: a key for one does not work on the other. Recharge at least $1 before first use; the total recharged sets your rate-limit tier, and the first tier allows one request at a time. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance or project budgets. Settings: `platform.kimi.ai`, or `platform.kimi.com` for China accounts.'],
-   links: [['Model providers', 'settings', 'providers']]},
+   links: [['Model providers', 'settings', 'models']]},
   {id: 'access', q: 'Access and devices', a: [
     '**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.',
     '**SSH tunnel.** Forward the same port on both ends, for example `ssh -N -L 8765:127.0.0.1:8765 you@execution-computer` (8765 is the default port), then open 127.0.0.1:8765 in your browser. A different local port is refused. You still sign in as usual.',
     '**SSH connections** in Settings only check hosts. Work always runs on the execution computer, and only while it is on.'],
-   links: [['Access & devices', 'settings', 'access'], ['SSH connections', 'settings', 'execution']]},
+   links: [['Access & devices', 'settings', 'access'], ['SSH connections', 'settings', 'running']]},
   {id: 'troubleshooting', q: 'Troubleshooting', a: [
     '- **A model or connection is Unavailable.** Its reason says what to do.\n- **The sign-in code did not arrive.** Check the spam folder, or use Resend code (once every 30 seconds).\n- **Claude: Check sign-in says not signed in.** Run the command Sign in with Claude shows, finish in that terminal, then Check sign-in again. A code works once, for the sign-in that showed it.\n- **Claude: Claude Code is signed in with an API key or other credentials, not a Claude account.** Sign out on the card, then Sign in with Claude.\n- **Claude ended this sign-in.** Sign in again.\n- **A runtime is not installed or does not match.** Run the `./setup.sh install …` command the card shows.\n- **Other devices show a connection error.** The execution computer is off or off the network. If only Haskap stopped, the page reconnects when it is back.'],
-   links: [['Model providers', 'settings', 'providers'], ['Access & devices', 'settings', 'access']]},
+   links: [['Model providers', 'settings', 'models'], ['Access & devices', 'settings', 'access']]},
 ];
 // Draws Help one topic at a time (a topic of HELP and the questions under it): the list of topics
 // (at #help with every question under its topic, else the topics alone), the topic holding
@@ -5753,25 +6301,17 @@ async function tokenLimitsCard(){
   box.append(said);
   return box;
 }
-// Settings, Execution: the execution computer (GET /api/hosts), the request and token limit cards,
-// and the saved SSH connections (checks only, never a place runs execute), each a card, with the
-// form that adds one.
+// Settings, Compute: saved SSH connections, with the form that adds one (GET /api/hosts).
 async function drawHosts(page, mine){
   page.classList.add('hosts');
   let data; try { data = await api('/api/hosts'); } catch (e) { data = {error: String(e)}; }
   if (mine !== renderSeq) return;
-  if (data.error) { page.append(el('div', 'problem', 'Could not load the execution computer: ' + data.error)); return; }
-  // Draws the page again while Settings, Execution is still open.
-  const redraw = () => { if (view.kind === 'settings' && view.id === 'execution') render(); };
-  const list = el('div', 'pcards'); page.append(list);
-  for (const h of data.hosts.filter(x => x.kind === 'local')) list.append(hostCard(h, data, redraw));
-  page.append(await requestCeilingCard());
-  page.append(await tokenLimitsCard());
-  // SSH connections: saved, pinned and checked, never a place runs execute,
-  // and never offered as one.
+  if (data.error) { page.append(el('div', 'problem', 'Could not load SSH connections: ' + data.error)); return; }
+  const redraw = () => { if (view.kind === 'settings' && view.id === 'running') render(); };
+  // SSH connections: saved, pinned and checked; measurement commands use the Compute group.
   const sec = el('section', 'ssh-section'); sec.id = 'ssh-connections'; sec.setAttribute('aria-labelledby', 'ssh-heading');
   const h = el('h3', null, 'SSH connections'); h.id = 'ssh-heading';
-  const lead = el('p', 'lead'); lead.append('Connection checks only. Remote execution is unavailable.', helpLink('access'));
+  const lead = el('p', 'lead'); lead.append('Saved machines for declared measurement runs, managed in Compute below.', helpLink('access'));
   sec.append(h, lead);
   const ssh = data.hosts.filter(x => x.kind === 'ssh');
   const sl = el('div', 'pcards'); for (const x of ssh) sl.append(hostCard(x, data, redraw));
@@ -5880,10 +6420,7 @@ async function drawAccess(page, mine){
   if (d.error) { page.append(el('div', 'problem', 'Could not load access settings: ' + d.error)); return; }
   // Draws the page again while Settings, Access & devices is still open.
   const redraw = () => { if (view.kind === 'settings' && view.id === 'access') render(); };
-  const intro = el('p', 'dim', 'Every browser signs in with the owner’s email address, password and a code emailed to the owner: on '
-    + hostName() + ', through the HTTPS gateway or through an SSH tunnel. ');
-  const how = el('a', null, 'How access works'); how.href = '#help/access'; intro.append(how);
-  page.append(intro);
+  page.append(accessIntro());
   const devices = d.devices || [];
   const me = devices.find(x => x.current) || {};
   const who = el('section', 'pcard'); who.id = 'access-signin';
@@ -6073,17 +6610,40 @@ function welcomeHeading(){
   try { sessionStorage.setItem('greeting', JSON.stringify({kind, text: greeting})); } catch (e) { /* private window */ }
   return greeting;
 }
+// A range of editable starting points. Repository-aware wording avoids claiming a checkout was inspected.
+// The mix is balanced: planning, debugging, research, implementation, review and, once only, a
+// reusable workflow — an ordinary coding request is never reframed as workflow building.
+function welcomeIdeas(chosen){
+  const inspect = chosen ? 'First inspect the selected repository.' : 'First ask what I want to make and which repository to use.';
+  return [
+    ['Understand the repository', 'Get oriented before changing anything.', 'Help me understand how this repository is structured. ' + inspect + ' Explain its main parts, how they fit together and where a new contributor should start. Do not edit files yet.'],
+    ['Track down a bug', 'Start with what happened and what you expected.', 'Find the cause of a bug in my project. Ask me for the actual behavior, expected behavior and reproduction steps. Then trace the cause before proposing a fix.'],
+    ['Implement a small feature', 'Turn an idea into a small first change.', 'Help me implement a small feature. ' + inspect + ' Ask about the intended behavior, propose a focused first change and explain how we can verify it.'],
+    ['Research an approach', 'Compare options before committing to one.', 'Research the best approach to a technical problem. Ask what I am deciding between, weigh the options with their trade-offs, and recommend one with the reasoning.'],
+    ['Review this code', 'Look for regressions and missing checks.', 'Review this code for potential issues. ' + inspect + ' Look for correctness problems, edge cases and gaps in validation, and explain the evidence for each finding.'],
+    ['Plan a larger project', 'Shape the work before starting it.', 'Help me plan a larger project. ' + inspect + ' Break it into stages with clear outcomes, name the risks and unknowns, and propose what to build first.'],
+    ['Improve performance', 'Find the bottleneck before optimizing.', 'Help me investigate a performance problem. Ask which operation is slow and how to reproduce it. Measure or trace it before proposing a targeted improvement.'],
+    ['Add useful tests', 'Cover a behavior that matters.', 'Help me add meaningful tests. ' + inspect + ' Identify an important behavior with weak coverage, explain the risk and propose tests that check outcomes rather than mirror implementation.'],
+    ['Polish an interface', 'Make a specific screen easier to use.', 'Help me improve an interface. Ask which screen and what feels wrong, inspect the existing design, and propose focused improvements while preserving its behavior.'],
+    ['Update the docs', 'Make setup and everyday use clearer.', 'Help me improve the documentation. ' + inspect + ' Check the current setup and usage instructions against the code, identify confusing or outdated steps and propose accurate updates.'],
+    ['Refactor carefully', 'Simplify one area without changing behavior.', 'Help me refactor a difficult part of the code. Ask which area is causing trouble, examine its behavior and existing tests, and suggest a small change with clear verification.'],
+    ['Shape a workflow', 'Make a recurring task repeatable.', 'Create a reusable workflow for a recurring task. Ask about the goal, inputs and expected result, then suggest the agents, steps and review points needed. Keep execution and publishing behind the existing approvals.']
+  ];
+}
 // The empty page of a new conversation: the three first-change steps (connect
 // GitHub, choose a repository, describe the task) and the prompt, until the
 // first message is saved.
 function renderWelcome(){
-  $('#title').textContent = 'Haskap';
+  $('#title').textContent = '';
+  if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.drawMain($('#thread'))) return;
   const e = el('div', 'empty'); e.dataset.part = 'welcome';
-  const mark = el('span', 'mark lg'); mark.setAttribute('aria-hidden', 'true');
+  const mark = el('img', 'welcome-logo'); mark.alt = ''; mark.width = 72; mark.height = 72;
+  mark.dataset.brandLogo = ''; mark.src = brandLogoUrl();
   // A conversation with Designer (page/myworkflows.js): it makes a workflow, so no repository steps.
   const designing = typeof designerNewInLine === 'function' ? designerNewInLine() : null;
   const h = el('h2', null, designing ? 'Design a workflow with Designer' : welcomeHeading()); h.dataset.part = 'greeting';
-  e.append(mark, h);
+  const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(mark, h);
+  e.append(intro);
   if (designing) { e.append(designing); $('#thread').append(e); paintNewPending(); return; }
   // Started from a project (page/projects.js): it opens there.
   const inProject = projNewInLine(); if (inProject) e.append(inProject);
@@ -6095,14 +6655,42 @@ function renderWelcome(){
   // changing the repository repaints them where they are (paintSteps):
   // nothing is replaced, and the draft, its files and the layout stay. The
   // project's folder is in Project details, not here.
-  const steps = el('ol', 'steps'); steps.dataset.part = 'first-run-steps';
+  const steps = el('ol', 'steps'); steps.dataset.part = 'first-run-steps'; steps.dataset.appearanceRegion = 'setup';
   for (const n of ['1', '2', '3']) {
     const li = el('li', 'step'); li.dataset.part = 'first-run-step'; li.dataset.key = n;
     const what = el('div', 'what'); what.append(el('div', 'step-title'), el('div', 'dim'));
     li.append(el('span', 'n'), what); steps.append(li);
   }
   e.append(steps);
+  const ideas = el('div', 'prompt-ideas'); ideas.dataset.part = 'prompt-ideas'; ideas.dataset.appearanceRegion = 'suggestions';
+  ideas.setAttribute('aria-label', 'Ideas to start a conversation');
+  const list = el('div', 'prompt-ideas-list');
+  const more = el('button', 'prompt-more', 'More ideas'); more.type = 'button';
+  more.setAttribute('aria-label', 'Show more conversation ideas');
+  let offset = 0, ideasChosen = null;
+  const drawIdeas = () => {
+    ideasChosen = !!meta.repo_chosen;
+    const catalogue = welcomeIdeas(ideasChosen); list.replaceChildren();
+    for (const [label, detail, prompt] of catalogue.slice(offset, offset + 3)) {
+      const idea = el('button', 'prompt-idea'); idea.type = 'button';
+      idea.append(el('span', 'prompt-idea-label', label), el('span', 'prompt-idea-detail', detail));
+      // A suggestion only prepares an editable draft. Existing text, attachments and sends stay untouched.
+      idea.onclick = () => {
+        const input = $('#input');
+        if (!input.value.trim()) {
+          input.value = prompt; input.dispatchEvent(new Event('input', {bubbles: true}));
+        } else announce('Your draft is kept. Clear it first to use a conversation idea.');
+        input.focus({preventScroll: true});
+      };
+      list.append(idea);
+    }
+  };
+  more.onclick = () => { offset = (offset + 3) % welcomeIdeas(!!meta.repo_chosen).length; drawIdeas(); };
+  ideas.refreshIdeas = () => { if (ideasChosen !== !!meta.repo_chosen) drawIdeas(); };
+  ideas.append(list, more); drawIdeas();
+  e.append(ideas);
   $('#thread').append(e);
+  if (window.HaskapAppearance) window.HaskapAppearance.decorate(e);
   paintSteps();
   paintNewPending();
 }
@@ -6150,6 +6738,8 @@ function paintSteps(){
        action: 'Choose', primary: now === 2});
   paintStep(all[2], {now: now === 3, title: 'Describe the task below',
     detail: 'Then review the proposed setup and start.'});
+  const ideas = w.querySelector('[data-part=prompt-ideas]');
+  if (ideas && ideas.refreshIdeas) ideas.refreshIdeas();
   return true;
 }
 // A repository was just chosen on the start page: step 3 is the step now, so the composer has the
@@ -6178,27 +6768,43 @@ function paintNewPending(){
 // server says and asks again while a turn runs, so a reload, another tab or
 // coming back an hour later shows the same conversation.
 const WHO = {human: 'You', spec: 'Haskap', system: 'Haskap'};
-// Haskap's avatar (the Task Planner): the logo on a paper disc (the disc is CSS; the image is
-// transparent). Its text names the product, since the agent's own name is written beside it.
+// The themed brand logo's URL: the one the appearance preferences choose
+// (page/appearance_studio.js keeps body[data-brand-logo] and re-points every
+// img[data-brand-logo] when it changes). One source for every Haskap mark, so
+// a theme's logo reaches avatars, proposals and activity alike; a theme that
+// defines none falls back to the default logo.
+// Returns the URL.
+function brandLogoUrl(){
+  const name = document.body.dataset.brandLogo || 'default', a = window.HaskapAppearance;
+  if (a && a.logoUrl) return a.logoUrl(name);
+  // Before the appearance module is there: the same files, by whole URL (versioned by the server).
+  return {christmas: '/assets/logo-christmas.png', halloween: '/assets/logo-halloween.png'}[name]
+    || '/assets/logo-default.png';
+}
+// Haskap's avatar (the Task Planner, Designer and every workflow agent): the
+// themed logo on a paper disc (the disc is CSS; the image is transparent), so
+// switching themes changes it everywhere at once. Its text names the product,
+// since the agent's own name is written beside it.
 // Returns the element.
 function specAvatar(){
   const av = el('div', 'av logo'); const img = el('img'); av.dataset.part = 'avatar';
-  img.src = '/assets/haskap-symbol.png'; img.alt = 'Haskap'; img.width = 18; img.height = 16;
+  img.dataset.brandLogo = ''; img.src = brandLogoUrl(); img.alt = 'Haskap'; img.width = 18; img.height = 18;
   av.append(img); return av;
 }
-// One conversation message as a bubble: the person's (plain text), the agent's (its Markdown) or a
-// system note, with its sent files (each opens its preview) and optional extra content. Returns the
+// One conversation message as a bubble: the person's (a compact right-aligned
+// text bubble), the agent's (its Markdown, left) or a system note, with its
+// sent files (each opens its preview) and optional extra content. Returns the
 // element.
 function bubble(turn, extra){
   const who = turn.who;
   const m = el('div', 'msg ' + (who === 'human' ? 'me' : who === 'system' ? 'sys note' : 'agent')); m.dataset.part = 'message'; m.dataset.who = who === 'human' ? 'person' : who === 'system' ? 'system' : 'agent';
   let av;
-  if (who === 'human' || who === 'system') {
+  if (who === 'system') {
     av = el('div', 'av'); av.setAttribute('aria-hidden', 'true'); av.dataset.part = 'avatar';
-    if (who === 'system') av.append(el('span', 'mark')); else av.textContent = 'You';
-  } else av = specAvatar();
+    av.append(el('span', 'mark'));
+  } else if (who !== 'human') av = specAvatar();   // the person's side is named in text, not an avatar
   const b = el('div', 'body');
-  // The avatar already says "You"; the agent and the harness are named.
+  // The person's side says who it is to a screen reader only; the agent and the harness are named.
   if (who !== 'human') b.append(el('div', 'who', WHO[who] || who));
   else b.append(el('div', 'who sr-only', 'You'));
   b.lastChild.dataset.part = 'author';
@@ -6214,7 +6820,8 @@ function bubble(turn, extra){
     b.append(row);
   }
   if (extra) b.append(extra);
-  m.append(av, b); return m;
+  if (av) m.append(av);
+  m.append(b); return m;
 }
 // ---- Edit and resend the person's latest message (POST /api/session/<id>/edit) ----------------
 // The server says which message may be edited now (s.editable, s.edit {message_id, revision});
@@ -6283,7 +6890,6 @@ function msgEditor(t){
   const ed = msgEditing;
   if (ed.node) { refreshEditor(); return ed.node; }
   const m = el('div', 'msg me editing'); m.dataset.part = 'message'; m.dataset.who = 'person'; m.dataset.editing = 'true';
-  const av = el('div', 'av', 'You'); av.setAttribute('aria-hidden', 'true'); av.dataset.part = 'avatar';
   const b = el('div', 'body'); b.append(el('div', 'who sr-only', 'You'));
   const box = el('div', 'msg-editor'); box.dataset.part = 'message-editor';
   const lab = el('label', 'sr-only', 'Edit your message'); lab.htmlFor = 'edit-message-text';
@@ -6312,7 +6918,7 @@ function msgEditor(t){
   const cancel = el('button', 'small', 'Cancel'); cancel.type = 'button'; cancel.id = 'edit-cancel'; cancel.onclick = cancelEdit;
   const save = el('button', 'primary small', 'Save and resend'); save.type = 'button'; save.id = 'edit-save'; save.onclick = saveEdit;
   acts.append(hint, cancel, save);
-  box.append(lab, ta, files, note, acts); b.append(box); m.append(av, b);
+  box.append(lab, ta, files, note, acts); b.append(box); m.append(b);
   ed.node = m; ed.parts = {ta, save, cancel, note, fit};
   drawFiles(); refreshEditor();
   requestAnimationFrame(() => { fit();
@@ -6641,7 +7247,7 @@ function failedTurn(s){
   if (help) {
     const go = el('button', 'primary', t.failure === 'plan_auth' ? 'Reconnect ' + (help.connection || 'the connection') : 'Manage API key');
     go.id = 'manage-key'; go.type = 'button';
-    go.onclick = () => open('settings', 'providers', help.provider || ''); row.append(go);
+    go.onclick = () => open('settings', 'models', help.provider || ''); row.append(go);
   }
   // The Task Planner's own models are where a backup is added or another chosen.
   if (['plan_limit', 'planner_unavailable'].includes(t.failure)) {
@@ -6781,7 +7387,10 @@ function drawSession(s, fresh){
   if (s.error) { goneConversation(th, s); updateComposer(); sessionDrawn = s.session_id; return; }
   // Its title (page/projects.js): a person's own, else one made from the task; never an id.
   $('#title').textContent = projTitle(s.session_id) || s.title || s.objective || 'Conversation';
-  const full = (s.repo && s.repo.name) || (s.repo_path || '').split('/').filter(Boolean).slice(-2).join('/') || meta.repo_github || '';
+  // The repository chip names where a task's runs work. A conversation with Designer
+  // is a workflow draft, which belongs to no repository: no chip, and never the
+  // one that happens to be selected now.
+  const full = s.designer ? '' : (s.repo && s.repo.name) || (s.repo_path || '').split('/').filter(Boolean).slice(-2).join('/') || meta.repo_github || '';
   if (full) { const c = el('span', 'chip hdr-repo', full.split('/').pop()); c.title = full
       + (s.repo && s.repo.branch ? ' · ' + s.repo.branch : ''); $('#hdrright').append(c); }
   // The header names the conversation and its repository; the state is in
@@ -8032,6 +8641,7 @@ async function setupPanel(box, session, taskSha, opts = {}){
     // One of the person's own workflows, run as saved (it wins over the stack; an edit of the
     // stack below ends it).
     if (choice.custom_workflow) q.set('custom_workflow', choice.custom_workflow);
+    if (choice.option != null) q.set('option', String(choice.option));
     return '/api/setup?' + q;
   };
   // A deep copy through JSON.
@@ -8405,7 +9015,7 @@ async function setupPanel(box, session, taskSha, opts = {}){
       box.append(el('b', null, cap === 'vision' ? (r.state === 'not_permitted' ? 'A provider that reads images is connected but turned off'
           : r.state === 'no_credentials' ? 'No provider that reads images is connected' : 'To read images') : 'Needed'),
         el('p', null, sentence(r.message || '')));
-      const links = r.links && r.links.length ? r.links : [{label: 'Open Model providers', anchor: '#settings/providers'}];
+      const links = r.links && r.links.length ? r.links : [{label: 'Open Model providers', anchor: '#settings/models'}];
       const row = el('div', 'row'); for (const l of links) row.append(profileLink(l.anchor, l.label)); box.append(row);
       out.push(box);
     }
@@ -8448,9 +9058,9 @@ async function setupPanel(box, session, taskSha, opts = {}){
     // component and not applied. "View plan graph" draws what will execute.
     if (typeof stackEditor === 'function' && params.stack) {
       teamSec.append(stackEditor({key: 'setup:' + sid, ids: params.stack, view: setup && setup.stack_view,
-        // A plan of agent steps (CAD design) is proposed as its steps, not as a stack to compare.
+        // A plan of agent steps (Design a CAD part) is proposed as its steps, not as a stack to compare.
         recommended: (setup || {}).composed ? null : ((setup || {}).recommendation || {}).stack || null,
-        apply: ids => { Object.assign(choice, {stack: [...ids], builders: 0, custom_workflow: ''}); return resolveTeam(true); },
+        apply: (ids, builders = 0) => { Object.assign(choice, {stack: [...ids], builders, custom_workflow: ''}); return resolveTeam(true); },
         planBody: () => ({parameters: params, session: sid}), parameters: () => params,
         openGraph: typeof openReviewGraph === 'function' ? trigger => openReviewGraph({sid, trigger, load: reviewGraph}) : null}));
     } else if (typeof openReviewGraph === 'function') {
@@ -8550,6 +9160,14 @@ async function setupPanel(box, session, taskSha, opts = {}){
     }
     row.append(using);
     card.append(row);
+    if (typeof workflowAgentSettings === 'function') {
+      const effective = ((tv || {}).agent_settings || {})[a.id] || a.agent_settings || a.effective_agent_settings;
+      const warning = ((tv || {}).review_warnings || []).find(w => w.agent === a.id);
+      const member = {...a, agent_settings: effective, non_blind_warning: a.non_blind_warning || (warning || {}).message};
+      const settings = workflowAgentSettings(member, a.profile_settings || a, {profileLink: true, source: 'profile', part: 'setup-agent-settings',
+        setting_choices: (tv || {}).setting_choices});
+      if (settings.childNodes.length) card.append(settings);
+    }
     // A searching agent: the search route it gets, or its own adapter's limitation (page/search.js).
     const srch = typeof searchAgentLine === 'function' ? searchAgentLine((tv || {}).search, a.id) : null;
     if (srch) card.append(srch);
@@ -8818,7 +9436,7 @@ async function setupPanel(box, session, taskSha, opts = {}){
     const run = pol && typeof runWebSearch === 'function' ? runWebSearch(s, params, setWebSearch) : null;
     if (run) searchSec.append(run);
     // The connection searches go through: only while anyone may search.
-    const searching = !pol || (pol.global && pol.mode !== 'disable' && (pol.agents || []).some(a => a.search));
+    const searching = !pol || (pol.mode !== 'disable' && (pol.agents || []).some(a => a.search));
     if (searching) {
       const one = (s.agents || []).length === 1 ? s.agents[0].role : null;
       const cn = s.connection || {};
@@ -8981,8 +9599,8 @@ async function setupPanel(box, session, taskSha, opts = {}){
     if (hostState.error) { hostSec.append(el('div', 'problem', 'Could not check the execution computer: ' + hostState.error)); return; }
     const st = HOST_STATE[hostState.state] || ['', hostState.state];
     const line = el('div', 'hostline'); line.append(el('b', null, 'Execution computer · ' + hostName()), el('span', 'chip ' + st[0], st[1]));
-    const more = el('a', 'small', 'Execution settings'); more.href = '#settings/execution';
-    more.onclick = e => { e.preventDefault(); open('settings', 'execution'); }; line.append(more);
+    const more = el('a', 'small', 'Usage limits'); more.href = '#settings/models/usage';
+    more.onclick = e => { e.preventDefault(); open('settings', 'models', 'usage'); }; line.append(more);
     hostSec.append(line);
     const missing = hostState.missing || [];
     if (missing.length) {
@@ -9150,7 +9768,7 @@ async function setupPanel(box, session, taskSha, opts = {}){
     if (!params || !tv) return {text: 'The team is still loading.', fix: null, fixes: []};
     const out = [];
     if (hostShort()) out.push({text: 'The execution computer is missing ' + hostState.missing.join(', ') + ' for this team.',
-      fix: {label: 'Execution settings', open: () => open('settings', 'execution')}});
+      fix: {label: 'Execution settings', open: () => open('settings', 'running')}});
     // Agents with no saved model, said together; one whose saved models cannot run says its own reason.
     const stuck = missingList().filter(x => x.blocks_start !== false), m = stuck.filter(x => /has no model yet\./.test(x.why || ''));
     if (m.length) out.push({text: (m.length <= 2 ? m.map(x => x.name).join(' and ') : m.length + ' agents')
@@ -9234,6 +9852,7 @@ async function setupPanel(box, session, taskSha, opts = {}){
     ].filter(Boolean).join(' · ')
       + (!resolved && problems.some(p => !quiet(p)) ? ' · cannot start as set; see above' : !resolved && !problems.length ? ' · checking' : '');
   };
+  current.chooseOption = index => { choice.option = index; resolveTeam(true); };
   notify = () => { if (current.onchange) current.onchange(); };
   return current;
 }
@@ -9404,7 +10023,7 @@ function opSentence(op){
     // A milestone loop's tests whose verification counted only some as due (harness.ui.due_view):
     // the others are "not yet due", never failed, and a due failure still says failed.
     if ((op.check === 'tests' || op.check === 'acceptance_tests') && op.due) return dueWords(op, owner);
-    // Diagnose and repair's reproduction build: said as Haskap's check of it recorded
+    // Fix a bug's reproduction build: said as Haskap's check of it recorded
     // (op.said, from its run on the original version or its refusal), never from the
     // build's own test run.
     if (op.expected === 'reproduction' && op.said) return op.said;
@@ -9739,7 +10358,7 @@ function headOf(lv, st){
     .filter(Boolean).map(sentence).join(' ');
   return {tone: d.status === 'interrupted' || d.status === 'no_change_needed' ? '' : ph.paused || ['paused_budget', 'escalated_request_bound', 'paused_scope', 'paused_by_owner', 'target_unmet'].includes(d.status) ? 'warn'
     : lv.state === 'completed' ? 'ok' : 'err',
-    // A workflow's own word for it (Diagnose and repair: "Not reproduced") is the head.
+    // A workflow's own word for it (Fix a bug: "Not reproduced") is the head.
     head: lv.state === 'failed' && d.reason ? 'Failed: ' + d.reason : negative ? (lo.words && lo.words !== 'Valid negative result' ? lo.words : head + ': a valid negative result') : head, why};
 }
 // A loop's ending in its own words, from its recorded outcome (harness.ui.context_view): what the
@@ -10359,7 +10978,7 @@ function recoveryPanel(lv, c, noStart){
   const cred = rec.reason === 'credentials';
   // Every connection that cannot be used is turned off in Model providers: said as that, never as
   // credentials (its card's fix turns it back on). A model that cannot do the agent's work (one
-  // that cannot read images for Browser validation's visual inspection) is skipped, whatever its connection.
+  // that cannot read images for Test in a browser's visual inspection) is skipped, whatever its connection.
   const offNames = rec.routes.filter(r => r.state === 'not_permitted').map(r => r.connection);
   const allOff = cred && offNames.length > 0 && rec.routes.every(r => r.usable || ['not_permitted', 'incompatible'].includes(r.state));
   const sec = el('section', 'checkpoint continuation recovery'); sec.id = 'continuation'; sec.dataset.reason = rec.reason;
@@ -10392,8 +11011,8 @@ function recoveryPanel(lv, c, noStart){
   for (const r of rec.routes) {
     const twice = rec.routes.filter(x => x.connection === r.connection).length > 1;
     const li = el('li', 'pause-route', routeSentence(r, twice)); li.dataset.state = r.state;
-    if (r.fix) { const a = el('a', 'button fix', r.fix.label); a.id = 'cont-fix-' + r.route; a.href = '#settings/providers/' + r.route;
-      a.onclick = e => { e.preventDefault(); open('settings', 'providers', r.route); }; li.append(' ', a); }
+    if (r.fix) { const a = el('a', 'button fix', r.fix.label); a.id = 'cont-fix-' + r.route; a.href = '#settings/models/' + r.route;
+      a.onclick = e => { e.preventDefault(); open('settings', 'models', r.route); }; li.append(' ', a); }
     ol.append(li);
   }
   fact_('Routes, in order', ol);
@@ -10587,7 +11206,7 @@ function pausePanel(lv, noStart){
     const end = el('button', 'ghost', 'End and keep the work'); end.id = 'cont-end';
     end.onclick = () => send({action: 'end'}, 'Ending…');
     if (c.next === 'sign_in') { const go = el('button', 'primary', 'Open Model providers'); go.id = 'cont-sign-in';
-      go.onclick = () => open('settings', 'providers'); row.append(go); }
+      go.onclick = () => open('settings', 'models'); row.append(go); }
     // A dropped connection has no reset to wait for.
     row.append(now, ...(drop ? [] : [mode]), end); sec.append(row);
     if (!now.disabled) { const h = el('p', 'hint', 'Retry continues the work in a new run, from where this run stopped, with its work kept.');
@@ -11828,6 +12447,7 @@ function whenCell(o){
 // the agent that asked, refused attempts to change a protected input and searches placed by time,
 // and, while the run works, the note to the agents. Returns nothing.
 function activityPanel(lv, p){
+  if (typeof interruptionPanel === 'function') interruptionPanel(lv, p);
   const ops = lv.timeline || [];
   const list = el('ol', 'timeline'); p.append(list); list.dataset.part = 'timeline';
   // The run's end repeats the final checks' entry when it is waiting for
@@ -12176,11 +12796,12 @@ function readableOutput(out){
 // (Graph). The page opens on Activity while a run works, on Approve when it has
 // the Approve tab, else on Files once there is a candidate; after that, the tab
 // is the one you chose.
-const TABS = [['activity', 'Activity'], ['files', 'Files'], ['review', 'Review'], ['approve', 'Approve'], ['graph', 'Graph']];
+const TABS = [['activity', 'Activity'], ['preview', 'Preview'], ['board', 'Board'], ['files', 'Files'], ['review', 'Review'], ['approve', 'Approve'], ['graph', 'Graph']];
 // The tab a run opens on: Activity while it works or has no candidate, else Approve when the run has
 // something to approve or its publication is prepared, pushed or published (approveTabCandidate),
 // else Files.
 function defaultTab(lv, st){
+  if ((lv.outcome || {}).status === 'awaiting_review' && (lv.preview?.artifacts || []).length) return 'preview';
   if (lv.running || !(lv.candidates || []).length) return 'activity';
   return approveTabCandidate(lv, st) ? 'approve' : 'files'; }
 // The run tab an address names, on a page with or without an Approve tab: an old Changes address
@@ -12240,8 +12861,8 @@ function graphToActivity(link){
 function runTabs(lv, st){
   const w = el('div'); const bar = el('div', 'tabs'); bar.setAttribute('role', 'tablist');
   bar.setAttribute('aria-label', 'Run');
-  const hasApprove = !!approveTabCandidate(lv, st);
-  const tabs = TABS.filter(([k]) => k !== 'approve' || hasApprove);
+  const hasApprove = !!approveTabCandidate(lv, st), hasPreview = (lv.preview?.artifacts || []).length > 0;
+  const tabs = TABS.filter(([k]) => (k !== 'approve' || hasApprove) && (k !== 'preview' || hasPreview));
   const named = tabOf(view.tab, hasApprove);
   if (!tabs.some(([k]) => k === named)) {
     // Fixed once, so a run that finishes while you watch does not move you.
@@ -12261,11 +12882,18 @@ function runTabs(lv, st){
     const p = el('div', 'panel'); p.id = 'panel-' + k; p.setAttribute('role', 'tabpanel');
     p.setAttribute('aria-labelledby', 'tab-' + k); p.hidden = k !== cur; panels[k] = p;
   });
-  w.append(runHeader(lv, st), bar, ...Object.values(panels));
+  w.classList.add('run-workspace');
+  const status = runHeader(lv, st); status.dataset.appearanceRegion = 'status';
+  const content = el('div', 'run-content'); content.dataset.appearanceRegion = 'tabs';
+  content.append(bar, ...Object.values(panels));
+  w.append(status, content);
   activityPanel(lv, panels.activity);
+  if (hasPreview && typeof previewPanel === 'function') panels.preview.append(previewPanel(lv));
+  if (typeof boardPanel === 'function') boardPanel(lv, panels.board);
   changeTabs(lv, st, panels.files, panels.approve || null);
   reviewTab(lv, st, panels.review);
   graphPanel(lv, panels.graph);
+  if (window.HaskapAppearance) window.HaskapAppearance.decorate(w);
   return w;
 }
 // The run's "⋯" menu items: project details, task settings (when recorded) and Troubleshooting.
@@ -12383,8 +13011,11 @@ async function renderRun(id){
   // default (runTabs), which is no reason to draw the page again two seconds
   // later and lose what was being typed or read on it.
   const stNow = runState(lv), hasApprove = !!approveTabCandidate(lv, stNow), named = tabOf(view.tab, hasApprove);
-  const tabNow = TABS.some(([k]) => k === named && (k !== 'approve' || hasApprove)) ? named : defaultTab(lv, stNow);
+  const hasPreview = (lv.preview?.artifacts || []).length > 0;
+  const tabNow = TABS.some(([k]) => k === named && (k !== 'approve' || hasApprove)
+                            && (k !== 'preview' || hasPreview)) ? named : defaultTab(lv, stNow);
   const key = JSON.stringify([lv.state, lv.liveness, lv.spend, lv.running, lv.phase, lv.publication,
+    (lv.preview || {}).revision || 0,
     // The stage of an approved operation (the header says it): its id and state, not its clock.
     ['current', 'state'].map(k => (lv.action_progress || {})[k]),
     (lv.delegation || []).map(n => [n.id, n.status, n.integrated]),
@@ -12407,6 +13038,8 @@ async function renderRun(id){
   const at = first ? null : readingPosition(th);
   const st = runState(lv);
   const pg = el('div', 'page');
+  const runSettings = typeof runAgentSettingsPanel === 'function' ? runAgentSettingsPanel(lv) : null;
+  if (runSettings) pg.append(runSettings);
   pg.append(runTabs(lv, st));
   th.textContent = ''; th.append(pg);
   // A running run's activity opens at its newest entry.
@@ -12515,6 +13148,9 @@ function nextForTask(s){
 // reset time), attached files, the Change task note, a finished conversation's next step, and what
 // blocks sending. Reads GET /api/planner again when its reading is stale.
 function updateComposer(){
+  if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.mainComposer();
+  $('#attach').disabled = false;
+  $('#file').disabled = false; $('#input').readOnly = false;
   const inp = $('#input'), send = $('#send'), hint = $('#hint'), box = $('#box'), done = $('#done');
   // Only a conversation has a composer. Setting up and running are not
   // conversations; their one decision is on the page.
@@ -12549,7 +13185,7 @@ function updateComposer(){
     // A new conversation with Designer (page/myworkflows.js): its own line, no repository needed.
     if (typeof designerComposer === 'function' && designerComposer(inp, send, hint)) return;
     if (plannerStale()) loadPlanner();
-    inp.placeholder = 'Describe what you want changed…';
+    inp.placeholder = 'A new idea, a small fix, a big what if…';
     const pl = plannerPicked(), line = $('#planner-line'); line.textContent = '';
     const po = plannerOpts || {}, where_ = po.anchor || '#agent-profiles/spec';
     // The model is changed where every agent's is: its profile.
@@ -12575,8 +13211,8 @@ function updateComposer(){
       const ta = planLimit(); if (ta) line.append(' · ', ta);
       // Nothing connected can run it: the connection comes first.
       if (!po.configured && !(po.connections || []).some(c => c.available)) {
-        const m = el('a', null, 'Open Model providers'); m.href = '#settings/providers'; m.id = 'planner-providers-link';
-        m.onclick = e => { e.preventDefault(); goSection('providers'); }; line.append(' · ', m); } }
+        const m = el('a', null, 'Open Model providers'); m.href = '#settings/models'; m.id = 'planner-providers-link';
+        m.onclick = e => { e.preventDefault(); goSection('models'); }; line.append(' · ', m); } }
     if (!meta.repo_chosen) {
       send.disabled = true;
       hint.textContent = 'Choose a repository first (step 2 above). Nothing is worked on until you do.';
@@ -12708,6 +13344,7 @@ $('#input').addEventListener('input', e => {
   e.target.style.height = Math.min(200, e.target.scrollHeight) + 'px';
   const where = whereNow(), d = drafts.get(where) || {};
   if (e.target.value) drafts.set(where, {...d, text: e.target.value}); else drafts.clear(where);
+  if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) window.HaskapNativeMac.mainInput(e.target.value);
 });
 $('#input').addEventListener('keydown', e => {
   // Not while an input method is composing: Enter there picks a candidate.
@@ -12874,6 +13511,7 @@ function filesBlockSend(where){
 // cleared (text typed meanwhile is kept) and the conversation drawn; not sent: the text, files and
 // reason stay.
 $('#send').onclick = async () => {
+  if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.sendMain();
   if ($('#send').dataset.mode !== 'send') { stopTurn(); return; }
   const inp = $('#input'), text = inp.value.trim();
   if (!text || sending || $('#send').disabled || filesBlockSend(whereNow())) return;
@@ -12976,20 +13614,20 @@ let streaming = false;
 // working bubble, one request at a time; when the turn is done, the conversation is read again and
 // drawn. Errors are ignored: the next call retries.
 async function pollStream(){
-  if (streaming || view.kind !== 'session') return;
+  if (document.hidden || streaming || view.kind !== 'session') return;
   const sid = view.id, s = sessionData.get(sid), tid = ((s || {}).turn || {}).id;
   if (!s || !s.in_flight || !tid) return;
   streaming = true;
   try {
     const d = turnDrafts.get(sid), same = d && d.turn === tid;
     const r = await api('/api/session/' + sid + '/stream?turn=' + encodeURIComponent(tid) + '&after=' + (same ? d.seq : 0));
-    if (!r || r.error || view.kind !== 'session' || view.id !== sid) return;
+    if (document.hidden || !r || r.error || view.kind !== 'session' || view.id !== sid) return;
     const cur = {turn: tid, seq: r.seq, text: r.text || '', done: r.done};
     const changed = !same || d.text !== cur.text;
     turnDrafts.set(sid, cur);
     if (changed) paintDraft(cur.text);
     if (r.done) { const s2 = await api('/api/session/' + sid);
-      if (view.kind === 'session' && view.id === sid) drawSession(s2); }
+      if (!document.hidden && view.kind === 'session' && view.id === sid) drawSession(s2); }
   } catch (e) { /* the two-second poll still runs */ } finally { streaming = false; }
 }
 // Draws the streamed draft in the working bubble, keeping the view at the
@@ -13013,10 +13651,11 @@ let offline = false, provPolled = 0, polling = false;
 // server is said once, in a banner, and cleared when it answers again. A slow poll does not stack:
 // a new call returns while one is still running.
 async function poll(){
-  if (polling) return;
+  if (document.hidden || polling) return;
   polling = true;
   try {
     await loadSidebar(true);
+    if (document.hidden) return;
     // What a connection can do changes when a call completes or is refused: the cards and the Task
     // Planner's line are read again from the local records (nothing is asked of a provider).
     if (document.getElementById('provider-cards') && !document.hidden && Date.now() - provPolled > 4000) { provPolled = Date.now(); await refreshRoutes('', null, true); }
@@ -13024,7 +13663,7 @@ async function poll(){
     if (view.kind === 'run') await renderRun(view.id);
     else if (view.kind === 'session') {
       const s = await api('/api/session/' + view.id);
-      if (view.kind === 'session' && view.id === s.session_id) {
+      if (!document.hidden && view.kind === 'session' && view.id === s.session_id) {
         const before = sessionData.get(s.session_id);
         if (!before || JSON.stringify([before.turns, before.status, before.turn, before.progress,
             before.spend_usd]) !== JSON.stringify([s.turns, s.status, s.turn, s.progress, s.spend_usd]))

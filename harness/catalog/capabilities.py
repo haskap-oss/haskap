@@ -157,7 +157,11 @@ class Capability:
     # Returns: The connection's model family.
     @property
     def family(self) -> str:
-        return self.facts.family
+        if self.facts.family:
+            return self.facts.family
+        from harness import providers
+
+        return providers.family_of(self.ref)
 
     # Returns: The connection's billing.
     @property

@@ -122,7 +122,7 @@ def test_a_composed_runs_finished_loop_rounds_are_done_and_its_research_handed_o
     got = _milestones(audit, [Round(1), Round(2), Round(3, gate_passed=False)])
     assert [got[f"round{n}"]["state"] for n in (1, 2, 3)] == [story.DONE] * 3
     assert got["research"]["state"] == story.PASSED
-    assert got["research"]["detail"] == "3 proposed, handed on as the plan of Long-horizon project"
+    assert got["research"]["detail"] == "3 proposed, handed on as the plan of Build in milestones"
     # Live, the latest round is still at work.
     live = _milestones(audit, [Round(1), Round(2), Round(3)], live=True)
     assert (live["round2"]["state"], live["round3"]["state"]) == (story.DONE, story.RUNNING)

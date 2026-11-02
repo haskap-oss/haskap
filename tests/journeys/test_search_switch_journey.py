@@ -10,7 +10,7 @@
 # change is the person's, made on the run page's resume and recorded before any
 # work (search_connection_changed: from, to, who, when, why); the resumed run's
 # definition selects the new connection while the earlier run keeps its own;
-# nothing finished is done again and Quality refinement goes on from the same
+# nothing finished is done again and Refine against a rubric goes on from the same
 # handed candidate; the earlier run's records are not touched; the resume
 # preview names the change.
 
@@ -78,7 +78,7 @@ def test_the_resumed_run_records_the_change_and_searches_on_the_new_connection(j
     assert o["status"] == "awaiting_approval", o
 
 
-# After the resume no research or Long-horizon build runs again and Quality refinement
+# After the resume no research or Long-horizon build runs again and Refine against a rubric
 # adopts the same handed candidate and commit.
 def test_nothing_finished_is_done_again_and_the_candidate_is_the_same(journey):
     first_dir, run_dir = journey["first_run_dir"], journey["run_dir"]

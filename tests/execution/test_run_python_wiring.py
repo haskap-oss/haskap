@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -63,7 +64,8 @@ def _events(audit, name):
 
 
 # A dependency the builder declares in requirements.txt is installed into the run's environment
-# before the gate runs the candidate's suite, and the install and the change are recorded.
+# before the gate runs the candidate's suite, even when the configured command names Haskap's
+# absolute base interpreter; the install and the change are recorded.
 def test_a_candidates_declared_dependency_is_installed_before_its_suite(config, tmp_path,
                                                                        env, monkeypatch):
     repo = tmp_path / "proj"
@@ -87,7 +89,7 @@ def test_a_candidates_declared_dependency_is_installed_before_its_suite(config, 
     monkeypatch.setattr(sdk_stages, "run_traced_role", builder)
     cfg = config.model_copy(update={"repo_path": repo, "worktree_root": tmp_path / "wt",
                                     "snapshot_root": tmp_path / "snapshots",
-                                    "test_command": "pytest -q"})
+                                    "test_command": f"{sys.executable} -m pytest -q"})
     stages = make_stages(config=cfg, config_path=tmp_path / "c.yaml", run_id="r",
                          audit=env["audit"], approaches=[APPROACH], ticket_id="T-1")
     build = asyncio.run(stages.build(TICKET, APPROACH, 1, "do it"))

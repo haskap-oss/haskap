@@ -15,7 +15,7 @@ Use for: PCB standoffs, spacers, washers, bushings, screw bosses on plates or in
 ```python
 import math
 
-from smlibpy import *
+from build123d import *
 
 PARAMS = dict(hex_af=5.5, h=10.0, tap_d=2.5, washer_od=7.0, washer_id=3.2, washer_t=0.5,
               plate_l=70.0, plate_w=50.0, plate_t=3.0, boss_d=7.0, boss_h=6.0, boss_pitch_x=58.0,
@@ -26,17 +26,19 @@ MIN = (Align.CENTER, Align.CENTER, Align.MIN)
 
 plate = Box(P["plate_l"], P["plate_w"], P["plate_t"], align=MIN)
 spots = GridLocations(P["boss_pitch_x"], P["boss_pitch_y"], 2, 2)
-plate += spots * Cylinder(P["boss_d"] / 2, P["boss_h"], align=MIN).translate(0, 0, P["plate_t"] - 0.01)
+plate += spots * Cylinder(P["boss_d"] / 2, P["boss_h"], align=MIN).translate((0, 0, P["plate_t"] - 0.01))
 plate -= spots * Cylinder(P["pilot_d"] / 2, 4 * (P["plate_t"] + P["boss_h"]))
-plate = plate.named("plate")
+plate.label = "plate"
 
 r_hex = P["hex_af"] / math.sqrt(3)
-standoff = RegularPolygon(r_hex, 6).extrude(P["h"]) - Cylinder(P["tap_d"] / 2, 3 * P["h"])
-standoff = standoff.translate(P["plate_l"] / 2 + 15, 0, 0).named("standoff")
-washer = Cylinder(P["washer_od"] / 2, P["washer_t"], align=MIN) - Cylinder(P["washer_id"] / 2, 3, align=MIN).translate(0, 0, -1)
-washer = washer.translate(P["plate_l"] / 2 + 15, 15, 0).named("washer")
+standoff = extrude(RegularPolygon(r_hex, 6), P["h"]) - Cylinder(P["tap_d"] / 2, 3 * P["h"])
+standoff = standoff.translate((P["plate_l"] / 2 + 15, 0, 0))
+standoff.label = "standoff"
+washer = Cylinder(P["washer_od"] / 2, P["washer_t"], align=MIN) - Cylinder(P["washer_id"] / 2, 3, align=MIN).translate((0, 0, -1))
+washer = washer.translate((P["plate_l"] / 2 + 15, 15, 0))
+washer.label = "washer"
 
-print("hex across flats", round(standoff.bbox().size.y, 3))
+print("hex across flats", round(standoff.bounding_box().size.Y, 3))
 PARTS = [plate, standoff, washer]
 ```
 

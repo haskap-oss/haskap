@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from harness.providers import accounts
@@ -39,7 +41,8 @@ pytestmark = [pytest.mark.browser,
 # Returns: the journey dict.
 @pytest.fixture
 def limited(journey, monkeypatch):
-    rts = world(RECORDS["standing"])
+    standing = {**RECORDS["standing"], "reset_at": time.time() + 3600}
+    rts = world(standing)
     monkeypatch.setattr(accounts, "routes", lambda cwd=None: rts)
     for d in ap.PROFILES:
         ap.clear(d.id)

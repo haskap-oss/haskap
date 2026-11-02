@@ -18,8 +18,8 @@
 #      part, the named multi-body assembly.step and assembly.json, into the record's exports/;
 #   2. a new process, running no source at all, re-opens those STEP files with the kernel and
 #      measures, validates and renders them.
-#      The re-opening uses the same kernel (SMLib, through smlibpy's own STEP reader), not an
-#      independent one: the record says so.
+#      The re-opening uses the same kernel (OCCT, through build123d's STEP reader), not an
+#      independent one: the record says so. The successful export also includes drawing.svg/pdf.
 # Then, here: the checks (CHECKS), the criteria whose words state a CAD fact
 # (harness.cad.criteria), and whether the exports the candidate itself holds (beside every
 # assembly.json in Haskap's format) are the ones its source makes; the record lists each one
@@ -56,24 +56,25 @@ DISPUTE = "dispute.json"
 DEFAULT_SOURCE = "cad/model.py"
 NAME = "CAD check"
 BY = "haskap:cad-check"
-REOPEN_KERNEL = "the same kernel (SMLib through smlibpy's STEP reader), not an independent one"
+REOPEN_KERNEL = "the same kernel (OCCT through build123d's STEP reader), not an independent one"
 # The checks, in order, with what each one shows.
 CHECKS = (
-    ("pinned_library", "The model's source uses Haskap's pinned CAD library (smlibpy)"),
+    ("pinned_library", "The model's source uses Haskap's pinned CAD library (build123d)"),
     ("source_runs", "The model's source runs and builds its parts"),
     ("nonempty", "Every part has geometry and volume"),
     ("one_solid_per_part", "Every part is one solid (separate parts are not fused)"),
     ("valid", "Every part is a valid closed solid"),
     ("export", "Haskap exported STEP files of every part and the assembly"),
+    ("drawing", "Haskap projected a parameter-linked engineering drawing as SVG and PDF"),
     ("reopen", "The exported STEP files re-open with the same parts, volumes and validity"),
     ("committed_exports", "The STEP files in the candidate are what its source makes"),
     ("cad_free_tests", "The candidate's tests do not import the CAD library"),
     ("criteria", "The task's CAD criteria hold on the re-opened geometry"),
 )
 # How far a part's volume may move when its STEP file is re-opened (relative): prismatic and
-# turned parts move by 1e-8 or less, a filleted and shelled freeform body by about 6e-6 (the
-# kernel integrates the re-read surfaces again); a changed feature moves it far more.
-REOPEN_TOL = 1e-5
+# turned parts move by 1e-8 or less; OCCT's knurled heat-set insert measures 1.7e-5 after its
+# surfaces are re-read. The 5e-5 bound covers that kernel integration noise, not a changed feature.
+REOPEN_TOL = 5e-5
 _PHASE_LIMITS = confined.Limits(cpu_seconds=240, memory_mb=4096, wall_seconds=300.0)
 
 
@@ -143,11 +144,11 @@ def find_source(tree: Path) -> tuple[str, str]:
     return (str(found[0].relative_to(tree)), "") if len(found) == 1 else ("", "")
 
 
-# The CAD library Haskap pins (built from checked source, harness.cad.install), and the
-# other CAD packages a model may not use: OCCT-based or LGPL kernels and their wrappers
-# (licence rule: no LGPL kernel), whatever is installed where.
-PINNED = "smlibpy"
-FOREIGN = frozenset({"cadquery", "cadquery_ocp", "ocp", "occ", "occt", "pythonocc", "build123d",
+# The CAD library Haskap pins (hash-locked official wheels, harness.cad.install). Direct OCP
+# and other kernels/wrappers stay outside the model-source contract; OCP is used only by the
+# trusted driver adapter and by build123d itself.
+PINNED = "build123d"
+FOREIGN = frozenset({"cadquery", "cadquery_ocp", "ocp", "occ", "occt", "pythonocc", "smlibpy",
                      "cq_warehouse", "cq_editor", "ocp_vscode", "freecad", "freecadgui",
                      "opencascade", "pyocct", "gmsh"})
 # Names a model source may not use to load code around the import system (runpy.run_path of
@@ -226,7 +227,7 @@ def _library(tree: Path, source: str) -> dict:
     other = sorted(n for n in names if n.lower() in FOREIGN)
     rule = (f"Haskap builds CAD models only with its pinned CAD library, {PINNED}, from "
             f"{source} through the CAD tools (cad_run, cad_measure, cad_render); other CAD "
-            "packages (cadquery, OCP, build123d, FreeCAD and the like) are not allowed")
+            "packages (cadquery, direct OCP, SMLib, FreeCAD and the like) are not allowed")
     if broken:
         return _check("pinned_library", False, f"{broken} does not parse as Python")
     if other:
@@ -250,7 +251,7 @@ _LOADERS = frozenset({"run_path", "spec_from_file_location", "SourceFileLoader",
 
 # Returns: Whether the Python file rel of tree runs the CAD library: it imports PINNED (itself
 #   or through the candidate's modules and files it runs by a plain path, _imports), names it
-#   in a loading call (pytest.importorskip("smlibpy")), or loads, by a path or name given as
+#   in a loading call (pytest.importorskip("build123d")), or loads, by a path or name given as
 #   a string, a file of the candidate that imports it (sources: their paths).
 def _runs_cad(tree: Path, rel: str, sources: Sequence[str]) -> bool:
     import ast
@@ -315,7 +316,7 @@ def _cad_free_tests(tree: Path, source: str, base: Path | None) -> dict:
 # CAD export files: never a builder's to write (Haskap's CAD check makes the STEP files from the
 # model's source; Haskap makes no other export).
 EXPORT_SUFFIXES = (".step", ".stp", ".stl", ".glb", ".3mf", ".brep", ".iges", ".igs", ".obj")
-# What a CAD step's builder is told before the task (its brief) and what a CAD design task
+# What a CAD step's builder is told before the task (its brief) and what a Design a CAD part task
 # says of its files (cad_ticket): one model source on the pinned library, run through the CAD
 # tools; Haskap exports, measures and keeps the STEP files.
 CONTRACT = (f"CAD CONTRACT (Haskap's; it comes before the task below and wins over any file "
@@ -333,7 +334,7 @@ CONTRACT = (f"CAD CONTRACT (Haskap's; it comes before the task below and wins ov
             "mark.")
 
 
-# Returns: (the ticket of a CAD design task as its CAD step works on it, the changes, one
+# Returns: (the ticket of a Design a CAD part task as its CAD step works on it, the changes, one
 #   sentence each): DEFAULT_SOURCE among its files to create; no other Python source and no
 #   CAD export among its files to create or change; no other CAD package among its external
 #   names; criteria evidence "measure" for a criterion the CAD check measures (its words take
@@ -549,6 +550,7 @@ def _geometry_checks(made: dict, seen: dict) -> list[dict]:
     invalid = [n for n, f in built.items() if not f.get("valid")]
     files = made.get("files") or []
     steps = [f for f in files if f["path"].endswith(".step")]
+    drawings = [f for f in files if f["path"] in ("drawing.svg", "drawing.pdf")]
     out = [_check("nonempty", not empty and bool(built), ("no geometry or no volume: "
                                                           + ", ".join(empty)) if empty else
                   f"{len(built)} part(s), each with volume"),
@@ -562,6 +564,9 @@ def _geometry_checks(made: dict, seen: dict) -> list[dict]:
            _check("export", len(steps) == len(built) + 1,
                   f"{len(steps)} STEP file(s): assembly.step and one per part",
                   files=[f["path"] for f in files])]
+    out.append(_check("drawing", len(drawings) == 2,
+                      "drawing.svg and drawing.pdf projected with parameter-linked dimensions"
+                      if len(drawings) == 2 else "the SVG/PDF engineering drawing was not generated"))
     if not seen.get("ok"):
         out.append(_check("reopen", False, "the exported files did not re-open: "
                           + str(seen.get("error") or "")[:600]))
@@ -831,6 +836,92 @@ def objective_entries(run_dir: Path, commit: str, candidate_id: str,
     return out
 
 
+# Returns the exact selectable assembly tree and geometry for one model version.
+def _selection(out: Path) -> list[dict]:
+    manifest_path = out / "exports" / "assembly.json"
+    measurements_path = out / MEASUREMENTS
+    if not manifest_path.is_file() or not measurements_path.is_file():
+        return []
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    measured = json.loads(measurements_path.read_text(encoding="utf-8"))
+    raw_parts = measured.get("parts") or ()
+    if isinstance(raw_parts, dict):
+        geometry = {str(p.get("name") or key): p for key, p in raw_parts.items()}
+    else:
+        geometry = {str(p.get("name") or ""): p for p in raw_parts}
+    pairs = list(measured.get("pairs") or ())
+    rows = []
+    for part in manifest.get("parts") or ():
+        name = str(part.get("name") or "")
+        rows.append({"name": name, "kind": "part", "parent": str(part.get("parent") or ""),
+                     "geometry": geometry.get(name) or {},
+                     "relations": [r for r in pairs if name in (r.get("a"), r.get("b"))]})
+    children: dict[str, list[str]] = {}
+    for row in [*(manifest.get("parts") or ()), *(manifest.get("assemblies") or ())]:
+        children.setdefault(str(row.get("parent") or ""), []).append(str(row.get("name") or ""))
+    for group in manifest.get("assemblies") or ():
+        name = str(group.get("name") or "")
+        rows.append({"name": name, "kind": "assembly", "parent": str(group.get("parent") or ""),
+                     "children": children.get(name) or []})
+    return rows
+
+
+# Records a successful CAD build's source, model, views and measurements in the shared journal.
+def _record_artifacts(engine, rec: dict, commit: str) -> None:
+    from harness.record import artifacts
+
+    if rec.get("state") != "passed":
+        return
+    out = record_dir(engine.run_dir, commit)
+    tree = str((rec.get("candidate") or {}).get("tree") or engine._tree_sha(commit))
+    source = str((rec.get("source") or {}).get("path") or "")
+    artifacts.record(engine.run_dir, name=source, kind="cad-source", step="build",
+                     store="candidate:" + source, commit=commit, tree=tree,
+                     sha256=str((rec.get("source") or {}).get("sha256") or ""))
+    source_id = artifacts.artifact_id(source, "cad-source", "build")
+    exports = {str(f.get("path") or ""): f for f in rec.get("exports") or ()}
+    model = next((f for p, f in exports.items() if p.endswith("assembly.step")), None)
+    if model is None:
+        return
+    store = str((out / str(model["path"])).relative_to(engine.run_dir))
+    model_row = artifacts.record(engine.run_dir, name="assembly.step", kind="cad-model",
+                                 step="build", store=store, commit=commit, tree=tree,
+                                 sha256=str(model.get("sha256") or ""), source_artifact=source_id,
+                                 source_version=1, parts=_selection(out), viewer=out.name)
+    for path, kind in (("exports/assembly.json", "cad-assembly"),):
+        export = exports.get(path)
+        if export is not None:
+            artifacts.record(engine.run_dir, name=Path(path).name, kind=kind, step="build",
+                             store=str((out / path).relative_to(engine.run_dir)), commit=commit,
+                             tree=tree, sha256=str(export.get("sha256") or ""),
+                             source_artifact=model_row["id"], source_version=model_row["latest_version"])
+    drawing_map = out / "exports" / "drawing-elements.json"
+    try:
+        elements = json.loads(drawing_map.read_text(encoding="utf-8")).get("elements") or []
+    except (OSError, ValueError):
+        elements = []
+    for path in ("exports/drawing.svg", "exports/drawing.pdf"):
+        export = exports.get(path)
+        if export is not None:
+            artifacts.record(engine.run_dir, name=Path(path).name, kind="cad-drawing", step="build",
+                             store=str((out / path).relative_to(engine.run_dir)), commit=commit,
+                             tree=tree, sha256=str(export.get("sha256") or ""),
+                             source_artifact=model_row["id"], source_version=model_row["latest_version"],
+                             elements=elements)
+    for view in rec.get("views") or ():
+        path = str(view.get("path") or "")
+        if path:
+            artifacts.record(engine.run_dir, name=Path(path).name, kind="cad-views", step="render",
+                             store=str((out / path).relative_to(engine.run_dir)), commit=commit,
+                             tree=tree, sha256=str(view.get("sha256") or ""),
+                             source_artifact=model_row["id"], source_version=model_row["latest_version"])
+    for path, kind in ((MEASUREMENTS, "cad-measurements"), (RECORD, "cad-validation")):
+        artifacts.record(engine.run_dir, name=path, kind=kind, step="check",
+                         store=str((out / path).relative_to(engine.run_dir)), commit=commit,
+                         tree=tree, source_artifact=model_row["id"],
+                         source_version=model_row["latest_version"])
+
+
 # The loop engine's protected CAD check step: checks the current candidate.
 # Inputs: engine is the loop engine (its doc's current candidate, _tree_at, _tree_sha, ticket,
 #   run_dir and facts).
@@ -856,4 +947,5 @@ def for_engine(engine) -> dict:
         "passed": rec.get("state") == "passed", "state": rec.get("state"), "commit": commit,
         "record": str(record_dir(engine.run_dir, commit).relative_to(engine.run_dir) / RECORD)
         if commit else ""}
+    _record_artifacts(engine, rec, commit)
     return rec

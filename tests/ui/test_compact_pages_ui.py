@@ -1,6 +1,6 @@
 # tests/ui/test_compact_pages_ui.py
-# Purpose: Checks in Chrome that two long pages stay short enough to use: Settings > Model
-#   providers on a phone folds each connection's models, web search and usage under one button
+# Purpose: Checks in Chrome that two long pages stay short enough to use: Models & usage's
+#   Model providers group on a phone folds each connection's models, web search and usage under one button
 #   (kept open across the page's redraws; all shown on a desktop), and Help shows one topic at a
 #   time with the list of topics, the topics before and after it, and every question reachable
 #   at its own address.
@@ -23,8 +23,9 @@ from tests.ui.test_quota_cards_ui import (
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 
 SHOTS = shots_folder("compact-pages")
-# Model providers on a 390 px phone: every connection within this height (it was over 6000 px).
-PHONE_PROVIDERS = 3000
+# Model providers on a 390 px phone: at most this height per connection, folded (the whole page
+# was over 6000 px for seven before folding).
+PHONE_PER_CONNECTION = 500
 # A Help page: at most this much text (the whole of Help was nearly 40 000 characters on one page).
 HELP_PAGE = 12000
 
@@ -45,7 +46,7 @@ def _open(w, tmp_path, width, address, ready):
 
 
 # On a phone each connection with models, web search or usage folds them under one button that
-# names them, and the page lists every connection within PHONE_PROVIDERS; an opened card stays
+# names them, and the page lists every connection within PHONE_PER_CONNECTION each; an opened card stays
 # open when the page draws its cards again. On a desktop everything shows, with no button.
 def test_model_providers_fold_their_details_on_a_phone(cards, tmp_path):  # noqa: F811
     page = _open(cards, tmp_path, 390, "/#settings/providers",
@@ -54,7 +55,7 @@ def test_model_providers_fold_their_details_on_a_phone(cards, tmp_path):  # noqa
         got = page.js(PROVIDERS)
         if SHOTS.parts:
             page.screenshot(SHOTS / "providers-phone.png", width=390)
-        assert got["height"] <= PHONE_PROVIDERS, got["height"]
+        assert got["cards"] and got["height"] <= PHONE_PER_CONNECTION * len(got["cards"]), (got["height"], len(got["cards"]))
         folded = [c for c in got["cards"] if c["toggle"]]
         assert len(folded) >= 4 and all(not c["details"] and c["toggle"][1] == "false" for c in folded), got
         claude = next(c for c in folded if c["id"] == "route-claude-code")

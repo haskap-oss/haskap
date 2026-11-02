@@ -4,13 +4,13 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # In [prepare, long-horizon, quality-refinement, browser-validation,
-# independent-review], Quality refinement is handed Long-horizon project's verified
+# independent-review], Refine against a rubric is handed Build in milestones's verified
 # candidate: the engine adopts it as the first version at its produce state, with no
 # producer call, no rebuild and no Documentation pass
 # (harness.loop.engine.Engine._adopts).
 # The preview draws that state as "Adopts candidate" (Haskap adopts the handed
 # candidate) with only the way on the engine takes; the producer still appears where it
-# runs (each revision), and a Quality refinement handed nothing still produces its own
+# runs (each revision), and a Refine against a rubric handed nothing still produces its own
 # first version.
 # HASKAP_TEST_SHOTS names a directory for the page's screenshot.
 
@@ -42,7 +42,7 @@ def _plan(world, stack):  # noqa: F811
     return g
 
 
-# In the composed plan, Quality refinement's produce state is a Haskap "Adopts
+# In the composed plan, Refine against a rubric's produce state is a Haskap "Adopts
 # candidate" check with no agent, no Documentation pass and one way on; the producer
 # appears only at revise.
 def test_the_composed_preview_draws_the_adoption_not_a_producer(world):  # noqa: F811
@@ -52,7 +52,7 @@ def test_the_composed_preview_draws_the_adoption_not_a_producer(world):  # noqa:
     assert (n["kind"], n["label"], n.get("haskap"), n["owner"]) == (
         "check", "Adopts candidate", True, "haskap")
     assert n["sub"] == "Haskap adopts the handed candidate"
-    assert not n["agent"] and not n["planned_model"] and "Long-horizon project" in n["detail"]
+    assert not n["agent"] and not n["planned_model"] and "Build in milestones" in n["detail"]
     # No Documentation pass on a build that does not happen.
     assert f"{PRODUCE}:documentation" not in nodes
     # Only the way on with the candidate: never "nothing was committed".
@@ -65,13 +65,13 @@ def test_the_composed_preview_draws_the_adoption_not_a_producer(world):  # noqa:
     # The builder runs where it does: each revision of the best version.
     rev = nodes["state:quality-refinement:revise"]
     assert rev["kind"] == "agent" and rev["label"] == "Builder" and rev["planned_model"]
-    # Every agent node drawn on Quality refinement is one that is asked.
+    # Every agent node drawn on Refine against a rubric is one that is asked.
     asked = {x["id"] for x in g["nodes"] if x["kind"] == "agent"
              and x["id"].startswith("state:quality-refinement:")}
     assert PRODUCE not in asked and "state:quality-refinement:revise" in asked
 
 
-# A Quality refinement with no stage before it keeps a Builder agent at produce, leading to
+# A Refine against a rubric with no stage before it keeps a Builder agent at produce, leading to
 # mechanical (the stall diagnosis is the engine's, not a step drawn).
 def test_a_quality_refinement_handed_nothing_still_produces_its_first_version(world):  # noqa: F811
     g = _plan(world, ["quality-refinement", "independent-review"])

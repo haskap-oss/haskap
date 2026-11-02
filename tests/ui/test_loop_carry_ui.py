@@ -24,7 +24,7 @@ def test_an_upstream_blocked_by_a_haskap_defect_is_said_as_haskaps(tmp_path, mon
     _repo, _a, _out, log, _seen = carry_tests._blocked_by_the_old_build(tmp_path, monkeypatch)
     info = composition.read(log.dir)
     assert info["defect_blocked"] is True
-    assert info["defect"].startswith("Long-horizon project was blocked by a Haskap defect, not by "
+    assert info["defect"].startswith("Build in milestones was blocked by a Haskap defect, not by "
                                      "its work (Haskap has no evidence path for AC3)")
     assert "Haskap could not hand" not in info["defect"]
     assert info["stopped"] is None          # not a chain the work stopped
@@ -49,7 +49,7 @@ def test_activity_says_what_was_carried_to_the_final_verdict(tmp_path):
     e = events.LedgerVerified(ticket_id="T-1", requirement_id="AC7", status="carried",
                               by="haskap:records", iteration=2, state_version=19,
                               due={"parts": ["review"], "shown": ["tests"],
-                                   "reason": "shown by Independent review in Quality refinement"})
+                                   "reason": "shown by Review independently in Refine against a rubric"})
     assert context_view.activity_words(e) == (
-        "AC7 carried open to the final verdict: shown by Independent review in Quality "
-        "refinement (tests shown here).")
+        "AC7 carried open to the final verdict: shown by Review independently in Refine against "
+        "a rubric (tests shown here).")

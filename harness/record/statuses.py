@@ -22,7 +22,11 @@ RESUMABLE: frozenset[str] = frozenset({"interrupted", "escalated_deadline",
                                       # outside a resume's approved plan
                                       "paused_scope",
                                       # an owner's Pause of a loop run (harness.loop)
-                                      "paused_by_owner"})
+                                      "paused_by_owner",
+                                      # a durable mid-workflow Person review
+                                      "awaiting_review",
+                                      # a Library limit can be raised or space freed
+                                      "storage_limit_reached"})
 # Resumable only with an approval of more budget bound to its checkpoint
 # (harness.record.checkpoints); the page offers approval, not a plain resume.
 RESUMABLE_WITH_APPROVAL: frozenset[str] = frozenset({"paused_budget", "paused_limit"})

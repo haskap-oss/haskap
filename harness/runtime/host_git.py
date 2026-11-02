@@ -25,6 +25,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -178,6 +179,13 @@ def on_path() -> str:
     found = shutil.which("git", path=os.environ.get("PATH", ""))
     if not found:
         raise FileNotFoundError("git is not installed")
+    if sys.platform == "darwin" and Path(found).resolve() == Path("/usr/bin/git"):
+        # /usr/bin/git is Apple's developer-tool selector. It writes an xcrun
+        # cache outside a confined call's declared paths. Use the real installed
+        # tool instead; git_binary still checks its normal minimum version.
+        actual = Path("/Library/Developer/CommandLineTools/usr/bin/git")
+        if actual.is_file() and os.access(actual, os.X_OK):
+            return str(actual)
     return found
 
 
@@ -250,13 +258,21 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
     from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
+    native = sys.platform == "darwin"
+    read_scope = [*readable, *own_git.read_roots()] if hidden else []
+    if native:
+        # Native policies deny reads by default. The caller chose this
+        # repository and every writable metadata root; do not follow its .git
+        # pointer to invent authority over another folder.
+        read_scope = [str(Path(repo).resolve()), *readable, *own_git.read_roots()]
     # Haskap's own git stays readable under a read scope that hides the toolchains.
     argv = confine.command([git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
                            [str(p) for p in writable], parent=os.getpid(), hidden=hidden,
-                           readable=[*readable, *own_git.read_roots()] if hidden else ())
+                           readable=read_scope)
     return subprocess.run(
         argv, capture_output=True, check=False, timeout=timeout,
         text=True, encoding="utf-8", errors="replace",
+        **({"cwd": str(Path(repo).resolve())} if native else {}),
         env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
              **_ISOLATED, **_transport_limits()})
 
@@ -265,13 +281,16 @@ def run_confined(repo: Path | str, *args: str, writable: Sequence[Path | str] = 
 # any encoding). Same confinement, errors and side effects as run_confined.
 def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | str] = (),
                        timeout: int = 600) -> subprocess.CompletedProcess:
-    from harness.runtime import confine, confine_check
+    from harness.runtime import confine, confine_check, own_git
 
     confine_check.require_confined("git")
+    native = sys.platform == "darwin"
     argv = confine.command([git_binary(), "-C", str(repo), *SAFE_CONFIG, *args],
-                           [str(p) for p in writable], parent=os.getpid())
+                           [str(p) for p in writable], parent=os.getpid(),
+                           readable=[str(Path(repo).resolve()), *own_git.read_roots()] if native else ())
     return subprocess.run(
         argv, capture_output=True, check=False, timeout=timeout,
+        **({"cwd": str(Path(repo).resolve())} if native else {}),
         env={**_without_git_vars(subprocess_env()), "GIT_TERMINAL_PROMPT": "0",
              **_ISOLATED, **_transport_limits()})
 

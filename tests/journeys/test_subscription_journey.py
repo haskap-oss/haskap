@@ -132,6 +132,13 @@ def _connect_plan(page):
     page.js("document.getElementById('plan-connect').click();"
             " await until(() => (document.getElementById('route-chatgpt')?.innerText || '').includes('owner@example.test'), 30000);"
             " await until(() => document.getElementById('plan-disconnect'), 15000); return 1")
+    # Back to Haskap's tab, as a person does: the sign-in tab left it in the background, where
+    # the page stops polling until it is shown again.
+    page.call("Page.bringToFront")
+    # Shown again, the page reads what changed meanwhile and draws the cards again; done before
+    # the next click, as it is long before a person's.
+    page.js("await until(() => !document.hidden); await new Promise(r => setTimeout(r, 1500));"
+            " await until(() => document.getElementById('plan-disconnect'), 15000); return 1")
     return before, page.js("return document.getElementById('route-chatgpt').innerText")
 
 

@@ -96,10 +96,10 @@ async function customAgents(fresh){
 }
 // Whether profile view p is a custom agent.
 const isCustomAgent = p => !!p && (p.custom === true || /^ca-[0-9a-f]+$/.test(p.id || ''));
-// A short confirmation, gone after a few seconds; announced too.
+// A short confirmation, gone after a few seconds (held while hovered: toastLife); announced too.
 function customNote(text){
   const t = el('div', 'toast'); t.setAttribute('role', 'status'); t.dataset.part = 'custom-note';
-  t.append(el('div', 'tb', text)); const box = $('#toasts'); if (box) box.append(t); setTimeout(() => t.remove(), 4000);
+  t.append(el('div', 'tb', text)); const box = $('#toasts'); if (box) box.append(toastLife(t, 4000));
 }
 // Sends method m with JSON body b to /api path p. Returns the answer, or {ok: false, error} when the
 //   server cannot be reached.
@@ -124,8 +124,8 @@ const myAgState = {tab: 'builtin'};
 // Create agent and Import beside the recommended-setup actions, and the compact form Create agent
 //   opens in place (Name, Short description, Start from: Blank or a built-in agent, whose tools
 //   it starts with). The new agent opens in its editor, in My agents.
-// Inputs: page is the overview, bar its actions row, rerender draws the page again.
-function myAgentsActions(page, bar, rerender){
+// Inputs: page is the overview, bar its actions row, rerender draws the page again; profiles is the current profile listing.
+function myAgentsActions(page, bar, rerender, profiles){
   const make = el('button', 'ghost', 'Create agent'); make.type = 'button'; make.id = 'agent-create';
   make.setAttribute('aria-expanded', 'false'); make.setAttribute('aria-controls', 'agent-create-form');
   const imp = el('button', 'ghost', 'Import'); imp.type = 'button'; imp.id = 'agent-import';
@@ -151,9 +151,14 @@ function myAgentsActions(page, bar, rerender){
     const does = el('p', 'myag-does'); does.id = 'agent-new-does';
     const defaults = (d.capabilities || []).filter(c => c.default).map(c => c.id);
     const chosen = () => (d.templates || []).find(x => x.id === from.value) || null;
-    // What it starts with: the tools of the agent it starts from, or the default ones.
+    const newSettings = {web_search: '', communication: '', interrupts: ''};
+    const settingControl = agentSettingsForm('agent-new-settings', newSettings, {setting_defaults: d.setting_defaults}, null,
+      {setting_choices: d.setting_choices, errorPrefix: 'agent-new'});
+    // What it starts with: the tools and profile defaults of the agent it starts from, or the defaults.
     const sayDoes = () => { const t = chosen(), caps = t ? t.capabilities || [] : defaults;
-      does.textContent = 'Starts with ' + (caps.length ? customAnd(caps.map(c => capName.get(c) || c)) : 'no tools') + '. You can change its tools next.'; };
+      does.textContent = 'Starts with ' + (caps.length ? customAnd(caps.map(c => capName.get(c) || c)) : 'no tools') + '. You can change its tools next.';
+      const base = t && ((profiles || []).find(p => p.id === t.id) || t);
+      settingControl.updateProfile(base || {setting_defaults: d.setting_defaults}); };
     from.onchange = sayDoes; from.setAttribute('aria-describedby', does.id);
     const name = el('input'); name.type = 'text'; name.id = 'agent-new-name'; name.maxLength = 60; name.autocomplete = 'off';
     const desc = el('input'); desc.type = 'text'; desc.id = 'agent-new-description'; desc.maxLength = 160; desc.autocomplete = 'off';
@@ -164,20 +169,26 @@ function myAgentsActions(page, bar, rerender){
     const no = el('button', 'ghost', 'Cancel'); no.type = 'button'; no.id = 'agent-new-cancel';
     const msg = el('span', 'aprof-status'); msg.setAttribute('role', 'status');
     const acts = el('div', 'myag-acts'); acts.append(go, no, msg);
-    form.append(fields, does, acts);
+    form.append(fields, does, settingControl, acts);
     sayDoes();
     no.onclick = () => { form.hidden = true; make.setAttribute('aria-expanded', 'false'); make.focus(); };
     go.onclick = async () => {
       customClearErrors(form);
       if (!name.value.trim()) return customShowErrors(form, 'agent-new', [{field: 'name', message: 'Give the agent a name.'}]);
       go.disabled = true; msg.textContent = 'Creating…';
-      const t = chosen(), body = {name: name.value.trim(), description: desc.value.trim()};
+      const t = chosen(), body = {name: name.value.trim(), description: desc.value.trim(),
+        communication: newSettings.communication, interrupts: newSettings.interrupts};
       if (t) Object.assign(body, {template: t.id, capabilities: [...(t.capabilities || [])], purpose: t.purpose || ''});
       else body.capabilities = defaults;
       const r = await customSend('/api/custom/agents', 'POST', body);
-      go.disabled = false;
-      if (!r.ok || !r.agent) { msg.textContent = ''; return customShowErrors(form, 'agent-new', customProblems(r, 'Not created.')); }
-      customAgentsData = null; myAgState.tab = 'mine'; customNote(r.agent.name + ' created. Choose its tools and models, then Save.');
+      if (!r.ok || !r.agent) { go.disabled = false; msg.textContent = ''; return customShowErrors(form, 'agent-new', customProblems(r, 'Not created.')); }
+      let webSaved = true;
+      if (newSettings.web_search) {
+        const wr = await post('/api/web-search/profile', {profile: r.agent.id, mode: newSettings.web_search}).catch(e => ({ok: false, error: String(e)}));
+        webSaved = !!wr.ok;
+      }
+      go.disabled = false; customAgentsData = null; myAgState.tab = 'mine';
+      customNote(r.agent.name + ' created. ' + (webSaved ? 'Choose its tools and models, then Save.' : 'Its Web search choice was not saved; choose it again in its editor.'));
       open('profiles', '', r.agent.id);
     };
     name.focus();
@@ -207,7 +218,7 @@ function myAgentsTabs(page, d, holder, drawGroups){
   // My agents: a row for each, then the records that cannot be used.
   const h = el('h3', 'sr-only', 'My agents'); h.id = 'aprof-group-my-agents';
   const ul = el('ul', 'aprows'); ul.id = 'my-agents-list'; ul.setAttribute('aria-labelledby', h.id);
-  for (const p of mineRows) ul.append(profileRow(p));
+  for (const p of mineRows) ul.append(profileRow(p, d.setting_choices));
   const empty = el('p', 'myag-empty', 'No agents of yours yet. Create one, duplicate a built-in agent, or import a file.'); empty.id = 'my-agents-empty';
   mine.append(h, ul, empty);
   // Records Haskap cannot use: an earlier build's agents, damaged files. Delete only. (The store
@@ -373,7 +384,7 @@ async function customExport(what, name){
 // Import: reads a file the person picks (JSON, at most 256 KB), asks POST /api/custom/import for its
 //   preview (what each agent can do; nothing written), then imports it on Import and opens what was
 //   made. An imported item has no model, Web search Off, project context Off and neither Web access
-//   nor Network in commands until the person sets them. A refused file says why, and nothing is
+//   Downloads set to Package registries until the person changes them. A refused file says why, and nothing is
 //   written.
 function customImport(trigger){
   const input = el('input'); input.type = 'file'; input.accept = 'application/json,.json'; input.hidden = true;
@@ -441,7 +452,7 @@ async function customImportFile(file, trigger){
 // Returns: the element, extended with more (the element for after the models), dirty(), reset(),
 //   save() (resolves to {ok} or {ok: false, problems}), reread() (reads the server's answer again
 //   after the models are saved) and ready (a promise resolved when drawn).
-function customAgentDetails(p, onChange){
+function customAgentDetails(p, onChange, settingChoices){
   const box = el('div', 'myag-det'); box.id = 'agent-details-' + p.id; box.dataset.part = 'custom-agent-details';
   // The fields, then the heading of the models below them (the editor's own picker).
   const form = el('div', 'myag-det'); const models = el('h4', 'myag-k', 'Models'); models.id = 'agent-models-h-' + p.id;
@@ -450,23 +461,31 @@ function customAgentDetails(p, onChange){
   notes.setAttribute('aria-live', 'polite');
   box.append(form, models, notes);
   // More, after the models: folded unless something in it is set. Its fields are drawn again with
-  // the rest; extra keeps what the editor puts there (Web search, Context management).
+  // the rest; extra keeps what the editor puts there (Context management).
   const moreBox = el('div', 'myag-det'); moreBox.id = 'agent-more-box-' + p.id; box.more = moreBox;
-  const more = el('details'); more.id = 'agent-' + p.id + '-more'; more.append(el('summary', null, 'More: inputs, outputs, limits, Web search and context'));
+  const more = el('details'); more.id = 'agent-' + p.id + '-more'; more.append(el('summary', null, 'More: inputs, outputs, limits and context'));
   const moreFields = el('div', 'myag-more'), extra = el('div', 'myag-more'); extra.dataset.part = 'custom-agent-more-extra';
   more.append(moreFields, extra); moreBox.append(more); box.moreExtra = extra;
   let saved = null, now = null, a = null, caps = [], kinds = [];
   const pre = 'agent-' + p.id;
-  box.dirty = () => !!saved && JSON.stringify(customRecordOf(now)) !== JSON.stringify(customRecordOf(saved));
+  box.dirty = () => !!saved && (JSON.stringify(customRecordOf(now)) !== JSON.stringify(customRecordOf(saved)) || now.web_search !== saved.web_search);
   box.reset = () => { if (saved) { now = JSON.parse(JSON.stringify(saved)); dEnd(); draw(); } };
   box.save = async () => {
     if (!box.dirty()) return {ok: true};
     customClearErrors(box); customClearErrors(moreBox);
     if (!String(now.name || '').trim()) { customShowErrors(box, pre, [{field: 'name', message: 'Give the agent a name.'}]); return {ok: false, shown: true}; }
-    const r = await customSend('/api/custom/agents/' + encodeURIComponent(p.id), 'PUT', customRecordOf(now));
+    const recordDirty = JSON.stringify(customRecordOf(now)) !== JSON.stringify(customRecordOf(saved));
+    const r = recordDirty ? await customSend('/api/custom/agents/' + encodeURIComponent(p.id), 'PUT', customRecordOf(now)) : {ok: true};
     if (!r.ok) { const ps = customProblems(r, 'Not saved.');
       customShowErrors(box, pre, ps); return {ok: false, shown: ps.some(x => x.field && document.getElementById(pre + '-' + String(x.field).replace(/[.[\]]+/g, '-').replace(/-$/, '') + '-err')), error: customWhyAll(r)}; }
-    a = r.agent || {...a, ...now}; saved = JSON.parse(JSON.stringify(a)); now = JSON.parse(JSON.stringify(saved)); customAgentsData = null;
+    const web = now.web_search;
+    if (web !== saved.web_search) {
+      const wr = await post('/api/web-search/profile', {profile: p.id, mode: web}).catch(e => ({ok: false, error: String(e)}));
+      if (!wr.ok) return {ok: false, error: 'Web search not saved: ' + sentence(wr.error || 'try again')};
+      p.web_search = {...(p.web_search || {}), mode: web};
+    }
+    a = r.agent || a; saved = JSON.parse(JSON.stringify(a)); now = JSON.parse(JSON.stringify(saved));
+    saved.web_search = web; now.web_search = web; customAgentsData = null;
     const h = document.getElementById('aprof-h-' + p.id); if (h) h.textContent = saved.name;
     dEnd(); draw();
     return {ok: true};
@@ -504,6 +523,7 @@ function customAgentDetails(p, onChange){
   const dActs = el('div', 'myag-acts'); dActs.append(dGo, dUndo);
   dBox.append(dField, dActs, dSt); drafting.append(dOpen, dBox);
   const TEXT_KEYS = ['description', 'purpose', 'instructions'];
+  const DRAFT_KEYS = [...TEXT_KEYS, 'communication', 'interrupts'];
   let before = null;
   // Sets the panel's state and says words (and, for no model, where to choose one).
   const dSay = (state, words) => {
@@ -524,8 +544,9 @@ function customAgentDetails(p, onChange){
       return;
     }
     if (!TEXT_KEYS.some(k => String(got[k] || '').trim())) { dSay('refused', 'Designer drafted no text from these notes. Change them, or write the text yourself.'); return; }
-    before = Object.fromEntries(TEXT_KEYS.map(k => [k, now[k] || '']));
+    before = Object.fromEntries(DRAFT_KEYS.map(k => [k, now[k] || '']));
     for (const k of TEXT_KEYS) now[k] = String(got[k] || '');
+    for (const k of ['communication', 'interrupts']) if (Object.prototype.hasOwnProperty.call(got, k)) now[k] = String(got[k] || '');
     draw(); if (onChange) onChange();
     const m = r.model || {}, n = r.requests || 0;
     dSay('done', 'Drafted by ' + (m.name || 'Designer') + (m.connection ? ' on ' + m.connection : '') + ' (' + n + (n === 1 ? ' request' : ' requests') + '). Check the fields below, then Save. Nothing is saved yet.');
@@ -567,6 +588,11 @@ function customAgentDetails(p, onChange){
     form.append(drafting, row,
       text('purpose', 'Purpose', 600, true, 2, 'How the Task Planner and Designer decide when to use this agent, and the job it is given.'),
       text('instructions', 'Instructions', 8000, true, 5, 'Added to this agent’s prompt for how it works. They never change its tools or permissions.'));
+    const settingProfile = {...p, effective_settings: a.effective_settings || p.effective_settings,
+      setting_defaults: a.setting_defaults || p.setting_defaults};
+    for (const key of AGENT_SETTING_KEYS) if (agentSettingValue(a[key])) settingProfile[key] = a[key];
+    form.append(agentSettingsForm(pre + '-settings', now, settingProfile, changed,
+      {setting_choices: settingChoices || (customAgentsData || {}).setting_choices, errorPrefix: pre}));
     // Its tools in the catalogue's groups and order (enforcement.CAPABILITY_GROUPS: Read,
     // Change, Run, Web, Project, See, Documents, CAD), each with its one-line summary.
     const th = el('h4', 'myag-k', 'Tools'); th.id = pre + '-tools-h';
@@ -674,7 +700,8 @@ function customAgentDetails(p, onChange){
     if (!a) { form.append(el('p', 'problem', 'The details of this agent could not be read' + (d.error ? ': ' + sentence(d.error) : '.'))); return; }
     caps = d.capabilities || [];
     kinds = (((w || {}).step_options || {}).kinds || d.kinds || d.artifacts || []).filter(k => k.id !== 'task');
-    saved = JSON.parse(JSON.stringify(a)); now = JSON.parse(JSON.stringify(a)); draw();
+    saved = JSON.parse(JSON.stringify(a)); now = JSON.parse(JSON.stringify(a));
+    saved.web_search = agentSettingValue(p.web_search) || 'auto'; now.web_search = saved.web_search; draw();
     const lead = document.querySelector('#agent-profile-' + CSS.escape(p.id) + ' .aprof-purpose');
     if (lead) lead.textContent = agentLead({...p, template: a.template});
   };
@@ -689,8 +716,9 @@ function customAgentDetails(p, onChange){
 // The fields of a custom agent record the editor sends (and compares), in a fixed order.
 function customRecordOf(a){
   if (!a) return null;
-  const keys = ['name', 'description', 'purpose', 'instructions', 'capabilities', 'inputs', 'inputs_note', 'outputs', 'outputs_note', 'limits'];
+  const keys = ['name', 'description', 'purpose', 'instructions', 'capabilities', 'communication', 'interrupts', 'inputs', 'inputs_note', 'outputs', 'outputs_note', 'limits'];
   const out = Object.fromEntries(keys.map(k => [k, a[k] === undefined ? null : a[k]]));
+  for (const k of ['communication', 'interrupts']) if (out[k] == null || typeof out[k] === 'object') out[k] = agentSettingValue(out[k]);
   if (Array.isArray(out.capabilities)) out.capabilities = [...out.capabilities].sort();
   return out;
 }

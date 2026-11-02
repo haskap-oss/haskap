@@ -41,6 +41,10 @@ branch in its working copy, as its working record. It is not an approval and
 the **Approve** tab never publishes it as it is. See
 [Publishing](workflows.md#candidate-commits-and-the-final-commit).
 
+**Communication.** The agent setting that controls what an agent can see from
+other agents: **Blind**, **Hand-offs** or **Shared board**. See
+[Web search, Communication and Interrupts](agents.md#web-search-communication-and-interrupts).
+
 **Connection.** One way to reach a provider, with its own credential, billing
 and **Use this connection** switch, on a card in **Settings > Model
 providers**. The connections are the Anthropic API, the Claude subscription,
@@ -73,6 +77,10 @@ candidate's tree on the run's base, with the approved message. See
 
 **Gate.** The deterministic checks that decide whether a candidate is ready.
 The gate makes no model call.
+
+**Interrupts.** The agent setting that controls how far an agent may interrupt
+the owner: **Silent**, **Notifies**, **Asks** or **Requests approval**. See
+[Web search, Communication and Interrupts](agents.md#web-search-communication-and-interrupts).
 
 **Lead, helper.** A lead is an agent that delegates work with the `delegate`
 tool. A helper is an agent that a lead starts. See [Delegation](workflows.md#delegation).
@@ -110,8 +118,8 @@ the connected subscriptions (**Apply recommended setup**). See
 **Request limit, task token limit.** The caps on the model requests and the
 tokens of a run. See [Billing and limits](billing-and-limits.md).
 
-**Review.** The blind check of a candidate by reviewers from another model
-family than its authors.
+**Review.** The check of a candidate by reviewers from another model family
+than its authors. Build review is Blind by default.
 
 **Role.** The responsibility that a step gives an agent in a workflow (for
 example writer, reviewer or coordinator). In a step, an agent does only what

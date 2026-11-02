@@ -106,7 +106,7 @@ def _built(env, repo, sha, cid="candidate-a", by_hand=()):
 
 # Returns a hand-off record from the long-horizon workflow naming candidate cid at sha.
 def _handed(sha, cid="c1-increment"):
-    return {"from": {"blueprint": "long-horizon", "index": 0, "name": "Long-horizon project"},
+    return {"from": {"blueprint": "long-horizon", "index": 0, "name": "Build in milestones"},
             "candidate": {"candidate_id": cid, "commit": sha}}
 
 

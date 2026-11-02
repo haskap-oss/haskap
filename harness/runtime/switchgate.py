@@ -36,6 +36,7 @@ import json
 import os
 import signal
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -1132,6 +1133,12 @@ def with_service(inner=None):
 
 # Returns: Every readable process's pid listed under its parent pid (from /proc).
 def _children() -> dict[int, list[int]]:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        out: dict[int, list[int]] = {}
+        for pid, st in macos_process.table().items():
+            out.setdefault(st["ppid"], []).append(pid)
+        return out
     out: dict[int, list[int]] = {}
     for d in os.listdir("/proc"):
         if not d.isdigit():
@@ -1148,6 +1155,10 @@ def _children() -> dict[int, list[int]]:
 # Returns: pid's start time (clock ticks since boot, /proc/<pid>/stat field 22), or None when
 #   it cannot be read.
 def _start_time(pid: int) -> str | None:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        st = macos_process.stat(pid)
+        return st["start"] if st else None
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
     except (OSError, IndexError):
@@ -1160,6 +1171,10 @@ def _start_time(pid: int) -> str | None:
 # Errors: None raised (ended processes and permission errors are ignored).
 def _kill_same(pid: int, start: str | None, sig: int = signal.SIGKILL) -> None:
     if start is None:
+        return
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        macos_process.send(pid, start, sig)
         return
     try:
         fd = os.pidfd_open(pid)
@@ -1180,6 +1195,15 @@ def _kill_same(pid: int, start: str | None, sig: int = signal.SIGKILL) -> None:
 # Waits up to wait seconds until pid is stopped, ended or gone (/proc/<pid>/stat state T, t, Z
 # or X): a process stopped while it was starting a child has that child by then.
 def _held(pid: int, wait: float = 0.5) -> None:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            st = macos_process.stat(pid)
+            if st is None or st["state"] in ("T", "Z", "X"):
+                return
+            time.sleep(0.002)
+        return
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         try:
@@ -1193,6 +1217,10 @@ def _held(pid: int, wait: float = 0.5) -> None:
 
 # Returns: True when pid has no process or is a zombie (its sockets are closed already).
 def _gone(pid: int) -> bool:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        st = macos_process.stat(pid)
+        return st is None or st["state"] in ("Z", "X")
     try:
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
     except OSError:
@@ -1222,7 +1250,7 @@ def kill_tree(proc, wait: float = 5.0) -> list[int]:
         fd, root = pinned
         try:
             with contextlib.suppress(OSError):
-                signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                run_control.signal_pin(fd, signal.SIGSTOP)
             _held(proc.pid)
             pids.append(proc.pid)
             starts = {proc.pid: root.start}

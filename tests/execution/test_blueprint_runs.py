@@ -226,7 +226,7 @@ def test_leads_that_never_delegate_are_recorded_as_not_meeting_the_workflow(run)
     gate = _events(recs, "gate")[-1]
     assert not gate["passed"] and "required_check:delegated_workflow" in gate["failures"], gate
     finding = next(f for f in gate["findings"] if f["check"] == "required_check:delegated_workflow")
-    assert "Implementation with helpers" in finding["detail"], finding
+    assert "Build" in finding["detail"], finding
     assert _events(recs, "ticket_outcome")[-1]["status"] != "awaiting_approval"
     g = run_graph.build(d)
     nodes = {n["id"]: n for n in g["nodes"]}
@@ -248,7 +248,7 @@ def test_a_plan_without_research_runs_no_research_call(run):
     assert [s["id"] for s in saved["steps"]][:3] == ["ticket", "test_design", "rounds"]
     assert not [r for r in _events(recs, "role_started") if r.get("role") == "rnd_compare"]
     skipped = [r for r in _events(recs, "stage_skipped") if r.get("stage") == "compare"]
-    assert skipped and "no Research and preparation" in skipped[0]["condition"]
+    assert skipped and "no Plan a change" in skipped[0]["condition"]
     assert not _events(recs, "approaches")
     # The test engineer's tests were written first and the builder built against them.
     assert _events(recs, "acceptance_tests")

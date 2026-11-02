@@ -1,4 +1,4 @@
-# cart-discount (synthetic loop fixture: Diagnose and repair)
+# cart-discount (synthetic loop fixture: Fix a bug)
 
 `repo/` is a tiny shopping cart with a seeded defect: `total()` floor-divides
 the percentage discount (`//`), so a discount with cents loses them (10% off

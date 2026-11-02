@@ -153,6 +153,11 @@ class Profile(BaseModel):
     instructions: str = ""
     # Where the Agent profiles page lists it (harness.runtime.agent_profiles).
     group: str = "Agents"
+    # The agent's own defaults; a workflow may override each for one step.
+    web_search: str = "auto"
+    downloads: str = "open"
+    communication: str = "handoffs"
+    interrupts: str = "silent"
 
     # Errors: Raises ValueError unless the id is lowercase letters, digits and
     #   hyphens (2 to 41 characters, starting with a letter).
@@ -234,6 +239,13 @@ class Profile(BaseModel):
             out.append("instances must satisfy 1 <= min <= max <= 4")
         if ex.specialist and not self.instructions.strip():
             out.append("instructions are required for a specialist")
+        from harness.catalog.agent_settings import TRAITS
+
+        for key in ("web_search", "downloads", "communication", "interrupts"):
+            value = getattr(self, key)
+            if value not in TRAITS[key].values:
+                out.append(f"{key} {value!r} is not a known value "
+                           f"(one of: {', '.join(TRAITS[key].values)})")
         return out
 
     # Returns: Everything the library page shows about the profile; the
@@ -263,6 +275,8 @@ class Profile(BaseModel):
             "authority_text": AUTHORITY[self.authority.kind],
             "instances": dict(self.instances), "accepts": list(self.accepts),
             "specialist": ex.specialist, "availability": ex.availability,
+            "downloads": self.downloads,
+            "communication": self.communication, "interrupts": self.interrupts,
         }
 
 
@@ -383,6 +397,8 @@ class Member(BaseModel):
     # profile's `runs` names (the dependency check, the escalation summary).
     part: Literal["required", "conditional"] = "required"
     why: str = ""
+    # Agent-setting parameters this workflow sets for the member; absent keys inherit.
+    parameters: dict[str, str] = Field(default_factory=dict)
 
 
 # The team a stack of blueprints compiles to; the docstring is the pydantic

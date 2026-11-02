@@ -4,6 +4,9 @@ name: Test engineer
 class: Test
 group: Checks
 executor: specialist.test_engineer
+web_search: auto
+communication: handoffs
+interrupts: silent
 purpose: Writes acceptance tests from the task requirements before implementation begins.
 useful_when: The definition of done names cases a builder's own test could miss.
 runs: Once, after research and before round 1.

@@ -184,7 +184,7 @@ class Agents(Protocol):
         ...
 
 
-# Whether a loop call is a confirming evaluation (CallRequest.blind: Quality refinement's
+# Whether a loop call is a confirming evaluation (CallRequest.blind: Refine against a rubric's
 # confirmation, "you are not shown earlier scores"). Such a call gets no run_records: the
 # run's records (loop/journal.jsonl, loop/artifacts, state/, the audit log, loop/report.md)
 # hold earlier evaluations in too many forms to hide reliably.

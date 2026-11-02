@@ -138,7 +138,7 @@ def design_issues(pre: Mapping, *, background: bool) -> list[str]:
             out.append(f"stage '{stage}' is chosen but {words}")
     if "background" in chosen and not background:
         out.append("stage 'background' is chosen but no sourced report was handed to this study "
-                   "(only Evidence-based research before it hands one)")
+                   "(only Research from sources before it hands one)")
     comp = [str(c) for c in pre.get("comparison") or ()]
     if "comparison" in chosen or comp:
         if len(set(comp)) < 2:

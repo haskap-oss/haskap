@@ -9,12 +9,12 @@
 # `harness run`, the API stand-ins); only the providers' answers are scripted. The repository is a
 # counter page (inline below: standard library, a Procfile) whose Add one link adds two and whose
 # README says only "A counter.":
-# * Research and preparation answers with three approaches (the stand-in's default research
-#   answer); Haskap hands its plan to Long-horizon project's milestone plan.
-# * Long-horizon project builds two milestones: M1 makes `next_count` add one (AC1), M2 makes the
+# * Plan a change answers with three approaches (the stand-in's default research
+#   answer); Haskap hands its plan to Build in milestones's milestone plan.
+# * Build in milestones builds two milestones: M1 makes `next_count` add one (AC1), M2 makes the
 #   page use it (AC2); each is verified by the protected acceptance tests on its commit. Its
 #   verdicts are its own: no review, no browser check, no gate.
-# * Haskap hands the verified candidate to Quality refinement, which adopts it (no rebuild), scores
+# * Haskap hands the verified candidate to Refine against a rubric, which adopts it (no rebuild), scores
 #   the README against the protected rubric, revises it once from that commit, confirms it, and its
 #   final verdict runs the shared checks on the final candidate only: the acceptance tests again,
 #   the browser worker's assertions in Chrome against the application Haskap starts from the
@@ -185,7 +185,7 @@ class Builds:
 # applies to (the task names the README): it reads README.md in its copy, then says why it is
 # already right for the change. The milestones change no behaviour the README describes
 # ("A counter."), and the revision's README already says how to start the page and what Add one
-# does; Quality refinement, not Documentation, rewrites the README against the rubric.
+# does; Refine against a rubric, not Documentation, rewrites the README against the rubric.
 # Returns: a Step, or None for any other request.
 def documentation(s: Seen):
     props = lj.finish_props(s)
@@ -286,7 +286,7 @@ def preferred(root: Path) -> dict:
         raise
 
 
-# The person presses Pause right after the hand-off, while Quality refinement scores the version it
+# The person presses Pause right after the hand-off, while Refine against a rubric scores the version it
 # adopted (its first step after it): the run stops at the next safe point; Resume goes on from
 # there, with nothing upstream asked, built or judged again and the finished score taken up.
 # Returns: both runs, the builds, the browser worker, the requests before the resume and the build
@@ -353,7 +353,7 @@ def kill_at_handoff(root: Path) -> dict:
         raise
 
 
-# Long-horizon project's builder never commits its milestone: the loop stops without a verified
+# Build in milestones's builder never commits its milestone: the loop stops without a verified
 # candidate, and the chain stops with it.
 # Returns: the world, run id and directory, the builds and the browser worker.
 def upstream_blocked(root: Path) -> dict:

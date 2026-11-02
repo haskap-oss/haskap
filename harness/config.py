@@ -390,6 +390,10 @@ class PipelineConfig(BaseModel):
     # or a custom agent in that role is not permitted to use it. From a
     # compiled definition only; never from a file, left out of dumps.
     project_context_withheld: tuple[str, ...] = Field(default=(), exclude=True)
+    # Engine role -> effective Communication, used to select each review's packet.
+    review_communication: dict[str, str] = Field(default_factory=dict, exclude=True)
+    # Slot/agent id -> the effective settings recorded on the definition.
+    effective_agent_settings: dict[str, dict] = Field(default_factory=dict, exclude=True)
 
 
     # Makes runs_root and worktree_root absolute through harness.paths.resolve(),
@@ -564,7 +568,7 @@ def _spread_reviewers_setting() -> bool:
         from harness.runtime import agent_profiles
 
         return agent_profiles.spread_reviewers()
-    except Exception:
+    except Exception:  # noqa: BLE001 - any failure reads as off, the safe default (above)
         return False
 
 
@@ -640,7 +644,8 @@ def load_config(
     if "variant_instructions" in raw:
         raise ValueError(f"{path}: variant_instructions come from a run's workflow definition "
                          "(its variants), not from a configuration file")
-    for key in ("stage_purposes", "project_context_withheld"):
+    for key in ("stage_purposes", "project_context_withheld", "review_communication",
+                "effective_agent_settings"):
         if key in raw:
             raise ValueError(f"{path}: {key} comes from a run's workflow definition, not from "
                              "a configuration file")

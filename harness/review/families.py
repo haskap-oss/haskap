@@ -44,6 +44,12 @@ def model_family(model: str) -> str:
         return UNKNOWN_FAMILY
 
     segments = [s for s in model.split("/") if s.strip()]
+    if not segments:
+        return UNKNOWN_FAMILY
+    # The aggregator does not train the weights. An unknown organisation
+    # stays unknown even if its model name happens to contain "gpt".
+    if segments[0].lower() == "openrouter":
+        return _ALIASES.get(_normalise(segments[1]), UNKNOWN_FAMILY) if len(segments) == 3 else UNKNOWN_FAMILY
     # A provider route Haskap declares (harness.providers) names its models'
     # family: Kimi Code's aliases and Kimi Platform's ids are both Moonshot's,
     # whatever the alias looks like. A different route is not a different

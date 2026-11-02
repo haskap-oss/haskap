@@ -1,0 +1,80 @@
+# Haskap runs in a real Linux kernel at the Mac's own architecture (aarch64
+# on Apple Silicon, x86_64 on Intel) on Apple's Virtualization.framework, with
+# no CPU emulation. The launcher adds the guest's arch: when it renders this
+# template. Do not replace this with Rosetta/binfmt emulation: the application
+# needs Linux Landlock, seccomp, and namespace syscalls of a native kernel.
+minimumLimaVersion: "2.0.0"
+vmType: vz
+
+# The launcher resolves exactly one SHA256-pinned Ubuntu 26.04 image from
+# this installed Lima template, removing unchecked fallback URLs before
+# creation. Import images only, without Lima's default host-home mount.
+base:
+  - template:_images/ubuntu-26.04
+
+cpus: 4
+memory: 4GiB
+disk: 32GiB
+mounts: []
+
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+  forwardX11: false
+
+containerd:
+  system: false
+  user: false
+
+# Forward only Haskap's selected port. The launcher renders the two 8765
+# values when a different port is requested on first creation.
+# The final rule prevents Lima's implicit all-ports localhost forwarding.
+portForwards:
+  - guestIP: "127.0.0.1"
+    guestPort: 8765
+    hostIP: "127.0.0.1"
+    hostPort: 8765
+    proto: tcp
+  - guestIP: "0.0.0.0"
+    # Every guest address, not only listeners bound to 0.0.0.0 (Lima 2.2
+    # otherwise fills true for this guestIP and loopback services escape).
+    guestIPMustBeZero: false
+    guestPort: 0
+    hostIP: "127.0.0.1"
+    proto: any
+    ignore: true
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      if ! command -v docker >/dev/null 2>&1; then
+        apt-get update
+        apt-get install -y --no-install-recommends docker.io ca-certificates
+      fi
+      # Ubuntu's global AppArmor user-namespace restriction also applies to
+      # unconfined containers. Allow nested bubblewrap in this dedicated VM
+      # only; no macOS security setting or unrelated Lima VM is changed.
+      if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+        printf '%s\n' 'kernel.apparmor_restrict_unprivileged_userns=0' > /etc/sysctl.d/60-haskap-userns.conf
+        sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      fi
+      systemctl enable --now docker
+
+probes:
+  - mode: readiness
+    description: Docker running in the native Linux guest
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      case "$(uname -m)" in x86_64 | aarch64) ;; *) exit 1 ;; esac
+      sudo docker info >/dev/null
+    hint: |
+      Inspect the VM with limactl shell haskap. Docker must be running.
+      The desktop doctor also checks Landlock and bubblewrap before use.
+
+message: |
+  Haskap's private Linux VM is ready. Run setup-macos.sh to start the app.
+  Application data is retained in this VM; stopping Haskap does not delete it.

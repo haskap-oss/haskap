@@ -1,18 +1,10 @@
-"""Parse short human durations into seconds."""
+# scripts/trial/template/durations.py
+# Purpose: Compatibility entry point for the optional developer tool in dev/tools/trial/template/durations.py.
+# Used by: Existing development commands and source-checkout tests.
+from pathlib import Path as _DeveloperPath
 
-import re
-
-_UNITS = {"h": 3600, "m": 60, "s": 1}
-_SINGLE = re.compile(r"^(\d+)([hms])$")
-
-
-def parse_duration(text: str) -> int:
-    """Seconds in ``text``, such as "45s", "2m" or "1h".
-
-    Raises ValueError for anything else.
-    """
-    match = _SINGLE.match(text.strip().lower())
-    if not match:
-        raise ValueError(f"not a duration: {text!r}")
-    amount, unit = match.groups()
-    return int(amount) * _UNITS[unit]
+_developer_source = _DeveloperPath(__file__).resolve().parents[3] / "dev/tools/trial/template/durations.py"
+if not _developer_source.is_file():
+    raise ImportError("Optional Haskap developer tools are missing. Install the matching DeveloperTools archive into this source folder.")
+__file__ = str(_developer_source)
+exec(compile(_developer_source.read_bytes(), __file__, "exec"), globals(), globals())

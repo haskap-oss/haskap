@@ -79,7 +79,9 @@ _SWAPPED = {"builder", "research"}
 # Documentation works on a builder's candidate.
 _AFTER = {"independent-review": {"coordinator": ("reviewer-security", "reviewer-architecture")},
           "implement": {"documentation": ("builder",)},
-          "implement-delegated": {"documentation": ("builder",)}}
+          "implement-delegated": {"documentation": ("builder",)},
+          "implement-collaborate": {"documentation": ("builder",)},
+          "implement-compete": {"documentation": ("builder",)}}
 # Words a draft or an import may use for what is Haskap's, not a stage.
 _APPROVAL_WORDS = frozenset({"approve", "approval", "human-approval", "publish", "merge", "push",
                              "release"})
@@ -103,6 +105,15 @@ class CustomWorkflowError(ValueError):
 
 # ------------------------------------------------------------------ the record
 
+# Agent settings a workflow sets for one role or step. None inherits the agent profile.
+class AgentParametersIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    web_search: Literal["auto", "on", "off"] | None = None
+    communication: Literal["blind", "handoffs", "board"] | None = None
+    interrupts: Literal["silent", "notifies", "asks", "approval", "approve_all"] | None = None
+    reason: StrictStr = Field(default="", max_length=200)
+
+
 # One stage as a person, a draft or an import gives it: a whole built-in workflow. Unknown
 # keys are refused.
 class StageIn(BaseModel):
@@ -117,6 +128,7 @@ class StageIn(BaseModel):
     loop_bounds: dict[StrictStr, StrictInt] = Field(default_factory=dict)
     # The order the person or the draft gave the stage's roles (checked, never applied).
     role_order: list[StrictStr] = Field(default_factory=list)
+    parameters: dict[StrictStr, AgentParametersIn] = Field(default_factory=dict)
 
 
 # An artifact an agent step takes: its kind (harness.workflow.artifacts) and where it comes
@@ -166,16 +178,30 @@ class AgentStepIn(BaseModel):
     with_: StrictStr = Field(default="", alias="with")
     when: StrictStr = ""
     repeat: RepeatIn | None = None
+    parameters: AgentParametersIn = Field(default_factory=AgentParametersIn)
+
+
+# A durable Person review between steps: viewable inputs in, annotations and a decision out.
+class PersonStepIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    type: Literal["human"]
+    id: StrictStr
+    label: StrictStr = "Person review"
+    purpose: StrictStr = ""
+    inputs: list[InputRef] = Field(default_factory=list)
+    of: StrictStr = ""
+    revisions: StrictInt = 1
+    when: StrictStr = ""
 
 
 # Returns: The type of a stage as given ("workflow" when it names none).
 def _stage_type(v: Any) -> str:
     t = v.get("type") if isinstance(v, dict) else getattr(v, "type", None)
-    return t if t in ("workflow", "agent") else "workflow"
+    return t if t in ("workflow", "agent", "human") else "workflow"
 
 
-Stage = Annotated[Annotated[StageIn, Tag("workflow")] | Annotated[AgentStepIn, Tag("agent")],
-                  Discriminator(_stage_type)]
+Stage = Annotated[Annotated[StageIn, Tag("workflow")] | Annotated[AgentStepIn, Tag("agent")] |
+                  Annotated[PersonStepIn, Tag("human")], Discriminator(_stage_type)]
 
 
 # The workflow's settings: Web research and project context may only be turned off;
@@ -460,6 +486,7 @@ def _merged(body: dict, i: int, j: int) -> dict:
         if a.get(k) is None and b.get(k) is not None:
             a[k] = b[k]
     a["loop_bounds"] = {**(b.get("loop_bounds") or {}), **(a.get("loop_bounds") or {})}
+    a["parameters"] = {**(b.get("parameters") or {}), **(a.get("parameters") or {})}
     a["role_order"] = []
     return _without_stage(out, j)
 
@@ -468,6 +495,12 @@ def _merged(body: dict, i: int, j: int) -> dict:
 #   fixes.
 def _data(body: WorkflowBody) -> dict:
     return body.model_dump(mode="json", by_alias=True)
+
+
+# Returns: Only the agent settings a workflow actually sets, plus their optional reason.
+def _parameter_data(parameters: AgentParametersIn) -> dict:
+    return parameters.model_dump(mode="json", exclude_none=True,
+                                 exclude={"reason"} if not parameters.reason else set())
 
 
 # ------------------------------------------------------------------ the validator
@@ -550,7 +583,7 @@ def _check(body: WorkflowBody, *, config, config_path, rts, for_run: bool, capab
     if not body.stages:
         out.append(_p(None, "stages", "Add a step to start."))
         return out, notes, None
-    if any(isinstance(s, AgentStepIn) for s in body.stages):
+    if any(isinstance(s, AgentStepIn | PersonStepIn) for s in body.stages):
         if body.settings.approval != "required":
             fixed = copy.deepcopy(data)
             fixed["settings"]["approval"] = "required"
@@ -722,6 +755,10 @@ def _stage_problems(i: int, s: StageIn, b, data: dict, config) -> list[dict]:
     out = []
     roles = {r.profile: r for r in _roles(b)}
     report = "build" not in b.workflows
+    for role in s.parameters:
+        if role not in roles:
+            out.append(_p(i, f"stages[{i}].parameters.{role}",
+                          f"{b.name} has no {agent_name(role)} role."))
     for key, value in s.agents.items():
         field = f"stages[{i}].agents.{key}"
         unset = copy.deepcopy(data)
@@ -831,11 +868,14 @@ def _agent_problems(i: int, field: str, b, r, value: str, data: dict, unset: dic
     if swap is not None and swap[0] == r.profile and value == swap[1]:
         fixed = copy.deepcopy(unset)
         fixed["stages"][i]["workflow"] = swap[2]
-        # The workflow's Use helpers option (blueprints.OPTIONS): its part is the stage's
-        # workflow.
-        return [_p(i, field, f"A {d.name} runs with {b.name}'s Use helpers option. Turn it on "
-                             "for this stage.",
-                   _fix("set", "Use helpers", fixed, stage=i))]
+        option = next((o for o in bp_mod.OPTIONS.get(b.id, ()) if swap[2] in bp_mod.option_parts(o)
+                       or any(swap[2] in (c.get("legacy") or ()) for c in o.get("choices") or ())), None)
+        choice = next((c for c in (option or {}).get("choices") or ()
+                       if swap[2] == c["part"] or swap[2] in (c.get("legacy") or ())), None)
+        label = choice["label"] if choice else (option or {}).get("label", "Use helpers")
+        said = f"{option['label']} = {label}" if choice else label
+        return [_p(i, field, f"A {d.name} runs with {b.name}'s {said}. Select it for this stage.",
+                   _fix("set", label, fixed, stage=i))]
     allowed = [x["id"] for x in choices(b, r)]
     if value in allowed:
         return []
@@ -1020,6 +1060,7 @@ def _host_problems(c, capabilities: set, body: WorkflowBody) -> list[dict]:
 #   roles (and who fills each), what each uses and makes, conditions and options, and
 #   Haskap's fixed steps.
 def _plan(body: WorkflowBody, c, by_id: dict) -> dict:
+    from harness.catalog import agent_settings
     from harness.workflow import blueprints as bp_mod
 
     bps = _bps()
@@ -1031,9 +1072,13 @@ def _plan(body: WorkflowBody, c, by_id: dict) -> dict:
         roles = []
         for r in _roles(b):
             value = s.agents.get(r.profile) or (r.lead or r.profile)
+            declared = {**r.parameters, **_parameter_data(s.parameters.get(
+                r.profile, AgentParametersIn()))}
             roles.append({"role": r.profile, "label": role_name(b, r), "agent": value,
                           "agent_name": agent_name(value), "custom": value.startswith("ca-"),
-                          "fixed": bool(r.lead), "when": r.conditional_why})
+                          "fixed": bool(r.lead), "when": r.conditional_why,
+                          "parameters": declared,
+                          "agent_settings": agent_settings.workflow_view(value, declared)})
         uses = []
         for p in b.inputs:
             w = made.get(p.artifact)
@@ -1085,6 +1130,7 @@ def options_of(b, config=None) -> dict:
 # Returns: What the editor offers for every blueprint: its name, kind, roles with their
 #   choices, options, and what it uses and makes.
 def stage_options(config=None) -> dict:
+    from harness.catalog import agent_settings
     from harness.workflow import blueprints as bp_mod
 
     out = {}
@@ -1095,6 +1141,8 @@ def stage_options(config=None) -> dict:
         roles = [{"profile": r.profile, "name": role_name(b, r), "lead": r.lead,
                   "fixed": bool(r.lead),
                   "why": ("Runs with helpers: its agent leads them." if r.lead else ""),
+                  "parameters": dict(r.parameters),
+                  "agent_settings": agent_settings.workflow_view(r.lead or r.profile, r.parameters),
                   "choices": choices(b, r)} for r in _roles(b)]
         out[bid] = {"name": b.name, "short": b.short or b.name, "kind": kind,
                     "workflows": list(b.workflows), "roles": roles, **options_of(b, config),
@@ -1105,8 +1153,11 @@ def stage_options(config=None) -> dict:
                     # A part of a workflow (bp_mod.PARTS): the workflow it belongs to ("" for
                     # Haskap's independent reviews); a workflow: its options.
                     **({"part": bp_mod.PARTS[bid]} if bid in bp_mod.PARTS else {}),
-                    "options": [{"id": o["id"], "label": o["label"], "part": o["part"],
-                                 "lead": bool(o.get("lead"))}
+                    "options": [{"id": o["id"], "label": o["label"],
+                                 "part": bp_mod.selected_part(o, ()), "lead": bool(o.get("lead")),
+                                 **({"choices": [{k: c[k] for k in ("id", "label", "part")}
+                                                 for c in o["choices"]]}
+                                     if o.get("choices") else {})}
                                 for o in bp_mod.OPTIONS.get(bid, ())]}
     return out
 
@@ -1182,8 +1233,13 @@ def _default_outputs(mode: str) -> list[dict]:
 
 
 # Returns: The inputs a step takes when it declares none: the task, and what the work step
-#   before it made (a review: what the step it reviews made).
-def _default_inputs(s: AgentStepIn, before: AgentStepIn | None, made: dict) -> list[dict]:
+#   before it made (a review or Person review: what the step it reviews made).
+def _default_inputs(s: AgentStepIn | PersonStepIn,
+                    before: AgentStepIn | PersonStepIn | None, made: dict) -> list[dict]:
+    if isinstance(s, PersonStepIn):
+        src = s.of or (before.id if before is not None else "")
+        return [{"kind": o["kind"], "from": src, "required": o.get("required", True)}
+                for o in made.get(src) or ()]
     out = [{"kind": "task", "from": "task", "required": True}]
     src = s.of if s.do == "review" and s.of else (before.id if before is not None else "")
     for o in made.get(src) or ():
@@ -1193,9 +1249,9 @@ def _default_inputs(s: AgentStepIn, before: AgentStepIn | None, made: dict) -> l
 
 # Returns: The step a step runs alongside, resolved to the first step of its group ("" when
 #   it runs on its own).
-def _group_of(steps: list[AgentStepIn], k: int) -> str:
+def _group_of(steps: list[AgentStepIn | PersonStepIn], k: int) -> str:
     s = steps[k]
-    if not s.with_ or k == 0:
+    if not getattr(s, "with_", "") or k == 0:
         return s.id
     prev = steps[k - 1]
     head = _group_of(steps, k - 1)
@@ -1204,7 +1260,7 @@ def _group_of(steps: list[AgentStepIn], k: int) -> str:
 
 # Checks the whole workflows of a body that also has agent steps: each a known workflow,
 # once; the steps one section with the workflows before or after it, never between them;
-# Haskap's build workflows (Implementation, Tests first) refused with why (they run as the
+# Haskap's build workflows (Build, Write tests first) refused with why (they run as the
 # build pipeline, which does not run in a plan of loops); each block's own role choices.
 # Returns: ({workflow id: (stage index, StageIn, Blueprint)}, problems).
 def _block_problems(body: WorkflowBody, data: dict, idx: list[int], config):
@@ -1237,7 +1293,7 @@ def _block_problems(body: WorkflowBody, data: dict, idx: list[int], config):
                 and b.id not in bp_mod.SERVICES:
             out.append(_p(i, f, (
                 f"{b.name} runs as Haskap's build workflow, which does not run with agent steps "
-                "in one run. Use Long-horizon project (it builds from a plan) or an agent step "
+                "in one run. Use Build in milestones (it builds from a plan) or an agent step "
                 "that changes files.")))
             continue
         out += _stage_problems(i, s, b, data, config)
@@ -1285,8 +1341,8 @@ def _steps_check(body: WorkflowBody, data: dict, out: list[dict], notes: list[st
     from harness.loop import spec as loop_spec
     from harness.workflow import artifacts, composed
 
-    idx = [i for i, s in enumerate(body.stages) if isinstance(s, AgentStepIn)]
-    steps: list[AgentStepIn] = [body.stages[i] for i in idx]
+    idx = [i for i, s in enumerate(body.stages) if isinstance(s, AgentStepIn | PersonStepIn)]
+    steps: list[AgentStepIn | PersonStepIn] = [body.stages[i] for i in idx]
     blocks, block_out = _block_problems(body, data, idx, config)
     out += block_out
     if len(steps) > composed.MAX_STEPS:
@@ -1308,6 +1364,36 @@ def _steps_check(body: WorkflowBody, data: dict, out: list[dict], notes: list[st
         i = idx[k]
         f = f"stages[{i}]"
         n = i + 1
+        if isinstance(s, PersonStepIn):
+            who = s.label.strip() or "Person review"
+            facts[s.id] = {"mode": "human", "name": who}
+            made[s.id] = [{"kind": "annotations", "path": ""}]
+            if not s.inputs and not s.of:
+                out.append(_p(i, f"{f}.inputs", "Person review needs a viewable input or an "
+                                               "earlier step to review.", step=s.id))
+            for j, ref in enumerate(s.inputs):
+                if not artifacts.viewable(ref.kind):
+                    out.append(_p(i, f"{f}.inputs[{j}].kind",
+                                  "A Person review takes viewable artifacts.", step=s.id))
+                if ref.from_ != "task" and (ref.from_ not in pos or pos[ref.from_] >= i):
+                    out.append(_p(i, f"{f}.inputs[{j}].from",
+                                  "Person review inputs come from an earlier step.", step=s.id))
+                elif ref.from_ in made and not any(
+                        artifacts.satisfies(o["kind"], ref.kind) for o in made[ref.from_]):
+                    out.append(_p(i, f"{f}.inputs[{j}].kind",
+                                  f"Step {ref.from_} does not make this input.", step=s.id))
+            if s.of and (s.of not in pos or pos[s.of] >= i):
+                out.append(_p(i, f"{f}.of", "Send back must name an earlier step.", step=s.id))
+            elif s.of and not any(artifacts.viewable(o["kind"]) for o in made.get(s.of, [])):
+                out.append(_p(i, f"{f}.of", "Send back must name a step with a viewable output.",
+                              step=s.id))
+            if not 0 <= s.revisions <= composed.MAX_REVISIONS:
+                out.append(_p(i, f"{f}.revisions", "Revisions must be from 0 to "
+                                                   f"{composed.MAX_REVISIONS}.", step=s.id))
+            if s.when and s.when not in composed.CONDITIONS:
+                out.append(_p(i, f"{f}.when", f"{s.when!r} is not a condition Haskap has.",
+                              step=s.id))
+            continue
         if len(s.label) > LABEL_MAX:
             out.append(_p(i, f"{f}.label", f"A step's name can be at most {LABEL_MAX} "
                                            "characters.", step=s.id))
@@ -1563,6 +1649,11 @@ def _run_checks(body: WorkflowBody, out: list[dict], notes: list[str], plan, *, 
                     # the person gives them; a workflow carries none.
                     found = [p for p in v4.availability_problems(definition, rts)
                              if getattr(p, "path", "") not in _START_ONLY]
+    from harness.catalog import agent_settings
+
+    with _using(params):
+        notes += [w["message"] for w in agent_settings.attach(params)["review_warnings"]
+                  if w["message"] not in notes]
     bps = _bps()
     for p in found:
         out.append(_from_definition(p, params, body, bps, for_run))
@@ -1599,7 +1690,7 @@ def compile_steps(body: WorkflowBody) -> list[dict]:
 
     out: list[dict] = []
     made: dict[str, list[dict]] = {}
-    before: AgentStepIn | None = None
+    before: AgentStepIn | PersonStepIn | None = None
     bps = _bps()
     # What the whole workflows before the steps hand them (by contract), for the first
     # step's default inputs.
@@ -1610,6 +1701,15 @@ def compile_steps(body: WorkflowBody) -> list[dict]:
               for p in bps[s.workflow].outputs
               if handoff.contract(composed.COMPONENT, p.artifact, s.workflow)]
     for s in body.stages:
+        if isinstance(s, PersonStepIn):
+            ins = [r.model_dump(mode="json", by_alias=True) for r in s.inputs] or \
+                (_default_inputs(s, before, made) + (handed if before is None else []))
+            out.append({"id": s.id, "type": "human", "label": s.label.strip() or "Person review",
+                        "inputs": ins, "of": s.of, "revisions": s.revisions,
+                        **({"when": s.when} if s.when else {})})
+            made[s.id] = [{"kind": "annotations", "path": ""}]
+            before = s
+            continue
         if not isinstance(s, AgentStepIn):
             continue
         a = _agent(s.agent)
@@ -1630,6 +1730,9 @@ def compile_steps(body: WorkflowBody) -> list[dict]:
                 "label": s.label.strip() or name, "mode": mode,
                 "assignment": s.assignment.strip(), "instructions": instructions,
                 "inputs": ins, "outputs": outs, "needs": list(s.needs)}
+        parameters = _parameter_data(s.parameters)
+        if parameters:
+            step["parameters"] = parameters
         caps = protocols.capabilities_of(a if a is not None else s.agent) or ()
         if a is not None and "project_context" not in caps:
             # Its project context switch is off: the step's brief has none.
@@ -1657,6 +1760,7 @@ def compile_steps(body: WorkflowBody) -> list[dict]:
 # Returns: The plan a person sees for agent steps: each step with its agent, what it does,
 #   uses and makes and its rules, and Haskap's fixed steps after them.
 def _steps_plan(body: WorkflowBody, facts: dict, made: dict) -> dict:
+    from harness.catalog import agent_settings
     from harness.workflow import artifacts, composed
 
     stages = []
@@ -1671,6 +1775,13 @@ def _steps_plan(body: WorkflowBody, facts: dict, made: dict) -> dict:
                            "makes": [{"artifact": p.artifact, "name": p.artifact}
                                      for p in (b.outputs if b else ())]})
             continue
+        if isinstance(s, PersonStepIn):
+            uses = [{"artifact": r.kind, "name": (artifacts.get(r.kind).name
+                                                 if artifacts.get(r.kind) else r.kind),
+                     "from": r.from_, "required": r.required} for r in s.inputs]
+            stages.append({"index": i, "type": "human", "id": s.id, "label": s.label,
+                           "agent_name": "You", "uses": uses})
+            continue
         f = facts.get(s.id) or {}
         writes = writes or f.get("mode") == "write"
         uses = [{"artifact": r.kind, "name": (artifacts.get(r.kind).name if artifacts.get(r.kind)
@@ -1679,6 +1790,9 @@ def _steps_plan(body: WorkflowBody, facts: dict, made: dict) -> dict:
         stages.append({"index": i, "type": "agent", "id": s.id, "label": f.get("name", s.id),
                        "agent": s.agent, "agent_name": agent_name(s.agent), "do": s.do,
                        "mode": f.get("mode", ""), "uses": uses,
+                       "parameters": _parameter_data(s.parameters),
+                       "agent_settings": agent_settings.workflow_view(s.agent, _parameter_data(
+                           s.parameters)),
                        "makes": [{"artifact": o["kind"],
                                   "name": (artifacts.get(o["kind"]).name
                                            if artifacts.get(o["kind"]) else o["kind"])}
@@ -1697,7 +1811,7 @@ def _steps_plan(body: WorkflowBody, facts: dict, made: dict) -> dict:
 # Returns: What the editor offers for agent steps: the artifact kinds, the conditions, the
 #   agents (custom first) with the kinds of step each may take and why not, and the limits.
 def step_options() -> dict:
-    from harness.catalog import protocols
+    from harness.catalog import agent_settings, protocols
     from harness.runtime import agent_profiles as ap
     from harness.workflow import artifacts, composed
 
@@ -1720,14 +1834,16 @@ def step_options() -> dict:
             why[do] = bad[0]["message"] if bad else ""
         agents.append({"id": aid, "name": agent_name(aid), "custom": aid.startswith("ca-"),
                        "can": [k for k, v in why.items() if not v], "why_not": why,
-                       "writes": protocols.work_mode(aid) == "writer"})
+                       "writes": protocols.work_mode(aid) == "writer",
+                       "agent_settings": agent_settings.profile_view(aid)})
     from harness.loop import spec as loop_spec
 
     return {"kinds": artifacts.view(),
             "conditions": [{"id": k, "label": v} for k, v in composed.CONDITIONS.items()],
             "agents": agents, "max_steps": composed.MAX_STEPS,
             "max_revisions": composed.MAX_REVISIONS, "max_repeat": composed.MAX_REPEAT,
-            "max_parallel": loop_spec.HARD_MAX["concurrency"]}
+            "max_parallel": loop_spec.HARD_MAX["concurrency"],
+            "setting_choices": agent_settings.declarations()}
 
 
 # ------------------------------------------------------------------ what a run gets
@@ -1801,6 +1917,16 @@ def to_parameters(record: Any, config, saved=None, *, checked: bool = False,
                                              else [], "edited": False}
             if value not in used:
                 used.append(value)
+    for s in blocks:
+        for role, declared in s.parameters.items():
+            values = _parameter_data(declared)
+            if not values:
+                continue
+            for sid, a in (params.get("agents") or {}).items():
+                if a.get("parent") is None and not sid.startswith(composed.SLOT_PREFIX) \
+                        and _slot_profile(params, sid) == role:
+                    params.setdefault("agent_parameters", {})[sid] = {
+                        **params.get("agent_parameters", {}).get(sid, {}), **values}
     rounds = next((s.rounds for s in blocks if s.rounds), None)
     if rounds is not None and "max_rounds" in params:
         params["max_rounds"] = rounds
@@ -1836,19 +1962,17 @@ def to_parameters(record: Any, config, saved=None, *, checked: bool = False,
 #   step changes files and the body has no review of its own (a change is always reviewed
 #   independently, checked and approved).
 def stack_of(body: WorkflowBody, steps: list[dict]) -> list[str]:
-    from harness.workflow import composed
+    from harness.workflow import artifacts, composed
 
     ids: list[str] = []
     for s in body.stages:
         x = s.workflow if isinstance(s, StageIn) else composed.COMPONENT
         if x not in ids:
             ids.append(x)
-    # Haskap's independent review (a security and an architecture reviewer on the code) is added to
-    # a change-making workflow that carries no review of its own — but not to a CAD workflow: a CAD
-    # candidate is a parametric model its own CAD Reviewer judges in 3D and Haskap's CAD check
-    # measures, which a code reviewer cannot review.
+    # Shared code review is added only where an artifact kind declares it. Other kinds use
+    # their declared checks and reviewers instead.
     if (steps and composed.writes(steps) and "independent-review" not in ids
-            and not composed.writes_cad(steps)):
+            and artifacts.code_review_required(steps)):
         ids.append("independent-review")
     return ids
 
@@ -2378,7 +2502,7 @@ def preview(parsed: dict) -> dict:
         lines.append(line_of(wf))
     if agents:
         lines.append("Imported agents get no model, Web search Off, project context Off, and "
-                     "no Web access or Network in commands.")
+                     "no Web access, and Downloads set to Package registries.")
     lines.append("Nothing runs until you start a task with it.")
     return {"kind": parsed.get("kind") or "workflow", "name": wf.get("name", ""),
             "agents": agents, "lines": lines}

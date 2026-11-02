@@ -1,4 +1,4 @@
-# Quality refinement. Informed by Anthropic, "Harness design for long-running
+# Refine against a rubric. Informed by Anthropic, "Harness design for long-running
 # application development" (2026-03-24): a generator and a separate sceptical
 # evaluator, hard thresholds per criterion with design and originality
 # weighted against generic output, calibration with scored exemplars, refine
@@ -9,9 +9,9 @@ id: quality-refinement
 version: 1
 order: 36
 phase_rank: 36
-name: Quality refinement
-short: Refine
-purpose: "A producer makes the artifact, or Haskap adopts the verified candidate Long-horizon project or Measured optimization hands over as the first version (after Measured optimization, Haskap re-measures every version it judges with the fixed evaluator, which must still meet the target); Haskap measures the rubric's mechanical criteria and an independent Evaluator scores the judged ones against the protected rubric with evidence; failing criteria go back for a targeted revision of the best version so far, and the loop keeps the best verified version until every threshold is met, scores stop improving, or a bound is reached. Meeting the thresholds is confirmed by a fresh evaluation that has not seen earlier scores."
+name: Refine against a rubric
+short: Refine against a rubric
+purpose: "A producer makes the artifact, or Haskap adopts the verified candidate Build in milestones or Improve a measured result hands over as the first version (after Improve a measured result, Haskap re-measures every version it judges with the fixed evaluator, which must still meet the target); Haskap measures the rubric's mechanical criteria and an independent Evaluator scores the judged ones against the protected rubric with evidence; failing criteria go back for a targeted revision of the best version so far, and the loop keeps the best verified version until every threshold is met, scores stop improving, or a bound is reached. Meeting the thresholds is confirmed by a fresh evaluation that has not seen earlier scores."
 useful_when: "An artifact with explicit quality criteria: a user interface, a document, a README, code style. The rubric is a protected file the task names."
 workflows: [loop]
 inputs:
@@ -41,7 +41,7 @@ requires:
   - [independent-review]
 requires_why: "the refined artifact is reviewed independently before Haskap's final checks."
 excludes: [implement, implement-delegated]
-excludes_why: "a stack has one implementation: Quality refinement makes its own first version, or refines the candidate Long-horizon project or Measured optimization hands it, never an Implementation's."
+excludes_why: "a stack has one implementation: Refine against a rubric makes its own first version, or refines the candidate Build in milestones or Improve a measured result hands it, never Build's."
 informed_by:
   - "S1.a Planner, generator and evaluator: a producer and a separate evaluator."
   - "S1.c Hard thresholds per criterion: any criterion below its threshold fails the iteration."

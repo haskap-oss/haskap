@@ -25,7 +25,7 @@ DECL = toolchains.declared().get("claude_code") or {}
 #   the declared sha256), with a dummy binary.
 # Returns: the install's home directory.
 def _install(root: Path) -> Path:
-    home = root / f"claude-code-{DECL['version']}-linux-x64"
+    home = root / f"claude-code-{DECL['version']}-{toolchains.platform_tag()}"
     binary = home / DECL["binary"]
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_text("#!/bin/sh\n")

@@ -23,7 +23,7 @@ _REVIEW = re.compile(r"^the (?P<role>[a-z_]+) review blocked:\s*(?P<said>.*)$", 
 _WITNESS = re.compile(r"\(its witness (?P<outcome>[a-z_]+)\)")
 _CHECK = re.compile(r"^gate check (?P<check>\S+) failed:\s*(?P<said>.*)$", re.DOTALL)
 _TEST = re.compile(r"^Required test (?P<how>failed|has no result): (?P<test>.+)$", re.DOTALL)
-# Diagnose and repair's reproduction check (harness.loop.repair.check_reproduction):
+# Fix a bug's reproduction check (harness.loop.repair.check_reproduction):
 # "Reproduction refused: <why>" (refused as given, never run) or "Not
 # reproduced: <why>".
 _REPRO = re.compile(r"^(?P<head>Reproduction refused|Not reproduced):\s*(?P<said>.*)$", re.DOTALL)

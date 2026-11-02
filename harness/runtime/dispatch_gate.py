@@ -229,17 +229,13 @@ def decide(route: str, *, purpose: str = MODEL, auth: Authorization | None = Non
 # The search part of decide(), after the connection checks passed.
 # Inputs: name is the adapter's display name; s is the web search settings; state is the
 #   switch as read (copied into the Decision).
-# Returns: A Decision, first failure wins: web search off in s (SEARCH_OFF; absolute, it
-#   narrows a run approved earlier); the agent's permission (SEARCH_PROHIBITED); for an API
-#   route, paid search on in s AND approved by the run, then a backend that serves auth.model
+# Returns: A Decision, first failure wins: the agent's permission (SEARCH_PROHIBITED); for
+#   an API route, paid search on in s AND approved by the run, then a backend serving auth.model
 #   (PAID_SEARCH); for any route, routes.strict_refusal under auth.strict, which refuses a
 #   route whose search can only be stopped after it is sent (SEARCH_STRICT). Else ok.
 def _search(route: str, name: str, billing: str, auth: Authorization, s, state: str) -> Decision:
     from harness.research import routes, search_policy
 
-    if not s.enabled:
-        return Decision(False, route, billing, SEARCH_OFF,
-                        search_policy.UNAVAILABLE[search_policy.USER_DISABLED], state)
     if not auth.search:
         return Decision(False, route, billing, SEARCH_PROHIBITED,
                         "This agent may not search in this run (its web search permission).",

@@ -128,16 +128,19 @@ def test_a_turn_is_the_server_s_and_survives_reload_navigation_and_a_second_clie
             return {code: md.querySelector('code').textContent, strong: !!md.querySelector('strong'),
                     items: md.querySelectorAll('li').length, raw: md.textContent.includes('**'),
                     working: !!document.querySelector('.working-turn')};""")
-        # The spec agent's avatar is the logo, named apart from the agent.
+        # The spec agent's avatar is the themed logo, named apart from the agent; the person's
+        # messages carry no avatar at all (their side is the right-aligned bubbles).
         avatar = page.js("""const av = document.querySelector('[data-part=message][data-who=agent] [data-part=avatar]'), img = av.querySelector('img');
-            const r = av.getBoundingClientRect(), me = document.querySelector('[data-part=message][data-who=person] [data-part=avatar]').getBoundingClientRect();
+            const r = av.getBoundingClientRect();
             const who = av.parentElement.querySelector('[data-part=author]').getBoundingClientRect();
             return {src: img.getAttribute('src'), alt: img.alt, loaded: img.complete && img.naturalWidth > 0,
                     text: av.textContent, hidden: av.getAttribute('aria-hidden'),
                     who: av.parentElement.querySelector('[data-part=author]').textContent,
-                    size: [r.width, r.height, me.width, me.height], top: Math.abs(r.top - who.top),
+                    size: [r.width, r.height], top: Math.abs(r.top - who.top),
                     disc: getComputedStyle(av).backgroundColor, ratio: img.naturalWidth / img.naturalHeight,
                     shown: img.getBoundingClientRect().width / img.getBoundingClientRect().height,
+                    personAvatars: document.querySelectorAll('[data-part=message][data-who=person] [data-part=avatar]').length,
+                    brandMark: document.body.dataset.brandLogo || '',
                     letters: [...document.querySelectorAll('[data-part=message] [data-part=avatar]')].map(a => a.textContent).filter(Boolean)}""")
         page.screenshot(tmp_path / "conversation.png")
         if SHOTS.name:
@@ -165,17 +168,21 @@ def test_a_turn_is_the_server_s_and_survives_reload_navigation_and_a_second_clie
     assert busy["kind"] == "busy" and "kept in the box" in busy["recovery"]
     assert answered == {"code": "src/paginate.py", "strong": True, "items": 2, "raw": False,
                         "working": False}
-    # The logo URL carries its version (harness/ui/asset_version.py).
-    assert avatar["src"].split("?v=")[0] == "/assets/haskap-symbol.png" and avatar["loaded"] and avatar["text"] == ""
+    # The avatar is the theme's own logo (the default one here), its URL carrying its
+    # version (harness/ui/asset_version.py), and it follows the appearance preferences.
+    assert avatar["src"].split("?v=")[0] == "/assets/logo-default.png" and avatar["loaded"] and avatar["text"] == ""
     assert avatar["alt"] == "Haskap" and avatar["who"] == "Haskap" and avatar["hidden"] is None
-    assert avatar["size"] == [28, 28, 28, 28] and avatar["top"] <= 2, avatar
+    assert avatar["size"] == [28, 28] and avatar["top"] <= 2, avatar
     # The logo sits on a light disc of its own, legible in either theme (not
     # an agent's coloured letter disc): its luminance, not its exact shade.
     disc = [int(v) / 255 for v in avatar["disc"].removeprefix("rgb(").rstrip(")").split(",")[:3]]
     lin = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in disc]
     assert 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] > 0.85, avatar
     assert abs(avatar["shown"] - avatar["ratio"]) < 0.08, avatar
-    assert avatar["letters"] == ["You"], "no avatar spells AI"
+    # The person's messages need no avatar: their side is told by the right-aligned
+    # bubbles, and no avatar spells AI.
+    assert avatar["personAvatars"] == 0
+    assert avatar["letters"] == []
     s = _session(journey, sid)
     assert [t["who"] for t in s["turns"]] == ["human", "spec"]
     assert "from another tab" not in [t["text"] for t in s["turns"]]

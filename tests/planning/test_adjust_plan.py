@@ -356,9 +356,9 @@ def test_a_revised_plan_is_not_overridden_by_the_page_kept_for_the_earlier_versi
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert "Research and preparation" in card and "2 builders" in card, card
+    assert "Plan a change" in card and "2 builders" in card, card
     # The Workflow box's rows: the workflows (Haskap's independent reviews have none).
-    assert details["rows"] == ["prepare", "implement"], details
+    assert details["rows"] == ["prepare", "implement-compete", "independent-review"], details
     assert details["builders"] == 2 and details["exhaustion"] == "save_and_resume", details
 
 
@@ -426,8 +426,8 @@ ARM_TICKET = {**TICKET, "problem": "Model the desk lamp's arm.", "expected_files
                                       "The arm has 1 hole of diameter 5 mm."],
               "criteria_evidence": [{"id": "AC1", "verify_by": "measure"},
                                     {"id": "AC2", "verify_by": "measure"}]}
-CAD = {"stack": ["cad-design"], "explanation": "CAD design."}
-# The Task Planner's answer in a real run: its own steps in place of CAD design.
+CAD = {"stack": ["cad-design"], "explanation": "Design a CAD part."}
+# The Task Planner's answer in a real run: its own steps in place of Design a CAD part.
 STEPS = {"stack": [], "explanation": "Steps.", "steps": [
     {"id": "s1", "agent": "cad-builder", "label": "Build the model", "do": "work",
      "assignment": "Model the arm."},
@@ -439,7 +439,7 @@ STEPS = {"stack": [], "explanation": "Steps.", "steps": [
 
 # An adjustment that asks nothing of the workflow keeps it: "let the CAD check and the builder's
 # tests show the measured criteria" answered with the Task Planner's own steps in place of CAD
-# design keeps CAD design (said in Haskap's notes); what changed is Haskap's comparison of the
+# design keeps Design a CAD part (said in Haskap's notes); what changed is Haskap's comparison of the
 # two plans, never the planner's "everything else unchanged". A request that asks for a step
 # changes the workflow, said plainly.
 def test_an_adjustment_keeps_the_workflow_it_does_not_ask_to_change(world):
@@ -459,7 +459,7 @@ def test_an_adjustment_keeps_the_workflow_it_does_not_ask_to_change(world):
     s = spec_session.load(state.tickets_root, sid)
     rec = s.recommendation
     assert rec["composed"]["id"] == "cad-design", rec["composed"]
-    assert any(n.startswith("the workflow CAD design is kept: you did not ask to change it")
+    assert any(n.startswith("the workflow Design a CAD part is kept: you did not ask to change it")
                for n in rec["notes"]), rec["notes"]
     assert rec["changes"] == ("Changed from the plan before: how AC1 is shown (cad_check to "
                               "tests). Everything else is unchanged."), rec["changes"]
@@ -470,5 +470,5 @@ def test_an_adjustment_keeps_the_workflow_it_does_not_ask_to_change(world):
     _accept(state, s, tests, STEPS, "Added a design review.")
     rec = spec_session.load(state.tickets_root, sid).recommendation
     assert rec["composed"]["name"] == spec.PROPOSED_STEPS
-    assert rec["changes"] == ("This changes the workflow from CAD design to Steps proposed by "
+    assert rec["changes"] == ("This changes the workflow from Design a CAD part to Steps proposed by "
                               "the Task Planner. Everything else is unchanged."), rec["changes"]

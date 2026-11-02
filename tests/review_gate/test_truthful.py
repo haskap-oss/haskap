@@ -84,7 +84,7 @@ def _loop_runs(root: Path) -> list[Path]:
     return out
 
 
-# Makes a composed plan (Long-horizon then Quality refinement) handed on and awaiting
+# Makes a composed plan (Long-horizon then Refine against a rubric) handed on and awaiting
 # approval, and one whose upstream did not complete. Returns: their directories.
 def _composed_runs(root: Path) -> list[Path]:
     from tests.loops import test_loop_handoff as h21

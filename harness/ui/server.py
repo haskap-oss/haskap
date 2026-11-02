@@ -213,6 +213,13 @@ _DIE_WITH_PARENT = (
 def _dies_with_this_thread(argv: list[str]) -> list[str]:
     import os
 
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        parent = macos_process.stat(os.getpid())
+        if parent is None:
+            raise RuntimeError("the native supervisor could not identify its parent")
+        return [sys.executable, "-I", "-S", str(Path(__file__).resolve().parents[1] / "runtime" / "macos_keeper.py"),
+                "", "--parent", str(os.getpid()), parent["start"], "--", *argv]
     return [sys.executable, "-I", "-S", "-c", _DIE_WITH_PARENT, str(os.getpid()), *argv]
 
 
@@ -836,6 +843,8 @@ class UIState:
                 self.control.release(key)
                 raise
             pid = getattr(process_of(out), "pid", None)
+            if isinstance(pid, int):
+                run_control.register_spawn(pid, token)
             ident = run_control.identify(pid, token) if isinstance(pid, int) else None
             # Its own session and process group (numbered by its pid), seen with
             # the identity checked: every session its tree makes is its own.
@@ -2272,7 +2281,7 @@ class UIState:
             return pub
         pub = {**pub, "approval": ap}
         live["publication"] = pub
-        if ap["state"] == "awaiting_approval":
+        if ap["state"] in ("awaiting_approval", "awaiting_review"):
             live["phase"] = {"phase": "awaiting", "action": "approve", "next": ap["words"]}
         elif ap["state"] == "published":
             done = pub.get("state") == "published"
@@ -2434,6 +2443,9 @@ class UIState:
             return 200, {"started": False, **refused}
         self._git_mark_approved(run_id, a)
         self._clarification_decided(run_dir)
+        from harness.record import person_review
+
+        person_review.resolve_revised(run_dir)
         answer = {"auth_id": a["auth_id"], "operation": a["operation"],
                   "final_commit": a.get("final_commit"), "sentence": a["sentence"],
                   "sentence_sha256": a.get("sentence_sha256")}
@@ -2543,6 +2555,263 @@ class UIState:
         return stages.status(run_id, lineage=self._revision_lineage(run_id),
                              follow_up=follow if follow and follow["open"] else None)["approval"]
 
+    # Returns the run's notices and interruption requests, including their recorded history.
+    def interruptions_answer(self, run_id: str) -> dict:
+        from harness.record import interruptions
+
+        found = reader.find_run(self.roots, run_id)
+        if found is None:
+            return {"error": "no such run"}
+        from harness.compute import routing
+
+        pending = interruptions.pending(found[1])
+        for request in pending:
+            if request.get("approval_kind") == "compute":
+                details = request.get("details") if isinstance(request.get("details"), dict) else {}
+                request["compute_options"] = routing.options(details)
+        from harness.ui import interruption_view
+
+        return {"requests": pending, "notices": interruptions.notices(found[1]),
+                "history": interruptions.history(found[1]),
+                "risk_checks": interruption_view.risk_blocks(found[1])}
+
+    # Records one answer, approval, decline or notice acknowledgement, then resumes when none remain.
+    def interruption_action(self, run_id: str, body: dict) -> dict:
+        from harness.record import interruptions
+
+        found = reader.find_run([("live", self.runs_root)], run_id)
+        if found is None:
+            return {"ok": False, "error": "Only a live run can take an interruption decision."}
+        run_dir = found[1]
+        action = str(body.get("action") or "")
+        rid = str(body.get("request_id") or "")
+        key = str(body.get("key") or body.get("request_key") or "")
+        if action == "override_risk":
+            from harness.ui import interruption_view
+
+            try:
+                result = interruption_view.override(run_dir, body)
+                resumed = self.resume_run(run_id, request_id=f"risk-override-{key}")
+                return {"ok": True, "override": result, "resume": resumed}
+            except (TypeError, ValueError, RuntimeError, OSError) as exc:
+                return {"ok": False, "error": str(exc)}
+        compute_result = None
+        try:
+            current = None if action == "ack" else interruptions.request_for(run_dir, rid)
+            if action != "ack" and current is None:
+                return {"ok": False, "error": "This request is no longer pending; reload the run."}
+            if action in ("saved-machine", "raise-local-limits"):
+                from harness.compute import execution, routing, settings
+
+                if current.get("approval_kind") != "compute":
+                    return {"ok": False, "error": "This is not a compute request."}
+                details = current.get("details") if isinstance(current.get("details"), dict) else {}
+                options = routing.options(details)
+                option = next((row for row in options if row["action"] == action), None)
+                if option is None or not option["fits"]:
+                    return {"ok": False, "error": "That resource does not fit this request; choose another option or decline."}
+                if action == "raise-local-limits":
+                    limits = settings.raise_for_run(run_dir, body.get("limits") or option["limits"])
+                    compute_result = execution.execute(run_dir, details, run_id=run_dir.name,
+                                                      resource="local", limits=limits, request_id=rid)
+                else:
+                    resource = body.get("resource") or option["resource"]
+                    compute_result = execution.execute(run_dir, details, run_id=run_dir.name,
+                                                      resource=resource, limits=option["limits"], request_id=rid)
+                decision = interruptions.decide(
+                    run_dir, request_id=rid, request_sha256=str(current["request_sha256"]),
+                    action="approved", answer=str(body.get("answer") or ""), key=key, by="person")
+            elif action == "ack":
+                decision = interruptions.acknowledge(run_dir, request_id=rid, key=key, by="person")
+            else:
+                verb = {"answer": "answered", "approve": "approved", "decline": "declined",
+                        "approve_once": "approve_once", "approve_run": "approve_run"}.get(action, "")
+                if not verb:
+                    return {"ok": False, "error": "Choose answer, approve, decline or acknowledge."}
+                if action in ("approve_once", "approve_run") and current.get("approval_kind") not in (
+                        "download", "install", "host", "handoff"):
+                    return {"ok": False, "error": "This request does not use Approve everything."}
+                decision = interruptions.decide(
+                    run_dir, request_id=rid, request_sha256=str(current["request_sha256"]),
+                    action=verb, answer=str(body.get("answer") or ""), key=key, by="person")
+            left = interruptions.pending(run_dir)
+            resumed = None
+            if action in ("answer", "approve", "approve_once", "approve_run", "decline",
+                          "saved-machine", "raise-local-limits") and not left:
+                resumed = self.resume_run(run_id, request_id=f"interruption-{rid}",
+                                          answer=str(body.get("answer") or "") if action == "answer" else "")
+            return {"ok": True, "decision": decision, "waiting_for": left,
+                    **({"resume": resumed} if resumed is not None else {}),
+                    **({"compute_result": compute_result} if compute_result is not None else {})}
+        except (TypeError, ValueError, RuntimeError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    # Returns the run's shared board posts in recorded order, including its lineage.
+    def board_answer(self, run_id: str) -> dict:
+        from harness.record import board, lineage
+
+        found = reader.find_run(self.roots, run_id)
+        if found is None:
+            return {"error": "no such run"}
+        settings = lineage.start_of(found[1]).get("effective_agent_settings") or {}
+        communication = {slot: str((row or {}).get("communication") or "handoffs")
+                         for slot, row in settings.items()}
+        has_board = any(value == "board" for value in communication.values())
+        reviewers_blind = any(value == "blind" and ("review" in slot or "evaluator" in slot)
+                              for slot, value in communication.items())
+        visibility = ("Reviewers are blind: they never see this board. " if reviewers_blind else
+                      "Agents whose Communication is Shared board can see this board. ")
+        visibility += "It belongs to this run and carries into later runs of the same conversation."
+        return {"posts": board.listing(found[1]), "kinds": sorted(board.KINDS),
+                "has_board": has_board, "communication": communication, "visibility": visibility}
+
+    # Posts a typed artifact as the person and delivers it to agents as steering.
+    def board_post_action(self, run_id: str, body: dict) -> dict:
+        from harness.delegation import steering
+        from harness.record import board
+
+        found = reader.find_run([("live", self.runs_root)], run_id)
+        if found is None:
+            return {"ok": False, "error": "Only a live run can take a board post."}
+        by = "person"
+        before = {p["id"] for p in board.listing(found[1])}
+        try:
+            post = board.post(found[1], author=by, step="person", kind=str(body.get("kind") or "note"),
+                              text=str(body.get("text") or ""), data=body.get("data"),
+                              attachment=body.get("attachment"), request_id=str(body.get("request_id") or ""))
+        except (TypeError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+        if post["id"] not in before:
+            steering.append(found[1], "note", text=post["text"] or post["kind"], by=by, board_post=post)
+        return {"ok": True, "post": post, "posts": board.listing(found[1])}
+
+    # Returns the recorded artifacts and Person review state for the Preview tab.
+    def preview_answer(self, run_id: str) -> dict:
+        from harness.ui import preview
+
+        found = reader.find_run(self.roots, run_id)
+        if found is None:
+            return {"error": "no such run"}
+        return preview.view(found[1])
+
+    # Returns a recorded artifact version's content path and metadata, never an arbitrary run path.
+    def preview_content(self, run_id: str, artifact_id: str, version: int):
+        from harness.ui import preview
+
+        found = reader.find_run(self.roots, run_id)
+        if found is None:
+            raise ValueError("no such run")
+        return preview.content(found[1], artifact_id, version)
+
+    # Creates, clears, undoes or sends a Preview annotation, using the run's records only.
+    def annotation_action(self, run_id: str, body: dict) -> dict:
+        from harness.delegation import steering
+        from harness.record import annotations
+
+        found = reader.find_run([("live", self.runs_root)], run_id)
+        if found is None:
+            return {"ok": False, "error": "Only a live run can be annotated."}
+        run_dir = found[1]
+        action = str(body.get("action") or "create")
+        by = "person"
+        if action == "create":
+            note = annotations.create(run_dir, text=str(body.get("text") or ""), author=by,
+                                      anchors=list(body.get("anchors") or []),
+                                      key=str(body.get("request_id") or ""))
+            return {"ok": True, "note": note, "preview": self.preview_answer(run_id)}
+        if action == "steer":
+            note_id = str(body.get("note_id") or "")
+            note = annotations.get(run_dir, note_id) if note_id else None
+            if note is None and not note_id:
+                note = annotations.create(run_dir, text=str(body.get("text") or ""), author=by,
+                                          anchors=list(body.get("anchors") or []),
+                                          key=str(body.get("request_id") or ""))
+            if note is None:
+                return {"ok": False, "error": "The note to send does not exist."}
+            if note["status"] == "draft":
+                [note] = annotations.mark(run_dir, [note["id"]], "steering")
+                steering.append(run_dir, "note", text=note["text"], by=by, annotation=note)
+            elif note["status"] != "steering":
+                return {"ok": False, "error": "Only a draft note can be sent as steering."}
+            return {"ok": True, "note": note, "preview": self.preview_answer(run_id)}
+        if action == "clear":
+            out = annotations.clear(run_dir, artifact=str(body.get("artifact") or ""),
+                                    all_run=bool(body.get("all_run")))
+            return {"ok": True, **out, "preview": self.preview_answer(run_id)}
+        if action == "undo":
+            notes = annotations.undo(run_dir, str(body.get("transaction") or ""))
+            return {"ok": True, "notes": notes, "preview": self.preview_answer(run_id)}
+        return {"ok": False, "error": "unknown annotation action"}
+
+    # Approves a result in Preview or sends it back with every note to the revision path.
+    def person_review_action(self, run_id: str, body: dict) -> dict:
+        from harness.record import annotations, person_review
+        from harness.record import revision as rev
+        from harness.ui import preview
+
+        found = reader.find_run([("live", self.runs_root)], run_id)
+        if found is None:
+            return {"ok": False, "error": "Only a live run can be reviewed."}
+        run_dir = found[1]
+        action = str(body.get("action") or "")
+        by = "person"
+        rid = str(body.get("request_id") or "")
+        mid = ":phase-" in rid
+        current = person_review.latest(run_dir, inherited=mid)
+        if rid and current.get("request_id") == rid and current.get("state") != "pending":
+            return {"ok": True, "decision": current, "preview": self.preview_answer(run_id)}
+        if action not in ("approved", "sent_back"):
+            return {"ok": False, "error": "choose Approve or Send back"}
+        if not rid:
+            return {"ok": False, "error": "A Person review decision needs its request id."}
+        status = preview.status(run_dir)
+        if mid and (status != "awaiting_review" or current.get("state") != "pending"
+                    or current.get("request_id") != rid):
+            return {"ok": False, "error": "This mid-workflow review is not waiting for a decision."}
+        if not mid and (status not in ("awaiting_review", "awaiting_approval")
+                        or current.get("state") != "pending"):
+            return {"ok": False, "error": "This run is not waiting for Person review."}
+        notes = [str(x) for x in body.get("notes") or []]
+        if not notes:
+            notes = [n["id"] for n in annotations.listing(run_dir)]
+        known = {n["id"] for n in annotations.listing(run_dir)}
+        if any(n not in known for n in notes):
+            return {"ok": False, "error": "Every note must belong to this run and be visible."}
+        if action == "approved":
+            record = person_review.decide(run_dir, "approved", by=by, notes=notes,
+                                          request_id=rid)
+            if mid:
+                resumed = self.resume_run(run_id, rid)
+                return {"ok": resumed.get("started", False), "decision": record,
+                        "resume": resumed, "preview": self.preview_answer(run_id)}
+            person_review.resolve_revised(run_dir)
+            return {"ok": True, "decision": record, "preview": self.preview_answer(run_id)}
+        if mid:
+            record = person_review.decide(run_dir, "sent_back", by=by, notes=notes,
+                                          revision=run_id, request_id=rid)
+            resumed = self.resume_run(run_id, rid)
+            return {"ok": resumed.get("started", False), "decision": record,
+                    "resume": resumed, "preview": self.preview_answer(run_id)}
+        revision = str(body.get("revision") or rev.number_of(run_dir) + 1)
+        feedback = str(body.get("feedback") or
+                       f"Answer the {len(notes)} Preview note(s) across this run's artifacts.")
+        if status == "awaiting_approval":
+            code, out = self.git_request_changes(run_id, {**body, "request_id": rid,
+                                                             "feedback": feedback})
+            if code != 200 or out.get("ok") is False:
+                return out
+            started = out.get("revision_start") or {}
+            if not started.get("started") and not started.get("duplicate"):
+                return out
+        else:
+            started = self.start_revision(run_id, {"request_id": rid, "feedback": feedback}, body)
+            if not started.get("started") and not started.get("duplicate"):
+                return started
+        record = person_review.decide(run_dir, "sent_back", by=by, notes=notes,
+                                      revision=revision, request_id=rid)
+        return {"ok": True, "decision": record, "revision_start": started,
+                "preview": self.preview_answer(run_id)}
+
     # Records a change request for run_id's candidate (stages.request_changes(): the
     # feedback, the candidate's identity, every authorization not yet started ended) and
     # then starts its revision (UIState.start_revision, when this build has it). Nothing is
@@ -2609,6 +2878,9 @@ class UIState:
             return 200, {"ok": False, **exc.to_json(),
                          "approval": self._git_approval(run_id, run_dir)}
         self._clarification_decided(run_dir)
+        from harness.record import person_review
+
+        person_review.resolve_revised(run_dir)
         return 200, {**out, "approval": self._git_approval(run_id, run_dir)}
 
     # Returns (status, stages.status()): with live, the pull request as GitHub reports it now;
@@ -3283,6 +3555,12 @@ class UIState:
             view["progress"] = self.turn_progress(session, op)
         mode = session.mode or self.conversation_mode("")
         view["repo"] = self.repo_label(session.repo_path)
+        if session.designer:
+            # A workflow draft holds no repository: whatever an earlier draft
+            # inherited from the then-selected repository is not shown, offered or
+            # grouped by — the draft is its own thing, apart from any project.
+            view["repo"] = {"name": "", "branch": "", "github": None}
+            view["repo_path"] = ""
         # Its title as the sidebar shows it (harness.ui.run_naming), so the page does not wait
         # for the sidebar's list to name it.
         from harness.ui import run_naming
@@ -3320,7 +3598,7 @@ class UIState:
             prov = provider_keys.PROVIDERS.get(op.get("provider", ""))
             view["credential_help"] = {
                 "provider": prov.id if prov else "",
-                "page": "#settings/providers" + (f"/{prov.id}" if prov else "")}
+                "page": "#settings/models" + (f"/{prov.id}" if prov else "")}
         elif (op or {}).get("failure") == "plan_auth":
             # A plan whose sign-in ended or whose key was refused: renewed on
             # its own card in Model providers, not by an API key.
@@ -3329,7 +3607,7 @@ class UIState:
             a = providers.adapter((op or {}).get("route") or (op or {}).get("provider") or "")
             view["credential_help"] = {
                 "provider": a.card if a else "", "connection": a.name if a else "",
-                "page": "#settings/providers" + (f"/{a.card}" if a else "")}
+                "page": "#settings/models" + (f"/{a.card}" if a else "")}
         elif (op or {}).get("failure") == "plan_limit":
             view["limit_help"] = self.limit_help(op)
         if session.clarification:
@@ -3693,7 +3971,7 @@ class UIState:
     def setup(self, sid: str = "", builders: int | None = None,
               variants: dict | None = None,
               continuation: str = "", stack: list | None = None,
-              custom_workflow: str = "") -> dict:
+              custom_workflow: str = "", option: int | None = None) -> dict:
         from harness.decide import image_inspection, spec_session
         from harness.workflow import agents, resolve, v4
 
@@ -3709,6 +3987,12 @@ class UIState:
             except spec_session.SessionError:
                 rec = {}
         from harness.workflow import stack as stack_mod
+
+        offered = rec.get("options") if isinstance(rec.get("options"), list) else []
+        chosen = option if isinstance(option, int) and 0 <= option < len(offered) else next(
+            (i for i, row in enumerate(offered) if isinstance(row, dict) and row.get("recommended")), 0)
+        if offered and isinstance(offered[chosen], dict) and isinstance(offered[chosen].get("plan"), dict):
+            rec = offered[chosen]["plan"]
 
         # The workflows of this team, in order (harness.workflow.stack): what
         # the page asked for, else the Task Planner's proposal, else the
@@ -3771,7 +4055,8 @@ class UIState:
         if mine is None and stack is None and isinstance(rec.get("stack"), list):
             # A proposal is made valid here (an id it names that is not a
             # workflow is left out, said in a note); a saved run never is.
-            stack, proposed = stack_mod.new_stack_of([str(x) for x in rec["stack"]])
+            stack, proposed = stack_mod.new_stack_of(
+                [str(x) for x in rec["stack"]], builders=builders or rec.get("builders") or 1)
         else:
             proposed = []
         stack = list(stack) if stack else list(stack_mod.DEFAULT)
@@ -3790,8 +4075,12 @@ class UIState:
                                               bp_mod.LEAD_SWAP.items())}
             stack = bp_mod.with_leads(stack, chosen_variants)
         compiled = stack_mod.compile_stack(stack, (pre or {}).get("steps"))
+        t = compiled.team
+        n = builders or rec.get("builders") or (t.builders.get("default", 1) if t else 1)
+        if t:
+            n = min(max(int(n), t.builders.get("min", 1)), t.builders.get("max", 1))
         stack_view = stack_mod.view(stack, (pre or {}).get("steps"),
-                                    composed_mod.name_of(pre) if pre is not None else "")
+                                    composed_mod.name_of(pre) if pre is not None else "", builders=n)
         if proposed:
             stack_view["notes"] = [n[:1].upper() + n[1:] + "." for n in proposed] \
                 + stack_view["notes"]
@@ -3799,9 +4088,6 @@ class UIState:
             # Said beside each component; the team is the last stack that compiled.
             return {"ok": False, "stack": stack, "stack_view": stack_view,
                     "error": "; ".join(x.message for x in compiled.issues)}
-        t = compiled.team
-        n = builders or rec.get("builders") or t.builders.get("default", 1)
-        n = min(max(int(n), t.builders.get("min", 1)), t.builders.get("max", 1))
         deleg = dict(hierarchy.get("limits") or {})
         deleg["enabled"] = bool(rec.get("delegation", True)) or bool(chosen_variants) \
             or bool(t.variants)
@@ -3843,9 +4129,9 @@ class UIState:
         from harness.runtime import search_default
 
         if "search_default" not in params:
-            chosen = search_default.for_new_run()
-            if chosen:
-                params["search_default"] = chosen
+            chosen_connection = search_default.for_new_run()
+            if chosen_connection:
+                params["search_default"] = chosen_connection
         # The Task Planner said the task needs external discovery or current
         # information (SetupOut.search_required): Start waits for a search route.
         if rec.get("search_required"):
@@ -3861,6 +4147,10 @@ class UIState:
         params = search_policy.attach(params, settings=web_settings, planner=rec,
                                       task_text=_ticket_text(self.tickets_root, ticket_path))
         params = agents.derive(params)
+        if offered:
+            params["plan_options"] = [{k: v for k, v in row.items() if k != "plan"}
+                                      for row in offered if isinstance(row, dict)]
+            params["chosen_plan_option"] = chosen
         team = v4.team_payload(params, cfg, self.config_path, tickets_root=self.tickets_root,
                                ticket_path=ticket_path)
         # No cost forecast: a run's API spending is bounded by the limit the
@@ -4010,10 +4300,15 @@ class UIState:
                                            designer=list(chosen.get("chain") or []))
             if refused:
                 return refused
-            target = self.target_path()
+            # A workflow draft is repository-independent: whatever repository is
+            # selected now is not attached to it, and none is needed to create,
+            # edit or revisit one. The session's head carries no repo_path, so
+            # grouping keeps it in the Workflow drafts folder rather than the
+            # selected repository's project; a repository is chosen only when a
+            # run of the approved workflow actually needs one.
             session = spec_session.Session(
                 session_id=spec_session.new_session_id(), objective=objective,
-                repo_path=str(target.resolve()) if target is not None else "",
+                repo_path="",
                 mode=self.conversation_mode(""), request_id=request_id, planner=chosen,
                 designer=start)
             spec_session.append(session, "human", objective, request_id=request_id,
@@ -4976,15 +5271,22 @@ class UIState:
                     "commit": str(record.get("candidate_commit") or ""),
                     "tree": str(record.get("candidate_tree") or ""),
                     "base": str(j.get("base_sha") or "")}
-            if cand["commit"] != j.get("commit") or cand["tree"] != j.get("tree"):
+            outcome = next((str(e.get("status") or "") for e in reversed(rows)
+                            if e.get("event") == "ticket_outcome"), "")
+            if j.get("commit") and (cand["commit"] != j.get("commit")
+                                    or cand["tree"] != j.get("tree")):
                 return refuse("candidate_changed", "This is not the candidate the run's records "
                                                    "judged; nothing was started.",
+                              "Reload the page and request the changes again.", cand=cand)
+            if not j.get("commit") and outcome != "awaiting_review":
+                return refuse("candidate_changed", "This run has no reviewed result to revise; "
+                                                   "nothing was started.",
                               "Reload the page and request the changes again.", cand=cand)
             number = rev.number_of(run_dir) + 1
             definition = workflow_def_saved(run_dir)
             budget = rev.budget(run_dir, definition)
             facts = rev.facts(run_dir, feedback=feedback, request_id=rid, revision=number,
-                              budget_left=budget)
+                              budget_left=budget, annotation_ids=(body or {}).get("notes") or ())
             clarity = rev.classify_feedback(feedback, facts)
             base_rec = {"event": "revision_requested", "request_id": rid, "revision": number,
                         "feedback": feedback, "candidate": cand, "facts": facts,
@@ -5036,10 +5338,12 @@ class UIState:
                     "recovery": "Approve this candidate as it is."}
         steps = (definition or {}).get("parameters", {}).get("steps") \
             if isinstance(definition, dict) else None
+        from harness.record import artifacts
+
         if any(e.get("event") in ("loop_started", "loop_decision", "loop_outcome") for e in rows) \
-                and not steps:
-            # A workflow made agent by agent (parameters.steps) is revised on the loop engine
-            # from its reviewed candidate (harness.cli._revision_setup); other loops not yet.
+                and not steps and not any(a["viewable"] for a in artifacts.listing(run_dir)):
+            # Candidate revisions use the loop engine's reviewed candidate; viewable reports
+            # use the same conversation and annotation path as every other result.
             return {"kind": "unsupported",
                     "error": "A loop workflow's candidate cannot be revised with Request changes "
                              "yet.", "recovery": "Approve it as it is, or start a new task."}
@@ -6170,6 +6474,60 @@ class UIState:
         return {"started": True, "phase": "revising", "run_id": new_id,
                 "revision": req["revision"], "session_id": req["session_id"]}
 
+    # ---- Library and storage (harness.record.library) ----------------------
+
+    def library_answer(self, query) -> dict:
+        from harness.ui import library_view
+
+        return library_view.answer(self, search=str((query or {}).get("search") or ""),
+                                   sort=str((query or {}).get("sort") or "recent"))
+
+    def library_delete(self, body: dict) -> dict:
+        from harness.ui import library_view
+
+        return library_view.delete(self, body)
+
+    def library_storage(self, body: dict | None = None) -> dict:
+        from harness.ui import library_view
+
+        if body is not None:
+            return library_view.save_limit(body)
+        return library_view.summary(self)
+
+    def library_retry(self, run_id: str, body: dict) -> dict:
+        from harness.ui import library_view
+
+        return library_view.retry(self, run_id, body)
+
+    # ---- Compute resources (harness.compute) --------------------------------
+
+    def compute_answer(self) -> dict:
+        from harness.compute import resources, settings
+
+        return {"resources": resources.list_resources(settings.defaults())}
+
+    def compute_action(self, resource_id: str, action: str, body: dict) -> dict:
+        from harness.compute import resources, settings
+        from harness.runtime import exec_hosts
+
+        try:
+            if action == "save":
+                if resource_id != "local":
+                    return {"ok": False, "error": "Only This PC has editable per-run limits."}
+                settings.save_defaults(body)
+            elif action == "check":
+                resources.check_now(resource_id, limits=settings.defaults(),
+                                    forbidden_roots=exec_hosts.agent_roots(self.config))
+            elif action == "remove":
+                if resource_id == "local":
+                    return {"ok": False, "error": "This PC is always present."}
+                exec_hosts.forget(resource_id)
+            else:
+                return {"ok": False, "error": "Choose save, check or remove."}
+        except (TypeError, ValueError, OSError, exec_hosts.HostError) as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "resources": resources.list_resources(settings.defaults())}
+
     # ---- Execution hosts (harness.runtime.exec_hosts) ----------------------
 
     # Returns the execution hosts for the page: this computer (busy while a run this UI
@@ -6548,8 +6906,9 @@ class UIState:
     # with nothing written. ``DELETE`` clears the profile (``{"ok": true,
     # "profile": view}``). Saving authorises no spending.
 
-    # Answers GET /api/agent-profiles: {"profiles" (agent_profiles.views, each with its web
-    # search setting and context management view), "groups", "connections", "positions"}.
+    # Answers GET /api/agent-profiles: {"profiles" (agent_profiles.views, each with effective agent
+    # settings, declared defaults, raw saved traits, web search and context management), "groups",
+    # "connections", "positions", "setting_choices"}.
     # Every profile starts unsaved and only the person's own PUT fills one; a saved choice
     # that later becomes unavailable stays, and its chain entry says why.
     def agent_profiles(self) -> dict:
@@ -6568,18 +6927,24 @@ class UIState:
         from harness.ui import search_settings_view
 
         web, capable = search_settings.current(), search_settings_view.capable_profiles()
-        for v in views:
-            v["web_search"] = {"mode": web.mode_of(v["id"]), "saved": v["id"] in web.profiles,
-                               "default": search_settings.role_default(v["id"]),
-                               "capable": v["id"] in capable, "global": web.enabled}
-        # A built-in profile's Network in commands, beside its Web search
-        # (harness.runtime.terminal_net.network_refusal: "" when it may have one).
-        from harness.runtime import terminal_net
+        from harness.catalog import custom
 
         for v in views:
-            why = terminal_net.network_refusal(v["id"])
-            v["network"] = {"on": not why and web.network.get(v["id"]) is True,
-                            "capable": not why, "why": why}
+            pid = v["id"]
+            v["web_search"] = {"mode": web.mode_of(pid), "saved": pid in web.profiles,
+                               "default": search_settings.role_default(pid),
+                               "capable": pid in capable}
+            default_id = agent_profiles.base_of(pid) if v["custom"] else pid
+            v["setting_defaults"] = {
+                "web_search": search_settings.role_default(default_id),
+                **{key: search_settings.declared_trait(default_id, key)
+                   for key in search_settings.PROFILE_TRAITS}}
+            own = custom.get(pid) if v["custom"] else None
+            raw = {key: (getattr(own, key, "") if own is not None else
+                         (web.profile_settings.get(pid) or {}).get(key, ""))
+                   for key in search_settings.PROFILE_TRAITS}
+            v["profile_settings"] = raw
+            v.update(raw)
         # Each profile's Context management (Auto, Favor quality, Conserve
         # usage), kept apart from its models too, and what it means for each
         # model of its saved chain (harness.runtime.context_strategy).
@@ -6590,7 +6955,10 @@ class UIState:
             sv = v.get("saved") or {}
             chain = [x for x in [sv.get("primary"), *(sv.get("backups") or [])] if x]
             v["context_management"] = context_strategy.profile_view(v["id"], chain, ctx)
+        from harness.catalog import agent_settings
+
         return {"profiles": views, "groups": groups, "connections": connections.connections(rts),
+                "setting_choices": agent_settings.declarations(),
                 # Every chain's positions: a primary and up to five backups.
                 "positions": agent_profiles.POSITIONS,
                 # The person's "spread reviewers across connections" choice; the page shows the
@@ -6645,6 +7013,27 @@ class UIState:
             return 404, {"ok": False, "error": f"no agent profile {profile_id!r}"}
         agent_profiles.clear(profile_id)
         return 200, {"ok": True, "profile": agent_profiles.view(profile_id)}
+
+    # Duplicates a profile as a custom agent. A built-in copy keeps its source's effective
+    # Communication and Interrupts, including saved overrides, rather than only its defaults.
+    def agent_profile_duplicate(self, profile_id: str) -> tuple[int, dict]:
+        from harness.catalog import custom
+        from harness.runtime import agent_profiles, search_settings
+        from harness.ui import custom_routes
+
+        try:
+            agent = custom.duplicate(profile_id)
+            definition = agent_profiles.BY_ID.get(profile_id)
+            if definition is not None and not definition.custom:
+                settings = search_settings.current()
+                agent = custom.update(agent.id, {
+                    key: settings.trait_of(profile_id, key)
+                    for key in search_settings.PROFILE_TRAITS})
+        except KeyError:
+            return 404, {"ok": False, "error": "not found"}
+        except custom.AgentRefused as exc:
+            return 422, {"ok": False, "problems": list(exc.problems or [])}
+        return 200, {"ok": True, "agent": custom_routes._agent_view(self, agent.id)}
 
     # ---- Default setup (harness.runtime.profile_defaults) -----------------
     #
@@ -6709,7 +7098,9 @@ class UIState:
             return 404, {"ok": False, "error": str(exc)}
         rec = session.recommendation or {}
         seats = [x for x in body.get("agents") or () if isinstance(x, dict)][:64]
-        got = profile_defaults.suggest_for_run(seats, rec.get("requirements"), allow_api=False)
+        # Suggestions choose models; the separate Start/allowance approval is
+        # still required before any API-billed request can be sent.
+        got = profile_defaults.suggest_for_run(seats, rec.get("requirements"), allow_api=True)
         return 200, {"ok": True, "suggestions": got}
 
     # Applies the previewed default setup ("apply", only with the preview's digest, plus the
@@ -6873,9 +7264,15 @@ class UIState:
         def team_for(problems, notes=()) -> dict | None:
             if not with_agents or cfg is None or not isinstance(posted, dict):
                 return None
-            derived = team_agents.derive(posted)
+            from harness.catalog import agent_settings
+
+            derived = agent_settings.attach(team_agents.derive(posted))
             out = team_agents.team_view(derived, problems=problems, notes=notes,
                                         ceiling=cfg.budget.run_usd)
+            out["agent_settings"] = {aid: agent_settings.describe(row) for aid, row
+                                     in derived["effective_agent_settings"].items()}
+            out["review_warnings"] = list(derived["review_warnings"])
+            out["setting_choices"] = agent_settings.declarations()
             # The team's web search, as on the setup answer (harness.workflow.v4.team_payload).
             from harness.ui import search_view
 
@@ -7992,6 +8389,22 @@ def _step_question(run_dir: Path) -> dict | None:
     return plan_view.step_question(run_dir)
 
 
+# Returns the pending question, typed approval and unacknowledged notices a run row carries.
+def _interruption_summary(run_dir: Path) -> dict:
+    from harness.record import interruptions
+
+    out = {}
+    if (question := _step_question(run_dir)) is not None:
+        out["question"] = question
+    waiting = interruptions.pending(run_dir)
+    if (approval := next((r for r in waiting if r.get("kind") == "approval"), None)) is not None:
+        out["approval_request"] = approval
+    notices = [r for r in interruptions.notices(run_dir) if r.get("state") != "acknowledged"]
+    if notices:
+        out["notices"] = notices
+    return out
+
+
 # Returns the search connection a resume request asks for ({"connection", "reason" (300
 # characters at most), "approve_usd"}), or None.
 def search_choice(body: dict) -> dict | None:
@@ -8619,6 +9032,12 @@ class Handler(BaseHTTPRequestHandler):
         if self._locked():
             return None
 
+        if path == "/api/system/checks":
+            if not self._is_local():
+                return self._json(403, {"error": "System checks are available on the execution computer only."})
+            from harness.runtime import system_checks
+            return self._json(200, system_checks.snapshot())
+
         if path == "/api/meta":
             # Which repository this instance will build in. Two UIs on two
             # projects look identical otherwise, and the run button is the
@@ -8716,8 +9135,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"settings": token_settings.current().view(),
                                     "routes": token_enforcement.routes_view()})
 
+        if path == "/api/library/items":
+            query = parse_qs(url.query)
+            return self._json(200, self.state.library_answer(
+                {key: values[0] for key, values in query.items() if values}))
+        if path == "/api/library/storage":
+            return self._json(200, self.state.library_storage())
+        if path == "/api/risk-checker":
+            from harness.runtime import download_scope
+
+            return self._json(200, {"enabled": download_scope.enabled()})
+
         if path == "/api/web-search":
-            # Settings → Web search and each profile's Web search
+            # Settings → Models & usage and each profile's Web search
             # (harness.ui.search_settings_view): local records only.
             from harness.ui import search_settings_view
 
@@ -8766,8 +9196,11 @@ class Handler(BaseHTTPRequestHandler):
                 return (query.get(name) or [default])[0]
             try:
                 n = int(one("builders", "0")) or None
+                option = int(one("option", "-1"))
+                option = option if option >= 0 else None
             except ValueError:
                 n = None
+                option = None
             # Who leads, as "builder:lead-builder,research:lead-researcher"; absent
             # means the Task Planner's proposal (or none), present (even empty)
             # means exactly this.
@@ -8783,11 +9216,14 @@ class Handler(BaseHTTPRequestHandler):
                 one("session"), n, variants=variants, continuation=one("continuation"),
                 stack=[x.strip() for x in raw_stack[0].split(",") if x.strip()]
                 if raw_stack is not None else None,
-                custom_workflow=one("custom_workflow")))
+                custom_workflow=one("custom_workflow"), option=option))
 
         if path == "/api/teams":
             from harness.runtime import saved_teams
             return self._json(200, {"teams": saved_teams.list_teams()})
+
+        if path == "/api/compute":
+            return self._json(200, self.state.compute_answer())
 
         if path == "/api/access":
             return self._json(200, self.state.access(local=self._is_local(),
@@ -8814,6 +9250,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(status, report)
             return self._download(json.dumps(report, indent=1, default=str).encode(),
                                   f"haskap-{kind}-{ident}-report.json", "application/json")
+
+        if path.startswith("/api/run/") and path.endswith("/interruptions"):
+            run_id = path[len("/api/run/"):-len("/interruptions")]
+            return self._json(200, self.state.interruptions_answer(run_id))
+
+        if path.startswith("/api/run/") and path.endswith("/board"):
+            run_id = path[len("/api/run/"):-len("/board")]
+            return self._json(200, self.state.board_answer(run_id))
+
+        if path.startswith("/api/run/") and path.endswith("/preview"):
+            run_id = path[len("/api/run/"):-len("/preview")]
+            return self._json(200, self.state.preview_answer(run_id))
+
+        if path.startswith("/api/run/") and path.endswith("/preview-content"):
+            run_id = path[len("/api/run/"):-len("/preview-content")]
+            try:
+                target, meta = self.state.preview_content(
+                    run_id, str((query.get("artifact") or [""])[0]),
+                    int((query.get("version") or ["0"])[0]))
+            except (ValueError, OSError) as exc:
+                return self._json(404, {"error": str(exc)})
+            media = meta["media"] if meta["media"] != "model/step" else "application/octet-stream"
+            if media == "text/markdown":
+                media = "text/plain; charset=utf-8"
+            return self._send(200, target.read_bytes(), media, cache="max-age=60")
 
         if path.startswith("/api/run/") and path.endswith("/artifact"):
             # A specialist's evidence, read from inside the run's own record
@@ -8962,6 +9423,9 @@ class Handler(BaseHTTPRequestHandler):
                             live.get(k), dict) else {}
                         if dec.get("state") == "approved" and dec.get("approval_id"):
                             live[k]["resume_child"] = self.state.resume_child(dec["approval_id"])
+                from harness.ui import preview
+
+                live["preview"] = preview.view(found[1])
                 return self._json(200, self.state.page_cleaned(
                     {**live, "context": context}, session=self._session_header() or ""))
             except reader.UnreadableRun as exc:
@@ -9286,14 +9750,37 @@ class Handler(BaseHTTPRequestHandler):
             return self._setup("POST", path)
         if self._locked():
             return None
+        if path == "/api/system/checks":
+            if not self._is_local():
+                return self._json(403, {"error": "System checks are available on the execution computer only."})
+            body = self._body()
+            from harness.runtime import system_checks
+            try:
+                return self._json(*system_checks.start(body.get("kind", "")))
+            except (ValueError, TypeError):
+                return self._json(400, {"error": "Choose installation checks or the full test suite."})
+        if path == "/api/system/removal-helper":
+            if not self._is_local():
+                return self._json(403, {"error": "Download removal instructions on the execution computer."})
+            # A source download only. The backend cannot uninstall its desktop
+            # host through the VM and never executes this helper.
+            helper = HERE.parents[1] / "desktop/uninstall.py"
+            if not helper.is_file():
+                return self._json(404, {"error": "This installation does not include the removal helper."})
+            return self._json(200, {"filename": "haskap-uninstall.py", "source": helper.read_text()})
         if path == "/api/attachments":
             # JSON like every other write (the same-site rule above depends on
             # it), with the file base64-encoded; read here, before the small
             # JSON body parser, and only up to the configured size.
             return self._json(*self.state.upload_attachment(
                 int(self.headers.get("Content-Length") or 0), self.rfile))
-        if path.startswith("/api/custom/") or (path.startswith("/api/agent-profiles/")
-                                               and path.endswith("/duplicate")):
+        if path.startswith("/api/agent-profiles/") and path.endswith("/duplicate"):
+            from harness.ui import custom_routes
+
+            custom_routes.read_body(self.headers, self.rfile)
+            pid = path[len("/api/agent-profiles/"):-len("/duplicate")]
+            return self._json(*self.state.agent_profile_duplicate(pid))
+        if path.startswith("/api/custom/"):
             # Custom agents and workflows (harness.ui.custom_routes); read here, before the
             # small JSON body parser, as an import file may be larger.
             from harness.ui import custom_routes
@@ -9429,12 +9916,37 @@ class Handler(BaseHTTPRequestHandler):
             agent_profiles.set_spread_reviewers(on)
             return self._json(200, {"ok": True, "spread_reviewers": on})
 
-        if path in ("/api/web-search", "/api/web-search/profile", "/api/web-search/network"):
+        if path == "/api/agent-settings/profile":
+            # A built-in profile's Downloads, Communication and Interrupts; a local settings write only.
+            from harness.ui import search_settings_view
+
+            return self._json(*search_settings_view.save_profile_settings(body))
+
+        if path == "/api/library/delete":
+            try:
+                return self._json(200, self.state.library_delete(body))
+            except ValueError as exc:
+                return self._json(409, {"ok": False, "error": str(exc)})
+        if path == "/api/library/storage":
+            try:
+                return self._json(200, self.state.library_storage(body))
+            except ValueError as exc:
+                return self._json(400, {"ok": False, "error": str(exc)})
+        if path == "/api/risk-checker":
+            from harness.runtime import download_scope
+
+            try:
+                return self._json(200, download_scope.set_enabled(body.get("enabled")))
+            except TypeError as exc:
+                return self._json(400, {"ok": False, "error": str(exc)})
+        if path.startswith("/api/library/retry/"):
+            run_id = path[len("/api/library/retry/"):]
+            return self._json(200, self.state.library_retry(run_id, body))
+
+        if path in ("/api/web-search", "/api/web-search/profile"):
             # Saving sends nothing to a provider and starts no search.
             from harness.ui import search_settings_view
 
-            if path.endswith("/network"):
-                return self._json(*search_settings_view.save_network(body))
             return self._json(*(search_settings_view.save_profile(body)
                                 if path.endswith("/profile") else search_settings_view.save(body)))
 
@@ -9493,6 +10005,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, {"ok": False, "detail": "Browser access from other devices is off."})
                 return self._json(200, remote_access.save_caddyfile(r.origin, getattr(self.state, "port", 8765)))
             return self._json(404, {"error": "no such action"})
+
+        if path.startswith("/api/compute/"):
+            resource_id, _, action = path[len("/api/compute/"):].partition("/")
+            if not self._is_local():
+                return self._json(403, {"error": "only a browser on the execution computer, connected directly, can "
+                                                 "change compute resources"})
+            return self._json(200, self.state.compute_action(resource_id, action, body))
 
         if path == "/api/hosts/add" or path.startswith("/api/hosts/"):
             rest = path[len("/api/hosts/"):].split("/")
@@ -9581,6 +10100,39 @@ class Handler(BaseHTTPRequestHandler):
                                                  "computer: OpenAI returns to this computer's "
                                                  "own address after sign-in"})
             return self._json(200, self.state.subscription_action(action, body))
+
+        if path.startswith("/api/run/") and path.endswith("/model/pick"):
+            from harness.ui import cad_model
+
+            run_id = path[len("/api/run/"):-len("/model/pick")]
+            found = reader.find_run(self.state.roots, run_id)
+            if found is None:
+                return self._json(404, {"error": "no such run"})
+            code, out = cad_model.pick(found[1], str(body.get("record") or ""),
+                                       dict(body.get("ray") or {}), dict(body.get("state") or {}))
+            return self._json(code, out)
+
+        if path.startswith("/api/run/") and path.endswith("/interruptions"):
+            run_id = path[len("/api/run/"):-len("/interruptions")]
+            return self._json(200, self.state.interruption_action(run_id, body))
+
+        if path.startswith("/api/run/") and path.endswith("/board"):
+            run_id = path[len("/api/run/"):-len("/board")]
+            return self._json(200, self.state.board_post_action(run_id, body))
+
+        if path.startswith("/api/run/") and path.endswith("/annotations"):
+            run_id = path[len("/api/run/"):-len("/annotations")]
+            try:
+                return self._json(200, self.state.annotation_action(run_id, body))
+            except (TypeError, ValueError) as exc:
+                return self._json(422, {"ok": False, "error": str(exc)})
+
+        if path.startswith("/api/run/") and path.endswith("/person-review"):
+            run_id = path[len("/api/run/"):-len("/person-review")]
+            try:
+                return self._json(200, self.state.person_review_action(run_id, body))
+            except (TypeError, ValueError) as exc:
+                return self._json(422, {"ok": False, "error": str(exc)})
 
         if path.startswith("/api/run/") and path[len("/api/run/"):].partition("/")[2] in (
                 "git/validate-branch", "git/preview", "git/authorize", "git/decline",
@@ -10109,10 +10661,8 @@ class Handler(BaseHTTPRequestHandler):
                 "rounds": len(view.rounds),
                 "alerts": len(view.alerts),
                 "usd": view.spend.get("usd"),
-                # A step's question to the person that stopped the run (harness.ui.plan_view
-                # step_question): its conversation asks it, and the answer resumes the run.
-                **({"question": q} if view.decision.status == "blocked_external"
-                   and (q := _step_question(d)) else {}),
+                # Generic agent questions, approval requests and important notices.
+                **_interruption_summary(d),
             })
         return out
 
@@ -10259,6 +10809,9 @@ class _UIServer(ThreadingHTTPServer):
 
     # Stops the continuation scheduler, then UIState.stop_turns and UIState.stop_control.
     def _stop_continuations(self) -> None:
+        from harness.runtime import system_checks
+
+        system_checks.cancel()
         state = getattr(self.RequestHandlerClass, "state", None)
         sched = getattr(state, "continuations", None)
         if sched is not None:

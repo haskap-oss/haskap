@@ -13,8 +13,8 @@
 # execution_evidence.review_row reads), written only when the final verdict is
 # asked for.
 # * The upstream shows AC3's tests part and verifies it there; the review part is
-#   carried open, due at Quality refinement's verdict ("shown by Independent review
-#   in Quality refinement"); no evidence-gap finding, no tool defect.
+#   carried open, due at Refine against a rubric's verdict ("shown by Review independently
+#   in Refine against a rubric"); no evidence-gap finding, no tool defect.
 # * The final loop holds AC3 as a requirement and verifies it on the reviewed final
 #   candidate.
 # * A part the upstream can show still has to be shown there: a failing AC3 test
@@ -51,11 +51,11 @@ EVIDENCE = """## Criteria evidence
 
 
 # Parses the hand-off ticket with EVIDENCE as its criteria evidence (or `text`),
-# optionally without the rubric section (a plan without Quality refinement).
+# optionally without the rubric section (a plan without Refine against a rubric).
 def _ticket(text: str = "", *, rubric: bool = True):
     text = text or hw.TICKET.replace("## Constraints\n", EVIDENCE, 1)
     if not rubric:
-        # One loop uses every task input: without Quality refinement, no rubric.
+        # One loop uses every task input: without Refine against a rubric, no rubric.
         text = text.replace("## Rubric\n\nrubric/rubric.yaml\n\n", "")
     t, _ = ticket_doc.parse(text)
     return t
@@ -126,8 +126,8 @@ def _docs(run_dir):
     return out
 
 
-# Checks that Long-horizon project verifies AC3's tests part and carries its review
-# part open, due at Quality refinement, through the hand-off, and that the final
+# Checks that Build in milestones verifies AC3's tests part and carries its review
+# part open, due at Refine against a rubric, through the hand-off, and that the final
 # loop verifies it by haskap:records on the reviewed final candidate, with no gap
 # or defect.
 def test_the_upstream_carries_the_review_part_open_and_the_final_verdict_verifies_it(tmp_path):
@@ -146,7 +146,7 @@ def test_the_upstream_carries_the_review_part_open_and_the_final_verdict_verifie
     assert c["requirement_id"] == "AC3" and c["by"] == "haskap:records"
     assert c["due"]["parts"] == ["review"] and c["due"]["shown"] == ["tests"]
     assert c["due"]["at"] == "quality-refinement" and c["due"]["phase"] == 1
-    assert c["due"]["reason"] == "shown by Independent review in Quality refinement"
+    assert c["due"]["reason"] == "shown by Review independently in Refine against a rubric"
     up = _docs(log.dir)["long-horizon"][-1]
     ac3 = ledger.get(up["ledger"], "AC3")
     assert ac3["status"] == "open" and ac3["due_later"]["reason"] == c["due"]["reason"]
@@ -155,7 +155,7 @@ def test_the_upstream_carries_the_review_part_open_and_the_final_verdict_verifie
     [h] = lw.lines(log, "loop_handoff")
     carried = {r["id"]: r for r in h["carried"]["requirements"]}
     assert carried["AC3"]["status"] == "open"
-    assert carried["AC3"]["due"]["reason"] == "shown by Independent review in Quality refinement"
+    assert carried["AC3"]["due"]["reason"] == "shown by Review independently in Refine against a rubric"
     # The final loop holds it as a requirement, open at its start, and verifies
     # it at its final verdict on the reviewed final candidate.
     down = _docs(log.dir)["quality-refinement"]
@@ -256,20 +256,20 @@ def test_a_single_loop_plan_without_reviews_still_finds_the_gap(tmp_path):
 def test_carried_and_dropped_is_impossible(tmp_path):
     repo = lw.make_repo(tmp_path, hw.repo_files())
     phases = hw.phases(IDS)
-    handed = {"from": {"index": 0, "blueprint": "long-horizon", "name": "Long-horizon project"},
-              "to": {"index": 1, "blueprint": "quality-refinement", "name": "Quality refinement"},
+    handed = {"from": {"index": 0, "blueprint": "long-horizon", "name": "Build in milestones"},
+              "to": {"index": 1, "blueprint": "quality-refinement", "name": "Refine against a rubric"},
               "requirements": [{"id": "AC9", "status": "open",
                                 "due": {"parts": ["review"], "reason": "shown by Independent "
-                                        "review in Quality refinement"}}]}
+                                        "review in Refine against a rubric"}}]}
     log = lw.audit_for(tmp_path / "runs", "run-d1")
     eng = le.Engine(ticket=_ticket(), run_dir=log.dir, audit=log, phase=phases[1],
                     agents=_agents(repo), repo=repo, run_id="run-d1", config=lw.Config(repo),
                     stages=SimpleNamespace(review=object()), handoff=handed,
                     final_loop={"index": 1, "blueprint": "quality-refinement",
-                                "name": "Quality refinement"})
+                                "name": "Refine against a rubric"})
     end = asyncio.run(eng.run())
     assert end.kind == "external_blocker"
-    assert end.detail.startswith("Haskap defect: AC9 was carried open from Long-horizon project")
+    assert end.detail.startswith("Haskap defect: AC9 was carried open from Build in milestones")
     assert "would be dropped" in end.detail
     # A final loop reaching its completed end with a carried item not verified.
     handed["requirements"][0]["id"] = "AC3"
@@ -294,7 +294,7 @@ def test_carried_and_dropped_is_impossible(tmp_path):
 # Checks that carry.due_later carries only items whose unshown parts the final
 # loop can show and whose other parts are shown, and words the carry.
 def test_due_later_carries_only_final_parts_with_the_rest_shown():
-    final = {"index": 1, "blueprint": "quality-refinement", "name": "Quality refinement"}
+    final = {"index": 1, "blueprint": "quality-refinement", "name": "Refine against a rubric"}
     kinds = {"AC1": {"each": False}, "AC2": {"each": True}, "AC3": {"dependencies": "approved"},
              "AC4": {"dependencies": "none"}, "AC5": {}}
     rows = [
@@ -315,11 +315,11 @@ def test_due_later_carries_only_final_parts_with_the_rest_shown():
     ]
     due = carry.due_later(rows, kinds, final=final)
     assert sorted(due) == ["AC1", "AC3"]
-    assert due["AC1"]["reason"] == "shown by Independent review in Quality refinement"
-    assert due["AC3"]["reason"] == "shown by the dependency check in Quality refinement"
+    assert due["AC1"]["reason"] == "shown by Review independently in Refine against a rubric"
+    assert due["AC3"]["reason"] == "shown by the dependency check in Refine against a rubric"
     assert carry.words("AC1", due["AC1"]) == (
-        "AC1 carried open to the final verdict: shown by Independent review in Quality "
-        "refinement (tests shown here)")
+        "AC1 carried open to the final verdict: shown by Review independently in Refine against "
+        "a rubric (tests shown here)")
 
 
 # Checks that an upstream blocked by a Haskap tool defect hands off as stopped with
@@ -353,9 +353,9 @@ def test_an_upstream_blocked_by_a_haskap_tool_defect_hands_off_as_haskaps_defect
     [h] = lw.lines(log, "loop_handoff")
     assert (h["outcome"], h["defect"], h["upstream_outcome"]) == ("stopped", True, "external_blocker")
     assert h["not_started"] == ["quality-refinement"]
-    assert h["reason"].startswith("Haskap defect: Long-horizon project was blocked by a Haskap "
+    assert h["reason"].startswith("Haskap defect: Build in milestones was blocked by a Haskap "
                                   "defect, not by its work (Haskap has no evidence path for AC3)")
-    assert "Quality refinement did not start" in h["reason"]
+    assert "Refine against a rubric did not start" in h["reason"]
     assert "did not complete" not in h["reason"]
 
 
@@ -364,26 +364,26 @@ def test_an_upstream_blocked_by_a_haskap_tool_defect_hands_off_as_haskaps_defect
 @pytest.mark.parametrize("kind", ["target_unmet", "resources_exhausted"])
 def test_an_upstream_that_ends_on_its_work_is_not_called_a_defect(kind):
     words = __import__("harness.loop.handoff", fromlist=["x"]).stop_words(
-        "Long-horizon project", kind, "Stopped", ["Quality refinement"])
+        "Build in milestones", kind, "Stopped", ["Refine against a rubric"])
     assert "Haskap defect" not in words and "did not complete" in words
 
 
 # Checks that a measure criterion is carried only when a later loop measures it
 # (the rubric here), not when this loop measures it itself.
 def test_a_measurement_only_the_final_loop_makes_is_carried_to_it():
-    final = {"index": 1, "blueprint": "quality-refinement", "name": "Quality refinement"}
+    final = {"index": 1, "blueprint": "quality-refinement", "name": "Refine against a rubric"}
     row = {"id": "AC8", "status": "uncovered", "kind": "measure", "aspects": ["measure"],
            "unshown": ["measure"]}
     # This loop measures with the task's rubric or evaluator itself: its own.
     assert carry.due_later([row], {}, final=final) == {}
     later = carry.measured_by(["rubric"], evaluator=False, rubric=True)
     due = carry.due_later([row], {}, final=final, measured_later=later)
-    assert due["AC8"]["reason"] == "shown by the rubric's measurement in Quality refinement"
+    assert due["AC8"]["reason"] == "shown by the rubric's measurement in Refine against a rubric"
     assert carry.measured_by(["rubric"], evaluator=True, rubric=False) == ""
 
 
 # Runs the composed plan with Engine._carry_later patched to carry nothing, so
-# Long-horizon project finds no evidence path for AC3's review part and blocks as
+# Build in milestones finds no evidence path for AC3's review part and blocks as
 # a tool defect; saves the plan's workflow.json and a conversations folder.
 # Returns: (repo, agents, outcome, audit log, judged list).
 def _blocked_by_the_old_build(tmp_path, monkeypatch):

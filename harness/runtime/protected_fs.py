@@ -117,6 +117,9 @@ def ensure(roots: Iterable[Path | str], protected: Iterable[str] | None = None) 
     entries = [str(p).strip().strip("/") for p in protected if str(p).strip().strip("/")]
     if not entries:
         return []
+    if sys.platform == 'darwin':
+        from harness.runtime import macos_seatbelt
+        return macos_seatbelt.register_protected(roots, entries)
     with _lock:
         todo = []
         for root in dict.fromkeys(str(Path(r).resolve()) for r in roots if r):
@@ -157,6 +160,10 @@ def ensure(roots: Iterable[Path | str], protected: Iterable[str] | None = None) 
 #   the release fails (its errors are suppressed), so a later delete may still fail.
 def release_under(path: Path | str) -> None:
     real = str(Path(path).resolve())
+    if sys.platform == 'darwin':
+        from harness.runtime import macos_seatbelt
+        macos_seatbelt.release_protected(real)
+        return
     with _lock:
         mine = [r for r in _ROOTS if r == real or r.startswith(real + "/")]
         if not mine or not _in_sandbox():

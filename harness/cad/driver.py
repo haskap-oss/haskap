@@ -3,7 +3,8 @@
 # Used by: run confined by harness.cad.confined (a copy, on the CAD tools' Python:
 #   [python, -I, haskap_cad_driver.py], the request as JSON on stdin).
 #
-# Runs on the CAD tools' Python (numpy, smlibpy on the SMLib kernel), never on Haskap's: it imports nothing of Haskap. It reads one request,
+# Runs on the CAD tools' Python (build123d/OCP through haskap_cad_kernel), never on Haskap's:
+# it imports nothing of Haskap. It reads one request,
 # lowers its own limits to the request's (CPU seconds, memory MB, largest file MB; no core
 # files), which nothing it runs can raise again, then answers it:
 #   {"op": "model"|"export"|"measure"|"render"|"inspect", "limits": [cpu, mb, file mb],
@@ -17,7 +18,7 @@
 # own coordinates to the world's}}).
 # Its prints are captured (at most 20000 characters kept). The answer is the last line on
 # stdout: RESULT_MARK followed by JSON ({"ok": bool, "error": str, ...}).
-# Numbers are the kernel's exact geometry (smlibpy integrates volume and area itself), never
+# Numbers are the kernel's exact geometry (haskap_cad_kernel integrates volume and area itself), never
 # a picture's. Parts are placed in world coordinates: a part's transform is the identity. A
 # part's extents in its own coordinates are measured in the frame the model declares for it,
 # else in its minimal oriented box (local_extents).
@@ -117,16 +118,18 @@ class Model:
         return found
 
 
-# Returns: [(name, shape)] from PARTS: names from a dict's keys or each shape's name (part<n>
+# Returns: [(name, shape)] from PARTS: names from a dict's keys or each shape's label (part<n>
 #   when it has none; #2, #3 for repeats).
 # Errors: ValueError when PARTS is missing, empty, too long, or holds something that is not
 #   a shape.
 def _named(parts) -> list:
+    from haskap_cad_kernel import adapt
+
     if parts is None:
         raise ValueError("the source sets no PARTS: end it with PARTS = [part, ...] (each part "
-                         "named with .named(\"...\"))")
+                         "named with .label = \"...\")")
     items = list(parts.items()) if isinstance(parts, dict) else \
-        [(getattr(p, "name", "") or "", p) for p in parts]
+        [(getattr(p, "label", "") or "", p) for p in parts]
     if not items:
         raise ValueError("PARTS is empty: the model has no parts")
     if len(items) > MAX_PARTS:
@@ -135,12 +138,13 @@ def _named(parts) -> list:
     for i, (name, shape) in enumerate(items, 1):
         if not hasattr(shape, "volume") or not hasattr(shape, "faces"):
             raise ValueError(f"PARTS item {i} is a {type(shape).__name__}, not a shape")
+        shape = adapt(shape)
         key, n = str(name or f"part{i}"), 1
         while key in seen:
             n += 1
             key = f"{name or 'part'}#{n}"
         seen.add(key)
-        out.append((key, shape.named(key) if getattr(shape, "name", "") != key else shape))
+        out.append((key, shape.named(key)))
     return out
 
 
@@ -165,11 +169,12 @@ def from_source(path: str):
 #   Plane or a 4x4 matrix each); an entry that is none of these, or not a rigid placement, is
 #   left out.
 def _frames(given) -> dict:
+    from haskap_cad_kernel import matrix_of
+
     out = {}
     for name, f in (given.items() if isinstance(given, dict) else ()):
-        m = getattr(getattr(f, "location", f), "matrix", f)
         try:
-            rows = [[float(x) for x in row] for row in m]
+            rows = [[float(x) for x in row] for row in matrix_of(f)]
         except (TypeError, ValueError):
             continue
         if len(rows) == 4 and all(len(r) == 4 for r in rows) and _rigid(rows):
@@ -185,7 +190,7 @@ def _rigid(m) -> bool:
     return ortho and all(abs(m[3][k] - (1.0 if k == 3 else 0.0)) < 1e-9 for k in range(4))
 
 
-# Returns: The bodies smlibpy's import_step read, as a list: it gives a single shape, not a
+# Returns: The bodies haskap_cad_kernel's import_step read, as a list: it gives a single shape, not a
 #   list, for a file holding one body.
 def bodies(got) -> list:
     return list(got) if isinstance(got, list) else [got]
@@ -196,7 +201,7 @@ def bodies(got) -> list:
 # Returns: A Model of the parts the files hold, names as written.
 # Errors: ValueError when the folder holds neither; whatever the STEP reader raises.
 def from_steps(folder: str):
-    from smlibpy import import_step
+    from haskap_cad_kernel import import_step
 
     asm = os.path.join(folder, "assembly.step")
     if os.path.isfile(asm):
@@ -214,13 +219,20 @@ def from_steps(folder: str):
     except (OSError, ValueError):
         meta = {}
     meta = meta if isinstance(meta, dict) else {}
+    declared_names = [str(p.get("name") or "") for p in meta.get("parts") or []
+                      if isinstance(p, dict) and p.get("name")]
+    if len(declared_names) == len(shapes) and declared_names:
+        # STEP normalises some labels (spaces, punctuation and non-ASCII); the manifest restores
+        # the exact source-level names in export order.
+        shapes = [shape.named(name) for shape, name in zip(shapes, declared_names, strict=True)]
     parents = {str(p.get("name")): str(p.get("parent"))
                for p in [*(meta.get("parts") or []), *(meta.get("assemblies") or [])]
                if isinstance(p, dict)}
     frames = _frames({str(p.get("name")): p.get("frame") for p in meta.get("parts") or []
                       if isinstance(p, dict) and p.get("frame") is not None})
-    return Model(_named(shapes), units=str(meta.get("units") or "mm"),
-                 name=str(meta.get("name") or "assembly"), parents=parents, frames=frames), ""
+    return Model(_named(shapes), params=meta.get("params") if isinstance(meta.get("params"), dict) else {},
+                 units=str(meta.get("units") or "mm"), name=str(meta.get("name") or "assembly"),
+                 parents=parents, frames=frames), ""
 
 
 # Returns: The facts of one part: valid, solids, faces, edges, volume, area, bbox, centre of
@@ -238,9 +250,11 @@ def facts(shape, frame=None) -> dict:
             "walls": walls(shape), "loops": round_loops(shape)}
 
 
-# How far inside a face a wall's ray starts (mm), and the most faces read.
+# How far inside a face a wall's ray starts (mm), and the most faces/wires read. These bounds
+# keep detailed helices and knurls from quadratic raycast costs; ordinary parts are well below them.
 _WALL_START = 1e-4
-_WALL_FACES = 200
+_WALL_FACES = 60
+_ROUND_WIRES = 80
 
 
 # Measures the thickness of a part's walls: from just inside each flat or cylindrical face, at
@@ -331,12 +345,16 @@ def _inside(shape, q) -> bool:
 # Returns: [{"diameter", "inner"}], each distinct pair once, sorted; [] when none.
 def round_loops(shape) -> list[dict]:
     found: set[tuple[float, bool]] = set()
+    read = 0
     try:
         for f in shape.faces().planar():
             n = _unit(f.normal_at(f.interior_point()))
             if n is None:
                 continue
             for w in (f.outer_wire(), *f.inner_wires()):
+                read += 1
+                if read > _ROUND_WIRES:
+                    break
                 got = _circle([e.point_at(i / 16) for e in w.edges() for i in range(17)], n)
                 if got is None:
                     continue
@@ -344,6 +362,8 @@ def round_loops(shape) -> list[dict]:
                 step = max(1e-3, 1e-3 * d)
                 q = [c[i] + (d / 2 + step) * u[i] - step / 3 * n[i] for i in range(3)]
                 found.add((_r(d), _inside(shape, q)))
+            if read >= _ROUND_WIRES:
+                break
     except Exception:  # noqa: BLE001 - a part the kernel cannot read loops of has none here
         return []
     return [{"diameter": d, "inner": inner} for d, inner in sorted(found)]
@@ -359,7 +379,7 @@ def _unit(v):
 # Returns: The extents [x, y, z] of shape's box in the frame whose X and Z axes are x and z
 #   (unit, perpendicular) through the origin.
 def _extents_in(shape, x, z) -> list[float]:
-    from smlibpy import Location, Plane
+    from haskap_cad_kernel import Location, Plane
 
     b = shape.moved(Location(Plane((0, 0, 0), x_dir=x, z_dir=z)).inverse()).bbox()
     return [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z]
@@ -374,7 +394,7 @@ def _extents_in(shape, x, z) -> list[float]:
 def local_extents(shape, frame=None) -> dict | None:
     try:
         if frame:
-            from smlibpy import Location
+            from haskap_cad_kernel import Location
 
             b = shape.moved(Location(_np_matrix(frame)).inverse()).bbox()
             axes = [_r(b.max.x - b.min.x), _r(b.max.y - b.min.y), _r(b.max.z - b.min.z)]
@@ -518,7 +538,7 @@ def overlap(a, b) -> float | None:
         return 0.0
     try:
         both = a & b
-        return _r(both.volume) if both.faces() else 0.0
+        return _r(both.volume) if both is not None and both.faces() else 0.0
     except Exception:  # noqa: BLE001 - the kernel's failure to intersect is "not known"
         return None
 
@@ -533,7 +553,7 @@ def overlap(a, b) -> float | None:
 #   STEP files with data_sha256 too.
 def export(model: Model, out: str, source: str = "",
            candidate: dict | None = None) -> list[dict]:
-    from smlibpy import export_step
+    from haskap_cad_kernel import export_step
 
     os.makedirs(os.path.join(out, "parts"), exist_ok=True)
     files: list[dict] = []
@@ -546,9 +566,6 @@ def export(model: Model, out: str, source: str = "",
             rec["data_sha256"] = _data_sha(full)
         files.append(rec)
 
-    shapes = [s for _, s in model.parts]
-    export_step(shapes, os.path.join(out, "assembly.step"), unit=model.units, name=model.name)
-    add("assembly.step", "cad-model")
     entries = []
     for name, shape in model.parts:
         rel = f"parts/{_file_name(name)}.step"
@@ -562,6 +579,11 @@ def export(model: Model, out: str, source: str = "",
                         # coordinates, so its transform stays the identity).
                         **({"frame": model.frames[name]} if name in model.frames else {}),
                         "file": rel, "sha256": files[-1]["sha256"]})
+    # build123d makes each child belong to the exported assembly and cannot export it again
+    # afterwards, so every per-part STEP is written before the assembly.
+    shapes = [s for _, s in model.parts]
+    export_step(shapes, os.path.join(out, "assembly.step"), unit=model.units, name=model.name)
+    add("assembly.step", "cad-model")
     manifest = {"format": "haskap-cad-assembly/1", "name": model.name, "units": model.units,
                 "placement": "world coordinates (each part's transform is the identity)",
                 "parts": entries,
@@ -578,6 +600,12 @@ def export(model: Model, out: str, source: str = "",
     with open(os.path.join(out, "assembly.json"), "w") as fh:
         json.dump(manifest, fh, indent=1)
     add("assembly.json", "cad-assembly")
+    from haskap_cad_drawing import generate
+
+    details = {name: facts(shape, model.frames.get(name)) for name, shape in model.parts}
+    generate(model, details, out, source=source, candidate=candidate)
+    for suffix in ("svg", "pdf"):
+        add("drawing." + suffix, "cad-drawing")
     return files
 
 
@@ -595,7 +623,7 @@ def _plain(value):
 #   {"point": [x, y, z], "normal": [x, y, z]} (default: through the centre, normal Y).
 # Returns: [{"name", "path", "sha256"}].
 def render_views(model: Model, out: str, views=VIEWS, section=True, size=(800, 600)) -> list[dict]:
-    from smlibpy import render
+    from haskap_cad_kernel import render
 
     os.makedirs(out, exist_ok=True)
     shapes = [s for _, s in model.parts]
@@ -674,7 +702,7 @@ def measure(model: Model, queries) -> list[dict]:
 
 # Returns: The parts as one list shape for a raycast across the whole model.
 def _union(model: Model):
-    from smlibpy.shapes import ShapeList
+    from haskap_cad_kernel.shapes import ShapeList
 
     return ShapeList([s for _, s in model.parts])
 
@@ -698,6 +726,7 @@ def inspect(model: Model, out: str, *, views: bool) -> dict:
 
 # Runs one request and returns the answer (never raises: failures become ok False).
 def handle(req: dict) -> dict:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     printed = ""
     try:
         if req.get("steps"):

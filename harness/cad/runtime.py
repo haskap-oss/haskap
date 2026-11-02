@@ -1,11 +1,11 @@
 # harness/cad/runtime.py
-# Purpose: Finds the installed CAD tools (their own Python with numpy and smlibpy, the viewer files) and says whether they are ready.
+# Purpose: Finds the installed CAD tools (their own Python with numpy and build123d, the viewer files) and says whether they are ready.
 # Used by: harness.install (the CAD component), harness.cad.install, harness.cad.confined,
 #   harness.cad.check, harness.agents.cad_tools, harness.runtime.toolchains (bind).
 #
 # The CAD tools are part of every installation: ./setup.sh installs them as it installs the other
 # pinned toolchains. config/toolchains.yaml pins them (section cad); harness.cad.install builds them into install_root()/cad-<digest>, where digest covers the pins, the hash-pinned
-# requirement files and the viewer lockfile, so a changed pin is a new folder and an
+# requirement files, licence policy and viewer lockfile, so a changed pin is a new folder and an
 # installation of other pins is never used. A folder counts only when its .haskap-sha256 marker
 # equals the digest (the installer writes it last). preflight() adds a check that the CAD
 # Python imports the kernel, cached per installation.
@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,18 +22,18 @@ from harness.runtime import toolchains
 
 PREFIX = "cad-"
 # Changes when the installed folder's layout changes (a new folder then).
-LAYOUT = 1
+LAYOUT = 2
 # runtime.json in the folder: versions, the base interpreter, what is installed.
 INFO = "runtime.json"
 # The files of the viewer the review tools load.
 VIEWER_FILES = ("three-cad-viewer.esm.js", "three-cad-viewer.esm.min.js", "three-cad-viewer.css")
-# What a person runs to install or repair them, and what the build needs on Ubuntu (./setup.sh
-# installs it with apt).
 INSTALL_HINT = "./setup.sh"
-COMPILER_HINT = "sudo apt install gcc g++"
-# What a workflow, an agent or a check says when the CAD tools are not ready: a component of the
-# installation is missing, as for any other component.
 MISSING = "The CAD tools are missing from this installation: run ./setup.sh to repair it."
+# Prints the base interpreter and every direct CAD package version as JSON.
+VERSIONS = ("import sys, json\nfrom importlib.metadata import version\n"
+            "print(json.dumps({'base_prefix': sys.base_prefix, **{n: version(n) for n in "
+            "('build123d', 'cadquery-ocp-novtk', 'bd-warehouse', 'bd-materials', 'numpy', "
+            "'scipy', 'scikit-learn')}}))\n")
 
 
 # One installed CAD tools folder.
@@ -52,9 +51,8 @@ def declared() -> dict:
     return toolchains.declared().get("cad") or {}
 
 
-# Returns: The sha256 hex digest of the pins: the cad section, LAYOUT, and the contents of the
-#   files it names (build tools, viewer lockfile and its package.json). A
-#   file that cannot be read counts as empty.
+# Returns: The sha256 hex digest of the pins: the cad section, LAYOUT, the complete wheel lock,
+#   viewer lockfile/package and the installed block library. An unreadable file counts as empty.
 def digest(decl: dict | None = None) -> str:
     from harness.paths import harness_root
 
@@ -62,7 +60,7 @@ def digest(decl: dict | None = None) -> str:
     h = hashlib.sha256(json.dumps({"layout": LAYOUT, "cad": decl}, sort_keys=True).encode())
     viewer = decl.get("viewer") or {}
     lock = str(viewer.get("lockfile") or "")
-    for rel in (decl.get("build_tools"), lock,
+    for rel in (decl.get("requirements"), decl.get("licence_policy"), lock,
                 str(Path(lock).with_name("package.json")) if lock else ""):
         if not rel:
             continue
@@ -70,6 +68,9 @@ def digest(decl: dict | None = None) -> str:
             h.update((harness_root() / str(rel)).read_bytes())
         except OSError:
             h.update(b"")
+    for path in sorted((harness_root() / "harness" / "cad" / "blocks").rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            h.update(path.relative_to(harness_root()).as_posix().encode() + b"\0" + path.read_bytes())
     return h.hexdigest()
 
 
@@ -125,34 +126,12 @@ def others() -> list[Path]:
     return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-# Returns: The compiler commands the build needs that are not on PATH ("cc", "c++").
-def missing_compilers() -> list[str]:
-    return [c for c, alt in (("cc", "gcc"), ("c++", "g++"))
-            if not (shutil.which(c) or shutil.which(alt))]
-
-
-# Returns: ["Python.h"] when the Python Haskap runs on has no C headers (the CAD tools are built
-#   against them: a Python from uv has them; a system Python needs its -dev package), else [].
-def missing_headers() -> list[str]:
-    import sysconfig
-
-    inc = sysconfig.get_paths().get("include") or ""
-    return [] if inc and (Path(inc) / "Python.h").is_file() else ["Python.h"]
-
-
-# Returns: The apt command that installs the headers missing_headers() reports.
-def headers_hint() -> str:
-    import sys
-
-    return f"sudo apt install python{sys.version_info[0]}.{sys.version_info[1]}-dev"
-
-
 # The import check of an installation, by (home, marker modification time): (ok, why).
 _PROBED: dict[tuple[str, int], tuple[bool, str]] = {}
-_PROBE = ("import json, numpy, smlibpy\n"
-          "b = smlibpy.Box(1, 2, 3)\n"
-          "print(json.dumps({'numpy': numpy.__version__, 'smlibpy': smlibpy.__version__,"
-          " 'volume': b.volume, 'valid': b.is_valid()}))\n")
+_PROBE = ("import json, numpy, build123d\n"
+          "b = build123d.Box(1, 2, 3)\n"
+          "print(json.dumps({'numpy': numpy.__version__, 'build123d': build123d.__version__,"
+          " 'volume': b.volume, 'valid': b.is_valid}))\n")
 
 
 # Runs the CAD Python once on a unit box (isolated mode, 60 s), cached per installation.
@@ -183,12 +162,11 @@ def _probe(rt: Runtime) -> tuple[bool, str]:
 # Says whether the CAD tools can be used here.
 # Inputs: probe=False skips running the CAD Python (files only).
 # Returns: {"state": "ready"|"not_installed"|"broken", "detail": str, "fix": str, "home": str,
-#   "versions": dict}. not_installed when the declared pins' folder is not complete (an
-#   earlier version, missing compilers and missing Python headers are said; ./setup.sh
-#   installs them and repairs the installation); broken when it is complete but its Python does
-#   not run the kernel or the viewer files are missing. When ready, "reference" is the CAD
-#   reference's state (harness.cad.reference.state: ready, stale or missing), which ./setup.sh
-#   builds; the CAD tools work without it.
+#   "versions": dict}. not_installed when the declared pins' folder is not complete (an earlier
+#   version is said; ./setup.sh installs and repairs the installation); broken when it is complete
+#   but its Python does not run the kernel or the viewer files are missing. When ready, "reference"
+#   is the CAD reference's state (ready, stale or missing), which ./setup.sh builds; the CAD tools
+#   work without it.
 def preflight(*, probe: bool = True) -> dict:
     decl = declared()
     if not decl:
@@ -196,18 +174,11 @@ def preflight(*, probe: bool = True) -> dict:
                 "home": "", "versions": {}}
     rt = find()
     if rt is None:
-        need = []
-        if missing_compilers():
-            need.append(f"a C and C++ compiler ({COMPILER_HINT})")
-        if missing_headers():
-            need.append(f"the C headers of Python ({headers_hint()})")
-        said = (f" Their build needs {' and '.join(need)}, which this computer lacks; "
-                f"{INSTALL_HINT} installs them with apt." if need else "")
         earlier = (" An earlier version of the CAD tools is installed; this Haskap uses "
                    "another one." if others() else "")
         return {"state": "not_installed",
                 "detail": f"CAD tools: not installed. Run {INSTALL_HINT} to repair the "
-                          f"installation.{earlier}{said}",
+                          f"installation.{earlier}",
                 "fix": INSTALL_HINT, "home": str(home_dir(decl)), "versions": {}}
     base = {"home": str(rt.home), "versions": rt.versions}
     if rt.viewer is None:

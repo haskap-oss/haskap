@@ -251,11 +251,11 @@ def record(params: dict, steps: list[dict], slots: list[dict]) -> dict:
 # Returns: The stack for the setup page (blueprints.view()), with a person's agent steps
 #   when it has them, named name when given (Haskap's own workflow of steps by its name,
 #   composed.name_of); a non-list is an empty, new stack.
-def view(ids: Any, steps: Any = None, name: str = "") -> dict:
+def view(ids: Any, steps: Any = None, name: str = "", *, builders: int = 1) -> dict:
     from harness.workflow import blueprints as bp_mod
     from harness.workflow import composed
 
-    out = bp_mod.view(ids if isinstance(ids, list) else [], steps)
+    out = bp_mod.view(ids if isinstance(ids, list) else [], steps, builders=builders)
     for row in out["components"]:
         if name and row["id"] == composed.COMPONENT:
             # Named steps that change files build the change (never "Refine").
@@ -270,13 +270,15 @@ DEFAULT = ["prepare", "implement", "independent-review"]
 
 
 # Returns: (the stack a new setup runs for ids, repaired, with research alone
-#   turned into Evidence-based research; a note per change). A saved run's
+#   turned into Research from sources; a note per change). A saved run's
 #   stack is never passed through this.
-def new_stack_of(ids: list[str]) -> tuple[list[str], list[str]]:
+def new_stack_of(ids: list[str], *, builders: int = 1) -> tuple[list[str], list[str]]:
     from harness.workflow import blueprints as bp_mod
 
+    if builders > 1:
+        ids = ["implement-compete" if x == "implement" else x for x in ids]
     out, notes = bp_mod.repair(list(ids))
-    # A report of research alone becomes Evidence-based research (a new setup only).
+    # A report of research alone becomes Research from sources (a new setup only).
     out, more = bp_mod.report_now(out)
     return out, notes + more
 
@@ -293,11 +295,26 @@ def selected_of(definition: dict | None) -> dict:
     if not rec:
         return {}
     ids = [str(x) for x in rec.get("components") or []]
+    from harness.workflow import blueprints as bp_mod
     from harness.workflow import composed
 
     cw = params.get("custom_workflow") or {}
     if isinstance(cw, dict) and not cw.get("builtin") and str(cw.get("name") or "").strip():
         # A person's agent steps are named by their workflow.
         shown[composed.COMPONENT] = str(cw["name"]).strip()
-    return {"kind": "stack", "components": [{"id": x, "name": shown.get(x, x)} for x in ids],
+    components = []
+    for x in ids:
+        row = {"id": x, "name": shown.get(x, x)}
+        options = bp_mod.options_of(bp_mod.workflow_of(x), ids,
+                                    builders=params.get("builders") or 1)
+        option = next((o for o in options if o.get("choices") and any(
+            x == c["part"] or x in (c.get("legacy") or ())
+            for c in o["choices"])), None)
+        if option is not None:
+            choice = next(c for c in option["choices"] if c["on"])
+            row["choice"] = {k: choice[k] for k in ("id", "label")}
+            if option.get("earlier"):
+                row["earlier"] = True
+        components.append(row)
+    return {"kind": "stack", "components": components,
             "plan_sha256": str(rec.get("plan_sha256") or "")}

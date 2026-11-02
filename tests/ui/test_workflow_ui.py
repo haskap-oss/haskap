@@ -449,8 +449,8 @@ def test_one_builder_through_the_real_panel_starts_a_one_builder_run(ui, tmp_pat
 
     ui["state"].spawn = lambda a, **kw: argv.extend(a) or _P()
     shown = _drive(ui, tmp_path, "setup/" + _ready_session(ui), """
-        // The usual plan: research, one implementation (Haskap's independent reviews have no row).
-        await until(() => document.querySelectorAll('#stack-editor .stack-row').length === 2);
+        // The usual plan: research, one implementation and independent review.
+        await until(() => document.querySelectorAll('#stack-editor .stack-row').length === 3);
         """ + APPROVE + """
         document.getElementById('start').click();
         await until(() => location.hash.startsWith('#run/'));
@@ -469,7 +469,7 @@ def test_one_builder_through_the_real_panel_starts_a_one_builder_run(ui, tmp_pat
 @browser
 def test_the_panel_shows_only_the_team_the_server_resolved(ui, tmp_path, providers_connected):
     rows = _drive(ui, tmp_path, "setup/" + _ready_session(ui), """
-        await until(() => document.querySelectorAll('#stack-editor .stack-row').length === 2);
+        await until(() => document.querySelectorAll('#stack-editor .stack-row').length === 3);
         await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])')
           && !document.getElementById('agent-builder-b'));
         return [...document.querySelectorAll('[data-part=team-list] [data-part=agent-name]')].map(x => x.textContent);""")
@@ -716,7 +716,7 @@ def test_the_panel_ends_on_the_stack_chosen_last_when_answers_arrive_out_of_orde
         document.getElementById('start').click();
         await until(() => location.hash.startsWith('#run/'));
         return checked;""")
-    assert out == "prepare,implement", out
+    assert out == "prepare,implement,independent-review", out
     d, _mode = _sent(argv)
     assert d["version"] == 4 and "template" not in d["parameters"]
     assert d["stack"]["components"] == ["prepare", "implement", "independent-review"]

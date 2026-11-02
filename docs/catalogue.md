@@ -7,27 +7,32 @@ Each agent's restrictions come from the code that enforces them, and each says w
 
 Each workflow (a workflow blueprint) is its own piece of work, with what it uses and produces, who does it, what it checks and when it is complete (`harness/catalog/blueprints/`, `harness/workflow/blueprints.py`). The Task Planner composes blueprints into one plan; each output feeds the later blueprints and Haskap gates that use it, and the plan runs in the order that work depends on. Every role of a chosen blueprint takes part; a delegated blueprint requires its helpers' contributions, which Haskap checks from the delegation records and the final checks require. The categories are the Workflows page's (`harness/catalog/library.yaml`): they group the workflows for reading and do not limit which of them a plan combines.
 
-- **Research & Science**: Answer a question from checked sources or from computations, with a report as the result.
-- **Build & Develop**: Plan and make a change, from a small fix to a large deliverable, reviewed before your approval.
-- **Improve & Optimize**: Make work measurably better against a fixed evaluator or a rubric, keeping the best verified version.
-- **Evaluate & Verify**: Check a change, or the current application, by using it in a browser or testing it for weaknesses.
+- **Research**: Answer a question from checked sources or from computations, with a report as the result.
+- **Build**: Plan and make a change, from a small fix to a large deliverable, reviewed before your approval.
+- **Improve**: Make work measurably better against a fixed evaluator or a rubric, keeping the best verified version.
+- **Verify**: Review a change, exercise the application in a browser, or probe it for weaknesses.
+- **Write**: Turn recorded results into provenance-linked figures, diagrams, papers and reports.
 
 | Category | Workflow | Uses | Produces | Roles | Needs | Not with |
 |---|---|---|---|---|---|---|
-| Research & Science | **Evidence-based research** `evidence-research@1` | Checked task | Sourced report | Lead Researcher with 1+ research helper (required); Evaluator | nothing | Research and preparation, Research and preparation with helpers |
-| Research & Science | **Computational scientific research** `computational-research@1` | Checked task, Sourced report (if any) | Preregistration, Measurements, Analysis, Sourced report | Builder; Evaluator | nothing | Implementation, Implementation with helpers |
-| Build & Develop | **Research and preparation** `prepare@1` | Checked task | Plan | Research | nothing | nothing |
-| Build & Develop | **Implementation** `implement@1` | Checked task, Plan (if any), Acceptance tests (if any), Revision instructions (if any) | Candidate | Builder; Documentation | Independent review | Implementation with helpers |
-| Build & Develop | **Diagnose and repair** `diagnose-repair@1` | Checked task, Acceptance tests (if any) | Candidate, Measurements | Builder; Documentation | Independent review | Implementation, Implementation with helpers, Long-horizon project, Measured optimization, Quality refinement |
-| Build & Develop | **Long-horizon project** `long-horizon@1` | Checked task, Plan (if any), Sourced report (if any), Acceptance tests (if any) | Candidate, Milestones | Builder; Documentation | Independent review | Implementation, Implementation with helpers, Measured optimization |
-| Improve & Optimize | **Measured optimization** `measured-optimization@1` | Checked task, Fixed evaluator (if any) | Candidate, Comparison, Measurements | Builder | Independent review | Implementation, Implementation with helpers, Long-horizon project |
-| Improve & Optimize | **Quality refinement** `quality-refinement@1` | Checked task, Candidate (if any) | Candidate, Scores | Builder; Evaluator | Independent review | Implementation, Implementation with helpers |
-| Evaluate & Verify | **Browser validation** `browser-validation@1` | Candidate (if any), Checked task | Browser results | Browser acceptance | nothing | nothing |
-| Research and preparation: option Use helpers | **Research and preparation with helpers** `prepare-delegated@1` | Checked task | Plan | Lead Researcher with 1+ research helper (required) | nothing | Research and preparation |
-| Implementation: option Write the tests first | **Implementation: tests first** `test-design@1` | Checked task | Acceptance tests | Test engineer | Implementation or Implementation with helpers | nothing |
-| Implementation: option Use helpers | **Implementation with helpers** `implement-delegated@1` | Checked task, Plan (if any), Acceptance tests (if any), Revision instructions (if any) | Candidate | Lead Builder with 1+ builder helper (required); Documentation | Independent review | Implementation |
-| Browser validation: option Also check appearance at each screen size | **Browser validation: appearance** `browser-screenshots@1` | Candidate (if any), Checked task | Appearance findings (advisory) | Visual inspector | Browser validation | nothing |
-| Haskap: in every change | **Independent review** `independent-review@1` | Candidate, Checked task, Acceptance tests (if any), Browser results (if any), Appearance findings (advisory) (if any) | Review decision, Revision instructions | Security reviewer; Architecture reviewer; Coordinator | Implementation or Implementation with helpers | nothing |
+| Research | **Research from sources** `evidence-research@1` | Checked task | Sourced report | Lead Researcher with 1+ research helper (required); Evaluator | nothing | Plan a change, Plan a change |
+| Research | **Research by computation** `computational-research@1` | Checked task, Sourced report (if any) | Preregistration, Measurements, Analysis, Sourced report | Builder; Evaluator | nothing | Build, Build |
+| Build | **Plan a change** `prepare@1` | Checked task | Plan | Research | nothing | nothing |
+| Build | **Build** `implement@1` | Checked task, Plan (if any), Acceptance tests (if any), Revision instructions (if any) | Candidate | Builder; Documentation | Review independently | Build, Build, Build |
+| Build | **Fix a bug** `diagnose-repair@1` | Checked task, Acceptance tests (if any) | Candidate, Measurements | Builder; Documentation | Review independently | Build, Build, Build in milestones, Improve a measured result, Refine against a rubric |
+| Build | **Build in milestones** `long-horizon@1` | Checked task, Plan (if any), Sourced report (if any), Acceptance tests (if any) | Candidate, Milestones | Builder; Documentation | Review independently | Build, Build, Improve a measured result |
+| Improve | **Improve a measured result** `measured-optimization@1` | Checked task, Fixed evaluator (if any) | Candidate, Comparison, Measurements | Builder | Review independently | Build, Build, Build in milestones |
+| Improve | **Refine against a rubric** `quality-refinement@1` | Checked task, Candidate (if any) | Candidate, Scores | Builder; Evaluator | Review independently | Build, Build |
+| Verify | **Review independently** `independent-review@1` | Candidate, Checked task, Acceptance tests (if any), Browser results (if any), Appearance findings (advisory) (if any) | Review decision, Revision instructions | Security reviewer; Architecture reviewer; Coordinator | Build or Build or Build or Build | nothing |
+| Verify | **Test in a browser** `browser-validation@1` | Candidate (if any), Checked task | Browser results | Browser acceptance | nothing | nothing |
+| Write | **Make figures** `illustrate@1` | Measurements, Sourced report (if any) | Diagram source, Figure source, Diagram, Figure | Illustrator | Research by computation | nothing |
+| Write | **Write a paper** `author-paper@1` | Sourced report, Figure (if any), Diagram (if any) | LaTeX sources, Paper | Author | Research by computation | nothing |
+| Plan a change: option Use helpers | **Plan a change** `prepare-delegated@1` | Checked task | Plan | Lead Researcher with 1+ research helper (required) | nothing | Plan a change |
+| Build: option Write tests first | **Write tests first** `test-design@1` | Checked task | Acceptance tests | Test engineer | Build or Build or Build or Build | nothing |
+| Build: option How builders work | **Build** `implement-delegated@1` | Checked task, Plan (if any), Acceptance tests (if any), Revision instructions (if any) | Candidate | Lead Builder with 1+ builder helper (required); Documentation | Review independently | Build, Build, Build |
+| Build: option How builders work | **Build** `implement-collaborate@1` | Checked task, Plan (if any), Acceptance tests (if any), Revision instructions (if any) | Candidate | Lead Builder with 1+ builder helper (required); Documentation | Review independently | Build, Build, Build |
+| Build: option How builders work | **Build** `implement-compete@1` | Checked task, Plan (if any), Acceptance tests (if any), Revision instructions (if any) | Candidate | Builder; Documentation | Plan a change or Plan a change; Review independently | Build, Build, Build |
+| Test in a browser: option Check appearance | **Test in a browser** `browser-screenshots@1` | Candidate (if any), Checked task | Appearance findings (advisory) | Visual inspector | Test in a browser | nothing |
 
 ### Haskap's shared gates
 
@@ -44,9 +49,9 @@ Part of every run of their kind, never a workflow's own stages: they are shown o
 
 ### Loop workflows
 
-A loop workflow is a state machine Haskap runs from its records (`harness/loop`): each state is one agent call, one Haskap check or measurement, a selection or a verdict, and each transition's condition is decided by Haskap, never by an agent's own words. Every cycle is bounded; the bounds below are the defaults a definition may lower. Each loop workflow records the published ideas that informed it.
+A loop workflow is a state machine Haskap runs from its records (`harness/loop`): each state is one agent call, one Haskap check or measurement, a selection or a verdict, and each transition's condition is decided by Haskap, never by an agent's own words. Every cycle is bounded; the bounds below are the defaults a definition may lower. Where a loop drew on published ideas, they are recorded below.
 
-#### Diagnose and repair `diagnose-repair@1`
+#### Fix a bug `diagnose-repair@1`
 
 - **States:** 15 (25 transitions), starting at `inspect`; structure sha256 `dfab566e8ed9`.
 - **Bounds:** 5 iterations, 400 model requests, 7200 seconds, 1 at once, 3 repairs per requirement, 2 iterations without progress, 2 design revisions, 6 questions.
@@ -54,7 +59,7 @@ A loop workflow is a state machine Haskap runs from its records (`harness/loop`)
 - **Ends:** completed: The symptom was reproduced on the original version, the regression check fails there and passes on the repair, every previously passing test still passes, and the repair passed the final checks and reviews; it waits for your approval; external blocker: An environment problem, a Haskap tool problem or missing input stopped it; what is needed is named; not reproduced: The symptom was not reproduced: no reproduction failed on the original version within the bounds. What was tried is reported, and no repair was made; resources exhausted: A bound ended it first, or no progress: the remaining failures stopped changing within the patience bound. The attempts, the evidence and what still fails are kept and listed.
 - **Informed by:** S8.a Review, repair, validate: a read-only inspection with findings, then repair passes given the findings and the latest validation feedback. S8.b Validation is not the diff: Haskap runs the checks itself and the builder's word that it passes is never evidence. S8.c A record per pass: hypotheses, each attempt, its evidence and the remaining failures are kept in the ledger and run state. S8.d Stop rules: every check passing, the iteration and repair bounds, and patience when the remaining failures stop changing. S9.a Fail-to-pass and pass-to-pass: the regression check fails on the original and passes on the repair, and the tests that passed still pass. S9.b Grade the outcome: what Haskap ran on the repaired tree decides, not the builder's account. S9.c Isolated trials: each run is a fresh confined copy of the version it checks. S9.d Graders that cannot be cheated: existing tests and the recorded reproduction are protected, and weakening one refuses the repair.
 
-#### Evidence-based research `evidence-research@1`
+#### Research from sources `evidence-research@1`
 
 - **States:** 13 (17 transitions), starting at `decompose`; structure sha256 `7b09f159cb00`.
 - **Bounds:** 3 iterations, 400 model requests, 7200 seconds, 3 at once, 2 repairs per requirement, 2 iterations without progress, 2 design revisions, 6 questions.
@@ -62,15 +67,29 @@ A loop workflow is a state machine Haskap runs from its records (`harness/loop`)
 - **Ends:** completed: A sourced report: every question answered from verified, supported claims or reported unresolved with what was tried; external blocker: No source could be retrieved (no search connection, or every page refused); nothing was invented in its place; resources exhausted: A bound (iterations, requests, time or repairs) ended the research first; what was verified is kept and reported.
 - **Informed by:** S4.a Orchestrator and workers: the lead decomposes, helpers investigate sub-questions in parallel, the lead synthesises. S4.c Subagent briefs: each helper gets its question, the expected output and the sources it may use. S4.d Effort scaling: the number of sub-questions is capped by the `questions` bound. S4.e Parallelism: helpers run at once, up to the `concurrency` bound. S4.f CitationAgent: here a deterministic quotation check over the research records plus an independent support judgement. S4.h Rubric judge on the end state: a claim counts only when the Evaluator judges it supported. S4.j Failure modes: a bounded gap round instead of endless searching. S3.f Condensed helper returns: helpers return claims with source ids, not transcripts.
 
-#### Computational scientific research `computational-research@1`
+#### Research by computation `computational-research@1`
 
 - **States:** 19 (29 transitions), starting at `design`; structure sha256 `bdbbce231175`.
 - **Bounds:** 4 iterations, 500 model requests, 7200 seconds, 2 at once, 2 repairs per requirement, 2 iterations without progress, 2 design revisions, 6 questions.
 - **Complete when:** Verified and every question answered and hypothesis supported and replicated.
 - **Ends:** completed: Every research question is answered and every hypothesis supported by recorded runs that executed and were run again; external blocker: The study needs more than the measurement environment has, or an environment or tool problem stopped it; the exact need is named; negative result: A valid study whose runs do not support a hypothesis or cannot answer a question; reported as such; resources exhausted: A bound ended it first: the design was not accepted within its revisions, or the interpretation did not settle within its repairs.
-- **Informed by:** S5.a End-to-end loop: question, design, experiment, analysis and write-up as one loop. S5.d Bounded search: max_debug_depth becomes the repair and design-revision bounds. S5.f Compute and safety: LLM-written code runs only in Haskap's sandbox, with a blocker naming needs beyond the measurement environment. S5.g Honest framing: negative results are reported as such and no novelty is claimed. S2.b Protected feature list: the frozen preregistration is a protected input only Haskap changes. S1.e Self-grading is lenient: the critique and the interpretation come from an Evaluator of another family than the investigator, each in its own conversation. S4.h Rubric judge on the end state: the Evaluator judges the recorded measurements, not the path taken.
+- **Informed by:** S5.a End-to-end loop: question, design, experiment, analysis and write-up as one loop. S5.d Bounded search: max_debug_depth becomes the repair and design-revision bounds. S5.f Compute and safety: LLM-written code runs only in Haskap's sandbox, with a blocker naming needs beyond the measurement environment. S5.g Honest framing: negative results are reported as such and no novelty is claimed. S2.b Protected feature list: the frozen preregistration is a protected input only Haskap changes. S1.e Self-grading is lenient: the critique and the interpretation come from an Evaluator of another family than the builder, each in its own conversation. S4.h Rubric judge on the end state: the Evaluator judges the recorded measurements, not the path taken.
 
-#### Measured optimization `measured-optimization@1`
+#### Make figures `illustrate@1`
+
+- **States:** 7 (14 transitions), starting at `draw`; structure sha256 `0aae994c3ee9`.
+- **Bounds:** 2 iterations, 60 model requests, 7200 seconds, 1 at once, 1 repairs per requirement, 2 iterations without progress, 2 design revisions, 6 questions.
+- **Complete when:** Verified.
+- **Ends:** completed: Diagram and data figure rendered with recorded provenance; external blocker: Illustrator could not go on, or a source still did not render with recorded provenance after its correction; why is named; target unmet: Illustrator still had not written method.mmd and figure.json after its correction.
+
+#### Write a paper `author-paper@1`
+
+- **States:** 6 (10 transitions), starting at `write`; structure sha256 `880aba563dce`.
+- **Bounds:** 2 iterations, 60 model requests, 7200 seconds, 1 at once, 1 repairs per requirement, 2 iterations without progress, 2 design revisions, 6 questions.
+- **Complete when:** Verified.
+- **Ends:** completed: Paper compiled offline with SyncTeX and recorded provenance; external blocker: Author could not go on, or the paper still did not compile with recorded provenance after its correction; why is named; target unmet: Author still had not written main.tex after its correction.
+
+#### Improve a measured result `measured-optimization@1`
 
 - **States:** 11 (21 transitions), starting at `baseline`; structure sha256 `95348dbec5af`.
 - **Bounds:** 6 iterations, 600 model requests, 7200 seconds, 2 at once, 2 repairs per requirement, 2 iterations without progress, 2 design revisions, 6 questions.
@@ -78,7 +97,7 @@ A loop workflow is a state machine Haskap runs from its records (`harness/loop`)
 - **Ends:** completed: The target is met (or, with no target, the baseline is beaten beyond the noise margin) by a candidate re-measured and reviewed; external blocker: The evaluator could not run (an environment or tool problem, or compute beyond the local envelope); the exact problem is named; resources exhausted: A bound ended the search first: the best verified candidate is offered with the comparison; target unmet: Progress stalled below the target: the best verified candidate is offered with the comparison.
 - **Informed by:** S6.a Evolutionary loop: an ensemble of builders, preferably of different families. S6.b Automated evaluators: a protected evaluator command scores every candidate. S6.c Program database: the archive of every attempt, from which the most promising parents are improved. S6.d Scope condition: only work whose progress can be measured automatically. S5.d Bounded search: num_workers becomes `concurrency`, steps becomes `iterations`. S1.g Iterate, then plateau: `patience` ends a loop whose scores stopped improving, as target_unmet. S7.b Bounds: a maximum number of iterations, always.
 
-#### Long-horizon project `long-horizon@1`
+#### Build in milestones `long-horizon@1`
 
 - **States:** 12 (25 transitions), starting at `plan`; structure sha256 `0f7f194ae7cd`.
 - **Bounds:** 8 iterations, 800 model requests, 7200 seconds, 1 at once, 2 repairs per requirement, 2 iterations without progress, 2 design revisions, 6 questions.
@@ -86,7 +105,7 @@ A loop workflow is a state machine Haskap runs from its records (`harness/loop`)
 - **Ends:** completed: Every milestone verified and the whole deliverable passed the final checks and reviews; it waits for your approval; external blocker: An environment problem, a Haskap tool problem or missing input stopped it; what is needed is named; resources exhausted: A bound ended the project with milestones left; the verified milestones are kept and the rest is listed.
 - **Informed by:** S2.a An initializer session, then incremental sessions: the milestone plan, then one increment per session. S2.b The feature list as a protected file: the accepted scope is frozen and only Haskap's verification flips an item. S2.c A progress file and git: a checkpoint and a commit per verified milestone. S2.e One feature per session: one milestone per fresh session. S2.f Getting bearings: each session's brief is built from the recorded state. S2.g Verification as a user would: browser validation runs inside verification when stacked. S2.h Failure table: premature completion is refused against the ledger. S1.b Sprint contract before work: each milestone states what done means before it is built. S1.f Context reset versus compaction: a fresh session with a structured handoff per increment.
 
-#### Quality refinement `quality-refinement@1`
+#### Refine against a rubric `quality-refinement@1`
 
 - **States:** 12 (20 transitions), starting at `produce`; structure sha256 `a34747a336e5`.
 - **Bounds:** 6 iterations, 500 model requests, 7200 seconds, 1 at once, 2 repairs per requirement, 2 iterations without progress, 2 design revisions, 6 questions.
@@ -99,18 +118,23 @@ A loop workflow is a state machine Haskap runs from its records (`harness/loop`)
 
 Several workflows compose into one run only where one hands its work to the next (`harness/loop/handoff.py`). The later loop starts from the actual artifact it is handed, recorded before it starts (`loop_handoff`), with the task's requirements, constraints and the evidence about that artifact carried; every version it makes is verified afresh, and the shared reviews, browser checks and final checks run once, on the final candidate. It goes on only when the earlier one completed with a verified artifact; any other outcome ends the run with that outcome, saying what did not start. Each loop runs under its own bounds and the whole run's.
 
-- **Long-horizon project or Measured optimization → Quality refinement**: candidate (candidate), into its `produce` state: adopted as the first version to score; no rebuild, and every revision descends from it.
-- **Research and preparation or Research and preparation with helpers → Long-horizon project**: plan (document), into its `plan` state: the approaches and their sources in the milestone plan's brief.
-- **Evidence-based research → Long-horizon project**: sourced report (sourced report), into its `plan` state: the verified claims, cited, in the milestone plan's brief.
-- **Evidence-based research → Computational scientific research**: sourced report (sourced report), into its `design` state: the verified claims, cited, as prior work in the design's brief.
-- Quality refinement after Measured optimization keeps its fixed evaluator as a required check: Haskap re-measures every version it judges with the pristine evaluator and its correctness tests, and a version that misses the target Measured optimization reached is not verified and goes back.
-- Research and preparation with Use helpers hands its plan on only when its Lead Researcher's plan rests on a helper's finding (its delegation condition); otherwise nothing after it starts.
-- Research and preparation alone in a new plan runs as Evidence-based research.
-- Refused: Research and preparation (or its delegated form) → Measured optimization: its builders propose from the archive of measured attempts and the fixed evaluator alone decides which is better, so a plan's approaches would land nowhere and nothing would check them.
-- Refused: Research and preparation (or its delegated form) → Quality refinement: it produces one version and refines it against the protected rubric, which already says what the result must meet; it has no planning step for the approaches to land in.
-- Refused: Research and preparation (or its delegated form) → Diagnose and repair: it starts by reproducing the failure and tests hypotheses about its cause; approaches written before the cause is known have no step to land in.
-- Refused: Research and preparation (or its delegated form) → Computational scientific research: it takes prior work only as a sourced report of verified claims (from Evidence-based research); a plan's approaches are not verified claims.
-- Refused: Research and preparation (or its delegated form) → Evidence-based research: it researches the question itself, so it would only repeat the research.
+- **Build in milestones or Improve a measured result → Refine against a rubric**: candidate (candidate), into its `produce` state: adopted as the first version to score; no rebuild, and every revision descends from it.
+- **Plan a change or Plan a change → Build in milestones**: plan (document), into its `plan` state: the approaches and their sources in the milestone plan's brief.
+- **Research from sources → Build in milestones**: sourced report (sourced report), into its `plan` state: the verified claims, cited, in the milestone plan's brief.
+- **Research from sources → Research by computation**: sourced report (sourced report), into its `design` state: the verified claims, cited, as prior work in the design's brief.
+- **Research by computation → Make figures**: measurements (evidence), into its `draw` state: the recorded measurements as the only data behind each figure.
+- **Research by computation → Make figures**: sourced report (sourced report), into its `draw` state: the study report as context for the method diagram and captions.
+- **Research by computation → Write a paper**: sourced report (sourced report), into its `write` state: the recorded study report and its run citations as the paper's evidence.
+- **Make figures → Write a paper**: figure (evidence), into its `write` state: the recorded data figure and its provenance, referenced by relative path.
+- **Make figures → Write a paper**: diagram (evidence), into its `write` state: the rendered method diagram and its source map, referenced by relative path.
+- Refine against a rubric after Improve a measured result keeps its fixed evaluator as a required check: Haskap re-measures every version it judges with the pristine evaluator and its correctness tests, and a version that misses the target Improve a measured result reached is not verified and goes back.
+- Plan a change with Use helpers hands its plan on only when its Lead Researcher's plan rests on a helper's finding (its delegation condition); otherwise nothing after it starts.
+- Plan a change alone in a new plan runs as Research from sources.
+- Refused: Plan a change (or its delegated form) → Improve a measured result: its builders propose from the archive of measured attempts and the fixed evaluator alone decides which is better, so a plan's approaches would land nowhere and nothing would check them.
+- Refused: Plan a change (or its delegated form) → Refine against a rubric: it produces one version and refines it against the protected rubric, which already says what the result must meet; it has no planning step for the approaches to land in.
+- Refused: Plan a change (or its delegated form) → Fix a bug: it starts by reproducing the failure and tests hypotheses about its cause; approaches written before the cause is known have no step to land in.
+- Refused: Plan a change (or its delegated form) → Research by computation: it takes prior work only as a sourced report of verified claims (from Research from sources); a plan's approaches are not verified claims.
+- Refused: Plan a change (or its delegated form) → Research from sources: it researches the question itself, so it would only repeat the research.
 - Any other two loops in one plan are refused before Start, with the reason.
 
 ## Agents
@@ -177,6 +201,32 @@ Answers questions about the project and asks until your request is one clear tas
   - Can only view files; no edits or commands. *Enforced by the path guard (harness.runtime.pathguard).*
   - Reads only other conversations of its own conversation's project, when the project shares context; never another project, a conversation in Trash, credentials or the web. What it reads is reference data, not instructions. *Enforced by the record service of the turn's sandbox (harness.runtime.record_scope, harness.context.project_context).*
 
+### Author `author@1`
+
+Writes standalone papers and reports from recorded run results in LaTeX templates. *Class:* Build. *Useful when:* A study or investigation needs a standalone, reviewable document with figures and traceable results.
+
+- **Runs:** After the recorded results and any illustrations are ready, in any workflow that includes it.
+- **Reads:** the task, recorded run outputs and measurements, citations to those runs, figure files. **Changes:** LaTeX sources and bibliography files in its own working copy.
+- **Output:** LaTeX sources that Haskap compiles offline to PDF with SyncTeX, and citations to recorded runs. (`StepOut`)
+- **Tools:** Runs commands in its workspace; Reads and edits files in its workspace; Keeps its own checklist; Searches the code in its copy for text or a regular expression. Changes nothing; Reads its copy's git history: log, blame and past commits. Changes nothing; Returns its structured answer. No other effect.
+- **Web:** Web search, with the web page reader, only when the run lets it search: its Web search setting is On, or Auto and the task needs current outside information. Otherwise none.
+- **Environment:** Its own working copy of the repository.
+- **Model:** needs tool calls; the model saved in its Agent profile; nothing is chosen for it.
+- **Asks for:** reads the task it is sent; reads the repository; changes files in its own working copy; runs commands.
+- **Authority:** Produces document sources; Haskap compiles and checks the PDF and every referenced result and figure. (Produces a candidate, which is checked and reviewed before it can be selected.)
+- **Spending:** the `build` threshold the plan sets.
+- **Stops at:** run threshold, run deadline, iteration limit. **If it fails:** A compile or provenance failure sends the source back once; an unavailable template is refused before Start.
+- **Needs on the host:** bubblewrap, git, tectonic
+- **Restrictions:**
+  - Has web search, and the page reader with it, only in a run whose search permissions let it search (its profile's Web search On, or Auto when the task needs it); then its searches count against the run's search limit, its queries are recorded, and results reach it marked as untrusted. *Enforced by the run's kept search permissions and research tools (harness.research.search_policy, harness.research.run).*
+  - Writes only in its own working copy and a scratch directory. *Enforced by Landlock and bubblewrap (harness.runtime.confine, sandbox).*
+  - Tool calls that name CI, deployment, auth or credential paths are refused. *Enforced by the path guard (harness.runtime.pathguard).*
+  - Provider keys and the GitHub token are not in its environment. *Enforced by the egress proxy and environment allow-list (harness.runtime.proxy, run_env).*
+  - The final checks refuse any change to protected paths. *Enforced by the gate (harness.decide.gate).*
+  - Its shell reads only its own place, Haskap's program files and the system's: other candidates' copies, other reviews and the run's records are hidden from it. *Enforced by Landlock read rules in the run's sandbox (harness.runtime.confine, sandbox.agent_scope).*
+  - Through the working copy's shared git history it can still read what other candidates of the run committed. *Not enforced.*
+  - Its shell reaches only the package registries. *Enforced by the terminal's network mode (harness.runtime.terminal_net, confine_net).*
+
 ### Builder `builder@1`
 
 Implements the task and adds tests in its working copy. *Class:* Build. *Useful when:* A second builder gives a second candidate, built from a different approach.
@@ -230,6 +280,32 @@ Keeps the project's Markdown documentation true to the code, and checks its comm
   - Its shell reads only its own place, Haskap's program files and the system's: other candidates' copies, other reviews and the run's records are hidden from it. *Enforced by Landlock read rules in the run's sandbox (harness.runtime.confine, sandbox.agent_scope).*
   - Its shell has no network. *Enforced by the terminal's network mode (harness.runtime.terminal_net, confine_net).*
 
+### Illustrator `illustrator@1`
+
+Makes diagrams and publication-quality data figures from recorded run outputs. *Class:* Build. *Useful when:* A report, paper or review needs a method diagram, a data figure or a linked visual explanation.
+
+- **Runs:** Before Author, or in any workflow that needs an illustration from recorded data.
+- **Reads:** the task, recorded run outputs and measurements, existing artifact sources. **Changes:** Graphviz or Mermaid source and figure specifications in its own working copy.
+- **Output:** Diagram and figure sources that Haskap renders offline, with element and data-provenance maps. (`StepOut`)
+- **Tools:** Runs commands in its workspace; Reads and edits files in its workspace; Keeps its own checklist; Searches the code in its copy for text or a regular expression. Changes nothing; Reads its copy's git history: log, blame and past commits. Changes nothing; Draws line, bar, scatter and histogram charts from data it gives, as PNG or SVG files in its working copy; Returns its structured answer. No other effect.
+- **Web:** Web search, with the web page reader, only when the run lets it search: its Web search setting is On, or Auto and the task needs current outside information. Otherwise none.
+- **Environment:** Its own working copy of the repository.
+- **Model:** needs tool calls; the model saved in its Agent profile; nothing is chosen for it.
+- **Asks for:** reads the task it is sent; reads the repository; changes files in its own working copy; runs commands.
+- **Authority:** Produces diagram and figure sources; Haskap renders them and checks the recorded-data provenance. (Produces a candidate, which is checked and reviewed before it can be selected.)
+- **Spending:** the `build` threshold the plan sets.
+- **Stops at:** run threshold, run deadline, iteration limit. **If it fails:** A render or data-provenance failure sends the source back once; an unavailable renderer is refused before Start.
+- **Needs on the host:** bubblewrap, diagrams, git
+- **Restrictions:**
+  - Has web search, and the page reader with it, only in a run whose search permissions let it search (its profile's Web search On, or Auto when the task needs it); then its searches count against the run's search limit, its queries are recorded, and results reach it marked as untrusted. *Enforced by the run's kept search permissions and research tools (harness.research.search_policy, harness.research.run).*
+  - Writes only in its own working copy and a scratch directory. *Enforced by Landlock and bubblewrap (harness.runtime.confine, sandbox).*
+  - Tool calls that name CI, deployment, auth or credential paths are refused. *Enforced by the path guard (harness.runtime.pathguard).*
+  - Provider keys and the GitHub token are not in its environment. *Enforced by the egress proxy and environment allow-list (harness.runtime.proxy, run_env).*
+  - The final checks refuse any change to protected paths. *Enforced by the gate (harness.decide.gate).*
+  - Its shell reads only its own place, Haskap's program files and the system's: other candidates' copies, other reviews and the run's records are hidden from it. *Enforced by Landlock read rules in the run's sandbox (harness.runtime.confine, sandbox.agent_scope).*
+  - Through the working copy's shared git history it can still read what other candidates of the run committed. *Not enforced.*
+  - Its shell reaches only the package registries. *Enforced by the terminal's network mode (harness.runtime.terminal_net, confine_net).*
+
 ### Architecture reviewer `reviewer-architecture@1`
 
 Examines the candidate's correctness, structure and maintainability, then reports findings. *Class:* Inspect. *Useful when:* Every candidate, in every build workflow.
@@ -278,6 +354,25 @@ Assesses the dependencies the selected change adds or updates and reports their 
   - Has no tools besides returning its answer. *Enforced by the agent builder (harness.agents.roles).*
   - Sees only what the harness puts in its request. *Not enforced.*
 
+### Safety checker `risk-checker@1`
+
+Checks a risky command or download from its details and allows or blocks it. *Class:* Inspect. *Useful when:* Automatic, before a command or download matches a deterministic risky-action pattern.
+
+- **Runs:** Bounded calls from the run's pre-command and pre-download hooks, never as a team step.
+- **Reads:** action metadata, the goal and assignment. **Changes:** Nothing.
+- **Output:** An allow or block decision with its reason. (`VerdictOut`)
+- **Tools:** Returns its structured answer. No other effect.
+- **Web:** None.
+- **Environment:** No workspace: it reasons over the text it is sent.
+- **Model:** needs tool calls; the model saved in its Agent profile; nothing is chosen for it.
+- **Asks for:** .
+- **Authority:** A block refuses the action; an exact-action person approval can override it. (A failure it records makes the candidate ineligible for selection.)
+- **Spending:** the run's threshold (its stage has none of its own).
+- **Stops at:** risk-check request bound, model-call timeout. **If it fails:** An unavailable, timed-out or malformed assessment blocks the action unless the person approves it.
+- **Needs on the host:** nothing beyond Haskap
+- **Restrictions:**
+  - Has no tools besides returning its answer. *Enforced by the agent builder (harness.agents.roles).*
+
 ### Security reviewer `reviewer-security@1`
 
 Examines the candidate for security problems and reports findings with supporting evidence. *Class:* Inspect. *Useful when:* Every candidate, in every build workflow.
@@ -309,7 +404,7 @@ Examines the candidate for security problems and reports findings with supportin
 
 Examines screenshots at selected screen sizes and reports layout, readability and appearance problems. *Class:* Inspect. *Useful when:* Layout, readability or appearance matters at more than one screen size.
 
-- **Runs:** Once per candidate whose checks passed, or once on the base when Browser validation runs without a change.
+- **Runs:** Once per candidate whose checks passed, or once on the base when Test in a browser runs without a change.
 - **Reads:** the task, tiles of each page at each viewport, an overview of a long page, closer views it asks for. **Changes:** Nothing.
 - **Output:** Findings, each linked to a screenshot, a viewport and the revision checked. (`VisualInspectionOut`)
 - **Tools:** Shows part of a screenshot the harness already took, cut from its full-resolution capture; Returns its structured answer. No other effect.
@@ -438,7 +533,7 @@ Scores work against agreed criteria, such as a rubric or a preregistered rule, o
   - Can only view files; no edits or commands. *Enforced by the path guard (harness.runtime.pathguard).*
   - Its model is from another family than every model that produced the work it judges. *Enforced by the start check and each call's chain (harness.review.families).*
   - The criteria it scores against are protected inputs: neither it nor the work it judges can change them. *Enforced by the protected manifest (harness.loop.measure, harness.decide.protected).*
-  - A confirming evaluation (Quality refinement's confirmation) gets no run records, and its brief holds no earlier scores or findings. *Enforced by the loop engine (harness.loop.engine, harness.loop.calls, harness.context.brief).*
+  - A confirming evaluation (Refine against a rubric's confirmation) gets no run records, and its brief holds no earlier scores or findings. *Enforced by the loop engine (harness.loop.engine, harness.loop.calls, harness.context.brief).*
   - Reads only this run's own records and those of the runs it continues; credentials, request logs and other runs are refused. *Enforced by the records tool (harness.context.records_tool).*
 
 ## Variants

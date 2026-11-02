@@ -51,9 +51,9 @@ def test_run_and_measure_answer_from_the_kernel(cad, tmp_path):
     assert sorted(p.relative_to(ws) for p in ws.rglob("*")) == before
 
 
-# Export writes STEP per part, the named assembly and the manifest into its folder, and nothing
-# else (no mesh format can be asked for); it refuses without write permission, a folder holding
-# the source, and a folder of other files.
+# Export writes STEP per part, the named assembly, its manifest and its parameter-linked drawing
+# into its folder, and nothing else (no mesh format can be asked for); it refuses without write
+# permission, a folder holding the source, and a folder of other files.
 def test_export_writes_only_its_own_folder(cad, tmp_path):
     from harness.agents import cad_tools as ct
 
@@ -73,16 +73,19 @@ def test_export_writes_only_its_own_folder(cad, tmp_path):
     obs = writer(ct.HaskapCadExportAction())
     assert not obs.is_error, _text(obs)
     out = ws / "cad" / "export"
-    step_only = ["assembly.json", "assembly.step", "parts/base.step", "parts/lid.step",
-                 "parts/pin.step"]
-    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == step_only
-    assert "(cad-model" in _text(obs) and "mesh" not in _text(obs).lower()
+    exported = ["assembly.json", "assembly.step", "drawing-elements.json", "drawing.pdf",
+                "drawing.svg", "parts/base.step", "parts/lid.step", "parts/pin.step"]
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == exported
+    assert "(cad-model" in _text(obs) and "(cad-drawing" in _text(obs)
+    assert "mesh" not in _text(obs).lower()
     manifest = json.loads((out / "assembly.json").read_text())
     assert manifest["source"]["path"] == "cad/model.py" and manifest["units"] == "mm"
+    elements = json.loads((out / "drawing-elements.json").read_text())["elements"]
+    assert any(e["provenance"].get("parameter") == "hole_r" for e in elements)
     # Again: the folder is replaced whole, nothing is left from before.
     (out / "parts" / "old.step").write_text("left over")
     assert not writer(ct.HaskapCadExportAction()).is_error
-    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == step_only
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == exported
     # The source and the folder named by their absolute paths in the copy: the same export.
     obs = writer(ct.HaskapCadExportAction(source=str(ws / "cad" / "model.py"), folder=str(out)))
     assert not obs.is_error and "into cad/export" in _text(obs), _text(obs)

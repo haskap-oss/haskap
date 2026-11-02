@@ -54,8 +54,8 @@ def _shot(page, name):
 
 
 # The Library's cards are exactly the workflows a person chooses (harness.workflow.blueprints,
-# never a part of one) and Haskap's workflows made agent by agent (CAD design) in section order,
-# and Implementation's page shows its own definition, its options and steps with the Haskap
+# never a part of one) and Haskap's workflows made agent by agent (Design a CAD part) in section order,
+# and Build's page shows its own definition, its options and steps with the Haskap
 # gates (the independent reviews among them) named apart.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_the_library_lists_the_components_each_saying_what_it_brings(journey, tmp_path, size):
@@ -65,12 +65,12 @@ def test_the_library_lists_the_components_each_saying_what_it_brings(journey, tm
     try:
         cards = page.js("""await until(() => document.getElementById('workflow-cards'), 30000);
             return [...document.querySelectorAll('[data-part=workflow-card]')].map(c => ({id: c.id, text: c.innerText}))""")
-        # Every blueprint, then each workflow made agent by agent, in the order of the page's
-        # categories.
+        # Every workflow of the page's categories, each once (their order on the flat list is
+        # test_workflow_sections_ui's).
         bps = blueprints.blueprints()
         said = {t["id"]: t for c in blueprints.library_categories()
                 for t in c["workflows"] + c["steps_workflows"]}
-        assert [c["id"] for c in cards] == [f"wcard-{x}" for x in said]
+        assert sorted(c["id"] for c in cards) == sorted(f"wcard-{x}" for x in said)
         from harness.workflow import builtin_workflows
 
         assert set(said) == set(blueprints.selectable()) | set(builtin_workflows.listing())
@@ -86,8 +86,9 @@ def test_the_library_lists_the_components_each_saying_what_it_brings(journey, tm
             return document.querySelector('#workflow-implement').innerText""")
         assert bps["implement"].purpose in steps
         # Its options, with the agents each brings.
-        assert "Use helpers" in steps and "Write the tests first" in steps
-        assert "Builder helper" in steps and "Only with Use helpers." in steps
+        assert "How builders work" in steps and "As a team" in steps
+        assert "Write tests first" in steps
+        assert "Builder helper" in steps and "Only with How builders work: As a team." in steps
         for said in ("Uses", "Produces", "Candidate", "Complete when", "Revision",
                      "Haskap around it", "Independent reviews", "Final checks"):
             assert said in steps, said

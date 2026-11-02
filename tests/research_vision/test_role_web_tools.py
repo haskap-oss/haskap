@@ -157,6 +157,9 @@ def test_every_run_role_can_be_given_web_search_and_says_so():
             # lets a turn search, never paid (harness.research.planner_search).
             assert p.exec.web_when_allowed and "Never paid search" in web, web
             continue
+        if p.role == "risk_checker":
+            assert not p.exec.web_when_allowed and "web_search" not in p.tools, p.id
+            continue
         assert "web_search" in p.tools or p.exec.web_when_allowed, p.id
         assert "Web search" in web, (p.id, web)
         # Nothing else is added: the profile's own tools are what they were.
@@ -215,7 +218,7 @@ def test_a_builder_off_or_auto_not_needed_gets_no_web_tool_at_all(world):
     # And the broker grants no runtime search for it (research is not
     # searching either: auto_not_needed for a decision naming others).
     assert routes.broker_grants(d["parameters"], rts=world["rts"]) == (set(), set())
-    # Run Disable and Settings off win over a builder's On.
+    # Run Disable wins over a builder's On; the legacy global value has no effect.
     ss.save_profile("builder", "on")
     assert _call(_research(world, _definition(world, search_mode="disable")),
                  Role.BUILDER, agent="builder-a")["web"] == set()
@@ -223,7 +226,8 @@ def test_a_builder_off_or_auto_not_needed_gets_no_web_tool_at_all(world):
     assert _call(_research(world, d), Role.BUILDER, agent="builder-a")["web"] == {
         "web_search", "fetch_url"}
     ss.save({"enabled": False})
-    assert _call(_research(world, d), Role.BUILDER, agent="builder-a")["web"] == set()
+    assert _call(_research(world, d), Role.BUILDER, agent="builder-a")["web"] == {
+        "web_search", "fetch_url"}
 
 
 # Without the run's kept permissions a builder gets no web tool.

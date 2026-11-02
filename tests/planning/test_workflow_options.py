@@ -10,7 +10,7 @@
 # parameters.stack. A plan made by turning an option on is the plan the old workflow of that
 # part made, so each option keeps its old behaviour (the stand-in runs of those parts:
 # tests/journeys/test_journey_nested_leads.py, tests/execution/test_test_first_journey.py,
-# tests/planning/test_specialists.py). Independent review runs inside every workflow that makes
+# tests/planning/test_specialists.py). Review independently runs inside every workflow that makes
 # a change. A removed workflow named by a saved plan, a proposal or a custom workflow is refused
 # with one sentence. A workflow's own graph draws each option's cards dashed with its rule.
 
@@ -29,11 +29,12 @@ from tests.planning.test_blueprints import (  # noqa: F401 - the fixed team
 )
 
 KEPT = {"evidence-research", "computational-research", "prepare", "implement", "diagnose-repair",
-        "long-horizon", "measured-optimization", "quality-refinement", "browser-validation"}
+        "long-horizon", "measured-optimization", "quality-refinement", "browser-validation",
+        "independent-review", "illustrate", "author-paper"}
 
 
 # The workflows offered are exactly the kept ones, with Haskap's workflow made agent by agent
-# (CAD design); every other blueprint is a part of one of them, and none of the removed ones
+# (Design a CAD part); every other blueprint is a part of one of them, and none of the removed ones
 # exists.
 def test_the_lineup_is_the_kept_workflows_and_their_parts():
     from harness.workflow import builtin_workflows
@@ -55,7 +56,7 @@ def test_the_lineup_is_the_kept_workflows_and_their_parts():
                           for b in makers), [b.id for b in makers]
 
 
-# Security testing is not offered (it cannot yet reach the application it would attack), and
+# Test security is not offered (it cannot yet reach the application it would attack), and
 # no built-in agent is the Attacker: none is listed, ranked, offered to a step or the Task
 # Planner, and a saved workflow naming it is refused with one sentence.
 def test_security_testing_and_the_attacker_are_offered():
@@ -87,7 +88,8 @@ def test_security_testing_and_the_attacker_are_offered():
 # as the stack naming that part), with its roles; turning it off again gives the plain plan.
 @pytest.mark.parametrize("wf_id,opt,old", [
     ("prepare", "helpers", ["prepare-delegated", "implement", "independent-review"]),
-    ("implement", "helpers", ["prepare", "implement-delegated", "independent-review"]),
+    ("implement", "team", ["prepare", "implement-collaborate", "independent-review"]),
+    ("implement", "competing", ["prepare", "implement-compete", "independent-review"]),
     ("implement", "tests_first", ["prepare", "test-design", "implement", "independent-review"]),
     ("browser-validation", "screenshots", ["prepare", "implement", "browser-validation",
                                            "browser-screenshots", "independent-review"]),
@@ -95,15 +97,17 @@ def test_security_testing_and_the_attacker_are_offered():
 def test_each_option_runs_its_old_workflow(world, wf_id, opt, old):  # noqa: F811
     base = ["prepare", "implement", "browser-validation", "independent-review"] \
         if wf_id == "browser-validation" else list(bp.DEFAULT)
-    on = bp.with_option(base, wf_id, opt, True)
+    choice = opt in ("team", "competing")
+    option = "builders" if choice else opt
+    on = bp.with_option(base, wf_id, option, opt if choice else True)
     assert on == old and bp.compose(on).ok
     assert _definition(world, on)["stack"]["plan_sha256"] == \
         _definition(world, old)["stack"]["plan_sha256"]
-    assert bp.with_option(on, wf_id, opt, False) == base
+    assert bp.with_option(on, wf_id, option, "alone" if choice else False) == base
     roles = {s["role"] for s in _definition(world, on)["slots"]}
     plain = {s["role"] for s in _definition(world, base)["slots"]}
-    added = {"helpers": set(), "tests_first": {"test_engineer"},
-             "screenshots": {"visual_inspector"}}[opt]
+    added = {"helpers": set(), "team": set(), "competing": set(),
+             "tests_first": {"test_engineer"}, "screenshots": {"visual_inspector"}}[opt]
     assert roles - plain == added
     team = bp.compose(on).team
     if opt == "helpers":
@@ -111,7 +115,28 @@ def test_each_option_runs_its_old_workflow(world, wf_id, opt, old):  # noqa: F81
         lead = bp.OPTIONS[wf_id][0]["lead"]
         assert team.variants.get(lead[0]) == lead[1]
         assert bp.blueprints()[bp.OPTIONS[wf_id][0]["part"]].delegation.required
-    assert [o["on"] for o in bp.options_of(wf_id, on) if o["id"] == opt] == [True]
+    if opt == "team":
+        assert bp.blueprints()["implement-collaborate"].delegation.required
+    if opt == "competing":
+        assert team.builders["default"] == 2
+    assert [o["on"] for o in bp.options_of(wf_id, on) if o["id"] == option] == [True]
+
+
+# Every current and earlier implementation id resolves to one Build choice; legacy forms are marked.
+def test_build_choices_include_legacy_ids_without_rewriting_them():
+    cases = [(["implement"], 1, "alone", False),
+             (["implement-collaborate"], 1, "team", False),
+             (["implement-compete"], 2, "competing", False),
+             (["implement-delegated"], 1, "team", True),
+             (["implement"], 2, "competing", True)]
+    for ids, builders, value, earlier in cases:
+        option = bp.options_of("implement", ids, builders=builders)[0]
+        assert (option["value"], option["earlier"]) == (value, earlier), (ids, builders, option)
+        assert option["choices"][0]["builders"] == 1
+        assert option["choices"][-1]["builders"] == 2
+    assert bp.with_option(["implement-delegated"], "implement", "builders", "alone") == ["implement"]
+    assert bp.with_option(["implement"], "implement", "builders", "team") == ["implement-collaborate"]
+    assert bp.with_option(["implement"], "implement", "builders", "competing") == ["implement-compete"]
 
 
 # A proposal naming an option's part without its workflow has the part left out, said why; a
@@ -119,14 +144,16 @@ def test_each_option_runs_its_old_workflow(world, wf_id, opt, old):  # noqa: F81
 def test_an_option_without_its_workflow_is_left_out():
     ids, notes = bp.repair(["test-design", "diagnose-repair"])
     assert ids == ["diagnose-repair", "independent-review"]
-    assert any("Implementation: tests first was left out: it is an option of Implementation"
+    assert any("Write tests first was left out: it is an option of Build"
                in n for n in notes), notes
     ids, _ = bp.repair(["browser-screenshots"])
     assert "browser-validation" in ids and "browser-screenshots" in ids
+    for part in ("illustrate", "author-paper"):
+        assert bp.repair([part])[0] == ["computational-research", part]
     assert bp.repair(["implement-delegated"])[0] == ["implement-delegated", "independent-review"]
 
 
-# The appearance check stays advisory inside Browser validation: its findings never change a
+# The appearance check stays advisory inside Test in a browser: its findings never change a
 # candidate's standing, while browser acceptance blocks.
 def test_the_appearance_option_is_advisory():
     from harness import catalog
@@ -160,7 +187,7 @@ def test_a_removed_workflow_is_refused_plainly(world, gone):  # noqa: F811
 
 
 # A workflow's own graph draws every option's cards dashed with the option's rule (the
-# Implementation style), and its other cards solid.
+# Build style), and its other cards solid.
 @pytest.mark.parametrize("wf_id,dashed", [
     ("prepare", {"agent:research--research-helper"}),
     ("implement", {"agent:test-engineer", "agent:builder-a--builder-helper"}),
@@ -181,10 +208,13 @@ def test_a_workflow_graph_draws_its_options_dashed_with_their_rule(wf_id, dashed
         assert nodes[nid]["condition"]["rule"] in rules, nodes[nid]
         assert nodes[nid]["condition"]["short"].startswith("With "), nodes[nid]
     solid = {n["id"] for n in g["nodes"] if n["kind"] == "agent"
-             and n.get("owner") in (wf_id, *(o["part"] for o in bp.OPTIONS[wf_id] if o.get("lead")))
+             and n.get("owner") in (wf_id, *(p for o in bp.OPTIONS[wf_id] for p in bp.option_parts(o)
+                                             if o.get("lead") or o.get("choices")))
              and n["id"] not in dashed and n.get("role") != "documentation"}
     assert solid and not [x for x in solid if nodes[x]["conditional"]], solid
     if wf_id != "browser-validation":
-        lead = next(o for o in bp.OPTIONS[wf_id] if o.get("lead"))
+        choice = next((o for o in bp.OPTIONS[wf_id] if o.get("choices")), None)
+        tag = choice["choices"][1]["label"] if choice else \
+            next(o for o in bp.OPTIONS[wf_id] if o.get("lead"))["tag"]
         card = next(nodes[x] for x in solid)
-        assert card["sub"].endswith("when " + lead["tag"] + " is on"), card
+        assert card["sub"].endswith("when " + tag + " is on"), card

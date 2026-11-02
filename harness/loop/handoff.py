@@ -18,10 +18,12 @@
 # the candidate is adopted as its first version, with its lineage on the record;
 # the task's requirements and constraints come with it, and the evidence that
 # verified them upstream is carried as evidence about that candidate only, so
-# every downstream version is verified again. An upstream that did not complete
-# stops the chain (continues), with what did not start and why.
+# every downstream version is verified again. Rendered figures and diagrams also carry
+# exact snapshot references (rendered_files), materialized and digest-checked beside a
+# consumer's sources (materialize). An upstream that did not complete stops the chain
+# (continues), with what did not start and why.
 # A later loop may also keep an earlier one's check as a required check of its own
-# (KEEPS): Quality refinement after Measured optimization keeps the fixed
+# (KEEPS): Refine against a rubric after Improve a measured result keeps the fixed
 # evaluator. Delegated research and preparation hands its plan on only when its
 # delegation condition was met (delegation_unmet). No SDK, no model, no network.
 
@@ -50,6 +52,12 @@ TYPES: dict[str, tuple[str, str]] = {
     "analysis": ("evidence", "confirmatory and exploratory results"),
     "preregistration": ("evidence", "the frozen preregistration"),
     "assessment": ("evidence", "a reproduction assessment"),
+    "latex-source": ("evidence", "LaTeX sources and bibliography"),
+    "diagram-source": ("evidence", "Graphviz or Mermaid source"),
+    "figure-source": ("evidence", "a figure specification and recorded data references"),
+    "paper": ("evidence", "an offline-compiled paper with SyncTeX"),
+    "figure": ("evidence", "a rendered data figure with point provenance"),
+    "diagram": ("evidence", "a rendered diagram with source elements"),
 }
 
 # (consumer blueprint, artifact) -> who may hand it, the consumer's state it
@@ -68,6 +76,21 @@ CONTRACTS: dict[tuple[str, str], dict[str, Any]] = {
     ("computational-research", "report"): {
         "from": ("evidence-research",), "into": "design",
         "how": "the verified claims, cited, as prior work in the design's brief"},
+    ("illustrate", "measurements"): {
+        "from": ("computational-research",), "into": "draw",
+        "how": "the recorded measurements as the only data behind each figure"},
+    ("illustrate", "report"): {
+        "from": ("computational-research",), "into": "draw",
+        "how": "the study report as context for the method diagram and captions"},
+    ("author-paper", "report"): {
+        "from": ("computational-research",), "into": "write",
+        "how": "the recorded study report and its run citations as the paper's evidence"},
+    ("author-paper", "figure"): {
+        "from": ("illustrate",), "into": "write",
+        "how": "the recorded data figure and its provenance, referenced by relative path"},
+    ("author-paper", "diagram"): {
+        "from": ("illustrate",), "into": "write",
+        "how": "the rendered method diagram and its source map, referenced by relative path"},
 }
 
 # Pairs whose artifacts match but whose later loop could not verify again
@@ -75,11 +98,11 @@ CONTRACTS: dict[tuple[str, str], dict[str, Any]] = {
 NOT_CARRIED: dict[tuple[str, str], str] = {}
 
 # What a later loop keeps of an earlier one's as a required check of its own
-# on every version it judges: Quality refinement never measures
-# with the fixed evaluator, so after Measured optimization it keeps it:
+# on every version it judges: Refine against a rubric never measures
+# with the fixed evaluator, so after Improve a measured result it keeps it:
 # Haskap re-measures each version it judges with the pristine evaluator and
 # its correctness tests, and a version that falls short of the target
-# Measured optimization reached is not verified (``Engine._kept_evaluator``).
+# Improve a measured result reached is not verified (``Engine._kept_evaluator``).
 KEEPS: dict[tuple[str, str], tuple[str, ...]] = {
     ("measured-optimization", "quality-refinement"): ("evaluator",),
 }
@@ -91,6 +114,10 @@ CONTINUE_ON = ("completed",)
 # Delegated research and preparation's plan is handed on only when its
 # delegation condition was met (``delegation_unmet``).
 RESEARCH_PHASES = ("prepare", "prepare-delegated")
+
+
+# Rendered artifact kinds handed as immutable files as well as typed evidence.
+RENDERED_FILES = frozenset({"figure", "diagram"})
 
 
 # Returns the handed type of artifact (TYPES); "evidence" for any other.
@@ -121,8 +148,8 @@ STEPS_TAKE: dict[str, dict[str, Any]] = {
                          "descends from it"},
 }
 # What workflows after the steps take from them, through the contracts those workflows
-# already have: Long-horizon project builds from a plan (the steps' documents), Quality
-# refinement refines a candidate (the steps' verified one).
+# already have: Build in milestones builds from a plan (the steps' documents); Refine against
+# a rubric refines a candidate (the steps' verified one).
 STEPS_GIVE: dict[tuple[str, str], dict[str, Any]] = {
     ("long-horizon", "plan"): {"into": "plan", "how": "the steps' documents as the plan's "
                                                       "approaches in the milestone plan's brief"},
@@ -214,7 +241,7 @@ NO_PLAN: dict[str, str] = {
                         "cause; approaches written before the cause is known have no step to "
                         "land in"),
     "computational-research": ("it takes prior work only as a sourced report of verified claims "
-                               "(from Evidence-based research); a plan's approaches are not "
+                               "(from Research from sources); a plan's approaches are not "
                                "verified claims"),
     "evidence-research": "it researches the question itself, so it would only repeat the research",
 }
@@ -229,7 +256,7 @@ def research_refusal(research, first_loop) -> str:
         return "Does not run in a loop on its own: add the loop that uses its plan."
     why = NO_PLAN.get(first_loop.id, "it plans and researches in its own states")
     return (f"Its plan has no use here: {first_loop.name} does not take a plan ({why}). Remove "
-            "it, or use Long-horizon project, which builds from the plan.")
+            "it, or use Build in milestones, which builds from the plan.")
 
 
 # Joins non-empty words as "a, b and c" (or another last word).
@@ -365,7 +392,81 @@ def report_of(run_dir: Path, rel: str) -> dict:
     return {"path": rel, "sha256": sha, "claims": claims[:60], "unresolved": unresolved[:20]}
 
 
-# Returns what Measured optimization established with the fixed evaluator, as a later loop
+# Handed measurements supply the only values and kept outputs that later figures and papers
+# may use. Haskap stages them below RECORDED_DIR for each render (Engine._recorded).
+VALUES_WITH = ("measurements", "report")
+RECORDED_DIR = "recorded"
+MEASUREMENTS_FILE = "measurements.json"
+MAX_MEASUREMENTS = 60
+MAX_OUTPUT_FILES = 40
+_FIELDS_FROM = 2_000_000
+
+
+# Returns the fields of a recorded JSON output's first row for a brief; [] when unavailable.
+def _fields(path: Path) -> list[str]:
+    try:
+        if path.suffix != ".json" or path.stat().st_size > _FIELDS_FROM:
+            return []
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    for key in ("rows", "results", "measurements", "metrics"):
+        if isinstance(data, dict) and isinstance(data.get(key), list):
+            data = data[key]
+            break
+    row = data[0] if isinstance(data, list) and data else data
+    return sorted(str(k) for k in row)[:40] if isinstance(row, dict) else []
+
+
+# Returns the upstream's recorded measurements as handed on: identity, purpose, seed, exit
+# code, metrics, where Haskap kept the run, and its kept output files with their JSON fields.
+def measurements_of(doc: Mapping, run_dir: Path) -> list[dict]:
+    out = []
+    for m in list(doc.get("measurements") or ())[-MAX_MEASUREMENTS:]:
+        if not isinstance(m, Mapping) or not m.get("measurement_id"):
+            continue
+        mid = str(m["measurement_id"])
+        ref = str(m.get("raw_ref") or "")
+        kept = Path(run_dir) / ref / "out" if ref else None
+        files = []
+        if kept is not None and kept.is_dir():
+            for p in sorted(kept.rglob("*"))[:MAX_OUTPUT_FILES]:
+                if p.is_file() and not p.is_symlink():
+                    files.append({"path": str(p.relative_to(run_dir)), "fields": _fields(p)})
+        out.append({"measurement_id": mid, "run_id": str(m.get("run_id") or mid),
+                    "purpose": m.get("purpose", ""), "seed": m.get("seed"),
+                    "exit_code": m.get("exit_code"), "metrics": dict(m.get("metrics") or {}),
+                    "raw_ref": ref, "outputs": files})
+    return out
+
+
+# Returns the exact rendered versions a hand-off names. Their immutable snapshots, not their
+# mutable render stores, are what a later source tree receives.
+def rendered_files(run_dir: Path, declarations: Sequence[Mapping]) -> list[dict]:
+    from harness.record import artifacts as artifact_records
+
+    wanted = {str(a.get("artifact") or "") for a in declarations} & RENDERED_FILES
+    if not wanted:
+        return []
+    rows = []
+    for row in artifact_records.listing(Path(run_dir)):
+        if row.get("kind") not in wanted:
+            continue
+        latest = row.get("latest") or {}
+        rows.append({
+            "kind": row["kind"], "name": row["name"], "artifact_id": row["id"],
+            "version": int(row.get("latest_version") or 0),
+            "run_id": str(latest.get("run_id") or Path(run_dir).name),
+            "store": str(latest.get("store") or ""), "snapshot": str(latest.get("snapshot") or ""),
+            "sha256": str(latest.get("sha256") or ""), "commit": str(latest.get("commit") or ""),
+            "tree": str(latest.get("tree") or ""),
+            "source_artifact": str(latest.get("source_artifact") or ""),
+            "source_version": latest.get("source_version"),
+        })
+    return sorted(rows, key=lambda r: (r["kind"], r["name"], r["artifact_id"]))
+
+
+# Returns what Improve a measured result established with the fixed evaluator, as a later loop
 # keeps it: the metric and direction, the absolute target (None: beat the baseline beyond
 # its noise), the baseline with its margin, and the best candidate's re-measured median.
 def kept_evaluator(doc: Mapping, evaluator) -> dict:
@@ -387,10 +488,15 @@ def kept_evaluator(doc: Mapping, evaluator) -> dict:
 # the whole. Deterministic in its inputs, so a resumed run that rebuilds it at the boundary
 # gets the same one.
 # Returns: the hand-off dict.
-# Side effects: reads the report file when a report is handed.
+# Side effects: reads the report and artifact journal when those are handed.
 def payload(*, up: Mapping, up_phase: Mapping, down: Mapping, artifacts: Sequence[Mapping],
             run_dir: Path, report_rel: str = "", plan: Mapping | None = None,
-            keeps: Sequence[str] = (), evaluator=None) -> dict:
+            keeps: Sequence[str] = (), evaluator=None, agent: str = "",
+            interrupts: str = "") -> dict:
+    from harness.record import storage
+
+    storage.check(run_dir, 0, agent=agent or str(down.get("blueprint") or "handoff"),
+                  interrupts=interrupts)
     out: dict[str, Any] = {
         "from": dict(up_phase), "to": dict(down),
         "outcome": ((up.get("workflow") or {}).get("outcome") or {}).get("kind", "completed")
@@ -419,6 +525,28 @@ def payload(*, up: Mapping, up_phase: Mapping, down: Mapping, artifacts: Sequenc
             out["candidate"] = {**c, "lineage": lineage}
     if "report" in kinds and report_rel:
         out["report"] = report_of(run_dir, report_rel)
+    else:
+        prior_handoff = up.get("handoff") or {}
+        origin = str((prior_handoff.get("from") or {}).get("blueprint") or "")
+        carried_report = contract(str(down.get("blueprint") or ""), "report", origin)
+        if prior_handoff.get("report") and carried_report:
+            # Evidence remains available across an intermediate illustrating phase, through
+            # the original producer's contract with this consumer.
+            out["report"] = dict(prior_handoff["report"])
+            out["artifacts"].append({"artifact": "report", "type": type_of("report"),
+                                     **carried_report, "from": origin})
+    if kinds & set(VALUES_WITH) and up:
+        # Measurements cross an intermediate phase with the report, and merge with any the
+        # immediate producer recorded itself. The newest record of an id wins.
+        prior_handoff = up.get("handoff") or {}
+        runs = {str(m.get("measurement_id")): dict(m)
+                for m in prior_handoff.get("measurements") or ()
+                if isinstance(m, Mapping) and m.get("measurement_id")}
+        runs.update({m["measurement_id"]: m for m in measurements_of(up, run_dir)})
+        if runs:
+            out["measurements"] = list(runs.values())[-MAX_MEASUREMENTS:]
+    if kinds & RENDERED_FILES:
+        out["rendered"] = rendered_files(run_dir, artifacts)
     if "plan" in kinds and plan:
         out["plan"] = dict(plan)
     if "evaluator" in keeps and up and evaluator is not None:
@@ -429,14 +557,61 @@ def payload(*, up: Mapping, up_phase: Mapping, down: Mapping, artifacts: Sequenc
     return out
 
 
-# Returns the artifacts a hand-off names but could not carry (a candidate, report or plan
-# that is absent); the engine treats these as a Haskap defect, never a silent start from
-# the base.
+# Returns whether every declared vector format of kind has a digest-backed snapshot.
+def _rendered_complete(handoff: Mapping, kind: str) -> bool:
+    from harness.workflow import artifacts as kinds_mod
+
+    rows = [r for r in handoff.get("rendered") or () if r.get("kind") == kind]
+    declaration = kinds_mod.get(kind)
+    formats = set(declaration.formats if declaration is not None else ())
+    return bool(rows) and all(r.get("snapshot") and r.get("sha256") for r in rows) \
+        and {str(r.get("name") or "").rsplit(".", 1)[-1] for r in rows} == formats
+
+
+# Returns the artifacts a hand-off names but could not carry (a candidate, report, plan or
+# complete rendered artifact that is absent); the engine treats these as a Haskap defect,
+# never a silent start from the base.
 def missing(handoff: Mapping) -> list[str]:
     have = {"candidate": bool(handoff.get("candidate")), "report": bool(handoff.get("report")),
             "plan": bool(handoff.get("plan"))}
     return [a["artifact"] for a in handoff.get("artifacts") or ()
-            if a["artifact"] in have and not have[a["artifact"]]]
+            if (a["artifact"] in have and not have[a["artifact"]])
+            or (a["artifact"] in RENDERED_FILES and not _rendered_complete(handoff, a["artifact"]))]
+
+
+# Copies the handed rendered snapshots beside a consumer's sources, verifying every snapshot
+# through the artifact journal first. Existing different content is never replaced.
+# Returns: the paths materialized, in hand-off order.
+def materialize(handoff: Mapping, tree: Path, *, dirs: Sequence[Path]) -> list[Path]:
+    from harness.record import artifacts as artifact_records
+
+    tree = Path(tree)
+    out = []
+    for row in handoff.get("rendered") or ():
+        name = str(row.get("name") or "")
+        if not name or Path(name).name != name:
+            raise ValueError(f"handed rendered artifact has an unsafe relative path: {name!r}")
+        rel = str(row.get("snapshot") or "")
+        run_id = str(row.get("run_id") or "")
+        data = None
+        for directory in dirs:
+            directory = Path(directory)
+            if run_id and directory.name != run_id:
+                continue
+            snapshots = {p.relative_to(directory).as_posix(): p
+                         for p in artifact_records.snapshot_paths(directory)}
+            if rel in snapshots:
+                data = snapshots[rel].read_bytes()
+                break
+        if data is None:
+            raise ValueError(f"handed {row.get('kind')} snapshot is unavailable: {name}")
+        target = tree / name
+        if target.is_symlink() or (target.exists() and target.read_bytes() != data):
+            raise ValueError(f"handed rendered artifact would replace different source content: {name}")
+        if not target.exists():
+            target.write_bytes(data)
+        out.append(target)
+    return out
 
 
 # Returns why a delegated research phase's plan is not handed on (its recorded delegation
@@ -449,10 +624,17 @@ def delegation_unmet(plan: Mapping | None) -> str:
 
 
 # Returns one line for Activity and the record, for example "Handed candidate c-... (sha)
-# from Long-horizon project to Quality refinement".
+# from Build in milestones to Refine against a rubric".
 def words(handoff: Mapping) -> str:
-    frm = (handoff.get("from") or {}).get("name") or (handoff.get("from") or {}).get("blueprint", "")
-    to = (handoff.get("to") or {}).get("name") or (handoff.get("to") or {}).get("blueprint", "")
+    from harness.workflow import blueprints as bp
+
+    def named(side: str) -> str:
+        row = handoff.get(side) or {}
+        bid = str(row.get("blueprint") or "")
+        current = bp.blueprints().get(bid)
+        return current.name if current is not None else str(row.get("name") or bid)
+
+    frm, to = named("from"), named("to")
     parts = []
     for a in handoff.get("artifacts") or ():
         if a["artifact"] == "candidate" and handoff.get("candidate"):
@@ -492,13 +674,40 @@ def brief(handoff: Mapping, state: str, *, builds: bool = False) -> str:
 
         # The searches behind the plan, as untrusted web data.
         lines += evidence.untrusted_block(handoff["plan"].get("searches") or [], origin=frm)
-    if handoff.get("report") and into.get("report") == state:
-        lines.append(f"PRIOR WORK FROM {frm.upper()} (handed on; verified claims, each with its "
+    if handoff.get("report") and (into.get("report") == state or "report" not in into):
+        report_from = next((str(a.get("from") or "") for a in handoff.get("artifacts") or ()
+                            if a.get("artifact") == "report"), "")
+        origin = report_from if report_from != (handoff.get("from") or {}).get("blueprint") else frm
+        lines.append(f"PRIOR WORK FROM {origin.upper()} (handed on; verified claims, each with its "
                      "source; cite them by claim id where you rely on them):")
         for c in handoff["report"].get("claims") or ():
             lines.append(f"- {c.get('id')}: {c.get('claim', '')} [source {c.get('source_id', '')}]")
         for u in handoff["report"].get("unresolved") or ():
             lines.append(f"- unresolved: {u}")
+    takes = {a for a, where in into.items() if where == state}
+    if handoff.get("measurements") and takes & set(VALUES_WITH):
+        lines.append(f"RECORDED RUNS FROM {frm.upper()} (handed on as data; the only values a figure "
+                     "may plot or a paper may state; a figure names one of these files, relative "
+                     f"to {RECORDED_DIR}/, as its data):")
+        lines.append(f"- {MEASUREMENTS_FILE}: one row per run with measurement_id, run_id, purpose, "
+                     "seed, exit_code and its metrics")
+        for m in handoff["measurements"]:
+            metrics = ", ".join(f"{k}={v:g}" if isinstance(v, int | float) else f"{k}={v}"
+                                for k, v in sorted((m.get("metrics") or {}).items())[:20])
+            lines.append(f"- run {m['measurement_id']} ({m.get('purpose') or 'run'}, seed "
+                         f"{m.get('seed')}, exit {m.get('exit_code')}): {metrics or 'no metrics'}")
+            for f in m.get("outputs") or ():
+                rel = f"{m['measurement_id']}/{Path(f['path']).name}"
+                lines.append(f"  - {rel}" + (f" (fields: {', '.join(f['fields'])})"
+                                            if f.get("fields") else ""))
+    rendered = [r for r in handoff.get("rendered") or () if into.get(r.get("kind")) == state]
+    if rendered:
+        lines.append(f"RENDERED ARTIFACTS FROM {frm.upper()} (Haskap supplies these exact immutable "
+                     "versions beside your sources when it compiles; reference them by relative "
+                     "path, and do not replace them):")
+        for r in rendered:
+            lines.append(f"- {r.get('kind')}: {r.get('name')} (artifact {r.get('artifact_id')}, "
+                         f"version {r.get('version')}, sha256 {r.get('sha256')})")
     c = handoff.get("candidate")
     if c and into.get("candidate") and builds:
         reqs = [r["id"] for r in handoff.get("requirements") or ()]

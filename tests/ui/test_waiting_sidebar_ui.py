@@ -515,3 +515,29 @@ def test_a_toast_leaves_the_composer_and_the_runs_last_rows_clear(ui, tmp_path, 
     assert start[0] <= start[1], ("the toast covers the composer", start)
     assert under or size == "desktop", "the end of the run is clear of the toast anyway: nothing to check"
     assert len(toasts) == 1 and not phone_layout.failures(got), (toasts, phone_layout.failures(got))
+
+
+# A pointer resting on a toast holds it past its time, and says so (its bar stops and "Paused"
+# shows); moving away lets it finish what was left of its time and go.
+def test_a_hovered_toast_stays_and_says_it_is_paused(ui, tmp_path):
+    page = Page(tmp_path / "chrome", 1440, 900)
+    try:
+        signin.open_signed_in(page, ui, "/")
+        page.js("await until(() => document.getElementById('toasts'), 20000);"
+                " const t = el('div', 'toast'); t.id = 'held-toast'; t.append(el('div', 'tb', 'Saved.'));"
+                " $('#toasts').append(toastLife(t, 2500)); return 1")
+        phone_layout.settle(page)   # placeToasts has lifted it clear of the composer
+        x, y = page.js("const r = document.getElementById('held-toast').getBoundingClientRect();"
+                       " return [r.left + r.width / 2, r.top + r.height / 2]")
+        page.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        page.js("await new Promise(r => setTimeout(r, 3000)); return 1")   # well past its 2.5 s
+        held = page.js("const t = document.getElementById('held-toast'); if (!t) return null;"
+                       " const s = t.querySelector('.toast-held'), b = t.querySelector('.toast-life');"
+                       " return {held: t.classList.contains('held'), said: s.textContent,"
+                       " shown: getComputedStyle(s).opacity, bar: getComputedStyle(b).animationPlayState}")
+        page.call("Input.dispatchMouseEvent", type="mouseMoved", x=5, y=5)
+        page.js("await until(() => !document.getElementById('held-toast'), 5000); return 1")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert held == {"held": True, "said": "Paused", "shown": "1", "bar": "paused"}, held

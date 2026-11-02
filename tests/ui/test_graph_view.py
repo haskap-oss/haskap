@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import struct
 import subprocess
@@ -561,13 +562,18 @@ def test_export_is_always_in_the_light_theme_even_from_a_dark_page(served, tmp_p
         page.close()
     import base64
 
-    assert before.lower() == "#1a1a1a" and r["after"].lower() == "#1a1a1a", "the page is dark, before and after"
+    dark_ground = lambda c: len(c) == 7 and sum(int(c[i:i + 2], 16) for i in (1, 3, 5)) < 3 * 64
+    assert dark_ground(before) and r["after"].lower() == before.lower(), ("the page is dark, before and after", before, r["after"])
     im = Image.open(BytesIO(base64.b64decode(r.pop("b64")))).convert("RGB")
-    # The ground: the light theme's --bg (#FAF9F7), at the corners and edges.
+    # The ground: the light theme's --bg (index.html's :root, .light-theme-vars), at the
+    # corners and edges.
+    page_src = (Path(__file__).resolve().parents[2] / "harness" / "ui" / "index.html").read_text()
+    light_bg = re.search(r":root,\.light-theme-vars\{[^}]*?--bg:#([0-9A-Fa-f]{6})", page_src).group(1)
+    want = tuple(int(light_bg[i:i + 2], 16) for i in (0, 2, 4))
     w, h = im.size
     for xy in ((2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3), (w // 2, 2)):
         px = im.getpixel(xy)
-        assert all(abs(a - b) <= 3 for a, b in zip(px, (0xFA, 0xF9, 0xF7), strict=True)), (xy, px)
+        assert all(abs(a - b) <= 3 for a, b in zip(px, want, strict=True)), (xy, px, want)
     # Each card's title: dark ink on a light card, at least 7:1.
     ppu, (ox, oy) = r["pxPerUnit"], r["origin"]
     for nid in r["labels"]:

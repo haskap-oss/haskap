@@ -29,7 +29,7 @@ from harness.specialists.runners import AcceptanceTests, SpecialistResult
 
 C = (cp.Criterion("AC1", "the list shows every note"),
      cp.Criterion("AC2", "archiving hides a note"),
-     cp.Criterion("AC3", "Implementation is delegated through a lead builder that assigns the "
+     cp.Criterion("AC3", "Build is delegated through a lead builder that assigns the "
                          "page to a nested lead builder"))
 
 

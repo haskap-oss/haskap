@@ -248,7 +248,7 @@ def test_a_ticked_replacement_is_previewed_and_applied_and_restore_puts_it_back(
     assert {k: v.chain() for k, v in ap.saved().items()} == before
 
 
-# One model family only, a workflow missing Independent review, and a simulated user
+# One model family only, a workflow missing Review independently, and a simulated user
 # journey without persona and goal are each refused with words that say what to do.
 def test_what_cannot_work_is_refused_before_start_with_what_to_do(fresh, monkeypatch):
     # One model family connected: no independent reviewer. The recommended
@@ -264,7 +264,7 @@ def test_what_cannot_work_is_refused_before_start_with_what_to_do(fresh, monkeyp
     assert "Security reviewer has no model. Choose one in Agent profiles." in msgs, msgs
     # A workflow missing what it needs is refused on the setup page itself.
     _, setup = call(fresh, "GET", "/api/setup?stack=implement")
-    assert "Needs Independent review" in json.dumps(setup), setup
+    assert "Needs Review independently" in json.dumps(setup), setup
     # A workflow Haskap no longer has: refused with the sentence that says why.
     _, setup = call(fresh, "GET", "/api/setup?stack=user-journey")
     assert "Haskap no longer has the Simulated user journey workflow." in json.dumps(setup), setup

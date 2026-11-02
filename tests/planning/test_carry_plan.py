@@ -3,7 +3,7 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 # A criterion shown by its tests and by the review of the finished change (`tests` plus
 # `records:review; scope: final`) is reachable in a composed plan: the review runs at the final
-# loop's verdict (Quality refinement here) and harness.loop.carry carries it there, so
+# loop's verdict (Refine against a rubric here) and harness.loop.carry carries it there, so
 # criteria_plan.problems must not refuse it. Evidence no loop of the plan can show is still
 # refused: in a composed plan each loop measures only with its own task inputs
 # (blueprints.TICKET_USES). Tickets are built from tests/support/handoff_world.TICKET.
@@ -57,7 +57,7 @@ def test_a_review_shown_at_the_final_loops_verdict_is_not_refused_for_the_compos
     assert criteria_plan.problems(t, cap) == []
 
 
-# A measured criterion is reachable when the final loop (Quality refinement) measures with
+# A measured criterion is reachable when the final loop (Refine against a rubric) measures with
 # the task's rubric.
 def test_a_measurement_the_final_loop_makes_is_reachable_and_not_refused():
     t = _ticket(MEASURED)
@@ -85,7 +85,7 @@ def test_a_plan_of_one_loop_is_judged_as_before():
     t = _ticket(REVIEWED, rubric=False)
     cap = criteria_plan.capabilities(components=["long-horizon"], workflow="loop")
     assert criteria_plan.problems(t, cap) == [
-        ("AC3 asks for an independent review, but this plan holds no reviews: add Independent "
-         "review to the plan")]
+        ("AC3 asks for an independent review, but this plan holds no reviews: add Review "
+         "independently to the plan")]
     one = criteria_plan.capabilities(components=["quality-refinement"], workflow="loop")
     assert one["measures_with"] == ["evaluator", "rubric"]

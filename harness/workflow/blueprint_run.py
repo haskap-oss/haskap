@@ -3,7 +3,7 @@
 # Used by: harness.agents.sdk_stages, harness.cli, harness.delegation.runner, harness.pipeline,
 #   harness.record.resume_identity, and 2 other modules.
 #
-#   * A plan without Research and preparation runs no research call: the
+#   * A plan without Plan a change runs no research call: the
 #     builder works from the task as written (task_as_written()), and the
 #     skipped step is recorded.
 #   * A blueprint advertised as delegated (Delegated research and preparation,
@@ -44,7 +44,7 @@ def task_as_written(ticket, audit) -> list[Approach]:
 
     audit.record(events.StageSkipped(
         stage="compare", role=Role.RND_COMPARE, ticket_id=ticket.id,
-        condition="the plan has no Research and preparation: the builder works from the task "
+        condition="the plan has no Plan a change: the builder works from the task "
                   "as written"))
     return [Approach(
         id=AS_WRITTEN,

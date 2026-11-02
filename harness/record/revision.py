@@ -424,13 +424,25 @@ def _changed_files(repo: str, base: str, commit: str) -> list[dict]:
     return out[:200]
 
 
+# Returns the complete selected notes, including every anchor. The first Send back passes
+# its ids explicitly because its decision is recorded only after revision planning starts.
+def _annotations(run_dir: Path, note_ids=()) -> list[dict]:
+    from harness.record import annotations, person_review
+
+    latest = person_review.latest(run_dir)
+    wanted = set(note_ids or latest.get("notes") or [])
+    if not note_ids and latest.get("state") != "sent_back":
+        return []
+    return [n for n in annotations.listing(run_dir) if n["id"] in wanted]
+
+
 # Collects what Haskap knows of run_dir's selected candidate, from its records only (no
 # model): the task and its criteria and constraints, the candidate's identity, the files it
 # changed with line counts, the builder's account, test results, each criterion's evidence
 # state, the reviewers' verdicts and findings, outstanding issues, and the request budget.
 # Returns: The facts as a dict (facts_text renders them).
 def facts(run_dir: Path | str, *, feedback: str, request_id: str, revision: int,
-          budget_left: dict | None = None) -> dict:
+          budget_left: dict | None = None, annotation_ids=()) -> dict:
     from harness.record import taken_up_candidate
 
     run_dir = Path(run_dir)
@@ -484,6 +496,7 @@ def facts(run_dir: Path | str, *, feedback: str, request_id: str, revision: int,
                           for c in concerns),
                         *(f"criterion not shown met: {i}"
                           for i in ((done[-1].get("incomplete") or []) if done else []))],
+        "annotations": _annotations(run_dir, annotation_ids),
         "budget": budget_left or {},
     }
 
@@ -506,6 +519,10 @@ def facts_text(f: dict) -> str:
         lines.append("Protected inputs (never changed): " + ", ".join(t["protected_files"]))
     lines.append(f"Candidate {c['candidate_id']} of run {c['run_id']}: commit {c['commit']}, "
                  f"tree {c['tree']}, base {c['base']} (revision {f['revision'] - 1}).")
+    if f.get("annotations"):
+        lines.append("PREVIEW ANNOTATIONS (every anchor is on the named artifact and version; "
+                     "marks include their geometry, crop and resolved elements):")
+        lines.extend(json.dumps(n, sort_keys=True) for n in f["annotations"])
     if f["changed_files"]:
         lines.append("Changed files: " + "; ".join(
             f"{x['path']} (+{x['added']} -{x['removed']})" for x in f["changed_files"]))
@@ -854,21 +871,25 @@ def findings_text(f: dict) -> str:
     return "\n".join(lines)
 
 
-# Returns: What the revision's builder is told: the person's feedback (verbatim) and the
-#   Task Planner's revision plan, as instructions for the first round.
-def instructions(plan: dict, feedback: str, revision: int) -> str:
+# Returns: What the revision's builder is told: the person's feedback (verbatim), every
+#   Preview annotation and the Task Planner's revision plan, as instructions for the first round.
+def instructions(plan: dict, feedback: str, revision: int, annotations=()) -> str:
     # Returns: a bulleted section, or "" when items is empty.
     def section(title: str, items) -> str:
         items = [str(x) for x in items or [] if str(x).strip()]
         return (title + ":\n" + "\n".join(f"- {x}" for x in items) + "\n") if items else ""
 
-    return (f"The person reviewed the previous candidate (revision {revision - 1}) and asked "
+    notes = list(annotations or ())
+    return (f"The person reviewed the previous result (revision {revision - 1}) and asked "
             "for these changes, quoted exactly:\n<<<\n" + feedback.strip() + "\n>>>\n\n"
-            "The Task Planner's revision plan:\n"
+            + ("PREVIEW ANNOTATIONS (every anchor is on the named artifact and version; marks "
+               "include their geometry, crop and resolved elements):\n"
+               + "\n".join(json.dumps(n, sort_keys=True) for n in notes) + "\n\n" if notes else "")
+            + "The Task Planner's revision plan:\n"
             + section("Must change", plan.get("must_change"))
             + section("Already correct (keep it)", plan.get("already_correct"))
             + section("Must stay unchanged", plan.get("must_stay_unchanged"))
             + section("Tests to update or add", plan.get("tests_to_update"))
             + section("Tests to run again", plan.get("tests_to_rerun"))
             + section("Criteria assessed again", plan.get("criteria_to_reassess"))
-            + "Make only these changes, on top of the previous candidate's work.")
+            + "Make only these changes, on top of the previous result's work.")

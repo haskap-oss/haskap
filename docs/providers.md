@@ -1,7 +1,7 @@
 # Model providers
 
 Haskap runs its agents on the models of the providers you connect in
-**Settings > Model providers**. Each provider has one card. A card holds one or
+**Settings → Models & usage → Model providers**. Each provider has one card. A card holds one or
 two connections. Each connection has its own credential, its own billing and
 its own **Use this connection** switch, and one connection never changes
 another.
@@ -9,6 +9,7 @@ another.
 | Card | Connection | Credential | Runs through | Status |
 |---|---|---|---|---|
 | Anthropic | Anthropic API | `ANTHROPIC_API_KEY` | Haskap's egress proxy | Supported |
+| OpenRouter | API | `OPENROUTER_API_KEY` | Haskap's egress proxy | Supported, curated models |
 | Anthropic | Claude subscription | Claude Code's own sign-in, in a terminal | Claude Code 2.1.296 | Supported |
 | OpenAI | OpenAI API | `OPENAI_API_KEY` | Haskap's egress proxy | Supported |
 | OpenAI | ChatGPT plan | **Continue with ChatGPT** (Sign in with ChatGPT) | Codex 0.160.0 | Supported |
@@ -53,6 +54,44 @@ used another key.
 Saving a key sends nothing to the provider. **Replace key** saves another key.
 **Disconnect** removes the saved key from this computer; it does not revoke the
 key at the provider.
+
+## OpenRouter
+
+Open **Settings → Models & usage → Model providers → OpenRouter**, save your API key, then
+check the connection. Make keys at [OpenRouter](https://openrouter.ai/settings/keys).
+This connector is shared by the Linux, macOS and Windows desktop backends;
+it requires no provider CLI. A Mac connector does not enable the unfinished
+native workflow execution boundary described in [the Mac guide](macos-electron.md).
+
+Checking calls the authenticated `/api/v1/key` endpoint before reading the
+public model list. It makes no inference request. A valid key does not prove
+the account has credits or access to every listed model. Keys use the existing
+private provider store and are withheld from agents and the renderer.
+
+The curated catalogue includes Claude Haiku 5.5, Sonnet 5.5, Opus 5.5 and
+Sonnet 4.6; GPT-6.1 Sol, GPT-6 Astra, Sol and Luna; Kimi K3; GLM-5.3 and
+GLM-5.3-Flash. Availability still depends on OpenRouter. Haskap can suggest
+models for each role and fill untouched profiles when this connection becomes
+usable. Manually saved profiles stay saved. Model selection does not authorize
+charges: paid requests retain the approved API allowance and request limits.
+
+References retain the underlying model, for example
+`openrouter/anthropic/claude-sonnet-5.5`. Independent reviews still require a
+different training family. Claude on OpenRouter cannot independently review
+Claude on an Anthropic API or subscription connection. Automatic aliases and
+server-side model fallback lists are refused; failover between hosts serving
+the same explicit model is allowed.
+
+Each request requires parameter support and caps provider prices using the
+run's pinned price table. Non-token request/image fees are capped at zero.
+Published long-context and cache-write rates are included conservatively;
+cost estimates can therefore exceed the invoice. Paid server search/plugins,
+audio/video/file processing and non-text output are not covered. Insufficient
+credits pauses that connection instead of repeatedly retrying it.
+
+Sources: [authentication](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key),
+[provider price limits](https://openrouter.ai/docs/guides/routing/provider-selection),
+and [public model metadata](https://openrouter.ai/api/v1/models), checked 2026-10-29.
 
 ## Anthropic
 

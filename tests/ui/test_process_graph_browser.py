@@ -11,8 +11,8 @@
 # workflow into one card, readable at Fit on a desktop and on a phone, and pressing a
 # folded card shows every step again; the 300-DPI export draws the graph as it is shown
 # (folded or open).
-# The stand-in chain has the shape of a live composed run: Research and preparation,
-# Long-horizon project, Quality refinement (paused once in its verdict and resumed by a
+# The stand-in chain has the shape of a live composed run: Plan a change,
+# Build in milestones, Refine against a rubric (paused once in its verdict and resumed by a
 # later run), the browser check and the reviews in the final verdict. SIMULATED records
 # on the plan the compiler makes for that stack; no agent ran.
 
@@ -41,8 +41,8 @@ C2, C5 = "2" * 40, "5" * 40
 LEGIBLE = 7.5
 
 
-# Writes the composed chain as two runs: run A does research, Long-horizon project (two
-# increments), the hand-off and Quality refinement up to a failed browser check in its
+# Writes the composed chain as two runs: run A does research, Build in milestones (two
+# increments), the hand-off and Refine against a rubric up to a failed browser check in its
 # verdict, then pauses; run B resumes it with the revision, its scores and a passing
 # verdict.
 # Inputs: d is the stack's workflow definition.
@@ -80,7 +80,7 @@ def standin_chain(root: Path, d: dict) -> tuple[Path, Path]:
                                to_phase=0, upstream_outcome="completed",
                                artifacts=[{"artifact": "plan", "from": "prepare", "into": "plan"}],
                                carried={"approaches": [{"id": "A1"}, {"id": "A2"}, {"id": "A3"}]},
-                               words="Handed plan (3 approaches) from Research and preparation to Long-horizon "
+                               words="Handed plan (3 approaches) from Plan a change to Long-horizon "
                                      "project", sha256="f" * 64))
     at(log, events.LoopStarted(ticket_id=T, blueprint="long-horizon", phase_index=0, spec_sha256="e" * 64,
                                bounds={"iterations": 8}, success=["all_required_verified"], scope_sha256="a" * 64,
@@ -95,7 +95,7 @@ def standin_chain(root: Path, d: dict) -> tuple[Path, Path]:
                                to_blueprint="quality-refinement", to_phase=1, upstream_outcome="completed",
                                artifacts=[{"artifact": "candidate", "from": "long-horizon", "into": "produce"}],
                                candidate_id="candidate-a-b2", commit=C2,
-                               words="Handed candidate candidate-a-b2 from Long-horizon project to Quality "
+                               words="Handed candidate candidate-a-b2 from Build in milestones to Quality "
                                      "refinement", sha256="f" * 64))
     at(log, events.LoopStarted(ticket_id=T, blueprint="quality-refinement", phase_index=1, spec_sha256="e" * 64,
                                bounds={"iterations": 6}, success=["verified"], scope_sha256="a" * 64,

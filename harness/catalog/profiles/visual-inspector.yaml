@@ -4,9 +4,12 @@ name: Visual inspector
 class: Inspect
 group: Checks
 executor: specialist.visual_inspector
+web_search: auto
+communication: handoffs
+interrupts: silent
 purpose: Examines screenshots at selected screen sizes and reports layout, readability and appearance problems.
 useful_when: Layout, readability or appearance matters at more than one screen size.
-runs: Once per candidate whose checks passed, or once on the base when Browser validation runs without a change.
+runs: Once per candidate whose checks passed, or once on the base when Test in a browser runs without a change.
 reads: [the task, tiles of each page at each viewport, an overview of a long page, closer views it asks for]
 changes: Nothing.
 outputs:

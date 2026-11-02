@@ -13,11 +13,17 @@
 <p align="center">
   <img alt="Version 0.2.0-alpha.1" src="https://img.shields.io/badge/version-0.2.0--alpha.1-526B98">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-c9822b">
-  <img alt="Platform: Linux x86_64" src="https://img.shields.io/badge/platform-Linux%20x86__64-5c6670">
+  <img alt="Platform: Linux x86_64 and ARM64" src="https://img.shields.io/badge/platform-Linux%20x86__64%20%7C%20ARM64-5c6670">
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-5c6670">
 </p>
 
 ## What it does
+
+Connect Claude, ChatGPT, Kimi, GLM Coding Plan or the supported paid APIs in
+**Settings → Model providers**. **OpenRouter** supplies 11 curated models through
+one API key on every desktop backend. Haskap recommends models by role and
+availability, keeps manual choices, and preserves spending approvals and
+independent reviews. See [provider setup](docs/providers.md#openrouter).
 
 - **Plan with the Task Planner.** Describe the change in a conversation. The
   Task Planner writes a task with acceptance criteria and shows a short proposed
@@ -33,11 +39,11 @@
   ([Custom agents](docs/agents.md#custom-agents),
   [Custom workflows](docs/workflows.md#custom-workflows),
   [Glossary](docs/glossary.md)).
-- **CAD design.** Describe a part or an assembly; a CAD Builder writes
+- **Design a CAD part.** Describe a part or an assembly; a CAD Builder writes
   parametric source, Haskap's CAD check measures it and a CAD Reviewer looks at
-  it in 3D ([CAD design](docs/workflows.md#cad-design)). `./setup.sh` installs
+  it in 3D ([Design a CAD part](docs/workflows.md#cad-design)). `./setup.sh` installs
   the CAD tools with the rest of Haskap.
-- **Independent review of every change.** Reviewers on other model families and
+- **Review independently of every change.** Reviewers on other model families and
   deterministic checks (tests, scope, protected files, secrets) judge each
   candidate. Haskap adds them to every workflow that makes a change.
 - **You decide what reaches Git.** You read the exact change, request changes
@@ -52,10 +58,43 @@
   from other conversations in the same project, and shows which
   ([Project context](docs/workflows.md#project-context)).
 
+## Desktop apps: macOS, Windows and Linux
+
+The latest Mac rebuild uses **Electron with the exact Linux frontend and all
+its existing customization**, rather than a separate SwiftUI design. Its local
+API runs without a VM. **Native macOS agent execution is still unfinished**;
+The experimental port has passed native planner, editor, terminal and cancellation checks; complete app-level build/review validation is still pending. See the [current Mac Electron guide](docs/macos-electron.md)
+for installation, testing and the explicit migration limits. The older AppKit/VM
+package is retained separately and is no longer the preferred Mac build.
+
+The desktop project uses one canonical Haskap interface and backend. Open it from Applications, the Start Menu or a Linux application launcher; no browser tab or copied IP address is needed.
+
+| System | App package | Execution backend |
+| --- | --- | --- |
+| macOS | Electron Haskap.app with a Dock icon; [install/build guide](docs/macos-electron.md) | Local Python API, no VM; agent execution blocked pending the macOS isolation port |
+| Windows | NSIS installer with Start Menu and desktop shortcuts | Checked local Docker Linux engine; its VM resources are managed in Docker/WSL |
+| Linux | AppImage or Debian package with application icon | Native x86-64 Linux, subject to the existing kernel and sandbox checks |
+
+See the [desktop installation and build guide](docs/desktop-app.md) and [current Mac instructions](docs/macos-electron.md). The shared packager under `desktop/electron` builds macOS, Windows and Linux apps from the same frontend. `scripts/build_macos_app.py` is retained only for the legacy AppKit/VM package. The [desktop build workflow](.github/workflows/desktop-build.yml) produces per-OS artifacts from this branch. Source archives below are different from installed desktop apps. A hosted release is available only when an actual release download is linked.
+
+The native macOS workflow port is experimental and disabled in the app: its local API
+works without a VM, but agent commands remain blocked by the existing safety
+checks. Windows keeps its local Docker Linux backend. No runtime starts at
+login or merely because the app opens. The legacy AppKit/VM build is documented
+separately in [its retained guide](docs/macos-app.md); the new Electron host does
+not invoke it. Builds are development packages without release notarization.
+Windows/Linux packages still require their own OS validation.
+
+Desktop controls include New Conversation (⌘N / Ctrl+N) and Settings (⌘, / Ctrl+,)
+through native application menus. The Mac Electron app closes its owned local
+API process on Quit, without touching the retained VM. Its renderer uses the
+canonical Haskap interface and all its existing appearance and layout controls.
+
 ## Install
 
-You need Linux on x86_64 with kernel 6.12 or later, bubblewrap, and a user
-account with sudo. In the Haskap folder, run:
+You need Linux on x86_64 or ARM64 (aarch64) with kernel 6.12 or later,
+bubblewrap, and a user account with sudo. ARM64 support is new and has not
+been verified end to end. In the Haskap folder, run:
 
 ```bash
 ./setup.sh
@@ -79,6 +118,77 @@ To try Haskap without keys, run `make demo`: the real UI with scripted agents
 and local stand-ins. Other commands: `make ui` runs the UI in a terminal, and
 `make preflight` checks the configuration and the sandbox without model
 requests.
+
+## Preview and customize the interface
+
+Run `python3 scripts/ui_preview.py` and open `http://127.0.0.1:8870` to
+explore the real frontend with fictional records. Use `?preview=working`
+for the live-agent pipeline or `?preview=review` for a read-only review
+example. This preview does not execute agents, connect accounts, or change
+repositories. Export a portable copy with
+`python3 scripts/ui_preview.py --export preview/Preview-Haskap.html`;
+keep its generated `assets/` directory beside the HTML file.
+
+In **Settings → Appearance**, choose from a grid of fourteen themes, including
+Christmas and Halloween with matching logos. The font picker shows searchable
+samples of fourteen local fonts. **Advanced** contains custom colors, a separate
+logo choice, heading fonts, reading size, density, glass, corners, sidebar width,
+and optional Aurora/Silk effects. Your colors and layout stay local.
+
+The new-conversation screen uses the existing 350 greetings, selected for your
+local time and retained while you work. Setup pills show what is complete and
+what comes next. Conversation ideas are editable starting points; they never
+send a message or overwrite a draft. Established conversations show their own
+content, without a welcome greeting.
+
+**Settings → System** runs offline installation checks for files, dependencies
+and Linux sandbox capabilities. A passing check does not verify account sign-in,
+model availability or a complete agent run. A full test-suite button is available
+in a source installation with the optional developer tools and test dependencies;
+it uses one worker, requires the existing test read guard and stops after
+30 minutes. Live provider tests are disabled. Results survive leaving the page,
+but are cleared when the backend restarts.
+
+Developer implementations live in [`dev/`](dev/README.md), separately from the
+desktop runtime. Desktop CI publishes an optional DeveloperTools ZIP with a
+checksum and manifest. The test suite remains in every runtime; complete source
+tests also require the developer tools they exercise. Legacy `scripts/` commands
+continue to work in a source checkout. Do not modify a signed app bundle to add
+developer tools.
+
+There are two ways to access removal: the **Remove Haskap** controls in
+**Settings → System** download a helper, or run the included helper directly:
+
+```sh
+python3 desktop/uninstall.py --mode app  # preview app-only removal; keep data
+python3 desktop/uninstall.py --mode all  # preview app and standard local data removal
+```
+
+Quit Haskap and stop its backend before removal. Both commands preview their
+scope; add `--execute` to proceed with interactive confirmation. Data removal
+requires an additional typed confirmation. The VM is kept by default; removing a
+verified stopped Haskap VM is a separate opt-in. Source repositories, custom data
+locations, shared Docker data and installed prerequisites are not silently removed.
+On Windows use `py` instead of `python3`; the helper guides native Installed Apps
+removal. On Linux, supply `--app /path/to/Haskap.AppImage`, or use your package
+manager for a `.deb` installation. See the helper's `--help` for exact options.
+
+To move the actual interface, hold an empty part of a movable region for about
+550ms, or press **Control+Shift+Space**. Drag the grips to reorder
+welcome or run sections. Sidebar and composer placement updates directly as you drag, without drop-zone overlays.
+Arrow Up/Down moves a focused section or composer grip; Arrow Left/Right moves
+the sidebar. **Done** or Escape finishes. Layout controls live in the workspace,
+rather than in a Settings reorder list.
+
+Preferences save in this browser. **Reset appearance** restores the original
+visual design and ambient-effect defaults. These settings never change provider
+access, agent execution, review evidence, approval or Git permissions. Code and
+diffs retain their dedicated monospace font. Reduced motion and transparency
+preferences take priority over jiggle, glass and ambient effects.
+
+Frontend checks: `python3 -m unittest discover -s tests/ui_refresh -v`,
+`node tests/ui_refresh/check_ui.js`, `node tests/ui_refresh/check_appearance.js`
+and `node tests/ui_refresh/check_backdrop.js`.
 
 ## Documentation
 

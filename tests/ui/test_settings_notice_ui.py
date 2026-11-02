@@ -27,8 +27,8 @@ pytestmark = [pytest.mark.browser,
 
 
 # Damaged request, token and web search values are named on their cards with the value used
-# instead, the fields show those strict values, and the web search switch shows off; then a
-# settings variable set in the server's environment is said to override the saved values.
+# instead, the fields show those strict values, and the retired global switch stays absent;
+# then a settings variable set in the server's environment is said to override the saved values.
 def test_the_settings_pages_name_damaged_values_and_an_environment_override(
         world, tmp_path, monkeypatch):  # noqa: F811
     cfg = paths.config_dir()
@@ -52,11 +52,11 @@ def test_the_settings_pages_name_damaged_values_and_an_environment_override(
         assert "500,000 is used" in got["tok"]
         assert (got["ceiling"], got["planning"], got["task"]) == ("10", "80", "500,000")
         page.js("location.hash = '#settings/search'; await until(() => "
-                "document.getElementById('ws-enabled'), 30000); return 1", timeout=60)
+                "document.getElementById('ws-limit'), 30000); return 1", timeout=60)
         ws = page.js("""return {notice: (document.querySelector('[data-part=web-search-notice]') || {}).innerText || '',
-                  on: document.getElementById('ws-enabled').checked, limit: document.getElementById('ws-limit').value}""")
-        assert '"Allow agents to search the web" is not on or off, so off is used' in ws["notice"]
-        assert '"Searches per run"' in ws["notice"] and ws["on"] is False and ws["limit"] == "1"
+                  globalSwitch: !!document.getElementById('ws-enabled'), limit: document.getElementById('ws-limit').value}""")
+        assert '"Allow agents to search the web"' not in ws["notice"]
+        assert '"Searches per run"' in ws["notice"] and not ws["globalSwitch"] and ws["limit"] == "1"
         # The server's environment hands it other request settings: the card says they win.
         assert rs.save({"ceiling": 600})["ok"]
         monkeypatch.setenv(rs.ENV, json.dumps({"ceiling": 40}))

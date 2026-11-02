@@ -1,8 +1,8 @@
 id: independent-review
 version: 1
 order: 50
-name: Independent review
-short: Review
+name: Review independently
+short: Review independently
 purpose: "A security reviewer and an architecture reviewer, each on a model from another family than the candidate's authors, examine every candidate separately; blocking findings are re-run by Haskap as evidence, and the coordinator turns the verdicts into one decision: select, or revise."
 useful_when: "Every change: Haskap adds it to every workflow that makes a change, and it is not chosen on its own. A review that blocks starts a revision round, within the round limit."
 workflows: [build]
@@ -19,8 +19,10 @@ outputs:
 roles:
   - profile: reviewer-security
     responsibility: "Examines the candidate for security problems; a block must carry a witness test it ran."
+    parameters: {communication: blind, reason: "Review steps run blind so the reviews stay independent."}
   - profile: reviewer-architecture
     responsibility: "Examines the candidate's design, correctness and fit to the task; a block must carry a witness test it ran."
+    parameters: {communication: blind, reason: "Review steps run blind so the reviews stay independent."}
   - profile: coordinator
     responsibility: "When not exactly one candidate is eligible: selects among eligible candidates, or writes the revision instructions for the next round."
     conditional_why: "With exactly one eligible candidate it is selected without the coordinator."
@@ -34,5 +36,5 @@ completion:
 revision: "When no candidate is eligible, the coordinator's instructions start another round of the implementation, up to the round limit."
 order_why: "Reviews come after the candidate is built and checked."
 requires:
-  - [implement, implement-delegated]
+  - [implement, implement-delegated, implement-collaborate, implement-compete]
 requires_why: "a review examines what an implementation built."

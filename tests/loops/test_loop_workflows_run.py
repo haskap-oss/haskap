@@ -137,7 +137,7 @@ def test_evidence_research_on_the_research_site(tmp_path):
     assert claims["Q3-2"]["verified"] is False                       # fabricated quote dropped
     assert [q for q in ("Q1", "Q2", "Q3") if items[q]["status"] == "verified"] == exp["answered"]
     assert items["Q2"]["status"] == "unresolved_reported"
-    assert lw.lines(log, "loop_outcome")[-1]["kind"] == exp["outcome"] and out.status == "report_ready"
+    assert lw.lines(log, "loop_outcome")[-1]["kind"] == exp["outcome"] and out.status == "awaiting_review"
     assert (log.dir / "loop" / "report.md").is_file()
     VISITED["evidence-research"] = _visited(log)
 
@@ -189,7 +189,7 @@ def test_computational_research_on_quicksort_pivoting(tmp_path, variant, verdict
     runs = [m for m in ms if m["purpose"] == "replication"]
     assert runs and all("1000-1019" in json.loads((log.dir / m["raw_ref"] / "argv.json").read_text())
                         ["argv"] for m in runs)
-    assert out.status == "report_ready"
+    assert out.status == "awaiting_review"
     # The analysis step's own change touches no frozen input: nothing disqualified.
     assert not [x for x in lw.lines(log, "ledger_finding") if x["detector"] == "constraint_lost"]
     VISITED[f"computational-research:{variant}"] = _visited(log)

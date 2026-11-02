@@ -274,6 +274,38 @@ def viewer_data(run_dir: Path, key: str) -> tuple[int, bytes | dict]:
         return 200, data
 
 
+# Returns the exact part hit by a frame camera ray, through the candidate-bound CAD worker.
+def pick(run_dir: Path, key: str, ray: dict, state: dict) -> tuple[int, dict]:
+    from harness.specialists import cad_viewer
+
+    found = next((r for r in records(run_dir)[0] if r["key"] == key), None)
+    if found is None:
+        return 404, {"error": "no CAD check result with that name in this run"}
+    try:
+        origin = [float(x) for x in ray.get("origin") or ()]
+        direction = [float(x) for x in ray.get("direction") or ()]
+        if len(origin) != 3 or len(direction) != 3:
+            raise ValueError
+    except (TypeError, ValueError):
+        return 422, {"error": "the pick needs a three-dimensional camera ray"}
+    review, said = cad_viewer.open_bound(Path(run_dir), found["record"].get("candidate") or {})
+    if review is None:
+        return 409, {"error": said}
+    try:
+        section = state.get("section")
+        shown = [n for n, on in (state.get("shown") or {}).items() if on]
+        hit = review.ask({"op": "raycast", "origin": origin, "direction": direction,
+                          "parts": shown, "clip": [section] if section else []})
+        if not hit.get("ok"):
+            return 422, {"error": str(hit.get("error") or "the pick could not be resolved")}
+        return 200, {"hit": bool(hit.get("hit")), "part": str(hit.get("part") or ""),
+                     "point": hit.get("point"), "normal": hit.get("normal")}
+    except cad_viewer.ViewerError as exc:
+        return 422, {"error": str(exc)}
+    finally:
+        review.close()
+
+
 # Returns a picture of the Model view (a CAD check's preview or a reviewer's capture) by its
 # path in the run's records, or None for anything else: only PNG files in the run's CAD check
 # folders, or in a folder that holds a reviewer's record (CAPTURES).

@@ -3,14 +3,14 @@
 # Used by: tests/journeys/test_search_switch_journey.py; also runnable as
 #   `python -m tests.support.search_switch_journeys NAME ROOT [--hold]`.
 # The world is tests/support/loop_compose_journeys.py's (the counter page, the person's preferred
-# stack: Research and preparation, Long-horizon project, Quality refinement, Browser validation,
-# Independent review), with web search enabled for the run's researcher and the GLM Coding Plan
+# stack: Plan a change, Build in milestones, Refine against a rubric, Test in a browser,
+# Review independently), with web search enabled for the run's researcher and the GLM Coding Plan
 # connected (its key saved; nothing is sent to Z.ai). The run starts with each agent's own
 # subscription search; the person resumes it on the GLM Coding Plan's search.
 # * `restart_after_kill`: the run's process is killed as the hand-off is recorded (an interrupted
 #   composition), the UI server is replaced by a new one on the same data (an application
 #   restart), and the run is resumed from the new server with the search connection changed.
-# * `stop_then_switch`: the person stops the run (a cancel: interrupted) once Quality refinement
+# * `stop_then_switch`: the person stops the run (a cancel: interrupted) once Refine against a rubric
 #   has started, and resumes it with the search connection changed.
 # * `stopped`: the stop only, for the screenshots of the Resume choice.
 # NAME is a key of JOURNEYS.
@@ -157,7 +157,7 @@ def stop_then_switch(root: Path) -> dict:
         raise
 
 
-# Stops the run once Quality refinement has started and does not resume it: the run page offers
+# Stops the run once Refine against a rubric has started and does not resume it: the run page offers
 # Resume with the search connection choice (for the screenshots).
 # Returns: the world and the stopped run (as both run entries).
 def stopped(root: Path) -> dict:

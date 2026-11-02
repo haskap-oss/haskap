@@ -1,15 +1,15 @@
 # harness/cad/api_dump.py
-# Purpose: Lists the public API of the installed smlibpy (names, kinds, signatures, docstrings, enum members) as JSON, for the CAD reference.
+# Purpose: Lists the public API of the installed build123d (names, kinds, signatures, docstrings, enum members) as JSON, for the CAD reference.
 # Used by: harness.cad.reference (build: run on the CAD tools' Python as [python, -I, api_dump.py]).
 #
 # Runs on the CAD tools' Python, never on Haskap's: it imports nothing of Haskap. It imports
-# smlibpy (the installed, pinned package) and prints one JSON document on stdout:
+# build123d (the installed, pinned package) and prints one JSON document on stdout:
 #   {"version", "package_dir", "names": [{"name", "kind": "class"|"enum"|"function"|
 #    "constant"|"exception", "module", "signature", "doc", "members": [{"name", "kind":
 #    "method"|"property"|"classmethod"|"staticmethod", "signature", "doc", "owner"}],
 #    "values": [enum member or constant repr]}]}
-# Only names smlibpy exports (__all__, else its public names). Members come from the class and
-# its smlibpy base classes, never from object or other packages.
+# Only names build123d exports (__all__, else its public names). Members come from the class and
+# its build123d base classes, never from object or other packages.
 
 from __future__ import annotations
 
@@ -34,11 +34,11 @@ def _doc(obj) -> str:
     return (inspect.getdoc(obj) or "")[:MAX_DOC]
 
 
-# Returns: The public members of a class defined by smlibpy (its own and its smlibpy bases').
+# Returns: The public members of a class defined by build123d (its own and its build123d bases').
 def _members(cls) -> list[dict]:
     out, seen = [], set()
     for owner in cls.__mro__:
-        if not str(getattr(owner, "__module__", "")).startswith("smlibpy"):
+        if not str(getattr(owner, "__module__", "")).startswith("build123d"):
             continue
         for name, raw in vars(owner).items():
             if name.startswith("_") or name in seen:
@@ -76,23 +76,23 @@ def _entry(name: str, obj) -> dict:
     if callable(obj):
         return {"name": name, "kind": "function", "module": module,
                 "signature": _signature(obj), "doc": _doc(obj), "members": [], "values": []}
-    return {"name": name, "kind": "constant", "module": "smlibpy", "signature": "",
+    return {"name": name, "kind": "constant", "module": "build123d", "signature": "",
             "doc": "", "members": [], "values": [f"{name} = {obj!r}"[:300]]}
 
 
-# Prints the API of the installed smlibpy as JSON.
+# Prints the API of the installed build123d as JSON.
 # Returns: 0.
 def main() -> int:
     import os
 
-    import smlibpy
+    import build123d
 
-    names = list(getattr(smlibpy, "__all__", None) or
-                 [n for n in dir(smlibpy) if not n.startswith("_")])
-    entries = [_entry(n, getattr(smlibpy, n)) for n in sorted(set(names))
-               if hasattr(smlibpy, n) and not inspect.ismodule(getattr(smlibpy, n))]
-    print(json.dumps({"version": str(getattr(smlibpy, "__version__", "")),
-                      "package_dir": os.path.dirname(os.path.abspath(smlibpy.__file__)),
+    names = list(getattr(build123d, "__all__", None) or
+                 [n for n in dir(build123d) if not n.startswith("_")])
+    entries = [_entry(n, getattr(build123d, n)) for n in sorted(set(names))
+               if hasattr(build123d, n) and not inspect.ismodule(getattr(build123d, n))]
+    print(json.dumps({"version": str(getattr(build123d, "__version__", "")),
+                      "package_dir": os.path.dirname(os.path.abspath(build123d.__file__)),
                       "names": entries}))
     return 0
 

@@ -38,7 +38,7 @@ def _graph(world, stack):  # noqa: F811
 
 
 # In each loop stack, every Documentation node is a top-level agent in a stage of its own
-# right after its build's (as in Implementation), handed off from the build and on to what
+# right after its build's (as in Build), handed off from the build and on to what
 # follows the build, never back into the builder; no node is drawn as a builder's helper.
 @pytest.mark.parametrize("stack", LOOP_STACKS, ids=lambda s: "+".join(s))
 def test_a_loop_s_documentation_is_its_own_node_between_the_build_and_its_verdict(
@@ -67,7 +67,7 @@ def test_a_loop_s_documentation_is_its_own_node_between_the_build_and_its_verdic
                 and by.get(n.get("parent") or "", {}).get("role") == "builder"]
 
 
-# In a plan of Implementation and Independent review, the one Documentation node is
+# In a plan of Build and Review independently, the one Documentation node is
 # top-level in the document row.
 def test_a_plan_s_documentation_stays_its_own_stage(world):  # noqa: F811
     g = _graph(world, ["implement", "independent-review"])
@@ -103,7 +103,7 @@ def test_the_preview_draws_no_builder_helper_group_around_documentation(
     assert not any("helper" in g["text"] and "Builder" in g["text"] for g in got["groups"]), got
 
 
-# Diagnose and repair's plan graph draws Documentation after the repair and not after
+# Fix a bug's plan graph draws Documentation after the repair and not after
 # the tests-only reproduction, matching loop.engine.Engine._not_documented.
 def test_documentation_is_drawn_only_where_the_engine_runs_it(world):  # noqa: F811
     g = _graph(world, ["diagnose-repair", "independent-review"])

@@ -120,12 +120,19 @@ def terminal_env(writable: list[Path], scratch: Path, network: str = "open") -> 
     from harness.runtime import protected_fs, run_python, terminal_net
 
     protected_fs.ensure(writable)
+    native_protected = {}
+    if sys.platform == "darwin":
+        import json
+
+        from harness.runtime import macos_seatbelt
+        native_protected = {"HASKAP_CONFINE_PROTECTED": json.dumps(macos_seatbelt.protected_paths([*writable, scratch]))}
     bash = shutil.which("bash") or "/bin/bash"
     hidden, readable = read_scope(list(writable))
     # The environment this call uses: its candidate's when it works for one
     # (run_python.use), writable for a builder and its helpers, read only for
     # a reviewer; the run's own otherwise.
     return run_python.terminal({
+        **native_protected,
         confine.ENV_WRITE: os.pathsep.join(
             str(p) for p in [*writable, *run_python.agent_writable(), scratch]),
         "HASKAP_CONFINE_PYTHON": sys.executable,

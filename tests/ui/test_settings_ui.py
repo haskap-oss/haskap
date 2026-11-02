@@ -3,12 +3,11 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_usability_pass.py (TICKET), tests/ui/test_workflow_pages.py (TICKET).
 #
-# The sidebar keeps to the history, the Workflows, Agent profiles and Help pages, a
-# compact repository switcher and one Settings entry.
-# Settings holds settings only: a section per purpose (Model providers among them),
-# reached by its own section list, with no disclosure triangles.
+# The sidebar keeps to the history, the Workflows, Agent profiles, Library and Help pages,
+# a compact repository switcher and one Settings entry.
+# Settings has five sections; merged pages use collapsible card groups.
 # Workflows and Agent profiles are pages of their own, never inside the Settings layout,
-# and the bare #settings address opens its Model providers section.
+# and the bare #settings address opens Models & usage.
 # Gemini appears nowhere. Keyboard focus moves to the section that opened.
 
 from __future__ import annotations
@@ -50,7 +49,7 @@ def _page(journey, tmp_path):
     return page
 
 
-# The sidebar has the Workflows and Agent profiles pages, Help then Settings in a
+# The sidebar has the Workflows, Agent profiles and Library pages, Help then Settings in a
 # one-row footer, the repository switcher and no standalone links; the search box stays
 # above the list, and the history scrolls in the rest, still 250px at 560px tall.
 def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_path):
@@ -67,7 +66,10 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
                     foot: s.querySelector('[data-part=side-foot]').offsetHeight,
                     top: s.querySelector('.top').offsetHeight, height: s.clientHeight,
                     search: document.getElementById('sidesearch').offsetHeight,
-                    scroll: document.getElementById('sidescroll').clientHeight}""")
+                    scroll: document.getElementById('sidescroll').clientHeight,
+                    gaps: (() => { const sc = document.getElementById('sidescroll').getBoundingClientRect();
+                      return [sc.top - document.getElementById('sidesearch').getBoundingClientRect().bottom,
+                              s.querySelector('[data-part=side-foot]').getBoundingClientRect().top - sc.bottom]; })()}""")
         page.size(1280, 560)
         short = page.js("return document.getElementById('sidescroll').clientHeight")
         assert not page.errors, page.errors
@@ -75,7 +77,8 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
         page.close()
     assert side["gone"] == [], "no standalone links, theme button or history checkbox in the sidebar"
     assert [x for x in side["links"] if "Settings" in x] == ["Settings"]
-    assert side["pages"] == [["Workflows", "#workflows"], ["Agent profiles", "#agent-profiles"]]
+    assert side["pages"] == [["Workflows", "#workflows"], ["Agent profiles", "#agent-profiles"],
+                             ["Library", "#library"]]
     assert side["foot_links"] == ["nav-help", "nav-settings"], "Help beside Settings, in that order"
     assert "acme/widgets" in side["repo"] and "GitHub @" in side["repo"]
     assert side["foot"] <= 64, side
@@ -83,13 +86,16 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
     # waiting, running and the history, which scroll together. The search box stays in
     # view while the list scrolls, and is one compact row.
     assert side["search"] <= 56, side
-    assert side["scroll"] >= side["height"] - side["top"] - side["search"] - side["foot"] - 2, side
-    assert short >= 250, f"at 560px tall the history still has {short}px"
+    # The history list takes all the room between the search box and the foot.
+    assert all(abs(g) <= 2 for g in side["gaps"]) and side["scroll"] > 0, side
+    # On a short window the history is still a list of several rows (the sidebar's top holds
+    # the brand, New conversation and the pages above it).
+    assert short >= 150, f"at 560px tall the history still has {short}px"
 
 
-# Settings opens on Model providers with one card per provider and its routes, each
-# section with its own lead and no disclosures; keyboard opening moves focus to the
-# heading, the dark theme is stored, and Back returns to the new conversation.
+# Settings opens on Models & usage with provider cards and a folded Web search group,
+# each section with its own lead; keyboard opening moves focus to the heading, the dark
+# theme is stored, and Back returns to the new conversation.
 def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
@@ -99,6 +105,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
             return {hash: location.hash, title: document.getElementById('settings-heading').innerText,
                     lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
                     leads: Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v.lead])),
+                    titles: SETTINGS_SECTIONS.map(id => SETTINGS[id].title),
                     nav: [...document.querySelectorAll('[data-part=settings-nav] a')].map(a => a.innerText),
                     current: document.querySelector('[data-part=settings-nav] a[aria-current=page]').innerText,
                     cards: [...document.querySelectorAll('[data-part=provider-card]')].map(c => c.id),
@@ -119,18 +126,21 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
             await until(() => document.activeElement.id === 'settings-heading', 5000);
             return {lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
                     focus: document.activeElement.id, text: document.querySelector('[data-part=settings]').innerText}""")
-        page.js("document.getElementById('settings-nav-execution').click();"
-                " await until(() => document.getElementById('host-local'), 15000); return 1")
+        page.js("document.getElementById('settings-nav-running').click();"
+                " await until(() => document.getElementById('compute-local') && document.getElementById('ssh-connections'), 15000);"
+                " return 1")
         execution = page.js("""return {lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
-            local: document.getElementById('host-local').innerText,
+            local: !!document.getElementById('host-local'),
             ssh: document.getElementById('ssh-connections').getAttribute('aria-labelledby'),
             ssh_heading: !!document.querySelector('#ssh-connections > #ssh-heading'),
             disclosures: document.querySelectorAll('[data-part=settings] details').length}""")
+        # A dark look is a theme of Appearance's own (Smoke, Midnight, ...), kept in this browser.
         page.js("document.getElementById('settings-nav-appearance').click();"
-                " await until(() => document.getElementById('theme-dark')); "
-                " document.getElementById('theme-dark').click(); return 1")
-        appearance = page.js("""return {theme: document.documentElement.getAttribute('data-theme'),
-            stored: localStorage.getItem('haskap.theme') || JSON.stringify(localStorage),
+                " await until(() => document.querySelector('[aria-label=\"Apply Smoke theme\"]')); "
+                " document.querySelector('[aria-label=\"Apply Smoke theme\"]').click(); return 1")
+        appearance = page.js("""const bg = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number);
+            return {dark: bg.reduce((a, b) => a + b, 0) < 3 * 96,
+            stored: JSON.parse(localStorage.getItem('haskap.appearance.v1') || '{}').theme || '',
             hide: !!document.getElementById('hideUnreadable')}""")
         page.js("document.getElementById('settings-back').click();"
                 " await until(() => !document.querySelector('[data-part=settings]')); return 1")
@@ -138,26 +148,21 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert ai["hash"] == "#settings/providers" and ai["title"] == "Model providers"
+    assert ai["hash"] == "#settings/models" and ai["title"] == "Models & usage"
     # Each section opens with its own lead (the page's SETTINGS), under its heading.
-    assert ai["lead"] == ai["leads"]["providers"] and len(set(ai["leads"].values())) == len(ai["leads"])
-    # One card per provider; on it, its subscription and API routes, apart.
-    assert ai["routes"] == {
-        "provider-anthropic": ["Claude Code subscription", "Anthropic API"],
-        "provider-openai": ["Subscription · ChatGPT plan", "API · OpenAI"],
-        "provider-kimi": ["Subscription · Kimi Code", "API · Kimi Platform"],
-        # The GLM API is not offered: the GLM card holds the Coding Plan only.
-        "provider-glm": ["Subscription · GLM Coding Plan"]}
-    # Kimi is listed beside GLM; nothing on the page is collapsed, and there is no
-    # technical panel and no model or connection check.
-    assert ai["disclosures"] == 0
+    assert ai["lead"] == ai["leads"]["models"] and len(set(ai["leads"].values())) == len(ai["leads"])
+    # The section opens on the provider cards, each with its routes (which cards and routes,
+    # in which order, is test_provider_cards_ui's).
+    assert ai["routes"] and all(ai["routes"].values()), ai["routes"]
+    # Provider, search, usage and checker groups keep the merged page scannable.
+    assert ai["disclosures"] == 4
     for gone in ("Technical information", "Check model", "Check connection", "Not checked"):
         assert gone not in ai["text"], gone
     # Settings holds settings only: no Library in its section list.
-    assert ai["nav"] == ["Model providers", "Web search", "Access & devices", "Execution",
-                         "Appearance"]
-    assert ai["current"] == "Model providers"
-    assert ai["cards"] == ["provider-anthropic", "provider-openai", "provider-kimi", "provider-glm"]
+    assert ai["nav"] == ai["titles"] and len(ai["nav"]) == 5
+    assert "Sources" not in ai["nav"]
+    assert ai["current"] == "Models & usage"
+    assert ai["cards"] and set(ai["cards"]) == set(ai["routes"]), ai["cards"]
     assert "gemini" not in ai["text"].lower() and "google" not in ai["text"].lower()
     assert ai["unseen"] == [], "no hidden unused-provider card"
     assert access["lead"] == ai["leads"]["access"]
@@ -166,15 +171,23 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
         assert word not in access["text"], word
     assert "Signed-in browsers" in access["text"] and "This browser" in access["text"]
     assert "owner@example.org" in access["text"]
-    assert execution["lead"] == ai["leads"]["execution"]
-    assert execution["local"].startswith("Execution computer · ")
-    assert execution["ssh"] == "ssh-heading" and execution["ssh_heading"] and execution["disclosures"] == 0
-    assert appearance["theme"] == "dark" and "dark" in appearance["stored"] and appearance["hide"]
+    assert execution["lead"] == ai["leads"]["running"]
+    assert not execution["local"]
+    assert execution["ssh"] == "ssh-heading" and execution["ssh_heading"] and execution["disclosures"] == 2
+    assert appearance["dark"] and appearance["stored"] == "smoke" and appearance["hide"], appearance
     assert back == "", "back to the new conversation it was opened from"
 
 
-# An older address, the bare #settings, opens #settings/providers.
-@pytest.mark.parametrize("old,new", [("#settings", "#settings/providers")])
+# Older addresses, including the removed Sources section, open their new section and card.
+@pytest.mark.parametrize("old,new", [
+    ("#settings", "#settings/models"),
+    ("#settings/providers", "#settings/models"),
+    ("#settings/providers/claude-code", "#settings/models/claude-code"),
+    ("#settings/search", "#settings/models/search"),
+    ("#settings/sources", "#settings/models"),
+    ("#settings/execution", "#settings/models/usage"),
+    ("#settings/compute", "#settings/running/compute"),
+])
 def test_an_address_an_earlier_version_used_opens_its_section(journey, tmp_path, old, new):
     page = _page(journey, tmp_path)
     try:
@@ -251,7 +264,7 @@ def test_settings_fit_a_phone_screen(journey, tmp_path):
             const pre = [...document.querySelectorAll('[data-part=settings-body] pre')].map(e => e.getBoundingClientRect().right);
             return {row: getComputedStyle(ul).flexDirection, wide: document.documentElement.scrollWidth,
                     side: getComputedStyle(document.getElementById('side')).display,
-                    navHeight: ul.getBoundingClientRect().height,
+                    navRows: new Set([...ul.children].map(li => Math.round(li.getBoundingClientRect().top))).size,
                     content: document.querySelector('[data-part=settings]').getBoundingClientRect().right,
                     widest: Math.max(0, ...pre)}""")
         page.js("document.getElementById('menu').click(); await until(() => document.querySelector('#menu[aria-expanded=true]'));"
@@ -262,7 +275,7 @@ def test_settings_fit_a_phone_screen(journey, tmp_path):
     finally:
         page.close()
     assert got["row"] == "row" and got["wide"] <= 390 and got["side"] == "none", got
-    assert got["navHeight"] < 60, "the section list is one row of tabs"
+    assert got["navRows"] == 1, "the section list is one row of tabs"
     assert got["content"] <= 390 and got["widest"] <= 390, "long configuration scrolls inside its box"
 
     assert drawer == {"settings": True, "repo": True}

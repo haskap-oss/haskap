@@ -1,0 +1,76 @@
+// Exercise the actual graph stylesheet builder. Browser/computed-paint QA is separate.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const root = process.argv[2] || path.resolve(__dirname, '../..');
+const original = fs.readFileSync(path.join(root, 'harness/ui/page/graph.js'), 'utf8');
+const source = original.replace('window.HaskapGraph = {mount,',
+  'window.__graphThemeTest = {styles, execStyles, procStyles, ctxStyles};\nwindow.HaskapGraph = {mount,');
+assert.notEqual(source, original);
+const head = {children: [], appendChild(element) {this.children.push(element);}};
+const context = vm.createContext({window: {}, document: {head,
+  createElement: tag => ({tag, textContent: ''}),
+  getElementById: id => head.children.find(element => element.id === id)}});
+vm.runInContext(source, context);
+const builders = Object.values(context.window.__graphThemeTest);
+for (const build of builders) build();
+assert.equal(head.children.length, 4);
+for (const build of builders) build();
+assert.equal(head.children.length, 4, 'mounted graphs share one stylesheet, not a theme snapshot');
+const css = head.children.map(element => element.textContent).join('\n');
+const host = /\.g-host\{([^}]+)\}/.exec(css)[1];
+const local = Object.fromEntries([...host.matchAll(/(--[\w-]+):([^;\n}]+)/g)].map(match => [match[1], match[2]]));
+let checks = 1;
+for (const token of ['--pend','--skip','--round','--round-bg','--line-soft',
+  '--st-running','--st-retrying','--st-warning','--st-waiting','--st-paused',
+  '--st-interrupted','--st-failed','--st-blocked','--st-completed',
+  '--st-planned','--st-not-reached','--st-skipped','--st-on']) {
+  assert(local[token], token + ' must be scoped to the active graph');
+  assert(local[token].includes('var('), token + ' must derive from live palette variables');
+  assert(!/#|rgba?\(|hsla?\(/.test(local[token]), token + ' must not retain a fixed theme colour');
+  checks++;
+}
+const palettes = [
+  {'--bg':'#F3F4F3','--ink':'#222A29','--dim':'#58615F','--line':'#D6DCD9','--accent':'#394F48'},
+  {'--bg':'#10151D','--ink':'#E7EEF5','--dim':'#B2C3D6','--line':'#374B62','--accent':'#AEC5E7'},
+  {'--bg':'#17100D','--ink':'#FFF1DC','--dim':'#D5B899','--line':'#624331','--accent':'#FF9F4A'},
+  {'--bg':'#211528','--ink':'#F9F2F7','--dim':'#D1B9CA','--line':'#75546D','--accent':'#E7ABC8'},
+];
+// CSS substitutions remain live: changing each base palette changes the same mounted
+// graph's pending/loop/status expressions, without a render or JS colour cache.
+function resolve(token, base, depth = 0) {
+  assert(depth < 10, 'graph colour references must not cycle');
+  const expression = local[token] || base[token];
+  assert(expression, 'missing colour dependency ' + token);
+  return expression.replace(/var\((--[\w-]+)\)/g, (_all, dependency) => resolve(dependency, base, depth + 1));
+}
+for (const token of ['--pend','--skip','--round','--round-bg','--line-soft', '--st-running', '--st-failed', '--st-completed']) {
+  assert.equal(new Set(palettes.map(palette => resolve(token, palette))).size, palettes.length,
+    token + ' must follow light, dark, seasonal and arbitrary custom palettes');
+  checks++;
+}
+assert(css.includes('.g-canvas{position:relative'));
+assert(/\.g-canvas\{[^}]*background:var\(--bg\)/.test(css));
+assert(/\.g-node \.g-card\{[^}]*fill:var\(--raised\);stroke:var\(--line\)/.test(css));
+assert(/\.g-node \.g-title\{[^}]*fill:var\(--ink\)/.test(css));
+assert(css.includes('background-image:radial-gradient(var(--line-soft)'));
+assert(css.includes('.g-loop{fill:var(--round-bg);stroke:var(--round)'));
+checks++;
+assert(!/(?:fill|stroke):#(?:fff|fffFFF)(?:;|\})/i.test(css));
+assert(css.includes('.g-pre-err text{fill:var(--st-on)}'));
+assert(css.includes('.g-fault text{fill:var(--st-on)'));
+assert(css.includes('stroke:var(--on-accent)'));
+assert(css.includes('@media (forced-colors:active)'));
+assert(css.includes('--st-on:Canvas;--on-accent:HighlightText'));
+assert(css.includes('@media (prefers-reduced-motion:reduce)') || css.includes('@media(prefers-reduced-motion:reduce)') || /prefers-reduced-motion/.test(css));
+checks++;
+for (const state of ['working','retrying','waiting','paused','completed','failed','blocked','interrupted','skipped','not_reached']) {
+  assert(context.window.HaskapGraph.glyphs[state]);
+  assert(context.window.HaskapGraph.words[state]);
+}
+assert.notEqual(context.window.HaskapGraph.glyphs.failed, context.window.HaskapGraph.glyphs.completed);
+assert.notEqual(context.window.HaskapGraph.glyphs.working, context.window.HaskapGraph.glyphs.retrying);
+assert(css.includes('stroke-dasharray'));
+assert(original.includes("probe.className = 'light-theme-vars'"), 'existing print-light export is preserved');
+checks++;
+console.log(JSON.stringify({graph_theme_checks: checks, browser: false}));

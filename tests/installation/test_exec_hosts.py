@@ -623,9 +623,8 @@ def test_hosts_are_changed_only_from_this_computer(journey):
     assert "chrome" in r["uses"] and "Browser acceptance" in r["uses"]["chrome"]
 
 
-# Checks the Execution settings page: an SSH host is listed under SSH connections
-# with no choice of where runs execute, this computer is the only place runs
-# execute, and the section's help link leads to Access.
+# Checks Compute: an SSH host is listed under SSH connections with no local-host card
+# or choice of where runs execute, and the section's help link leads to Access.
 @pytest.mark.browser
 def test_an_ssh_host_is_shown_as_registered_and_never_as_a_place_to_run(journey, tmp_path):
     from harness.runtime import exec_hosts
@@ -641,8 +640,8 @@ def test_an_ssh_host_is_shown_as_registered_and_never_as_a_place_to_run(journey,
         page = Page(tmp_path / "chrome")
         try:
             _signed_in(page, journey)
-            # Settings, Execution.
-            page.js("location.hash = '#settings/execution'; return 1")
+            # Settings, Compute, with SSH connections deep-linked.
+            page.js("location.hash = '#settings/running/ssh'; return 1")
             card = page.js("return (await until(() => document.getElementById('host-host-0000aaaa'),"
                            " 15000)).textContent")
             where = page.js("return location.hash")
@@ -663,11 +662,11 @@ def test_an_ssh_host_is_shown_as_registered_and_never_as_a_place_to_run(journey,
             assert not page.errors, page.errors
         finally:
             page.close()
-        assert where == "#settings/execution"
+        assert where == "#settings/running/ssh"
         assert ssh["choices"] == 0, "one destination: not a choice"
-        assert ssh["heading"] and ssh["disclosures"] == 0
+        assert ssh["heading"] and ssh["disclosures"] == 4, "two Compute groups and their summaries"
         assert ssh["cards"] == ["host-host-0000aaaa"] and "lab box" in card
-        assert local == ["host-local"], "this computer is the one place runs execute"
+        assert local == [], "the execution computer card is removed"
         assert answer, "the answer leads on to Access & devices"
     finally:
         exec_hosts._save([])

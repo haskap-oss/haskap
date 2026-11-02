@@ -198,13 +198,13 @@ def _decision(run_dir: Path) -> dict:
             "next": reader._PHASE_OF_STATUS.get(d.status, ("", "", ""))[2]}
 
 
-# Asserts the repaired path: report_ready, read-only tools only, the file read, the
+# Asserts the repaired path: Person review, read-only tools only, the file read, the
 # send-back in the same session, one continued call within its bound, the report
 # written, the view guarded, no spend.
 def _assert_reads_and_is_repaired(run_dir: Path, outcome, ledger, bodies: list[dict]) -> None:
     from harness.decide import postrun
 
-    assert outcome is not None and outcome.status == "report_ready", outcome
+    assert outcome is not None and outcome.status == "awaiting_review", outcome
     # Haskap's read-only tools, and nothing of the runtime's own, in every request.
     assert bodies and all(offered(b) == READ_ONLY for b in bodies), \
         [offered(b) for b in bodies]

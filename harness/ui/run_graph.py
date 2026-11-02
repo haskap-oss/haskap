@@ -2459,7 +2459,10 @@ class _PlanBuilder(_Builder):
     # branches drawn as conditional, and the stack's components.
     # Returns: the graph dict ("run" marked as a preview).
     def plan(self) -> dict:
+        from harness.catalog import agent_settings
+
         self._team()
+        effective = agent_settings.recorded(self.params)
         stack = (self.saved or {}).get("stack") or {}
         steps = {st.get("id"): st for st in (stack.get("plan") or {}).get("steps") or []}
         slots = {sl.get("id"): sl for sl in (stack.get("plan") or {}).get("slots") or []}
@@ -2476,6 +2479,8 @@ class _PlanBuilder(_Builder):
         for n in self.nodes.values():
             n["state"], n["planned"] = "planned", True
             sid = n.get("agent") if n["kind"] == "agent" else ""
+            if sid in effective:
+                n["agent_settings"] = agent_settings.describe(effective[sid])
             step = n.get("step") or ""
             owner = (slots.get(sid) or {}).get("component", "") if sid else ""
             owners = [owner] if owner else list((steps.get(step) or {}).get("components") or [])
@@ -2558,6 +2563,8 @@ class _PlanBuilder(_Builder):
             "nodes": nodes,
             "edges": sorted(self.edges.values(), key=lambda e: e["id"]),
             "states": {k: STATE_LABEL[k] for k in STATES},
+            "setting_choices": agent_settings.declarations(),
+            "review_warnings": list(self.params.get("review_warnings") or []),
             # A part shown as its workflow's option or as Haskap's reviews (blueprints.PARTS):
             # marked, so the plan's list of workflows leaves it out.
             "stack": {"components": [{"id": x, "name": comps.get(x, x), "short": shorts.get(x, x),

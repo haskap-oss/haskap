@@ -47,7 +47,7 @@ def trial():
     return load_config(CONFIG, mode="trial")
 
 
-# Returns: the saved definition of Computational scientific research whose investigator
+# Returns: the saved definition of Research by computation whose investigator
 #   (builder-a) is profile, on Claude, and whose Evaluator is on GPT.
 def _definition(cfg, profile: str) -> dict:
     params = v4.build_parameters(cfg, [STUDY])
@@ -93,7 +93,7 @@ def test_a_custom_investigator_runs_the_same_machine_and_haskap_runs_every_measu
                              config_path=tmp_path / "c.yaml", stages=None, audit=log,
                              run_id="run-x", agents=agents, phases=[mine]))
     assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed"
-    assert out.status == "report_ready"
+    assert out.status == "awaiting_review"
     measured = lw.lines(log, "measurement")
     assert measured and all(m["command_id"] and m["commit"] and m["raw_ref"] for m in measured)
     assert {m["purpose"] for m in measured} >= {"candidate", "replication"}

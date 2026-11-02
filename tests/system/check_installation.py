@@ -1,0 +1,55 @@
+"""Bounded, offline installation tests. No models, account access, or repairs.
+
+Kept in every desktop runtime, independently of the optional developer tools.
+Run with the installed Python: python -I tests/system/check_installation.py.
+"""
+import importlib.util
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+
+class InstallationChecks(unittest.TestCase):
+    def test_python_version(self):
+        self.assertGreaterEqual(sys.version_info[:2], (3, 12))
+
+    def test_backend_dependencies(self):
+        for name in ('pydantic', 'yaml', 'litellm', 'openhands.sdk'):
+            with self.subTest(package=name):
+                self.assertIsNotNone(importlib.util.find_spec(name))
+
+    def test_configuration(self):
+        from harness.config import load_config
+        self.assertIsNotNone(load_config(ROOT / 'config/pipeline.yaml'))
+
+    def test_workspace_assets(self):
+        for name in ('index.html', 'page/greetings.js', 'assets/logo-default.png',
+                     'assets/logo-christmas.png', 'assets/logo-halloween.png',
+                     'assets/fonts/Geist-Variable.woff2'):
+            with self.subTest(asset=name):
+                self.assertTrue((ROOT / 'harness/ui' / name).is_file())
+
+    def test_font_catalogue(self):
+        catalog = json.loads((ROOT / 'harness/ui/assets/fonts/font-catalog.json').read_text())
+        self.assertTrue(catalog)
+
+    def test_confinement_capabilities(self):
+        from harness.runtime import confine_check
+        self.assertEqual(confine_check.problems('terminal'), [])
+
+    def test_bubblewrap_available(self):
+        from harness.runtime import sandbox
+        ready, why = sandbox.available()
+        self.assertTrue(ready, why)
+
+    def test_test_runner_present(self):
+        self.assertTrue((ROOT / 'scripts/run_tests.py').is_file())
+        self.assertIsNotNone(importlib.util.find_spec('pytest'))
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

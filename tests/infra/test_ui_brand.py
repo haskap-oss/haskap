@@ -3,7 +3,7 @@
 #   table, the page's policy refuses anything from elsewhere, a real browser loading the
 #   page asks nothing of another origin, and every icon is made from the one logo.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The page's assets are the symbol, favicon, app icons and the bundled Manrope font. Every
+# The page's assets are the symbol, favicon, app icons and the bundled Geist font. Every
 #   icon is assets/logo.png at the top of the repository, cropped and scaled whole by
 #   scripts/brand/build_assets.py: transparent, in the logo's proportions, with nothing
 #   behind it. The UI serves a byte-for-byte copy of the logo.
@@ -33,6 +33,9 @@ SOURCE = ROOT / "assets" / "logo.png"
 # redraw or replace it.
 LOGO_SHA256 = "c3bb622d0bdb2b892fc19252370de809c47c69afc7bc4386d5b699ae85c9173f"
 SHOTS = shots_folder("ui-brand")
+# The theme logos the appearance preferences choose between (page/appearance_studio.js):
+# the default one is the logo itself, byte for byte; the seasonal ones decorate it.
+SEASONAL = {"logo-christmas.png", "logo-halloween.png"}
 
 
 # Returns: scripts/brand/build_assets.py loaded as a module.
@@ -73,7 +76,7 @@ def _referenced() -> set[str]:
 def test_every_asset_the_page_names_is_served_with_its_type(ui):
     refs = _referenced()
     assert {"/favicon.ico", "/assets/favicon.svg", "/assets/haskap-symbol.png",
-            "/assets/fonts/Manrope-Variable.woff2", "/assets/site.webmanifest"} <= refs
+            "/assets/fonts/Geist-Variable.woff2", "/assets/fonts/InstrumentSerif-Italic.woff2", "/assets/site.webmanifest"} <= refs
     for ref in sorted(refs):
         status, headers, body = _fetch(ui["base"] + ref)
         assert status == 200 and body, ref
@@ -112,7 +115,7 @@ def test_the_served_page_manifest_and_favicon_name_the_product_haskap(ui):
     _status, _headers, page = _fetch(ui["base"] + "/")
     html = page.decode()
     assert re.search(r"<title>([^<]*)</title>", html).group(1) == "Haskap"
-    brand = re.search(r'data-part="brand"><span[^>]*></span>([^<]*)</div>', html).group(1)
+    brand = re.search(r'data-part="brand"><span[^>]*></span>([^<]*)</', html).group(1)
     assert brand == "Haskap"
     _status, _headers, body = _fetch(ui["base"] + "/assets/site.webmanifest")
     manifest = json.loads(body)
@@ -132,10 +135,13 @@ def test_every_icon_is_made_from_the_one_logo():
     # The UI's copy is the source, byte for byte.
     assert (ASSETS / "logo.png").read_bytes() == SOURCE.read_bytes()
     assert _build().SOURCE == SOURCE
+    assert (ASSETS / "logo-default.png").read_bytes() == SOURCE.read_bytes()
     made = _build().icons(SOURCE)
     images = {p.name for p in ASSETS.rglob("*") if p.suffix in (".png", ".ico", ".svg")}
-    # No other drawing of the logo: no tracing, lockup or export beside it.
-    assert images == {"logo.png", *made}, images ^ {"logo.png", *made}
+    # No other drawing of the logo: no tracing, lockup or export beside it, only the
+    # theme logos.
+    expected = {"logo.png", "logo-default.png", *SEASONAL, *made}
+    assert images == expected, images ^ expected
     for name, data in made.items():
         kept = (ASSETS / name).read_bytes()
         if name.endswith(".png"):
@@ -163,7 +169,8 @@ def test_the_icons_are_transparent_in_the_logo_s_proportions_with_nothing_behind
     brand = (0x52, 0x6B, 0x98)
     svg = (ASSETS / "favicon.svg").read_text()
     embedded = re.findall(r'href="data:image/png;base64,([^"]+)"', svg)
-    icons = {p.name: Image.open(p).convert("RGBA") for p in ASSETS.glob("*.png") if p.name != "logo.png"}
+    icons = {p.name: Image.open(p).convert("RGBA") for p in ASSETS.glob("*.png")
+             if p.name not in {"logo.png", "logo-default.png", *SEASONAL}}
     icons["favicon.svg (embedded)"] = _rgba(base64.b64decode(embedded[0]))
     for name, im in icons.items():
         w, h = im.size
@@ -176,6 +183,11 @@ def test_the_icons_are_transparent_in_the_logo_s_proportions_with_nothing_behind
         # coloured tile, square or disc behind it.
         solid = [p for p in im.get_flattened_data() if p[3] > 128]
         assert solid and all(max(abs(p[k] - brand[k]) for k in range(3)) <= 24 for p in solid), name
+    # A seasonal logo is drawn over the same transparent ground: no tile behind it.
+    for name in SEASONAL:
+        im = Image.open(ASSETS / name).convert("RGBA")
+        w, h = im.size
+        assert w == h and all(im.getpixel(c)[3] == 0 for c in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))), name
     # The SVG favicon holds the image, not a tracing, and draws nothing behind it.
     assert len(embedded) == 1 and "<path" not in svg
     assert not re.search(r"<(rect|circle|ellipse|polygon)\b", svg)
@@ -188,7 +200,7 @@ def browser(test):
 
 
 # Checks in headless Chrome that every request the signed-in page makes (favicon and font
-#   included) goes to this server, Manrope is the font in use, and the title, brand text and
+#   included) goes to this server, Geist is the font in use, and the title, brand text and
 #   hidden symbol are right.
 @browser
 def test_a_browser_loading_the_page_asks_nothing_of_any_other_origin(ui, tmp_path):
@@ -203,7 +215,7 @@ def test_a_browser_loading_the_page_asks_nothing_of_any_other_origin(ui, tmp_pat
             await until(() => view.kind === 'none' && document.getElementById('thread').childElementCount);
             await document.fonts.ready;
             const mark = document.querySelector('[data-part=brand] > span');
-            return [document.fonts.check('800 16px Manrope'), getComputedStyle(document.body).fontFamily,
+            return [document.fonts.check('800 16px Geist'), getComputedStyle(document.body).fontFamily,
                     document.title, mark.getAttribute('aria-hidden'),
                     document.querySelector('[data-part=brand]').textContent.trim(),
                     performance.getEntriesByType('resource').map(r => r.name)];""")
@@ -214,9 +226,9 @@ def test_a_browser_loading_the_page_asks_nothing_of_any_other_origin(ui, tmp_pat
     finally:
         page.close()
     loaded, family, title, hidden, brand, _ = out
-    assert loaded and family.lstrip('"').startswith("Manrope"), family
+    assert loaded and family.lstrip('"').startswith("Geist"), family
     assert title == "Haskap" and brand == "Haskap" and hidden == "true"
-    assert any(r.split("?v=")[0].endswith("/assets/fonts/Manrope-Variable.woff2") for r in requests), requests
+    assert any(r.split("?v=")[0].endswith("/assets/fonts/Geist-Variable.woff2") for r in requests), requests
     assert all(r.startswith(ui["base"]) for r in requests + fav), requests + fav
 
 

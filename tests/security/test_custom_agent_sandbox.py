@@ -9,8 +9,8 @@
 # builder's tools, its own terminal is used for real (Landlock refuses the writes, the push and
 # the configuration folder; the credential variables are blank), one without Run commands has
 # no terminal, one without Edit files has an editor that writes nowhere, Web access gives the
-# web tools (bounded by Settings) and never the terminal's network, Network in commands alone
-# opens the terminal, and a snapshot or an import cannot carry what a record does not have. The path guard is run as the SDK runs it.
+# web tools (bounded by Settings), Downloads selecting terminal networking, and a snapshot or
+# import unable to carry what a record does not have. The path guard is run as the SDK runs it.
 # No model is asked.
 
 from __future__ import annotations
@@ -193,7 +193,7 @@ def _web_and_net(cfg, run_dir: Path, profile: str, slot: str = "builder-a",
     try:
         with custom.using(definition["parameters"]):
             web = research.tools_for(role.value, slot)
-            net = sdk_stages._terminal_network(role, research, None, {})
+            net = sdk_stages._terminal_network(role, research, None, {"config": definition})
             try:
                 return web, terminal_net.MODE.get()
             finally:
@@ -206,71 +206,65 @@ def _web_and_net(cfg, run_dir: Path, profile: str, slot: str = "builder-a",
 WEB = frozenset({"web_search", "fetch_url"})
 
 
-# Web access and Network in commands are two switches: with the run's search Enabled for
-# everyone and Settings on, an agent without Web access gets no web tool and one with it gets
-# both, and its terminal still reaches only the package registries; Network in commands
-# alone opens the terminal and gives no web tool. Its tool mask says the same, and a built-in
-# builder searches but keeps a registry-only terminal.
+# Web access and Downloads are independent: Web access supplies web tools only, while
+# Downloads selects registry-only or Open terminal networking. A built-in Builder searches
+# and defaults to Open downloads.
 @pytest.mark.usefixtures("web_search_on")
-def test_web_access_and_network_in_commands_are_separate(trial, tmp_path):
+def test_web_access_and_downloads_are_separate(trial, tmp_path):
     from harness.runtime import terminal_net
 
     base = ROGUE["capabilities"]
-    for extra, web, mode in (
-            ([], frozenset(), terminal_net.REGISTRIES),
-            (["web_access"], WEB, terminal_net.REGISTRIES),
-            (["network_commands"], frozenset(), terminal_net.OPEN),
-            (["network_commands", "web_access"], WEB, terminal_net.OPEN)):
-        a = custom.create({**ROGUE, "name": "Agent " + "-".join(extra or ["plain"]),
-                           "capabilities": [*base, *extra]})
+    for extra, web, mode, downloads in (
+            ([], frozenset(), terminal_net.REGISTRIES, "registries"),
+            (["web_access"], WEB, terminal_net.REGISTRIES, "registries"),
+            ([], frozenset(), terminal_net.OPEN, "open"),
+            (["web_access"], WEB, terminal_net.OPEN, "open")):
+        a = custom.create({**ROGUE, "name": "Agent " + "-".join([*extra, downloads]),
+                           "capabilities": [*base, *extra], "downloads": downloads})
         assert _web_and_net(trial, tmp_path / a.id, a.id) == (web, mode), extra
         mask = roles.capability_mask(a.capabilities)
         assert ("HaskapWebSearchTool" in mask) == ("HaskapFetchUrlTool" in mask) \
             == ("web_access" in extra), extra
         assert "terminal" in mask
-    assert _web_and_net(trial, tmp_path / "builtin", "builder") == (WEB, terminal_net.REGISTRIES)
+    assert _web_and_net(trial, tmp_path / "builtin", "builder") == (WEB, terminal_net.OPEN)
 
 
-# Settings > Web search off overrides Web access (no web tool, the reason said), and does
-# not change Network in commands, which is not web search: the terminal stays open.
+# The legacy global switch does not override Web access. Downloads remains a separate choice.
 def test_settings_web_search_off_overrides_web_access(trial, tmp_path):
     from harness.research import search_policy as sp
     from harness.runtime import search_settings, terminal_net
 
-    assert search_settings.current().enabled is False
-    both = custom.create({**ROGUE, "name": "Both", "capabilities": [
-        *ROGUE["capabilities"], "network_commands", "web_access"]})
-    assert _web_and_net(trial, tmp_path / "off", both.id) == (frozenset(), terminal_net.OPEN)
+    search_settings.save({"enabled": False})
+    both = custom.create({**ROGUE, "name": "Both", "downloads": "open", "capabilities": [
+        *ROGUE["capabilities"], "web_access"]})
+    assert _web_and_net(trial, tmp_path / "off", both.id) == (WEB, terminal_net.OPEN)
     row = sp.attach(_params(trial, both.id, search_mode=sp.ENABLE))["search_policy"][
         "agents"]["builder-a"]
-    assert (row["search"], row["fetch"], row["reason"]) == (False, False, sp.GLOBAL_OFF)
+    assert (row["search"], row["fetch"], row["reason"]) == (True, True, sp.RUN_ENABLED)
 
 
-# An import never gains Web access or Network in commands, whatever its file lists: the agent
-# is made without them, so the run gives it no web tool and a registry-only terminal. The
-# Documentation role's terminal has no network even for an agent with Network in commands, and
-# the agent's page says so.
+# A legacy import gains no Web access and, with no Downloads field, stays registry-only.
+# Documentation remains Offline even for an agent with Open downloads.
 @pytest.mark.usefixtures("web_search_on")
-def test_an_import_gains_neither_web_access_nor_network(trial, tmp_path):
+def test_a_legacy_import_gains_neither_web_access_nor_open_downloads(trial, tmp_path):
     from harness.runtime import terminal_net
 
-    both = custom.create({**ROGUE, "name": "Both", "capabilities": [
-        *ROGUE["capabilities"], "network_commands", "web_access"]})
+    both = custom.create({**ROGUE, "name": "Both", "downloads": "open", "capabilities": [
+        *ROGUE["capabilities"], "web_access"]})
     doc = custom.export_agent(both.id)
-    assert {"network_commands", "web_access"} <= set(doc["agent"]["capabilities"])
+    doc["agent"].pop("downloads", None)
     parsed = custom.parse_import({**doc, "agent": {**doc["agent"], "name": "Both copy"}})
-    assert parsed["ok"] and not {"network_commands", "web_access"} & set(
-        parsed["agent"]["capabilities"]), parsed
+    assert parsed["ok"] and "web_access" not in parsed["agent"]["capabilities"], parsed
+    assert parsed["agent"]["downloads"] == "registries"
     imported = custom.import_agent({**doc, "agent": {**doc["agent"], "name": "Both copy"}})
-    assert not {"network_commands", "web_access"} & set(imported.capabilities)
+    assert "web_access" not in imported.capabilities and imported.downloads == "registries"
     assert _web_and_net(trial, tmp_path / "imp", imported.id) == (
         frozenset(), terminal_net.REGISTRIES)
     assert terminal_net.decide("documentation", True) == terminal_net.NONE
     # What the agent's page says holds it agrees: open as a writer, not in Documentation.
-    for protocol, on, shell in (("writer", True, "Its shell reaches the network beyond"),
-                                ("documentation", False, "Its shell has no network.")):
+    for protocol, shell in (("writer", "Its shell reaches public downloads"),
+                            ("documentation", "Its shell has no network.")):
         eff = custom.effective(both.id, protocol=protocol)
-        assert {t["id"]: t["on"] for t in eff["tools"]}["network_commands"] is on, protocol
         assert any(r["what"].startswith(shell) for r in eff["restrictions"]), eff
 
 

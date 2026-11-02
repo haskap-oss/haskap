@@ -984,7 +984,7 @@ def test_search_results_are_handed_to_later_loops_as_untrusted_data_with_route_a
     assert found["via"] == "helper" and found["citations"] == ["https://example.org/haskap"]
     assert [r["url"] for r in found["results"]] == ["https://example.org/haskap",
                                                     "https://example.org/honeyberry"]
-    text = handoff.brief({"from": {"name": "Research and preparation"},
+    text = handoff.brief({"from": {"name": "Plan a change"},
                           "artifacts": [{"artifact": "plan", "into": "plan"}],
                           "plan": {"approaches": [{"id": "A1", "summary": "s"}],
                                    "sources": engine._research_sources(tmp_path),

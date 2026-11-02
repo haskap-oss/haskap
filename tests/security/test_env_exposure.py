@@ -111,7 +111,9 @@ def test_no_secret_reaches_the_run_its_agents_or_another_process(monkeypatch, tm
         seen = dict(line.split("=", 1) for line in out[where].splitlines() if "=" in line)
         assert not set(CANARIES) & set(seen), (where, sorted(set(CANARIES) & set(seen)))
         assert not [v for v in CANARIES.values() if v in out[where]], where
-        shell = {"_", "PWD", "OLDPWD", "SHLVL"}        # what the shell sets itself
+        shell = {"_", "PWD", "OLDPWD", "SHLVL",       # what the shell sets itself
+                 "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",  # the run's non-secret local proxy
+                 "http_proxy", "https_proxy", "no_proxy"}
         if where == "env_docs":                        # the runner's own scratch places
             import re
 

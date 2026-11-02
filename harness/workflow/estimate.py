@@ -65,7 +65,7 @@ RECORDED: dict = {
     "completion": (7, 10),  # loops that completed, of those that ended: only then a later one starts
     "verdicts": (12, 5),    # final verdicts (each runs the shared checks), of loops that reached one
     "rounds": (1, 0),       # build rounds that went on to another, build runs that stopped early
-    "fanout": (4, 2),       # investigations fanned out, of Evidence-based research iterations
+    "fanout": (4, 2),       # investigations fanned out, of Research from sources iterations
     "helpers": (2, 1),      # helper calls, of runs whose workflow requires delegation
 }
 PRIOR_CALLS = 3           # a kind of call's stated default counts as this many recorded calls
@@ -112,6 +112,36 @@ LOOP_CALLS: dict[str, tuple] = {
                                ("interpret", "once", "evaluator", 1, None),
                                ("interpret", "once", "evaluator", 1, "reinterpret")),
 }
+
+
+# Built-in agent-step loops declare their calls in the registry, so they need no second
+# hand-maintained state table here. More complicated loops keep their calibrated rows above;
+# removing one of those rows still makes the estimate fall back rather than inventing one.
+def _registry_step_calls() -> dict[str, tuple]:
+    from harness.workflow import blueprints as bpm
+
+    out: dict[str, tuple] = {}
+    for b in bpm.blueprints().values():
+        if b.id in LOOP_CALLS or b.loop is None:
+            continue
+        keys = b.agent_keys()
+        rows = []
+        for state, st in b.loop.states.items():
+            if not st.agent:
+                continue
+            if not st.step:
+                rows = []
+                break
+            a = keys[st.agent]
+            role = bpm._profile_role(a.get("profile") or "") if not a.get("helper_of") else \
+                bpm._profile_role((keys.get(a["helper_of"]) or {}).get("profile") or "")
+            rows.append((state, "each" if st.iteration else "once", role, 1, None))
+        if rows:
+            out[b.id] = tuple(rows)
+    return out
+
+
+LOOP_CALLS.update(_registry_step_calls())
 # Branches a loop may take more than once per iteration, up to its repair bound.
 REPEATS = ("repair",)
 
@@ -161,10 +191,10 @@ def _part(role, slot, what, kind, typ, calls, low, high, blueprint=None, likely=
 
 # Tells whether any agent of the team may search the web in its run: the run's search
 # permissions (harness.research.search_policy.for_run: the record the team keeps, else worked
-# out from Settings > Web search, the run's choice and each agent's web capability now), with
-# Settings' switch as it is now. Reads settings only; sends nothing.
-# Returns: True when Settings' switch is on and some agent's entry allows search; also True when
-#   the permissions cannot be worked out (the estimate keeps its searches then).
+# out from the run's choice and each agent's web capability now). Reads settings only; sends
+# nothing.
+# Returns: True when some agent's entry allows search; also True when the permissions cannot
+#   be worked out (the estimate keeps its searches then).
 def _may_search(params: dict) -> bool:
     from harness.research import search_policy
 
@@ -174,8 +204,7 @@ def _may_search(params: dict) -> bool:
         return True
     if kept is None:
         return True
-    return kept.global_on and not kept.refusal and any(
-        e.get("search") is True for e in kept.agents.values())
+    return not kept.refusal and any(e.get("search") is True for e in kept.agents.values())
 
 
 # Lists the calls a team's workflow makes, part by part. Each part is
@@ -231,7 +260,9 @@ def call_model(params: dict, *, progress: dict | None = None, cal: dict | None =
             q("test_correction"), 0, 1, likely=q("test_correction"))
     deleg = params.get("delegation") or {}
     most = int(deleg.get("max_children") or 0) if deleg.get("enabled") else 0
-    required = [x for x in ids if x in ("prepare-delegated", "implement-delegated")]
+    bps = bpm.blueprints()
+    required = [x for x in ids if x in bps and bps[x].delegation is not None
+                and bps[x].delegation.required]
     if required:
         got, runs = cal["helpers"]
         each = (got + most / 2) / (runs + 1)

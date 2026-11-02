@@ -3,7 +3,7 @@
 # Used by: run as a confined subprocess by harness.specialists.cad_viewer (KERNEL_WORKER, argv
 #   [<CAD runtime python>, -I, cad_kernel_worker.py, <config>]).
 #
-# Runs on the CAD runtime's own Python (smlibpy on the SMLib kernel), never on Haskap's: it
+# Runs on the CAD runtime's own Python (build123d on OCCT/OCP), never on Haskap's: it
 # imports nothing of Haskap. It reads one STEP export (the candidate's, as the CAD check bound
 # it), and answers one JSON request per stdin line with one JSON line on stdout. Every number it
 # gives comes from the kernel's exact geometry: never from a rendered picture. It writes only
@@ -16,8 +16,11 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import os
 import resource
 import sys
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cad")))
 
 # At most this much memory (bytes): a broken body can make the kernel loop or grow.
 MEMORY = 6 * 1024 ** 3
@@ -43,9 +46,9 @@ def _xyz(v, nd: int = 6) -> list[float]:
 class Model:
     # Imports the STEP file and names its parts (a body without a name is part<n>; a repeated
     # name gets #2, #3, ...).
-    # Errors: whatever smlibpy raises for a file it cannot read.
+    # Errors: whatever kernel raises for a file it cannot read.
     def __init__(self, path: str):
-        from smlibpy import import_step
+        from kernel import import_step
 
         self.parts: dict[str, object] = {}
         got = import_step(path)
@@ -121,7 +124,7 @@ def _polyline(e) -> list[list[float]]:
 # Returns: {"path", "parts": {name: {"faces", "edges", "path"}}, "bb": {xmin.. zmax}}.
 def tessellate(m: Model, out: str, root: str) -> dict:
     import numpy as np
-    from smlibpy import tessellate as tess
+    from kernel import tessellate as tess
 
     parts, meta = [], {}
     lo, hi = [math.inf] * 3, [-math.inf] * 3
@@ -226,13 +229,13 @@ def raycast(m: Model, origin, direction, parts=None, clip=None) -> dict:
     return out
 
 
-# Suppresses ValueError (a face or edge without a radius).
+# Suppresses a face or edge without a radius, including OCP's None value.
 class _quiet:
     def __enter__(self):
         return self
 
     def __exit__(self, kind, exc, tb):
-        return kind is not None and issubclass(kind, (ValueError, AttributeError))
+        return kind is not None and issubclass(kind, (ValueError, TypeError, AttributeError))
 
 
 # Measures one quantity exactly: distance between two references, a face's or edge's radius,
@@ -258,7 +261,7 @@ def measure(m: Model, what: str, a: str, b: str = "") -> dict:
             raise ValueError("a radius belongs to a face or an edge: give part/f<n> or part/e<n>")
         try:
             r = float(sa.radius)
-        except ValueError as exc:
+        except (ValueError, TypeError) as exc:
             raise ValueError(f"{a} has no radius: it is a {sa.geom_type} {ka}") from exc
         return {"what": what, "value": round(r, 6), "units": "mm", "of": [a],
                 "detail": f"{sa.geom_type} {ka}"}
@@ -316,7 +319,7 @@ def check(m: Model, cid: str) -> dict:
                     items.append(f"{a} and {b}: apart, smallest distance {round(d, 6)} mm")
                     continue
                 common = m.parts[a] & m.parts[b]
-                v = float(common.volume) if common.faces() else 0.0
+                v = float(common.volume) if common is not None and common.faces() else 0.0
                 ok &= v <= 1e-9
                 items.append(f"{a} and {b}: " + (f"OVERLAP of {round(v, 6)} mm3" if v > 1e-9
                                                  else "touching, no overlap"))

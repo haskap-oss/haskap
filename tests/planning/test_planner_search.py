@@ -156,7 +156,7 @@ def _message(apis) -> str:
     ("auto", True, "Is requests still compatible with urllib3 now?", True, "auto_task"),
     ("on", True, REFACTOR, True, "profile_on"),
     ("off", True, LATEST, False, "profile_off"),
-    ("on", False, LATEST, False, "global_off"),
+    ("on", False, LATEST, True, "profile_on"),
 ])
 def test_each_turn_is_decided_by_the_switch_then_the_profile_then_the_request(
         home, mode, enabled, objective, searches, reason):
@@ -229,10 +229,10 @@ def test_auto_on_a_refactor_request_gives_no_web_tools_and_records_nothing(
     assert "Web sources" not in ticket_doc.parse(Path(s.ticket_path).read_text())[0].notes
 
 
-# On offers the web tools; Off on the profile or the global switch off offers none.
+# On offers the web tools; Off on the profile offers none. The legacy global value is ignored.
 @pytest.mark.parametrize("mode,enabled,offered", [("on", True, True), ("off", True, False),
-                                                   ("on", False, False)],
-                         ids=["on", "off", "global-off"])
+                                                   ("on", False, True)],
+                         ids=["on", "off", "legacy-global-off"])
 def test_on_off_and_the_global_switch_decide_what_the_turn_is_given(
         home, apis, tmp_path, monkeypatch, mode, enabled, offered):
     ss.save({"enabled": enabled})
@@ -372,7 +372,7 @@ def test_the_supervisor_hands_the_turn_the_settings_and_the_conversations_count(
     args = argparse.Namespace(tickets_root=str(tickets), session_id=s.session_id, _config=cfg)
     params, env = cli._planner_search(args)
     assert params[ps.MARK] is True and params["search_policy"]["agents"]["spec"]["search"]
-    assert env[ps.SEARCHED_ENV] == "1" and json.loads(env[ss.ENV])["enabled"] is True
+    assert env[ps.SEARCHED_ENV] == "1" and "enabled" not in json.loads(env[ss.ENV])
     ss.save_profile("spec", "off")
     params, env = cli._planner_search(args)
     assert params == {} and ss.ENV in env

@@ -92,9 +92,9 @@ def test_auto_searches_for_an_added_dependency_and_not_for_a_removal(world):
     assert "web_search" not in removed["web"], removed
 
 
-# Checks that the profile set off, the run's Disable mode, search turned off in
-# Settings after the start, or an offline task each keep the check from searching.
-@pytest.mark.parametrize("how", ["profile_off", "run_disable", "global_off", "offline"])
+# Checks that the profile set off, the run's Disable mode, or an offline task each
+# keep the check from searching. The removed global switch has no effect.
+@pytest.mark.parametrize("how", ["profile_off", "run_disable", "offline"])
 def test_off_disable_settings_off_and_an_offline_task_keep_it_from_searching(world, how):
     extra, text = {}, TASK
     if how == "profile_off":
@@ -104,13 +104,12 @@ def test_off_disable_settings_off_and_an_offline_task_keep_it_from_searching(wor
     elif how == "offline":
         text = TASK + " Work offline: do not search."
     d = rw._definition(world, text=text, **extra)
-    if how == "global_off":
-        ss.save({"enabled": False})      # turned off in Settings after the run started
     assert "web_search" not in _check(world, d, ADDED)["web"]
 
 
 # Checks that dependency_auto applies only to the dependency check's entry and not
-# without a kept record or with search off globally.
+# without a kept record. An old global_on=False value stays readable but does not
+# override the agent's own Auto setting after the global switch's removal.
 def test_the_rule_is_the_dependency_check_s_alone():
     kept = sp.Persisted(agents={"builder-a": {"reason": sp.AUTO_NOT_NEEDED, "setting": "auto",
                                               "search": False, "fetch": True},
@@ -120,8 +119,8 @@ def test_the_rule_is_the_dependency_check_s_alone():
     assert sp.dependency_auto(kept, {}, "dependency-check", "dependency_check")
     assert not sp.dependency_auto(kept, {}, "builder-a", "builder")
     assert not sp.dependency_auto(None, {}, "dependency-check", "dependency_check")
-    assert not sp.dependency_auto(replace(kept, global_on=False), {}, "dependency-check",
-                                  "dependency_check")
+    assert sp.dependency_auto(replace(kept, global_on=False), {}, "dependency-check",
+                              "dependency_check")
 
 
 # Returns: A definition of a team without a Research agent (implement, independent review),

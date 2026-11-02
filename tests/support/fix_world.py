@@ -59,7 +59,7 @@ def acceptance_ids() -> list[str]:
 FAILING = f"{FILE}::test_page_options_have_values"
 
 
-# Starts the journey run: the definition, ticket validation, a skipped Research and preparation,
+# Starts the journey run: the definition, ticket validation, a skipped Plan a change,
 # the test engineer twice (its first tests sent back by the fixed rules) and the accepted tests.
 # Returns: (audit log, run directory).
 def _head(root: Path, run_id: str, d: dict, c):
@@ -67,7 +67,7 @@ def _head(root: Path, run_id: str, d: dict, c):
     log.record(gw._resolved(d).model_copy(update={"ts": c(0.3)}))
     log.record(events.TicketValidated(ticket_id="T-1", ts=c(1)))
     log.record(events.StageSkipped(ticket_id="T-1", stage="compare", role="rnd_compare",
-                                   condition="the plan has no Research and preparation: the builder "
+                                   condition="the plan has no Plan a change: the builder "
                                              "works from the task as written", ts=c(1.2)))
     # The test engineer, twice: its first tests sent back by the fixed rules.
     xw._role(log, c, 2, 99, stage="test_design", role="test_engineer", model=gw.CLAUDE, tools=6)

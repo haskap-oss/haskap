@@ -5,8 +5,8 @@
 # The model is harness.record.rounds: a round's number is used once its work
 # starts sending; a pause takes no number of its own, and the resume does the
 # paused round under the same number. Covered: stand-in runs of the composed plan
-# of tests/support/handoff_world.py (Long-horizon project's three increments are
-# builds 1 to 3, Quality refinement's revision is build 4), resumed as `harness
+# of tests/support/handoff_world.py (Build in milestones's three increments are
+# builds 1 to 3, Refine against a rubric's revision is build 4), resumed as `harness
 # resume` resumes them; and the build workflow's run_ticket on the fakes of
 # tests/execution/test_pipeline.py. Each pause is the one the real path raises
 # (request_limit.ScopePaused, plan_role.PlanPaused); requests "sent" are counted
@@ -144,8 +144,8 @@ def test_a_cancelled_resume_hands_the_paused_number_on(tmp_path):
     assert [s for _st, _i, s in _builds(agents)] == [1, 2, 2, 2, 3, 4]
 
 
-# Checks that a pause at Quality refinement's first build counts that loop's own
-# iteration as used, keeps Long-horizon project's numbers, and the resume builds 4
+# Checks that a pause at Refine against a rubric's first build counts that loop's own
+# iteration as used, keeps Build in milestones's numbers, and the resume builds 4
 # in iteration 1 without starting any loop again.
 def test_a_composed_plan_paused_in_its_later_loop_keeps_each_loops_numbers(tmp_path):
     repo = lw.make_repo(tmp_path, hw.repo_files())
@@ -153,7 +153,7 @@ def test_a_composed_plan_paused_in_its_later_loop_keeps_each_loops_numbers(tmp_p
                      revise=[_pause(reason="outside"), hw.readme(hw.README_V2)])
     stop, doc = _paused(tmp_path, repo, agents, "run-1")
     assert doc["workflow"]["blueprint"] == "quality-refinement"
-    # Quality refinement's own iterations (not Long-horizon project's three).
+    # Refine against a rubric's own iterations (not Build in milestones's three).
     assert stop.rounds_used == 1
     assert [r.state for r in agents.seen][-2:] == ["score", "revise"]
     up = ho._doc_of(tmp_path / "runs" / "run-1", "long-horizon")

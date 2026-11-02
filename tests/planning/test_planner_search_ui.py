@@ -116,9 +116,9 @@ def _shown(ui, tmp_path, sid):
 def test_a_latest_version_request_searches_on_the_plan_in_the_sandboxed_turn(
         plan_ui_for, tmp_path):
     ui, plan = plan_ui_for("claude-code")
-    # The person turns Web search on in Settings (it is off until then).
-    status, _out = api(ui, "POST", "/api/web-search", {"enabled": True})
-    assert status == 200 and ss.current().enabled is True
+    # The Task Planner follows its own Agent profile; no global switch is needed.
+    status, _out = api(ui, "POST", "/api/web-search/profile", {"profile": "spec", "mode": "auto"})
+    assert status == 200 and ss.current().mode_of("spec") == "auto"
     seen: list = []
     _script(plan, seen)
     sid = open_conversation(ui, LATEST)

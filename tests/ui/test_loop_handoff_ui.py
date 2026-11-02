@@ -159,7 +159,7 @@ def test_the_strip_shows_each_loop_that_ran_and_what_was_handed_between_them(ran
     assert (lh["final"], qr["final"]) == (False, True)
     # The strip's own line (and the run header) is the loop now: the later one.
     assert strip["blueprint"] == "quality-refinement"
-    assert context_view.loop_of(ran["done"])["chain"] == ["Long-horizon project", "Quality refinement"]
+    assert context_view.loop_of(ran["done"])["chain"] == ["Build in milestones", "Refine against a rubric"]
 
 
 # A chain stopped by the earlier loop says, in the strip, Activity and Troubleshooting,
@@ -178,10 +178,10 @@ def test_a_stopped_chain_says_which_loop_stopped_it_and_what_did_not_start(ran):
     # Troubleshooting: which loop stopped it, with which outcome, what did not start.
     s = troubleshooting.build_run(run)["summary"]
     [p] = [p for p in s["what_failed"] if p["kind"] == "workflow_chain"]
-    assert p["title"] == "The chain stopped at Long-horizon project"
+    assert p["title"] == "The chain stopped at Build in milestones"
     assert context_view.outcome_words(h["upstream_outcome"], "long-horizon") in p["plain"]
     w = s["workflows"]
-    assert (w["stopped_by"], w["not_started"]) == ("Long-horizon project", ["Quality refinement"])
+    assert (w["stopped_by"], w["not_started"]) == ("Build in milestones", ["Refine against a rubric"])
     assert [x["state"] for x in w["workflows"]] == ["ended", "not_started"]
 
 
@@ -197,8 +197,8 @@ def test_activity_says_each_handoff_and_a_handed_on_loop_is_not_the_runs_end(ran
     first_end = next(x for x in tl if x["loop_event"] == "loop_outcome")
     said = next(x for x in tl if x["loop_event"] == "loop_handoff")
     assert said["words"] == h["words"] + "." and said["state"] == "done"
-    assert first_end["words"].startswith("Long-horizon project completed")
-    assert first_end["words"].endswith("handed on to Quality refinement.")
+    assert first_end["words"].startswith("Build in milestones completed")
+    assert first_end["words"].endswith("handed on to Refine against a rubric.")
     assert "approval" not in first_end["words"].lower()
 
 
@@ -232,10 +232,10 @@ def test_the_context_says_what_the_later_loop_was_handed_and_both_bounds(ran):
     [h] = _events(run, "loop_handoff")
     v = context_view.view(run)["run"]
     # The run's loop now is the later one; the earlier loop's ending is not its.
-    assert v["workflow_name"] == "Quality refinement" and v["outcome"] is None
+    assert v["workflow_name"] == "Refine against a rubric" and v["outcome"] is None
     assert context_view.loop_of(run)["outcome"] is None
     w = v["workflow"]
-    assert (w["name"], w["position"], w["of"], w["final"]) == ("Quality refinement", 2, 2, True)
+    assert (w["name"], w["position"], w["of"], w["final"]) == ("Refine against a rubric", 2, 2, True)
     assert w["handed"]["label"] == f"Candidate {h['candidate_id']} ({h['commit'][:12]})"
     assert w["handed"]["candidate"]["candidate_id"] == h["candidate_id"]
     assert [(r["id"], r["status"], r["verified_on"]) for r in w["handed"]["requirements"]] == [
@@ -272,8 +272,8 @@ def _doc(run_id: str, blueprint: str, index: int, **kw) -> dict:
         **kw)
 
 
-# Writes a simulated composed run: Long-horizon project builds candidate A twice (rounds
-# 1, 2) and hands round 2's build on; Quality refinement adopts it and builds round 3
+# Writes a simulated composed run: Build in milestones builds candidate A twice (rounds
+# 1, 2) and hands round 2's build on; Refine against a rubric adopts it and builds round 3
 # from it; the final verdict (browser check, two reviews, no dependency changed, the
 # final checks) runs on round 3 only.
 # Inputs: how="defect" ends the run blocked where the hand-off could not be carried.
@@ -321,7 +321,7 @@ def composed_run(root: Path, run_id: str = "run-compose-ui", *, how: str = "done
             ticket_id=T, outcome="stopped", defect=True, from_blueprint="long-horizon", from_phase=0,
             to_blueprint="quality-refinement", to_phase=1, upstream_outcome="completed",
             not_started=["quality-refinement"],
-            reason="Haskap defect: Quality refinement is handed candidate by Long-horizon project, "
+            reason="Haskap defect: Refine against a rubric is handed candidate by Build in milestones, "
                    "which did not record one; it does not start from the run's base instead."))
         at(32, af.outcome("blocked_external", ticket_id=T, rounds_used=0))
         at(33, af.run_end())
@@ -335,7 +335,7 @@ def composed_run(root: Path, run_id: str = "run-compose-ui", *, how: str = "done
         candidate_id="candidate-a-b2", commit=C2, lineage=lineage,
         carried={"requirements": [{"id": "AC1", "status": "verified", "verified_on": C2}],
                  "constraints": ["C1"], "evidence": ["milestone:M1"]},
-        words=f"Handed candidate candidate-a-b2 ({C2[:12]}) from Long-horizon project to Quality refinement",
+        words=f"Handed candidate candidate-a-b2 ({C2[:12]}) from Build in milestones to Refine against a rubric",
         sha256="f" * 64))
     at(32, events.LoopStarted(ticket_id=T, blueprint="quality-refinement", phase_index=1, spec_sha256="e" * 64,
                               bounds={"iterations": 6, "requests": 500}, success=["verified"],
@@ -344,7 +344,7 @@ def composed_run(root: Path, run_id: str = "run-compose-ui", *, how: str = "done
     qr = loop_state.advance(doc, workflow={**doc["workflow"], "phase": "quality-refinement",
                                            "blueprint": "quality-refinement", "phase_index": 1},
                             handoff={"from": {"index": 0, "blueprint": "long-horizon",
-                                              "name": "Long-horizon project"},
+                                              "name": "Build in milestones"},
                                      "artifacts": arts, "candidate": {"candidate_id": "candidate-a-b2",
                                                                       "commit": C2, "lineage": lineage},
                                      "requirements": [{"id": "AC1", "status": "verified", "verified_on": C2,
@@ -393,7 +393,7 @@ def composed_run(root: Path, run_id: str = "run-compose-ui", *, how: str = "done
 
 
 # Writes a simulated run of a plan of two loops with no hand-offs (no `final` key in its
-# phases, a shape this build never compiles): Evidence-based research completed, then
+# phases, a shape this build never compiles): Research from sources completed, then
 # Computational research ran from the run's base. Returns the run directory.
 def older_run(root: Path, run_id: str = "run-older-two") -> Path:
     ids = ["evidence-research", "computational-research"]
@@ -421,12 +421,12 @@ def test_review_shows_the_handed_candidate_once_with_its_loop_and_the_later_ones
     assert sorted(cands) == ["r1:candidate-a", "r2:candidate-a", "r3:candidate-a"]   # adopted: not again
     handed, final = cands["r2:candidate-a"], cands["r3:candidate-a"]
     assert handed["state"] == "loop_verified", handed["state"]
-    assert handed["workflow"] == {"built_by": "Long-horizon project", "handed_to": "Quality refinement",
+    assert handed["workflow"] == {"built_by": "Build in milestones", "handed_to": "Refine against a rubric",
                                   "descends_from": ""}
-    assert "handed on to Quality refinement" in handed["loop_verdict"]
-    assert final["workflow"]["built_by"] == "Quality refinement"
-    assert final["workflow"]["descends_from"] == "descends from candidate-a-b2 (Long-horizon project)"
-    assert cands["r1:candidate-a"]["workflow"] == {"built_by": "Long-horizon project", "handed_to": "",
+    assert "handed on to Refine against a rubric" in handed["loop_verdict"]
+    assert final["workflow"]["built_by"] == "Refine against a rubric"
+    assert final["workflow"]["descends_from"] == "descends from candidate-a-b2 (Build in milestones)"
+    assert cands["r1:candidate-a"]["workflow"] == {"built_by": "Build in milestones", "handed_to": "",
                                                    "descends_from": ""}
     # The reviews and the final checks are on the candidate they examined only.
     assert [r["role"] for r in final["reviews"]] == ["security_reviewer", "architecture_reviewer"]
@@ -435,7 +435,7 @@ def test_review_shows_the_handed_candidate_once_with_its_loop_and_the_later_ones
                for k in ("r1:candidate-a", "r2:candidate-a"))
     # Not "reviews missing": where they run is said instead.
     assert handed["reviews_at"] == ("Reviewed only at the run's final verdict, on its final candidate; "
-                                    "this build was handed on to Quality refinement")
+                                    "this build was handed on to Refine against a rubric")
     assert final["reviews_at"] == ""
     ex = {c["key"]: c for c in lv["execution"]["candidates"]}
     assert ex["r2:candidate-a"]["state"] == "loop_verified" and not ex["r2:candidate-a"]["stopped_before_review"]
@@ -457,10 +457,10 @@ def test_the_final_verdict_is_on_the_final_loop_only(tmp_path):
 def test_a_handoff_haskap_could_not_carry_is_explained(tmp_path):
     run = composed_run(tmp_path / "runs", how="defect")
     info = composition.read(run)
-    assert info["defect"].startswith("Haskap could not hand Long-horizon project's work to "
-                                     "Quality refinement")
+    assert info["defect"].startswith("Haskap could not hand Build in milestones's work to "
+                                     "Refine against a rubric")
     # What it could not carry, from the record (never inferred).
-    assert info["defect"].endswith("is handed candidate by Long-horizon project, which did not "
+    assert info["defect"].endswith("is handed candidate by Build in milestones, which did not "
                                    "record one; it does not start from the run's base instead.")
     assert info["stopped"] is None          # not a stop by the upstream's outcome
     qr = info["phases"][1]
@@ -510,8 +510,8 @@ def _plan(world, stack):  # noqa: F811
     return g
 
 
-# The composed preview draws each hand-off (the plan into Long-horizon project, its
-# candidate into Quality refinement's Uses card), the verdict services only after the
+# The composed preview draws each hand-off (the plan into Build in milestones, its
+# candidate into Refine against a rubric's Uses card), the verdict services only after the
 # final loop, and the hand-off only from the earlier loop's completed ending.
 def test_the_composed_preview_hands_each_artifact_on_and_reviews_only_the_final_loop(world):  # noqa: F811
     g = _plan(world, COMPOSED)
@@ -522,7 +522,7 @@ def test_the_composed_preview_hands_each_artifact_on_and_reviews_only_the_final_
     cand_in = edges["handoff:state:long-horizon:checkpoint->io:quality-refinement:in:candidate"]
     cand_on = edges["handoff:io:quality-refinement:in:candidate->state:quality-refinement:produce"]
     card = next(n for n in g["nodes"] if n["id"] == "io:quality-refinement:in:candidate")
-    assert (card["label"], card["sub"], card["row"]) == ("Candidate", "From Long-horizon project",
+    assert (card["label"], card["sub"], card["row"]) == ("Candidate", "From Build in milestones",
                                                        "row:quality-refinement:uses")
     assert plan_in["label"] == "Plan" and "milestone plan" in plan_in["title"]
     assert "adopted as the first version" in cand_in["title"] and cand_on["state"] == "planned"
@@ -680,5 +680,5 @@ def test_the_page_shows_the_chain_the_handoff_and_the_candidates_loop(tmp_path, 
     assert [h["text"] for h in got["hands"]] == [f"candidate-a-b2 ({C2[:7]})"], got["hands"]
     assert got["hands"][0]["tip"].startswith("Handed candidate candidate-a-b2"), got["hands"]
     assert "Handed candidate candidate-a-b2" in act
-    assert r2.startswith("Built by Long-horizon project; handed on to Quality refinement"), r2
+    assert r2.startswith("Built by Build in milestones; handed on to Refine against a rubric"), r2
     assert defect.startswith("Haskap could not hand"), defect

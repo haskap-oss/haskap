@@ -17,8 +17,7 @@
 #   ./setup.sh --help          every option
 #
 # This script installs what is missing on this computer (system packages
-# with apt and sudo, on Debian and Ubuntu, among them the C and C++ compiler
-# the CAD tools are built with), makes Haskap's own Python environment
+# with apt and sudo, on Debian and Ubuntu), makes Haskap's own Python environment
 # (.venv, with a pinned uv it downloads and checks), then hands over to
 # `harness setup`, which installs the runtimes, Google Chrome, the CAD
 # tools and, where this computer's git is too old, Haskap's own git, and
@@ -51,7 +50,7 @@ sign-in codes from that Gmail account); a code emailed to you finishes it.
 Run again before that is done, it continues the unfinished setup. Afterwards
 it opens the sign-in page.
 System packages are installed with sudo, which asks for your password. The
-first run also builds the CAD tools from their source, which takes a few
+first run also downloads the pinned CAD wheels and viewer, which takes a few
 minutes. Run it again at any time: finished steps are kept, and a part that is
 missing or damaged is installed again.
 
@@ -153,9 +152,13 @@ say ""
 say "Checking this computer"
 
 [ "$(uname -s)" = Linux ] ||
-	fail "Haskap runs on Linux only (x86_64, kernel 6.12 or newer). This computer runs $(uname -s)."
-[ "$(uname -m)" = x86_64 ] ||
-	fail "Haskap runs on x86_64 Linux only. This computer is $(uname -m)."
+	fail "Haskap runs on Linux only (x86_64 or aarch64, kernel 6.12 or newer). This computer runs $(uname -s)."
+# The machines config/toolchains.yaml pins tools for (toolchains.PLATFORMS).
+MACHINE="$(uname -m)"
+case "$MACHINE" in
+x86_64 | aarch64) ;;
+*) fail "Haskap runs on x86_64 or aarch64 Linux only. This computer is $MACHINE." ;;
+esac
 [ "$(id -u)" != 0 ] ||
 	fail "Run ./setup.sh as your own user, not as root. It asks for sudo only to install system packages."
 
@@ -184,21 +187,9 @@ This kernel ($(uname -r)) provides ABI ${abi:-0}.
 Nothing was changed."
 fi
 
-# The CAD tools are built here (harness/cad/install.py), as every ./setup.sh
-# installs them: they need a C and C++ compiler and the C headers of .venv's
-# Python. --required-only installs neither, as it builds no CAD tools.
-CAD=1
-for a in "${ARGS[@]}"; do
-	[ "$a" != --required-only ] || CAD=0
-done
-
 # Commands setup and Haskap need, and the Debian/Ubuntu package for each.
 NEED_CMDS=(git curl tar sha256sum ss bwrap gpgv)
 NEED_PKGS=(git curl tar coreutils iproute2 bubblewrap gpgv)
-if [ "$CAD" = 1 ]; then
-	NEED_CMDS+=(cc c++)
-	NEED_PKGS+=(gcc g++)
-fi
 missing_pkgs=()
 missing_cmds=()
 for i in "${!NEED_CMDS[@]}"; do
@@ -293,15 +284,20 @@ Choose what suits this computer; setup changes neither."
 	fail "bubblewrap cannot make a sandbox here: ${probe##*$'\n'}${more}
 Haskap itself was not installed; run ./setup.sh again once bubblewrap works."
 fi
-say "  Linux $(uname -r) on x86_64, $abi_said, bubblewrap works"
+say "  Linux $(uname -r) on $MACHINE, $abi_said, bubblewrap works"
 
 # ------------------------------------------------------------------ uv
 
 # One value from config/toolchains.yaml: pin SECTION KEY.
+# A key in SECTION's block for this machine (aarch64:, as harness.runtime.toolchains.declared
+# reads it) is taken before the section's own key of that name.
 pin() {
-	awk -v s="$1:" -v k="$2:" '
-		/^[^ #]/ { here = ($1 == s) }
-		here && $1 == k { v = $2; gsub(/"/, "", v); print v; exit }' config/toolchains.yaml
+	awk -v s="$1:" -v k="$2:" -v m="$MACHINE:" '
+		/^[^ #]/ { here = ($1 == s); mine = 0 }
+		here && /^  [^ #]/ { mine = ($1 == m) }
+		here && mine && /^    [^ #]/ && $1 == k { v = $2; found = 1; exit }
+		here && !mine && /^  [^ #]/ && $1 == k && !base { base = 1; v = $2 }
+		END { if (found || base) { gsub(/"/, "", v); print v } }' config/toolchains.yaml
 }
 
 # >>> haskap-roots: where Haskap keeps its data, the same rule as
@@ -370,7 +366,7 @@ fi
 UV_VERSION="$(pin uv version)"
 UV_URL="$(pin uv url)"
 UV_SHA="$(pin uv sha256)"
-UV_HOME="$TOOLCHAINS/uv-$UV_VERSION-x86_64-linux"
+UV_HOME="$TOOLCHAINS/uv-$UV_VERSION-$MACHINE-linux"
 UV="$UV_HOME/$(pin uv binary)"
 [ -n "$UV_VERSION" ] && [ -n "$UV_URL" ] && [ -n "$UV_SHA" ] ||
 	fail "config/toolchains.yaml has no complete uv pin; this checkout looks damaged (git status shows what changed)."
@@ -414,12 +410,6 @@ else
 	fi
 	"$UV" venv --quiet --python "$PY_VERSION" --allow-existing .venv
 fi
-# A Python from uv has its C headers; a system Python has them in its -dev package.
-if [ "$CAD" = 1 ] && ! "$PY" -I -c 'import os, sys, sysconfig
-sys.exit(not os.path.isfile(os.path.join(sysconfig.get_paths()["include"], "Python.h")))' 2>/dev/null; then
-	apt_install "the C headers of Python $PY_VERSION, for the CAD tools" "python$PY_VERSION-dev"
-fi
-
 # What is installed is recorded by the digest of what it was installed from,
 # so a rerun after a change (a pull, an upgrade) installs again, and an
 # unchanged one does not.

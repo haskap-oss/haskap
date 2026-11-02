@@ -81,18 +81,20 @@ def team_slots(team, builders: int = 1) -> list[Slot]:
     from harness import catalog as cat_mod
 
     cat = cat_mod.catalog()
+    from harness.runtime import agent_profiles as ap
+
     t = team
     ids = t.member_ids()
     out: list[Slot] = []
     for pid in ids:
         p = cat.profile(pid)
         needs = frozenset({"tool_calls", *p.model.needs})
+        helper = ap.BY_ID[pid].helper if pid in ap.BY_ID else p.role == "helper"
+        slots = () if helper else tuple(p.model.slots or ROLE_SLOTS.get(p.role, ()))
         if p.exec.specialist:
-            slots = tuple(p.model.slots[:1])
-        else:
-            slots = ROLE_SLOTS.get(p.role, ())
-            if p.role == "builder":
-                slots = slots[:max(1, builders)]
+            slots = slots[:1]
+        elif p.role == "builder":
+            slots = slots[:max(1, builders)]
         for i, sid in enumerate(slots):
             label = p.name if len(slots) == 1 else f"{p.name} {chr(ord('A') + i)}"
             out.append(Slot(sid, p.role, label, needs, p.id))
@@ -192,7 +194,7 @@ def vision_recovery(rts: dict[str, accounts.Route], profile: str = "") -> dict:
 
     # Returns: A link to the provider card of route.
     def card_link(route: accounts.Route, label: str) -> dict:
-        return {"label": label, "anchor": f"#settings/providers/{route.adapter.card}"}
+        return {"label": label, "anchor": f"#settings/models/{route.adapter.card}"}
 
     # Returns: The connections with at least one reachable vision row satisfying
     #   pred.
@@ -234,7 +236,7 @@ def vision_recovery(rts: dict[str, accounts.Route], profile: str = "") -> dict:
     names = {c["id"]: c["name"] for c in providers.cards()}
     return {"capability": "vision", "state": "no_credentials",
             "message": "No connected model can read images." + (f" {how}." if how else ""),
-            "links": [{"label": f"Connect {names.get(c, c)}", "anchor": f"#settings/providers/{c}"}
+            "links": [{"label": f"Connect {names.get(c, c)}", "anchor": f"#settings/models/{c}"}
                       for c in cards]}
 
 

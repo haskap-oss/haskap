@@ -139,8 +139,7 @@ def test_an_agent_missing_from_the_kept_record_gets_no_web_tool(world):
 
 
 # A definition that keeps no record has its permissions worked out at start from its
-# parameters and the settings then: research searches with Settings on, and nothing with
-# Settings off.
+# parameters and the agent settings then; the legacy global value is ignored.
 @pytest.mark.parametrize("enabled", [True, False])
 def test_a_definition_without_a_record_computes_its_permissions_at_start(world, enabled):
     ss.save({"enabled": enabled})
@@ -149,5 +148,5 @@ def test_a_definition_without_a_record_computes_its_permissions_at_start(world, 
     assert not pol.permissions.refusal
     r = research_run.RunResearch(run_dir=world["tmp"], roles=research_run.web_tools_by_role(None),
                                  backend=UnavailableSearch("none"), policy=pol)
-    want = {"web_search", "fetch_url"} if enabled else set()
+    want = {"web_search", "fetch_url"}
     assert r.tools_for("rnd_compare", "research") == want

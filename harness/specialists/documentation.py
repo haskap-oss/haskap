@@ -91,7 +91,7 @@ _EXPORT = re.compile(r"^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|c
 
 # Why the Documentation role does not run on the build being made, by the
 # build's own contract ("" when it may): a loop's build state that adds tests
-# only (Diagnose and repair's reproduction) or records research code that is
+# only (Fix a bug's reproduction) or records research code that is
 # never shipped. Set around the build by the loop (harness.loop.calls); the
 # rule is still recorded for the build, as not applying, with this reason.
 BUILD_CONTRACT: contextvars.ContextVar[str] = contextvars.ContextVar(

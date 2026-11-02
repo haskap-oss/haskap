@@ -75,7 +75,10 @@ def cad_driver() -> Driver:
     rt = runtime.find()
     if rt is None:
         raise Unavailable(runtime.preflight(probe=False)["detail"])
-    return Driver(files=((DRIVER, "haskap_cad_driver.py"),), python=rt.python, flags=("-I",),
+    return Driver(files=((DRIVER, "haskap_cad_driver.py"),
+                         (DRIVER.with_name("kernel.py"), "haskap_cad_kernel.py"),
+                         (DRIVER.with_name("drawing.py"), "haskap_cad_drawing.py")),
+                  python=rt.python, flags=("-I",),
                   shown=(rt.home, *([Path(rt.base_prefix)] if rt.base_prefix else [])),
                   mark=RESULT_MARK, name="cad")
 
@@ -167,12 +170,14 @@ class _Capped:
 
 # Returns: The CAD run's environment: base (subprocess_env's, so without credentials) with its
 #   home and temporary folders in scratch, the run's token, the system PATH, no bytecode files,
-#   and no PYTHONPATH or VIRTUAL_ENV of Haskap's.
+#   and no PYTHONPATH or VIRTUAL_ENV of Haskap's. Numerical libraries use one thread: their
+#   default pools reserve address space beyond the CAD memory limit and can oversubscribe a host.
 def _environment(base: dict[str, str], scratch: Path, token: str) -> dict[str, str]:
     from harness.runtime import confine, untrusted
 
     env = confine.environment(base, scratch)
     env.update({untrusted.CHECK_ENV: token, "PYTHONDONTWRITEBYTECODE": "1",
+                "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
                 "PATH": "/usr/bin:/bin"})
     env.pop("PYTHONPATH", None)
     env.pop("VIRTUAL_ENV", None)

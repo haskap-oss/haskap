@@ -204,7 +204,33 @@ def build_llm(spec: ModelSpec, *, usage_id: str, role: Role,
         retry_multiplier=spec.retry_multiplier,
         stream=stream,
         **({"disable_vision": True} if no_images else {}),
+        **client_costs(spec.model),
     )
+
+
+# The per-token prices a model's client is built with when litellm's own table cannot
+# hold them: a router's model is called by another provider's name
+# (``openrouter/openai/gpt-6-astra`` as ``openai/openai/gpt-6-astra``), which litellm
+# files under that provider's model, so the SDK would price the call at the direct
+# provider's rates. The pinned input and output rates go on the client instead (every
+# input token at the input rate, as the router charges cache reads).
+# Returns: {"input_cost_per_token", "output_cost_per_token"}, or {} for a model litellm
+#   prices by its own name, one with no price, or one with a long-context tier the two
+#   numbers cannot say.
+def client_costs(model: str) -> dict[str, float]:
+    from harness import providers
+    from harness.record.prices import MTOK, price_of
+
+    adapter = providers.adapter_of(model)
+    bare = model.split("/", 1)[-1]
+    if adapter is None or adapter.client_prefix == adapter.id or "/" not in bare:
+        return {}
+    price = price_of(model)
+    if price is None or price.long_context is not None:
+        return {}
+    r = price.rates
+    return {"input_cost_per_token": max(r.input, r.cache_read) / MTOK,
+            "output_cost_per_token": r.output / MTOK}
 
 
 # Tells whether a role on this model can have its answer streamed.
@@ -267,8 +293,12 @@ def use_prices(snapshot, subscription_models=()) -> list[str]:
         native = adapter is None or adapter.client_prefix == adapter.id
         client = providers.client_model(model)
         # The configured id, the bare name, and the name the model client is
-        # given (``kimi/kimi-k3`` is called as ``openai/kimi-k3``).
-        keys = tuple(dict.fromkeys((model, model.split("/", 1)[-1], client)))
+        # given (``kimi/kimi-k3`` is called as ``openai/kimi-k3``). A router's
+        # bare name is another provider's model (``openrouter/openai/gpt-6-astra``
+        # would be ``openai/gpt-6-astra``): it is left to that provider's own row,
+        # so neither prices the other's calls.
+        bare = model.split("/", 1)[-1]
+        keys = tuple(dict.fromkeys((model, *(() if "/" in bare else (bare,)), client)))
         before = {k: _capabilities(litellm, k) for k in keys}
         try:
             info = dict(litellm.get_model_info(model if native else client))
@@ -321,9 +351,18 @@ def use_prices(snapshot, subscription_models=()) -> list[str]:
         known = entry.get("litellm_provider") or model.split("/", 1)[0]
         via = known if native else adapter.client_prefix
         saved = {k: copy.deepcopy(litellm.model_cost.get(k)) for k in keys}
+        # litellm merges a registered entry into the one it has: a tier price
+        # (``..._above_272k_tokens``) these prices do not set would stay and price
+        # long calls by someone else's table.
+        for k in keys:
+            for stale in [c for c in (litellm.model_cost.get(k) or {}) if "_above_" in c and c not in entry]:
+                litellm.model_cost[k].pop(stale)
         try:
             litellm.register_model({k: {**entry, "litellm_provider": via} for k in keys})
         except Exception:  # noqa: BLE001 - litellm refused it: leave its table as it was
+            for k, v in saved.items():
+                if v is not None:
+                    litellm.model_cost[k] = v
             left.append(model)
             continue
         # For a model the catalogue records from litellm's own table, litellm is
@@ -471,7 +510,9 @@ ALLOWED_TOOLS = frozenset({
     "HaskapCadViewTool", "HaskapCadRunTool", "HaskapCadExportTool", "HaskapCadMeasureTool",
     "HaskapCadRenderTool", "HaskapCadReferenceTool",
     "HaskapTestRunTool", "HaskapCodeSearchTool", "HaskapGitHistoryTool",
-    "HaskapDocumentReadTool", "HaskapDataQueryTool", "HaskapChartTool",
+    "HaskapDocumentReadTool", "HaskapDataQueryTool", "HaskapChartTool", "HaskapBoardTool",
+    "HaskapNotifyPersonTool", "HaskapAskPersonTool", "HaskapRequestApprovalTool",
+    "HaskapDownloadTool",
 })
 
 
@@ -560,8 +601,8 @@ def custom_capabilities(role: Role) -> frozenset[str] | None:
 # only tools a custom agent keeps of those its role builds, besides the step's interfaces
 # (its answer, and the delegate tool when the run made it a lead). Never widens. Web access
 # keeps the web tools a run installs (still only where its search permission allows them);
-# Network in commands names no tool: it sets the terminal's network instead
-# (harness.runtime.terminal_net.decide, network_of).
+# Downloads names no custom capability: the effective setting selects the terminal and download
+# tool instead (harness.runtime.download_scope).
 def capability_mask(caps) -> frozenset[str]:
     from harness.catalog.enforcement import REGISTRY_NAMES, tools_of_capabilities
 
@@ -708,6 +749,9 @@ def build_agent(
     context: str | None = None,
     cad_review: dict | None = None,
     dev: dict | None = None,
+    board_scope: dict | None = None,
+    interrupt_scope: dict | None = None,
+    download_scope: dict | None = None,
 ) -> Agent:
     from harness.agents.archive_tool import ARCHIVE_TOOL
     from harness.agents.confined_tools import CONFINED_SHELL, EDITOR_TOOL, terminal_env
@@ -763,6 +807,21 @@ def build_agent(
         from harness.context.project_context_tool import CONTEXT_TOOL
 
         delegate = [*delegate, sdk(Tool, name=CONTEXT_TOOL, params={"handle": context})]
+    if board_scope:
+        from harness.agents.board_tool import BOARD_TOOL
+
+        delegate = [*delegate, sdk(Tool, name=BOARD_TOOL,
+                                  params={"run_dir": board_scope["run_dir"], "slot": board_scope["slot"]})]
+    if interrupt_scope:
+        from harness.agents.person_tools import PERSON_TOOL_NAMES
+
+        granted = set(interrupt_scope.get("tools") or ())
+        delegate = [*delegate, *(sdk(Tool, name=name, params=interrupt_scope)
+                                for name in PERSON_TOOL_NAMES if name in granted)]
+    if download_scope:
+        from harness.agents.download_tool import DOWNLOAD_TOOL
+
+        delegate = [*delegate, sdk(Tool, name=DOWNLOAD_TOOL, params=download_scope)]
 
     # The terminal tool's params: the confined-shell env for this role's mode and, for an
     # app-scoped Attacker call with a kept sealed target open (the run's engine set its id with
@@ -910,7 +969,13 @@ def build_agent(
     # run made its slot a lead). Narrowed here, so the plan routes' tool server, which
     # serves these same tools, is narrowed too. Never widened.
     if caps is not None:
-        keep = capability_mask(caps) | {"FinishTool", DELEGATE_TOOL}
+        from harness.agents.board_tool import BOARD_TOOL
+        from harness.agents.download_tool import DOWNLOAD_TOOL
+        from harness.agents.person_tools import PERSON_TOOL_NAMES
+
+        # Agent settings grant these independently of the old capability list.
+        keep = capability_mask(caps) | {"FinishTool", DELEGATE_TOOL, BOARD_TOOL, DOWNLOAD_TOOL,
+                                        *PERSON_TOOL_NAMES}
         tools = [t for t in tools if t.name in keep]
 
     # Only the harness's own tools reach an agent. The SDK registers task,
@@ -1118,6 +1183,7 @@ def _readable(origin: Path):
     # (a builder's delegate tool, a reviewer's closer view), so it is still
     # read: an event names its tools by kind.
     import harness.agents.archive_tool
+    import harness.agents.board_tool
     import harness.agents.browser_tool
     import harness.agents.cad_reference_tool
     import harness.agents.cad_tools
@@ -1125,6 +1191,7 @@ def _readable(origin: Path):
     import harness.agents.closer_view_tool
     import harness.agents.dev_tools
     import harness.agents.document_tools
+    import harness.agents.person_tools
     import harness.context.project_context_tool
     import harness.context.records_tool
     import harness.delegation.tool
@@ -1405,6 +1472,38 @@ def ask_followup(followup: Callable[..., str | None], answer: Any, call: Any) ->
     return followup(answer)
 
 
+# Returns the person tools this call's frozen Interrupts setting grants, scoped to its
+# exact team slot and conversation. No row, or Silent, grants none.
+def _interrupt_scope(role: Role, config: PipelineConfig, resume_dir: Path | None,
+                     key: uuid.UUID) -> dict | None:
+    if resume_dir is None:
+        return None
+    from harness.agents import chain as chain_mod
+    from harness.agents.person_tools import (
+        APPROVAL_TOOL,
+        ASK_TOOL,
+        NOTIFY_TOOL,
+    )
+    from harness.catalog import agent_settings
+    from harness.workflow import composed
+
+    current = chain_mod.CURRENT_AGENT.get() or role.value
+    rows = getattr(config, "effective_agent_settings", {})
+    slot = current if current in rows else composed.slot_id(current)
+    level = str((rows.get(slot) or {}).get("interrupts") or agent_settings.SILENT)
+    grants = []
+    if agent_settings.interrupts_allow(level, agent_settings.NOTIFY):
+        grants.append(NOTIFY_TOOL)
+    if agent_settings.interrupts_allow(level, agent_settings.ASK):
+        grants.append(ASK_TOOL)
+    if agent_settings.interrupts_allow(level, agent_settings.APPROVAL):
+        grants.append(APPROVAL_TOOL)
+    if not grants:
+        return None
+    return {"run_dir": str(Path(resume_dir).parent), "conversation_id": key.hex,
+            "slot": slot, "agent": slot, "tools": tuple(grants)}
+
+
 # Runs one role call as an SDK conversation (an API route, or a subscription the egress
 # proxy forwards) and returns its typed result. Order of enforcement:
 # 1. Containment: reviewers, read-only roles and reader or reviewer helpers have their
@@ -1521,6 +1620,25 @@ async def run_role[T: BaseModel](
 
     allowance = output_allowance.for_role(role, config)
     allowance_tok = output_allowance.ACTIVE.set(allowance)
+    key = conversation_key(role, spec.model, response_schema,
+                           identity if identity is not None else message,
+                           instructions=role_instructions(role, config))
+    board_scope = download_scope = None
+    if resume_dir is not None:
+        from harness.agents import chain as chain_mod
+        from harness.runtime import download_scope as download_runtime
+        from harness.workflow import composed
+
+        rows = getattr(config, "effective_agent_settings", {})
+        current = chain_mod.CURRENT_AGENT.get() or role.value
+        slot = current if current in rows else composed.slot_id(current)
+        if (rows.get(slot) or {}).get("communication") == "board":
+            board_scope = {"run_dir": str(Path(resume_dir).parent), "slot": slot}
+        download_scope = download_runtime.for_tool(config, slot, Path(resume_dir).parent,
+                                                  assignment=message)
+        if download_scope is not None:
+            download_scope = download_runtime.parameters(download_scope)
+    interrupt_scope = _interrupt_scope(role, config, resume_dir, key)
     try:
         agent = build_agent(
             role=role, spec=spec, response_schema=response_schema, usage_id=usage_id,
@@ -1530,6 +1648,8 @@ async def run_role[T: BaseModel](
             delegation=delegation, permissions=permissions, research=research,
             stream=streaming, instructions=role_instructions(role, config), records=records,
             context=context, cad_review=cad_review, dev=dev_settings(config),
+            board_scope=board_scope, interrupt_scope=interrupt_scope,
+            download_scope=download_scope,
         )
     finally:
         output_allowance.ACTIVE.reset(allowance_tok)
@@ -1561,9 +1681,6 @@ async def run_role[T: BaseModel](
             # held to that empty directory, never the whole machine.
             sandbox_root = workspace
 
-    key = conversation_key(role, spec.model, response_schema,
-                           identity if identity is not None else message,
-                           instructions=role_instructions(role, config))
     # What reads the answer back: the finish tool the agent is built with,
     # built again from the response schema by the SDK's public calls rather
     # than taken off the agent. A restored conversation's agent is not
@@ -1574,6 +1691,7 @@ async def run_role[T: BaseModel](
     finish_tool = finish_tool_for(response_schema)
     replayed: T | None = None
     interrupted: list[dict] = []
+    person_note = ""
     if replay_from is not None and resume_dir is not None:
         # Where the origin recorded this call: its current key, or the key
         # it was recorded under, found by text or by place (`origin_key`).
@@ -1588,6 +1706,21 @@ async def run_role[T: BaseModel](
         replayed = (None if resume_lineage.not_settled(origin_conv, response_schema,
                                                        by_place=False)
                     else _replay(finish_tool, origin_conv, resume_dir / key.hex))
+        if replayed is None:
+            from harness.record import interruptions
+
+            decided = interruptions.decision_for(replay_from.parent, origin_conv.name)
+            if decided is not None:
+                made, decision = decided["request"], decided["decision"]
+                interruptions.apply_decision(
+                    replay_from.parent, request_id=made["id"], decision_id=decision["decision_id"],
+                    new_run_id=Path(resume_dir).parent.name)
+                person_note = ("\n\nTHE PERSON ANSWERED YOUR INTERRUPTION. Your question was: "
+                               + str(made.get("question") or "") + "\nTheir decision was: "
+                               + str(decision.get("action") or "")
+                               + (". Their answer was: " + str(decision.get("answer") or "")
+                                  if decision.get("answer") else "") + "\nContinue from that decision.")
+                continue_origin = True
         from harness.agents import answered_only
 
         if replayed is None and answered_only.ON.get():
@@ -1600,7 +1733,7 @@ async def run_role[T: BaseModel](
         # stop left unanswered.
         if replayed is None and continue_origin and not images and _continue(
                 finish_tool, origin_conv, resume_dir / key.hex):
-            opening = CONTINUED.format(workspace=workspace) + str(
+            opening = CONTINUED.format(workspace=workspace) + person_note + str(
                 (browser or {}).get(CONTINUED_NOTE) or "")
         elif replayed is None:
             # Started over: a tool call the stop cut off may have taken effect
@@ -1612,6 +1745,8 @@ async def run_role[T: BaseModel](
 
                 opening = (opening + interrupted_note(interrupted)) if isinstance(opening, str) \
                     else opening
+            if isinstance(opening, str):
+                opening += person_note
     from harness.agents import answered_only as _only_now
 
     if replayed is None and _only_now.ON.get():
@@ -1703,6 +1838,21 @@ async def run_role[T: BaseModel](
     # left: a plan turn that starts meanwhile reserves no more than its share
     # (request_limit.reserve), so this call's next request still finds room.
     admitted = request_limit.admit()
+
+    # A pausing person tool leaves a matched observation and sets the SDK's PAUSED state.
+    # Turn its durable request into the run's control pause before any nudge or follow-up.
+    async def run_conversation() -> None:
+        await conversation.arun()
+        _raise_if_cancelled()
+        if resume_dir is None:
+            return
+        from harness.record import interruptions
+
+        mine = next((r for r in interruptions.pending(Path(resume_dir).parent)
+                     if r.get("conversation_id") in (key.hex, str(conversation.state.id))), None)
+        if mine is not None:
+            raise interruptions.PersonPaused(mine, key.hex)
+
     try:
         if replayed is not None:
             # An answer on disk is this call, finished. Returning it without
@@ -1730,7 +1880,7 @@ async def run_role[T: BaseModel](
 
             async with holding(_provider_gate(spec)):
                 conversation.send_message(more)
-                await conversation.arun()
+                await run_conversation()
                 _raise_if_cancelled()
                 await cut_off()
             again: T | None = _parse_finish(finish_tool, conversation)
@@ -1742,7 +1892,7 @@ async def run_role[T: BaseModel](
 
         async with holding(_provider_gate(spec)):
             conversation.send_message(opening)
-            await conversation.arun()
+            await run_conversation()
             _raise_if_cancelled()
             await cut_off()
         result: T | None = _parse_finish(finish_tool, conversation)
@@ -1762,7 +1912,7 @@ async def run_role[T: BaseModel](
                 RETRY_AFTER_EMPTY_RESPONSE if _last_reply_was_empty(conversation)
                 else RETRY_WITH_FINISH_TOOL
             )
-            await conversation.arun()
+            await run_conversation()
             _raise_if_cancelled()
             await cut_off()
             result = _parse_finish(finish_tool, conversation)
@@ -1776,7 +1926,7 @@ async def run_role[T: BaseModel](
         if more:
             async with holding(_provider_gate(spec)):
                 conversation.send_message(more)
-                await conversation.arun()
+                await run_conversation()
                 _raise_if_cancelled()
                 await cut_off()
             again: T | None = _parse_finish(finish_tool, conversation)

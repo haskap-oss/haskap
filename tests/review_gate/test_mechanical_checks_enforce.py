@@ -323,8 +323,8 @@ CAD_IMPORT_STOP = (
     "==================================== ERRORS ====================================\n"
     "_ ERROR collecting cad/test_model.py _\n"
     "ImportError while importing test module '/w/cad/test_model.py'.\n"
-    "cad/model.py:4: in <module>\n    from smlibpy import Box\n"
-    "E   ModuleNotFoundError: No module named 'smlibpy'\n"
+    "cad/model.py:4: in <module>\n    from build123d import Box\n"
+    "E   ModuleNotFoundError: No module named 'build123d'\n"
     "=========================== short test summary info ============================\n"
     "ERROR cad/test_model.py\n"
     "!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n")
@@ -354,7 +354,7 @@ def test_tests_that_cannot_import_the_cad_library_do_not_block_a_cad_candidate(c
         CriterionCheck(id="AC2", verify_by="records:cad_review"))})
     checks = automated_checks(_build(diff, **stopped), config.gate, ticket=by_tests)
     assert checks["tests"] is False and "AC1 is to be shown by tests" in checks["_details"]["tests"]
-    other = {**stopped, "output": CAD_IMPORT_STOP.replace("smlibpy", "requests")}
+    other = {**stopped, "output": CAD_IMPORT_STOP.replace("build123d", "requests")}
     assert automated_checks(_build(diff, **other), config.gate, ticket=ticket)["tests"] is False
 
 

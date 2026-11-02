@@ -1,0 +1,348 @@
+{
+  "format": "haskap-cad-blocks/1",
+  "length_unit": "mm",
+  "angle_unit": "degree",
+  "blocks": [
+    {
+      "id": "fastener.hex_bolt",
+      "summary": "ISO 4014/4017 or DIN 931 hex-head bolt with standard metric geometry.",
+      "when_to_use": "External wrenching and through-bolted joints; length is under the head.",
+      "factory": "fasteners:hex_bolt",
+      "parameters": {
+        "size": {"kind": "string", "default": "M6-1", "units": "metric designation", "choices": ["M3-0.5", "M4-0.7", "M5-0.8", "M6-1", "M8-1.25", "M10-1.5", "M12-1.75", "M16-2", "M20-2.5"]},
+        "length": {"kind": "number", "default": 30.0, "minimum": 3.0, "maximum": 300.0, "units": "mm"},
+        "fastener_type": {"kind": "string", "default": "iso4017", "units": "standard", "choices": ["din931", "iso4014", "iso4017"]},
+        "hand": {"kind": "string", "default": "right", "units": "thread hand", "choices": ["right", "left"]},
+        "simple": {"kind": "boolean", "default": true, "units": "flag", "description": "True uses a lightweight thread representation; false models the thread."}
+      },
+      "mounting_points": [{"id": "shank_axis", "position": "Z axis, from under-head datum toward the shank", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "head_bearing_face", "position": "underside of hex head", "normal": [0, 0, -1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('fastener.hex_bolt', size='M8-1.25', length=40)"
+    },
+    {
+      "id": "fastener.socket_head_cap_screw",
+      "summary": "ISO 4762 or ASME B18.3 socket-head cap screw.",
+      "when_to_use": "Recessed or high-strength joints where a hex key is preferable to a wrench.",
+      "factory": "fasteners:socket_head_cap_screw",
+      "parameters": {
+        "size": {"kind": "string", "default": "M6-1", "units": "metric designation", "choices": ["M3-0.5", "M4-0.7", "M5-0.8", "M6-1", "M8-1.25", "M10-1.5", "M12-1.75", "M16-2", "M20-2.5"]},
+        "length": {"kind": "number", "default": 30.0, "minimum": 3.0, "maximum": 300.0, "units": "mm"},
+        "fastener_type": {"kind": "string", "default": "iso4762", "units": "standard", "choices": ["iso4762", "asme_b18.3"]},
+        "hand": {"kind": "string", "default": "right", "units": "thread hand", "choices": ["right", "left"]},
+        "simple": {"kind": "boolean", "default": true, "units": "flag"}
+      },
+      "mounting_points": [{"id": "shank_axis", "position": "Z axis, from under-head datum toward the shank", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "head_bearing_face", "position": "underside of cylindrical head", "normal": [0, 0, -1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('fastener.socket_head_cap_screw', size='M4-0.7', length=20)"
+    },
+    {
+      "id": "fastener.hex_nut",
+      "summary": "ISO 4032, 4033, or 4035 metric hex nut.",
+      "when_to_use": "The threaded half of a bolted joint where external wrench access exists.",
+      "factory": "fasteners:hex_nut",
+      "parameters": {
+        "size": {"kind": "string", "default": "M6-1", "units": "metric designation", "choices": ["M3-0.5", "M4-0.7", "M5-0.8", "M6-1", "M8-1.25", "M10-1.5", "M12-1.75", "M16-2", "M20-2.5"]},
+        "fastener_type": {"kind": "string", "default": "iso4032", "units": "standard", "choices": ["iso4032", "iso4033", "iso4035"]},
+        "hand": {"kind": "string", "default": "right", "units": "thread hand", "choices": ["right", "left"]},
+        "simple": {"kind": "boolean", "default": true, "units": "flag"}
+      },
+      "mounting_points": [{"id": "thread_axis", "position": "nut centre on the Z axis", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "bearing_face", "position": "lower planar hex-nut face", "normal": [0, 0, -1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('fastener.hex_nut', size='M6-1')"
+    },
+    {
+      "id": "fastener.plain_washer",
+      "summary": "ISO 7089, 7091, 7093, or 7094 flat washer.",
+      "when_to_use": "Spreading bolt or nut bearing load and protecting the clamped surface.",
+      "factory": "fasteners:plain_washer",
+      "parameters": {
+        "size": {"kind": "string", "default": "M6", "units": "metric designation", "choices": ["M3", "M4", "M5", "M6", "M8", "M10", "M12", "M16", "M20"]},
+        "fastener_type": {"kind": "string", "default": "iso7089", "units": "standard", "choices": ["iso7089", "iso7091", "iso7093", "iso7094"]}
+      },
+      "mounting_points": [{"id": "bore_axis", "position": "washer centre on the Z axis", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "lower_face", "position": "lower annular face", "normal": [0, 0, -1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('fastener.plain_washer', size='M8')"
+    },
+    {
+      "id": "fastener.heat_set_insert",
+      "summary": "Tapered knurled metric heat-set insert for thermoplastic.",
+      "when_to_use": "Reusable machine-screw threads in a printed or moulded plastic boss.",
+      "factory": "fasteners:heat_set_insert",
+      "parameters": {
+        "size": {"kind": "string", "default": "M3-0.5-Standard", "units": "supplier designation", "choices": ["M2-0.4-Short", "M2-0.4-Standard", "M3-0.5-Short", "M3-0.5-Standard", "M4-0.7-Short", "M4-0.7-Standard", "M5-0.8-Standard"]},
+        "fastener_type": {"kind": "string", "default": "McMaster-Carr", "units": "supplier series", "choices": ["McMaster-Carr", "Hilitchi"]},
+        "hand": {"kind": "string", "default": "right", "units": "thread hand", "choices": ["right", "left"]},
+        "simple": {"kind": "boolean", "default": true, "units": "flag"}
+      },
+      "mounting_points": [{"id": "insertion_axis", "position": "insert centre on the Z axis", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "installed_shoulder", "position": "top annular face after insertion", "normal": [0, 0, 1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('fastener.heat_set_insert', size='M3-0.5-Standard')"
+    },
+    {
+      "id": "bearing.deep_groove",
+      "summary": "Single-row deep-groove ball bearing with inner/outer races and balls.",
+      "when_to_use": "Radial shaft support with moderate axial load; sizes use bore-outside-width.",
+      "factory": "power_transmission:deep_groove_bearing",
+      "parameters": {
+        "size": {"kind": "string", "default": "M8-22-7", "units": "mm designation", "choices": ["M3-10-4", "M4-13-5", "M5-16-5", "M6-19-6", "M8-22-7", "M10-30-9"]},
+        "bearing_type": {"kind": "string", "default": "SKT", "units": "catalogue series", "choices": ["SKT"]}
+      },
+      "mounting_points": [{"id": "shaft_axis", "position": "bearing centre on the Z axis", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "inner_race_bore", "position": "cylindrical shaft seat"}, {"id": "outer_race", "position": "cylindrical housing seat"}],
+      "example": "from haskap_cad_blocks import create\nshape = create('bearing.deep_groove', size='M8-22-7')"
+    },
+    {
+      "id": "gear.spur",
+      "summary": "Involute spur gear with configurable module, pressure angle, and bore.",
+      "when_to_use": "Parallel-axis power transmission with another gear of the same module.",
+      "factory": "power_transmission:spur_gear",
+      "parameters": {
+        "module": {"kind": "number", "default": 2.0, "minimum": 0.2, "maximum": 20.0, "units": "mm/tooth"},
+        "tooth_count": {"kind": "integer", "default": 24, "minimum": 6, "maximum": 200, "units": "teeth"},
+        "pressure_angle": {"kind": "number", "default": 20.0, "minimum": 14.5, "maximum": 30.0, "units": "degree"},
+        "thickness": {"kind": "number", "default": 10.0, "minimum": 0.5, "maximum": 100.0, "units": "mm"},
+        "bore_diameter": {"kind": "number", "default": 8.0, "minimum": 0.5, "maximum": 100.0, "units": "mm"},
+        "root_fillet": {"kind": "number", "default": 0.2, "minimum": 0.0, "maximum": 3.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "pitch_axis", "position": "gear centre on Z; pitch diameter is module times tooth_count", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "shaft_bore", "position": "through cylindrical bore"}, {"id": "side_face", "position": "Z=0 gear side", "normal": [0, 0, -1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('gear.spur', module=2, tooth_count=24, bore_diameter=8)"
+    },
+    {
+      "id": "enclosure.project_box",
+      "summary": "Open-top rectangular enclosure with independent wall and floor thickness.",
+      "when_to_use": "Electronics housings and trays that receive a separate lid.",
+      "factory": "mechanical:project_box",
+      "parameters": {
+        "length": {"kind": "number", "default": 80.0, "minimum": 10.0, "maximum": 500.0, "units": "mm"},
+        "width": {"kind": "number", "default": 50.0, "minimum": 10.0, "maximum": 500.0, "units": "mm"},
+        "height": {"kind": "number", "default": 25.0, "minimum": 3.0, "maximum": 300.0, "units": "mm"},
+        "wall": {"kind": "number", "default": 2.5, "minimum": 0.4, "maximum": 20.0, "units": "mm"},
+        "base": {"kind": "number", "default": 2.5, "minimum": 0.4, "maximum": 20.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "floor_centre", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "bottom", "position": "Z=0", "normal": [0, 0, -1]}, {"id": "lid_rim", "position": "Z=height", "normal": [0, 0, 1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('enclosure.project_box', length=80, width=50, height=25)"
+    },
+    {
+      "id": "hinge.butt",
+      "summary": "Three-knuckle butt hinge with two drilled leaves and a separate pin.",
+      "when_to_use": "A parametric hinge assembly or clearance study around a Y-axis pivot.",
+      "factory": "mechanical:butt_hinge",
+      "parameters": {
+        "leaf_length": {"kind": "number", "default": 40.0, "minimum": 12.0, "maximum": 300.0, "units": "mm"},
+        "leaf_width": {"kind": "number", "default": 15.0, "minimum": 5.0, "maximum": 100.0, "units": "mm"},
+        "thickness": {"kind": "number", "default": 1.5, "minimum": 0.4, "maximum": 10.0, "units": "mm"},
+        "pin_diameter": {"kind": "number", "default": 4.0, "minimum": 1.0, "maximum": 30.0, "units": "mm"},
+        "hole_diameter": {"kind": "number", "default": 3.5, "minimum": 0.5, "maximum": 30.0, "units": "mm"},
+        "gap": {"kind": "number", "default": 1.0, "minimum": 0.1, "maximum": 20.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "pivot_axis", "position": "X=0, Z=pin_diameter, along Y", "direction": [0, 1, 0]}],
+      "mating_faces": [{"id": "leaf_mounting_faces", "position": "leaf undersides at Z=0", "normal": [0, 0, -1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('hinge.butt', leaf_length=40, leaf_width=15)"
+    },
+    {
+      "id": "snap_fit.cantilever",
+      "summary": "Anchored cantilever snap arm with triangular lead-in and vertical catch.",
+      "when_to_use": "Printable or moulded retention features; validate strain for the material.",
+      "factory": "mechanical:cantilever_snap_fit",
+      "parameters": {
+        "length": {"kind": "number", "default": 30.0, "minimum": 5.0, "maximum": 200.0, "units": "mm"},
+        "width": {"kind": "number", "default": 8.0, "minimum": 1.0, "maximum": 100.0, "units": "mm"},
+        "thickness": {"kind": "number", "default": 2.0, "minimum": 0.4, "maximum": 20.0, "units": "mm"},
+        "hook_height": {"kind": "number", "default": 4.0, "minimum": 0.8, "maximum": 40.0, "units": "mm"},
+        "hook_depth": {"kind": "number", "default": 3.0, "minimum": 0.5, "maximum": 40.0, "units": "mm"},
+        "base_length": {"kind": "number", "default": 8.0, "minimum": 1.0, "maximum": 100.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "anchor_centre", "position": "X=-base_length/2, Y=0, Z=0", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "anchor_bottom", "position": "Z=0", "normal": [0, 0, -1]}, {"id": "catch_face", "position": "X=length vertical hook face", "normal": [1, 0, 0]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('snap_fit.cantilever', length=30, hook_height=4)"
+    },
+    {
+      "id": "clip.c_ring",
+      "summary": "Open C-shaped retaining clip with radial spring section and lug holes.",
+      "when_to_use": "Removable shaft retention where an open ring can spring over the shaft.",
+      "factory": "mechanical:c_clip",
+      "parameters": {
+        "shaft_diameter": {"kind": "number", "default": 10.0, "minimum": 1.0, "maximum": 200.0, "units": "mm"},
+        "radial_width": {"kind": "number", "default": 2.0, "minimum": 0.5, "maximum": 30.0, "units": "mm"},
+        "thickness": {"kind": "number", "default": 1.5, "minimum": 0.2, "maximum": 20.0, "units": "mm"},
+        "gap_angle": {"kind": "number", "default": 45.0, "minimum": 5.0, "maximum": 119.0, "units": "degree"},
+        "lug_hole_diameter": {"kind": "number", "default": 1.2, "minimum": 0.3, "maximum": 20.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "shaft_axis", "position": "ring centre on Z", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "lower_face", "position": "Z=0 annular face", "normal": [0, 0, -1]}, {"id": "shaft_seat", "position": "inner cylindrical face"}],
+      "example": "from haskap_cad_blocks import create\nshape = create('clip.c_ring', shaft_diameter=10, gap_angle=45)"
+    },
+    {
+      "id": "standoff.hex",
+      "summary": "Hex female-female standoff with a smooth through bore.",
+      "when_to_use": "Spacing circuit boards or plates while allowing wrench restraint.",
+      "factory": "mechanical:hex_standoff",
+      "parameters": {
+        "across_flats": {"kind": "number", "default": 8.0, "minimum": 2.0, "maximum": 100.0, "units": "mm"},
+        "length": {"kind": "number", "default": 20.0, "minimum": 1.0, "maximum": 300.0, "units": "mm"},
+        "bore_diameter": {"kind": "number", "default": 3.2, "minimum": 0.5, "maximum": 80.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "lower_bore", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}, {"id": "upper_bore", "position": "[0,0,length]", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "lower_face", "position": "Z=0", "normal": [0, 0, -1]}, {"id": "upper_face", "position": "Z=length", "normal": [0, 0, 1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('standoff.hex', across_flats=8, length=20)"
+    },
+    {
+      "id": "profile.l",
+      "summary": "Equal- or unequal-leg solid L angle with constant wall thickness.",
+      "when_to_use": "Structural angle, brackets, and frame edges extruded along Z.",
+      "factory": "profiles:l_profile",
+      "parameters": {
+        "length": {"kind": "number", "default": 100.0, "minimum": 1.0, "maximum": 3000.0, "units": "mm"},
+        "leg_a": {"kind": "number", "default": 30.0, "minimum": 2.0, "maximum": 500.0, "units": "mm"},
+        "leg_b": {"kind": "number", "default": 30.0, "minimum": 2.0, "maximum": 500.0, "units": "mm"},
+        "thickness": {"kind": "number", "default": 3.0, "minimum": 0.3, "maximum": 50.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "outside_corner_start", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "outside_a", "position": "Y=0", "normal": [0, -1, 0]}, {"id": "outside_b", "position": "X=0", "normal": [-1, 0, 0]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('profile.l', length=100, leg_a=30, leg_b=40)"
+    },
+    {
+      "id": "profile.t",
+      "summary": "Solid T section with centred flange and independent web dimensions.",
+      "when_to_use": "Stiffeners, mullions, and fabricated structural members.",
+      "factory": "profiles:t_profile",
+      "parameters": {
+        "length": {"kind": "number", "default": 100.0, "minimum": 1.0, "maximum": 3000.0, "units": "mm"},
+        "flange_width": {"kind": "number", "default": 40.0, "minimum": 2.0, "maximum": 500.0, "units": "mm"},
+        "flange_thickness": {"kind": "number", "default": 4.0, "minimum": 0.3, "maximum": 50.0, "units": "mm"},
+        "web_height": {"kind": "number", "default": 40.0, "minimum": 1.0, "maximum": 500.0, "units": "mm"},
+        "web_thickness": {"kind": "number", "default": 4.0, "minimum": 0.3, "maximum": 50.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "web_tip_start", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "flange_top", "position": "Y=web_height+flange_thickness", "normal": [0, 1, 0]}, {"id": "web_tip", "position": "Y=0", "normal": [0, -1, 0]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('profile.t', length=100, flange_width=40)"
+    },
+    {
+      "id": "profile.u",
+      "summary": "Solid constant-thickness U channel with two equal side flanges.",
+      "when_to_use": "Channels, tracks, frame rails, and edge protection.",
+      "factory": "profiles:u_profile",
+      "parameters": {
+        "length": {"kind": "number", "default": 100.0, "minimum": 1.0, "maximum": 3000.0, "units": "mm"},
+        "width": {"kind": "number", "default": 40.0, "minimum": 2.0, "maximum": 500.0, "units": "mm"},
+        "height": {"kind": "number", "default": 25.0, "minimum": 1.0, "maximum": 500.0, "units": "mm"},
+        "thickness": {"kind": "number", "default": 3.0, "minimum": 0.3, "maximum": 50.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "web_outside_start", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "web_outside", "position": "Y=0", "normal": [0, -1, 0]}, {"id": "channel_floor", "position": "Y=thickness", "normal": [0, 1, 0]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('profile.u', length=100, width=40, height=25)"
+    },
+    {
+      "id": "profile.box",
+      "summary": "Open-ended rectangular hollow structural section.",
+      "when_to_use": "Lightweight frame members and enclosures with a hollow constant section.",
+      "factory": "profiles:box_profile",
+      "parameters": {
+        "length": {"kind": "number", "default": 100.0, "minimum": 1.0, "maximum": 3000.0, "units": "mm"},
+        "width": {"kind": "number", "default": 40.0, "minimum": 2.0, "maximum": 500.0, "units": "mm"},
+        "height": {"kind": "number", "default": 25.0, "minimum": 2.0, "maximum": 500.0, "units": "mm"},
+        "wall": {"kind": "number", "default": 2.0, "minimum": 0.3, "maximum": 50.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "section_axis_start", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "lower_end_annulus", "position": "Z=0", "normal": [0, 0, -1]}, {"id": "upper_end_annulus", "position": "Z=length", "normal": [0, 0, 1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('profile.box', length=100, width=40, height=25)"
+    },
+    {
+      "id": "pipe.elbow_90",
+      "summary": "Hollow smooth 90-degree elbow with circular bore and constant wall.",
+      "when_to_use": "Routing equal-diameter pipe between perpendicular +X and +Y runs.",
+      "factory": "pipe_fittings:elbow_90",
+      "parameters": {
+        "outside_diameter": {"kind": "number", "default": 20.0, "minimum": 2.0, "maximum": 500.0, "units": "mm"},
+        "wall": {"kind": "number", "default": 2.0, "minimum": 0.2, "maximum": 50.0, "units": "mm"},
+        "centreline_radius": {"kind": "number", "default": 30.0, "minimum": 1.0, "maximum": 1000.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "x_port", "position": "[centreline_radius,0,0]", "direction": [-1, 0, 0]}, {"id": "y_port", "position": "[0,centreline_radius,0]", "direction": [0, -1, 0]}],
+      "mating_faces": [{"id": "x_port_annulus", "position": "X=centreline_radius", "normal": [1, 0, 0]}, {"id": "y_port_annulus", "position": "Y=centreline_radius", "normal": [0, 1, 0]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('pipe.elbow_90', outside_diameter=20, centreline_radius=30)"
+    },
+    {
+      "id": "pipe.tee",
+      "summary": "Hollow equal tee with an X run and perpendicular +Z branch.",
+      "when_to_use": "Branching equal-diameter pipe with a continuous internal flow path.",
+      "factory": "pipe_fittings:tee",
+      "parameters": {
+        "outside_diameter": {"kind": "number", "default": 20.0, "minimum": 2.0, "maximum": 500.0, "units": "mm"},
+        "wall": {"kind": "number", "default": 2.0, "minimum": 0.2, "maximum": 50.0, "units": "mm"},
+        "run_length": {"kind": "number", "default": 60.0, "minimum": 5.0, "maximum": 1000.0, "units": "mm"},
+        "branch_length": {"kind": "number", "default": 35.0, "minimum": 2.0, "maximum": 1000.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "run_axis", "position": "Y=0, Z=0 along X", "direction": [1, 0, 0]}, {"id": "branch_port", "position": "[0,0,branch_length]", "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "run_port_annuli", "position": "X=+/-run_length/2", "normal": [1, 0, 0]}, {"id": "branch_port_annulus", "position": "Z=branch_length", "normal": [0, 0, 1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('pipe.tee', outside_diameter=20, run_length=60)"
+    },
+    {
+      "id": "knob.fluted",
+      "summary": "Cylindrical hand knob with longitudinal finger flutes and shaft bore.",
+      "when_to_use": "Manual adjustment of a shaft where a scalloped grip is useful.",
+      "factory": "mechanical:fluted_knob",
+      "parameters": {
+        "diameter": {"kind": "number", "default": 30.0, "minimum": 5.0, "maximum": 300.0, "units": "mm"},
+        "height": {"kind": "number", "default": 18.0, "minimum": 2.0, "maximum": 200.0, "units": "mm"},
+        "bore_diameter": {"kind": "number", "default": 6.0, "minimum": 1.0, "maximum": 100.0, "units": "mm"},
+        "flutes": {"kind": "integer", "default": 12, "minimum": 3, "maximum": 64, "units": "count"},
+        "flute_depth": {"kind": "number", "default": 1.2, "minimum": 0.2, "maximum": 20.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "shaft_axis", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "bottom", "position": "Z=0", "normal": [0, 0, -1]}, {"id": "shaft_bore", "position": "coaxial through bore"}],
+      "example": "from haskap_cad_blocks import create\nshape = create('knob.fluted', diameter=30, flutes=12)"
+    },
+    {
+      "id": "pulley.v_belt",
+      "summary": "Revolved single-V-groove pulley with a through shaft bore.",
+      "when_to_use": "Belt drives where groove root, width, and shaft interface must be explicit.",
+      "factory": "power_transmission:v_belt_pulley",
+      "parameters": {
+        "outside_diameter": {"kind": "number", "default": 60.0, "minimum": 8.0, "maximum": 1000.0, "units": "mm"},
+        "width": {"kind": "number", "default": 16.0, "minimum": 2.0, "maximum": 300.0, "units": "mm"},
+        "groove_width": {"kind": "number", "default": 10.0, "minimum": 1.0, "maximum": 200.0, "units": "mm"},
+        "groove_depth": {"kind": "number", "default": 5.0, "minimum": 0.5, "maximum": 100.0, "units": "mm"},
+        "bore_diameter": {"kind": "number", "default": 10.0, "minimum": 1.0, "maximum": 300.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "shaft_axis", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "shaft_bore", "position": "coaxial through bore"}, {"id": "side_faces", "position": "Z=+/-width/2", "normal": [0, 0, 1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('pulley.v_belt', outside_diameter=60, groove_depth=5)"
+    },
+    {
+      "id": "heat_sink.straight_fins",
+      "summary": "Connected rectangular heat-sink base with evenly spaced straight fins.",
+      "when_to_use": "Passive cooling layouts and extruded aluminium heat-sink envelopes.",
+      "factory": "fabrication:straight_fin_heat_sink",
+      "parameters": {
+        "width": {"kind": "number", "default": 60.0, "minimum": 5.0, "maximum": 1000.0, "units": "mm"},
+        "depth": {"kind": "number", "default": 40.0, "minimum": 2.0, "maximum": 1000.0, "units": "mm"},
+        "base_thickness": {"kind": "number", "default": 4.0, "minimum": 0.5, "maximum": 100.0, "units": "mm"},
+        "fin_count": {"kind": "integer", "default": 8, "minimum": 1, "maximum": 64, "units": "count"},
+        "fin_thickness": {"kind": "number", "default": 1.5, "minimum": 0.2, "maximum": 30.0, "units": "mm"},
+        "fin_height": {"kind": "number", "default": 20.0, "minimum": 1.0, "maximum": 300.0, "units": "mm"}
+      },
+      "mounting_points": [{"id": "base_centre", "point_mm": [0, 0, 0], "direction": [0, 0, 1]}],
+      "mating_faces": [{"id": "thermal_base", "position": "Z=0", "normal": [0, 0, -1]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('heat_sink.straight_fins', width=60, fin_count=8)"
+    },
+    {
+      "id": "bracket.sheet_metal_l",
+      "summary": "Constant-thickness L bracket with drilled holes in both legs.",
+      "when_to_use": "Right-angle mounting and fabrication layouts; the inside bend is sharp.",
+      "factory": "fabrication:sheet_metal_l_bracket",
+      "parameters": {
+        "width": {"kind": "number", "default": 40.0, "minimum": 5.0, "maximum": 500.0, "units": "mm"},
+        "leg_length": {"kind": "number", "default": 35.0, "minimum": 3.0, "maximum": 500.0, "units": "mm"},
+        "leg_height": {"kind": "number", "default": 35.0, "minimum": 3.0, "maximum": 500.0, "units": "mm"},
+        "thickness": {"kind": "number", "default": 2.0, "minimum": 0.3, "maximum": 30.0, "units": "mm"},
+        "hole_diameter": {"kind": "number", "default": 5.0, "minimum": 0.5, "maximum": 100.0, "units": "mm"},
+        "hole_count": {"kind": "integer", "default": 2, "minimum": 1, "maximum": 10, "units": "holes per leg"}
+      },
+      "mounting_points": [{"id": "base_hole_pattern", "position": "X=0.15*leg_length, distributed across Y"}, {"id": "upright_hole_pattern", "position": "Z=0.65*leg_height, distributed across Y"}],
+      "mating_faces": [{"id": "base_bottom", "position": "Z=0", "normal": [0, 0, -1]}, {"id": "upright_outside", "position": "X=-leg_length/2", "normal": [-1, 0, 0]}],
+      "example": "from haskap_cad_blocks import create\nshape = create('bracket.sheet_metal_l', width=40, hole_count=2)"
+    }
+  ]
+}

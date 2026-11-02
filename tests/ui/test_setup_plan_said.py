@@ -3,8 +3,8 @@
 #   Start needs.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# A report the planner proposed as Research and preparation alone: the recommendation
-# says it runs as Evidence-based research, and the Workflows card of Research and
+# A report the planner proposed as Plan a change alone: the recommendation
+# says it runs as Research from sources, and the Workflows card of Research and
 # preparation says so too.
 # Connections are simulated (the world of tests/ui/test_stack_ui.py); nothing runs and
 # no model request is made. HASKAP_TEST_SHOTS names a directory for screenshots
@@ -67,8 +67,8 @@ READY = """await until(() => document.getElementById('start') && document.queryS
   await new Promise(r => setTimeout(r, 800)); return 1"""
 
 
-# A recommendation of Research and preparation alone becomes Evidence-based research
-# with its note, and the Workflows card of Research and preparation says how it runs (with
+# A recommendation of Plan a change alone becomes Research from sources
+# with its note, and the Workflows card of Plan a change says how it runs (with
 # Use helpers too: its helpers are an option of the same workflow, not a workflow of their own).
 @pytest.mark.parametrize("size", ["desktop"])
 def test_research_alone_is_said_to_run_as_evidence_research(world, tmp_path, size):  # noqa: F811
@@ -97,5 +97,5 @@ def test_research_alone_is_said_to_run_as_evidence_research(world, tmp_path, siz
         assert page.errors == [], page.errors
     finally:
         page.close()
-    assert any("runs as Evidence-based research" in n for n in notes), notes
+    assert any("runs as Research from sources" in n for n in notes), notes
     assert card == team.REPORT_ALONE, card

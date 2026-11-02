@@ -91,6 +91,10 @@ class ProfileDef:
     # description); the purpose when it has none. The purpose is what the Task Planner and
     # Designer read.
     description: str = ""
+    # Interactive and helper profiles declare these here; catalogue profiles use their YAML.
+    downloads: str = "open"
+    communication: str = "handoffs"
+    interrupts: str = "silent"
 
     # Returns the definition for the page (every field except variant_of).
     def view(self) -> dict:
@@ -114,7 +118,8 @@ class ProfileDef:
 # reviewer-architecture, lead-reviewer, reviewer-helper. Designer sits with
 # spec and planner (Planning): Haskap's other interactive, chat-based agent.
 ORDER = ("spec", "planner", "designer", "research", "lead-researcher", "research-helper",
-         "builder", "lead-builder", "builder-helper", "documentation", "reviewer-security",
+         "builder", "lead-builder", "builder-helper", "documentation", "author", "illustrator",
+         "reviewer-security",
          "reviewer-architecture", "lead-reviewer", "reviewer-helper", "evaluator", "coordinator",
          "dependency-check", "escalation", "test-engineer", "browser-acceptance",
          "visual-inspector",
@@ -138,7 +143,7 @@ _HELPERS = (
 # every proposal; the person approves it before it is saved.
 _DESIGNER = ProfileDef("designer", "Designer", "Designs a workflow with you in a conversation "
                        "and drafts an agent's text. You approve what is saved.",
-                       "synthesizer", group="Planning", mode="interactive")
+                       "synthesizer", group="Planning", mode="interactive", interrupts="asks")
 # Haskap's own helpers, by profile id: (the profile of the agent each works for, its
 # definition, the model requests one of its calls may make). No person configures one and no
 # list shows one (neither PROFILES nor BY_ID has them; definition finds them): each runs on the
@@ -165,7 +170,8 @@ def _derive(cat) -> tuple[ProfileDef, ...]:
     out: list[ProfileDef] = []
     for p in cat.profiles.values():
         out.append(ProfileDef(p.id, p.name, p.purpose, p.role, needs=tuple(p.model.needs),
-                              group=p.group,
+                              group=p.group, downloads=p.downloads,
+                              communication=p.communication, interrupts=p.interrupts,
                               mode="interactive" if p.availability == "before" else "unattended"))
     helpers_of = {lead: hid for hid, _n, _p, lead, _g in _HELPERS}
     for v in cat.variants.values():
@@ -196,8 +202,8 @@ def _derive(cat) -> tuple[ProfileDef, ...]:
                               work_kind=c.work_kind, side=c.side,
                               capabilities=tuple(c.capabilities), template=c.template,
                               description=c.description))
-    out += [ProfileDef(hid, name, purpose, "helper", helper=True, group=group)
-            for hid, name, purpose, _lead, group in _HELPERS]
+    out += [ProfileDef(hid, name, purpose, "helper", helper=True, group=group, variant_of=lead)
+            for hid, name, purpose, lead, group in _HELPERS]
     out += [_DESIGNER]
     rank = {g: i for i, g in enumerate(GROUPS)}
     return tuple(sorted(out, key=lambda d: (ORDER.index(d.id) if d.id in ORDER else len(ORDER),
@@ -425,9 +431,22 @@ def settings() -> dict:
     return dict(s) if isinstance(s, dict) else {}
 
 
+# The supervisor's handoff of the person's reviewer-routing choice to a sandboxed run,
+# whose configuration folder is hidden. Only this boolean crosses the boundary.
+SPREAD_REVIEWERS_ENV = "HASKAP_SPREAD_REVIEWERS"
+
+
 # Returns whether the person chose to spread reviewers across connections (default False).
 def spread_reviewers() -> bool:
+    handed = os.environ.get(SPREAD_REVIEWERS_ENV)
+    if handed in ("0", "1"):
+        return handed == "1"
     return bool(settings().get("spread_reviewers", False))
+
+
+# Returns the current choice for SPREAD_REVIEWERS_ENV.
+def spread_reviewers_handoff() -> str:
+    return "1" if spread_reviewers() else "0"
 
 
 # Sets the spread-reviewers choice, preserving every profile and other setting.
@@ -587,11 +606,13 @@ def clear(profile_id: str) -> bool:
 #   entry not eligible now, "skip"), "status" and "effective" (None when nothing is saved).
 # Errors: KeyError for an unknown profile id.
 def view(profile_id: str, rts=None) -> dict:
+    from harness.catalog import agent_settings
     from harness.providers import availability
 
     d = BY_ID[profile_id]
     cfg = get(profile_id)
-    out = {**d.view(), "saved": cfg.view() if cfg else None, "chain": []}
+    out = {**d.view(), "saved": cfg.view() if cfg else None, "chain": [],
+           "agent_settings": agent_settings.profile_view(profile_id)}
     if cfg:
         for i, sel in enumerate(cfg.chain()):
             a = availability.of(sel, d.needs, profile=profile_id, rts=rts)

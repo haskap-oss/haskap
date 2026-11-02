@@ -1043,16 +1043,20 @@ def check_slot_invocation(
 
 # Requires every configured gate rule to have produced a finding in the run's gate events:
 #   each required check, the denylist, diff size and consensus rules, human approval when
-#   required, and protected_files when a planned ticket has protected inputs.
+#   required, and protected_files when a planned ticket has protected inputs. The consensus
+#   rule only where shared code review was due: a gate recorded with reviewed false (the
+#   artifact kinds declare other reviewers) has no reviewer consensus.
 # Returns: A gate-rule-not-evaluated violation per missing rule; [] when no gate finding was
 #   recorded at all (the run ended before the gate).
 def check_limits_evaluated(
     config: PipelineConfig, audit: Sequence[Mapping]
 ) -> list[Violation]:
     evaluated: set[str] = set()
+    reviewed = False
     for e in audit:
         if e.get("event") != "gate":
             continue
+        reviewed = reviewed or e.get("reviewed", True) is not False
         for f in e.get("findings") or []:
             name = f.get("check") if isinstance(f, Mapping) else None
             if name:
@@ -1064,8 +1068,9 @@ def check_limits_evaluated(
         return []
 
     expected = {f"required_check:{n}" for n in config.gate.required_checks}
-    expected |= {"denylist_paths", "max_diff_files", "max_diff_lines",
-                 "reviewer_consensus"}
+    expected |= {"denylist_paths", "max_diff_files", "max_diff_lines"}
+    if reviewed:
+        expected.add("reviewer_consensus")
     if config.gate.require_human_approval:
         expected.add("human_approval")
     # A ticket with protected inputs (Ticket.protected_files, recorded in the

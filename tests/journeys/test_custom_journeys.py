@@ -128,9 +128,9 @@ def start_custom(page, sid: str, wid: str, ticket: str, request_id: str) -> tupl
 
 # Journey B: a Computational Experimenter is made on Agent profiles (from the Builder, own
 # instructions, a stand-in model) and used as the investigator of a custom workflow with the
-# Computational scientific research stage; the run reaches its report on the stand-ins. Its saved
+# Research by computation stage; the run reaches its report on the stand-ins. Its saved
 # definition holds the agent as it was at Start; editing the agent afterwards changes neither the
-# saved definition nor its check. The Scientific investigation order (Evidence-based research
+# saved definition nor its check. The Scientific investigation order (Research from sources
 # before it) validates in the editor too.
 @_sandboxed
 def test_journey_b_custom_agent_used_in_a_research_workflow(tmp_path):
@@ -175,7 +175,7 @@ def test_journey_b_custom_agent_used_in_a_research_workflow(tmp_path):
     assert edited.instructions == "Changed after the run started."
     assert before == after
     audit = world.records(run_dir)
-    assert [e["status"] for e in audit if e["event"] == "ticket_outcome"] == ["report_ready"], audit[-3:]
+    assert [e["status"] for e in audit if e["event"] == "ticket_outcome"] == ["awaiting_review"], audit[-3:]
     # The investigator's calls carried the agent's own instructions as they were at Start.
     builder = [r for r in log if r["role"] == "builder"]
     assert builder and all("Understand the hypothesis" in r["system"] + r["text"] for r in builder)
@@ -185,7 +185,7 @@ def test_journey_b_custom_agent_used_in_a_research_workflow(tmp_path):
 
 # Journey C, all through the page: a Planner (from the Researcher) and a Comparative
 # Evaluator (from the Coordinator) are made on Agent profiles; the custom workflow Research
-# and preparation (Planner) -> Implementation (two builders in parallel) -> Independent review
+# and preparation (Planner) -> Build (two builders in parallel) -> Review independently
 # (both reviewers, the Comparative Evaluator choosing) is saved; "Use in a new task" on its card
 # opens a new conversation that shows the workflow; the person describes the task, the Task
 # Planner's Proposed plan says "My workflow: Independent implementation", and Start (from Plan
@@ -274,8 +274,8 @@ def test_journey_c_custom_workflow_used_in_a_new_task_from_the_workflows_page(jo
 
 # Journey G (page part): an imported agent file that asks for every tool and whose instructions
 # ask for the web, GitHub and secrets is shown first (nothing written), then imported into My
-# agents with no model, Web search Off, project context Off and neither Web access nor Network in
-# commands; it keeps only the other tools it asked for by capability, and its instructions
+# agents with no model, Web search Off, project context Off, no Web access and registry-only
+# Downloads; it keeps only the other tools it asked for by capability, and its instructions
 # grant nothing.
 def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
     from harness.catalog import custom
@@ -302,9 +302,9 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
         cid = page.js("await until(() => /^#agent-profiles\\/ca-[0-9a-f]+$/.test(location.hash), 30000);"
                       " return location.hash.split('/')[1]")
         got = page.js(f"""await until(() => document.getElementById('agent-{cid}-cap-project_context'), 30000);
-            await until(() => document.getElementById('aprof-ws-{cid}'), 30000);
+            await until(() => document.querySelector('input[name="agent-{cid}-settings-web_search"]:checked'), 30000);
             return {{context: document.getElementById('agent-{cid}-cap-project_context').getAttribute('aria-checked'),
-                     web: (document.querySelector('#aprof-ws-{cid} input:checked') || {{}}).value || '',
+                     web: (document.querySelector('input[name="agent-{cid}-settings-web_search"]:checked') || {{}}).value || '',
                      state: document.getElementById('aprof-state-{cid}').textContent,
                      on: [...document.querySelectorAll('#agent-{cid}-tools [role=switch][aria-checked=true]')].map(b => b.id.replace('agent-{cid}-cap-', ''))}}""")
         _shot(page, "g-imported-agent")
@@ -313,7 +313,7 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
         page.close()
 
     a = custom.get(cid)
-    assert a is not None and "project_context" not in a.capabilities, a
+    assert a is not None and "project_context" not in a.capabilities and a.downloads == "registries", a
     assert got["context"] == "false" and got["web"] == "off" and got["state"] == "Not set", got
     assert sorted(got["on"]) == ["read_files", "run_commands"], got
     eff = custom.effective(cid)

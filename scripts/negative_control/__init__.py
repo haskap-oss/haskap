@@ -1,4 +1,10 @@
 # scripts/negative_control/__init__.py
-# Purpose: Package of the negative-control eval of the review path (corpus, runner, report, checks).
-# Used by: scripts.negative_control.run, scripts.negative_control.mutation and
-#   scripts.negative_control.report (as their package).
+# Purpose: Compatibility entry point for the optional developer tool in dev/tools/negative_control/__init__.py.
+# Used by: Existing development commands and source-checkout tests.
+from pathlib import Path as _DeveloperPath
+
+_developer_source = _DeveloperPath(__file__).resolve().parents[2] / "dev/tools/negative_control/__init__.py"
+if not _developer_source.is_file():
+    raise ImportError("Optional Haskap developer tools are missing. Install the matching DeveloperTools archive into this source folder.")
+__file__ = str(_developer_source)
+exec(compile(_developer_source.read_bytes(), __file__, "exec"), globals(), globals())

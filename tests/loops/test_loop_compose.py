@@ -3,17 +3,17 @@
 #   Haskap's own checks run for real.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# * Measured optimization then Quality refinement: the refinement adopts the
+# * Improve a measured result then Refine against a rubric: the refinement adopts the
 #   optimised candidate and keeps the fixed evaluator as a required check of its
 #   own. Haskap re-measures each version it judges with the pristine evaluator and
 #   its correctness tests; a refined version that loses the speed Measured
 #   optimization reached is not verified and goes back with what Haskap measured;
 #   the version offered meets the target again.
-# * Delegated research and preparation then Long-horizon project: the plan is
+# * Delegated research and preparation then Build in milestones: the plan is
 #   handed on only when the Lead Researcher's plan rests on a helper's finding (the
 #   blueprint_condition the research call records); otherwise nothing after it
 #   starts.
-# * Research and preparation before a loop that takes no plan stays refused before
+# * Plan a change before a loop that takes no plan stays refused before
 #   Start, with that loop's own reason.
 # The world is tests/loops/test_loop_engine.py's unique() speed task (the evaluator
 # times unique() on fixed data) with a README rubric for the refinement: one
@@ -118,8 +118,8 @@ def _agents(repo, *, revise, score=None, confirm=None):
                               "revise": revise})
 
 
-# Runs the composed plan `ids` (Measured optimization, Quality refinement,
-# Independent review by default) with the recording judge.
+# Runs the composed plan `ids` (Improve a measured result, Refine against a rubric,
+# Review independently by default) with the recording judge.
 # Returns: (outcome, audit log).
 def _run(tmp, repo, agents, *, run_id="run-mq1", resumed_from="", seen=None, ids=MO_QR):
     runs = tmp / "runs"
@@ -148,8 +148,8 @@ def _doc_of(run_dir, blueprint: str) -> dict:
 
 # ------------------------------------------------------------------ compiled
 
-# Checks the compiled phases: Measured optimization takes the evaluator and is not
-# final, Quality refinement is final, takes the rubric and keeps the evaluator, and
+# Checks the compiled phases: Improve a measured result takes the evaluator and is not
+# final, Refine against a rubric is final, takes the rubric and keeps the evaluator, and
 # the composition has no issues.
 def test_the_plan_records_that_refinement_keeps_the_fixed_evaluator():
     mo, qr = hw.phases(MO_QR)
@@ -162,7 +162,7 @@ def test_the_plan_records_that_refinement_keeps_the_fixed_evaluator():
     assert not blueprints.compose(MO_QR).issues
 
 
-# Checks that delegated research hands its plan to Long-horizon project, and that
+# Checks that delegated research hands its plan to Build in milestones, and that
 # both research workflows before a loop that takes no plan are refused with that
 # loop's reason.
 def test_delegated_research_hands_its_plan_to_long_horizon_and_others_stay_refused():
@@ -250,7 +250,7 @@ def test_refinement_after_optimisation_keeps_the_evaluator_and_sends_back_a_slow
     assert f and f[0]["blocking"] and "misses the target 0.01" in f[0]["detail"]
     assert "misses the target 0.01" in briefs[1]
     # The final verdict ran on both judged versions; only the fast one passed.
-    # Every verdict of Measured optimization was its own, never the final one.
+    # Every verdict of Improve a measured result was its own, never the final one.
     finals = [c for c, _, fin in seen if fin]
     assert finals == [slow["candidate_id"], fast["candidate_id"]]
     assert {c for c, _, fin in seen if not fin} <= {c["candidate_id"] for c in up["candidates"]}
@@ -351,7 +351,7 @@ def test_a_handoff_that_cannot_keep_the_evaluator_is_a_defect_not_a_free_refinem
     assert out.status == "blocked_external", out
     [h] = lw.lines(log, "loop_handoff")
     assert (h["outcome"], h["defect"]) == ("stopped", True)
-    assert "keeps Measured optimization's evaluator as a required check" in h["reason"]
+    assert "keeps Improve a measured result's evaluator as a required check" in h["reason"]
     assert [e["blueprint"] for e in lw.lines(log, "loop_started")] == ["measured-optimization"]
 
 
@@ -386,7 +386,7 @@ def _delegated(calls: list, *, met: bool):
     return make
 
 
-# Runs delegated research then Long-horizon project, with the condition met or not.
+# Runs delegated research then Build in milestones, with the condition met or not.
 # Returns: (outcome, audit log, agents, research call count list).
 def _run_lh(tmp, *, met: bool, run_id="run-dr1"):
     from harness.decide import ticket_doc
@@ -419,12 +419,12 @@ def test_a_delegated_plan_with_its_helpers_findings_is_handed_to_long_horizon(tm
     assert h["carried"]["delegation"]["met"] is True
     assert h["carried"]["delegation"]["helpers"][0]["agent"] == "research-helper"
     [plan] = [r for r in agents.seen if getattr(r, "state", "") == "plan"]
-    assert "THE PLAN FROM RESEARCH AND PREPARATION WITH HELPERS" in plan.message
+    assert "THE PLAN FROM PLAN A CHANGE" in plan.message
     assert [e["blueprint"] for e in lw.lines(log, "loop_started")] == ["long-horizon"]
 
 
 # Checks that a plan without a helper's finding stops the hand-off as
-# condition_unmet (not a defect), so Long-horizon project never starts.
+# condition_unmet (not a defect), so Build in milestones never starts.
 def test_a_delegated_plan_made_without_a_helper_is_not_handed_on(tmp_path):
     out, log, agents, calls = _run_lh(tmp_path, met=False)
     assert calls == [1]
@@ -432,8 +432,8 @@ def test_a_delegated_plan_made_without_a_helper_is_not_handed_on(tmp_path):
     [h] = lw.lines(log, "loop_handoff")
     assert (h["outcome"], h["defect"], h["upstream_outcome"], h["not_started"]) == (
         "stopped", False, "condition_unmet", ["long-horizon"])
-    assert h["reason"].startswith("Long-horizon project did not start: the plan from Research and "
-                                  "preparation with helpers does not meet the delegated workflow")
+    assert h["reason"].startswith("Build in milestones did not start: the plan from Plan a change "
+                                  "does not meet the delegated workflow")
     assert not lw.lines(log, "loop_started") and not agents.made
 
 

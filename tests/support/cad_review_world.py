@@ -20,19 +20,23 @@ from pathlib import Path
 CLEARANCE = 0.2
 # The candidates' hole radii: a revision makes the hole larger.
 HOLES = (3.5, 4.5)
-SOURCE = '''from smlibpy import Align, Box, Cylinder, Z
+SOURCE = '''from build123d import Align, Axis, Box, Color, Cylinder
 HOLE_R = {hole_r}
 PIN_R = HOLE_R - {clearance}
 base = Box(60, 40, 30, align=Align.MIN)
-base = base.fillet(base.edges().parallel_to(Z), 3.0)
-base = base - Box(56, 36, 30, align=Align.MIN).translate(2, 2, 2)
+base = base.fillet(3.0, base.edges().filter_by(Axis.Z))
+base = base - Box(56, 36, 30, align=Align.MIN).translate((2, 2, 2))
 lid = Box(60, 40, 3, align=Align.MIN)
-lid = lid.fillet(lid.edges().parallel_to(Z), 3.0)
-lid = (lid - Cylinder(HOLE_R, 9).translate(30, 20, 0)).translate(0, 0, 30)
-pin = Cylinder(PIN_R, 12, align=Align.MIN).translate(30 - PIN_R, 20 - PIN_R, 26)
-PARTS = [base.named("base").colored("#e8b024"), lid.named("lid").colored("#5b9bd5"),
-         pin.named("pin").colored("#c0392b")]
+lid = lid.fillet(3.0, lid.edges().filter_by(Axis.Z))
+opening = Cylinder(HOLE_R, 9, align=(Align.CENTER, Align.CENTER, Align.MIN)).translate((30, 20, 0))
+lid = (lid - opening).translate((0, 0, 30))
+pin = Cylinder(PIN_R, 12, align=(Align.CENTER, Align.CENTER, Align.MIN)).translate((30, 20, 26))
+base.label, base.color = "base", Color("#e8b024")
+lid.label, lid.color = "lid", Color("#5b9bd5")
+pin.label, pin.color = "pin", Color("#c0392b")
+PARTS = [base, lid, pin]
 PARAMS = {{"hole_r": HOLE_R, "pin_r": PIN_R}}
+UNITS = "mm"
 ASSEMBLY = {{"name": "enclosure"}}
 '''
 

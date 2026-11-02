@@ -202,7 +202,7 @@ def _cad_steps(tmp_path, repo, agents, *, run_id, judge, resumed_from=""):
     return log
 
 
-# The shape of a real CAD design resume: the run paused at the builder's answer about its repair
+# The shape of a real Design a CAD part resume: the run paused at the builder's answer about its repair
 # commit, and the resume took that build up from the loop journal (no build in this run, no
 # span of the configured builder). The resume records where that candidate is, so its post-run
 # validation, with the builder counted as invoked through the take-up, binds the candidate and
@@ -260,3 +260,19 @@ def test_a_resume_that_took_its_build_up_from_the_journal_is_approvable(tmp_path
                                         postrun.taken_up_slots(two, raw))
     assert {v.invariant for v in got} == {"model-slot-never-invoked"}
     assert "builder-y" in " ".join(v.detail for v in got)
+
+
+# An unreviewed gate (a CAD candidate: no code independent review, so no scrub_verified) names
+# the candidate it judged, and that is the candidate the post-run validation binds; a reviewed
+# gate's commit still comes from its reviews only.
+def test_an_unreviewed_gate_names_the_candidate_it_judged():
+    from harness.record import taken_up_candidate
+
+    build = {"event": "build", "branch": "b-r1", "round": 1, "candidate_id": "candidate-a",
+             "diff_sha256": "d"}
+    gate = {"event": "gate", "round": 1, "branch": "b-r1", "reviewed": False,
+            "commit": "c" * 40, "tree": "t" * 40}
+    j = taken_up_candidate.judged([build, gate])
+    assert (j["how"], j["commit"], j["tree"]) == ("built", "c" * 40, "t" * 40)
+    j = taken_up_candidate.judged([build, {**gate, "reviewed": True}])
+    assert (j["commit"], j["tree"]) == ("", "")

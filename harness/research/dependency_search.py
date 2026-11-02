@@ -10,8 +10,8 @@
 # when the changes it judges add or upgrade a dependency. Under Auto with the kept reason
 # "not needed" the check is then given web search for that call only
 # (search_policy.dependency_auto, read by harness.research.run.RunResearch.tools_for).
-# Profile Off, run Disable and Settings' switch still deny it, and the run's search limit
-# counts its searches. evidence_lines gives the run's searches that name one of the
+# Profile Off and run Disable still deny it, and the run's search limit counts its searches.
+# evidence_lines gives the run's searches that name one of the
 # packages, as untrusted web data.
 
 from __future__ import annotations

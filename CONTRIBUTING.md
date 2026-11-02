@@ -139,6 +139,10 @@ Describe current behaviour only.
 - `docs/catalogue.md` is generated: run `.venv/bin/python scripts/catalogue.py`
   after you change a profile or a workflow (`--check` fails when it is out of
   date).
+- Phase 12 workflow names must be unique, standalone and nonoverlapping, with
+  one distinctive use-this-when line. Do not use dots, colons, "with helpers"
+  or agent names. Variants are options and PARTS, never listed as standalone
+  workflows.
 - A test in `tests/execution/` checks every command in README, CONTRIBUTING
   and `docs/` against the real Makefile and the `harness` argument parser.
 

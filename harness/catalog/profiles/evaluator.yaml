@@ -4,6 +4,9 @@ name: Evaluator
 class: Decide
 group: Review
 executor: pipeline.evaluate
+web_search: "off"
+communication: handoffs
+interrupts: silent
 purpose: Scores work against agreed criteria, such as a rubric or a preregistered rule, on a model family other than its maker's.
 useful_when: In a loop workflow, wherever a judgement cannot be measured mechanically and must not come from the model that did the work.
 runs: Once per judgement a loop workflow asks for (support, critique, interpretation, assessment, rubric scoring, confirmation), each in its own conversation.

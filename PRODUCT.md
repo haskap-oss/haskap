@@ -1,0 +1,29 @@
+# Haskap
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+web
+
+## Product Purpose
+From a conversation to a reviewed repository change, on the user's computer.
+
+## Capabilities and Constraints
+The existing application implements planning, sandboxed agent runs, independent review, provider connections, settings, projects and explicit Git approval controls. The redesign preserves these contracts. Visual preferences affect presentation only; they do not change execution, provider settings, review evidence, approval decisions or Git permissions.
+
+## Confirmed Scope
+One cohesive minimal glass UI is carried across three requested branches. The user requested the actual working interface, Ditto-inspired restraint, and Opal's default typography pairing. Image mockups and competing visual directions are outside the confirmed scope. The user must approve the real UI preview before any push; no push occurs as part of preview work.
+
+## Brand Commitments
+Retain Haskap's existing symbol. Default to locally bundled Geist interface text and Instrument Serif Italic for the wordmark and editorial welcome. The wordmark navigates home while preserving the existing draft behavior. Graphite material supports dark appearances; light defaults remain cool and mineral. Working content and semantic statuses stay legible.
+
+## Local Appearance Preferences
+Settings → Appearance uses a scrollable Visual style carousel and compact Accent, Background, Text and Font rows. Twelve named themes and a universal custom palette apply across the workspace. Legacy split palettes migrate from the active saved appearance; there is no separate palette-mode editor. The authoritative fourteen-choice font catalog is harness/ui/page/00_font_catalog.js, with bundled font files and licenses or explicit system stacks.
+
+Collapsed Advanced contains surface colors, heading typography, reading scale, density, glass/shape controls and optional Aurora/Silk background effects. Custom background brightness selects appropriate material edges and ambient lighting without changing the user's hex values. Preferences save locally in this browser; reset restores source defaults.
+
+Workspace layout is edited directly: hold a noninteractive region for about 550ms or press Control+Shift+Space, then drag a grip or an empty part of a region, or use arrow keys. The workspace reflows during dragging without labeled targets. Done/Escape exits. Welcome and run section orders, sidebar side and composer position persist. Settings has no centralized reorder lists. Text input, selection and scrolling remain available; reduced motion disables jiggle and reduced transparency/forced colors suppress ambient effects.
+
+## Evidence and Preview
+The source is the user-provided Haskap-Mac.zip and the repository checkout. Reference research verified tryditto.com and opal.fashion. scripts/ui_preview.py assembles the actual production frontend with fictional in-memory records: it does not execute agents, connect accounts, call models or change repositories. The working pipeline and read-only review fixtures demonstrate real UI surfaces, with their evidence explicitly synthetic. Offline exports namespace storage to isolate preview preferences. Backend and VM execution remain separate from frontend verification.
+
+Arrangement corner menus let users hide individual presentation regions (welcome sections, run sections, sidebar and composer). Visibility saves locally and restores from Hidden sections in the always-visible header. Hiding preserves data and drafts, never cancels execution or changes approval state.

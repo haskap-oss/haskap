@@ -427,7 +427,7 @@ def test_each_domain_s_study_takes_its_own_stages_and_rests_on_executed_runs(
     study = STUDIES[name]
     out, log, _agents = run_study(monkeypatch, tmp_path, world, name)
     end = lw.lines(log, "loop_outcome")[-1]
-    assert end["kind"] == "completed" and out.status == "report_ready", end
+    assert end["kind"] == "completed" and out.status == "awaiting_review", end
     frozen = json.loads((log.dir / "loop" / "artifacts" / "preregistration.json").read_text())
     assert science.stages(frozen) == study.stages
     path = _path(log)
@@ -515,7 +515,7 @@ def test_a_failed_experiment_is_reported_not_hidden(monkeypatch, tmp_path, world
     assert "failed runs are not reported" in found, found
     assert sum(1 for m in agents.made if m == ("call", "interpret")) == 2
     end = lw.lines(log, "loop_outcome")[-1]
-    assert end["kind"] == "negative_result" and out.status == "report_ready", end
+    assert end["kind"] == "negative_result" and out.status == "awaiting_review", end
     assert "Q1 not answered" in end["detail"] and f"Failed runs: {len(ms)}" in end["detail"]
     rec = json.loads((log.dir / "loop" / "report.json").read_text())["study"]
     assert rec["runs"]["failed"] == len(ms) and rec["questions"][0]["status"] == "not_answered"
@@ -638,7 +638,7 @@ def test_a_run_of_the_former_machine_is_unsupported_and_refused_at_resume(
     run = _earlier_run(runs, with_sha=with_sha)
     loopspec.LoopSpec.model_validate(_former_machine())
     why = run_build.refusal_of(run)
-    assert "an earlier Computational scientific research state machine" in why, why
+    assert "an earlier Research by computation state machine" in why, why
     assert run_build.WORDS in why
     started: list = []
     monkeypatch.setattr(cli, "_config_for", lambda _a: type("C", (), {"runs_root": runs})())

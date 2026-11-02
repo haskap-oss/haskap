@@ -1,6 +1,6 @@
 # How the Workflows page groups and introduces the workflow blueprints in
 # blueprints/ and Haskap's workflows made agent by agent (catalog/workflows/,
-# such as CAD design): the categories in order, each with a title and a
+# such as Design a CAD part): the categories in order, each with a title and a
 # one-sentence blurb, and for each workflow, under exactly one category, a
 # short summary of what it does, what it is best for, its distinctive limits (optional) and,
 # where a sibling is easy to confuse with it, how it differs (optional).
@@ -20,7 +20,7 @@
 # (tests/planning/test_workflow_sections.py).
 categories:
   - id: research
-    title: Research & Science
+    title: Research
     blurb: Answer a question from checked sources or from computations, with a report as the result.
     workflows:
       - id: evidence-research
@@ -34,20 +34,20 @@ categories:
           from: evidence-research
           text: the answer comes from computations it runs, not from published sources.
   - id: build
-    title: Build & Develop
+    title: Build
     blurb: Plan and make a change, from a small fix to a large deliverable, reviewed before your approval.
     workflows:
       - id: prepare
-        summary: A researcher reads the repository and documentation and writes a plan of distinct approaches, with trade-offs and sources.
-        best_for: Options and sources before a non-trivial change, or a plan worth checking with a second model.
-        limits: On its own in a new task, it runs as Evidence-based research.
+        summary: Reads the repository and documentation, then writes distinct implementation approaches with trade-offs and sources.
+        best_for: A non-trivial change whose approach should be planned before building starts.
+        limits: On its own in a new task, it runs as Research from sources; Use helpers is optional.
         differs:
           from: evidence-research
           text: it plans a change and does not check each quotation against its page.
       - id: implement
-        summary: One builder, or two trying different approaches, implements the task and adds tests.
-        best_for: Any change, from a small fix to a larger one with parts that can be built independently.
-        limits: With Use helpers, the first round must integrate at least one helper's change.
+        summary: Builds a change alone, as a coordinated team, or through two independently reviewed approaches.
+        best_for: Small fixes by default, parallel parts as a team, or uncertain approaches through competition.
+        limits: Competing uses two builders; Write tests first adds acceptance tests before building.
       - id: diagnose-repair
         summary: A builder reproduces a defect as a failing test, then repairs it; Haskap checks it fails before, passes after, and breaks no passing test.
         best_for: A reported defect, failing behaviour or crash you can describe.
@@ -70,7 +70,7 @@ categories:
           from: implement
           text: it makes a CAD model with named parts and STEP exports, checked by measurement.
   - id: improve
-    title: Improve & Optimize
+    title: Improve
     blurb: Make work measurably better against a fixed evaluator or a rubric, keeping the best verified version.
     workflows:
       - id: measured-optimization
@@ -88,9 +88,12 @@ categories:
           from: measured-optimization
           text: it scores the criteria of a rubric, some judged by an Evaluator, not one measured number.
   - id: verify
-    title: Evaluate & Verify
-    blurb: Check a change, or the current application, by using it in a browser or testing it for weaknesses.
+    title: Verify
+    blurb: Review a change, exercise the application in a browser, or probe it for weaknesses.
     workflows:
+      - id: independent-review
+        summary: Security and architecture reviewers independently examine each candidate before a coordinator selects or revises it.
+        best_for: A change that needs an independent correctness and security check before approval.
       - id: browser-validation
         summary: Haskap starts the application and a browser agent checks the acceptance criteria by using it.
         best_for: Results a person uses in a web page, and their appearance at more than one screen size.
@@ -102,3 +105,13 @@ categories:
         differs:
           from: browser-validation
           text: it tests for weaknesses and fixes the proven ones, not acceptance criteria in a browser.
+  - id: write
+    title: Write
+    blurb: Turn recorded results into provenance-linked figures, diagrams, papers and reports.
+    workflows:
+      - id: illustrate
+        summary: Renders method diagrams and publication-quality figures from recorded run outputs, with source and data maps.
+        best_for: A recorded result that needs a diagram, chart, confusion matrix or other figure.
+      - id: author-paper
+        summary: Compiles a paper or standalone report from recorded results and figures in a local LaTeX template.
+        best_for: A study or result that needs a standalone paper with traceable numbers and citations.

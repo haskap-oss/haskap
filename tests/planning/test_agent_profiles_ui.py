@@ -242,7 +242,7 @@ def rows(page):
 
 # Selects an agent's overview row with a real click and waits for its editor and address.
 def open_editor(page, profile):
-    page.click(f"#aprow-{profile}")
+    page.click(f"#aprow-{profile} [data-part=profile-who]")
     page.js(f"await until(() => location.hash === '#agent-profiles/{profile}' && document.getElementById('pick-{profile}-0')); return 1")
 
 
@@ -347,9 +347,15 @@ def test_a_deep_link_opens_the_agents_editor_with_focus_on_its_primary(journey, 
 # grouped, the states looking different, nothing scrolling sideways (desktop and phone).
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_the_overview_shows_each_agents_saved_choice_backups_and_state(journey, tmp_path, size):
+    from harness.runtime import agent_profiles as ap
     from tests.support import kimi_standin
 
+    # Saving a key fills empty profiles with the default setup (profile_defaults.
+    # fill_new_connections); those are cleared, so the rows below are only what is saved here.
+    filled_before = set(ap.saved())
     assert call(journey, "POST", "/api/providers/kimi/key", {"key": kimi_standin.PLATFORM_KEY})[1]["ok"]
+    for pid in set(ap.saved()) - filled_before:
+        ap.clear(pid)
     assert call(journey, "PUT", "/api/agent-profiles/builder", {"primary": SOL, "backups": [SONNET, OPUS]})[1]["ok"]
     assert call(journey, "PUT", "/api/agent-profiles/coordinator", {"primary": K3, "backups": [OPUS]})[1]["ok"]
     assert call(journey, "PUT", "/api/agent-profiles/escalation", {"primary": K3, "backups": []})[1]["ok"]
@@ -371,7 +377,8 @@ def test_the_overview_shows_each_agents_saved_choice_backups_and_state(journey, 
               route = r.querySelector('[data-part=profile-route]').getBoundingClientRect(), box = r.getBoundingClientRect();
             const look = id => { const s = getComputedStyle(document.getElementById('aprow-state-' + id));
               return [s.color, s.backgroundColor, s.borderStyle].join(' '); };
-            return {doc: document.documentElement.scrollWidth, win: innerWidth, right: box.right, height: box.height,
+            const tallest = Math.max(...[...r.children].map(c => c.getBoundingClientRect().height));
+            return {doc: document.documentElement.scrollWidth, win: innerWidth, right: box.right, height: box.height, tallest,
                     stacked: route.top >= who.bottom - 1, looks: [look('builder'), look('research'), look('spec')],
                     wide: [...document.querySelectorAll('#profiles-page *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).length}""")
         page.js("document.getElementById('profiles-heading').scrollIntoView(); return 1")
@@ -401,8 +408,10 @@ def test_the_overview_shows_each_agents_saved_choice_backups_and_state(journey, 
     # Nothing usable: the status line says why, once; nothing beside the primary repeats it.
     assert e["avail"] == "Unavailable" and e["first"] == "" and "backup" not in e["note"]
     # Not set: the rest, and nothing chosen for them.
+    unset = {k: r for k, r in initial.items() if k not in ("builder", "coordinator", "escalation")}
     assert all(r["state"] == "empty" and r["chip"] == "Not set" and r["none"] is True and r["badge"] == ""
-               for k, r in initial.items() if k not in ("builder", "coordinator", "escalation"))
+               for r in unset.values()), {k: r for k, r in unset.items() if not (
+                   r["state"] == "empty" and r["chip"] == "Not set" and r["none"] is True and r["badge"] == "")}
     assert all(1 < len(r["purpose"]) < 140 for r in initial.values())
     assert all(not r["primary"].endswith(" · API") for r in initial.values())
     assert all(r["href"] == "#agent-profiles/" + k for k, r in initial.items())
@@ -416,7 +425,9 @@ def test_the_overview_shows_each_agents_saved_choice_backups_and_state(journey, 
     if size == "phone":
         assert layout["stacked"], "on a phone the choices sit under the name, in one column"
     else:
-        assert layout["height"] < 110, "a compact row"
+        # A compact row: as tall as its tallest column and its padding, with no slack (the
+        # state pill and chevron at its end add none).
+        assert layout["height"] <= layout["tallest"] + 24, ("a compact row", layout)
 
 
 # ---------------------------------------------------------------- the editor
@@ -649,12 +660,13 @@ def test_an_agent_is_configured_and_saved_from_the_keyboard_alone(journey, tmp_p
         key(page, "ArrowDown", vk=40, modifiers=1)
         moved_back = [s["name"] for s in shown_chain(page, "lead-builder")]
         key(page, "ArrowUp", vk=38, modifiers=1)
-        # Tab on to Save; Enter saves.
-        for _ in range(12):
+        # Tab on to Save; Enter saves. Agent-setting radio groups add focus stops.
+        for _ in range(40):
             page.press("Tab")
             if active(page) == "aprof-save-lead-builder":
                 break
         at_save = active(page)
+        assert at_save == "aprof-save-lead-builder"
         focus = page.js("const s = getComputedStyle(document.activeElement); return {outline: s.outlineStyle, width: s.outlineWidth}")
         shot(page, "profiles-keyboard-focus-desktop.png", "#profiles-page")
         enter(page)

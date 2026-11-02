@@ -75,6 +75,11 @@ line-length = 88
 # example code kept verbatim: the loop tests apply recorded diffs to them and
 # protect their evaluator and rubric files, so they are not restyled.
 "tests/fixtures/loops/*/repo/**" = ["I001", "PLW1510"]
+# Compatibility entry points: each runs its developer tool's source from dev/tools/ (or the
+# trial template's) with exec, so existing commands and imports keep working.
+"scripts/**" = ["S102"]
+# Executes server.py's own route methods, parsed from the source, to test them in isolation.
+"tests/system/test_checks.py" = ["S102"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

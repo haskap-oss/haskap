@@ -4,6 +4,9 @@ name: Architecture reviewer
 class: Inspect
 group: Review
 executor: pipeline.review.design
+web_search: "off"
+communication: blind
+interrupts: silent
 purpose: Examines the candidate's correctness, structure and maintainability, then reports findings.
 useful_when: Every candidate, in every build workflow.
 runs: Every candidate, every round.

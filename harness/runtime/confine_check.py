@@ -85,6 +85,12 @@ def notify_available() -> bool:
 def problems(site: str) -> list[str]:
     from harness.record.events import MIN_CONFINEMENT
 
+    if sys.platform == 'darwin':
+        from harness.runtime import macos_exec, macos_seatbelt
+        _, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
+        if site == 'browser':
+            return [*found, 'native browser network isolation is not implemented']
+        return [*found, *(git_problems() if site == 'git' else [])]
     if not sys.platform.startswith("linux"):
         return [("this platform is not Linux; Haskap confines agents with Linux's Landlock, "
                 "seccomp and namespaces only")]
@@ -209,6 +215,12 @@ LAST_PROBE = ""
 # Side effects: Creates and removes a temporary directory; starts three processes.
 def probe() -> tuple[str, list[str]]:
     from concurrent.futures import ThreadPoolExecutor
+
+    if sys.platform == 'darwin':
+        from harness.runtime import macos_exec, macos_seatbelt
+        summary, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
+        found = [*found, *git_problems()]
+        return ('', found) if found else (summary, [])
 
     # Every run works on git repositories: a git that cannot keep its
     # protections refuses the run here, before any agent.
@@ -356,6 +368,12 @@ RESTRICTIONS = (
 #   found and "?" when its version cannot be read.
 # Side effects: Runs "bwrap --version" (10 s timeout) when bwrap is found.
 def host() -> dict:
+    if sys.platform == 'darwin':
+        from harness.runtime import macos_exec, macos_seatbelt
+        summary, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
+        return {'system':'macOS', 'kernel':os.uname().release, 'bwrap':'',
+                'landlock':0, 'machine':os.uname().machine, 'seccomp_notify':False,
+                'native_confinement':summary, 'problems':found}
     system = ""
     try:
         for line in Path("/etc/os-release").read_text().splitlines():
@@ -383,6 +401,10 @@ def host() -> dict:
 # matches VERIFIED, the UNVERIFIED platforms and the known RESTRICTIONS.
 def platform_report() -> list[str]:
     h = host()
+    if sys.platform == 'darwin':
+        return [f"this machine: macOS {h['kernel']}, {h['machine']}",
+                h['native_confinement'] or '; '.join(h['problems']),
+                'native open terminal egress and browser isolation remain unavailable']
     same = (h["system"] == VERIFIED["system"] and h["machine"] == VERIFIED["machine"]
             and h["kernel"].startswith(VERIFIED["kernel"] + ".") and h["bwrap"] == VERIFIED["bwrap"]
             and h["landlock"] >= VERIFIED["landlock"])

@@ -582,9 +582,11 @@ async def run_traced_role(
         "stage": str(stage) if stage else None,
         "finished_before": watch.origin_call is not None})
     replayed_sink = replayed_sink if replayed_sink is not None else []
-    # What the call's terminal reaches (harness.runtime.terminal_net): set by
-    # its agent's Network in commands; a helper's never more than its lead's.
+    # What the call's terminal reaches (harness.runtime.terminal_net): the frozen Downloads
+    # value, with legacy Network only for older runs; a helper's never more than its lead's.
     net = _terminal_network(role, research, builder_id, kwargs)
+    approval = _terminal_approval(role, research, builder_id, kwargs, audit)
+    approval.__enter__()
     try:
         call = _chained_call(
             stage=stage, tracer=tracer, ledger=ledger, ticket_id=ticket_id,
@@ -636,6 +638,7 @@ async def run_traced_role(
         gates.HELD.reset(held)
         from harness.runtime import terminal_net as _tnet
 
+        approval.__exit__(None, None, None)
         _tnet.MODE.reset(net)
         if handle:
             await tree.end(handle, error)
@@ -654,27 +657,65 @@ async def run_traced_role(
                 run_python.note_changes(audit, by=label, stage=stage)
 
 
-# Sets this call's terminal network mode (terminal_net.MODE) from whether its agent has
-# Network in commands (terminal_net.network_of of the profile its chain runs as; an agent
-# the call cannot name has none); a helper's is never less strict than its lead's. The
-# run's web search permissions and the agent's Web access do not enter.
-# Returns: the contextvar token that restores the previous mode.
+def _effective_rows(config) -> dict:
+    if isinstance(config, dict):
+        try:
+            params = config["parameters"]
+        except KeyError:
+            params = {}
+        return (config["effective_agent_settings"] if "effective_agent_settings" in config
+                else params.get("effective_agent_settings", {}))
+    return (getattr(config, "effective_agent_settings", {})
+            or getattr(config, "parameters", {}).get("effective_agent_settings", {}) or {})
+
+
+# Sets this call's terminal mode from its frozen Downloads value; only older runs without one
+# use their legacy Network record. A helper's is never less strict than its lead's; app wins.
 def _terminal_network(role: Role, research, builder_id: str | None, kwargs: dict):
     from harness.agents import chain as _chain
     from harness.runtime import terminal_net as _tnet
+    from harness.workflow import composed
 
     helper = role is Role.HELPER
-    agent = (_chain.CURRENT_AGENT.get() if helper else _chain.agent_for(
+    agent = (_chain.CURRENT_AGENT.get() or _chain.agent_for(
         {}, role.value, builder_id=builder_id,
-        builders=getattr(kwargs.get("config"), "builders", ())))
+        builders=getattr(kwargs.get("config"), "builders", ()))) or role.value
     try:
         profile = _chain.calling_profile(role, agent) if agent else ""
     except Exception:  # noqa: BLE001 - an agent whose profile cannot be read opens nothing
         profile = ""
-    # A built-in profile's own Network in commands, as the run kept it at Start.
-    kept = getattr(getattr(research, "policy", None), "permissions", None)
-    own = _tnet.decide(role.value, _tnet.network_of(profile, kept), profile)
+    if _tnet.app_terminal(profile):
+        own = _tnet.APP
+    else:
+        rows = _effective_rows(kwargs.get("config"))
+        slot = agent if agent in rows else composed.slot_id(agent)
+        downloads = str((rows.get(slot) or {}).get("downloads") or "")
+        if downloads in (_tnet.NONE, _tnet.REGISTRIES, _tnet.OPEN):
+            own = downloads
+        else:
+            kept = getattr(getattr(research, "policy", None), "permissions", None)
+            own = _tnet.decide(role.value, _tnet.network_of(profile, kept), profile)
     return _tnet.MODE.set(_tnet.stricter(_tnet.MODE.get() if helper else None, own))
+
+
+# Gives this call its own network-recording and optional host-approval scope.
+def _terminal_approval(role: Role, research, builder_id: str | None, kwargs: dict, audit):
+    from harness.agents import chain as _chain
+    from harness.catalog import agent_settings
+    from harness.runtime import terminal_net as _tnet
+    from harness.workflow import composed
+
+    agent = (_chain.CURRENT_AGENT.get() or _chain.agent_for(
+        {}, role.value, builder_id=builder_id,
+        builders=getattr(kwargs.get("config"), "builders", ()))) or role.value
+    rows = _effective_rows(kwargs.get("config"))
+    slot = agent if agent in rows else composed.slot_id(agent)
+    level = str((rows.get(slot) or {}).get("interrupts") or agent_settings.SILENT)
+    run_dir = getattr(research, "run_dir", None) or getattr(audit, "dir", None)
+    if run_dir is None:
+        return contextlib.nullcontext()
+    return _tnet.recording(run_dir, slot, approve_all=level == agent_settings.APPROVE_ALL,
+                           config=kwargs.get("config"), assignment=str(kwargs.get("message") or ""))
 
 
 # Returns the terminal network fields for the call's RoleStarted record
@@ -3062,12 +3103,22 @@ def make_stages(
             chain_paused = _cont._latest_outcome(
                 Path(config.runs_root) / resumed_from) in ("paused_limit",
                                                            "escalated_request_bound")
-            continues = not paused and any(
+            from harness.record import interruptions
+
+            origin_run = Path(persistence["replay_from"]).parent
+            rows = interruptions.history(origin_run)
+            applied = {r.get("decision_id") for r in rows if r.get("event") == "person_decision_applied"}
+            made = {r.get("id"): r for r in rows if r.get("event") == "person_request"}
+            person_decided = any(r.get("event") == "person_decision"
+                                 and r.get("decision_id") not in applied
+                                 and (made.get(r.get("request_id")) or {}).get("agent")
+                                 in (slot, builder.id, Role.BUILDER.value) for r in rows)
+            continues = person_decided or (not paused and any(
                 _goes_on_from_origin(m, chain_paused) and continuable(
                     role=Role.BUILDER, spec=builder.llm.model_copy(update={"model": m}),
                     response_schema=BuilderOut,
                     identity=identity_of(f"{message}\nBASE {wt.base_ref}"), config=config,
-                    replay_from=persistence.get("replay_from"), agent=slot) for m in models)
+                    replay_from=persistence.get("replay_from"), agent=slot) for m in models))
             if paused or continues:
                 adopt_commit(worktree=wt, commit=origin_commit)
         elif carry:
@@ -3346,8 +3397,9 @@ def make_stages(
         from harness.runtime import run_python
 
         run_python.note_changes(audit, by="before the checks of " + candidate, stage="build")
-        run_python.install_declared(checkout, audit, tree_kind="candidate",
-                                     candidate_id=candidate)
+        run_python.install_declared(
+            checkout, audit, tree_kind="candidate", candidate_id=candidate,
+            approval=run_python.approval_for(config, builder.id, audit.dir))
         # Its dependency set (manifests and lockfiles by digest, what its
         # environment holds, and what of that it declares nowhere) on the
         # record for each build (harness.loop.dep_handoff).

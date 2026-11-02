@@ -91,6 +91,8 @@ class Adapter:
     # A free request that says whether the credential is accepted (a model
     # listing), as a full URL; "" when the provider documents none.
     check_url: str = ""
+    # A separate authenticated check when the model list is public.
+    credential_check_url: str = ""
     key_prefix: int = 3                     # leading characters that name a key's kind
     # How the model client is told to speak to this route: the litellm
     # provider prefix put in front of the model id.
@@ -270,6 +272,15 @@ GLM_API_UNSUPPORTED = "GLM API is no longer supported in Haskap; choose another 
 
 _ADAPTERS: tuple[Adapter, ...] = (
     Adapter(
+        id="openrouter", name="OpenRouter", card="openrouter", card_label="API",
+        protocols=(wire.OPENAI_CHAT,), base_url="https://openrouter.ai/api/v1",
+        env="OPENROUTER_API_KEY", check_url="https://openrouter.ai/api/v1/models",
+        credential_check_url="https://openrouter.ai/api/v1/key", key_prefix=6,
+        extra_headers=(("HTTP-Referer", "https://github.com/haskap-oss/Haskap"),
+                       ("X-OpenRouter-Title", "Haskap")),
+        output_limit_field="max_tokens",
+        notes=("One API key for supported models from several providers; billed by OpenRouter.",)),
+    Adapter(
         id="anthropic", name="Anthropic", card="anthropic", card_label="Anthropic API",
         protocols=(wire.ANTHROPIC,), base_url="https://api.anthropic.com",
         env="ANTHROPIC_API_KEY", auth="x-api-key",
@@ -355,6 +366,7 @@ _ADAPTERS: tuple[Adapter, ...] = (
 CARDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("anthropic", "Anthropic", ()),
     ("openai", "OpenAI", ()),
+    ("openrouter", "OpenRouter", ("Uses your OpenRouter balance and Haskap's approved API spending limit.",)),
     ("kimi", "Kimi", (
         ("Kimi Code and the Kimi Platform are separate accounts with separate keys and billing: "
          "a key for one does not work on the other."),)),
@@ -442,4 +454,8 @@ def client_model(ref: str) -> str:
 # The model family of a reference's adapter, or "" when undeclared.
 def family_of(ref: str) -> str:
     a = adapter_of(ref)
+    if a is not None and a.id == "openrouter":
+        from harness.review.families import model_family
+
+        return model_family(ref)
     return a.family if a is not None else ""

@@ -27,7 +27,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "blueprint_compiler
 STACKS = [
     ["prepare", "implement", "independent-review"],
     ["implement", "independent-review"],
-    # (Revision 14: Visual assessment became Browser validation's appearance option,
+    # (Revision 14: Visual assessment became Test in a browser's appearance option,
     # browser-screenshots; Simulated user journey was removed.)
     ["prepare-delegated", "test-design", "implement-delegated", "browser-validation",
      "browser-screenshots", "independent-review"],
@@ -35,13 +35,13 @@ STACKS = [
     ["prepare-delegated"],
     # Revision 4: loop workflows, alone and stacked.
     ["evidence-research"],
-    # (Evidence-based research before Computational scientific research, and
-    # Long-horizon project before Quality refinement, until revision 9; one
+    # (Research from sources before Research by computation, and
+    # Build in milestones before Refine against a rubric, until revision 9; one
     # loop per new run in revision 10; composed with hand-offs from revision 11.)
-    # (Reproduce a paper or result, stacked before Measured optimization until
+    # (Reproduce a paper or result, stacked before Improve a measured result until
     # revision 9, is retired: a new definition cannot name it.)
     ["measured-optimization", "independent-review"],
-    # Revision 10: Diagnose and repair, alone and with Browser validation.
+    # Revision 10: Fix a bug, alone and with Test in a browser.
     ["diagnose-repair", "independent-review"],
     ["test-design", "diagnose-repair", "browser-validation", "independent-review"],
     ["test-design", "long-horizon", "browser-validation", "independent-review"],
@@ -50,11 +50,14 @@ STACKS = [
     ["evidence-research", "computational-research"],
     ["long-horizon", "quality-refinement", "independent-review"],
     ["evidence-research", "long-horizon", "independent-review"],
-    # Revision 12: Measured optimization before Quality refinement (which keeps
+    # Revision 12: Improve a measured result before Refine against a rubric (which keeps
     # the fixed evaluator), Delegated research and preparation before
-    # Long-horizon project; Quality refinement's revised text.
+    # Build in milestones; Refine against a rubric's revised text.
     ["measured-optimization", "quality-refinement", "independent-review"],
     ["prepare-delegated", "long-horizon", "independent-review"],
+    # Revision 20: Build's team and competing choices also accept tests written first.
+    ["prepare", "test-design", "implement-collaborate", "independent-review"],
+    ["prepare", "test-design", "implement-compete", "independent-review"],
 ]
 
 

@@ -1,0 +1,46 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {EventEmitter}=require('node:events');
+const {LocalBackend,cleanEnvironment,handshake}=require('../local_backend.cjs');
+const record={protocol:1,ok:true,runtime:'native-process',virtual_machine:false,agent_execution:false,url:'http://127.0.0.1:8765',setup_grant:'fixture-grant'};
+function fixture(){
+ const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.exitCode=null;child.kill=signal=>{child.killed=true;child.exitCode=0;process.nextTick(()=>child.emit('close',0));};
+ let command,args,options;
+ const backend=new LocalBackend({python:'/fixture/python',spawnProcess:(c,a,o)=>{command=c;args=a;options=o;return child;},timeout:1000});
+ return{child,backend,get command(){return command;},get args(){return args;},get options(){return options;}};
+}
+test('private startup grant goes only to the canonical loopback destination',()=>{
+ assert.equal(handshake(JSON.stringify(record)),'http://127.0.0.1:8765/#setup=fixture-grant');
+ for(const url of ['https://evil.example/','http://user:secret@127.0.0.1:8765/','http://127.0.0.1:8765/api/meta','http://127.0.0.1:8765/?token=secret'])assert.equal(handshake(JSON.stringify({...record,url})),null);
+ assert.equal(handshake(JSON.stringify({...record,virtual_machine:true})),null);
+ assert.equal(handshake(JSON.stringify({...record,agent_execution:true})),null);
+ const verified={agent_execution:true,conversation_only:false,confinement_verified:true};
+ assert.equal(handshake(JSON.stringify({...record,agent_execution:true,native_capabilities:verified})),'http://127.0.0.1:8765/#setup=fixture-grant');
+ for(const native_capabilities of [{...verified,confinement_verified:false},{...verified,conversation_only:true},{...verified,agent_execution:false}])assert.equal(handshake(JSON.stringify({...record,agent_execution:true,native_capabilities})),null);
+ assert.equal(handshake(JSON.stringify({...record,native_capabilities:verified})),null);
+ assert.throws(()=>handshake(JSON.stringify({...record,setup_grant:'bad#value'})));
+ assert.throws(()=>handshake(JSON.stringify({ok:false,error:'secret'})),error=>!error.message.includes('secret'));
+});
+test('local process has no VM environment or inherited Python injection',()=>{
+ const env=cleanEnvironment({HASKAP_HOME:'/vm',HASKAP_DESKTOP_BACKEND:'lima',PYTHONPATH:'/untrusted',PYTHONSTARTUP:'/untrusted',HOME:'/fixture',PATH:'/untrusted'});
+ assert.equal(env.HOME,'/fixture');assert.equal(env.PYTHONUNBUFFERED,'1');
+ for(const key of ['HASKAP_HOME','HASKAP_DESKTOP_BACKEND','PYTHONPATH','PYTHONSTARTUP'])assert.equal(env[key],undefined);
+ assert(!env.PATH.includes('untrusted'));
+});
+test('real launcher uses explicit data/source paths and readiness, never a shell',async()=>{
+ const f=fixture(),ready=f.backend.start('/source','/native/data');
+ assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],'/source/desktop/native-macos/runtime/launcher.py');
+ assert(f.args.includes('/native/data'));assert(f.args.includes('8765'));assert(!f.args.includes('lima'));
+ f.child.stderr.emit('data',Buffer.from('private diagnostic token'));
+ f.child.stdout.emit('data',Buffer.from(JSON.stringify(record).slice(0,25)));
+ f.child.stdout.emit('data',Buffer.from(JSON.stringify(record).slice(25)+'\n'));
+ assert.equal(await ready,'http://127.0.0.1:8765/#setup=fixture-grant');
+ assert.equal(await f.backend.start('/source','/native/data'),f.backend.url);
+ await f.backend.stop();assert.equal(f.backend.child,null);assert.equal(f.backend.url,null);
+});
+test('failed and oversized startup are refused and only the owned child is stopped',async()=>{
+ for(const output of [JSON.stringify({ok:false,error:'sensitive'})+'\n','x'.repeat(65537)]){
+  const f=fixture(),ready=f.backend.start('/source','/native/data');f.child.stdout.emit('data',Buffer.from(output));
+  await assert.rejects(ready,error=>!error.message.includes('sensitive'));assert.equal(f.child.killed,true);
+ }
+});

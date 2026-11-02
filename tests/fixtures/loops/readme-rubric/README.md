@@ -1,4 +1,4 @@
-# readme-rubric (synthetic loop fixture: Quality refinement)
+# readme-rubric (synthetic loop fixture: Refine against a rubric)
 
 `repo/` is a tiny command line (`greet.py`, flags `--name`, `--times`, `--shout`) with a
 one-line README. `repo/rubric/rubric.yaml` is the protected rubric:

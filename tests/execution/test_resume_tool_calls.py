@@ -187,3 +187,33 @@ def test_a_call_cut_off_while_its_tool_ran_is_not_continued(model, tmp_path, con
     assert not roles_mod.continuable(role=Role.SECURITY_REVIEWER, spec=ModelSpec(model=MODEL),
                                      response_schema=_Out, identity="review the change",
                                      config=config, replay_from=origin)
+
+
+def test_ask_person_pauses_durably_and_resume_delivers_the_recorded_answer(model, tmp_path, config):
+    from harness.record import interruptions, jsonl
+
+    config = config.model_copy(update={"effective_agent_settings": {
+        "security_reviewer": {"communication": "handoffs", "interrupts": "asks", "web_search": "off"}}})
+    origin, own = tmp_path / "old" / "conversations", tmp_path / "new" / "conversations"
+    model["script"] = [("ask_person", {"question": "Continue with the compatible interface?",
+                                      "options": ["yes", "no"]})]
+    with pytest.raises(interruptions.PersonPaused):
+        call(tmp_path, config, Role.SECURITY_REVIEWER, "review the change", store=origin)
+    [made] = interruptions.pending(origin.parent)
+    assert made["question"] == "Continue with the compatible interface?"
+    assert len(model["log"]) == 1
+    decided = interruptions.decide(origin.parent, request_id=made["id"],
+                                   request_sha256=made["sha256"], action="answered",
+                                   key="person-tab", answer="yes")
+    jsonl.append(own.parent / "audit.jsonl", {"event": "run_start", "resumed_from": "old"})
+
+    model["script"] = [ANSWER]
+    out, _ = call(tmp_path, config, Role.SECURITY_REVIEWER, "review the change", store=own,
+                  replay_from=origin, continue_origin=True)
+    assert out.answer == "recorded"
+    assert len(model["log"]) == 2
+    assert "Their decision was: answered. Their answer was: yes" in model["log"][1]["messages"]
+    assert model["log"][1]["messages"].count("review the change") == 1
+    applied = [r for r in interruptions.history(own.parent) if r["event"] == "person_decision_applied"]
+    assert len(applied) == 1 and applied[0]["decision_id"] == decided["decision_id"]
+    assert interruptions.decision_for(own.parent, made["conversation_id"]) is None

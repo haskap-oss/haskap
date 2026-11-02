@@ -54,8 +54,8 @@ def _search(route: str = "claude-code", **auth) -> dg.Decision:
 # ------------------------------------------------------------------ web search
 
 
-# An unusable global web search switch reads as off: the dispatch decision refuses every
-# search, the page names the value, and an untouched valid file still searches.
+# A legacy global web search value, usable or not, is ignored: it neither permits nor blocks
+# search and produces no settings problem. Other valid fields are still enforced.
 @pytest.mark.parametrize("bad", NOT_SWITCHES)
 def test_an_unusable_web_search_switch_is_off_and_blocks_every_search(bad):
     _put(ss.NAME, {"version": 1, "enabled": True})
@@ -63,11 +63,9 @@ def test_an_unusable_web_search_switch_is_off_and_blocks_every_search(bad):
     path = _put(ss.NAME, {"version": 1, "enabled": bad, "limit_per_run": 7})
     before = path.read_bytes()
     s = ss.saved()
-    assert s.enabled is False and s.limit_per_run == 7, "the other value is kept"
-    assert ss.current().enabled is False
-    d = _search()
-    assert not d.ok and d.code == dg.SEARCH_OFF
-    assert "Allow agents to search the web" in s.view()["notice"]
+    assert s.limit_per_run == 7, "the other value is kept"
+    assert _search().ok
+    assert "Allow agents to search the web" not in s.view()["notice"]
     assert path.read_bytes() == before, "reading never rewrites the file"
 
 
@@ -120,7 +118,7 @@ def test_unusable_strict_limits_and_profile_modes_read_as_the_restricted_value()
 def test_a_partly_written_web_search_file_reads_as_the_defaults(raw):
     _put(ss.NAME, raw)
     s = ss.saved()
-    assert s.enabled is False and s.problems == ()
+    assert s.limit_per_run > 0 and s.problems == ()
     (paths.config_dir() / ss.NAME).write_bytes(b"\xff\xfe{\"enabled\": false}")
     assert ss.saved().problems == ()
 

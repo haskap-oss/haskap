@@ -169,6 +169,20 @@ def test_sealed_target_reaches_only_the_started_application(tmp_path):
     assert not _holders(inode), "the sealed namespace outlived the run"
 
 
+# Requests the application's identifying response from outside its namespace. A TCP connect
+# alone cannot prove isolation: an unrelated host service can coincidentally hold the same port.
+OUTSIDE_PROBE = """
+import http.client, json, sys
+try:
+    conn = http.client.HTTPConnection("127.0.0.1", int(sys.argv[1]), timeout=3)
+    conn.request("GET", "/")
+    answer = conn.getresponse().read().decode()
+except (OSError, http.client.HTTPException) as exc:
+    answer = type(exc).__name__
+open(sys.argv[2], "w").write(json.dumps({"answer": answer}))
+"""
+
+
 # Namespace sharing is load-bearing (the mutation "remove the namespace sharing"): a terminal
 # that does NOT join the sealed namespace is on the host's network and cannot reach the
 # application, which is reachable only inside the namespace.
@@ -181,17 +195,16 @@ def test_without_joining_the_namespace_the_terminal_cannot_reach_the_app(tmp_pat
         app_port = int(target.address.split(":")[1])
         report = tmp_path / "r.json"
         probe = tmp_path / "probe.py"
-        probe.write_text(PROBE)
-        targets = [["app", "AF_INET", "127.0.0.1", app_port]]
+        probe.write_text(OUTSIDE_PROBE)
         # The confined terminal, but NOT joined to the sealed namespace: on the host's network,
-        # the application (in the namespace) is unreachable.
-        argv = confine.command([sys.executable, "-I", str(probe), str(report),
-                                 json.dumps(targets)], writable=[tmp_path], net=confine.APP,
-                                app=[target.address])
+        # the application (in the namespace) is unreachable. Another host service may hold the
+        # same port, so check the application's identifying response rather than just connecting.
+        argv = confine.command([sys.executable, "-I", str(probe), str(app_port), str(report)],
+                               writable=[tmp_path], net=confine.APP, app=[target.address])
         subprocess.run(argv, env={"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)},
                        cwd=tmp_path, timeout=90, check=False)
         r = json.loads(report.read_text())
-        assert r["app"] != "connected", r
+        assert r["answer"] != "SEALED-APP-OK", r
     finally:
         target.close()
 

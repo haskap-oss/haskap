@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import socket
+import sys
 import threading
 import time
 import uuid
@@ -1010,6 +1011,9 @@ class Broker:
         if not inside:
             return None
         p = Path(inside)
+        if sys.platform == "darwin" and os.environ.get("HASKAP_NATIVE_WORKFLOWS") == "1":
+            if p.parent.resolve() == self.private_tmp.resolve() and TOOLS_SOCKET.fullmatch(p.name):
+                return p
         if p.parent != Path("/tmp") or not TOOLS_SOCKET.match(p.name):
             raise PlanSessionError(classify.Failure(
                 classify.REFUSED, "refused: a tool server must be a socket in the run's /tmp"))

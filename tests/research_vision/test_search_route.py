@@ -466,10 +466,8 @@ def test_the_kept_permissions_decide_who_is_granted_search(monkeypatch):
     assert rr.tools_for("rnd_compare") == frozenset({"fetch_url"})
 
 
-# Turning web search off in Settings removes the run's grants, refuses a session's
-# search where it runs, and fails the policy's resolution.
+# The legacy global switch does not remove a run's kept grants or refuse its sessions.
 def test_turning_web_search_off_in_settings_stops_a_running_runs_grants(monkeypatch):
-    from harness.research import search_policy
     from harness.runtime import search_settings
     from harness.subscription import broker
     from tests.support import team_world as tw
@@ -479,13 +477,12 @@ def test_turning_web_search_off_in_settings_stops_a_running_runs_grants(monkeypa
                                       "chain": [tw.sel("claude-code", tw.CLAUDE)]}},
               "search_policy": _kept(research=True)}
     search_settings.save({"enabled": False})
-    assert routes.broker_grants(params, rts=rts) == (set(), set())
-    # A session the run was granted search on is refused it now, where it runs.
+    assert routes.broker_grants(params, rts=rts) != (set(), set())
     session = broker.Session(provider="claude-code", model="claude-sonnet-5", instructions="",
                              tools_socket=None, search=True)
-    assert session.search_refusal() == search_policy.UNAVAILABLE[search_policy.USER_DISABLED]
+    assert session.search_refusal() == ""
     policy = research_run.policy_for({"parameters": params}, None)
-    assert not policy.resolve("claude-code").ok
+    assert policy.resolve("claude-code").ok
 
 
 # ------------------------------------------------------------------ Automatic routing

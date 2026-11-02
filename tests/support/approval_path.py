@@ -8,19 +8,19 @@
 # only the providers and the package index are stand-ins:
 # * The Task Planner (Kimi Platform) writes the counter task of tests/support/loop_compose_journeys.py
 #   and its setup: the person's preferred stack, `search_required` and Auto search for the researcher.
-# * Research and preparation's researcher, on the Claude subscription (the pinned Claude Code),
+# * Plan a change's researcher, on the Claude subscription (the pinned Claude Code),
 #   searches with Claude Code's own WebSearch (the Anthropic stand-in answers its web-search request
 #   with one result) and cites that page in its approaches; Haskap hands the plan to Long-horizon
 #   project.
-# * Long-horizon project builds and verifies two milestones and hands its verified candidate to
-#   Quality refinement, which adopts it and revises the README; the revision also pins one new
+# * Build in milestones builds and verifies two milestones and hands its verified candidate to
+#   Refine against a rubric, which adopts it and revises the README; the revision also pins one new
 #   package (requirements.txt, served by the package index stand-in).
 # * The shared final verdict on the final candidate: the acceptance tests, the browser worker in
 #   Chrome (and Haskap's paced replay of its steps), the independent reviews, the dependency check
 #   (satisfied, with a note) and the gate, which fails only on the person's approval. Nothing is
 #   approved.
 # `kill_after_handoff` is the resume variant: the run's process is killed as the hand-off to
-# Quality refinement is recorded; the run page's resume preview gives the work plan, and the
+# Refine against a rubric is recorded; the run page's resume preview gives the work plan, and the
 # resume is started with that plan's digest and a request limit, so the scope guard is armed.
 # NAME: ready | kill-after-handoff | limited | wider.
 
@@ -89,7 +89,7 @@ def planner(s: Seen):
     return say("finish", message="done", **READY)
 
 
-# Research and preparation's researcher on the Claude subscription: one search with Claude Code's
+# Plan a change's researcher on the Claude subscription: one search with Claude Code's
 # own WebSearch, then three approaches, the first citing the page the search returned.
 # State: how many web-search requests it answered and the tool lists it was offered.
 class Researcher:
@@ -210,7 +210,7 @@ def patch_child(w: JourneyWorld, code: str) -> None:
 
 
 # A resume wider than its approved plan: the executor ignores what the lineage
-# finished, so Research and preparation's finished call would be asked again.
+# finished, so Plan a change's finished call would be asked again.
 # The scope guard must pause it before it is sent.
 WIDER = """
 from harness.loop import journal as _journal
@@ -300,7 +300,7 @@ def ready(root: Path, *, limit: int = REQUEST_LIMIT) -> dict:
         raise
 
 
-# Kills the run as the hand-off to Quality refinement is recorded, then starts the resume from
+# Kills the run as the hand-off to Refine against a rubric is recorded, then starts the resume from
 # the run page with its preview's plan and `limit`.
 # Inputs: resume_patch is code injected into the resume's process only.
 # Returns: the world entries plus both runs' ids and directories, the preview, the plan and the

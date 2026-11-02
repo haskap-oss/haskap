@@ -149,7 +149,7 @@ EMPTY_POINT = """
 
 # ------------------------------------------------------------------ drawing
 
-# The run's tabs are Activity, Files, Review and Graph; the Graph tab draws exactly the
+# The run's tabs are Activity, Board, Files, Review and Graph; the Graph tab draws exactly the
 # API's nodes in their recorded states and highlights only connectors into work going on.
 def test_the_graph_tab_draws_the_runs_agents_in_their_recorded_states(served, tmp_path):
     g = _api(served, BUSY)
@@ -165,7 +165,7 @@ def test_the_graph_tab_draws_the_runs_agents_in_their_recorded_states(served, tm
         assert page.errors == [], page.errors
     finally:
         page.close()
-    assert tabs == ["Activity", "Files", "Review", "Graph"]
+    assert tabs == ["Activity", "Board", "Files", "Review", "Graph"]
     by_id = {n["id"]: n for n in g["nodes"]}
     assert set(drawn) == set(by_id)                       # everything recorded, nothing else
     for nid, (state, cls) in drawn.items():

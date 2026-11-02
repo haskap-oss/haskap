@@ -82,6 +82,14 @@ def _version(v: str) -> tuple[int, ...]:
 # The version of the runtime Haskap pins for a subscription connection
 # (config/toolchains.yaml, re-read when the file changes), or "".
 def pinned_runtime(route_id: str) -> str:
+    if route_id == "chatgpt":
+        from harness.subscription import native_codex
+        if native_codex.enabled():
+            return native_codex.VERSION
+    if route_id == "claude-code":
+        from harness.subscription import native_claude
+        if native_claude.enabled():
+            return native_claude.SUPPORTED_VERSION
     tool = RUNTIMES.get(route_id)
     if tool is None:
         return ""

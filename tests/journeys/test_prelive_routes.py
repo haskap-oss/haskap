@@ -8,7 +8,7 @@
 #
 # Pictures: only a model the catalogue records as reading images is ever sent
 # one, and the Task Planner is always one: a Kimi Task Planner (Kimi Platform, or
-# the real Kimi Code CLI) is sent the picture itself. Independent review on a plan: a whole run whose
+# the real Kimi Code CLI) is sent the picture itself. Review independently on a plan: a whole run whose
 # reviewer is on the GLM Coding Plan and builder on the OpenAI API; the verdict
 # counts, the reviewer is of another family and connection, and its runtime saw
 # only the review. No route outside the saved chain: for each plan and API as

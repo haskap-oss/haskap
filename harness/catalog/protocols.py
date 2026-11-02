@@ -29,13 +29,8 @@ _READ, _EDIT, _RUN, _CAD = "read_files", "edit_files", "run_commands", "cad_mode
 # Probe the started app: offered with Run commands, it narrows the agent's terminal to the copy
 # of the application Haskap started (harness.runtime.terminal_net app mode), reached through the
 # run's broker as a confined shell joined to the started application's sealed network namespace;
-# like Network in commands it never makes an agent ineligible, a step that does not offer it only
-# leaves it out. No agent is offered it outside the security-testing workflow.
+# No agent is offered it outside the security-testing workflow.
 _APP = "attack_app"
-# Network in commands: offered with Run commands by every protocol except Documentation
-# (whose terminal has no network); like Web access it never makes an agent ineligible, a
-# step that does not offer it only leaves it out (harness.runtime.terminal_net).
-_NET = "network_commands"
 # The developer tools: Search code and Read git history only read, so they come with Read
 # files; Run tests runs the repository's code, so it comes with Run commands.
 _DEV_READ, _TESTS = frozenset({"code_search", "git_history"}), "run_tests"
@@ -85,10 +80,10 @@ def _lead(p: Protocol, profile: str) -> Protocol:
 
 
 _WRITER = _p("writer", "Writer", "Makes a candidate in its own working copy.", "builder",
-             {_EDIT}, {_READ, _EDIT, _RUN, _TESTS, _NET, _APP, _CAD, _CHARTS, *_COMMON},
+             {_EDIT}, {_READ, _EDIT, _RUN, _TESTS, _APP, _CAD, _CHARTS, *_COMMON},
              does="a writer changes files to make its candidate")
 _REVIEWER = _p("reviewer", "Reviewer", "Judges a candidate from its own copy of it.",
-               "reviewer-security", {_READ}, {_READ, _EDIT, _RUN, _TESTS, _NET, _APP, _CAD, *_COMMON},
+               "reviewer-security", {_READ}, {_READ, _EDIT, _RUN, _TESTS, _APP, _CAD, *_COMMON},
                does="a reviewer reads the work it judges")
 _RESEARCHER = _p("researcher", "Researcher", "Reads the repository and the task and reports.",
                  "research", {_READ}, {_READ, *_COMMON},
@@ -100,7 +95,7 @@ PROTOCOLS: dict[str, Protocol] = {p.id: p for p in (
     _RESEARCHER, _lead(_RESEARCHER, "lead-researcher"),
     _p("helper", "Helper", "Does one assigned part for the agent that leads it, with that "
        "agent's permissions or fewer.", "", {_READ},
-       {_READ, _EDIT, _RUN, _TESTS, _NET, _APP, _CAD, _CHARTS, *_COMMON},
+       {_READ, _EDIT, _RUN, _TESTS, _APP, _CAD, _CHARTS, *_COMMON},
        does="a helper reads the part it is given"),
     _p("coordinator", "Coordinator", "Chooses among candidates from what it is sent.",
        "coordinator", (), {"project_context"},
@@ -113,7 +108,7 @@ PROTOCOLS: dict[str, Protocol] = {p.id: p for p in (
        does="documentation changes Markdown files",
        bounds="Documentation changes Markdown files only"),
     _p("test_engineer", "Test engineer", "Adds tests in its own working copy.",
-       "test-engineer", {_EDIT}, {_READ, _EDIT, _RUN, _TESTS, _NET, *_DEV_READ, "project_context"},
+       "test-engineer", {_EDIT}, {_READ, _EDIT, _RUN, _TESTS, *_DEV_READ, "project_context"},
        does="a test engineer adds test files",
        bounds="a Test engineer adds tests only"),
     _p("browser", "Browser check", "Uses the application under test in a fresh browser.",
@@ -125,9 +120,9 @@ PROTOCOLS: dict[str, Protocol] = {p.id: p for p in (
        does="a visual inspection looks at screenshots",
        bounds="a Visual inspection sees only the screenshots it is given"),
     _p("step_work", "Work step", "Does one assignment of a workflow and hands on what it "
-       "makes.", "", (), {_READ, _EDIT, _RUN, _TESTS, _NET, _APP, _CAD, _CHARTS, *_COMMON}),
+       "makes.", "", (), {_READ, _EDIT, _RUN, _TESTS, _APP, _CAD, _CHARTS, *_COMMON}),
     _p("step_review", "Review step", "Reviews what an earlier step made, without changing it.",
-       "", {_READ}, {_READ, _EDIT, _RUN, _TESTS, _NET, _APP, "cad_view", *_COMMON},
+       "", {_READ}, {_READ, _EDIT, _RUN, _TESTS, _APP, "cad_view", *_COMMON},
        does="a review step reads the work it reviews"),
     *(Protocol(pid, label, "Haskap's own function.", "", frozenset(), frozenset(),
                system_owned=True) for pid, label in (
@@ -141,6 +136,7 @@ SLOT_PROTOCOLS = {
     "builder": "writer", "research": "researcher", "reviewer-security": "reviewer",
     "reviewer-architecture": "reviewer", "coordinator": "coordinator",
     "evaluator": "evaluator", "documentation": "documentation",
+    "author": "writer", "illustrator": "writer",
     "test-engineer": "test_engineer", "browser-acceptance": "browser",
     "visual-inspector": "visual_inspector",
     "spec": "spec", "planner": "planner", "dependency-check": "dependency_check",
@@ -294,7 +290,7 @@ def eligible(agent, protocol_id: str, step_needs=()) -> list[dict]:
         what = p.does[0].upper() + p.does[1:] if p.does else f"A {p.label.lower()} needs it"
         out.append({"field": "capabilities", "blocks": "save",
                     "message": f"{what}; turn on {labels(lacking)} for {name}."})
-    extra = caps - p.offers - WEB - {_NET}
+    extra = caps - p.offers - WEB
     if extra:
         bound = p.bounds or f"a {p.label} cannot have them"
         out.append({"field": "capabilities", "blocks": "save", "message": (

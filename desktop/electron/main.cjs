@@ -1,0 +1,73 @@
+'use strict';
+const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell}=require('electron');
+const path=require('node:path'),fs=require('node:fs');
+const policy=require('./policy.cjs'),runtime=require('./runtime.cjs');
+protocol.registerSchemesAsPrivileged([{scheme:'haskap',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
+let startup=null,workspace=null,busy=false,allowedOrigin=null,logTail='',currentStatus='Ready to start Haskap.';
+const docs={python:'https://www.python.org/downloads/',support:'https://github.com/haskap-oss/Haskap'};
+const source=app.isPackaged?path.join(process.resourcesPath,'Haskap'):path.join(__dirname,'staged','Haskap');
+let nativeRoot=null,backendStarted=false;
+const backend=runtime.backendFor(process.platform,process.env.HASKAP_DESKTOP_BACKEND||'');
+const dataHome=path.join(app.getPath('userData'),'backend-data');
+const requirements=process.platform==='darwin'?'The exact Linux workspace in Electron, with a local Python 3.12+ API and no VM. Install the pinned native runtime first. Agent execution is not yet available: its existing Linux isolation checks remain enforced. Nothing starts until you choose Start Haskap.':process.platform==='win32'?'Native Windows desktop window; agents run in your local Docker Linux engine. Requires x86-64 Windows, Python 3.10+ and an already-running local Linux engine. Haskap tests the real Landlock/seccomp/bubblewrap kernel capabilities; stock WSL kernels may fail. Docker VM resource limits belong to Docker/WSL settings; this app never overwrites them.':'Native x86-64 Linux backend by default. Requires Landlock ABI 6+, seccomp user notification and bubblewrap. Existing setup checks are preserved. System dependencies must be installed; this app does not open a terminal for sudo prompts.';
+function status(message,{log='',isBusy=busy}={}){currentStatus=policy.redact(message);if(log)logTail=(logTail+policy.redact(log)).slice(-100000);if(startup&&!startup.isDestroyed())startup.webContents.send('haskap:status',{message:currentStatus,busy:isBusy,log:policy.redact(log),requirements});}
+function verifySender(event){if(!startup||event.sender!==startup.webContents||!event.senderFrame||event.senderFrame!==startup.webContents.mainFrame||event.senderFrame.url!==policy.STARTUP)throw Error('This action is available only from the bundled startup view.');}
+async function openExternal(raw){const url=policy.externalURL(raw);if(!url)return;const owner=workspace&&!workspace.isDestroyed()?workspace:startup;const choice=await dialog.showMessageBox(owner,{type:'question',buttons:['Cancel','Open link'],defaultId:0,cancelId:0,message:'Open this external link?',detail:url.href});if(choice.response===1)await shell.openExternal(url.href);}
+function guardWindow(window,session,origin=null){
+  const allowed=raw=>origin?policy.backendNavigation(raw,origin):policy.startupURL(raw);
+  window.webContents.on('will-navigate',(event,url)=>{if(!allowed(event.url||url)){event.preventDefault();void openExternal(event.url||url);}});
+  window.webContents.on('will-frame-navigate',(event,details)=>{const url=typeof details==='string'?details:(details?.url||event.url);if(!allowed(url))event.preventDefault();});
+  window.webContents.on('will-redirect',(event,url)=>{if(!allowed(event.url||url))event.preventDefault();});
+  window.webContents.setWindowOpenHandler(({url})=>{if(origin&&policy.backendNavigation(url,origin)){void window.loadURL(url);}else void openExternal(url);return{action:'deny'};});
+  window.webContents.on('will-attach-webview',event=>event.preventDefault());
+  session.setPermissionRequestHandler((contents,permission,callback,details)=>callback(Boolean(origin&&permission==='clipboard-sanitized-write'&&policy.backendNavigation(details.requestingUrl||contents.getURL(),origin))));
+  session.setPermissionCheckHandler((contents,permission,requestingOrigin)=>Boolean(origin&&permission==='clipboard-sanitized-write'&&policy.backendNavigation(requestingOrigin+'/',origin)));
+  session.webRequest.onBeforeRequest((details,callback)=>{const permitted=origin?policy.backendResource(details.url,origin):policy.startupURL(details.url);callback({cancel:!permitted});});
+  if(session._haskapDownloadHandler)session.removeListener('will-download',session._haskapDownloadHandler);
+  session._haskapDownloadHandler=(event,item)=>{if(!origin||!policy.backendResource(item.getURL(),origin)){event.preventDefault();return;}item.setSaveDialogOptions({title:'Save Haskap download',defaultPath:path.basename(item.getFilename())});};session.on('will-download',session._haskapDownloadHandler);
+}
+function workspaceAvailable(){return Boolean(workspace&&!workspace.isDestroyed()&&!busy&&policy.backendNavigation(workspace.webContents.getURL(),allowedOrigin));}
+async function runWorkspaceCommand(command){
+  const script=policy.workspaceCommandScript(command);if(!script||!workspaceAvailable())return false;
+  try{const changed=await workspace.webContents.executeJavaScript(script,false);if(changed===true){workspace.show();workspace.focus();return true;}}catch(_){}
+  return false;
+}
+function updateApplicationMenu(){
+  const workspaceItem=(id,label,command,accelerator)=>({id,label,enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
+  const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');
+  const file={label:'File',submenu:[workspaceItem('workspace-new','New conversation','newConversation','CmdOrCtrl+N'),workspaceItem('workspace-home','Home','home'),...(process.platform==='darwin'?[]:[{type:'separator'},settings()]),{type:'separator'},{role:'close'},...(process.platform==='darwin'?[]:[{role:'quit'}])]};
+  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
+  const macApp={label:'Haskap',submenu:[{role:'about'},{type:'separator'},settings(),{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]};
+  const view={label:'View',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'}]};
+  Menu.setApplicationMenu(Menu.buildFromTemplate([...(process.platform==='darwin'?[macApp]:[]),file,{role:'editMenu'},view,backendMenu,{role:'windowMenu'}]));
+}
+function createStartup(){if(startup&&!startup.isDestroyed()){startup.show();return;}startup=new BrowserWindow({title:'Haskap',width:980,height:760,minWidth:620,minHeight:520,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,preload:path.join(__dirname,'startup','preload.cjs')}});guardWindow(startup,startup.webContents.session);startup.webContents.on('did-finish-load',()=>startup.webContents.send('haskap:status',{message:currentStatus,busy,log:logTail,requirements}));void startup.loadURL(policy.STARTUP);startup.on('closed',()=>{startup=null;updateApplicationMenu();});}
+function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)throw Error('The managed backend returned an invalid workspace address.');allowedOrigin=parsed.origin;
+  if(workspace&&!workspace.isDestroyed()){void workspace.loadURL(url);workspace.show();return;}
+  workspace=new BrowserWindow({title:'Haskap',width:1320,height:900,minWidth:720,minHeight:540,show:false,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,partition:'persist:haskap-workspace'}});
+  guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',updateApplicationMenu);workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('The local workspace stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
+}
+async function startBackend(action='run'){
+  if(busy)return;busy=true;updateApplicationMenu();createStartup();status(backend==='native-macos'?'Starting the local Mac API. No VM is used.':'Starting Haskap’s isolated backend. First setup can take several minutes.');
+  let resultMessage='Backend action completed.',resultLog='';
+  try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});const output=await runtime.launch(nativeRoot,action,{backend,dataHome,onOutput:text=>status(backend==='native-macos'?'Starting the local Mac API…':'Starting Haskap’s isolated backend…',{log:text})});if(action==='run'||action==='link'||action==='recover-owner'){const url=policy.bootLink(output);if(!url)throw Error('Startup finished without a valid local workspace link. Inspect the startup log.');backendStarted=true;createWorkspace(url);resultMessage='Haskap’s workspace is ready.';}else{if(action==='stop')backendStarted=false;}}
+  catch(error){resultMessage='Haskap could not start. Check prerequisites and the startup log.';resultLog='\n'+String(error.message||error)+'\n';}
+  finally{busy=false;updateApplicationMenu();status(resultMessage,{log:resultLog,isBusy:false});}
+}
+async function confirmedStop(){if(busy)return;const result=await dialog.showMessageBox(workspace||startup,{type:'warning',message:'Stop Haskap’s backend?',detail:'Finish active agent work first. This stops Haskap; its data is preserved. The Mac local runtime stops only the process this app started; retained VMs are untouched. On Windows a shared Docker/WSL VM belongs to Docker and may remain running.',buttons:['Cancel','Stop backend'],defaultId:0,cancelId:0});if(result.response===1)await startBackend('stop');}
+async function confirmedRebuild(){
+  if(busy||['native','native-macos'].includes(backend))return;
+  const result=await dialog.showMessageBox(workspace||startup,{type:'warning',message:'Rebuild this app’s bundled backend?',detail:'Finish active runs first. Haskap will stop its existing backend, rebuild the image from this application’s source and restart it. The data volume is preserved. Nothing is stopped until you confirm.',buttons:['Cancel','Stop and rebuild'],defaultId:0,cancelId:0});
+  if(result.response!==1)return;busy=true;createStartup();
+  try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});for(const action of ['stop','build'])await runtime.launch(nativeRoot,action,{backend,dataHome,onOutput:text=>status('Rebuilding the bundled backend…',{log:text})});backendStarted=false;}
+  catch(error){status('Rebuild stopped. Data is preserved; check the startup log.',{log:String(error.message||error),isBusy:false});busy=false;return;}
+  busy=false;await startBackend();
+}
+if(!app.requestSingleInstanceLock())app.quit();else{
+  app.on('second-instance',()=>{const window=workspace||startup;if(window){window.show();window.focus();}});
+  app.whenReady().then(()=>{
+    protocol.handle('haskap',request=>{if(!policy.startupURL(request.url))return new Response('Not found',{status:404});const filename=new URL(request.url).pathname.slice(1);const body=fs.readFileSync(path.join(__dirname,'startup',filename));return new Response(body,{headers:{'Content-Type':filename.endsWith('.css')?'text/css':filename.endsWith('.js')?'text/javascript':'text/html'}});});
+    ipcMain.handle('haskap:start',event=>{verifySender(event);return startBackend();});ipcMain.handle('haskap:documentation',(event,name)=>{verifySender(event);if(!Object.hasOwn(docs,name))throw Error('Unknown documentation link.');return openExternal(docs[name]);});
+    updateApplicationMenu();createStartup();
+  });let localQuitPending=false;app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+}

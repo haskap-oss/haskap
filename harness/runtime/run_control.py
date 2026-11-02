@@ -30,6 +30,7 @@ import secrets
 import select
 import signal
 import stat
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -54,6 +55,9 @@ def new_token() -> str:
 
 # Returns: This boot's id from /proc/sys/kernel/random/boot_id, or "" when unreadable.
 def boot_id() -> str:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        return macos_process.boot_id()
     try:
         return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     except OSError:
@@ -64,6 +68,9 @@ def boot_id() -> str:
 # Returns: {"state", "ppid", "pgrp", "session", "start"} with start as the decimal string of
 #   field 22, or None when the process does not exist or the line cannot be parsed.
 def proc_stat(pid: int) -> dict | None:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        return macos_process.stat(pid)
     try:
         raw = Path(f"/proc/{int(pid)}/stat").read_text()
         f = raw.rsplit(")", 1)[1].split()
@@ -76,6 +83,8 @@ def proc_stat(pid: int) -> dict | None:
 # Returns: True when /proc/<pid>/environ holds exactly TOKEN_ENV=token; False for an empty
 #   token or an unreadable environment (another user's process, an ended one).
 def carries(pid: int, token: str) -> bool:
+    if sys.platform == "darwin":
+        return _native_receipt(pid, token)
     if not token:
         return False
     try:
@@ -149,6 +158,11 @@ def _pidfd(pid: int, start: str, boot: str, token: str = "", *,
            zombie: bool = False) -> int | None:
     if not boot or boot != boot_id():
         return None
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        if token and not carries(pid, token):
+            return None
+        return macos_process.pin(pid, start, boot, zombie=zombie)
     try:
         fd = os.pidfd_open(pid)
     except OSError:
@@ -194,7 +208,7 @@ def send(ident: Identity, sig: int) -> bool:
     if fd is None:
         return False
     try:
-        signal.pidfd_send_signal(fd, sig)
+        signal_pin(fd, sig)
         return True
     except ProcessLookupError:
         return False
@@ -210,7 +224,7 @@ def find(token: str) -> Identity | None:
     if not token:
         return None
     found = []
-    for name in os.listdir("/proc"):
+    for name in _pid_names():
         if name.isdigit() and carries(int(name), token):
             st = proc_stat(int(name))
             if st is not None and not carries(st["ppid"], token):
@@ -221,7 +235,7 @@ def find(token: str) -> Identity | None:
 # Returns: proc_stat of every readable process, by pid.
 def _table() -> dict[int, dict]:
     out = {}
-    for name in os.listdir("/proc"):
+    for name in _pid_names():
         if name.isdigit():
             st = proc_stat(int(name))
             if st is not None:
@@ -326,7 +340,7 @@ class Tree:
             if fd is None:
                 continue
             try:
-                signal.pidfd_send_signal(fd, signal.SIGKILL)
+                signal_pin(fd, signal.SIGKILL)
                 done.append(pid)
             except ProcessLookupError:
                 pass
@@ -384,6 +398,17 @@ def end_tree(root: Identity, *, deadline: float, term: bool = True,
 # The start time is read after the pidfd is opened and before waitid shows the pinned process
 # is still this process's child, so both refer to the child.
 def pin_child(proc) -> tuple[int, Identity] | None:
+    if sys.platform == "darwin":
+        st, boot = proc_stat(proc.pid), boot_id()
+        if st is None or st["ppid"] != os.getpid() or not boot or proc.returncode is not None:
+            return None
+        fd = _pidfd(proc.pid, st["start"], boot, zombie=True)
+        if fd is None:
+            return None
+        now = proc_stat(proc.pid)
+        if proc.returncode is not None or now is None or now["ppid"] != os.getpid() or now["start"] != st["start"]:
+            os.close(fd); return None
+        return fd, Identity(proc.pid, st["start"], boot)
     try:
         fd = os.pidfd_open(proc.pid)
     except OSError:
@@ -404,6 +429,9 @@ def pin_child(proc) -> tuple[int, Identity] | None:
 def keeper_argv(argv: list[str], members: Path) -> list[str]:
     import sys
 
+    if sys.platform == "darwin":
+        return [sys.executable, "-I", "-S", str(Path(__file__).with_name("macos_keeper.py")), str(members), "--", *argv]
+
     return [sys.executable, "-I", "-S", str(Path(__file__).with_name("run_keeper.py")),
             str(members), "--", *argv]
 
@@ -418,6 +446,9 @@ PIDFD_SIGNAL_PROCESS_GROUP = 1 << 2
 #   1024 or higher, which a long-running process has.
 # Errors: OSError (EBADF) when fd is not open.
 def _ended(fd: int, wait: float = 0) -> bool:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        return macos_process.ended(fd, wait)
     poller = select.poll()
     poller.register(fd, select.POLLIN)
     events = poller.poll(max(0.0, wait) * 1000)
@@ -433,6 +464,10 @@ def _ended(fd: int, wait: float = 0) -> bool:
 # Errors: None raised: a group that ended, a permission error and any other OSError but EINVAL
 #   are ignored.
 def signal_group(fd: int, pid: int, sig: int) -> None:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        macos_process.signal_pin(fd, sig, group=True)
+        return
     try:
         signal.pidfd_send_signal(fd, sig, None, PIDFD_SIGNAL_PROCESS_GROUP)
         return
@@ -790,3 +825,58 @@ def append_event(run_dir: Path, run_id: str, event, *, process_gone: bool) -> bo
     finally:
         os.close(fd)
     return True
+
+
+def signal_pin(fd: int, sig: int) -> None:
+    """Platform exit-observed signal; Linux retains the atomic pidfd operation."""
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        macos_process.signal_pin(fd, sig)
+    else:
+        signal.pidfd_send_signal(fd, sig)
+
+
+def _pid_names() -> list[str]:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+        return [str(pid) for pid in macos_process.pids()]
+    return os.listdir("/proc")
+
+
+def register_spawn(pid: int, token: str) -> None:
+    """Bind a known child to its UI-issued token without reading its credentials.
+
+    Modern Darwin omits environment strings from KERN_PROCARGS2. A 0600 receipt
+    outside every run sandbox binds the actual spawned child, boot and start time.
+    Only the trusted UI creates receipts; agent code cannot reach this directory.
+    """
+    if sys.platform != "darwin" or not token:
+        return
+    st = proc_stat(pid)
+    if st is None or st["ppid"] != os.getpid():
+        return
+    from harness.paths import state_dir
+    place = state_dir() / "native-processes"
+    place.mkdir(parents=True, mode=0o700, exist_ok=True)
+    path = place / f"{int(pid)}.json"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump({"pid":pid,"start":st["start"],"boot":boot_id(),"token":token},fh)
+
+
+def _native_receipt(pid: int, token: str) -> bool:
+    if not token:
+        return False
+    from harness.paths import state_dir
+    path = state_dir() / "native-processes" / f"{int(pid)}.json"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd) as fh:
+            if os.fstat(fh.fileno()).st_uid != os.getuid() or os.fstat(fh.fileno()).st_mode & 0o077:
+                return False
+            row = json.load(fh)
+        st = proc_stat(pid)
+        return bool(st and row.get("pid") == pid and row.get("start") == st["start"]
+                    and row.get("boot") == boot_id() and row.get("token") == token)
+    except (OSError,ValueError,TypeError):
+        return False

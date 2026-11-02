@@ -30,6 +30,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -212,7 +213,8 @@ def team_variants(params: dict[str, Any]) -> dict:
         cat = cat_mod.catalog()
         return {base: (cat.custom[vid] if vid in cat.custom else cat.variant(vid))
                 .as_base(cat.profile(base))
-                for base, vid in sorted((params.get("variants") or {}).items())}
+                for base, vid in sorted((params.get("variants") or {}).items())
+                if vid in cat.custom or vid in cat.variants}
 
 
 # The fixed frame around what a person wrote for a custom agent and for a stage of a
@@ -255,6 +257,8 @@ def variant_instructions(params: dict[str, Any]) -> dict[str, str]:
     with custom.using(params):
         cat = cat_mod.catalog()
         for base, vid in sorted((params.get("variants") or {}).items()):
+            if vid not in cat.custom and vid not in cat.variants:
+                continue
             if vid in cat.custom:
                 text = custom_addition(cat.custom[vid])
             else:
@@ -347,6 +351,16 @@ def context_withheld(params: dict[str, Any]) -> tuple[str, ...]:
                                           d.role if d is not None else "")
                 out.add(CONTEXT_WORDS.get(role, "*"))
     return tuple(sorted(out))
+
+
+# Returns: Engine role -> the effective Communication recorded for its review slot.
+def review_communication(params: dict[str, Any]) -> dict[str, str]:
+    from harness.catalog import agent_settings
+
+    rows = agent_settings.recorded(params)
+    return {slot.role: str(rows[slot.id].get("communication") or agent_settings.HANDOFFS)
+            for slot in slots_of(params) if slot.id in rows
+            and slot.role in agent_settings.REVIEW_ROLES}
 
 
 # Returns: A copy of params whose parameters.custom_agents is the snapshot, from the
@@ -456,17 +470,19 @@ def canonical(parameters: dict[str, Any], config: PipelineConfig, config_path: P
 # Builds canonical()'s definition, the snapshot already in force.
 def _canonical(parameters: dict[str, Any], config: PipelineConfig, config_path: Path | str,
                *, prices_sha256: str = "") -> dict[str, Any]:
+    from harness.catalog import agent_settings
     from harness.record.prices import digest
     from harness.workflow import agents, resolve
     from harness.workflow import definition as d
     from harness.workflow import stack as stack_mod
 
     # The derived fields come from the agents, never from the caller: what is
-    # saved is what the agents say.
-    parameters = agents.derive(parameters)
+    # saved is what the agents say. Helper settings follow the checked roster's
+    # parent links, so a setup edit cannot leave generated overrides behind.
+    parameters = agents.inherit_agent_parameters(agents.derive(parameters))
 
     # A stack's implementation follows who builds (a Lead Builder or not).
-    parameters = stack_mod.sync_lead(parameters)
+    parameters = agent_settings.attach(stack_mod.sync_lead(parameters))
     cat, t, profiles = d._team_profiles(parameters)
     models = parameters.get("models") or {}
     variants = team_variants(parameters)
@@ -625,6 +641,22 @@ def build_parameters(config: PipelineConfig, stack: list[str] | None = None, *,
     params["agents"] = agents.build(params, saved, children)
     if steps:
         params["agents"] = _step_agents(params, saved)
+    declared = {m.profile: m.parameters for m in t.members if m.parameters}
+    stepped = {s.get("id"): s.get("parameters") for s in params.get("steps") or ()
+               if isinstance(s, dict) and isinstance(s.get("parameters"), dict)}
+    from harness.workflow import composed
+
+    def declared_for(slot) -> dict:
+        own = stepped.get(slot.id[len(composed.SLOT_PREFIX):]) \
+            if slot.id.startswith(composed.SLOT_PREFIX) else declared.get(slot.profile)
+        return own or {}
+
+    # Setup carries declarations only for agents that are actually team slots. Canonical()
+    # inherits them through the roster present after the person's edits.
+    overrides = {s.id: declared_for(s) for s in slots_of(params) or ()}
+    overrides = {aid: values for aid, values in overrides.items() if values}
+    if overrides:
+        params["agent_parameters"] = overrides
     return agents.derive(with_custom_snapshot(params))
 
 
@@ -652,12 +684,13 @@ def _step_agents(params: dict[str, Any], saved=None) -> dict[str, dict]:
 #   (None when it cannot be built). Reads local records; sends nothing.
 def team_payload(params: dict[str, Any], config: PipelineConfig, config_path: Path | str, *,
                  rts=None, tickets_root=None, ticket_path: str = "") -> dict[str, Any]:
+    from harness.catalog import agent_settings
     from harness.workflow import agents
     from harness.workflow import definition as d
 
     problems: list = []
     notes: list = []
-    derived = agents.derive(params)
+    derived = agent_settings.attach(agents.inherit_agent_parameters(agents.derive(params)))
     problems += check_parameters(params, config, config_path)
     if not problems:
         try:
@@ -671,6 +704,10 @@ def team_payload(params: dict[str, Any], config: PipelineConfig, config_path: Pa
             notes = agents.availability(derived, rts)["notes"]
     out = agents.team_view(derived, problems=problems, rts=rts, notes=notes,
                            ceiling=config.budget.run_usd)
+    out["agent_settings"] = {aid: agent_settings.describe(row) for aid, row
+                             in derived["effective_agent_settings"].items()}
+    out["review_warnings"] = list(derived["review_warnings"])
+    out["setting_choices"] = agent_settings.declarations()
     # The team's web search, from the one search record (harness.ui.search_view).
     from harness.ui import search_view
 
@@ -759,7 +796,7 @@ def _check_parameters(params: dict, config: PipelineConfig, config_path: Path | 
     params = _stack.sync_delegation(params)
     with_agents = agents.uses_agents(params)
     derived = ("agents", "on_chain_exhausted", "allowance_approved", "web_search",
-               *SEARCH_PARAMS, *SNAPSHOT_PARAMS)
+               *SEARCH_PARAMS, *AGENT_SETTING_PARAMS, *SNAPSHOT_PARAMS, *PLAN_PARAMS)
     base = {k: v for k, v in params.items()
             if k not in ("delegation", "variants", *derived)}
     # The team the structure is judged with is the agents' (an agent with no
@@ -773,11 +810,14 @@ def _check_parameters(params: dict, config: PipelineConfig, config_path: Path | 
                      or not _stack.is_stack(params)):
         return problems
     if with_agents:
+        from harness.catalog import agent_settings
         from harness.workflow import stack as stack_mod
 
+        setting_problems = [d.Problem(path, message) for path, message
+                            in agent_settings.parameter_problems(params)]
         return problems + snapshot_problems(params) + agents.check(params) \
             + check_delegation(params) + agents.check_run_level(params) \
-            + stack_mod.team_problems(params)
+            + setting_problems + stack_mod.team_problems(params)
     # Every agent's chain is the routing a run has (harness.record.run_build).
     return problems + [d.Problem("parameters.agents", "required: each agent's model chain")]
 
@@ -797,6 +837,10 @@ SEARCH_PARAMS = ("search_connection", "search_default", "search_required", "sear
                  # What the task asks of models, from the Task Planner (SetupOut.requirements):
                  # kept with the run so its results are classed (providers.model_evidence).
                  "requirements")
+# Per-agent workflow parameters, and the effective values and warnings frozen by canonical().
+AGENT_SETTING_PARAMS = ("agent_parameters", "effective_agent_settings", "review_warnings")
+# The alternatives shown and the chosen option, metadata only (no execution change).
+PLAN_PARAMS = ("plan_options", "chosen_plan_option")
 
 
 # Returns: The canonical definition of checked parameters.
@@ -843,9 +887,13 @@ def _compile_config(definition: dict[str, Any], config: PipelineConfig,
     # Lead Builder's, say); empty when the team runs its profiles as they are.
     # What a custom workflow says each stage is for, and who may not see the
     # task's project context.
+    from harness.catalog import agent_settings
+
     config = config.model_copy(update={"variant_instructions": variant_instructions(params),
                                        "stage_purposes": stage_purposes(params),
-                                       "project_context_withheld": context_withheld(params)})
+                                       "project_context_withheld": context_withheld(params),
+                                       "review_communication": review_communication(params),
+                                       "effective_agent_settings": agent_settings.recorded(params)})
     # What a delegated blueprint requires of its lead, from the approved plan
     # (harness.workflow.blueprint_run): told to the lead, and checked.
     from harness.workflow import blueprint_run
@@ -952,6 +1000,7 @@ def availability_problems(definition: dict[str, Any], rts=None, *, tickets_root=
     rts = rts if rts is not None else accounts.routes()
     with custom.using(params):
         out: list[Problem] = list(agents.availability(params, rts)["problems"])
+        out += native_execution_problems(params)
     if tickets_root is not None and ticket_path:
         from harness.decide import image_inspection
 
@@ -960,6 +1009,48 @@ def availability_problems(definition: dict[str, Any], rts=None, *, tickets_root=
     if ticket_path:
         out += [Problem("parameters.stack", why) for why in _ticket_problems(params, ticket_path)]
         out += _evaluator_vision_problems(params, ticket_path, tickets_root, rts)
+    return out
+
+
+def native_execution_problems(params: dict[str, Any], *, settings=None) -> list:
+    """Refuse unsupported native capabilities before a run spends a request.
+
+    Registry-only command execution and model-side web tools are separate from
+    general command egress. Never silently narrow a capability the owner
+    approved, or accept a browser step that cannot be isolated on this OS.
+    Called inside the run's custom-agent snapshot context by Start and resume.
+    """
+    if sys.platform != "darwin":
+        return []
+    from harness.catalog import agent_settings, protocols
+    from harness.runtime import search_settings
+    from harness.workflow import agents
+    from harness.workflow.definition import Problem
+
+    members = params.get("agents") or {}
+    settings = settings if settings is not None else search_settings.current()
+    effective = agent_settings.effective(params, settings=settings)
+    out = []
+    for aid, member in members.items():
+        if not isinstance(member, dict):
+            continue                         # structural validation reports it
+        profile = str(member.get("profile") or "")
+        caps = protocols.capabilities_of(profile) or frozenset()
+        label = agents.label_of(params, aid)
+        path = f"parameters.agents.{aid}.profile"
+        anchor = agents.anchor(profile)
+        if {"browser", "attack_app"} & set(caps):
+            out.append(Problem(path,
+                f"{label} requires an isolated running application or browser, which "
+                "is not available in the native Mac runtime. This workflow cannot "
+                "start on this Mac with that capability.",
+                code="native_capability_unavailable", anchor=anchor))
+        if (effective.get(aid) or {}).get("downloads") == "open":
+            out.append(Problem(path,
+                f"{label} has Downloads Open, but public command downloads are not available "
+                "in the native Mac runtime. Choose Offline or Package registries explicitly "
+                "before starting. Model web search keeps its own permissions.",
+                code="native_capability_unavailable", anchor=anchor))
     return out
 
 
@@ -985,7 +1076,7 @@ def _rubric_of(ticket_path: str, tickets_root) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-# Returns: A problem when a Quality refinement judged on screenshots (its
+# Returns: A problem when a Refine against a rubric judged on screenshots (its
 #   rubric needs vision) has an Evaluator chain with no entry that can be sent
 #   images (availability.of() with vision); [] otherwise.
 def _evaluator_vision_problems(params: dict[str, Any], ticket_path: str, tickets_root,

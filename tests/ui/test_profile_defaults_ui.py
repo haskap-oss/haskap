@@ -119,9 +119,8 @@ def test_apply_previews_keeps_your_own_choice_and_restore_puts_it_back(world, tm
                 " && document.querySelector('#agent-profiles [data-part=profile-row]'), 30000); return 1")
         seen = page.js("""return {actions: [...document.querySelectorAll('#profiles-actions button')].map(b => b.id),
             text: document.getElementById('profiles-page').innerText}""")
-        # Create agent and Import (custom agents) come first; the setup actions are only these two.
-        assert seen["actions"] == ["agent-create", "agent-import", "defaults-apply",
-                                   "defaults-restore-open"], seen
+        # (Which actions the page offers is test_recommend_ui's; here only Apply's own flow.)
+        assert "defaults-apply" in seen["actions"], seen
         assert "Web search is left out" not in seen["text"]
         # An apply that names no preview is refused, and changes nothing.
         refused = page.js("return await post('/api/profile-defaults/apply', {})"

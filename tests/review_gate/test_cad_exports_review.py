@@ -197,7 +197,7 @@ def _revised(tmp: Path):
 # J11: a candidate that modifies exports the repository already holds, judged by the real loop
 # judge after Haskap's CAD check of exactly that commit found every STEP file the same as its
 # own export: each is left out of the gate's size limits, the verdicts are fresh, and the
-# manifest is shown in full and counted; the drafter's digest folds them too.
+# manifest and drawing files are shown in full and counted; the drafter's digest folds them too.
 def test_modified_committed_exports_are_folded_when_the_check_of_this_candidate_matches(
         cad, config, tmp_path, monkeypatch):
     from harness.cad import check
@@ -237,7 +237,11 @@ def test_modified_committed_exports_are_folded_when_the_check_of_this_candidate_
     assert gate["verdict_freshness"]["passed"], gate["verdict_freshness"]
     assert f"CAD exports Haskap's CAD check made in {len(changed)} files not counted" \
         in gate["max_diff_lines"]["detail"]
-    assert gate["max_diff_files"]["detail"].startswith("2 files changed"), gate["max_diff_files"]
+    counted = sorted(set(diff.files) - {p for p, _source in generated})
+    assert counted == ["cad/export/assembly.json", "cad/export/drawing-elements.json",
+                       "cad/export/drawing.pdf", "cad/export/drawing.svg", SOURCE]
+    assert gate["max_diff_files"]["detail"].startswith(f"{len(counted)} files changed"), \
+        gate["max_diff_files"]
     assert "verdict_freshness" not in v.gate_failures
     digest = diff_digest(diff.patch, [], dict(generated))
     assert lid.splitlines()[-3] not in digest and "parts/lid.step: the same file" in digest
@@ -254,11 +258,15 @@ def test_an_export_edited_after_the_check_is_shown_in_full_and_counted(cad, tmp_
     repo, base, c1, new = _revised(tmp_path)
     run_dir = tmp_path / "runs" / "r"
     _check(repo, c1, run_dir)
-    lid = new["cad/export/parts/lid.step"].replace(
-        b"FILE_DESCRIPTION(('smlibpy model'),", f"FILE_DESCRIPTION(('{HIDDEN}'),".encode())
+    original = new["cad/export/parts/lid.step"]
+    start = original.index(b"FILE_DESCRIPTION((")
+    end = original.index(b"),", start) + 2
+    lid = original[:start] + f"FILE_DESCRIPTION(('{HIDDEN}'),".encode() + original[end:]
     assert HIDDEN.encode() in lid
-    spare = new["cad/export/assembly.step"].replace(b"#15=CARTESIAN_POINT('',(0.,0.,0.));",
-                                                    b"#15=CARTESIAN_POINT('',(0.,0.,1.));")
+    origin = b"CARTESIAN_POINT('',(0.,0.,0.));"
+    assert origin in new["cad/export/assembly.step"]
+    spare = new["cad/export/assembly.step"].replace(
+        origin, b"CARTESIAN_POINT('',(0.,0.,1.));", 1)
     assert spare != new["cad/export/assembly.step"]
     c2 = _commit(repo, {"cad/export/parts/lid.step": lid,
                         "spare/export/assembly.json": new["cad/export/assembly.json"],
@@ -275,7 +283,7 @@ def test_an_export_edited_after_the_check_is_shown_in_full_and_counted(cad, tmp_
     assert "cad/export/parts/base.step" in generated
     diff = diff_between(repo, base, c2).model_copy(update={"generated": tuple(generated.items())})
     reviewed, _ = diff_for_review(diff, ())
-    assert HIDDEN in reviewed.patch and "+#15=CARTESIAN_POINT('',(0.,0.,1.));" in reviewed.patch
+    assert HIDDEN in reviewed.patch and "CARTESIAN_POINT('',(0.,0.,1.));" in reviewed.patch
     counted = cad_exports(diff.patch, generated)
     assert "cad/export/parts/lid.step" not in counted and "spare/export/assembly.step" not in counted
 

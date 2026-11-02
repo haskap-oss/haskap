@@ -33,9 +33,9 @@ pytestmark = [pytest.mark.slow,
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
 EXPECTED = {
-    "science": ("completed", "report_ready"),
-    "science-random": ("negative_result", "report_ready"),
-    "research": ("completed", "report_ready"),
+    "science": ("completed", "awaiting_review"),
+    "science-random": ("negative_result", "awaiting_review"),
+    "research": ("completed", "awaiting_review"),
 }
 # What each run visited, in this process; in the session's shared root too
 # (scripts/run_tests.py shares this file's runs out among its processes).

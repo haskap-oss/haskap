@@ -32,9 +32,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 Action = Literal["call", "fanout", "build", "measure", "check", "judge", "evaluate",
-                 "select", "report", "review", "parallel", "end"]
+                 "select", "report", "review", "parallel", "human", "end"]
 ACTIONS: tuple[str, ...] = ("call", "fanout", "build", "measure", "check", "judge",
-                            "evaluate", "select", "report", "review", "parallel", "end")
+                            "evaluate", "select", "report", "review", "parallel", "human", "end")
 
 OutcomeKind = Literal["completed", "negative_result", "target_unmet",
                       "resources_exhausted", "external_blocker"]
@@ -83,7 +83,7 @@ GUARDS: frozenset[str] = BOUND_GUARDS | frozenset({
     # Haskap's CAD check (harness.cad.check) passed on the current candidate; the last
     # unit's builder disputed its failure with a reason, committing nothing
     "cad_check_passed", "cad_disputed",
-    # Security testing (harness.specialists.proofs): the last proofs re-run reproduced at
+    # Test security (harness.specialists.proofs): the last proofs re-run reproduced at
     # least one finding on a fresh started copy; the last proofs re-run reproduced none on
     # the current candidate (so the proven weaknesses are fixed)
     "proofs_reproduced", "proofs_cleared",
@@ -98,8 +98,10 @@ CHECKS: frozenset[str] = frozenset({
     "reproduction", "repair_verdict",
     # Haskap's CAD check of the current candidate (harness.cad.check)
     "cad",
-    # Security testing: Haskap re-runs each proof on a fresh started copy (harness.specialists.proofs)
+    # Test security: Haskap re-runs each proof on a fresh started copy (harness.specialists.proofs)
     "proofs",
+    # Author and Illustrator: offline rendering and provenance.
+    "latex", "diagram", "figure",
 })
 
 # Output schemas a loop role answers in (harness.loop.schemas.SCHEMAS).
@@ -225,6 +227,8 @@ class State(BaseModel):
     # An agent step's id (harness.workflow.composed): its outputs are checked against
     # the commit and records (Engine._took_StepOut) and recorded under it.
     step: str = ""
+    # human: the earlier step its Send back targets (empty: the ordinary onward route).
+    of_: str = Field(default="", alias="of")
     # parallel: the states it runs together; it moves on when all of them are done.
     # They have no transitions of their own.
     group: tuple[str, ...] = ()

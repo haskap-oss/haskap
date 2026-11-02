@@ -198,7 +198,10 @@ def library(capabilities=frozenset()) -> dict:
     # The page's categories (catalog/library.yaml), in order; a blueprint none
     # lists (from another catalogue root) is drawn after them. Haskap's workflows made
     # agent by agent are listed in their category after its blueprints.
+    from harness.catalog import agent_settings
+
     return {"workflows": comps, "profiles": profiles,
+            "setting_choices": agent_settings.declarations(),
             "steps_workflows": steps_library(categories),
             "categories": [{"id": c["id"], "title": c["title"], "blurb": c["blurb"],
                             "ids": [t["id"] for t in c["workflows"]]
@@ -209,7 +212,7 @@ def library(capabilities=frozenset()) -> dict:
 
 
 # Builds the Workflows page's cards of Haskap's workflows made agent by agent
-# (harness.workflow.builtin_workflows, such as CAD design), listed in categories: the card's
+# (harness.workflow.builtin_workflows, such as Design a CAD part), listed in categories: the card's
 # words, the full description, the steps and checks in the Proposed plan's words
 # (harness.ui.plan_view, from the compiled steps), its agents, whether this computer has what
 # it needs (an installation component missing says so), and its record for View graph.
@@ -224,7 +227,7 @@ STEPS_OUTCOME = {True: "A whole plan on its own: a change, checked and reviewed 
 
 
 def steps_library(categories: list[dict]) -> list[dict]:
-    from harness.catalog import custom
+    from harness.catalog import agent_settings, custom
     from harness.ui import plan_view
     from harness.workflow import blueprints as bp
     from harness.workflow import builtin_workflows as bw
@@ -254,13 +257,19 @@ def steps_library(categories: list[dict]) -> list[dict]:
                 if who is not None and who[0] not in {m["profile"] for m in team}:
                     team.append({"profile": who[0], "name": who[1], "lead": "",
                                  "part": "required", "purpose": who[2], "runs": "",
-                                 "sometimes": False})
+                                 "sometimes": False,
+                                 "parameters": dict(s.get("parameters") or {}),
+                                 "agent_settings": agent_settings.workflow_view(
+                                     who[0], s.get("parameters") or {})})
             for x in ids:
                 if x in bp.blueprints():
                     team += [{"profile": r["profile"], "name": r["name"], "lead": r["lead"],
                               "part": "required", "purpose": r["responsibility"],
                               "runs": cat_mod.catalog().profile(r["profile"]).runs,
-                              "sometimes": bool(r["conditional"])}
+                              "sometimes": bool(r["conditional"]),
+                              "parameters": dict(r["parameters"]),
+                              "agent_settings": agent_settings.workflow_view(
+                                  r["lead"] or r["profile"], r["parameters"])}
                              for r in bp.library_card(bp.blueprint(x))["roles"]]
             av = bw.availability(t["id"])
             differs = t["differs"] and {**t["differs"],
@@ -283,7 +292,7 @@ COMPONENT_OUTCOME = {
     ("loop", "report"): "Part of a report: a loop Haskap runs within its bounds.",
     # A workflow that runs a report alone as another one (blueprints.REPORT_ONLY).
     ("build", "report-as-research"): ("Part of a change. On its own, a new report runs as "
-                                      "Evidence-based research instead."),
+                                      "Research from sources instead."),
 }
 REPORT_ALONE = COMPONENT_OUTCOME[("build", "report-as-research")]
 
@@ -297,6 +306,7 @@ REPORT_ALONE = COMPONENT_OUTCOME[("build", "report-as-research")]
 # Returns: the list of cards, marked "component" and "blueprint".
 # Errors: through stack.compile_stack and the catalogue (not caught).
 def components_library(categories: list[dict] | None = None) -> list[dict]:
+    from harness.catalog import agent_settings
     from harness.workflow import blueprints as bp
     from harness.workflow import presentation, stack, v4
 
@@ -340,16 +350,21 @@ def components_library(categories: list[dict] | None = None) -> list[dict]:
         team = []
         # Its own roles, then those its options bring (bp.OPTIONS), each named with its option.
         for opt, rs in [("", card["roles"])] + [
-                (o["label"], bp.library_card(bp.blueprint(o["part"]))["roles"])
-                for o in bp.OPTIONS.get(b.id, ())]:
+                (o["label"] + (f": {c['label']}" if o.get("choices") else ""),
+                 bp.library_card(bp.blueprint(c["part"]))["roles"])
+                for o in bp.OPTIONS.get(b.id, ()) for c in (o.get("choices") or (o,))]:
             for r in rs:
                 if opt and any(m["profile"] == r["profile"] and m["lead"] == r["lead"]
                                for m in team):
                     continue
+                selected = r["lead"] or r["profile"]
                 team.append({"profile": r["profile"], "name": r["name"], "lead": r["lead"],
                              "part": "required", "purpose": r["responsibility"],
                              "runs": cat.profile(r["profile"]).runs,
                              "sometimes": bool(r["conditional"]) or bool(opt),
+                             "parameters": dict(r["parameters"]),
+                             "agent_settings": agent_settings.workflow_view(
+                                 selected, r["parameters"]),
                              **({"option": opt} if opt else {})})
                 for h in r["helpers"]:
                     team.append({"profile": h["profile"], "name": h["name"], "lead": "",
@@ -357,12 +372,14 @@ def components_library(categories: list[dict] | None = None) -> list[dict]:
                                  "runs": f"Asked by the {r['name']}; at least {h['min']} "
                                          f"contribution{'s' if h['min'] != 1 else ''} required.",
                                  "sometimes": bool(opt), "helper_of": r["profile"],
-                                 "min": h["min"], **({"option": opt} if opt else {})})
+                                 "min": h["min"],
+                                 "agent_settings": agent_settings.profile_view(h["profile"]),
+                                 **({"option": opt} if opt else {})})
         out.append({
             **card, "component": True, "blueprint": True,
             "workflow": t.workflow if len(b.workflows) == 1 else "either",
-            # A report of Research and preparation alone runs as Evidence-based
-            # research (blueprints.report_now): the card says so.
+            # A report of Plan a change alone runs as Research from sources
+            # (blueprints.report_now): the card says so.
             "outcome": (REPORT_ALONE if b.id in bp.REPORT_ONLY else
                         COMPONENT_OUTCOME[tuple(b.workflows)] if b.loop is None else
                         COMPONENT_OUTCOME[("loop", "change" if any(

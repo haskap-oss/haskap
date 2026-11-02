@@ -1,9 +1,9 @@
 id: implement-delegated
 version: 1
 order: 31
-name: Implementation with helpers
+name: Build
 short: Build
-purpose: "Implementation with its Use helpers option on: a Lead Builder splits the work among builder helpers on their own models, each in its own working copy; the lead integrates their changes, tests the combined result and answers for one candidate."
+purpose: "An earlier Build team form: a Lead Builder splits the work among builder helpers on their own models, each in its own working copy; the lead integrates their changes, tests the combined result and answers for one candidate."
 useful_when: "A larger change with parts that can be built independently, such as separate modules, or tests written while the code is built."
 workflows: [build]
 steps: [rounds, build, document]
@@ -41,9 +41,9 @@ completion:
   - "In the first round each candidate integrates at least one helper's work (one correction turn is given if the lead answers without any; a candidate made without one is recorded as not meeting this workflow)."
   - "Each Lead Builder returns a committed candidate."
 revision: "When the review finds no eligible candidate, the Lead Builder revises in the next round from the coordinator's instructions; helpers are optional in revision rounds."
-order_why: "Implementation comes after research and the tests written first, and before the checks and reviews of what it built."
+order_why: "Build comes after research and the tests written first, and before the checks and reviews of what it built."
 requires:
   - [independent-review]
 requires_why: "every change is reviewed independently before Haskap's final checks."
-excludes: [implement]
+excludes: [implement, implement-collaborate, implement-compete]
 excludes_why: "a stack has one implementation."

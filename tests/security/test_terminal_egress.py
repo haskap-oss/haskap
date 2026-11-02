@@ -26,6 +26,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -37,6 +38,7 @@ from tests.security.test_sandbox_masking import (
     _layout,
     _seed,
 )
+from tests.support.research_standin import PUBLIC, resolve, route_to
 
 CAN, WHY = sandbox.available()
 pytestmark = pytest.mark.skipif(not CAN or confine.abi() < 6,
@@ -165,6 +167,8 @@ def reach():
         mp.setenv("HASKAP_PYTHON_INDEX", f"http://{ip}:{index_port}/simple/")
         # The stand-in index is at a private address: named as one.
         mp.setenv("HASKAP_PRIVATE_INDEXES", ip)
+        resolve(mp, {"web.haskap.test": [PUBLIC]})
+        route_to(mp, SimpleNamespace(port=web_port), PUBLIC)
         copies = paths.resolve("copies") / "egress"
         places = {}
         for mode in (terminal_net.NONE, terminal_net.REGISTRIES, terminal_net.OPEN):
@@ -176,7 +180,7 @@ def reach():
                 "direct": {"d_index": [ip, index_port], "d_web": [ip, web_port],
                            "d_app": ["127.0.0.1", app_port]},
                 "http": {"h_index": f"http://{ip}:{index_port}/simple/",
-                         "h_web": f"http://{ip}:{web_port}/",
+                         "h_web": f"http://web.haskap.test:{web_port}/",
                          "h_app": f"http://127.0.0.1:{app_port}/"}}
         binds = sandbox.binds_for(_config(world["repo"]), harness_root=sandbox.HARNESS_ROOT,
                                   tickets_root=world["tickets"], run_id="run-new", own=[copies])
@@ -224,19 +228,17 @@ def test_a_prohibited_agent_reaches_the_index_through_the_proxy_and_not_the_web(
     assert r["udp"] == "PermissionError" and r["tfo_web"] == "PermissionError"
 
 
-# The `open` terminal reaches the index and the web directly and over HTTP with
-# no proxy, still not a loopback server it did not start, and may make a
-# datagram socket.
-def test_an_allowed_agent_reaches_both_as_before(reach):
+# Open uses the proxy for public DNS too, never direct private HTTP or UDP. Public forwarding
+# is exercised with a working stand-in in test_download_provenance.py.
+def test_an_allowed_agent_uses_the_proxy_not_direct_private_http(reach):
     r = reach[terminal_net.OPEN]
-    assert r["proxy"] == ""
-    assert r["d_index"] == r["d_web"] == "connected"
-    assert (r["h_index"], r["h_web"]) == ("INDEX", "WEB")
+    assert r["proxy"].startswith("http://127.0.0.1:")
+    assert r["d_index"] == r["d_web"] == "PermissionError"
+    assert r["h_index"] == 403 and r["h_web"] == 502
     # Not a loopback server it did not start (Haskap's own
     # services are there): tests/security/test_terminal_net.py.
     assert r["d_app"] == r["t_app"] == "PermissionError" and r["h_app"] != "APP"
-    # (TCP Fast Open is refused by this machine's bubblewrap profile anyway.)
-    assert r["udp"] == "made"
+    assert r["udp"] == "PermissionError"
 
 
 # ------------------------------------------------------------------ units

@@ -120,11 +120,17 @@ def glm_coding_profile(region: str = "") -> Profile:
 
 # The installed pinned Claude Code (``toolchains.claude_code``), or None.
 def installed() -> dict | None:
+    from harness.subscription import native_claude
+    if native_claude.enabled():
+        return native_claude.installed()
     return toolchains.claude_code()
 
 
 # The version pinned in ``config/toolchains.yaml``, or "".
 def pinned_version() -> str:
+    from harness.subscription import native_claude
+    if native_claude.enabled():
+        return native_claude.SUPPORTED_VERSION
     return str((toolchains.declared().get("claude_code") or {}).get("version") or "")
 
 
@@ -133,6 +139,9 @@ def pinned_version() -> str:
 # when pinned). "" too when nothing is pinned or the file is missing. Hashed again only
 # when the file changes (``toolchains.file_sha256``).
 def binary_refusal(found: dict) -> str:
+    if found.get("native_macos"):
+        from harness.subscription import native_claude
+        return native_claude.binary_refusal(found)
     expected = str((toolchains.declared().get("claude_code") or {}).get("binary_sha256") or "")
     binary = Path(found["binary"])
     if not expected or not binary.is_file():
@@ -151,6 +160,9 @@ def home(profile: Profile = CLAUDE) -> Path:
 
 # Claude Code's configuration directory: its sign-in and its sessions.
 def config_dir(profile: Profile = CLAUDE) -> Path:
+    from harness.subscription import native_claude
+    if native_claude.enabled() and profile.route == "claude-code":
+        return Path.home() / ".claude"
     return home(profile) / "config"
 
 
@@ -207,8 +219,11 @@ def jail_home(profile: Profile = CLAUDE) -> Path:
 # Creates the profile's directories (mode 0700) and empties its ``work`` and sandbox
 # ``HOME`` directories.
 def prepare(profile: Profile = CLAUDE) -> None:
-    for d in (home(profile), config_dir(profile), work_dir(profile), inputs_dir(profile),
-              jail_home(profile)):
+    from harness.subscription import native_claude
+    places = (home(profile), work_dir(profile), inputs_dir(profile), jail_home(profile))
+    if not native_claude.enabled():
+        places += (config_dir(profile),)
+    for d in places:
         d.mkdir(parents=True, exist_ok=True)
         os.chmod(d, 0o700)
     for d in (work_dir(profile), jail_home(profile)):
@@ -244,6 +259,9 @@ def refuse_outside_standins() -> None:
 # ``subprocess_env``, which strips every credential name, so a profile that carries
 # a key (the GLM Coding Plan) adds it later through a grant, nowhere else.
 def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dict[str, str]:
+    from harness.subscription import native_claude
+    if native_claude.enabled() and profile.route == "claude-code":
+        return native_claude.environment(**extra)
     out = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(jail_home(profile)),
            "CLAUDE_CONFIG_DIR": str(config_dir(profile)), "LANG": os.environ.get("LANG", "C.UTF-8"),
            "TERM": "dumb", "NO_COLOR": "1", **QUIET}
@@ -265,6 +283,10 @@ def env(profile: Profile = CLAUDE, net: dict | None = None, **extra: str) -> dic
 # bridge, the forwarder).
 # Errors: Unavailable when there is none.
 def system_python() -> str:
+    from harness.subscription import native_claude
+    if native_claude.enabled():
+        import sys
+        return str(Path(sys.executable).resolve())
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c
@@ -282,6 +304,9 @@ def system_python() -> str:
 #   way out, or there is no system python for the forwarder; through ``jailed``.
 def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = CLAUDE,
               net: dict | None = None, workspace=None) -> list[str]:
+    from harness.subscription import native_claude
+    if native_claude.enabled():
+        return native_claude.command(argv, profile=profile, sockets=sockets, net=net)
     found = installed()
     if found is None:
         raise Unavailable(f"Claude Code {pinned_version()} is not installed: run ./setup.sh install claude-code")

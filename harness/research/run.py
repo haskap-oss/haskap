@@ -228,8 +228,9 @@ def paid_search_rows(params: Mapping | None, rts=None) -> list[dict]:
 
 
 # Returns what to tell a person whose team has an agent declaring web search that has no search
-# route for this run (routes.agents_without_search): why, with fetching a known URL still
-# working. "" when no agent declares web search, when the paid search is selected and listed
+# route for this run (routes.agents_without_search): why, distinguishing an explicit web
+# permission restriction from a missing search route. "" when no agent declares web search,
+# when the paid search is selected and listed
 # among the paid routes, or when every such agent can search.
 def search_off_note(params: Mapping | None, rts=None) -> str:
     from harness.research import routes
@@ -238,7 +239,8 @@ def search_off_note(params: Mapping | None, rts=None) -> str:
     if not research_agents(params, held=False):
         return ""
     if search_off(params):
-        return "Web search is off for this run. Fetching a known URL still works."
+        return ("Web search is off for this run. This workflow can use the repository and "
+                "supplied material, but cannot check external sources.")
     if routes.selection(params).connection == routes.KIMI_PLATFORM \
             and paid_search_rows(params, rts):
         # The paid search is selected and listed among the run's paid routes:
@@ -300,11 +302,6 @@ class SearchPolicy:
         if getattr(self.permissions, "refusal", ""):
             # The run's permissions could not be read: no search at all.
             return routes.Resolution(None, refusal=self.permissions.refusal)
-        if self.permissions is not None and not self.permissions.global_on:
-            from harness.research import search_policy
-
-            return routes.Resolution(None, refusal=search_policy.UNAVAILABLE[
-                search_policy.USER_DISABLED])
         return routes.resolve(connection, selected=self.selection.connection or None,
                               paid_approved=self.paid_approved, cap_usd=self.cap_usd,
                               rts=self._rts(), default=self.selection.default or None,

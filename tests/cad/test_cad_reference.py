@@ -1,10 +1,10 @@
 # tests/cad/test_cad_reference.py
-# Purpose: Checks the CAD reference: built from the installed smlibpy, every recipe and example runs and passes Haskap's CAD check, search and read are bounded, the tool is wired, and retrieval finds the techniques held-out parts need.
+# Purpose: Checks the CAD reference: built from the installed build123d, every recipe and registry block runs and passes Haskap's CAD check, search and read are bounded, the tool is wired, and retrieval finds the techniques held-out parts need.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real CAD tools (the `cad` fixture: skipped without them, failed with HASKAP_CAD_TESTS
 # set). The reference is built into each test module's own folder from the installed CAD tools
-# folder (its Python, its smlibpy, the upstream documentation the installer copied there) and
+# folder (its Python, its build123d, the upstream documentation the installer copied there) and
 # never written into the shared one, except through a stand-in folder whose files link to it.
 # The evaluation parts (tests/fixtures/cad_eval_parts.json) are held out: the reference never
 # holds their text. Their retrieval figures are a regression floor; the measured values are in
@@ -28,14 +28,7 @@ from tests.support.cad_world import (
 
 ROOT = Path(__file__).resolve().parents[2]
 EVAL = ROOT / "tests" / "fixtures" / "cad_eval_parts.json"
-# Prints the signature of every function smlibpy exports, as JSON (run on the CAD Python).
-SIGNATURES = ("import smlibpy, inspect, json; print(json.dumps({n: str(inspect.signature("
-              "getattr(smlibpy, n))) for n in smlibpy.__all__ if callable(getattr(smlibpy, n)) "
-              "and not isinstance(getattr(smlibpy, n), type)}))")
-# How an upstream example (a model() function) becomes Haskap's model source.
-EXAMPLE_SOURCE = ("import runpy\n"
-                  "made = runpy.run_path('cad/example.py', run_name='example')['model']()\n"
-                  "PARTS = list(made) if isinstance(made, list) else [made]\n")
+REGISTRY = ROOT / "harness" / "cad" / "blocks" / "registry.json"
 
 
 # Fixture: the reference built from the installed CAD tools into this module's folder.
@@ -68,77 +61,115 @@ def ref_fixture(tmp_path_factory):
             os.environ["HASKAP_TOOLCHAINS"] = saved
 
 
-# The reference is generated from the installed package: every name smlibpy exports has an
-# API entry whose signature is the installed one; the upstream pages, examples and recipes are
-# all there with their source and the MIT notices; the section pointing at another product and
-# the entries about triangle meshes (Haskap offers none) are left out.
-def test_the_reference_is_built_from_the_installed_smlibpy(ref, cad):
+# The reference is generated from the installed package: every public build123d name has an API
+# entry whose signature is the installed one; upstream pages and examples, Haskap recipes and
+# registry blocks are present with their sources and Apache notices; mesh entries are left out.
+def test_the_reference_is_built_from_the_installed_build123d(ref, cad):
     from harness.cad import reference, runtime
 
     db, manifest, rt = ref
-    assert manifest["smlibpy"] == runtime.info(rt.home)["versions"]["smlibpy"] == "0.3.5"
-    probe = subprocess.run(
-        [str(rt.python), "-I", "-c", SIGNATURES],
-        capture_output=True, text=True, timeout=120, check=True)
-    signatures = json.loads(probe.stdout)
+    dump = reference.api_dump(rt.home)
+    assert manifest["build123d"] == dump["version"]
+    assert runtime.info(rt.home)["versions"]["build123d"] == dump["version"] == "0.13.0"
+    assert reference.state(db.parent.parent)["build123d"] == dump["version"]
     rows = {e["id"]: e for e in reference.entries(db)}
-    for name, sig in signatures.items():
+    for item in dump["names"]:
+        name = item["name"]
         if name in reference.MESH_API:
             assert f"api/{name}" not in rows, name
             continue
-        assert rows[f"api/{name}"]["title"].startswith(f"{name}{sig}"[:150]), name
+        signature = item["signature"] if item["kind"] in ("function", "class") else ""
+        assert rows[f"api/{name}"]["title"].startswith(f"{name}{signature}"[:150]), name
     assert "api/Part.fillet" in rows and "api/Align" in rows
     assert reference.read("api/Align", db=db)["text"].count("Align.") >= 3
     recipe_files = sorted(p.stem for p in reference.RECIPES.glob("*.md"))
+    assert recipe_files
     assert sorted(i.removeprefix("recipe/") for i in rows if i.startswith("recipe/")) == recipe_files
-    assert len(recipe_files) >= 25
-    examples = sorted(i for i in rows if i.startswith("example/"))
-    assert examples == [f"example/{p.stem}" for p in sorted((rt.home / "upstream" / "examples").glob("*.py"))]
-    assert len(examples) == 7
-    assert "doc/skill/references/features/sweep" in rows and "doc/user/concepts" in rows
-    skill = reference.read("doc/skill/SKILL", db=db)["text"]
-    assert "smlibpy or ClassCAD" not in skill and "## Conventions" in skill
+    blocks = json.loads(REGISTRY.read_text())["blocks"]
+    block_ids = [f"block/{b['id']}" for b in blocks]
+    assert "block" in reference.KINDS
+    assert sorted(i for i in rows if i.startswith("block/")) == sorted(block_ids)
+    assert manifest["kinds"]["block"] == len(blocks)
+    examples = [e for e in rows.values() if e["kind"] == "example"]
+    upstream = sorted((rt.home / reference.UPSTREAM / "examples").rglob("*.py"))
+    assert len(examples) == len(upstream)
+    assert {e["source"] for e in examples} == {
+        f"build123d {dump['version']}: {p.relative_to(rt.home / reference.UPSTREAM).as_posix()}"
+        for p in upstream}
+    assert any(e["kind"] == "doc" and e["source"].startswith("build123d ") for e in rows.values())
+    notes = reference.read("doc/haskap-notes", db=db)["text"]
+    assert "build123d" in notes and ".label" in notes and "haskap_cad_blocks" in notes
     sdist = next(s for s in manifest["sources"] if "sdist" in s)["sdist"]
-    assert sdist["sha256"] == runtime.declared()["smlibpy"]["sha256"]
-    assert (db.parent / "LICENSE.smlibpy").read_text().startswith("MIT License")
-    assert "AWV Informatik AG" in (db.parent / "NOTICE.smlibpy").read_text()
-    assert all(rows[i]["source"] for i in rows)
-    assert all("MIT" in reference.read(i, db=db)["licence"] for i in examples)
+    assert sdist["sha256"] == runtime.declared()["upstream"]["sha256"]
+    licences = [n for n in manifest["licence_files"] if n.startswith("LICENSE")]
+    assert licences and all("Apache License" in (db.parent / n).read_text() for n in licences)
+    assert all(row["source"] for row in rows.values())
+    assert all("Apache-2.0" in reference.read(e["id"], db=db)["licence"] for e in examples)
 
 
-# Every recipe and every upstream example executes in the pinned runtime and passes Haskap's
-# CAD check (fresh run, export, re-open, validity, one solid per part), and each recipe's own
+# The installed public package exposes exactly the registry declarations, not a parallel list.
+def test_the_installed_block_package_matches_its_registry(cad):
+    expected = json.loads(REGISTRY.read_text())["blocks"]
+    probe = subprocess.run(
+        [str(cad.python), "-I", "-c",
+         "import json, haskap_cad_blocks; print(json.dumps(haskap_cad_blocks.entries()))"],
+        capture_output=True, text=True, timeout=120, check=False)
+    assert probe.returncode == 0, probe.stderr
+    assert json.loads(probe.stdout) == expected
+
+
+# Every block page carries its registry declaration and an example that splits the shape's solids
+# into labelled PARTS, so both one-body and multi-body components obey Haskap's source contract.
+def test_block_reference_pages_carry_the_registry_declarations(ref):
+    from harness.cad import reference
+
+    db = ref[0]
+    rows = {e["id"]: e for e in reference.entries(db) if e["kind"] == "block"}
+    for block in json.loads(REGISTRY.read_text())["blocks"]:
+        eid = f"block/{block['id']}"
+        page = reference.read(eid, db=db)["text"]
+        assert block["summary"] in page and block["when_to_use"] in page
+        assert json.dumps(block["parameters"], indent=1) in page
+        assert json.dumps(block["mounting_points"]) in page
+        assert json.dumps(block["mating_faces"]) in page
+        code = rows[eid]["code"]
+        assert "from build123d import *" in code and block["example"] in code
+        assert "from haskap_cad_blocks import create" in code
+        assert "PARTS = list(shape.solids())" in code and "part.label =" in code
+
+
+# Every recipe and every registry block executes in the pinned runtime and passes Haskap's CAD
+# check (fresh run, export, drawing, re-open, validity, one solid per part), and each recipe's own
 # checks are read as CAD criteria and pass.
-def test_every_recipe_and_example_runs_and_passes_the_cad_check(ref, cad, tmp_path):
+def test_every_recipe_and_block_runs_and_passes_the_cad_check(ref, cad, tmp_path):
     from harness.cad import check, reference
 
     db, _manifest, _rt = ref
-    failures, checked = [], 0
+    failures, checked = [], []
     for e in reference.entries(db):
-        if e["kind"] not in ("recipe", "example"):
+        if e["kind"] not in ("recipe", "block"):
             continue
         tree = tmp_path / e["id"].replace("/", "-") / "tree"
         (tree / "cad").mkdir(parents=True)
+        (tree / "cad" / "model.py").write_text(e["code"])
         items = []
         if e["kind"] == "recipe":
-            (tree / "cad" / "model.py").write_text(e["code"])
             parsed = reference.parse_recipe(reference.RECIPES / f"{e['id'].split('/', 1)[1]}.md")
             items = [(f"AC{i}", c) for i, c in enumerate(parsed["checks"], 1)]
             assert items, f"{e['id']} states no checks"
-        else:
-            (tree / "cad" / "example.py").write_text(e["code"])
-            (tree / "cad" / "model.py").write_text(EXAMPLE_SOURCE)
         rec = check.run(tree=tree, commit="c" * 40, tree_sha="d" * 40, candidate_id=e["id"],
                         run_dir=tree.parent / "run", items=items,
                         source="cad/model.py")
-        checked += 1
+        checked.append(e["id"])
         crit = rec.get("criteria") or {}
         bad = [c["id"] + ": " + str(c["detail"])[:200] for c in rec["checks"] if c["ok"] is False]
         unread = [k for k, _t in items if k not in crit]
         if rec["state"] != "passed" or bad or unread or \
                 any(v.get("result") != "passed" for v in crit.values()):
             failures.append(f"{e['id']}: {rec['state']} {bad} unread {unread}")
-    assert checked >= 32
+    expected = {f"recipe/{p.stem}" for p in reference.RECIPES.glob("*.md")}
+    expected |= {f"block/{b['id']}" for b in json.loads(REGISTRY.read_text())["blocks"]}
+    assert set(checked) == expected and len(checked) == len(expected)
     assert not failures, "\n".join(failures)
 
 
@@ -287,15 +318,16 @@ def test_setup_builds_the_reference_and_preflight_reports_it(cad, tmp_path, monk
     assert reference.find(home) is not None, "a stale reference of these CAD tools still serves"
 
 
-# A model of one part (most recipes): smlibpy's STEP reader gives a single body, not a list, for
-# its file; Haskap's CAD check re-opens it and the reviewer's kernel worker loads it by name.
+# A model of one part (most recipes and blocks): build123d's STEP export re-opens as one named
+# body; Haskap's CAD check re-opens it and the reviewer's kernel worker loads it by name.
 def test_a_single_part_export_reopens_in_the_check_and_the_reviewers_kernel(cad, tmp_path):
     from harness.cad import confined
     from harness.specialists import cad_viewer
 
     (tmp_path / "cad").mkdir()
     (tmp_path / "cad" / "model.py").write_text(
-        "from smlibpy import Box\nPARTS = [Box(10, 20, 30).named('block')]\n")
+        "from build123d import Box\nblock = Box(10, 20, 30)\n"
+        "block.label = 'block'\nPARTS = [block]\n")
     out = tmp_path / "export"
     made = confined.request({"op": "export", "source": "cad/model.py", "out": str(out)},
                             cwd=tmp_path, writable=[out])

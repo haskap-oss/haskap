@@ -410,6 +410,9 @@ class ClaudeRuntime:
     # The search tool this session (this turn, during one) may be offered and run, or "".
     @property
     def search_tool(self) -> str:
+        from harness.subscription import native_claude
+        if native_claude.enabled():
+            return ""  # Native provider search needs its own verified approval gate.
         if not self.search:
             return ""
         if self._turn_tool is not None:
@@ -459,10 +462,16 @@ class ClaudeRuntime:
                          "account": self.auth.get("org", ""),
                          "subscription": self.auth.get("subscription", ""),
                          "mcp_command": ["python3", "-I", "mcp_bridge.py"] if self.tools_socket else []}
+        from harness.subscription import native_claude
+        if native_claude.enabled():
+            self.boundary.update(sandbox="native-model-runtime", credential_owner="official-cli-keychain",
+                                 native_tools=False, writable=None,
+                                 executable_sha256=cc.toolchains.file_sha256(Path(found["binary"])))
         # The one search tool it may use beside Haskap's ("" for none).
         self.boundary["search_tool"] = self.search_tool
         # The directory the model is told it works in (an empty one at that path).
-        shown = cc.placeholder_dir(self.workspace, self.profile) if self.workspace else None
+        shown = (cc.placeholder_dir(self.workspace, self.profile)
+                 if self.workspace and not native_claude.enabled() else None)
         self.boundary["working_dir"] = str(shown or cc.work_dir(self.profile))
         self.boundary["working_dir_empty"] = True
         # The configured output bound as given to Claude Code (None: not set).
@@ -521,7 +530,8 @@ class ClaudeRuntime:
     # Haskap's MCP server entry. On the GLM plan the bridge starts through ``env -i``:
     # Claude Code gives a server it starts its whole environment, which holds the Z.ai key.
     def _haskap_server(self, args: list[str]) -> dict:
-        if self.glm:
+        from harness.subscription import native_claude
+        if self.glm or native_claude.enabled():
             # Claude Code gives an MCP server it starts its own whole environment,
             # which here holds the Z.ai key (``ANTHROPIC_AUTH_TOKEN``). The bridge
             # only copies bytes and needs none of it, so it is started with an
@@ -777,6 +787,7 @@ class ClaudeRuntime:
     def _event(self, ev: dict, st: _Turn, out: TurnResult) -> None:
         kind = ev.get("type")
         if kind == "system" and ev.get("subtype") == "init":
+            st.initialized = True
             init = {k: ev.get(k) for k in ("session_id", "model", "tools", "mcp_servers",
                                             "apiKeySource", "claude_code_version",
                                             "permissionMode")}
@@ -801,6 +812,18 @@ class ClaudeRuntime:
                 st.boundary_broken = True
                 st.boundary_detail = (f"api key source {ev.get('apiKeySource')!r}, tools "
                                       f"{foreign or 'only Haskap’s'}, servers {others or 'only Haskap’s'}")
+            from harness.subscription import native_claude
+            if native_claude.enabled():
+                # The supported CLI reports two inert builtin plugins even with
+                # customizations disabled. They must offer no skills or agents;
+                # any user/plugin tool or server still fails the checks above.
+                builtin_plugins = {"cc-plugin-agents-md", "cc-plugin-plugin-authoring"}
+                plugins = ev.get("plugins") or []
+                unknown = [p for p in plugins if not isinstance(p, dict)
+                           or p.get("path") != "builtin" or p.get("name") not in builtin_plugins]
+                if init["skills"] or init["agents"] or unknown:
+                    st.boundary_broken = True
+                    st.boundary_detail = "native Claude loaded unexpected customizations"
         elif kind == "assistant":
             msg = ev.get("message") or {}
             # One model response per message id; Claude Code's own notices
@@ -1022,6 +1045,10 @@ class ClaudeRuntime:
     # Returns: ``out``.
     def _finish(self, out: TurnResult, st: _Turn, proc: subprocess.Popen,
                 debug: Path | None = None) -> TurnResult:
+        from harness.subscription import native_claude
+        if native_claude.enabled() and not st.initialized:
+            st.stop = "boundary"
+            st.boundary_detail = "native Claude did not report its tool initialization"
         res = st.result or {}
         # The loop's requests and the searches' own (``run_turn``), the latter
         # also kept apart, labelled, for the record (``plan_call.runtime``).
@@ -1249,6 +1276,7 @@ class _Turn:
         self.killed = False
         self.credits = False
         self.boundary_broken = False
+        self.initialized = False
         self.boundary_detail = ""
         self.eof = False
         # Claude Code's API-error notice, when it is the turn's last word on a

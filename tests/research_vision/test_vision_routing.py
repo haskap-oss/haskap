@@ -170,9 +170,10 @@ def test_start_refuses_an_image_role_whose_connection_is_gone_and_names_the_fix(
     fix = resolve.vision_recovery(gone)
     assert fix["state"] == "no_credentials" and fix["capability"] == "vision"
     # One link to each provider card that serves a model recorded as reading
-    # images, Kimi's included, and none to GLM.
-    assert {link["label"] for link in fix["links"]} == {"Connect Anthropic", "Connect OpenAI", "Connect Kimi"}
-    assert all(link["anchor"].startswith("#settings/providers/") and not link["anchor"].endswith("/glm")
+    # images, Kimi's and OpenRouter's included, and none to GLM.
+    assert {link["label"] for link in fix["links"]} == {"Connect Anthropic", "Connect OpenAI", "Connect Kimi",
+                                                        "Connect OpenRouter"}
+    assert all(link["anchor"].startswith("#settings/models/") and not link["anchor"].endswith("/glm")
                for link in fix["links"])
     # The GLM roles are still fine: only the image role is named.
     assert {x.path for x in v4.availability_problems(definition, gone)} == {
@@ -191,4 +192,4 @@ def test_a_team_started_before_a_connection_was_withdrawn_is_refused_at_resume_t
     assert any("browser-acceptance" in x.path for x in gone), gone
     fix = resolve.vision_recovery(withdrawn)
     assert fix["state"] == "not_permitted" and "Use this connection" in fix["message"]
-    assert fix["links"][0]["anchor"] == "#settings/providers/anthropic"
+    assert fix["links"][0]["anchor"] == "#settings/models/anthropic"

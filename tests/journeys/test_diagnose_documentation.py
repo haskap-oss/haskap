@@ -1,5 +1,5 @@
 # tests/journeys/test_diagnose_documentation.py
-# Purpose: Runs Diagnose and repair on a task that asks for documentation and checks
+# Purpose: Runs Fix a bug on a task that asks for documentation and checks
 #   that a reproduction that edits the README is refused and that Documentation runs
 #   only on the repair.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -64,7 +64,7 @@ def documentation(s: Seen):
                checks=[], uncertainties=[], outside_docs=[], unchanged_because="")
 
 
-# Builds the world and runs Diagnose and repair with Independent review on the
+# Builds the world and runs Fix a bug with Review independently on the
 # cart-discount fixture with the documentation-asking task.
 # Returns: {"world", "run_id", "run_dir"}; the caller closes the world.
 # Errors: Closes the world and re-raises on any failure while setting up or running.

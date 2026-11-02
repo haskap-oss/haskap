@@ -1,12 +1,12 @@
 // harness/ui/page/websearch.js
-// Purpose: Web search permission controls: each agent profile's setting (and a built-in profile's Network in commands), Settings → Web search, and a run's setup.
+// Purpose: Web search permission controls: each agent profile's setting, Settings → Web search, and a run's setup.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawProfileEditor
-//   (webSearchProfileControl, networkProfileControl), profileRow (webSearchRowTag), renderSettings (drawWebSearchSettings),
+//   (webSearchProfileControl), profileRow (webSearchRowTag), renderSettings (drawWebSearchSettings),
 //   setupPanel (runWebSearch); page/context.js contextProfileControl (wsSeg).
 //
 // Who may search the web (harness.research.search_policy), on the three pages
 // that set it: each agent profile's Web search (Auto, On, Off) beside its
-// models; Settings → Web search (the global switch, the preferred fallback
+// models; Settings → Web search (the agent/workflow/run explanation, preferred fallback
 // connection, the search limit, paid search); and a run's setup, before
 // Start (use the profile settings, enable or disable for this run, and an
 // explicit allowance for an agent whose profile is Off). Saving or choosing
@@ -24,13 +24,10 @@ const WEBSEARCH_CSS = `
 .ws-prof{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin:12px 0 0;padding:8px 0 0;border-top:1px solid var(--line-soft)}
 .ws-prof .ws-k{font-weight:600;font-size:14px}
 .ws-prof .ws-said,.ws-run .ws-said{font-size:13px;color:var(--dim)}
-.ar-ws{font-size:12px;color:var(--dim);white-space:nowrap}
-/* On: its own colour, apart from the status colours (green, blue, amber) and the brand blue. */
-:root{--ws-on:#7a3fb0}
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){--ws-on:#c9a0f0}}
-:root[data-theme="dark"]{--ws-on:#c9a0f0}
-.ar-ws.ws-on{color:var(--ws-on);font-weight:600}
-.ar-ws.ws-auto{color:var(--ws-on)}
+.ar-ws{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:1.4;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 7px;white-space:nowrap;align-self:flex-start;width:max-content}
+/* Mode words and edges distinguish permission states in every custom palette. */
+.ar-ws.ws-on{font-weight:600;border-style:double;border-width:3px;padding:0 5px}
+.ar-ws.ws-auto{border-style:dashed}
 .ws-settings fieldset{border:1px solid var(--line);border-radius:var(--r-box);padding:10px 14px 12px;margin:0 0 12px;min-width:0}
 .ws-settings legend{font-weight:600;padding:0 4px}
 .ws-settings .ws-line{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0}
@@ -94,8 +91,7 @@ function webSearchProfileControl(p, onChange){
   const what = {auto: 'Searches when the task needs current or outside information.',
     on: 'May search whenever it is relevant.', off: 'Never searches, nor reads web pages.'};
   const hint = el('span', 'ws-said'); hint.id = 'aprof-ws-said-' + p.id;
-  const sayHint = () => { hint.textContent = !w.global ? 'Web search is off in Settings for every agent.'
-    : what[box.dataset.mode] || ''; };
+  const sayHint = () => { hint.textContent = what[box.dataset.mode] || ''; };
   // Selects mode v: sets the radios, the draft entry and the hint.
   const pick = v => { box.dataset.mode = v;
     for (const r of box.querySelectorAll('input[type=radio]')) r.checked = r.value === v;
@@ -118,62 +114,20 @@ function webSearchProfileControl(p, onChange){
   return box;
 }
 
-// Profile Network in commands choices not saved yet, by profile id: kept while the page is redrawn.
-const netProfileDrafts = new Map();
-const NET_LABEL = {off: 'Off', on: 'On'};
-// Builds a built-in agent profile's Network in commands control (Off, On) under its Web search:
-//   part of the profile's draft, saved with the card's Save and undone by its Cancel. Only for a
-//   built-in agent that runs commands (p.network.capable); Documentation gets a line and no
-//   control; any other profile (a custom agent: it is one of its tools) gets nothing.
-// Inputs: p is the agent profile (id, name, network {on, capable, why}); onChange is called when
-//   the choice changes.
-// Returns: the element or null, extended with dirty(), reset() and save() (POST
-//   /api/web-search/network when changed; resolves to the server's answer or {ok: false, error}).
-function networkProfileControl(p, onChange){
-  const n = p.network; if (!n) return null;
-  const box = el('div', 'ws-prof'); box.id = 'aprof-net-' + p.id; box.dataset.part = 'profile-network';
-  const k = el('span', 'ws-k', 'Network in commands');
-  box.dirty = () => false; box.reset = () => {}; box.save = async () => ({ok: true});
-  if (!n.capable) {
-    if (p.id !== 'documentation') return null;
-    box.append(k, el('span', 'ws-said', 'None: ' + n.why)); return box;
-  }
-  const saved = n.on ? 'on' : 'off';
-  const what = {off: 'Its commands reach the package registries only.',
-    on: 'Its commands may reach the network beyond the package registries. Haskap’s own services and cloud metadata addresses stay closed.'};
-  const hint = el('span', 'ws-said'); hint.id = 'aprof-net-said-' + p.id;
-  const pick = v => { box.dataset.mode = v;
-    for (const r of box.querySelectorAll('input[type=radio]')) r.checked = r.value === v;
-    if (v === saved) netProfileDrafts.delete(p.id); else netProfileDrafts.set(p.id, v);
-    hint.textContent = what[v]; };
-  const seg = wsSeg('aprof-net-mode-' + p.id, 'Network in commands for ' + p.name, ['off', 'on'], NET_LABEL, saved,
-    v => { pick(v); if (onChange) onChange(); });
-  seg.setAttribute('aria-describedby', hint.id);
-  box.dataset.mode = saved;
-  box.dirty = () => box.dataset.mode !== (n.on ? 'on' : 'off');
-  box.reset = () => pick(n.on ? 'on' : 'off');
-  box.save = async () => {
-    const on = box.dataset.mode === 'on'; if (on === n.on) return {ok: true};
-    const r = await post('/api/web-search/network', {profile: p.id, on}).catch(e => ({ok: false, error: String(e)}));
-    if (r.ok) { n.on = on; netProfileDrafts.delete(p.id); }
-    return r;
-  };
-  box.append(k, seg, hint);
-  pick(netProfileDrafts.has(p.id) ? netProfileDrafts.get(p.id) : saved);
-  return box;
-}
-
-// The tag on an agent's row on Agent profiles: its Web search mode, for every agent that can search
-// (On and Auto, which may search, in their own colour; Off quiet). Returns the span, or null.
+// The profile row's Web search label is the shared agent-setting component.
 function webSearchRowTag(p){
-  const w = p.web_search; if (!w || !w.capable) return null;
-  const tone = w.mode === 'on' ? ' ws-on' : w.mode === 'auto' ? ' ws-auto' : '';
-  const t = el('span', 'ar-ws' + tone, 'Web search ' + WS_MODE_LABEL[w.mode]); t.dataset.part = 'profile-web-search-tag';
-  return t;
+  if (p.web_search && p.web_search.capable === false) return null;
+  const entry = typeof agentSettingEntries === 'function' ? agentSettingEntries(p).find(x => x.key === 'web_search') : null;
+  if (!entry) return null;
+  const tag = agentSettingChip(entry, {profileId: p.id});
+  tag.dataset.part = 'profile-web-search-tag'; tag.classList.add('ar-ws');
+  if (entry.value === 'on') tag.classList.add('ws-on');
+  if (entry.value === 'auto') tag.classList.add('ws-auto');
+  return tag;
 }
 
-// Draws Settings → Web search into page from GET /api/web-search: the global switch, the preferred
-//   fallback connection, searches per run, strict search limits and paid search.
+// Draws Settings → Web search: the profile/workflow/run explanation, preferred fallback
+//   connection, searches per run, strict search limits and paid search.
 // Returns: a Promise that resolves when drawn (a load failure is drawn as a problem line).
 // Side effects: each control saves itself at once (POST /api/web-search with that one change) and
 //   is put back when the save is refused; the outcome is said in a status line and announced.
@@ -197,15 +151,13 @@ async function drawWebSearchSettings(page){
     cb.onchange = async () => { if (!await saveOne(change(cb.checked), what(cb.checked))) cb.checked = !cb.checked; };
     lab.append(cb, ' ' + text); return lab;
   };
-  // The global switch.
+  // Web search is an agent setting, with workflow and per-run overrides; there is no global switch.
   const g = el('fieldset'); g.append(el('legend', null, 'Web search'));
-  g.append(check('ws-enabled', 'Allow agents to search the web', d.enabled, v => ({enabled: v}),
-    v => v ? 'web search allowed' : 'web search off for every agent and run'));
-  const gh = el('p', 'hint', 'Off until you turn it on. Off stops every agent and run from searching, runs under way included. Each agent’s own setting is on its Agent profile.');
-  gh.id = 'ws-enabled-hint'; g.append(gh); g.querySelector('#ws-enabled').setAttribute('aria-describedby', gh.id);
+  const gh = el('p', 'hint', 'Each agent searches as its Agent profile says; a workflow can set it for its own steps; a run can turn it off for itself.');
+  gh.id = 'ws-profile-policy'; g.append(gh);
   const prof = el('a', 'small', 'Agent profiles'); prof.href = hashOf({kind: 'profiles', tab: ''}); prof.id = 'ws-profiles-link';
   prof.onclick = e => { e.preventDefault(); open('profiles'); };
-  g.lastChild.append(' ', prof);
+  gh.append(' ', prof);
   // The preferred fallback connection.
   const f = el('fieldset'); f.append(el('legend', null, 'Fallback search connection'));
   const sel = el('select'); sel.id = 'ws-fallback';
@@ -257,14 +209,8 @@ function runWebSearch(s, params, set){
   const box = el('div', 'ws-run'); box.id = 'run-ws'; box.dataset.part = 'run-web-search'; box.dataset.mode = pol.mode;
   const line = el('div', 'ws-line');
   const seg = wsSeg('run-ws-mode', 'Web search for this run', ['profile', 'enable', 'disable'], WS_RUN_LABEL, pol.mode,
-    v => set({search_mode: v}, v === 'profile' ? 'Web search follows the profile settings.' : v === 'enable' ? 'Web search enabled for this run.' : 'Web search disabled for this run.'), !pol.global);
+    v => set({search_mode: v}, v === 'profile' ? 'Web search follows the profile settings.' : v === 'enable' ? 'Web search enabled for this run.' : 'Web search disabled for this run.'));
   line.append(seg); box.append(line);
-  if (!pol.global) {
-    const off = el('p', 'warn-note'); off.id = 'run-ws-global-off';
-    off.append('Web search is turned off in Settings. ');
-    const a = el('a', null, 'Settings → Web search'); a.href = '#settings/search'; a.onclick = e => { e.preventDefault(); goSection('search'); };
-    off.append(a, '.'); box.append(off);
-  }
   // A task the Task Planner marked as needing current web evidence: said
   // once, with its reason (then not again in the Auto hint below).
   const t = pol.task || {}, req = !!(pol.required || s.required);
@@ -277,7 +223,7 @@ function runWebSearch(s, params, set){
   // allowance for this run. An Off profile is never allowed silently: the
   // person allows it for this run by name, or it stays off.
   const aff = pol.affected || [];
-  const ask = pol.global && pol.mode !== 'disable' && aff.length && (pol.mode === 'enable' || pol.required || aff.some(a => a.allowed));
+  const ask = pol.mode !== 'disable' && aff.length && (pol.mode === 'enable' || pol.required || aff.some(a => a.allowed));
   const allowOf = new Map(aff.map(a => [a.agent, a]));
   const shown = (pol.agents || []).filter(a => a.search || !a.helper || allowOf.has(a.agent));
   const sum = el('p', 'ws-sum'); sum.id = 'run-ws-summary'; sum.dataset.part = 'run-web-search-summary';

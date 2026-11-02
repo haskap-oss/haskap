@@ -33,6 +33,8 @@ its instructions, inputs, outputs, tools and limits. This table is a summary.
 | Research | Investigates the task and returns approaches with sources, one for each builder. In an investigation, its approaches are the report. | File viewer on the working copy; web tools when the run allows them. | No. |
 | Builder | Implements the task and adds tests in its own working copy. | Terminal, file editor, task list, test runner, code search, git history, document reader, data queries, charts. | No. |
 | Documentation | Keeps the project's Markdown documentation true to the candidate ([below](#documentation-role)). | Terminal without network, file editor limited to Markdown, code search, git history. | No. |
+| Author | Writes standalone papers and reports from recorded results in local LaTeX templates. | Terminal, file editor, task list, code search, git history, `notify_person`. | No. Haskap compiles the PDF offline with SyncTeX and checks every result and figure reference. |
+| Illustrator | Makes method diagrams and data figures from recorded run outputs. | Terminal, file editor, task list, code search, git history, charts. | No. Haskap renders SVG/PDF offline and keeps element and data provenance. |
 | Test engineer | Writes acceptance tests from the task before the build. | Terminal, file editor and test runner in its own working copy; it may add test files only. | Its tests are required checks. |
 | Security reviewer | Examines the candidate for security problems. | Terminal and file editor in a blind snapshot; code search, git history. | Yes: any block. |
 | Architecture reviewer | Examines correctness, structure and maintainability. | Terminal and file editor in a blind snapshot; code search, git history. | Yes: any block. |
@@ -43,16 +45,16 @@ its instructions, inputs, outputs, tools and limits. This table is a summary.
 | Browser acceptance | Checks the candidate in a browser against the acceptance criteria. | A browser on the application under test. | Yes, only for an assertion that fails and fails again in Haskap's replay. |
 | Visual inspector | Examines screenshots that Haskap takes. | Closer views of the screenshots. | No: advisory. |
 | Designer | Designs a custom workflow with you in a conversation, and drafts an agent's text from your notes ([Custom workflows](workflows.md#create-a-workflow-with-designer)). Haskap checks every proposal; you approve what is saved. Subscription models only. | None. | No. |
-| CAD Builder | Builds a CAD model as editable parametric source and tests it; exports STEP files into the repository when the task asks ([CAD design](workflows.md#cad-design)). | Terminal, file editor and the CAD tools (run, measure, render, export, the CAD reference) in its own working copy. | No. |
+| CAD Builder | Builds a CAD model as editable parametric source and tests it; exports STEP files into the repository when the task asks ([Design a CAD part](workflows.md#cad-design)). | Terminal, file editor and the CAD tools (run, measure, render, export, the CAD reference) in its own working copy. | No. |
 | CAD Reviewer | Reviews the checked CAD export in 3D against the task, with exact measurements. | The 3D viewer of the checked export; the file viewer. It cannot change the model. | Yes: changes it still asks for, or a requirement it cannot verify. |
-| Attacker | Tests the copy of your application Haskap starts for one class of weakness ([Security testing](workflows.md#security-testing)), and returns each finding with an executable proof. | Terminal reaching only the started copy, file viewer and code search in its own copy. It changes no file. | No. |
+| Attacker | Tests the copy of your application Haskap starts for one class of weakness ([Test security](workflows.md#security-testing)), and returns each finding with an executable proof. | Terminal reaching only the started copy, file viewer and code search in its own copy. It changes no file. | No. |
 
-The Attacker is a built-in agent of the Security testing workflow. Its terminal
+The Attacker is a built-in agent of the Test security workflow. Its terminal
 reaches only the copy of the application Haskap starts, in a sealed network
 namespace (see [security.md](security.md), "The sealed target"); it cannot reach
 the internet, your other services, the local network, DNS or the cloud metadata
 address. It reads the code and probes the started copy live, changes no file, and
-is offered only inside Security testing.
+is offered only inside Test security.
 
 The CAD Builder and the CAD Reviewer are built-in agents made of
 tools, as a custom agent is: their tools are listed on their page, and
@@ -104,9 +106,9 @@ takes part; there are no optional agents.
 ### Specialists
 
 The test engineer, Browser acceptance, the Visual inspector and Documentation
-are specialists. The test engineer runs with Implementation's **Write the tests
-first** option, and the Visual inspector with Browser validation's **Also check
-appearance at each screen size** option, which is experimental and advisory
+are specialists. The test engineer runs with Build's **Write tests
+first** option, and the Visual inspector with Test in a browser's **Check
+appearance** option, which is experimental and advisory
 ([Options](workflows.md#options)). The Simulated user agent was removed with
 its workflow: a saved custom agent made from it, or a workflow that names it,
 is refused with one sentence. Each specialist is a versioned profile in
@@ -143,8 +145,8 @@ Browser checks have these rules:
 ## Documentation role
 
 The Documentation role is experimental. It runs inside the build stage of
-Implementation (with or without **Use helpers**), Long-horizon project and
-Diagnose and repair, after a builder commits and before Haskap's tests and reviews.
+Build (Alone, As a team or Competing), Build in milestones and
+Fix a bug, after a builder commits and before Haskap's tests and reviews.
 So the tests, checks and reviews see the candidate with its documentation.
 
 **When it runs.** Code evaluates the documentation rule (`documentation-rule/1`)
@@ -190,6 +192,31 @@ candidate (`authoring_check`); this check never blocks a candidate.
 
 The result is recorded as `documentation_update` ([artifacts.md](artifacts.md#run-records)).
 
+## Author and Illustrator
+
+Author and Illustrator are ordinary profiles in **Building**, directly after
+Documentation, and can be used by hand or by Designer in any workflow.
+
+Author uses a local IEEE, Elsevier, ACM, Springer LNCS or arXiv LaTeX template
+and writes only from recorded results and supplied figures. Haskap compiles
+with the pinned Tectonic engine and its prefilled cache, with `--only-cached`,
+`--untrusted` and SyncTeX. It refuses numbers absent from recorded run values
+and missing figure files. The PDF and exact source-line map are viewable in
+Preview. Author's defaults are Web search Auto, Hand-offs and Notifies.
+
+Illustrator writes Graphviz or Mermaid source and figure specifications.
+Haskap renders offline to SVG/PDF and maps nodes and edges to source lines.
+Data figures use only recorded run outputs; every plotted point carries its
+run or measurement id, series, x and value. Vector output, a colour-blind-safe
+palette, labelled axes and readable legends are checked before the artifact is
+accepted. Illustrator's defaults are Web search Off, Hand-offs and Silent.
+
+In Research by computation, **Make figures and diagrams** adds
+Illustrator and **Write a paper** adds Author. The recorded study
+flows to Illustrator first, then the report and illustrations flow to Author.
+`./setup.sh install writing` installs the pinned tools and compiles every
+template once to pre-fill the offline cache.
+
 ## Agent profiles
 
 An **agent profile** is the saved choice of model and connection for one
@@ -208,7 +235,9 @@ To set an agent's profile:
 4. Optional: select **+ Add backup**, then choose a backup. Repeat for up to
    five backups. Use the arrow buttons (or Alt+Up and Alt+Down) to change the
    order.
-5. Optional: set **Web search** and **Context management**.
+5. Optional: set **Web search**, **Downloads**, **Communication**, **Interrupts**
+   and **Context management**. For a built-in agent, **Profile default** removes
+   its saved Downloads, Communication or Interrupts override.
 6. Select **Save**.
 
 **Cancel** discards the unsaved changes. **Clear profile** clears the draft;
@@ -219,6 +248,9 @@ a saved cleared profile is removed.
 * The overview row: the purpose, the primary as *model · connection* with a
   **Subscription** or **API** badge, the backups in order, and the state:
   *Saved*, *Unsaved changes* or *Not set*.
+* Four labels after the model line: **Web search**, **Downloads**,
+  **Communication** and **Interrupts**. Hover or keyboard focus opens an
+  explanation of the value, the full scale and where the value comes from.
 * The status: **Available** when an entry of the profile can be used,
   **Unavailable** only when none can. When the agent runs on a backup, the
   row names it ("Using backup 1") and says why the primary is unavailable.
@@ -229,13 +261,77 @@ a saved cleared profile is removed.
   and cannot be picked.
 * **Web search: Auto, On or Off**: whether this agent may search
   ([research.md](research.md#who-may-search)). It belongs to the agent, not to
-  a model. It applies only when **Settings > Web search** is on, which it is
-  not until you turn it on.
+  a model. A workflow can override it for one step, and a run can disable
+  search for itself.
+* **Downloads: Offline, Registries only or Open**: what the agent's commands
+  may download. Offline allows no downloads, Registries only allows the
+  configured package registries, and Open also allows other hosts. Haskap's
+  own services and cloud metadata addresses stay closed in every mode.
 * **Context management: Auto, Favor quality or Conserve usage**
   ([Context management](#context-management)).
 
 An unsaved draft stays while you move around Haskap. Reloading or closing the
 page asks first.
+
+### Web search, Downloads, Communication and Interrupts
+
+These four settings belong to each agent. A custom agent saves its own
+values. Every built-in, variant and Haskap-owned agent can edit and save
+Downloads, Communication and Interrupts on its own profile; **Profile default**
+removes that exact profile's sparse override. The catalogue profile declares
+the default, and a variant without its own override uses its base profile's
+declared values. A workflow can override any of the four settings for one step;
+an unset workflow parameter inherits the agent profile's current value
+([Agent settings in steps](workflows.md#agent-settings-in-steps)). Duplicating
+a built-in copies its effective Downloads, Communication and Interrupts into
+the custom agent, including saved overrides.
+
+**Downloads** controls what the agent's terminal may reach for downloads. It
+is separate from Web access and Web search. Documentation and the CAD Builder
+declare **Offline**; every other catalogue profile defaults to **Open**. A
+custom agent with no Downloads value inherits its template or home profile.
+The retired Network in commands values migrate once: On becomes Open, Off
+becomes Registries only, and a profile with no saved value keeps its catalogue
+default. Legacy custom-agent imports without a Downloads field remain
+Registries only rather than gaining Open.
+
+**Communication** controls what the agent can see from other agents:
+
+| Value | Meaning |
+|---|---|
+| **Blind** | Receives a scrubbed task packet. Who made the work, which model made it and other agents' reasoning are removed. |
+| **Hand-offs** | Reads the typed results that earlier steps pass to it, not their conversations. |
+| **Shared board** | Reads and posts typed artifacts on the run's shared board, with every post recorded. |
+
+**Interrupts** controls how far the agent may interrupt the owner. Each level
+includes the levels below it:
+
+| Value | Meaning |
+|---|---|
+| **Silent** | Works and reports at the end. Never interrupts. |
+| **Notifies** | May raise a notice without stopping. |
+| **Asks** | May pause to ask the owner a question and wait. |
+| **Requests approval** | May pause and request a decision with consequences, such as more resources or network access. |
+| **Approve everything** | Haskap also pauses for approval before every download or install, each new host and each hand-off from this agent's step. |
+
+Blind and Hand-offs use the packet paths. Silent grants no interruption tools.
+Notifies grants `notify_person`; Asks also grants `ask_person`; Requests
+approval also grants `request_approval` for budget, time, compute, network or
+an online source. Approve everything grants that tool as well, and its enforced
+requests offer Approve once, Approve this kind for the rest of the run (one host
+for a host request), and Decline. Notices open a corner toast, and important notices stay in
+**Needs your attention** until acknowledged. Questions and approvals pause the
+run without a process waiting, and the person's decision resumes the same
+conversation. Task Planner and Designer questions keep their existing durable
+conversation semantics. Haskap's own spending checkpoints pause runs regardless
+of an agent's Interrupts value.
+
+The declared defaults preserve existing behaviour: build workflow review steps
+and the Security and Architecture reviewer profiles use Blind; the Task Planner
+and Designer use Asks; the CAD Reviewer uses Hand-offs; other agents use
+Hand-offs and Silent. A Blind default is not a lock. A workflow can choose a
+non-Blind review or judging step, with a recorded independence warning
+([Agent settings in steps](workflows.md#agent-settings-in-steps)).
 
 ### Rules
 
@@ -256,8 +352,12 @@ page asks first.
   ([providers.md](providers.md#kimi)).
 
 The profiles are kept in `haskap-data/config/agent-profiles.json` (mode 600,
-no credential). Web search and context settings are kept apart from the
-models, in `web-search.json` and `context-management.json` in the same folder.
+no credential). Web search, built-in Downloads, Communication and Interrupts
+overrides, and context settings are kept apart from the models, in
+`web-search.json` and `context-management.json` in the same folder. The
+`profile_settings` object in `web-search.json` holds only explicitly saved
+Downloads, Communication and Interrupts values, keyed by exact profile id;
+custom agents keep those values in their own files.
 
 ## Custom agents
 
@@ -286,13 +386,16 @@ To make one:
 4. Under **Tools**, turn on what it may do. The tools are in groups: Read,
    Change, Run, Web, Project, See, Documents and CAD.
 5. Choose its models. Optional: under **More**, choose its expected inputs and
-   outputs, lower its limits per call, and set **Web search** and **Context
-   management**.
+   outputs, lower its limits per call, and set **Web search**, **Downloads**,
+   **Communication**, **Interrupts** and **Context management**. The editor
+   previews the four agent-setting labels. An unset Downloads, Communication
+   or Interrupts value inherits the template or home profile's default.
+   Designer can propose Communication and Interrupts when it drafts a custom agent.
 6. Select **Save**.
 
 To copy a built-in agent, open it and select **Duplicate**. The copy gets its
-purpose, instructions, tools and saved models; the built-in agent does not
-change. **Import** reads an agent file
+purpose, instructions, tools, saved models, Downloads, Communication and
+Interrupts; the built-in agent does not change. **Import** reads an agent file
 ([Import and export](workflows.md#import-and-export)). A new, copied or
 imported agent is in **My agents**, and a workflow step can use it. The **⋯**
 menu of a custom agent has **Duplicate**, **Disable** (or **Enable**),
@@ -303,20 +406,14 @@ The editor also shows:
 
 * **Tools**: a switch for each tool, with one line about it. A tool that
   needs another tool turns it on too (**Edit files** and **Run commands** need
-  **Read files**, **Network in commands** needs **Run commands**), and the
-  editor says so. The line of a tool says what it needs, except **Read
-  files**: the editor says once that the tools that use files need it. A tool that needs a program that this computer does not
+  **Read files**), and the editor says so. The line of a tool says what it
+  needs, except **Read files**: the editor says once that the tools that use
+  files need it. A tool that needs a program that this computer does not
   have says what is missing.
 * **Web access** (Web group): Haskap's web search and web page reader. It is
-  off for a new agent. It works only when **Settings > Web search** is on and
-  the run, the workflow and the agent's **Web search** setting allow it. It
-  does not change what the agent's commands reach.
-* **Network in commands** (Run group): the agent's commands can reach the
-  network beyond the package registries. It is off for a new agent and for
-  every built-in agent. Web access does not turn it on, and it does not give
-  web search. The other limits stay: no provider keys or GitHub token in the
-  environment, no access to Haskap's own services or to the cloud metadata
-  addresses. The Documentation role's commands never have a network.
+  off for a new agent. It works only when the run, the workflow and the
+  agent's **Web search** setting allow it. It does not change what the agent's
+  commands reach. Downloads is an agent setting, not a tool switch.
 * **Search code** and **Read git history** (Read group): search the agent's
   copy for text or a pattern (file, line and text of each match), and read
   its git log, blame and past commits. They change nothing. They skip links
@@ -355,8 +452,8 @@ What is enforced:
 
 * **Tools decide.** The agent gets only the tools that it has, and in a step
   only those that the step's role allows (`harness/catalog/protocols.py`).
-  Without **Network in commands**, its commands reach only the package
-  registries, also when it has **Web access**.
+  Its **Downloads** setting separately decides whether commands are Offline,
+  limited to package registries or Open, also when it has **Web access**.
 * **Instructions do not give privileges.** Haskap adds them after its own
   instructions for the role, marked as the words of the person who set up the
   agent. Tools, permissions, paths and network come from code, never from
@@ -373,8 +470,9 @@ What is enforced:
   the task holds, only when the task uses project context
   ([Project context](workflows.md#project-context)). An imported agent has it
   off.
-* **An import gains nothing.** An imported agent has no **Project context**,
-  **Web access** or **Network in commands**, whatever its file lists.
+* **An import gains nothing.** An imported agent has no **Project context** or
+  **Web access**, whatever its file lists. A legacy import with no Downloads
+  field stays **Registries only**, never gaining **Open**.
 * **A run keeps a copy.** At Start, the run saves each custom agent it uses
   in its definition. A later edit, disable or delete does not change a run
   that started, or its resume.
@@ -419,7 +517,7 @@ primary and up to five backups. One engine makes it (`harness/runtime/profile_de
   approved": Haskap uses it only when its connection's **Use this connection**
   switch is on and the run's spending is approved
   ([billing-and-limits.md](billing-and-limits.md#api-spending-limit)).
-* **Independent review.** Reviewers, review helpers and the Evaluator begin
+* **Review independently.** Reviewers, review helpers and the Evaluator begin
   on a family outside every primary of the roles that write the candidate.
   The writers' lists never hold the reviewers' primary family. The Research
   helper may hold it last, because it also serves a Lead Reviewer.
@@ -694,12 +792,12 @@ Auto chooses one of three behaviours for each call:
 | Browser acceptance | standard | standard |
 | Short checks (Dependency check, Escalation summary, Visual inspector) | lean | lean |
 
-A task is large for Long-horizon project, Implementation or Research and
-preparation with **Use helpers**, Computational scientific research or
-Measured optimization, for more than one builder, with delegation turned on
+A task is large for Build in milestones, Build or Plan a
+change with **Use helpers**, Research by computation or
+Improve a measured result, for more than one builder, with delegation turned on
 (the default), or with four or more workflows. Otherwise it is standard. The
-code also has a small-task behaviour, for Implementation or Diagnose and
-repair alone, but no task's workflow is ever that small: both run with
+code also has a small-task behaviour, for Build or Fix a
+bug alone, but no task's workflow is ever that small: both run with
 the independent reviews.
 
 The behaviours use only settings that the provider documents, as the [model
@@ -758,8 +856,8 @@ authorisation files are refused. Output passes through record redaction. In a
 writer's `run_records`, the reviewers' and the Evaluator's searches, answers
 and helpers' records show as hidden lines; a loop's producer still reads the
 Evaluator's scores and evidence, which are the loop's feedback. A security or
-architecture reviewer reads only its own of them. A confirming evaluation in Quality
-refinement gets no `run_records`.
+architecture reviewer reads only its own of them. A confirming evaluation in Refine
+against a rubric gets no `run_records`.
 
 Before a loop continues from a checkpoint (a fresh session, a model change, a
 restart or a resume), Haskap checks that the goal, scope, constraints,
@@ -884,12 +982,11 @@ own sub-agent and delegation tools are never given.
   sandboxed application under test, and no other network.
 * **Web search and the page reader** reach an agent only as the run's search
   permissions allow ([research.md](research.md#who-may-search)).
-* **Terminal network**: the Documentation role's terminal has no network.
-  Every other terminal reaches only the package registries, unless its agent
-  is a custom agent with **Network in commands**, or a built-in agent whose
-  profile has **Network in commands** set to **On** (Agent profiles, under
-  **Web search**; Off by default; not offered for Documentation). A run uses
-  the value it started with. Web search and the page reader never change it
+* **Terminal network**: the agent's **Downloads** setting decides it.
+  Documentation and the CAD Builder declare **Offline**, with no network.
+  **Registries only** reaches only the package registries; **Open** also reaches
+  other hosts. All other profiles default to Open. A run uses the value it
+  started with. Web search and the page reader never change it
   ([security.md](security.md#network-permissions)).
 
 Every agent command runs inside the run sandbox, and the task's protected

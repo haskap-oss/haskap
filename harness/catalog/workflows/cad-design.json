@@ -2,13 +2,13 @@
   "format": "haskap-builtin-workflow",
   "version": 1,
   "id": "cad-design",
-  "name": "CAD design",
+  "name": "Design a CAD part",
   "description": "A CAD model from your requirements: the CAD Builder writes parametric source, Haskap's CAD check runs it again, exports and measures it, the CAD Reviewer looks at it in 3D, and changes go back to the Builder before your approval.",
   "needs": [
     "cad"
   ],
   "body": {
-    "name": "CAD design",
+    "name": "Design a CAD part",
     "description": "CAD Builder, Haskap's CAD check, CAD Reviewer, your approval.",
     "stages": [
       {

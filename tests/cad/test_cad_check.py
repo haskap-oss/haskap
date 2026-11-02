@@ -32,25 +32,30 @@ CRITERIA = (
 ITEMS = [(f"AC{i}", t) for i, t in enumerate(CRITERIA, 1)]
 
 # The enclosure, parametric; flaws are made by changing PARAMS or the PARTS line.
-MODEL = '''from smlibpy import Align, Box, Cylinder
+MODEL = '''from build123d import Align, Box, Cylinder
 PARAMS = dict(l=60.0, w=40.0, h=30.0, wall=2.0, lid_t=3.0, hole_r=3.0, clearance=0.2, pin_len=12.0)
 P = PARAMS
+UNITS = "mm"
 base = Box(P["l"], P["w"], P["h"], align=Align.MIN)
 pocket = Box(P["l"] - 2 * P["wall"], P["w"] - 2 * P["wall"], P["h"], align=Align.MIN)
-base = (base - pocket.translate(P["wall"], P["wall"], P["wall"])).named("base")
+base = base - pocket.translate((P["wall"], P["wall"], P["wall"]))
+base.label = "base"
 lid = Box(P["l"], P["w"], P["lid_t"], align=Align.MIN)
-HOLE = Cylinder(P["hole_r"], P["lid_t"] * 3).translate(P["l"] / 2, P["w"] / 2, 0)
-lid = (lid - HOLE).translate(0, 0, P["h"]).named("lid")
+HOLE = Cylinder(P["hole_r"], P["lid_t"] * 3,
+                align=(Align.CENTER, Align.CENTER, Align.MIN)).translate((P["l"] / 2, P["w"] / 2, 0))
+lid = (lid - HOLE).translate((0, 0, P["h"]))
+lid.label = "lid"
 pin_r = P["hole_r"] - P["clearance"]
-pin = Cylinder(pin_r, P["pin_len"], align=Align.MIN)
-pin = pin.translate(P["l"] / 2 - pin_r, P["w"] / 2 - pin_r, P["h"] - 4).named("pin")
+pin = Cylinder(pin_r, P["pin_len"], align=(Align.CENTER, Align.CENTER, Align.MIN))
+pin = pin.translate((P["l"] / 2, P["w"] / 2, P["h"] - 4))
+pin.label = "pin"
 PARTS = [base, lid, pin]
 ASSEMBLY = {"name": "enclosure"}
 '''
 FLAWS = {
     "wrong dimension": ('h=30.0', 'h=25.0'),
     "missing hole": ('lid = (lid - HOLE)', 'lid = (lid)'),
-    "fused parts": ('PARTS = [base, lid, pin]', 'PARTS = [(base + lid).named("base"), pin]'),
+    "fused parts": ('PARTS = [base, lid, pin]', 'PARTS = [(base + lid), pin]\nPARTS[0].label = "base"'),
 }
 BUILDER_REPORT = ("Built the enclosure: base 60 x 40 x 30 mm, lid with one 6 mm hole, pin with "
                   "0.2 mm radial clearance; three separate parts; every criterion is met.")
@@ -108,15 +113,65 @@ def test_a_correct_candidate_passes_from_its_own_geometry(cad, tmp_path):
     assert _results(rec) == {f"AC{i}": "passed" for i in range(1, 6)}
     checks = {c["id"]: c["ok"] for c in rec["checks"]}
     assert checks["reopen"] is True and checks["export"] is True and checks["valid"] is True
-    assert "same kernel" in rec["kernel"]["reopen"]
+    assert checks["drawing"] is True
+    assert "same kernel" in rec["kernel"]["reopen"] and "build123d" in rec["kernel"]["reopen"]
     assert rec["candidate"]["commit"] == commit and len(rec["candidate"]["tree"]) == 40
     assert {v["name"] for v in rec["views"]} == {"iso", "front", "top", "right", "section"}
     out = run_dir / "cad" / commit[:12]
     assert all((out / v["path"]).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" for v in rec["views"])
     assert (out / "exports" / "assembly.step").read_bytes().startswith(b"ISO-10303-21")
+    assert (out / "exports" / "drawing.svg").read_bytes().startswith(b"<svg")
+    assert (out / "exports" / "drawing.pdf").read_bytes().startswith(b"%PDF-")
     manifest = json.loads((out / "exports" / "assembly.json").read_text())
     assert [p["name"] for p in manifest["parts"]] == ["base", "lid", "pin"]
     assert manifest["source"]["sha256"] == rec["source"]["sha256"]
+    drawing = json.loads((out / "exports" / "drawing-elements.json").read_text())
+    assert drawing["format"] == "haskap-cad-drawing-elements/1"
+    assert drawing["source"] == "cad/model.py" and drawing["candidate"] == rec["candidate"]
+    elements = {e["id"]: e for e in drawing["elements"]}
+    dimension = elements["dimension-base-X"]["provenance"]
+    assert dimension["parameter"] in {"l", "h"}
+    assert {k: v for k, v in dimension.items() if k != "parameter"} == {
+        "part": "base", "value": 60.0, "units": "mm", "source": "cad/model.py"}
+    assert elements["hole-lid-1"]["provenance"]["parameter"] == "hole_r"
+    assert elements["title-block"]["provenance"]["build"] == commit
+
+
+# The SVG and PDF are live followers of the exact model version, with the drawing's resolved
+# element map carried on each artifact version for review annotations.
+def test_drawing_artifacts_follow_the_model_with_their_element_map(cad, tmp_path):
+    from harness.cad import check
+    from harness.record import artifacts
+
+    repo, run_dir = tmp_path / "repo", tmp_path / "run"
+    commit = _commit(repo, {"cad/model.py": MODEL, "README.md": "x"})
+    engine = SimpleNamespace(
+        doc={"artifacts": {"current": {"candidate_id": "c1", "commit": commit}},
+             "steps": {"s1": {"report": BUILDER_REPORT, "done": True}}},
+        ticket=SimpleNamespace(acceptance_criteria=CRITERIA, definition_of_done=""),
+        run_dir=run_dir, facts={},
+        _tree_at=lambda c: _tree(repo, c, run_dir),
+        _tree_sha=lambda c: _git(repo, "rev-parse", f"{c}^{{tree}}"))
+    rec = check.for_engine(engine)
+    assert rec["state"] == "passed", rec["checks"]
+    rows = artifacts.listing(run_dir)
+    model = next(a for a in rows if a["kind"] == "cad-model")
+    elements = json.loads(
+        (check.record_dir(run_dir, commit) / "exports" / "drawing-elements.json").read_text()
+    )["elements"]
+    drawings = [a for a in rows if a["kind"] == "cad-drawing"]
+    assert {a["name"] for a in drawings} == {"drawing.svg", "drawing.pdf"}
+    for drawing in drawings:
+        assert drawing["from"] == model["id"] and drawing["from_kind"] == "cad-model"
+        assert drawing["latest"]["source_artifact"] == model["id"]
+        assert drawing["latest"]["source_version"] == model["latest_version"]
+        assert drawing["latest"]["commit"] == commit
+        assert drawing["latest"]["element_map"] == elements
+        assert drawing["latest"]["snapshot"]
+    events = [json.loads(line) for line in (run_dir / artifacts.FILE).read_text().splitlines()]
+    for event in (e for e in events if e.get("kind") == "cad-drawing"):
+        assert event["live"] is True and event["follows"] is True
+        assert event["element_map"] == "engineering-drawing"
 
 
 # The assembly manifest the check exports (assembly.json) keeps what STEP does not: the part
@@ -139,6 +194,13 @@ def test_the_assembly_manifest_keeps_the_hierarchy_units_transforms_and_candidat
     assert {p["name"]: p["parent"] for p in manifest["parts"]} == {
         "base": "enclosure", "lid": "cover", "pin": "cover"}
     assert manifest["assemblies"] == [{"name": "cover", "parent": "enclosure"}]
+    from harness.cad.check import _selection
+
+    selected = _selection(out.parent)
+    cover = next(p for p in selected if p["name"] == "cover")
+    assert cover["kind"] == "assembly" and cover["children"] == ["lid", "pin"]
+    base = next(p for p in selected if p["name"] == "base")
+    assert base["geometry"]["volume"] > 0 and base["relations"]
     identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0],
                 [0.0, 0.0, 0.0, 1.0]]
     assert all(p["transform"] == identity for p in manifest["parts"])
@@ -194,19 +256,19 @@ def test_a_flawed_candidate_fails_whatever_the_builder_reports(cad, tmp_path, fl
 
 # A model that does not use Haskap's pinned CAD library through its source (another CAD
 # package such as cadquery, directly or through the candidate's own module, a source without
-# smlibpy, or one that loads code around the import system) is refused with the reason the
+# build123d, or one that loads code around the import system) is refused with the reason the
 # builder is sent, and is never run; the pinned one passes this check.
 @pytest.mark.parametrize("files,said", [
     ({"cad/model.py": "import cadquery as cq\nPARTS = [cq.Workplane().box(1, 1, 1)]\n"},
      ("cad/model.py uses cadquery: Haskap builds CAD models only with its pinned CAD library, "
-      "smlibpy")),
-    ({"cad/model.py": "from smlibpy import Box\nfrom cad.shapes import tube\nPARTS = [tube()]\n",
+      "build123d")),
+    ({"cad/model.py": "from build123d import Box\nfrom cad.shapes import tube\nPARTS = [tube()]\n",
       "cad/__init__.py": "", "cad/shapes.py": "from OCP.BRepPrimAPI import X\n"},
      "cad/model.py uses OCP"),
-    ({"cad/model.py": "import math\nPARTS = []\n"}, "cad/model.py does not import smlibpy"),
-    ({"cad/model.py": "import sys\nsys.path.insert(0, '/x')\nfrom smlibpy import Box\n"},
+    ({"cad/model.py": "import math\nPARTS = []\n"}, "cad/model.py does not import build123d"),
+    ({"cad/model.py": "import sys\nsys.path.insert(0, '/x')\nfrom build123d import Box\n"},
      "cad/model.py changes sys.path"),
-], ids=["cadquery", "ocp-in-own-module", "no-smlibpy", "sys-path"])
+], ids=["cadquery", "ocp-in-own-module", "no-build123d", "sys-path"])
 def test_a_model_off_the_pinned_cad_library_is_refused_unrun(cad, tmp_path, files, said):
     repo, run_dir = tmp_path / "repo", tmp_path / "run"
     commit = _commit(repo, files)
@@ -308,14 +370,17 @@ def test_the_results_are_objective_acceptance_evidence(cad, tmp_path):
 # A desk lamp joint as a real run made it: a base with two ears (a clevis) and a hole through
 # both on one axis, and an arm turned 45 degrees about X between them. A plate with one through
 # hole beside it.
-JOINT = '''from smlibpy import Box, Cylinder, Pos, Rot
+JOINT = '''from build123d import Box, Cylinder, Pos, Rot
 base = Box(60, 40, 10)
 for x in (-20, 20):
     base = base + Pos(x, 0, 15) * Box(8, 30, 30)
-base = (base - Pos(0, 0, 20) * Rot(0, 90, 0) * Cylinder(2.575, 80)).named("base")
+base = base - Pos(0, 0, 20) * Rot(0, 90, 0) * Cylinder(2.575, 80)
+base.label = "base"
 TURN = Pos(0, 0, 60) * Rot(45, 0, 0)
-arm = (TURN * Box(10, 80, 10)).named("arm")
-plate = (Pos(0, 0, -40) * (Box(50, 30, 5) - Cylinder(3, 20))).named("plate")
+arm = TURN * Box(10, 80, 10)
+arm.label = "arm"
+plate = Pos(0, 0, -40) * (Box(50, 30, 5) - Cylinder(3, 20))
+plate.label = "plate"
 PARTS = [base, arm, plate]
 ASSEMBLY = {"name": "joint"}
 '''
@@ -378,11 +443,13 @@ def test_a_declared_frame_gives_a_parts_own_axes(cad, tmp_path):
 
 # A one-part duct adapter: a 124 x 79 x 10 mm flange under a round outlet, 75 mm outside and
 # 71 mm inside, 80 mm tall overall; its part is named duct_adapter, not as the criteria say.
-ADAPTER = '''from smlibpy import Align, Box, Cylinder
+ADAPTER = '''from build123d import Align, Box, Cylinder
 flange = Box(124, 79, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
-outlet = Cylinder(37.5, 70, align=(Align.CENTER, Align.CENTER, Align.MIN)).translate(0, 0, 10)
+outlet = Cylinder(37.5, 70, align=(Align.CENTER, Align.CENTER, Align.MIN)).translate((0, 0, 10))
 bore = Cylinder(35.5, 90, align=(Align.CENTER, Align.CENTER, Align.MIN))
-PARTS = [(flange + outlet - bore).named("duct_adapter")]
+adapter = flange + outlet - bore
+adapter.label = "duct_adapter"
+PARTS = [adapter]
 ASSEMBLY = {"name": "duct_adapter"}
 '''
 ADAPTER_CRITERIA = [
@@ -429,11 +496,11 @@ def test_parts():
 '''
 SKIPS = '''import pytest
 
-smlibpy = pytest.importorskip("smlibpy")
+build123d = pytest.importorskip("build123d")
 
 
 def test_box():
-    assert smlibpy
+    assert build123d
 '''
 READS = '''from pathlib import Path
 
@@ -475,17 +542,21 @@ def test_a_builders_test_that_runs_the_cad_library_is_refused(cad, tmp_path):
 # sheet-metal-bracket): a hollow duct adapter lofted from a square to a circle (the loft's circles
 # are freeform curves), and a bracket folded from a 2 mm sheet; the bracket again, lying another
 # way in the model.
-LOFT = '''from smlibpy import *
-P = dict(sq=60.0, d=40.0, h=50.0, wall=2.0, flange_t=4.0, flange_extra=12.0)
+LOFT = '''from build123d import *
+PARAMS = dict(sq=60.0, d=40.0, h=50.0, wall=2.0, flange_t=4.0, flange_extra=12.0)
+P = PARAMS
+UNITS = "mm"
 w = P["wall"]
 outer = loft([Rectangle(P["sq"], P["sq"]),
-              Circle(P["d"] / 2).rotate(Z, 45).translate(0, 0, P["h"])], ruled=True)
+              Circle(P["d"] / 2).rotate(Axis.Z, 45).translate((0, 0, P["h"]))], ruled=True)
 sq_in = Rectangle(P["sq"] - 2 * w, P["sq"] - 2 * w)
-c_in = Circle(P["d"] / 2 - w).rotate(Z, 45)
-inner = loft([sq_in, c_in.translate(0, 0, P["h"])], ruled=True)
-inner = inner + sq_in.extrude(-1) + c_in.extrude(1).translate(0, 0, P["h"])
+c_in = Circle(P["d"] / 2 - w).rotate(Axis.Z, 45)
+inner = loft([sq_in, c_in.translate((0, 0, P["h"]))], ruled=True)
+inner = inner + extrude(sq_in, -1) + extrude(c_in, 1).translate((0, 0, P["h"]))
 fl = Rectangle(P["sq"] + P["flange_extra"], P["sq"] + P["flange_extra"]) - sq_in
-PARTS = [(outer - inner + fl.extrude(-P["flange_t"])).named("adapter")]
+adapter = outer - inner + extrude(fl, -P["flange_t"])
+adapter.label = "adapter"
+PARTS = [adapter]
 '''
 LOFT_CRITERIA = [
     ("AC1", "The adapter has an overall axial length of 54 mm +/- 0.1 mm."),
@@ -494,15 +565,22 @@ LOFT_CRITERIA = [
     ("AC4", "The adapter has an inner diameter of 30 mm at the round outlet."),
     ("AC5", "The flange is 4 mm thick."),
 ]
-SHEET = '''from smlibpy import *
-P = dict(t=2.0, r=2.0, leg_a=50.0, leg_b=35.0, width=30.0, hole_d=5.5)
+SHEET = '''from build123d import *
+PARAMS = dict(t=2.0, r=2.0, leg_a=50.0, leg_b=35.0, width=30.0, hole_d=5.5)
+P = PARAMS
+UNITS = "mm"
 t, r = P["t"], P["r"]
-length = developed_length(P["leg_a"], P["leg_b"], radius=r, thickness=t)
-blank = Box(length, P["width"], t, align=Align.MIN)
-blank -= Cylinder(P["hole_d"] / 2, 10).translate(15.0, P["width"] / 2, 0)
-bend_x = P["leg_a"] - (r + t) + bend_allowance(90, radius=r, thickness=t) / 2
-bracket = fold(blank, Axis((bend_x, 0, t), (0, 1, 0)), 90, radius=r, fixed=(0, 0, 0))
-PARTS = [bracket.named("bracket")]
+c = r + t
+edges = [
+    Polyline((c, 0), (P["leg_a"], 0), (P["leg_a"], t), (c, t)),
+    CenterArc((c, c), r, 270, -90),
+    Polyline((t, c), (t, P["leg_b"]), (0, P["leg_b"]), (0, c)),
+    CenterArc((c, c), r + t, 180, 90),
+]
+bracket = extrude(Plane.XZ * make_face(edges), P["width"] / 2, both=True)
+bracket -= Pos(15.0, 0, t / 2) * Cylinder(P["hole_d"] / 2, 4 * t)
+bracket.label = "bracket"
+PARTS = [bracket]
 '''
 SHEET_CRITERIA = [
     ("AC1", "The bracket has a uniform sheet thickness of 2 mm +/- 0.1 mm."),
@@ -538,8 +616,9 @@ def test_a_cad_fact_fails_only_where_the_check_measured_it_with_confidence(cad, 
     assert "sheet of one thickness" in got["AC1"]["detail"] and "2 mm" in got["AC1"]["detail"]
     assert "smallest extent" not in got["AC3"]["detail"]
 
-    turned = SHEET.replace('PARTS = [bracket.named("bracket")]',
-                           'PARTS = [bracket.rotate(Axis.X, 90).named("bracket")]')
+    turned = SHEET.replace('PARTS = [bracket]',
+                           'bracket = bracket.rotate(Axis.X, 90)\n'
+                           'bracket.label = "bracket"\nPARTS = [bracket]')
     commit = _commit(repo, {"cad/model.py": turned})
     got = _check(repo, commit, tmp_path / "run3", "c3", items=SHEET_CRITERIA)["criteria"]
     assert got["AC2"]["result"] == "to_reviewer", got["AC2"]

@@ -29,6 +29,8 @@ STACKS = [
     ["prepare", "long-horizon", "quality-refinement", "browser-validation", "independent-review"],
     ["measured-optimization", "quality-refinement", "independent-review"],
     ["evidence-research", "long-horizon", "independent-review"],
+    ["computational-research", "illustrate"],
+    ["computational-research", "illustrate", "author-paper"],
 ]
 # Every blueprint on its own, as well (one a stack cannot hold alone is
 # left out by ``_workflows``).
@@ -388,9 +390,9 @@ def test_the_allowance_derives_from_expected_within_the_floor_and_the_ceiling(
         assert info["fallback"] and info["limit"] == min(100, ceiling)
 
 
-# Web searches are counted only when an agent of the run may search: none while Web search is
-# off in Settings (its default) or the run disables it, half the allowed once Settings and the
-# run let research search.
+# Web searches are counted from the agent's profile and run mode: the legacy global switch
+# changes nothing, a run-level disable counts none, and an enabled research run counts half
+# the allowed searches.
 def test_searches_are_counted_only_when_the_run_may_search():
     from harness.runtime import search_settings
 
@@ -399,14 +401,14 @@ def test_searches_are_counted_only_when_the_run_may_search():
         p = _params(["evidence-research"], search_limit=20, **more)
         return [x for x in estimate.call_model(p) if x["kind"] == "search"]
 
-    assert searched() == [], "Web search is off in Settings"
+    [part] = searched()
+    assert (part["calls"], part["high"]) == (10, 20)
     assert search_settings.save({"enabled": True})["ok"]
     assert searched(search_mode="disable") == []
-    [part] = searched(search_mode="enable")
-    assert (part["calls"], part["high"]) == (10, 20)
+    assert searched(search_mode="enable") == [part]
 
 
-# Returns the parameters of the CAD design workflow (its shipped body) with its review's
+# Returns the parameters of the Design a CAD part workflow (its shipped body) with its review's
 # revisions set to revisions and, when cad is False, its Builder's output an ordinary file
 # instead of CAD source (no CAD check then).
 def _cad_design(revisions: int = 2, cad: bool = True) -> dict:
@@ -423,7 +425,7 @@ def _cad_design(revisions: int = 2, cad: bool = True) -> dict:
 # A workflow made agent by agent is counted from its own steps: each step's agent once, the
 # rounds its review may send the work back (expected at the recorded likelihood of a revision,
 # at most its revisions), the rounds Haskap's CAD check may send it back, and the final checks;
-# so the CAD design workflow's allowance covers a revision of its model, and more revisions or
+# so the Design a CAD part workflow's allowance covers a revision of its model, and more revisions or
 # a CAD check expect more.
 def test_agent_steps_are_counted_from_their_steps_review_rounds_and_the_cad_check():
     cfg = _cfg()

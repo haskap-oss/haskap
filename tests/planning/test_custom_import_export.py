@@ -170,5 +170,5 @@ def test_the_preview_writes_nothing(saved):
     assert view["kind"] == "workflow" and view["name"] == "Independent implementation"
     assert [a["name"] for a in view["agents"]] == ["Planner 2", "Comparative Evaluator 2"]
     assert ("Imported agents get no model, Web search Off, project context Off, and no Web "
-            "access or Network in commands.") in view["lines"]
+            "access, and Downloads set to Package registries.") in view["lines"]
     assert (set(custom.listing()["agents"]), set(cw.listing()["workflows"])) == before
