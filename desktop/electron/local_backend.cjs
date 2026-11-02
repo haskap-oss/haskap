@@ -59,7 +59,7 @@ class LocalBackend {
     if(this.child&&!this.child.killed&&this.child.exitCode===null&&this.url)return Promise.resolve(this.url);
     if(this.child)return Promise.reject(Error('Local backend is already starting or stopping.'));
     const command=this.python||pythonFor();
-    const args=[path.join(root,'desktop','native-macos','runtime','launcher.py'),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
+    const args=[path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
     return new Promise((resolve,reject)=>{
       const child=this.spawnProcess(command,args,{cwd:root,env:cleanEnvironment(),shell:false,stdio:['ignore','pipe','pipe']});
       this.child=child;let pending='',settled=false;
