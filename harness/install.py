@@ -7,7 +7,9 @@
 # (GET /api/install, harness.ui.server):
 #   * Components: each thing Haskap uses on this computer, required or
 #     optional, whether it is ready, why not, and whether setup can install it.
-#     Required: Linux on x86-64 or ARM64, git (host_git.MIN_VERSION or later: where the
+#     Required: Linux on x86-64 or ARM64 (or macOS on Apple silicon or Intel, where the
+#     bubblewrap and Landlock rows are the native Seatbelt checks instead), git
+#     (host_git.MIN_VERSION or later: where the
 #     computer's is older, setup builds Haskap's own, harness.runtime.own_git, before
 #     anything else), bubblewrap able to make a sandbox, and
 #     Landlock ABI MIN_CONFINEMENT or later. Installed by setup, not needed to
@@ -77,17 +79,26 @@ class Component:
 
 # ------------------------------------------------------------------ components
 
-# Returns: The required platform component: ready on Linux on x86-64 or ARM64
-# (toolchains.PLATFORMS, the machines config/toolchains.yaml pins tools for) only.
+# Returns: The required platform component: ready on the machines config/toolchains.yaml pins
+# tools for (toolchains.PLATFORMS): Linux on x86-64 or ARM64, and macOS on Apple silicon or
+# Intel (the Mac app's native runtime).
 def _platform() -> Component:
     from harness.runtime import toolchains
 
     system, machine = platform.system(), platform.machine()
-    ok = system == "Linux" and toolchains.machine() in toolchains.PLATFORMS
+    ok = (toolchains.system(), toolchains.machine()) in toolchains.PLATFORMS
+    if toolchains.is_darwin():
+        name = {"aarch64": "macOS on Apple silicon", "x86_64": "macOS on Intel"}.get(
+            toolchains.machine(), "macOS")
+        return Component("platform", name, True, "Where Haskap runs",
+                         "ready" if ok else "unavailable", "" if ok else
+                         f"This is macOS on {machine}. Haskap's Mac app supports Apple silicon "
+                         "and Intel Macs only.", version=f"macOS {platform.mac_ver()[0]}".strip())
     return Component("platform", "Linux on x86-64 or ARM64", True, "Where Haskap runs",
                      "ready" if ok else "unavailable", "" if ok else
                      f"This is {system} on {machine}. Haskap is supported on Linux on "
-                     "x86-64 and ARM64 only.", version=f"{system} {platform.release()}")
+                     "x86-64 and ARM64, and on macOS with its Mac app.",
+                     version=f"{system} {platform.release()}")
 
 
 # Returns: The required git component, for the git Haskap runs (host_git): ready when it is
@@ -113,6 +124,8 @@ def _git() -> Component:
         return Component("git", name, True, feature, "ready", version=pinned)
     if not system:
         return Component("git", "git", True, feature, "missing",
+                         "Install Apple's command-line developer tools, which include git "
+                         "(xcode-select --install)." if platform.system() == "Darwin" else
                          "Install git (Ubuntu or Debian: sudo apt install git).")
     if not old:
         return Component("git", "git", True, feature, "ready", version=have)
@@ -128,6 +141,13 @@ def _sandbox() -> Component:
     from harness.runtime import sandbox
 
     ok, why = sandbox.available()
+    if platform.system() == "Darwin":
+        # sandbox.available() is the native Seatbelt backend's own check on macOS
+        # (harness.runtime.macos_sandbox); no apt or AppArmor advice applies.
+        return Component("bubblewrap", "macOS Seatbelt sandbox", True, "Every agent runs in it",
+                         "ready" if ok else "unavailable", "" if ok else
+                         "The macOS sandbox is not ready: " + (why or "its check did not pass")
+                         + ". Agent runs stay off until it is.")
     detail = ""
     if not ok:
         detail = (why[:1].upper() + why[1:] + ". On Ubuntu or Debian: sudo apt install "
@@ -143,6 +163,8 @@ def _landlock() -> Component:
     from harness.record.events import MIN_CONFINEMENT
     from harness.runtime import confine
 
+    if platform.system() == "Darwin":
+        return _macos_confinement()
     have = confine.abi()
     ok = have >= MIN_CONFINEMENT
     return Component("landlock", f"Landlock ABI {have}", True,
@@ -152,6 +174,24 @@ def _landlock() -> Component:
                      f"needs {MIN_CONFINEMENT}, which Linux 6.12 and later have. Use a "
                      "newer kernel (Ubuntu: the HWE kernel, or a newer release).",
                      version=str(have), needs=f"{MIN_CONFINEMENT} or later")
+
+
+# Returns: The required tool-confinement component on macOS, in place of Landlock (a Linux
+#   kernel feature): ready only when the native confinement probe that runs check
+#   (harness.runtime.confine_check.problems("terminal"), the Seatbelt denials actually tested)
+#   reports no problem; unavailable with its problems otherwise, or when the probe fails.
+def _macos_confinement() -> Component:
+    from harness.runtime import confine_check
+
+    feature = "Confines what agent tools may write"
+    try:
+        found = confine_check.problems("terminal")
+    except Exception as exc:  # noqa: BLE001 - a failed probe is not readiness
+        found = [f"the macOS confinement check could not run ({type(exc).__name__})"]
+    return Component("landlock", "macOS tool confinement (Seatbelt)", True, feature,
+                     "ready" if not found else "unavailable",
+                     "" if not found else "Not verified on this Mac: " + "; ".join(found)[:600]
+                     + ". Agent runs stay off until it is.")
 
 
 # Returns: One pinned toolchain's component (an id in TOOLCHAINS): installed or
@@ -172,6 +212,11 @@ def _toolchain(cid: str) -> Component:
         "pnpm": (toolchains.pnpm(), "pnpm", "Checking pnpm projects in the browser", "pnpm"),
     }[cid]
     version = str((decl.get(key) or {}).get("version") or "")
+    why = toolchains.unavailable(decl.get(key) or {})
+    if why and not found:
+        # No pin for this machine (macOS without a darwin block): nothing can be installed.
+        return Component(cid, f"{name} {version}".strip(), False, feature, "unavailable",
+                         f"Not available on this computer: {why}.", version=version)
     detail = "" if found else ("Not installed yet: ./setup.sh installs it (a run that failed is "
                                "retried).")
     digest = ""
@@ -211,6 +256,11 @@ def _claude_code_detail(version: str, detail: str, found) -> tuple[str, str, obj
 def _chrome() -> Component:
     from harness.runtime import toolchain_install
 
+    refused = toolchain_install.chrome_unavailable()
+    if refused:
+        # macOS: no verifiable Chrome is pinned, so none is downloaded and browser roles stay off.
+        return Component("chrome", "Google Chrome", False, "Browser roles", "unavailable",
+                         f"Browser roles are off on this Mac: {refused}.")
     ok = toolchain_install.chrome_installed()
     here = Path("/etc/debian_version").exists() and shutil.which("apt-get") is not None
     return Component("chrome", "Google Chrome", False, "Browser roles",
@@ -267,6 +317,12 @@ def _writing() -> Component:
     from harness.writing import runtime as writing_runtime
 
     available = writing_runtime.preflight()
+    if platform.system() == "Darwin" and not all(available.values()):
+        # Pinned for Linux only (harness.runtime.toolchain_install.install_writing refuses).
+        return Component("writing", "Writing and diagram tools", False,
+                         "Offline LaTeX, Graphviz and Mermaid", "unavailable",
+                         "Not available on macOS yet: their Tectonic and build pins are for "
+                         "Linux only.")
     return Component("writing", "Writing and diagram tools", False,
                      "Offline LaTeX, Graphviz and Mermaid",
                      "ready" if all(available.values()) else "missing",
@@ -321,6 +377,15 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
             ok, line = install_component("node")
             if not ok:
                 return False, f"{cid}: needs Node first, which did not install ({line})"
+    if cid in ("cad", "documents") and platform.system() == "Darwin":
+        from harness.runtime import toolchains
+
+        if toolchains.pinned_uv() is None:
+            # The Mac has no setup.sh to install the pinned uv these are installed with; an
+            # unpinned uv on PATH (Homebrew's) is not used for them there.
+            ok, line = install_component("uv")
+            if not ok:
+                return False, f"{cid}: needs the pinned uv first, which did not install ({line})"
     try:
         return True, fn()
     except toolchain_install.InstallError as exc:

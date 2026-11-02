@@ -56,31 +56,107 @@ remain unchanged during these disposable-fixture tests.
 
 ## Build and install
 
-On macOS, with Node 22.18+ and Python 3.12+ installed:
+On macOS, with Node 22.18+ and any Python 3.10+ to run the stdlib-only staging
+script (it is not shipped):
 
 ```bash
 npm ci --prefix desktop/electron
 CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist:macos --prefix desktop/electron
 ```
 
-The output is under `desktop/electron/dist`. Use the architecture matching
-your Mac. To build only the unpacked app, use `npm run pack` instead.
-Development builds are not Developer ID signed or notarized. A packaged
-download exists only when a real artifact link is provided.
+The output is under `desktop/electron/dist` (set `HASKAP_ELECTRON_OUTPUT` to
+build elsewhere). The package is built for the Mac building it (`--arm64` on
+Apple silicon, `--x64` on Intel). To build only the unpacked app, use
+`npm run pack` instead. Development builds are not Developer ID signed or
+notarized. A packaged download exists only when a real artifact link is
+provided.
 
-Install the pinned local Python runtime explicitly, using
-[uv](https://docs.astral.sh/uv/):
+### The bundled Python runtime
+
+The app carries its own Python; it needs no Homebrew, system Python, VM or
+apt. `desktop/electron/stage_runtime.py --runtime darwin-arm64` (run by the
+build) does this, using only the standard library and macOS's `curl`:
+
+1. Downloads python-build-standalone's relocatable CPython (`python_runtime`
+   in `config/toolchains.yaml`, `install_only_stripped`) and the pinned uv for
+   this Mac, and refuses either unless its sha256 is the pinned one (taken
+   from the publisher's `SHA256SUMS` and `.sha256` files).
+2. Installs exactly `requirements.lock` with `--require-hashes --no-deps`
+   (the lock is resolved for Linux; screeninfo's macOS-only Cython/PyObjC
+   extras are deliberately not fetched unpinned), leaving out
+   `config/lock-excludes.txt`, then builds the vendored OpenHands SDK
+   offline. uv's console scripts (with build paths) are removed and all
+   bytecode is compiled as `unchecked-hash`, so nothing is written inside
+   the app at run time.
+3. Imports the locked packages, runs the launcher's `--check`, and writes
+   `RUNTIME-MANIFEST.json` with the sha256 of every file and link.
+
+electron-builder copies it to `Haskap.app/Contents/Resources/runtime`. Its
+`afterPack` hook (`after_pack.cjs`, before any signing) refuses a Mac package
+whose runtime is missing or differs from the manifest in any file. Before each
+start, `local_backend.cjs` checks the interpreter and `libpython` against the
+manifest and refuses a changed one; it never falls back to another Python. The
+API runs with `PATH=/usr/bin:/bin:/usr/sbin:/sbin` and
+`PYTHONDONTWRITEBYTECODE=1`.
+
+To check a built app:
+
+```bash
+HASKAP_PACKAGED_APP=/path/to/Haskap.app npm test --prefix desktop/electron
+python3 desktop/electron/stage_runtime.py --verify /path/to/Haskap.app/Contents/Resources/runtime
+```
+
+The unpacked Apple Silicon app is about 1.2 GB (the runtime is about 800 MB with
+bytecode). The DMG and ZIP are each about 370 MB. A Developer ID signature
+rewrites the Mach-O signatures inside the runtime, so a signed release must
+verify in `afterPack` (as the build does) and record the signed digests for
+the start-time check; this development build is not signed. The staging
+is not byte-for-byte reproducible between builds (the manifest digest
+differs), but every build is checked against its own manifest.
+
+For a source checkout without a packaged app, the bootstrap still works:
 
 ```bash
 python3 desktop/native-macos/runtime/bootstrap.py --install
 ```
 
-This creates `~/Library/Application Support/Haskap Native/runtime` and installs
-the hashed dependencies plus the local vendored SDK. It installs no VM or
-system daemon and starts no model requests. Keep the source installation in
-place while its editable runtime packages are used. Re-run the bootstrap when
-moving/updating that source. A future release should bundle a relocatable
-Python runtime instead; this development package does not pretend to do so.
+It downloads the uv pinned for this Mac (sha256 checked) into
+`~/Library/Application Support/Haskap Native/toolchains`, makes the
+environment with uv's own managed CPython (`--python-preference only-managed`,
+never Homebrew's), and installs the hashed dependencies plus the vendored SDK
+as editable packages from this checkout.
+
+### Toolchains, CAD tools and document readers on macOS
+
+`config/toolchains.yaml` has `darwin-arm64:` and `darwin-x64:` blocks for uv,
+Node, Codex and Claude Code. `harness.runtime.toolchains.declared()` resolves
+them on macOS as it resolves `aarch64:` on ARM64 Linux. Directories are named by
+the publisher's platform tag (`node-v24.21.0-darwin-arm64`,
+`claude-code-2.1.296-darwin-arm64`, `uv-0.12.23-aarch64-darwin`). On macOS, a
+declaration with per-machine blocks but none for this Mac is refused before any
+download, so a Linux artifact is never used on a Mac. Each Mac pin was checked
+against its publisher: uv's `.sha256`, Node's `SHASUMS256.txt`, the npm
+registry's `dist.integrity` and `dist.shasum`, and for Claude Code the
+`darwin-*` checksum in the release `manifest.json`, whose OpenPGP signature was
+verified against key `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`.
+
+`harness setup` installs them on a Mac through `harness.install` (it installs the
+pinned uv itself, as the Mac has no `setup.sh`). The CAD tools and the document
+readers install from their existing hash locks: `config/cad/requirements.txt`
+and `config/documents/readers.txt` already pin macOS arm64 and x86_64 wheels
+from PyPI for every package, so there is no source build and Xcode is not needed.
+All of these were installed and checked into a temporary toolchains folder on an
+Apple Silicon Mac. On macOS the setup status shows "macOS Seatbelt sandbox" and
+"macOS tool confinement" rows, which come from the native checks
+(`sandbox.available()`, `confine_check.problems`), in place of bubblewrap and
+Landlock. They stay unavailable until those checks pass.
+
+**Browser roles stay off on macOS.** Chrome for Testing is the only Mac Chrome
+that can be pinned to a version. Google publishes no digest or signature for it,
+and its `mac-arm64` app is ad-hoc signed with no Developer ID team, so nothing
+can verify a download (checked on 156.0.8078.80). Setup refuses with that
+reason and downloads nothing. The writing tools (Tectonic, Graphviz, Mermaid)
+are pinned for Linux only and are refused on macOS too.
 
 Drag `Haskap.app` to Applications. Start it, click **Start Haskap**, and complete
 the normal owner setup form. Set the new owner password and Gmail app password
