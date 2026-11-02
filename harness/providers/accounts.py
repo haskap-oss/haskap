@@ -1406,6 +1406,14 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     if native_codex.enabled() and native_codex.installed() is None:
         return Route(a, True, True, "not_installed",
                      "This Mac needs the verified Codex 0.160.1 runtime for ChatGPT workflows.", offered)
+    from harness.ui import platform_text
+    if platform_text.native_mac() and not native_codex.enabled():
+        # Signed in (the OAuth callback listens on this Mac's own 127.0.0.1), but the
+        # workflow runtime that would use the sign-in is not enabled in the Mac app.
+        return Route(a, True, True, "not_installed",
+                     "ChatGPT workflows in the Mac app need Haskap's native workflow runtime, "
+                     "which is not enabled yet. ChatGPT conversations use Mac accounts in "
+                     "Settings, Model providers.", offered)
     return _limit_route(a, acc.limit, offered)
 
 
@@ -1434,6 +1442,11 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
         return Route(a, True, True, "expired",
                      "The Kimi sign-in has ended; choose Continue with Kimi again in Settings, "
                      "Model providers.", offered)
+    from harness.ui import platform_text
+    if platform_text.native_mac():
+        # The Kimi Code CLI runs only inside bubblewrap (kimi_server.jail_argv); the
+        # Mac app has no macOS sandbox for it, so it is never started there.
+        return Route(a, True, True, "unsupported", platform_text.INSTALL["kimi-code"][1], offered)
     if kimi_server.installed() is None:
         return Route(a, True, True, "not_installed",
                      "Kimi sign-in needs the Kimi Code CLI on this computer; run ./setup.sh "
@@ -1463,7 +1476,9 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
                      "Z.ai says the GLM Coding Plan has expired; renew it, then save the key "
                      "again in Settings, Model providers.", None)
     from harness.subscription import native_claude
-    if native_claude.enabled():
+    from harness.ui import platform_text
+    if native_claude.enabled() or platform_text.native_mac():
+        # The key is kept; the Z.ai-only network sandbox it runs in is Linux-only.
         return Route(a, True, True, "unsupported", "The GLM Coding Plan runtime has not been ported to native Mac workflows.", None)
     if claude_code.installed() is None:
         return Route(a, True, True, "not_installed",
@@ -1492,9 +1507,15 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
                      claude_signin._other_method_message(acc), None)
     if claude_code.installed() is None:
         from harness.subscription import native_claude
+        from harness.ui import platform_text
         if native_claude.enabled():
             return Route(a, True, True, "not_installed",
                          f"This Mac needs the verified Claude Code {claude_code.pinned_version()} for native workflows.", None)
+        if platform_text.native_mac():
+            return Route(a, True, True, "not_installed",
+                         "Claude workflows in the Mac app need Haskap's native workflow runtime, "
+                         "which is not enabled yet. Claude conversations use Mac accounts in "
+                         "Settings, Model providers.", None)
         return Route(a, True, True, "not_installed",
                      "The Claude subscription needs Claude Code on this computer; run ./setup.sh "
                      "install claude-code.", None)

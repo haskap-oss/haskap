@@ -1,0 +1,157 @@
+# tests/ui/test_platform_text.py
+# The native Mac app says what the Mac offers instead of Linux setup commands
+# (harness.ui.platform_text); Linux keeps its own text.
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from harness.ui import platform_text
+from harness.ui import setup_routes
+
+ROOT = Path(__file__).resolve().parents[2]
+LINUX_ONLY = re.compile(r"setup\.sh|sudo apt|apt-get|execution computer|computer that runs Haskap")
+
+
+def _help_paragraphs_with_setup_sh() -> list[str]:
+    html = (ROOT / "harness/ui/index.html").read_text()
+    block = html[html.index("const HELP = ["):html.index("// Draws Help one topic at a time")]
+    return [m.group(1) for m in re.finditer(r"'((?:[^'\\]|\\.)*setup\.sh(?:[^'\\]|\\.)*)'", block)]
+
+
+def _backend_messages() -> list[str]:
+    from harness.cad import runtime as cad_runtime
+    from harness.documents import runtime as doc_runtime
+    from harness.providers import connections
+    from harness.specialists import cad_viewer
+
+    return [*setup_routes.REFUSED.values(), cad_runtime.MISSING, doc_runtime.MISSING,
+            cad_viewer.NEEDS_CAD, *connections.INSTALL.values(),
+            "There is no owner to recover: run ./setup.sh to set Haskap up.",
+            "Setup is complete: the owner signs in with their email address and password. To set "
+            "a new password (or recover access), run ./setup.sh recover-owner.",
+            "The mail settings are repaired on the computer that runs Haskap: ./setup.sh "
+            "recover-owner.",
+            "Kimi sign-in needs the Kimi Code CLI on this computer; run ./setup.sh install kimi-code.",
+            "The GLM Coding Plan needs Claude Code on this computer; run ./setup.sh install claude-code.",
+            "the Claude subscription needs Claude Code 2.1.311 on the execution computer. Run "
+            "./setup.sh install claude-code there",
+            "the Codex runtime is not installed: run `./setup.sh install codex`",
+            "CAD tools: broken (why). ./setup.sh install cad installs them again.",
+            "./setup.sh install documents",
+            "Install git (Ubuntu or Debian: sudo apt install git).",
+            "Not installed yet: ./setup.sh installs it (a run that failed is retried).",
+            "No owner is set up yet: ./setup.sh opens the owner's setup in the browser.",
+            "The owner has no password: run ./setup.sh recover-owner.",
+            "uv is not installed: ./setup.sh installs it",
+            "Run commands needs bubblewrap on this computer. Run ./setup.sh.",
+            "Bubblewrap (bwrap) is not installed, so the Kimi Code CLI cannot be kept in a sandbox "
+            "of its own.",
+            "bubblewrap is not installed, and a browser session needs it",
+            "Haskap did not answer. On this computer, ./setup.sh status says whether it is running."]
+
+
+@pytest.mark.parametrize("text", _backend_messages() + _help_paragraphs_with_setup_sh())
+def test_mac_wording_leaves_no_linux_instruction(text):
+    said = platform_text.mac_text(text)
+    assert not LINUX_ONLY.search(said), said
+    assert said.strip()
+
+
+def test_help_paragraphs_were_found():
+    # The HELP extraction above must keep finding the provider/owner/CAD paragraphs.
+    assert len(_help_paragraphs_with_setup_sh()) >= 6
+
+
+def test_setup_link_wording_names_the_real_mac_menu():
+    said = platform_text.mac_text(setup_routes.REFUSED["setup_closed"])
+    assert "Backend > Stop backend" in said and "Backend > Start / reconnect" in said
+    said = platform_text.mac_text(setup_routes.REFUSED["remote"])
+    assert said == "Setup works only in the Haskap app on this Mac."
+
+
+def test_owner_recovery_is_said_unavailable_never_promised():
+    said = platform_text.mac_text("The owner has no password: run ./setup.sh recover-owner.")
+    assert "not available in the Mac app" in said
+
+
+def test_restrictions_name_what_enforces_them_on_the_mac():
+    from harness.catalog import enforcement
+
+    sources = [c.enforced_by for c in enforcement.CAPABILITIES_SELECTABLE.values()]
+    assert any("Landlock" in s for s in sources)   # the Linux text the Mac rewrites
+    for text in ["Landlock and bubblewrap (harness.runtime.confine, sandbox)",
+                 "bubblewrap --unshare-net (harness.specialists.browser)",
+                 "bubblewrap --unshare-net and a fresh browser profile (harness.specialists.browser)",
+                 "the app-scoped terminal mode: a confined shell the run's broker runs ...",
+                 *sources]:
+        said = platform_text.mac_text(text)
+        assert "Landlock" not in said and "bubblewrap" not in said, said
+    assert "no macOS sandbox" in platform_text.mac_text(
+        "bubblewrap --unshare-net (harness.specialists.browser)")
+    assert "refused" in platform_text.mac_text("the app-scoped terminal mode: a confined shell x")
+
+
+def test_linux_keeps_its_text(monkeypatch):
+    monkeypatch.setattr(platform_text.sys, "platform", "linux")
+    monkeypatch.setenv("HASKAP_NATIVE_DESKTOP", "1")
+    assert not platform_text.native_mac()
+    assert platform_text.install_hint("claude-code") == {
+        "action": "setup-sh", "text": "./setup.sh install claude-code"}
+
+
+def test_native_mac_needs_both_darwin_and_the_launcher_flag(monkeypatch):
+    monkeypatch.setattr(platform_text.sys, "platform", "darwin")
+    monkeypatch.delenv("HASKAP_NATIVE_DESKTOP", raising=False)
+    assert not platform_text.native_mac()
+    monkeypatch.setenv("HASKAP_NATIVE_DESKTOP", "1")
+    assert platform_text.native_mac()
+    hint = platform_text.install_hint("codex")
+    assert hint["action"] == "install-official-cli" and "setup.sh" not in hint["text"]
+    assert platform_text.install_hint("kimi-code")["action"] == "unavailable"
+
+
+def test_localize_rewrites_values_never_keys():
+    value = {"./setup.sh": ["run ./setup.sh install codex", 3, None],
+             "nested": {"why": "on this computer"}}
+    out = platform_text.localize(value)
+    assert "./setup.sh" in out
+    assert "setup.sh" not in out["./setup.sh"][0]
+    assert out["./setup.sh"][1:] == [3, None]
+    assert out["nested"]["why"] == "on this Mac"
+
+
+def test_wording_patterns_are_portable_to_javascript():
+    # The page compiles each pattern with RegExp(p, 'g'): no Python-only syntax.
+    for pattern, replacement in platform_text.client_wording():
+        assert not re.search(r"\(\?P|\(\?<[=!]?|\\A|\\Z|\(\?[aiLmsux]", pattern), pattern
+        assert "$" not in replacement and "\\" not in replacement
+
+
+def test_mac_provider_cards_say_no_setup_sh(monkeypatch):
+    from harness.providers import connections
+
+    monkeypatch.setattr(platform_text, "native_mac", lambda: True)
+    cards = connections.cards()
+    routes = {r["id"]: r for c in cards for r in c["routes"]}
+    for route in routes.values():
+        runtime = route.get("runtime") or {}
+        assert "setup.sh" not in runtime.get("install_hint", ""), route["id"]
+        assert "setup.sh" not in str(route.get("reason") or ""), route["id"]
+        if runtime:
+            assert runtime["mac_reason"] and "setup.sh" not in runtime["mac_reason"]
+    signin = routes["claude-code"]["signin"]
+    assert signin["terminal"] == "" and "Mac accounts" in signin["relay_reason"]
+
+
+def test_linux_provider_cards_keep_setup_sh(monkeypatch):
+    from harness.providers import connections
+
+    monkeypatch.setattr(platform_text, "native_mac", lambda: False)
+    routes = {r["id"]: r for c in connections.cards() for r in c["routes"]}
+    runtime = routes["chatgpt"].get("runtime") or {}
+    if not runtime.get("installed", True):
+        assert runtime["install_hint"] == "./setup.sh install codex"
+    assert "mac_reason" not in runtime
