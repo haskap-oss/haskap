@@ -133,6 +133,11 @@ def command(
 class Service:
     # Owner-UID execution unless a worker lease is supplied.
     worker = None
+    # With a lease: the staged copies of this run's trees (macos_staging.Workspace),
+    # the worker-readable system places, and what the final return reported.
+    staging = None
+    worker_defaults = None
+    staging_problems = ()
 
     def __init__(
         self,
@@ -181,6 +186,27 @@ class Service:
         self.slots = threading.BoundedSemaphore(16)
         self.jobs = {}
         self.handlers = set()
+        if worker is not None:
+            # Workspace staging: a worker UID cannot reach the owner's real
+            # paths, so every authorised tree is copied into the lease's run
+            # root and changes return validated (harness.runtime.macos_staging).
+            # The broker's own key, socket, requests and proofs and the run's
+            # credential denials are never copied.
+            staging = sibling("macos_staging")
+            system, owner_only = staging.split_defaults(seatbelt.default_readable())
+            self.worker_defaults = system
+            self.staging = staging.Workspace(
+                Path(worker.work) / "stage",
+                exclude=[
+                    *self.denied,
+                    self.auth,
+                    self.path,
+                    self.private / "requests",
+                    self.private / "tool-proofs",
+                ],
+                system=system,
+                runtime_roots=owner_only,
+            )
         self.server_thread = threading.Thread(
             target=self.serve, daemon=True, name="native-execution-broker"
         )
@@ -214,6 +240,10 @@ class Service:
         for thread in handlers:
             if threading.current_thread() is not thread:
                 thread.join(timeout=1)
+        if self.staging is not None:
+            # After every tool ended: the final validated return, then the
+            # staged copies are removed before the lease is released.
+            self.staging_problems = self.staging.close()
         self.path.unlink(missing_ok=True)
         self.auth.unlink(missing_ok=True)
 
@@ -246,11 +276,15 @@ class Service:
         )
         return sibling("macos_seatbelt").command(argv, writes, **options), env, cwd
 
-    def validate_worker(self, body, *, probe_read=None, probe_deny=None):
+    def validate_worker(self, body, *, probe_read=None, probe_deny=None, jobs=None):
         """Worker-UID launch: the identical per-tool policy, target argv, env, cwd.
 
-        Paths stay real; a slot UID can reach only its lease's run root and
-        fixed system places, so every grant must be staged in the lease.
+        A slot UID can reach only its lease's run root and worker-readable
+        system places. The request is first authorised against this run's
+        grants on the owner's real paths (``_checked``, unchanged). With
+        staging, those paths are then replaced by their staged copies; without
+        it, any grant outside the run root is refused. ``jobs`` (a list)
+        receives the staging job, which the caller must ``finish``.
         """
         if self.worker is None:
             raise ValueError("native executor has no worker lease")
@@ -258,16 +292,46 @@ class Service:
             body, probe_read=probe_read, probe_deny=probe_deny
         )
         seatbelt = sibling("macos_seatbelt")
-        run = [Path(self.worker.root).resolve()]
-        defaults = [Path(p) for p in seatbelt.default_readable()]
-        if any(not self.under(p, run) for p in writes) or any(
-            not self.under(Path(p).resolve(), [*run, *defaults])
-            for p in [cwd, *options["readable"]]
-        ):
-            raise ValueError("native worker grants must be staged in the worker run")
-        # The root-owned attestation script itself, read-only (not its folder).
-        options["readable"] = [*options["readable"], Path(self.worker.tool_probe)]
-        return seatbelt.profile(writes, **options), argv, env, cwd
+        system = self.worker_defaults
+        if system is None:
+            system = sibling("macos_staging").split_defaults(seatbelt.default_readable())[0]
+        job = None
+        if self.staging is not None:
+            job, argv, staged_writes, readable, hidden, protected, env, cwd = (
+                self.staging.prepare(
+                    argv=argv,
+                    writes=[str(p) for p in writes],
+                    readable=[str(p) for p in options["readable"]],
+                    hidden=[str(p) for p in options["hidden"]],
+                    protected=[str(p) for p in options["protected"]],
+                    env=env,
+                    cwd=cwd,
+                    run_root=self.worker.root,
+                )
+            )
+            writes = [Path(p) for p in staged_writes]
+            options.update(readable=readable, hidden=hidden, protected=protected)
+        try:
+            run = [Path(self.worker.root).resolve()]
+            defaults = [Path(p) for p in system]
+            if any(not self.under(Path(p).resolve(), run) for p in writes) or any(
+                not self.under(Path(p).resolve(), [*run, *defaults])
+                for p in [cwd, *options["readable"], *options["protected"]]
+            ):
+                raise ValueError("native worker grants must be staged in the worker run")
+            # The root-owned attestation script itself, read-only (not its folder).
+            options["readable"] = [*options["readable"], Path(self.worker.tool_probe)]
+            policy = seatbelt.profile(writes, defaults=system, **options)
+        except BaseException:
+            if job is not None:
+                with contextlib.suppress(OSError, ValueError):
+                    self.staging.finish(job)
+            raise
+        if jobs is not None:
+            jobs.append(job)
+        elif job is not None:
+            self.staging.finish(job)
+        return policy, argv, env, cwd
 
     def _checked(self, body, *, probe_read=None, probe_deny=None):
         argv = body.get("argv")
@@ -361,6 +425,10 @@ class Service:
     def handle(self, connection):
         proc = None
         acquired = False
+        # The staging job of a worker tool (macos_staging): synced before each
+        # output chunk is relayed and finished after the tool ends.
+        jobs = []
+        refused = []
         write_lock = threading.Lock()
         file = None
 
@@ -423,7 +491,7 @@ class Service:
             try:
                 if self.worker is not None:
                     proc = self._launch_worker(
-                        body, ident, readonly, denied, value, write_fd
+                        body, ident, readonly, denied, value, write_fd, jobs
                     )
                 else:
                     proc = self._launch_owner(
@@ -484,6 +552,16 @@ class Service:
             def drain(pipe, field):
                 try:
                     while chunk := os.read(pipe.fileno(), 32768):
+                        if jobs and jobs[0] is not None:
+                            # What the owner side reads after this output
+                            # already holds the tool's validated changes.
+                            try:
+                                self.staging.sync(jobs[0])
+                            except (OSError, ValueError) as error:
+                                refused.append(error)
+                                with contextlib.suppress(OSError):
+                                    proc.kill()
+                                return
                         send({field: base64.b64encode(chunk).decode()})
                 except OSError:
                     pass
@@ -497,6 +575,17 @@ class Service:
             code = proc.wait()
             for thread in threads:
                 thread.join(timeout=5)
+            if jobs and jobs[0] is not None:
+                job, jobs[0] = jobs[0], None
+                try:
+                    self.staging.finish(job)
+                except (OSError, ValueError) as error:
+                    refused.append(error)
+            if refused:
+                error = refused[0]
+                why = str(error) if type(error).__name__ == "StagingError" else type(error).__name__
+                send({"error": "Native execution refused: staged results were not returned: " + why})
+                return
             send({"exit": code})
         except (OSError, ValueError, TypeError, KeyError) as error:
             if file is not None:
@@ -521,6 +610,10 @@ class Service:
                         for key, value in self.jobs.items()
                         if value["process"] is not proc
                     }
+            if jobs and jobs[0] is not None:
+                with contextlib.suppress(OSError, ValueError):
+                    self.staging.finish(jobs[0])
+                jobs[0] = None
             if proc is not None:
                 for pipe in (proc.stdin, proc.stdout, proc.stderr):
                     if pipe is not None:
@@ -569,7 +662,7 @@ class Service:
             self.children.add(proc)
         return proc
 
-    def _launch_worker(self, body, ident, readonly, denied, value, write_fd):
+    def _launch_worker(self, body, ident, readonly, denied, value, write_fd, jobs=None):
         """Run the attested target as the leased slot UID, never the owner.
 
         The launcher applies this exact per-tool policy with sandbox-exec as
@@ -578,8 +671,9 @@ class Service:
         """
         from harness.runtime import macos_worker
 
+        jobs = [] if jobs is None else jobs
         policy, argv, env, cwd = self.validate_worker(
-            body, probe_read=readonly, probe_deny=denied
+            body, probe_read=readonly, probe_deny=denied, jobs=jobs
         )
         argv = [
             self.worker.python,

@@ -357,5 +357,147 @@ class WorkerPolicy(unittest.TestCase):
         self.assertIn(str(macos_seatbelt.HERE.parent), macos_seatbelt.profile(["/private/tmp/x"]))
 
 
+@unittest.skipUnless(sys.platform == "darwin" and os.path.exists(launcher.SANDBOX_EXEC),
+                     "needs macOS sandbox-exec")
+class SameUserStagedEndToEnd(unittest.TestCase):
+    """Real launcher + Lease + Service(worker=lease) with owner paths, as one UID.
+
+    Proves request translation, staging and validated return wiring end to end.
+    It is NOT evidence of the UID boundary (everything here is one UID).
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="haskap-stage-e2e-", dir="/private/tmp")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.layout = macos_worker.Layout(str(self.tmp))
+        self.slot = macos_worker.Slot(1, os.getuid(), os.getgid())
+        self.slot.root(self.layout).mkdir(parents=True)
+        self.layout.helper.mkdir(parents=True, exist_ok=True)
+        shutil.copy(macos_worker.TOOL_PROBE_SOURCE, self.layout.tool_probe)
+        self.config = {"protocol": 1, "owner_uid": os.getuid(), "python": sys.executable,
+                       "slots": [{"index": 1, "uid": self.slot.uid, "gid": self.slot.gid,
+                                  "root": str(self.slot.root(self.layout))}]}
+        state = launcher.SlotState(self.config, self.config["slots"][0], processes=lambda: [],
+                                   kill_all=lambda: None)
+        server = launcher.Server(self.config, self.config["slots"][0], state)
+        server.active = 1
+        owner_side, launcher_side = socket.socketpair()
+        threading.Thread(target=server.handle, args=(launcher_side,), daemon=True).start()
+        self.lease = macos_worker.Lease(self.slot, owner_side, self.config, self.layout).begin()
+        self.addCleanup(self.lease.release)
+        self.cand = self.tmp / "owner" / "candidate"
+        self.cand.mkdir(parents=True)
+        (self.cand / "input.txt").write_text("staged\n")
+        (self.cand / "gone.txt").write_text("gone\n")
+        self.secret = self.tmp / "owner" / "secret.txt"
+        self.secret.write_text("owner secret\n")
+        private = self.tmp / "owner-private"
+        private.mkdir()
+        self.service = macos_exec.Service(private, readable=[self.cand], writable=[self.cand],
+                                          worker=self.lease)
+        self.addCleanup(self.service.close)
+
+    def request(self, script, **extra):
+        return run_request(self.service, self.cand, script, **extra)
+
+    def test_a_tool_runs_on_the_staged_tree_and_its_changes_return(self):
+        out, records = self.request(
+            'pwd; cat input.txt; echo "$HOME"; echo written > out.txt; rm gone.txt; '
+            f'cat {self.secret} 2>/dev/null || echo denied')
+        self.assertTrue(records[0].get("ready"), records)
+        self.assertEqual(records[-1].get("exit"), 0, records)
+        cwd, content, home, denied = out.splitlines()
+        stage = Path(self.lease.work) / "stage"
+        self.assertTrue(Path(cwd).is_relative_to(stage), cwd)
+        self.assertEqual(home, cwd)
+        self.assertEqual((content, denied), ("staged", "denied"))
+        self.assertEqual((self.cand / "out.txt").read_text(), "written\n")
+        self.assertFalse((self.cand / "gone.txt").exists())
+
+    def test_the_policy_grants_nothing_outside_the_run_and_system_places(self):
+        jobs = []
+        policy, argv, _env, cwd = self.service.validate_worker(
+            {"argv": ["/bin/sh", "-c", "true"], "cwd": str(self.cand),
+             "writable": [str(self.cand)], "readable": [str(self.cand)], "hidden": [],
+             "protected": [], "net": "none", "proxy": "", "indexes": [], "app": [], "env": {}},
+            jobs=jobs)
+        self.addCleanup(self.service.staging.finish, jobs[0])
+        run = str(Path(self.lease.root).resolve())
+        allowed = [run, *self.service.worker_defaults, str(self.lease.tool_probe)]
+        grants = []
+        for line in policy.splitlines():
+            if line.startswith("(allow file-read*") or line.startswith("(allow file-write*"):
+                grants += re.findall(r'\((?:subpath|literal) "([^"]+)"\)', line)
+        self.assertTrue(grants)
+        fixed = {"/", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty"}
+        for grant in grants:
+            if grant in fixed:
+                continue
+            self.assertTrue(any(grant == a or grant.startswith(a.rstrip("/") + "/")
+                                for a in allowed), grant)
+        self.assertNotIn(str(self.cand), policy)
+        self.assertNotIn(str(macos_seatbelt.HERE.parent), policy)
+        self.assertTrue(cwd.startswith(run), cwd)
+        self.assertEqual(launcher.check_policy(policy), policy)
+
+    def test_an_escaping_link_is_refused_and_the_owner_tree_is_unchanged(self):
+        out, records = self.request(f"ln -s {self.secret} leak; echo done")
+        self.assertIn("error", records[-1], records)
+        self.assertIn("staged results were not returned", records[-1]["error"])
+        self.assertFalse(os.path.lexists(self.cand / "leak"))
+        self.assertTrue((self.cand / "gone.txt").exists())
+
+    def test_close_removes_the_staged_tree_and_release_the_run_root(self):
+        self.request("echo kept > kept.txt")
+        stage = Path(self.lease.work) / "stage"
+        self.assertTrue(stage.exists())
+        self.service.close()
+        self.assertEqual(list(self.service.staging_problems), [])
+        self.assertFalse(stage.exists())
+        self.assertEqual((self.cand / "kept.txt").read_text(), "kept\n")
+        root = self.lease.root
+        self.assertEqual(self.lease.release(), [])
+        self.assertFalse(root.exists())
+
+
+INSTALLED = sys.platform == "darwin" and not macos_worker.installation_problems()
+
+
+@unittest.skipUnless(INSTALLED, "the native worker identity helper is not installed on this host "
+                     "(install with: " + macos_worker.INSTALL_COMMAND + ")")
+class InstalledStagedRun(unittest.TestCase):
+    """A real worker UID on staged trees: runs only after the helper is installed."""
+
+    def test_a_worker_uid_tool_uses_the_staged_tree_and_its_results_return(self):
+        tmp = Path(tempfile.mkdtemp(prefix="haskap-staged-", dir="/private/tmp")).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        cand = tmp / "candidate"
+        cand.mkdir()
+        (cand / "input.txt").write_text("staged\n")
+        secret = tmp / "owner-only.txt"
+        secret.write_text("owner only\n")
+        private = tmp / "private"
+        private.mkdir(mode=0o700)
+        lease = macos_worker.acquire(timeout=30)
+        try:
+            service = macos_exec.Service(private, readable=[cand], writable=[cand], worker=lease)
+            try:
+                out, records = run_request(
+                    service, cand, f"id -u; cat input.txt; echo w > out.txt; "
+                    f"cat {secret} 2>/dev/null || echo denied")
+            finally:
+                service.close()
+            self.assertEqual(records[-1].get("exit"), 0, records)
+            uid, content, denied = out.splitlines()
+            self.assertEqual(int(uid), lease.slot.uid)
+            self.assertNotEqual(int(uid), os.getuid())
+            self.assertEqual((content, denied), ("staged", "denied"))
+            self.assertEqual((cand / "out.txt").read_text(), "w\n")
+            self.assertEqual(list(service.staging_problems), [])
+            self.assertFalse((Path(lease.work) / "stage").exists())
+        finally:
+            self.assertEqual(lease.release(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

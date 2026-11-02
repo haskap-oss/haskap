@@ -380,7 +380,9 @@ class SameUserProtocolEndToEnd(unittest.TestCase):
         self.addCleanup(self.lease.release)
 
     def test_service_runs_an_attested_tool_through_the_slot_launcher(self):
-        work = self.lease.work
+        # A place already in the run root (not the staged workspace itself).
+        work = self.lease.work / "direct"
+        work.mkdir()
         (work / "input.txt").write_text("staged\n")
         private = self.tmp / "owner-private"
         private.mkdir()
