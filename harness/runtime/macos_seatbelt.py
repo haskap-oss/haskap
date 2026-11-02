@@ -133,8 +133,13 @@ def profile(
     denied=(),
     trusted_outer=False,
     listeners=(),
+    defaults=None,
 ):
     """Construct a policy. Explicit grants carve holes in hidden parent places.
+
+    ``defaults`` replaces the fixed readable places (``default_readable``) with
+    a narrower list; a worker-UID tool passes only worker-readable system
+    places, never the owner's source or environment folders.
 
     ``denied`` is a hard read/write deny for credentials, unlike ``hidden``.
     ``orchestrator`` is for trusted outer workers only, never confine.py flags.
@@ -173,7 +178,8 @@ def profile(
         ]
     # A broad read grant never overrides a deeper hidden subtree. Separate
     # explicit deeper keeps restore just that subtree (matching read_scope).
-    for grant in dict.fromkeys([*default_readable(), *keeps]):
+    fixed = default_readable() if defaults is None else [_real(p) for p in defaults]
+    for grant in dict.fromkeys([*fixed, *keeps]):
         if any(_under(grant, h) for h in hides) and grant not in keeps:
             continue
         if grant in hides:
