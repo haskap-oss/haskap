@@ -6,17 +6,17 @@ These tests do not claim browser rendering or native-platform verification.
 """
 from __future__ import annotations
 
-from html.parser import HTMLParser
 import http.client
 import importlib.util
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from html.parser import HTMLParser
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("haskap_ui_preview_tests", ROOT / "scripts" / "ui_preview.py")
@@ -90,7 +90,7 @@ class AssemblyTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node is needed to parse actual JavaScript")
     def test_all_actual_scripts_parse_and_frontend_behaviors_hold(self):
         result = subprocess.run([shutil.which("node"), str(ROOT / "tests" / "ui_refresh" / "check_ui.js"), str(ROOT)],
-                                text=True, capture_output=True, timeout=30)
+                                text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         report = json.loads(result.stdout)
         self.assertTrue(report["combined_parse"])
@@ -104,7 +104,7 @@ class AssemblyTests(unittest.TestCase):
             parser = ScriptCollector()
             parser.feed(exported.read_text(encoding="utf-8"))
             result = subprocess.run([shutil.which("node"), "--check"], input="\n".join(parser.scripts),
-                                    text=True, capture_output=True, timeout=30)
+                                    text=True, capture_output=True, timeout=30, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
@@ -155,7 +155,7 @@ console.log(JSON.stringify(results));
                 script_path = Path(fixture.name)
             try:
                 result = subprocess.run([shutil.which("node"), str(script_path)], input=payload,
-                                        text=True, capture_output=True, timeout=30)
+                                        text=True, capture_output=True, timeout=30, check=False)
             finally:
                 script_path.unlink(missing_ok=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

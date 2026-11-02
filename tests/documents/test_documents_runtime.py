@@ -1,5 +1,5 @@
 # tests/documents/test_documents_runtime.py
-# Purpose: Checks the document readers' installation: pinned by hash, permissive in every installed file, refused whole when a part is not, listed and repaired by setup, bound into sandboxes.
+# Purpose: Checks the document readers' pinned installation, declared licence policy and sandbox binding.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The licence scan runs on the real installed folder (the `readers` fixture) and on copies
@@ -39,25 +39,29 @@ def test_the_installed_readers_are_the_pinned_permissive_ones(readers):
     assert runtime.preflight()["state"] == "ready"
 
 
-# The scan refuses what is not permissive: a distribution declaring a GPL-family licence, a
-# GPL or LGPL licence text, a compiled library and a font.
-def test_the_scan_refuses_parts_that_are_not_permissive(readers, tmp_path):
+# The scan refuses plain strong copyleft and compiled readers, while upstream LGPL and fonts pass.
+def test_the_scan_enforces_the_declared_policy_and_pure_python_readers(readers, tmp_path):
     copy = tmp_path / "copy"
     shutil.copytree(readers.home, copy)
     site = copy / runtime.READERS
-    bad = site / "lgplthing-1.0.dist-info"
+    bad = site / "gplthing-1.0.dist-info"
     bad.mkdir()
-    (bad / "METADATA").write_text("Metadata-Version: 2.4\nName: lgplthing\nVersion: 1.0\n"
-                                  "License-Expression: LGPL-2.1-or-later\n")
+    (bad / "METADATA").write_text("Metadata-Version: 2.4\nName: gplthing\nVersion: 1.0\n"
+                                  "License-Expression: GPL-3.0-only\n")
+    weak = site / "weak-1.0.dist-info"
+    weak.mkdir()
+    (weak / "METADATA").write_text("Metadata-Version: 2.4\nName: weak\nVersion: 1.0\n"
+                                   "License-Expression: LGPL-2.1-or-later\n")
+    (weak / "LICENSE").write_text("GNU LESSER GENERAL PUBLIC LICENSE\n")
     (site / "pypdf-6.16.1.dist-info" / "COPYING").write_text(
         "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n")
     (site / "_speedups.cpython-312-x86_64-linux-gnu.so").write_bytes(b"\x7fELF")
     (site / "Lato.ttf").write_bytes(b"\0")
     said = " | ".join(install.scan(copy))
-    assert "lgplthing-1.0.dist-info declares the licence LGPL-2.1-or-later" in said
+    assert "gplthing-1.0.dist-info declares the licence GPL-3.0-only" in said
     assert "COPYING holds a GNU GENERAL PUBLIC LICENSE text" in said
     assert "_speedups.cpython-312-x86_64-linux-gnu.so is a compiled library" in said
-    assert "Lato.ttf is a font file" in said
+    assert "weak-1.0.dist-info" not in said and "Lato.ttf" not in said
 
 
 # Writes a stand-in uv into folder: it records its arguments in uv-args.json and, for
@@ -72,10 +76,9 @@ def _fake_uv(folder: Path, source: Path) -> Path:
     return uv
 
 
-# The installer asks uv for hash-checked wheels only, without dependencies; when the result
-# holds a part that is not permissive it installs nothing; when it is clean the folder counts
-# (marker last) and setup lists the component ready, with a sandbox binding its folder.
-def test_the_installer_refuses_a_non_permissive_tree_and_installs_a_clean_one(
+# The installer asks uv for hash-checked wheels only, without dependencies; a part outside the
+# declared policy refuses the whole install; a clean tree is marked and gets its notice index.
+def test_the_installer_refuses_a_tree_outside_the_policy_and_installs_a_clean_one(
         readers, tmp_path, monkeypatch):
     from harness import install as setup
     from harness.runtime import toolchains
@@ -92,9 +95,9 @@ def test_the_installer_refuses_a_non_permissive_tree_and_installs_a_clean_one(
 
     dirty = tmp_path / "dirty"
     shutil.copytree(clean, dirty)
-    (dirty / "pypdf-6.16.1.dist-info" / "COPYING").write_text("GNU LESSER GENERAL PUBLIC LICENSE")
+    (dirty / "pypdf-6.16.1.dist-info" / "COPYING").write_text("GNU AFFERO GENERAL PUBLIC LICENSE")
     monkeypatch.setattr(toolchains, "uv", lambda: _fake_uv(tmp_path, dirty))
-    with pytest.raises(InstallError, match="not permissive"):
+    with pytest.raises(InstallError, match="declared licence policy"):
         install.install_documents()
     args = json.loads((tmp_path / "uv-args.json").read_text())
     assert {"--require-hashes", "--no-deps", "--only-binary", ":all:", "--target"} <= set(args)
@@ -107,6 +110,8 @@ def test_the_installer_refuses_a_non_permissive_tree_and_installs_a_clean_one(
     found = runtime.find()
     assert found is not None and found.home == runtime.home_dir()
     assert next(c for c in setup.components() if c.id == "documents").state == "ready"
+    notices = json.loads((found.home / "licences" / "notices.json").read_text())
+    assert notices["policy"] == "config/cad/licences.yaml" and notices["components"]
 
     class Binds:
         def __init__(self):

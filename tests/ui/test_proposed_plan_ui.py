@@ -110,7 +110,7 @@ def test_a_simple_task_needs_nothing_set(world, tmp_path, size):
     for k in ("Goal", "Steps", "Workflow", "Resources", "Start run", "Adjust plan", "Plan details"):
         assert k in got["text"], (k, got["text"])
     assert "The builder implements the task" in got["text"] and "Haskap adds:" in got["text"]
-    assert "Implementation, Independent review" in got["text"] or "Implementation\nIndependent review" in got["text"]
+    assert "Build: Build · Verify: Review independently" in got["text"]
     assert "Up to " in got["text"] and "model requests" in got["text"] and "Subscriptions only." in got["text"]
     assert got["start"] is False and got["blocked"] == "", got
     assert got["folded"] and got["agents"] == 0, "the team is one press away"
@@ -287,7 +287,9 @@ def test_start_leaves_a_record_of_the_plan_started(world, tmp_path):
             return {rec: document.querySelector('[data-part=plan-started]').innerText,
             run: document.querySelector('[data-part=plan-started]').dataset.run,
             card: !!document.getElementById('plan-card'), starting: document.body.innerText.includes('Starting…')}""")
-        page.js("location.reload(); await until(() => document.querySelector('[data-part=plan-started]'), 30000); return 1")
+        page.js("window.__beforeReload = true; location.reload(); return 1")
+        page.js("await until(() => !window.__beforeReload && "
+                "document.querySelector('[data-part=plan-started]'), 30000); return 1")
         later = page.js("""await new Promise(r => setTimeout(r, 2500)); const x = document.querySelector('[data-part=plan-started]');
             return x ? x.innerText : 'none @ ' + location.hash + ' ' + document.getElementById('thread').innerText.slice(-600)""")
         assert not page.errors, page.errors
@@ -295,7 +297,7 @@ def test_start_leaves_a_record_of_the_plan_started(world, tmp_path):
         page.close()
         standin.stop_runs(world)
     assert now["run"] == run_id and not now["card"] and not now["starting"], now
-    for words in ("Started", "Implementation, Independent review", "model requests", "Open the run"):
+    for words in ("Started", "Build, Review independently", "model requests", "Open the run"):
         assert words in now["rec"], (words, now["rec"])
     assert "subscriptions only" in now["rec"], now["rec"]
     assert later == now["rec"], (later, now["rec"])
@@ -386,8 +388,8 @@ def test_reasons_are_one_line_each_and_the_same_reason_is_merged(world, tmp_path
     assert any(r.startswith("Set the API spending limit to start.") for r in got["reasons"])
 
 
-# A CAD design plan's Plan details page (and so Adjust plan, which shows the same setup): its
-# workflow is "CAD design" with its steps, never "Your steps" or "There is no workflow
+# A Design a CAD part plan's Plan details page (and so Adjust plan, which shows the same setup): its
+# workflow is "Design a CAD part" with its steps, never "Your steps" or "There is no workflow
 # 'agent-steps'", and Start is enabled as on the card. The CAD tools are said ready (no CAD
 # program runs).
 @pytest.mark.parametrize("size", ["desktop", "phone"])
@@ -425,7 +427,7 @@ def test_plan_details_of_a_cad_design_plan_can_start(world, tmp_path, monkeypatc
     # The card says what Haskap's CAD check measures of this task's criteria (none, as worded).
     assert "Haskap's CAD check measures none of the criteria as worded." in card["text"], card
     assert "There is no workflow" not in got["text"] and "Your steps" not in got["text"], got["text"]
-    assert got["rows"] and got["rows"][0].startswith("CAD design"), got["rows"]
+    assert got["rows"] and got["rows"][0].startswith("Design a CAD part"), got["rows"]
     assert got["stages"][0] == "Build", got["stages"]
     assert "Changed from the Task Planner" not in got["text"], "the plan as proposed"
     assert got["state"] == "applied" and got["start"] and got["start"][0] is False, got
@@ -455,7 +457,7 @@ def test_the_card_says_what_an_adjustment_changed(world, tmp_path, size):
         page.close()
     assert got["changes"] == ("Changes: Changed from the plan before: criteria AC1 reworded. "
                               "Everything else is unchanged."), got
-    assert "The workflow Implementation, Independent review is kept: you did not ask to change " \
+    assert "The workflow Build, Review independently is kept: you did not ask to change " \
            "it" in got["notes"], got
     assert "Research" not in got["flow"], got
     assert got["wide"] <= got["win"] + 1, got

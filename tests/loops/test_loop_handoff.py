@@ -11,7 +11,7 @@
 # protected README rubric). Every check is Haskap's own, run for real: the
 # candidates' acceptance tests on their commits, the rubric's mechanical criterion
 # in fresh confined copies.
-# * Quality refinement starts from Long-horizon project's verified candidate: that
+# * Refine against a rubric starts from Build in milestones's verified candidate: that
 #   candidate is adopted as its first version (no rebuild), its revisions are built
 #   on that commit, the lineage is recorded, and the hand-off is on the record
 #   before the later loop starts.
@@ -109,8 +109,8 @@ def _doc_of(run_dir: Path, blueprint: str) -> dict:
     raise AssertionError(f"no state of {blueprint}")
 
 
-# Checks the compiled phases: Long-horizon project is composed and not final with
-# no task inputs; Quality refinement is final, takes the rubric and is handed the
+# Checks the compiled phases: Build in milestones is composed and not final with
+# no task inputs; Refine against a rubric is final, takes the rubric and is handed the
 # candidate into "produce"; and the run bounds.
 def test_the_compiled_plan_records_the_handoff_the_final_verdict_and_each_loops_inputs():
     phs = hw.phases(IDS)
@@ -150,7 +150,7 @@ def test_refinement_starts_from_the_long_horizon_candidate_and_only_the_end_is_r
         "handed", "long-horizon", "quality-refinement")
     assert (h["candidate_id"], h["commit"]) == (judged["candidate_id"], judged["commit"])
     assert h["words"] == (f"Handed candidate {judged['candidate_id']} ({judged['commit'][:12]}) "
-                          "from Long-horizon project to Quality refinement")
+                          "from Build in milestones to Refine against a rubric")
     assert {r["id"] for r in h["carried"]["requirements"]} == {"AC1", "AC2", "AC3"}
     assert h["carried"]["constraints"] == ["C1", "C2"]
     # Adopted, not rebuilt: no producer build at all; the revision is built on
@@ -158,7 +158,7 @@ def test_refinement_starts_from_the_long_horizon_candidate_and_only_the_end_is_r
     assert ("build", "produce") not in agents.made
     [rev] = [r for r in agents.seen if getattr(r, "state", "") == "revise"]
     assert rev.base_ref == judged["commit"] != run_base
-    assert "descends from Long-horizon project's verified candidate" in rev.brief
+    assert "descends from Build in milestones's verified candidate" in rev.brief
     down = _doc_of(log.dir, "quality-refinement")
     first, final = down["candidates"]
     assert first["candidate_id"] == judged["candidate_id"] and first["commit"] == judged["commit"]
@@ -196,7 +196,7 @@ def test_refinement_starts_from_the_long_horizon_candidate_and_only_the_end_is_r
     # Each loop's report is its own; neither is written over.
     lh_md = (log.dir / "loop" / "phases" / "0-long-horizon" / "report.md").read_text()
     qr_md = (log.dir / "loop" / "phases" / "1-quality-refinement" / "report.md").read_text()
-    assert "Long-horizon project" in lh_md and "Quality refinement" in qr_md
+    assert "Build in milestones" in lh_md and "Refine against a rubric" in qr_md
     assert h["words"] in qr_md
     both = (log.dir / "loop" / "report.md").read_text()
     assert both.index(lh_md) < both.index(qr_md)
@@ -261,13 +261,13 @@ def test_an_upstream_that_does_not_complete_stops_the_chain_honestly(tmp_path, h
     [h] = lw.lines(log, "loop_handoff")
     assert (h["outcome"], h["upstream_outcome"], h["not_started"]) == (
         "stopped", end["kind"], ["quality-refinement"])
-    assert h["reason"].startswith("Quality refinement did not start: Long-horizon project did "
+    assert h["reason"].startswith("Refine against a rubric did not start: Build in milestones did "
                                   "not complete")
     [t] = lw.lines(log, "ticket_outcome")
     assert t["status"] == end["status"] == out.status
-    assert "Quality refinement did not start" in out.escalation
+    assert "Refine against a rubric did not start" in out.escalation
     esc = lw.lines(log, "escalated")
-    assert not esc or "Quality refinement did not start" in esc[-1]["detail"]
+    assert not esc or "Refine against a rubric did not start" in esc[-1]["detail"]
     assert not [m for m in agents.made if m[1] in ("produce", "score", "revise", "confirm")]
 
 
@@ -289,8 +289,8 @@ def test_a_handoff_haskap_cannot_carry_is_recorded_and_the_later_loop_never_star
     assert (h["outcome"], h["defect"], h["from_blueprint"], h["to_blueprint"], h["not_started"]) == (
         "stopped", True, "long-horizon", "quality-refinement", ["quality-refinement"])
     assert h["reason"] == out.escalation
-    assert h["reason"].startswith("Haskap defect: Quality refinement is handed candidate by "
-                                  "Long-horizon project, which did not record one")
+    assert h["reason"].startswith("Haskap defect: Refine against a rubric is handed candidate by "
+                                  "Build in milestones, which did not record one")
     assert [e["blueprint"] for e in lw.lines(log, "loop_started")] == ["long-horizon"]
     order = [e["event"] for e in lw.lines(log)]
     assert order.index("loop_handoff") < order.index("ticket_outcome")
@@ -369,16 +369,16 @@ def test_a_pause_at_the_handoff_resumes_the_later_loop_with_its_handoff(tmp_path
     down = _doc_of(log2.dir, "quality-refinement")
     assert down["candidates"][0]["candidate_id"] == h1["candidate_id"]
     assert sum(1 for c in down["candidates"] if c.get("adopted_from")) == 1
-    # Long-horizon project's calls finished in run-p1 are taken up under the
+    # Build in milestones's calls finished in run-p1 are taken up under the
     # role that made them, named with their workflow (never this loop's
     # evaluator because the later loop has no agent of that name).
     took = [e for e in lw.lines(log2, "resume_take_up") if "loop journal" in str(e.get("earlier"))]
     plan = [e for e in took if "the 'plan' step's" in e["detail"]]
     assert plan and all(e["agent_role"] == "builder" and e["stage"] == "build" for e in plan), plan
-    assert "the 'plan' step's builder call of Long-horizon project finished there" in plan[0]["detail"]
+    assert "the 'plan' step's builder call of Build in milestones finished there" in plan[0]["detail"]
 
 
-# Checks that with Research and preparation first, the research call runs once,
+# Checks that with Plan a change first, the research call runs once,
 # its approaches reach the milestone plan's brief, and a run killed after it takes
 # the plan up and never asks again.
 def test_research_and_preparation_hands_its_plan_to_the_milestone_plan_once(tmp_path, monkeypatch):
@@ -409,7 +409,7 @@ def test_research_and_preparation_hands_its_plan_to_the_milestone_plan_once(tmp_
     assert took and took[0]["origin_run_id"] == "run-r1"
     assert [e["stage"] for e in lw.lines(log, "stage_skipped") if e["stage"] == "compare"] == ["compare"]
     [plan_call] = [r for r in agents.seen if getattr(r, "state", "") == "plan"]
-    assert "THE PLAN FROM RESEARCH AND PREPARATION" in plan_call.message
+    assert "THE PLAN FROM PLAN A CHANGE" in plan_call.message
     for _i, summary, _t, _r in hw.APPROACHES:
         assert summary in plan_call.message
     hs = lw.lines(log, "loop_handoff")
@@ -418,8 +418,8 @@ def test_research_and_preparation_hands_its_plan_to_the_milestone_plan_once(tmp_
     assert hs[0]["taken_up_from"] == "run-r1" and hs[0]["sha256"] == h1["sha256"]
 
 
-# Returns (repo, stand-in agents, sources) for Evidence-based research on the
-# research site then Computational scientific research on quicksort pivoting (the
+# Returns (repo, stand-in agents, sources) for Research from sources on the
+# research site then Research by computation on quicksort pivoting (the
 # fixtures of tests/loops/test_loop_workflows_run.py).
 def _research_then_science(tmp_path):
     from tests.loops import test_loop_workflows_run as tr
@@ -463,10 +463,10 @@ def test_a_sourced_report_is_handed_to_the_experiments_design(tmp_path):
     out = asyncio.run(le.run(ticket=t, config=lw.Config(repo), config_path=tmp_path / "c.yaml",
                              stages=None, audit=log, run_id="run-s1", agents=agents,
                              phases=hw.phases(ids), run_limits=hw.run_bounds(ids), sources=sources))
-    assert out.status == "report_ready", out
+    assert out.status == "awaiting_review", out
     assert [(e["blueprint"], e["kind"], e["status"]) for e in lw.lines(log, "loop_outcome")] == [
         ("evidence-research", "completed", "handed_on"),
-        ("computational-research", "completed", "report_ready")]
+        ("computational-research", "completed", "awaiting_review")]
     [h] = lw.lines(log, "loop_handoff")
     up = _doc_of(log.dir, "evidence-research")
     verified = {c for c, v in up["facts"]["claims"].items() if v["verified"]
@@ -475,7 +475,7 @@ def test_a_sourced_report_is_handed_to_the_experiments_design(tmp_path):
     assert h["carried"]["report"]["path"] == "loop/phases/0-evidence-research/report.json"
     [design] = [r for r in agents.seen if getattr(r, "state", "") == "design"
                 and hasattr(r, "base_ref")]
-    assert "PRIOR WORK FROM EVIDENCE-BASED RESEARCH" in design.brief
+    assert "PRIOR WORK FROM RESEARCH FROM SOURCES" in design.brief
     for cid in verified:
         assert f"- {cid}: " in design.brief
     # Each loop's report is its own, and neither was written over.
@@ -486,8 +486,8 @@ def test_a_sourced_report_is_handed_to_the_experiments_design(tmp_path):
         "evidence-research"
 
 
-# Checks that with a run bound of six requests Quality refinement gets only what
-# Long-horizon project left and stops on the bound (escalated_request_bound).
+# Checks that with a run bound of six requests Refine against a rubric gets only what
+# Build in milestones left and stops on the bound (escalated_request_bound).
 def test_the_whole_runs_bound_limits_the_later_loop(tmp_path):
     repo = lw.make_repo(tmp_path, hw.repo_files())
     agents = _agents(repo)

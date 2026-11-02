@@ -559,7 +559,8 @@ def test_the_team_view_carries_what_the_page_edits(world):
     # The one problem: the paid API route on this team waits for the spending limit.
     assert [p["code"] for p in team["problems"]] == ["allowance_not_approved"], team["problems"]
     assert set(team) == {"agents", "tree", "missing", "routing", "allowance", "delegation",
-                         "notes", "problems", "connection_problems", "search"}
+                         "notes", "problems", "connection_problems", "search",
+                         "agent_settings", "review_warnings", "setting_choices"}
     # Every agent here has a working connection: nothing to group.
     assert team["connection_problems"] == []
 
@@ -572,13 +573,14 @@ def test_the_vision_recovery_tells_missing_credentials_from_a_connection_not_off
     tw.routes(monkeypatch, connected=("glm-coding",))                    # GLM reads no images
     r = resolve.vision_recovery(tw.accounts.routes())
     assert r["state"] == "no_credentials" and r["capability"] == "vision"
-    assert {link["anchor"] for link in r["links"]} == {"#settings/providers/openai",
-                                                       "#settings/providers/anthropic",
-                                                       "#settings/providers/kimi"}
+    assert {link["anchor"] for link in r["links"]} == {"#settings/models/openai",
+                                                       "#settings/models/anthropic",
+                                                       "#settings/models/kimi",
+                                                       "#settings/models/openrouter"}
     tw.routes(monkeypatch, connected=("glm-coding",), openai=tw.route("openai", "not_permitted",
                                                               "Turned off in Model providers.",
                                                               permitted=False))
     r = resolve.vision_recovery(tw.accounts.routes())
     # Turned off is its own state, and the way back is the connection's own card.
     assert r["state"] == "not_permitted" and r["capability"] == "vision"
-    assert [link["anchor"] for link in r["links"]] == ["#settings/providers/openai"], r["links"]
+    assert [link["anchor"] for link in r["links"]] == ["#settings/models/openai"], r["links"]

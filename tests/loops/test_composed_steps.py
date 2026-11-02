@@ -143,7 +143,7 @@ def test_a_declared_output_missing_from_the_candidate_sends_the_step_back(tmp_pa
     assert not [b for b in state.latest(log.dir).get("blockers") or () if not b.get("resolved")]
 
 
-# The CAD design workflow's builder that wrote its model under another name is sent back once
+# The Design a CAD part workflow's builder that wrote its model under another name is sent back once
 # with exactly what is missing, writes cad/model.py, and the run goes on to Haskap's CAD check
 # and the review (the CAD check is a stand-in that passes).
 def test_a_cad_builder_without_its_model_file_is_sent_back_to_write_it(tmp_path, monkeypatch):
@@ -880,7 +880,7 @@ HEIGHT = "The adapter has a height of 80 mm."
 LOFT = "The rectangular flange lofts smoothly into the round outlet."
 
 
-# End to end, with Haskap's own judge: a CAD design whose model is right reaches Approve. The
+# End to end, with Haskap's own judge: a Design a CAD part whose model is right reaches Approve. The
 # CAD check measured AC1; the CAD Reviewer stated AC2 met in its 3D review (in its own words,
 # "AC2: ..."). The completeness the loop records counts AC2 covered as reviewer-judged (the
 # judge's build result keeps the build's own candidate id, not the loop's: the review is found
@@ -1007,7 +1007,7 @@ def _tests_then_passing():
     return judge, judged
 
 
-# The shape of a real CAD design run: the final checks failed on the tests, the builder's repair
+# The shape of a real Design a CAD part run: the final checks failed on the tests, the builder's repair
 # was committed, and a request-limit pause came while Haskap asked the builder for its answer
 # about that commit. The resume takes the repair's build up from the journal (it is never
 # asked for again, so the builder never finds its own commit "already meeting the task" and

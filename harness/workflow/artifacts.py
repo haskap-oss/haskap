@@ -23,7 +23,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 
@@ -38,7 +38,69 @@ class Kind:
     # File formats a candidate-carried kind accepts (extensions without the dot); empty:
     # any file.
     formats: tuple[str, ...] = field(default=())
+    # Presentation and run-history declarations, all data rather than workflow identity.
+    media: str = ""
+    anchor: str = "none"             # part | drawing | text-range | none
+    live: bool = False
+    from_: str = ""                  # source artifact kind, serialized as "from"
+    follows: bool = False
+    element_map: str = ""
+    check: str = ""
+    reviewer: str = ""
 
+
+# Optional declarations applied to each kind after its carrier record is built. Empty media
+# means Files only; a kind in a registered viewer format is viewable without new UI code.
+_DECLARATIONS: dict[str, dict] = {
+    "task": {"media": "text/markdown", "anchor": "text-range"},
+    "candidate": {"live": True, "reviewer": "code"},
+    "files": {"live": True, "reviewer": "code"},
+    "acceptance-tests": {"live": True, "reviewer": "code"},
+    "plan": {"media": "text/markdown", "anchor": "text-range", "live": True},
+    "report": {"media": "text/markdown", "anchor": "text-range", "live": True},
+    "document": {"media": "text/markdown", "anchor": "text-range", "live": True},
+    "preregistration": {"media": "text/markdown", "anchor": "text-range", "live": True},
+    "analysis": {"media": "text/markdown", "anchor": "text-range", "live": True},
+    "assessment": {"media": "text/markdown", "anchor": "text-range", "live": True},
+    "milestones": {"media": "text/markdown", "anchor": "text-range", "live": True},
+    "revision": {"media": "text/markdown", "anchor": "text-range", "live": True},
+    "data": {"media": "application/json"},
+    "measurements": {"media": "application/json", "from_": "candidate", "follows": True},
+    "scores": {"media": "application/json", "from_": "candidate", "follows": True},
+    "comparison": {"media": "application/json", "from_": "candidate", "follows": True},
+    "browser-results": {"media": "application/json", "from_": "candidate", "follows": True},
+    "visual-findings": {"media": "application/json", "from_": "candidate", "follows": True},
+    "verdict": {"media": "application/json", "from_": "candidate", "follows": True},
+    "findings": {"media": "application/json", "from_": "candidate", "follows": True},
+    "review-findings": {"media": "application/json", "from_": "candidate", "follows": True},
+    "security-findings": {"media": "application/json", "from_": "candidate", "follows": True,
+                          "check": "proofs"},
+    "browser-screenshots": {"media": "image/png", "anchor": "drawing", "live": True,
+                            "from_": "candidate", "follows": True, "element_map": "screenshot"},
+    "figure": {"media": "image/svg+xml", "anchor": "drawing", "live": True,
+               "from_": "figure-source", "follows": True, "element_map": "figure", "check": "figure"},
+    "diagram": {"media": "image/svg+xml", "anchor": "drawing", "live": True,
+                "from_": "diagram-source", "follows": True, "element_map": "diagram", "check": "diagram"},
+    "paper": {"media": "application/pdf", "anchor": "drawing", "live": True,
+              "from_": "latex-source", "follows": True, "element_map": "synctex", "check": "latex"},
+    "latex-source": {"media": "text/x-tex", "live": True, "check": "latex"},
+    "diagram-source": {"media": "text/plain", "live": True, "check": "diagram"},
+    "figure-source": {"media": "application/json", "live": True, "check": "figure"},
+    "cad-source": {"media": "text/x-python", "live": True, "check": "cad", "reviewer": "cad_view"},
+    "cad-model": {"media": "model/step", "anchor": "part", "live": True,
+                  "from_": "cad-source", "follows": True, "check": "cad", "reviewer": "cad_view"},
+    "cad-assembly": {"media": "application/json", "live": True,
+                     "from_": "cad-model", "follows": True, "check": "cad", "reviewer": "cad_view"},
+    "cad-views": {"media": "image/png", "anchor": "drawing", "live": True,
+                  "from_": "cad-model", "follows": True, "element_map": "cad-views"},
+    "cad-drawing": {"media": "application/pdf", "anchor": "drawing", "live": True,
+                    "from_": "cad-model", "follows": True, "element_map": "engineering-drawing"},
+    "cad-measurements": {"media": "application/json", "live": True,
+                         "from_": "cad-model", "follows": True, "check": "cad"},
+    "cad-validation": {"media": "application/json", "live": True,
+                       "from_": "cad-model", "follows": True, "check": "cad"},
+    "annotations": {"media": "application/json", "live": True},
+}
 
 # The built-in workflows' artifacts: (carrier, produced_by) by id. Names and descriptions
 # come from blueprints.ARTIFACTS.
@@ -72,7 +134,7 @@ _ADDED: tuple[Kind, ...] = (
     Kind("data", "Data", "record", "agent", "A JSON object or list the step gives in its answer."),
     Kind("review-findings", "Review findings", "record", "agent",
          "A reviewer's verdict with findings and change requests."),
-    # Security testing (harness.specialists.proofs): an Attacker's findings, each with its
+    # Test security (harness.specialists.proofs): an Attacker's findings, each with its
     # class, where it is, the impact, and an executable proof Haskap re-runs. Given in the
     # step's answer as JSON; Haskap's proofs re-run keeps only the ones that still exploit.
     Kind("security-findings", "Security findings", "record", "agent",
@@ -93,6 +155,24 @@ _ADDED: tuple[Kind, ...] = (
          "Volumes, areas, bounding boxes and solids Haskap measured on the candidate."),
     Kind("cad-validation", "CAD validation", "evidence", "haskap",
          "What Haskap's CAD check found on the candidate and its exports."),
+    Kind("cad-drawing", "Engineering drawing", "evidence", "haskap",
+         "Dimensioned views Haskap projects from the model and its parameters.", ("pdf", "svg")),
+    Kind("browser-screenshots", "Screenshots", "evidence", "haskap",
+         "Page screenshots and their recorded page-element boxes.", ("png",)),
+    Kind("figure", "Figure", "evidence", "haskap",
+         "A plot made from recorded run outputs, with point provenance.", ("svg", "pdf")),
+    Kind("diagram", "Diagram", "evidence", "haskap",
+         "A rendered diagram whose nodes and edges map back to its source.", ("svg", "pdf")),
+    Kind("paper", "Paper", "evidence", "haskap",
+         "A paper Haskap compiles offline with sources and exact source-line mapping.", ("pdf",)),
+    Kind("latex-source", "LaTeX source", "candidate", "agent",
+         "LaTeX sources and bibliography for an offline paper build.", ("tex", "bib")),
+    Kind("diagram-source", "Diagram source", "candidate", "agent",
+         "Graphviz or Mermaid source with stable node and edge ids.", ("dot", "mmd")),
+    Kind("figure-source", "Figure source", "candidate", "agent",
+         "A figure specification that names recorded run outputs and their fields.", ("json",)),
+    Kind("annotations", "Annotations", "record", "haskap",
+         "Notes anchored to exact artifact versions, with marks, crops and resolution status."),
 )
 # The format an assembly manifest declares (harness.cad).
 CAD_ASSEMBLY_FORMAT = "haskap-cad-assembly/1"
@@ -100,9 +180,10 @@ CAD_ASSEMBLY_FORMAT = "haskap-cad-assembly/1"
 # A wanted kind that another kind also satisfies (a CAD model is files in the candidate;
 # a report is a document). Nothing else is compatible: equal kinds only.
 ACCEPTS: dict[str, frozenset[str]] = {
-    "files": frozenset({"candidate", "cad-source", "cad-model", "cad-assembly",
-                        "acceptance-tests"}),
-    "candidate": frozenset({"files", "cad-source", "cad-model", "cad-assembly"}),
+    "files": frozenset({"candidate", "cad-source", "cad-model", "cad-assembly", "latex-source",
+                        "diagram-source", "figure-source", "acceptance-tests"}),
+    "candidate": frozenset({"files", "cad-source", "cad-model", "cad-assembly", "latex-source",
+                            "diagram-source", "figure-source"}),
     "document": frozenset({"report", "plan", "analysis", "assessment"}),
     "data": frozenset(),
 }
@@ -115,9 +196,9 @@ def _build() -> dict[str, Kind]:
     out: dict[str, Kind] = {}
     for kid, (name, desc) in bp.ARTIFACTS.items():
         carrier, by = _BUILT_IN.get(kid, ("record", "workflow"))
-        out[kid] = Kind(kid, name, carrier, by, desc)
+        out[kid] = replace(Kind(kid, name, carrier, by, desc), **_DECLARATIONS.get(kid, {}))
     for k in _ADDED:
-        out[k.id] = k
+        out[k.id] = replace(k, **_DECLARATIONS.get(k.id, {}))
     return out
 
 
@@ -179,13 +260,81 @@ def step_output_problem(kid: str) -> str:
             "workflow, or declare a document or data output.")
 
 
-# Returns: The kinds for the editor: [{id, name, carrier, formats, haskap_only, agent_output,
-#   description}].
+# Returns: The kinds for the editor, including every declaration the run and viewers read.
 def view() -> list[dict]:
     return [{"id": k.id, "name": k.name, "carrier": k.carrier, "formats": list(k.formats),
+             "media": k.media, "anchor": k.anchor, "live": k.live, "from": k.from_,
+             "follows": k.follows, "element_map": k.element_map, "check": k.check,
+             "reviewer": k.reviewer, "viewable": viewable(k.id),
              "haskap_only": k.produced_by == "haskap",
              "agent_output": k.produced_by == "agent", "description": k.description}
             for k in kinds().values()]
+
+
+# Viewer formats with one shared adapter each (harness.ui.viewers). Unknown formats are Files only.
+VIEWER_FORMATS = frozenset({"model/step", "image/png", "image/svg+xml", "application/pdf",
+                            "text/markdown"})
+
+
+# Returns: Whether a kind has a registered viewer.
+def viewable(kid: str) -> bool:
+    k = get(kid)
+    return k is not None and k.media in VIEWER_FORMATS
+
+
+# Returns: The output kind ids of a step table.
+def outputs_of(steps: list[dict]) -> set[str]:
+    return {str(o.get("kind") or "") for s in steps if isinstance(s, dict)
+            for o in s.get("outputs") or () if isinstance(o, dict)}
+
+
+# Returns: The declared Haskap checks needed by steps (currently CAD and proof checks).
+# Checks are artifact-driven, not write-mode-driven: a read-only Attacker's findings need proof.
+def checks_for(steps: list[dict]) -> set[str]:
+    out = set()
+    for s in steps:
+        if not isinstance(s, dict):
+            continue
+        for o in s.get("outputs") or ():
+            if not isinstance(o, dict):
+                continue
+            k = get(str(o.get("kind") or ""))
+            if k is not None and k.check:
+                out.add(k.check)
+    return out
+
+
+# Returns: Whether shared code review applies. CAD-only outputs use their declared reviewer;
+# mixed work gets each declared check, including code review where a kind asks for it.
+def code_review_required(steps: list[dict]) -> bool:
+    for s in steps:
+        if not isinstance(s, dict) or s.get("mode") != "write":
+            continue
+        outputs = s.get("outputs") or ()
+        if not outputs:
+            return True
+        for o in outputs:
+            if not isinstance(o, dict):
+                continue
+            k = get(str(o.get("kind") or ""))
+            if k is not None and k.reviewer == "code":
+                return True
+    return False
+
+
+# Returns: The declared reviewers needed by writing steps.
+def reviewers_for(steps: list[dict]) -> set[str]:
+    out = set()
+    for s in steps:
+        if not isinstance(s, dict) or s.get("mode") != "write":
+            continue
+        for o in s.get("outputs") or ():
+            if not isinstance(o, dict):
+                continue
+            k = get(str(o.get("kind") or ""))
+            if k is not None and k.reviewer:
+                out.add(k.reviewer)
+    return out
 
 
 # ------------------------------------------------------------------ run-time checks

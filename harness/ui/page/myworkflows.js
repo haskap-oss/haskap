@@ -25,6 +25,12 @@ const MYWF_CSS = `
 .wf-newin{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin:4px 0}
 .wf-newin .chip{padding:2px 10px;border:1px solid var(--accent);border-radius:var(--r-pill);color:var(--ink)}
 .dz-newin{max-width:560px;margin:4px auto 0;text-align:center;font-size:14px;color:var(--dim)}
+.dz-newin p{margin:6px 0 0}
+.dz-ideas{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0 0;max-width:640px;margin-inline:auto}
+.dz-idea{border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:var(--dim);
+  padding:5px 13px;font-size:13px;min-height:34px;display:inline-flex;align-items:center;gap:6px}
+.dz-idea:hover:not(:disabled){color:var(--ink);border-color:var(--accent);background:var(--accent-soft)}
+@media (max-width:640px){.dz-idea{min-height:36px;font-size:12.5px;padding:5px 11px}}
 .dz-card{border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0;margin:4px 0 12px}
 .dz-card[data-state=superseded]{opacity:.7}
 .dz-card h3{margin:0;font-size:15.5px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
@@ -95,8 +101,7 @@ function designerStart(r){
   announce(dzNewIn.id ? 'Change ' + dzNewIn.name + ' with Designer. Say what should change.'
     : 'Create a workflow with Designer. Say what the workflow should do.');
 }
-// The lines above a new conversation's composer while it is one with Designer: what happens, and a
-//   button that makes it an ordinary task conversation again. Returns the element, or null.
+// The introduction above a new Designer conversation's composer, with a way back to an ordinary task.
 function designerNewInLine(){
   if (!dzNewIn) return null;
   const d = el('div', 'dz-newin'); d.id = 'new-designer'; d.dataset.part = 'new-designer';
@@ -157,6 +162,7 @@ function designerBaseCard(s){
   c = el('section', 'dz-card'); c.id = 'designer-base'; c.dataset.part = 'designer-base'; c.dataset.state = 'saved';
   c.append(el('h3', null, 'Changing ' + b.name + ' (version ' + b.version + ')'),
     el('p', 'dz-line', wfStagesLine(b.record, workflowsLib())));
+  const baseSettings = workflowRecordSettings(b.record, workflowsLib()); if (baseSettings) c.append(baseSettings);
   const host = el('div', 'dz-graph'); host.id = 'designer-base-graph'; const why = el('p', 'dz-graph-why'); why.hidden = true;
   c.append(host, why); dzCards.set(key, c);
   designerGraph(host, 'designer:' + key, b.record, why);
@@ -179,6 +185,7 @@ function designerProposalCard(s, p){
     c.append(h);
     if (r.description) c.append(el('p', 'tsum', r.description));
     const line = el('p', 'dz-line', wfStagesLine(r, workflowsLib())); line.dataset.part = 'designer-proposal-steps'; c.append(line);
+    const settings = workflowRecordSettings(r, workflowsLib()); if (settings) c.append(settings);
     const host = el('div', 'dz-graph'); host.id = c.id + '-graph'; host.dataset.part = 'designer-proposal-graph';
     const why = el('p', 'dz-graph-why'); why.hidden = true;
     c.append(host, why);
@@ -241,14 +248,48 @@ async function myWorkflows(fresh){
   }
   return myWorkflowsData;
 }
-// An agent's name by id: a built-in agent's (lib.profiles), else one of yours (customAgentsData),
-//   else the id.
+// An agent's profile by id: a built-in agent's, else one of yours.
+function wfAgentProfile(id, lib){
+  return ((lib || {}).profiles || []).find(x => x.id === id) || (((typeof customAgentsData !== 'undefined' && customAgentsData) || {}).agents || []).find(x => x.id === id) || {};
+}
 function wfAgentName(id, lib){
-  const p = ((lib || {}).profiles || []).find(x => x.id === id) || (((typeof customAgentsData !== 'undefined' && customAgentsData) || {}).agents || []).find(x => x.id === id);
-  return (p && p.name) || id || '';
+  const p = wfAgentProfile(id, lib); return p.name || id || '';
+}
+// Every agent of a saved or proposed workflow, with the settings its step sets or inherits.
+function workflowRecordSettings(r, lib){
+  if (typeof workflowAgentSettings !== 'function') return null;
+  const workflows = new Map(((lib || {}).workflows || []).map(x => [x.id, x]));
+  const rows = [];
+  for (const s of r.stages || []) {
+    if (s.type === 'agent' && s.agent) {
+      rows.push({agent: s.agent, name: s.label || wfAgentName(s.agent, lib), member: {...s, profile: s.agent,
+        review_or_judging: s.review_or_judging ?? s.do === 'review'}});
+      continue;
+    }
+    const w = workflows.get(s.workflow); if (!w) continue;
+    for (const m of w.team || []) {
+      const role = m.profile, agent = (s.agents || {})[role] || m.lead || role;
+      const declared = {...(m.parameters || {}), ...((s.parameters || {})[role] || {})};
+      rows.push({agent, name: wfAgentName(agent, lib) || m.name, member: {...m, profile: agent, parameters: declared,
+        agent_settings: agent === role ? m.agent_settings : undefined}});
+    }
+  }
+  if (!rows.length) return null;
+  const details = el('details', 'agent-settings-details'); details.dataset.part = 'workflow-record-settings';
+  details.append(el('summary', null, 'Agents and settings'));
+  const list = el('ul', 'agent-settings-list');
+  for (const row of rows) {
+    const settings = workflowAgentSettings(row.member, wfAgentProfile(row.agent, lib),
+      {profileLink: true, setting_choices: (lib || {}).setting_choices});
+    if (!settings.childNodes.length) continue;
+    const li = el('li'); li.dataset.agent = row.agent;
+    li.append(el('span', 'nm', row.name), settings); list.append(li);
+  }
+  if (!list.childNodes.length) return null;
+  details.append(list); return details;
 }
 // The steps of record r as one line: "Researcher → Builder, reviewed by Architecture reviewer →
-//   Implementation (2 builders)".
+//   Build (2 builders)".
 function wfStagesLine(r, lib){
   const byId = new Map(((lib || {}).workflows || []).map(x => [x.id, x]));
   const out = [];
@@ -317,10 +358,12 @@ function myWorkflowsSwitch(page, d, parts, ctx){
   make.onclick = () => designerStart(null);
   const imp = el('button', 'ghost', 'Import'); imp.type = 'button'; imp.id = 'workflow-import';
   imp.setAttribute('aria-label', 'Import a workflow or an agent from a file'); imp.onclick = () => customImport(imp);
-  bar.append(make, imp);
+  const cat = el('button', 'ghost', 'Create category'); cat.type = 'button'; cat.id = 'workflow-category-create';
+  cat.setAttribute('aria-label', 'Create a category for your workflows'); cat.onclick = () => myWfCategoryDialog();
+  bar.append(make, imp, cat);
   bar.before(tabs); all.after(mine);
   let cards = [];
-  // Draws My workflows: a card for each, or the one line of an empty list.
+  // Draws My workflows: personal categories in server order, then Uncategorized.
   const drawMine = async () => {
     mine.textContent = ''; cards = [];
     const m = await myWorkflows(true);
@@ -328,10 +371,19 @@ function myWorkflowsSwitch(page, d, parts, ctx){
     if (m.error) { mine.append(el('p', 'problem', 'Could not load your workflows: ' + sentence(m.error))); return; }
     // A file that could not be read is kept aside: said once, here.
     for (const x of [...(m.problems || []), ...(m.set_aside || []).map(a => a.message || a.file)]) mine.append(el('p', 'warn-note', sentence(x)));
-    if (!(m.workflows || []).length) { const p = el('p', 'dim', 'You have no workflows yet. Create one with Designer, or import a file.'); p.id = 'my-workflows-empty'; mine.append(p); return; }
-    const grid = el('div', 'tcards');
-    for (const r of m.workflows) { const c = myWorkflowCard(r, d, ctx); cards.push([c, [r.name, r.description, wfStagesLine(r, d)].join(' ').toLowerCase()]); grid.append(c); }
-    mine.append(grid); filter();
+    if (m.category_problem) mine.append(el('p', 'warn-note', sentence(m.category_problem)));
+    const categories = (m.categories || []).map(c => ({...c, title: c.name, ids: c.workflows || []}));
+    if ((m.uncategorized || []).length) categories.push({id: 'uncategorized', title: 'Uncategorized',
+      ids: m.uncategorized, collapsed: !!m.uncategorized_collapsed});
+    const positions = new Map();
+    for (const c of categories) c.ids.forEach((wid, i) => positions.set(wid,
+      {before: c.ids[i - 1] || '', after: c.ids[i + 1] || '', after_after: c.ids[i + 2] || '', category: c.id}));
+    mine.append(workflowCategorySections(m.workflows || [], categories, r => {
+      const c = myWorkflowCard(r, d, ctx, positions.get(r.id));
+      cards.push([c, [r.name, r.description, wfStagesLine(r, d)].join(' ').toLowerCase()]); return c;
+    }, myWfCategoryHead, true));
+    if (!(m.workflows || []).length) { const p = el('p', 'dim', 'You have no workflows yet. Create one with Designer, or import a file.'); p.id = 'my-workflows-empty'; mine.append(p); }
+    filter();
     // One brought into view (an import, an approval, its address): once.
     const f = myWfState.focus && document.getElementById('mywf-' + myWfState.focus); myWfState.focus = '';
     if (f) { f.classList.add('wf-focus'); f.scrollIntoView({block: 'nearest'}); const h = f.querySelector('h4'); if (h) { h.tabIndex = -1; h.focus({preventScroll: true}); } }
@@ -340,11 +392,14 @@ function myWorkflowsSwitch(page, d, parts, ctx){
   const filter = () => { if (myWfState.tab !== 'mine') return;
     const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean); let n = 0;
     for (const [c, text] of cards) { c.hidden = !words.every(w => text.includes(w)); if (!c.hidden) n++; }
+    for (const sec of mine.querySelectorAll('.wf-category'))
+      sec.hidden = !!words.length && ![...sec.querySelectorAll('[data-part=my-workflow-card]')].some(c => !c.hidden);
     status.textContent = !words.length || !cards.length ? '' : n ? n + ' of ' + cards.length + ' workflows' : 'No workflow matches. Try other words.'; };
   // Shows tab id ('builtin' or 'mine').
   const show = id => { myWfState.tab = id;
     tb.setAttribute('aria-selected', String(id === 'builtin')); tm.setAttribute('aria-selected', String(id === 'mine'));
     tb.tabIndex = id === 'builtin' ? 0 : -1; tm.tabIndex = id === 'mine' ? 0 : -1;
+    cat.hidden = id !== 'mine';
     all.hidden = id !== 'builtin'; mine.hidden = id !== 'mine';
     if (id === 'builtin') apply(); else { status.textContent = ''; drawMine(); } };
   const was = q.oninput; q.oninput = () => { if (myWfState.tab === 'mine') filter(); else was(); };
@@ -354,7 +409,7 @@ function myWorkflowsSwitch(page, d, parts, ctx){
 // One saved workflow's card: name (with Disabled or Needs attention when not usable), description,
 //   steps on one line, Use in a new task, Change in chat, View graph and ⋯ (Duplicate, Rename,
 //   Disable or Enable, Export, Delete).
-function myWorkflowCard(r, d, ctx){
+function myWorkflowCard(r, d, ctx, position=null){
   const c = el('article', 'tcard'); c.id = 'mywf-' + r.id; c.dataset.part = 'my-workflow-card'; c.setAttribute('aria-labelledby', 'mywf-h-' + r.id);
   const h = el('h4', null, r.name); h.id = 'mywf-h-' + r.id;
   const state = String(r.state || '').toLowerCase(), why = r.reason || ((r.problems || [])[0] || {}).message || '';
@@ -364,6 +419,7 @@ function myWorkflowCard(r, d, ctx){
   c.append(h);
   if (r.description) c.append(el('p', 'tsum', r.description));
   const line = el('p', 'wf-line', r.line || wfStagesLine(r, d)); line.dataset.part = 'my-workflow-stages'; c.append(line);
+  const settings = workflowRecordSettings(r.record || r, d); if (settings) c.append(settings);
   if (state && state !== 'disabled' && why) { const w = el('p', 'wlimits', sentence(why)); w.dataset.part = 'my-workflow-why'; c.append(w); }
   const chat = el('button', 'ghost', 'Change in chat'); chat.type = 'button'; chat.id = 'mywf-chat-' + r.id;
   chat.setAttribute('aria-label', 'Change ' + r.name + ' in a conversation with Designer');
@@ -376,12 +432,27 @@ function myWorkflowCard(r, d, ctx){
   const act = async (what, done) => { const x = await customSend('/api/custom/workflows/' + encodeURIComponent(r.id) + '/' + what, 'POST', {});
     if (!x.ok) { customNote('Not done: ' + (customWhy(x) || 'try again.')); return; } myWorkflowsData = null; customNote(done(x)); render(); };
   const items = () => [
+    {id: 'mywf-menu-move', label: 'Move to category', run: () => myWfMoveDialog(r)},
     {id: 'mywf-menu-duplicate', label: 'Duplicate', run: () => act('duplicate', x => ((x.workflow || {}).name || 'A copy') + ' made.')},
     {id: 'mywf-menu-rename', label: 'Rename', run: () => wfRenameDialog(r)},
     {id: 'mywf-menu-enable', label: on ? 'Disable' : 'Enable', run: () => act(on ? 'disable' : 'enable', () => r.name + (on ? ' is disabled. Runs that started with it are not changed.' : ' is enabled.'))},
     {id: 'mywf-menu-export', label: 'Export', run: () => customExport({workflow: r.id}, r.name)},
     {id: 'mywf-menu-delete', label: 'Delete', danger: true, run: () => customDeleteDialog('workflow', r.id, r.name)}];
   const acts = el('div', 'row tcard-acts');
+  if (position && state !== 'unsupported') {
+    const reorder = async before => {
+      const x = await customSend('/api/custom/workflows/' + encodeURIComponent(r.id) + '/reorder', 'POST', {before: before || null});
+      if (!x.ok) { customNote('Not reordered: ' + (customWhy(x) || 'try again.')); return; }
+      myWorkflowsData = null; render();
+    };
+    const up = el('button', 'ghost small', '↑'); up.type = 'button'; up.id = 'mywf-up-' + r.id;
+    up.disabled = !position.before; up.title = 'Move earlier in this category'; up.setAttribute('aria-label', 'Move ' + r.name + ' earlier');
+    up.onclick = () => reorder(position.before);
+    const down = el('button', 'ghost small', '↓'); down.type = 'button'; down.id = 'mywf-down-' + r.id;
+    down.disabled = !position.after; down.title = 'Move later in this category'; down.setAttribute('aria-label', 'Move ' + r.name + ' later');
+    down.onclick = () => reorder(position.after_after);
+    acts.append(up, down);
+  }
   acts.append(wfUseButton(r, 'mywf-use-' + r.id), chat, graph, moreButton('mywf-more-' + r.id, 'More for ' + r.name, items));
   c.append(acts);
   return c;
@@ -401,4 +472,83 @@ function wfRenameDialog(r){
     close(); myWorkflowsData = null; customNote('Renamed to ' + name + '.'); render(); };
   foot.append(cancel, ok);
   setTimeout(() => { inp.focus(); inp.select(); }, 0);
+}
+
+// Creates or renames a personal workflow category.
+function myWfCategoryDialog(category=null){
+  const {body, foot, close} = sheet(category ? 'Rename category' : 'Create category');
+  const inp = el('input'); inp.type = 'text'; inp.id = 'mywf-category-name'; inp.maxLength = 80;
+  inp.value = category ? category.name : '';
+  const err = customErr('mywf-category-error'); inp.setAttribute('aria-describedby', err.id);
+  body.append(customField('Name', inp, 'mywf-category-name-error'), err);
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = close;
+  const save = el('button', 'primary', category ? 'Rename' : 'Create'); save.type = 'button'; save.id = 'mywf-category-save';
+  save.onclick = async () => {
+    const name = inp.value.trim(); if (!name) { err.textContent = 'Give the category a name.'; return; }
+    save.disabled = true;
+    const path = category ? '/api/custom/workflow-category/' + encodeURIComponent(category.id) + '/rename'
+      : '/api/custom/workflow-categories';
+    const x = await customSend(path, 'POST', {name});
+    save.disabled = false; if (!x.ok) { err.textContent = customWhy(x) || 'Not saved.'; return; }
+    close(); myWorkflowsData = null; customNote(category ? 'Category renamed.' : 'Category created.'); render();
+  };
+  foot.append(cancel, save); setTimeout(() => { inp.focus(); inp.select(); }, 0);
+}
+
+// Deletes a category, moving every workflow in it to Uncategorized.
+function myWfCategoryDelete(category){
+  const {body, foot, close} = sheet('Delete this category?');
+  const n = (category.items || []).length;
+  body.append(el('p', null, n ? (n === 1 ? 'Its workflow moves' : 'Its ' + n + ' workflows move')
+    + ' to Uncategorized. No workflow is deleted.' : 'It has no workflows.'));
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = close;
+  const del = el('button', 'primary', 'Delete category'); del.type = 'button'; del.id = 'mywf-category-delete-confirm';
+  del.onclick = async () => {
+    del.disabled = true;
+    const x = await customSend('/api/custom/workflow-category/' + encodeURIComponent(category.id) + '/delete', 'POST', {});
+    close(); myWorkflowsData = null;
+    customNote(x.ok ? 'Category deleted. Its workflows are in Uncategorized.' : (customWhy(x) || 'Not deleted.')); render();
+  };
+  foot.append(cancel, del);
+}
+
+// Moves a workflow to a named category or Uncategorized.
+async function myWfMoveDialog(r){
+  const m = await myWorkflows(true);
+  const {body, foot, close} = sheet('Move to category');
+  const sel = el('select'); sel.id = 'mywf-move-category'; sel.setAttribute('aria-label', 'Category for ' + r.name);
+  sel.append(new Option('Uncategorized', ''));
+  for (const c of m.categories || []) sel.append(new Option(c.name, c.id));
+  const current = (m.categories || []).find(c => (c.workflows || []).includes(r.id));
+  sel.value = current ? current.id : '';
+  body.append(customField('Category', sel, 'mywf-move-category-error'));
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = close;
+  const move = el('button', 'primary', 'Move'); move.type = 'button'; move.id = 'mywf-move-save';
+  move.onclick = async () => {
+    move.disabled = true;
+    const x = await customSend('/api/custom/workflows/' + encodeURIComponent(r.id) + '/move', 'POST',
+      {category_id: sel.value});
+    move.disabled = false; if (!x.ok) { customNote(customWhy(x) || 'Not moved.'); return; }
+    close(); myWorkflowsData = null; customNote('Moved ' + r.name + '.'); render();
+  };
+  foot.append(cancel, move);
+}
+
+// A category's collapse control and, for a named category, rename/delete menu.
+function myWfCategoryHead(c){
+  const head = el('h3', 'wf-category-head');
+  const toggle = el('button', 'link small wf-category-toggle', c.collapsed ? '▸' : '▾');
+  toggle.type = 'button'; toggle.id = 'mywf-category-toggle-' + c.id;
+  toggle.setAttribute('aria-expanded', String(!c.collapsed));
+  toggle.setAttribute('aria-label', (c.collapsed ? 'Expand ' : 'Collapse ') + c.title);
+  toggle.onclick = async () => {
+    await customSend('/api/custom/workflow-category/' + encodeURIComponent(c.id) + '/collapse', 'POST',
+      {collapsed: !c.collapsed});
+    myWorkflowsData = null; render();
+  };
+  head.append(toggle, el('span', null, c.title), el('span', 'dim', String((c.items || []).length)));
+  if (c.id !== 'uncategorized') head.append(moreButton('mywf-category-more-' + c.id, 'More for ' + c.title, () => [
+    {id: 'mywf-category-rename', label: 'Rename category', run: () => myWfCategoryDialog(c)},
+    {id: 'mywf-category-delete', label: 'Delete category', danger: true, run: () => myWfCategoryDelete(c)}]));
+  return head;
 }

@@ -283,9 +283,11 @@ def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configura
     assert sorted(f.name for f in claude_dir.iterdir()) == sorted(f.name for f in glm_dir.iterdir())
     assert (claude_dir / ".credentials.json").read_text() != (glm_dir / ".credentials.json").read_text()
     assert _component().state == "ready"
+    # The card names the version now installed, never the earlier one.
     for rid in ("claude-code", "glm-coding"):
         assert connections.route_entry(accounts.routes()[rid], rts)["runtime"] == {
-            "installed": True, "install_hint": "./setup.sh install claude-code"}
+            "installed": True, "install_hint": "./setup.sh install claude-code",
+            "tool": "Claude Code CLI", "version": NEW}
 
 
 # Starts a looping script at `path` and waits until its command line names that

@@ -19,7 +19,7 @@ Spur gear numbers (module m, tooth count z): pitch diameter `m * z`, tip diamete
 ```python
 import math
 
-from smlibpy import *
+from build123d import *
 
 PARAMS = dict(m=2.0, z1=20, z2=30, width=10.0, bore1=8.0, bore2=10.0, hub_d=20.0, hub_h=6.0)
 P = PARAMS
@@ -37,14 +37,17 @@ def gear_outline(m, z):
 
 
 g1 = gear_outline(P["m"], P["z1"]) - Circle(P["bore1"] / 2)
-gear1 = g1.extrude(P["width"])
-gear1 += Cylinder(P["hub_d"] / 2, P["hub_h"], align=(Align.CENTER, Align.CENTER, Align.MIN)).translate(0, 0, P["width"])
+gear1 = extrude(g1, P["width"])
+hub = Cylinder(P["hub_d"] / 2, P["hub_h"] + 0.2,
+               align=(Align.CENTER, Align.CENTER, Align.MIN)).translate((0, 0, P["width"] - 0.2))
+gear1 += hub
 gear1 -= Cylinder(P["bore1"] / 2, 4 * P["width"])
-gear1 = gear1.named("pinion")
+gear1.label = "pinion"
 
 centre = P["m"] * (P["z1"] + P["z2"]) / 2
-g2 = (gear_outline(P["m"], P["z2"]) - Circle(P["bore2"] / 2)).extrude(P["width"])
-gear2 = (Pos(centre, 0, 0) * Rot(z=180 / P["z2"]) * g2).named("wheel")
+g2 = extrude(gear_outline(P["m"], P["z2"]) - Circle(P["bore2"] / 2), P["width"])
+gear2 = Pos(centre, 0, 0) * Rot(0, 0, 180 / P["z2"]) * g2
+gear2.label = "wheel"
 
 print("centre distance", centre)
 PARTS = [gear1, gear2]

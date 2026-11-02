@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 # The parts only the final verdict shows, and who shows them there.
-STAGES = {"review": "Independent review", "dependencies": "the dependency check"}
+STAGES = {"review": "Review independently", "dependencies": "the dependency check"}
 
 
 # Tells whether an unshown part of a criterion (measure, review or dependencies) is shown
@@ -52,7 +52,7 @@ def _join(words: Sequence[str]) -> str:
 
 
 # Returns the words saying where the carried parts are shown, for example "shown by
-# Independent review in Quality refinement".
+# Review independently in Refine against a rubric".
 def reason(parts: Sequence[str], final_name: str, measured_later: str = "") -> str:
     stages = {**STAGES, "measure": measured_later}
     return f"shown by {_join([stages[p] for p in parts])} in {final_name}"
@@ -98,7 +98,7 @@ def due_later(criteria: Sequence[Mapping], kinds: Mapping[str, Mapping], *,
 
 
 # Returns the line for a carried criterion, for example "AC7 carried open to the final
-# verdict: shown by Independent review in Quality refinement (tests shown here)".
+# verdict: shown by Review independently in Refine against a rubric (tests shown here)".
 def words(rid: str, due: Mapping) -> str:
     shown = list(due.get("shown") or ())
     return (f"{rid} carried open to the final verdict: {due.get('reason', '')}"

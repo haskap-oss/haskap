@@ -107,7 +107,7 @@ class _Fprog(ctypes.Structure):
 # connect, bind and listen notify the supervisor; sendto, sendmmsg and sendmsg with
 # MSG_FASTOPEN return EACCES; socket and socketpair are filtered by family, type and
 # protocol (see the module comment); every other syscall is allowed.
-def _program(arch, open_: bool = False) -> list[tuple[int, int, int, int]]:
+def _program(arch, open_: bool = False, local_open: bool = False) -> list[tuple[int, int, int, int]]:
     audit, _seccomp, sock, conn, sendto, sendmsg, sendmmsg, uring, pair, bind, listen = arch
     ld, jeq, jge, jset, ret, and_ = 0x20, 0x15, 0x35, 0x45, 0x06, 0x54
     code: list = []
@@ -154,9 +154,10 @@ def _program(arch, open_: bool = False) -> list[tuple[int, int, int, int]]:
     op(jeq, socket.AF_INET, "inet", "")
     op(jeq, socket.AF_INET6, "inet", "deny")
     at("local")
-    # Unix stream and seqpacket sockets only, whose connect is checked. A datagram socket
-    # reaches any Unix path with sendto, no connect, and Linux makes an AF_UNIX SOCK_RAW
-    # socket a datagram socket too, so only the two connected types are allowed.
+    # Public mode preserves local Unix datagrams without opening internet datagrams.
+    if local_open:
+        op(jeq, socket.AF_UNIX, "allow")
+    # Otherwise only Unix stream and seqpacket sockets, whose connect is checked.
     op(ld, 16 + 8)                             # the type, without its flags
     op(and_, 0xF)
     op(jeq, socket.SOCK_STREAM, "allow", "")
@@ -213,11 +214,11 @@ def _program(arch, open_: bool = False) -> list[tuple[int, int, int, int]]:
 # Errors: Raises Unavailable for an architecture not in _ARCH or when the seccomp call
 #   fails.
 # Side effects: Irreversibly filters this process's syscalls.
-def install(open_: bool = False) -> int:
+def install(open_: bool = False, local_open: bool = False) -> int:
     arch = _ARCH.get(os.uname().machine)
     if arch is None:
         raise Unavailable(f"no registry-only filter for {os.uname().machine}")
-    prog = _program(arch, open_)
+    prog = _program(arch, open_, local_open)
     raw = b"".join(struct.pack("=HBBI", *ins) for ins in prog)
     buf = ctypes.create_string_buffer(raw, len(raw))
     fprog = _Fprog(len(prog), ctypes.cast(buf, ctypes.c_void_p))
@@ -929,7 +930,8 @@ def proxy_address(url: str):
 #   fd 2.
 def run(argv: list[str], env: dict[str, str], *, proxy: str | None = None,
         writable: list[str] = (), scoped: bool = False, open_: bool = False,
-        indexes: list[str] = (), app: list[str] | None = None, parent: int = 0) -> int:
+        local_open: bool = False, indexes: list[str] = (), app: list[str] | None = None,
+        parent: int = 0) -> int:
     where = None
     if proxy is not None:
         where = proxy_address(proxy)
@@ -959,7 +961,7 @@ def run(argv: list[str], env: dict[str, str], *, proxy: str | None = None,
             # Gone with this supervisor, however it ends.
             _libc.prctl(_PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
             left.close()
-            listener = install(open_)
+            listener = install(open_, local_open)
             socket.send_fds(right, [b"L"], [listener])
             os.close(listener)
             right.close()

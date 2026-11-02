@@ -233,15 +233,11 @@ def paid_search_rows(params: Mapping | None, rts=None) -> list[dict]:
 # when the paid search is selected and listed
 # among the paid routes, or when every such agent can search.
 def search_off_note(params: Mapping | None, rts=None) -> str:
-    from harness.research import routes, search_policy
+    from harness.research import routes
 
     params = dict(params or {})
     if not research_agents(params, held=False):
         return ""
-    permissions = search_policy.for_run({"parameters": params})
-    if permissions is not None and not permissions.global_on:
-        return ("Web search is off in Settings → Web search. This workflow can use the "
-                "repository and supplied material, but cannot check external sources.")
     if search_off(params):
         return ("Web search is off for this run. This workflow can use the repository and "
                 "supplied material, but cannot check external sources.")
@@ -306,11 +302,6 @@ class SearchPolicy:
         if getattr(self.permissions, "refusal", ""):
             # The run's permissions could not be read: no search at all.
             return routes.Resolution(None, refusal=self.permissions.refusal)
-        if self.permissions is not None and not self.permissions.global_on:
-            from harness.research import search_policy
-
-            return routes.Resolution(None, refusal=search_policy.UNAVAILABLE[
-                search_policy.USER_DISABLED])
         return routes.resolve(connection, selected=self.selection.connection or None,
                               paid_approved=self.paid_approved, cap_usd=self.cap_usd,
                               rts=self._rts(), default=self.selection.default or None,

@@ -1,4 +1,4 @@
-# research-site (synthetic loop fixture: Evidence-based research)
+# research-site (synthetic loop fixture: Research from sources)
 
 Three synthetic pages about a fictional "Lumen" file format (`pages/`), served by the
 research stand-in (`tests/support/research_standin.py`, `serve_site`) behind a staged

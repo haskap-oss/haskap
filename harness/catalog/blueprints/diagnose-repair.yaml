@@ -1,4 +1,4 @@
-# Diagnose and repair. Informed by OpenAI, "Build iterative repair loops with
+# Fix a bug. Informed by OpenAI, "Build iterative repair loops with
 # Codex" (OpenAI Cookbook, developers.openai.com/cookbook/examples/codex/
 # build_iterative_repair_loops_with_codex, read 2026-10-14): a review pass that
 # returns findings without editing, a repair pass on a copy that is given the
@@ -15,8 +15,8 @@ id: diagnose-repair
 version: 1
 order: 12
 phase_rank: 30
-name: Diagnose and repair
-short: Diagnose and repair
+name: Fix a bug
+short: Fix a bug
 purpose: "A builder inspects the symptom, the expected behaviour, the code and the available records, then writes an executable reproduction; Haskap runs it on the original version and records the failure, and a symptom it cannot reproduce ends the run without a repair. The builder then finds the cause and makes a focused repair with a regression check (and, when the repair changes what the project's documentation describes, the Documentation role updates it); Haskap itself runs that check on the original version (it must fail) and on the repair (it must pass), and runs the original version's tests on the repair (each that passed must still pass). Remaining failures go back to the builder, within the bounds, and the repair ends at Haskap's final checks and the independent reviews."
 useful_when: "Something that used to work, or should work, does not: a reported defect, a failing behaviour or a crash you can describe, to be shown failing first and then repaired without weakening any existing test."
 workflows: [loop]

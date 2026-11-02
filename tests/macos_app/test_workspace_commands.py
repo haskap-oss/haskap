@@ -1,10 +1,10 @@
 """Exercise scripts emitted by the compiled Mac host without launching UI or a VM."""
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
 
 
 @unittest.skipUnless(os.environ.get("HASKAP_MAC_TEST_EXECUTABLE") and shutil.which("node"),
@@ -44,6 +44,6 @@ process.stdout.write(JSON.stringify({result, clicks}));
                 self.assertEqual(self.evaluate("new", "#newchat", scenario), {"result": False, "clicks": 0})
 
     def test_unknown_command_is_rejected(self):
-        result = subprocess.run([self.binary, "--workspace-script", "shell"], capture_output=True, text=True)
+        result = subprocess.run([self.binary, "--workspace-script", "shell"], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")

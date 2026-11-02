@@ -1,10 +1,10 @@
 """Fixed-command, concurrency, privacy and route guard regressions; no real tests are spawned."""
 import ast
 import importlib.util
-from pathlib import Path
 import sys
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
@@ -78,9 +78,9 @@ class CheckJobs(unittest.TestCase):
         fake_probe = types.ModuleType('harness.runtime.confine_check')
         fake_probe.problems = unittest.mock.Mock(return_value=['seccomp user notification unavailable'])
         import harness.runtime
-        with patch.object(harness.runtime, 'confine_check', fake_probe, create=True), patch.dict(sys.modules, {'harness.runtime.confine_check':fake_probe}):
-            with self.assertRaises(AssertionError):
-                smoke.InstallationChecks('test_confinement_capabilities').test_confinement_capabilities()
+        with patch.object(harness.runtime, 'confine_check', fake_probe, create=True), \
+                patch.dict(sys.modules, {'harness.runtime.confine_check':fake_probe}), self.assertRaises(AssertionError):
+            smoke.InstallationChecks('test_confinement_capabilities').test_confinement_capabilities()
         fake_probe.problems.assert_called_once_with('terminal')
 
     def test_backend_shutdown_cancels_only_its_owned_check(self):

@@ -2,13 +2,13 @@
 
 import json
 import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -68,8 +68,7 @@ class MacProcessTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                timeout=10,
-            )
+                timeout=10, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             pid = int(pidfile.read_text())
             deadline = time.monotonic() + 3
@@ -83,8 +82,9 @@ class MacProcessTests(unittest.TestCase):
             self.assertTrue(json.loads(members.read_text())["ended"])
 
     def test_known_spawn_receipt_survives_ui_lookup_but_rejects_wrong_token(self):
-        from harness.runtime import run_control as rc
         from unittest.mock import patch
+
+        from harness.runtime import run_control as rc
 
         with (
             tempfile.TemporaryDirectory(prefix="haskap-native-receipt-") as folder,

@@ -303,6 +303,8 @@ PASSED_ENV = frozenset({
     "PS1", "PS2", "PAGER", "GIT_PAGER", "AI_AGENT", "LD_LIBRARY_PATH", "TMUX", "TMUX_PANE",
     "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", "PYTHONDONTWRITEBYTECODE",
     "PYTHONUNBUFFERED", "PYTHONHASHSEED", "VIRTUAL_ENV",
+    # Bounded numerical runtimes (CAD and measurements): no credentials, only thread counts.
+    "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
     # The run's own Python environment (harness.runtime.run_python): uv's
     # cache, index and network settings for installs into it. An index URL
     # carrying a user name or password is dropped (``untrusted_environment``).
@@ -532,6 +534,7 @@ def main(argv: list[str]) -> int:
     network = True
     registries = ""
     open_net = False
+    local_open = False
     indexes: list[str] = []
     app_targets: list[str] = []
     parent = 0
@@ -564,7 +567,14 @@ def main(argv: list[str]) -> int:
             if net == "none":
                 network = False
             elif net.startswith("registries="):
-                registries = net.partition("=")[2]
+                registries, separator, extra = net.partition("=")[2].partition("|")
+                if separator:
+                    indexes += [x for x in extra.split(",") if x]
+            elif net.startswith("public="):
+                registries, separator, extra = net.partition("=")[2].partition("|")
+                local_open = True
+                if separator:
+                    indexes += [x for x in extra.split(",") if x]
             elif net == "open" or net.startswith("open="):
                 open_net = True
                 indexes += [x for x in net.partition("=")[2].split(",") if x]
@@ -627,7 +637,7 @@ def main(argv: list[str]) -> int:
     app = app_targets if network and app_targets and not registries and not open_net else None
     code = net_mod.run(command_argv, env, proxy=registries if network and registries
                        else None, writable=resolved, scoped=abi() >= 6,
-                       open_=network and open_net and not registries,
+                       open_=network and open_net and not registries, local_open=local_open,
                        indexes=indexes if network else [], app=app, parent=parent)
     if code < 0:
         # Ended by a signal: so does this process, as the command would have

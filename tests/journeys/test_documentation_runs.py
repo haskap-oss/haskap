@@ -3,7 +3,7 @@
 #   (tests/support/standin.py), started through the server calls the setup page makes.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Three runs, made once for the module. "docs": an Implementation whose task
+# Three runs, made once for the module. "docs": an Build whose task
 # asks for its documentation; the rule holds, the role runs after the builder
 # and before Haskap's tests and the reviews, Haskap's link check finds a link to
 # a missing file and gives the role its one correction turn, and the corrected

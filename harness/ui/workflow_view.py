@@ -2,7 +2,7 @@
 # Purpose: Draws a loop workflow (a built-in loop, a workflow made agent by agent) as its workflow view, the graph style every workflow has.
 # Used by: harness.ui.blueprint_graph, harness.ui.plan_preview, harness.ui.process_graph.
 #
-# Every workflow is drawn the way the Implementation workflow is: what it uses, its own
+# Every workflow is drawn the way the Build workflow is: what it uses, its own
 # steps in order (one card per agent step, a small card for each of Haskap's checks inside
 # it, a step that runs on a condition dashed with its rule), the revisions (a step that
 # sends the work back draws a Revision edge to the step it goes back to, in plain words,
@@ -332,10 +332,10 @@ def view(g: dict, phases: list[dict], params: dict | None = None, *, own: bool =
         bps = bp.blueprints()
     nodes = {n["id"]: n for n in g.get("nodes") or []}
     pair = {(e["from"], e["to"]): e for e in g.get("edges") or []}
+    from harness.workflow import artifacts
+
     steps_of = {s.get("id"): s for s in composed.steps_of(params)}
-    cad = any(s.get("mode") == "write" and {str(o.get("kind")) for o in s.get("outputs") or ()
-                                             if isinstance(o, dict)} & composed.CAD_KINDS
-              for s in steps_of.values())
+    cad = any("cad" in artifacts.checks_for([s]) for s in steps_of.values())
     rows: list[dict] = []
     out_nodes: list[dict] = []
     edges: dict[str, dict] = {}
@@ -458,7 +458,7 @@ def view(g: dict, phases: list[dict], params: dict | None = None, *, own: bool =
             doc = nodes.get(f"{nid[s]}:documentation")
             if doc is not None:
                 # The Documentation role after the build, when its rule holds: a stage of its
-                # own, as in Implementation.
+                # own, as in Build.
                 drow = f"row:{bid}:{s}:documentation"
                 rows.append({"id": drow, "label": "Documentation", "within": ""})
                 d = copy.deepcopy(doc)
@@ -611,7 +611,7 @@ def _full(guard: str) -> str:
 
 
 # Builds the workflow alone: its inputs ("Uses"), its steps and its outputs ("Produces"),
-# the frame's moves back from a "Revision instructions" input as in Implementation, and
+# the frame's moves back from a "Revision instructions" input as in Build, and
 # "Haskap around it" (the blueprint card and gates on stack).
 # Returns: the new graph.
 def _own(g: dict, ph: dict, bps: dict, rows: list[dict], nodes: list[dict], edges: dict,
@@ -651,7 +651,7 @@ def _own(g: dict, ph: dict, bps: dict, rows: list[dict], nodes: list[dict], edge
                  "What Haskap's checks and the independent reviews found that a change can fix; "
                  "the next round must change it.", "input", True)
         # With what it uses when the work goes back to the first step (or the rounds it
-        # begins), as in Implementation; else just before the step it goes back to, so its
+        # begins), as in Build; else just before the step it goes back to, so its
         # line crosses none of the others.
         row_of = {n["id"]: n.get("row") for n in nodes}
         at = {r["id"]: i for i, r in enumerate(rows)}
@@ -735,7 +735,7 @@ def _around(g: dict, order: list[dict], rows: list[dict], nodes: list[dict], edg
                          "within": r.get("within") or ""})
     services = [n for n in g.get("nodes") or [] if n.get("row") == "row:services"]
     if services:
-        # "Review", as in Implementation; in a plan of several workflows, whose verdict it is.
+        # "Review", as in Build; in a plan of several workflows, whose verdict it is.
         said = next((r.get("label") or "" for r in g.get("rows") or [] if r["id"] == "row:services"), "")
         out_rows.append({"id": "row:services", "label": said if "'s final verdict" in said else "Review",
                          "within": ""})

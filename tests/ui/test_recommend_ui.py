@@ -117,9 +117,10 @@ def test_the_profiles_page_offers_only_apply_and_restore(world, tmp_path, size):
             rec: !!document.querySelector('#recommend-open, #recommend-panel, .rec-open'),
             panel: !!document.querySelector('#defaults-panel, #defaults-map'),
             text: document.getElementById('profiles-page').innerText}""")
-        # Create agent and Import (custom agents) come first; the setup actions are only these two.
+        # Create agent and Import (custom agents) come first; the setup actions are only Apply
+        # and Restore, then the Spread reviewers across connections switch and its note.
         assert seen["actions"] == ["agent-create", "agent-import", "defaults-apply",
-                                   "defaults-restore-open"], seen["actions"]
+                                   "defaults-restore-open", "spread-reviewers", "spread-reviewers-info"], seen["actions"]
         assert not seen["rec"] and not seen["panel"]
         assert "Web search is left out" not in seen["text"]
         _shot(page, f"profiles-actions-{size}.png", "#profiles-heading")

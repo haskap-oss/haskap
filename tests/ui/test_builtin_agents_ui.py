@@ -40,49 +40,44 @@ def _fits(page, name: str, required: tuple[str, ...], focus: str) -> None:
     phone_layout.settle(page)
 
 
-# The Builder's card shows Network in commands Off under its Web search; choosing On makes the
-# card unsaved, Save stores it (and a reload shows it On), Cancel would have undone it.
-# Documentation's card says its commands never have a network and offers no choice; a profile
-# that runs no commands (the Evaluator) shows nothing.
-def test_a_built_in_agents_network_in_commands_is_saved_with_its_profile(journey, tmp_path):
+# Built-ins use the shared Downloads control, not the retired Network switch. A saved choice
+# survives reload; Documentation's declared default is Offline and the Evaluator's is Open.
+def test_built_in_agents_use_shared_downloads_with_their_profile(journey, tmp_path):
     from harness.runtime import search_settings
     from tests.support.browser import Page
 
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         signin.open_signed_in(page, journey, "/#agent-profiles/builder")
-        first = page.js("""const b = await until(() => document.getElementById('aprof-net-builder'), 30000);
-            return {mode: b.dataset.mode, said: document.getElementById('aprof-net-said-builder').textContent,
-                    after: !!(document.getElementById('aprof-ws-builder').compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING),
+        first = page.js("""const form = await until(() => document.getElementById('aprof-settings-form-builder'), 30000);
+            return {fields: [...form.querySelectorAll('.as-field')].map(x => x.dataset.setting),
+                    network: !!document.getElementById('aprof-net-builder'),
                     save: document.getElementById('aprof-save-builder').disabled}""")
-        page.click("#aprof-net-mode-builder-on + label")
+        page.js("document.getElementById('aprof-settings-form-builder-downloads-registries').click(); return 1")
         unsaved = page.js("""return {state: document.getElementById('aprof-status-builder').textContent,
-            save: document.getElementById('aprof-save-builder').disabled,
-            said: document.getElementById('aprof-net-said-builder').textContent}""")
-        _fits(page, "builder-network-on-unsaved", ("#aprof-net-mode-builder", "#aprof-save-builder"),
-              "#aprof-net-builder")
+            save: document.getElementById('aprof-save-builder').disabled}""")
+        _fits(page, "builder-downloads-registries-unsaved",
+              ("#aprof-settings-form-builder-downloads-registries", "#aprof-save-builder"),
+              "#aprof-settings-form-builder")
         page.click("#aprof-save-builder")
         page.js("await until(() => document.getElementById('aprof-status-builder').textContent === 'Saved.', 30000); return 1")
-        saved = search_settings.current().network
+        saved = search_settings.current().trait_of("builder", "downloads")
         page.js("location.reload(); return 1")
-        again = page.js("""const b = await until(() => document.getElementById('aprof-net-builder'), 30000);
-            return b.dataset.mode""")
+        again = page.js("""await until(() => document.getElementById('aprof-settings-form-builder'), 30000);
+            return document.getElementById('aprof-settings-form-builder-downloads-registries').checked""")
         page.js("location.hash = '#agent-profiles/documentation'; return 1")
-        doc = page.js("""const b = await until(() => document.getElementById('aprof-net-documentation'), 30000);
-            return {text: b.innerText, radios: b.querySelectorAll('input').length}""")
-        _fits(page, "documentation-no-network", ("#aprof-save-documentation",), "#aprof-net-documentation")
+        doc = page.js("""await until(() => document.getElementById('aprof-settings-form-documentation'), 30000);
+            return document.querySelector('#agent-profile-documentation [data-setting=downloads]').dataset.value""")
         page.js("location.hash = '#agent-profiles/evaluator'; return 1")
-        evaluator = page.js("""await until(() => document.getElementById('aprof-save-evaluator'), 30000);
-            return !!document.getElementById('aprof-net-evaluator')""")
+        evaluator = page.js("""await until(() => document.getElementById('aprof-settings-form-evaluator'), 30000);
+            return document.querySelector('#agent-profile-evaluator [data-setting=downloads]').dataset.value""")
     finally:
         page.close()
-    assert first == {"mode": "off", "said": "Its commands reach the package registries only.",
-                     "after": True, "save": True}, first
+    assert first == {"fields": ["downloads", "communication", "interrupts"],
+                     "network": False, "save": True}, first
     assert unsaved["state"] == "Unsaved changes." and not unsaved["save"], unsaved
-    assert unsaved["said"].startswith("Its commands may reach the network beyond"), unsaved
-    assert saved == {"builder": True} and again == "on"
-    assert "never have a network" in doc["text"] and doc["radios"] == 0, doc
-    assert evaluator is False
+    assert saved == "registries" and again is True
+    assert doc == "offline" and evaluator == "open"
 
 
 # Workflows lists only the two research workflows in Research & Science (the Investigation and

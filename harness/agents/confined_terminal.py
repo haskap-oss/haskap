@@ -158,7 +158,7 @@ def check_session(session) -> list[str]:
 
 def _check_native_session(term, proc):
     """Observe the actual child's Seatbelt access decisions through the OS."""
-    from harness.runtime import macos_process, macos_seatbelt, macos_exec
+    from harness.runtime import macos_exec, macos_process, macos_seatbelt
     if os.environ.get(macos_exec.AUTH_ENV):
         return macos_exec.session_problems(proc.pid)
     args, _ = macos_process.args_environment(proc.pid)
@@ -254,6 +254,7 @@ class ConfinedTerminalExecutor(TerminalExecutor):
         env = dict(env or {})
         if sys.platform == 'darwin':
             import json
+
             from harness.runtime import macos_seatbelt
             env['HASKAP_CONFINE_PROTECTED'] = json.dumps(macos_seatbelt.protected_paths(
                 p for p in env.get(confine.ENV_WRITE, '').split(os.pathsep) if p))
@@ -352,7 +353,30 @@ class ConfinedTerminalExecutor(TerminalExecutor):
                                                      and self._session._closed)
         if not remade and (self._pool is not None or self._session is not self._checked):
             self._assert_confined()
-        obs = super().__call__(action, conversation)
+        from harness.runtime import command_files, download_scope, terminal_net
+
+        command = str(getattr(action, "command", "") or "")
+        scope = terminal_net.APPROVAL.get() or {}
+        if scope.get("config") is not None:
+            checked = download_scope.check_command(
+                command, scope["config"], str(scope.get("agent") or "agent"),
+                Path(scope["run_dir"]), assignment=str(scope.get("assignment") or ""))
+            if not checked.allowed:
+                return TerminalObservation.from_text(text=checked.reason, command=command,
+                                                     is_error=True)
+        terminal_net.require_command_approval(command)
+        roots = [Path(p) for p in str(self._env.get(confine.ENV_WRITE) or "").split(os.pathsep) if p]
+        before = command_files.snapshot(roots) if scope.get("run_dir") else {}
+        try:
+            obs = super().__call__(action, conversation)
+        finally:
+            from harness.record import downloads
+
+            downloads.record_command_files(Path(scope["run_dir"]), before, roots,
+                                           slot=str(scope.get("agent") or "agent"),
+                                           observed_hosts=terminal_net.observed_hosts()) \
+                if scope.get("run_dir") else []
+        terminal_net.raise_if_paused()
         shaper = getattr(self, "shaper", None)
         if shaper is not None and isinstance(obs, TerminalObservation):
             # Only a Documentation call on an API route has a shaper: its

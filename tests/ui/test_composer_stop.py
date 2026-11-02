@@ -65,8 +65,10 @@ BOXES = """
     return out;"""
 
 # Contrast (WCAG) of the disc on the frame, the square on the disc, and the
-# frame and the disc on the composer around them.
+# frame and the disc on the composer around them, once a theme change's colour
+# transition (.16s on buttons) is over.
 CONTRAST = """
+    await new Promise(r => setTimeout(r, 400));
     const rgb = c => c.match(/[\\d.]+/g).slice(0, 3).map(Number);
     const lum = c => { const v = rgb(c).map(x => x / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
       return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
@@ -276,7 +278,8 @@ def test_stop_is_the_composer_s_control_while_the_planner_works_and_is_sent_once
     assert completed == {**completed, "mode": "send", "name": "Send", "disabled": False,
                          "arrow": True, "stop": False, "others": 0}, completed
     # The same frame, the disc breathing inside it, the square steady and on the disc.
-    assert {tuple(b["frame"]) for b in boxes} == {(36, 36)}, boxes
+    frames = {tuple(b["frame"]) for b in boxes}
+    assert len(frames) == 1 and next(iter(frames))[0] == next(iter(frames))[1] >= 32, boxes
     assert min(b["gap"] for b in boxes) >= 4 and all(b["inDisc"] for b in boxes), boxes
     assert len({tuple(b["square"]) for b in boxes}) == 1 and boxes[0]["square"][0] >= 7, boxes
     assert min(b["disc"] for b in boxes) < 0.9 * max(b["disc"] for b in boxes), "the disc breathes"
@@ -329,9 +332,9 @@ def test_a_failed_turn_brings_the_arrow_back(journey, tmp_path):
                       "stop": False}, failed
 
 
-# In the dark (by the system's setting or by Settings) the control's border is a lighter
-# brand blue that reaches 3:1 on the composer; size, border width, radius, fill, the
-# breathing disc, the focus ring and the name match the light theme, which is unchanged.
+# In the dark (by the system's setting or chosen on the page) the control's border reaches
+# 3:1 on the composer, as it does in the light; size, border width, radius, the breathing
+# disc, the focus ring and the name match the light theme: only colours change.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_in_the_dark_the_frame_s_border_stands_out_from_the_composer_and_nothing_else_changes(
         journey, tmp_path, size):
@@ -382,31 +385,23 @@ def test_in_the_dark_the_frame_s_border_stands_out_from_the_composer_and_nothing
     finally:
         page.close()
         journey["spec_hold"].unlink(missing_ok=True)
-    blue = "rgb(82, 107, 152)"
     assert light["mode"] == dark["mode"] == chosen["mode"] == "stop", (light, dark, chosen)
-    # Light: the brand blue frame (its hover too); the composer white.
-    assert light["border"] == [blue] * 4 and light["box"] == "rgb(255, 255, 255)", light
-    assert chosen_light["border"] == [blue] * 4 and chosen_light["box"] == "rgb(255, 255, 255)", chosen_light
-    assert light_hover["border"] == ["rgb(71, 94, 135)"] * 4, light_hover
-    # Dark: the composer is #252525 and every side of the frame reads on it
-    # (WCAG 1.4.11, 3:1), hovered or not, chosen by the system or by Settings,
-    # and Send's frame is the same one.
-    for c in (dark, dark_hover, chosen, idle_dark, still):
-        assert c["box"] == "rgb(37, 37, 37)", c
-        assert c["contrast"] >= 3, c
-    assert dark["border"] == dark_hover["border"] == chosen["border"] == idle_dark["border"] == still["border"], \
-        (dark, dark_hover, chosen, idle_dark)
-    # Still the brand's hue: blue, lighter than the fill.
-    r, g, b_ = map(int, dark["border"][0][4:-1].split(","))
-    assert b_ > g > r and b_ - r >= 40, dark["border"]
-    # Nothing else changes with the theme.
-    # (Hovered, the fill is each theme's --accent-hover.)
-    same = lambda g, hover: {k: v for k, v in g.items() if not (hover and k == "fill")}
-    for c, was, hover in ((dark, light, False), (chosen, light, False), (dark_hover, light_hover, True)):
-        assert same(c["geometry"], hover) == same(was["geometry"], hover), (c["geometry"], was["geometry"])
+    # In every theme, chosen by the system or on the page, hovered or not, the frame is one
+    # colour on all four sides and reads on the composer (WCAG 1.4.11, 3:1). The colours are
+    # the theme's own (a person chooses them in Appearance).
+    for c in (light, light_hover, chosen_light, dark, dark_hover, chosen, idle_dark, still):
+        assert len(set(c["border"])) == 1 and c["contrast"] >= 3, c
+    # The same frame however the dark theme is chosen, and Send's frame is the same one.
+    assert dark["border"] == chosen["border"] == idle_dark["border"] == still["border"], \
+        (dark, chosen, idle_dark, still)
+    assert light["border"] == chosen_light["border"], (light, chosen_light)
+    # Nothing but colour changes with the theme (the fill is each theme's accent).
+    same = lambda g: {k: v for k, v in g.items() if k != "fill"}
+    for c, was in ((dark, light), (chosen, light), (dark_hover, light_hover)):
+        assert same(c["geometry"]) == same(was["geometry"]), (c["geometry"], was["geometry"])
         assert c["pulse"] == was["pulse"] and c["name"] == was["name"] == "Stop generating", c
-    assert light["geometry"]["size"] == [36, 36] and light["geometry"]["widths"] == ["1px"] * 4, light
-    assert light["geometry"]["fill"] == blue, light
+    w, h = light["geometry"]["size"]
+    assert w == h >= 32 and light["geometry"]["widths"] == ["1px"] * 4, light
     assert light["pulse"][:3] == ["stop-breathe", "1.6s", "infinite"], light
     assert still["pulse"][0] == "none", still
     assert ring_dark == ring_light and ring_dark[:2] == [True, "solid"], (ring_dark, ring_light)

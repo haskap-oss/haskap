@@ -107,7 +107,7 @@ def _open(journey, tmp_path, size, route="glm-coding", name="chrome"):
 
     w, h = SIZES[size]
     page = Page(tmp_path / name, width=w, height=h)
-    signin.open_signed_in(page, journey, f"/#settings/providers/{route}")
+    signin.open_signed_in(page, journey, f"/#settings/models/{route}")
     page.js(f"await until(() => document.getElementById('route-{route}'), 30000); return 1")
     return page
 
@@ -383,7 +383,7 @@ def test_use_this_connection_is_a_switch_that_keeps_the_key_and_works_from_the_k
         # The card is drawn again from the server's answer, and focus returns to the switch.
         page.js("await until(() => document.getElementById('use-glm-coding')?.getAttribute('aria-checked') === 'false'"
                 " && document.activeElement.id === 'use-glm-coding' && !document.activeElement.disabled); return 1")
-        off_note = _text(page, "#use-box-glm-coding")
+        off_note = _text(page, "#toasts")
         off = accounts.permissions().get("glm-coding")
         route = {r["id"]: r for r in _call(glm, "GET", "/api/providers")[1]["providers"]}["glm-coding"]
         models_off = page.js("return [...document.querySelectorAll('#models-glm-coding [data-part=model-state]')].map(c => c.innerText)")
@@ -395,7 +395,7 @@ def test_use_this_connection_is_a_switch_that_keeps_the_key_and_works_from_the_k
     finally:
         page.close()
     assert sw == {"role": "switch", "on": "true", "label": "Use this connection", "in_actions": True}
-    assert off is False and "The key and saved profiles are kept" in off_note
+    assert off is False and "Connection disabled" in off_note
     assert route["state"] == "not_permitted" and route["switch"] is False
     assert set(models_off) == {"Unavailable"}, "turned off: the models say Unavailable"
     assert back is True and pk.saved_key("ZAI_CODING_API_KEY") == CODING_KEY
@@ -468,11 +468,12 @@ def test_kimi_is_still_its_own_card_beside_glm_with_its_own_sign_in(glm, tmp_pat
     try:
         cards = page.js("return [...document.querySelectorAll('[data-part=provider-card]')].map(c => c.id).filter(i => i.startsWith('provider-'))")
         kimi = _text(page, "#provider-kimi")
-        page.js("location.hash = '#settings/providers/kimi-code'; await until(() => document.getElementById('kimi-connect'), 30000); return 1")
+        page.js("location.hash = '#settings/models/kimi-code'; await until(() => document.getElementById('kimi-connect'), 30000); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert cards == ["provider-anthropic", "provider-openai", "provider-kimi", "provider-glm"]
+    # Kimi has a card of its own, right before GLM's (the whole order is test_provider_cards_ui's).
+    assert cards.index("provider-glm") == cards.index("provider-kimi") + 1, cards
     assert "Continue with Kimi" in kimi and "Not connected" in kimi
 
 
@@ -776,7 +777,7 @@ def test_a_role_that_reads_images_with_no_suitable_connection_says_what_would_he
     finally:
         page.close()
     assert count == 1 and recovery["state"] == "no_credentials"
-    assert any(h.startswith("#settings/providers") for h in recovery["links"]), recovery
+    assert any(h.startswith("#settings/models") for h in recovery["links"]), recovery
     assert "#agent-profiles/visual-inspector" in missing and wide[0] <= wide[1]
 
 

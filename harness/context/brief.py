@@ -214,7 +214,7 @@ def bounds_section(state: dict) -> str:
 
 
 # The assignment key that marks a fresh evaluation (the loop engine sets it for an
-# Evaluator's confirming call, Engine._confirming: Quality refinement's confirmation): its
+# Evaluator's confirming call, Engine._confirming: Refine against a rubric's confirmation): its
 # brief shows no earlier evaluation.
 FRESH_EVALUATION = "fresh_evaluation"
 # The fields of a version's artifact row that come from an evaluation.

@@ -1,9 +1,9 @@
 """Dependency-free packaging checks; no macOS VM or installer is started."""
 import importlib.util
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('haskap_macos_builder', ROOT / 'scripts/build_macos_app.py')

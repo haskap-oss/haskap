@@ -102,7 +102,8 @@ def words(rec: Mapping) -> str:
 #   environment and installs what the tree declares into it (when the run has a base
 #   environment); records dependency_set (point handoff) and dependency_handoff.
 def reconstruct(handed: Mapping, *, run_dir: Path, repo: Path, dirs: Sequence[Path], audit,
-                ticket_id: str, to_phase: int, to_blueprint: str) -> dict:
+                ticket_id: str, to_phase: int, to_blueprint: str, config=None,
+                agent: str = "") -> dict:
     from harness.runtime import dep_set, run_python
 
     c = handed.get("candidate") or {}
@@ -123,8 +124,9 @@ def reconstruct(handed: Mapping, *, run_dir: Path, repo: Path, dirs: Sequence[Pa
             outcome = "not made"
         else:
             with run_python.use(cid, writable=False):
-                got = run_python.install_declared(tree, audit, tree_kind="handoff",
-                                                  candidate_id=cid)
+                got = run_python.install_declared(
+                    tree, audit, tree_kind="handoff", candidate_id=cid,
+                    approval=run_python.approval_for(config, agent, run_dir))
             outcome = (got or {}).get("outcome") or "nothing declared"
             now = run_python.packages(rp)
             ident = run_python.identity(rp)

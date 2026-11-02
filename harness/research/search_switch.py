@@ -5,8 +5,8 @@
 # Changes a resumed run's search connection, only on the person's explicit choice
 # (harness.cli applies and records it; harness.ui.server checks it before a resume).
 # What may be chosen (choices): the selectable search connections, other than the one in
-# force, under the run's kept permissions (search_policy.for_run with Settings' switch
-# now). A run whose permissions let no agent search offers nothing.
+# force, under the run's kept permissions (search_policy.for_run). A run whose permissions
+# let no agent search offers nothing.
 # Paid search (Kimi Platform) is eligible only when search_policy.paid_refusal passes for
 # the run with it selected and Settings as saved now. Choosing it needs a fresh approved
 # amount (check: approve_usd), above zero and within the run's API allowance; the amount
@@ -104,8 +104,6 @@ def _blocked(definition: Mapping | None) -> tuple[str, Any]:
                 "so nothing is changed; resume it as it is"), None
     if pol is None:
         return "this run has no saved team, so its search connection cannot be changed", None
-    if not pol.global_on:
-        return "web search is turned off in Settings", pol
     if pol.mode == search_policy.DISABLE or routes.selection(params).off:
         return "web search was turned off for this run", pol
     if not any(e.get("search") for e in pol.agents.values()):

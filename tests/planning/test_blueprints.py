@@ -57,7 +57,8 @@ def world(monkeypatch):
                  visual_inspector=[sel(ANTHROPIC_API, CLAUDE2)],
                  # The loop workflows' Evaluator, of a family no producer
                  # here has (builders OpenAI, research Kimi and Anthropic).
-                 evaluator=[sel(tw.GLM_CODING, tw.GLM_PLAN)])
+                 evaluator=[sel(tw.GLM_CODING, tw.GLM_PLAN)],
+                 author=[sel(OPENAI_API, GPT)], illustrator=[sel(OPENAI_API, GPT2)])
     return {"rts": rts, "cfg": tw.config()}
 
 
@@ -95,11 +96,12 @@ def test_the_change_blueprints_each_run_their_own_steps():
 def test_every_blueprint_defines_its_own_work_and_no_two_are_the_same():
     bps = blueprints.blueprints()
     # Among them the five loop workflows (tests/planning/test_loop_workflows.py holds them to their
-    # own, distinct state machines) and Diagnose and repair, also a loop; and the parts of a
+    # own, distinct state machines) and Fix a bug, also a loop; and the parts of a
     # workflow (its options' and Haskap's independent reviews, blueprints.PARTS).
     assert list(bps) == ["prepare", "prepare-delegated", "diagnose-repair", "evidence-research",
-                         "computational-research", "test-design", "implement",
-                         "implement-delegated", "measured-optimization", "long-horizon",
+                         "computational-research", "illustrate", "author-paper", "test-design", "implement",
+                         "implement-delegated", "measured-optimization", "implement-collaborate",
+                         "long-horizon", "implement-compete",
                          "quality-refinement", "browser-validation", "browser-screenshots",
                          "independent-review"]
     assert set(blueprints.PARTS) <= set(bps)
@@ -112,8 +114,9 @@ def test_every_blueprint_defines_its_own_work_and_no_two_are_the_same():
         # Haskap's shared gates are no blueprint's steps.
         assert not set(b.steps) & GATE_STEPS, (b.id, b.steps)
         shape = (b.steps, tuple(r.profile for r in b.roles), tuple(r.lead for r in b.roles),
+                 tuple(json.dumps(r.parameters, sort_keys=True) for r in b.roles),
                  tuple(p.artifact for p in b.inputs), tuple(p.artifact for p in b.outputs),
-                 b.loop.sha256() if b.loop else "")
+                 tuple(sorted(b.builders.items())), b.loop.sha256() if b.loop else "")
         assert shape not in seen, b.id
         seen.add(shape)
     # Advertised as delegated means: a lead, its helpers, and required delegation.
@@ -159,13 +162,13 @@ def test_order_follows_what_each_workflow_uses():
     # The review uses the candidate: it cannot come before the implementation.
     c = stack.compile_stack(["independent-review", "implement"])
     assert not c.ok and c.issues[0].index == 0
-    assert c.issues[0].message.startswith("Must come after Implementation")
+    assert c.issues[0].message.startswith("Must come after Build")
     # The implementation uses the plan and the tests written first.
     c = stack.compile_stack(["implement", "prepare", "independent-review"])
-    assert any(x.index == 0 and "Must come after Research and preparation" in x.message
+    assert any(x.index == 0 and "Must come after Plan a change" in x.message
                for x in c.issues), c.issues
     c = stack.compile_stack(["prepare", "implement", "test-design", "independent-review"])
-    assert any(x.index == 1 and "Must come after Implementation: tests first" in x.message
+    assert any(x.index == 1 and "Must come after Write tests first" in x.message
                for x in c.issues)
     # Independent of each other: either order, run in the order the engine runs them.
     c = stack.compile_stack(["test-design", "prepare", "implement", "independent-review"])
@@ -202,7 +205,7 @@ def test_what_is_equivalent_runs_once_and_review_perspectives_stay_apart(world):
 
 
 # Every workflow role in a change is required (Haskap's dependency check, escalation and
-# Documentation are conditional), the gates end the steps, and Independent review cannot be dropped.
+# Documentation are conditional), the gates end the steps, and Review independently cannot be dropped.
 def test_every_role_is_required_and_a_change_keeps_its_gates(world):
     d = _definition(world, ["prepare", "implement", "independent-review"])
     parts = {s["id"]: s["part"] for s in d["slots"]}
@@ -214,7 +217,7 @@ def test_every_role_is_required_and_a_change_keeps_its_gates(world):
     assert [s["id"] for s in d["steps"]][-3:] == ["deps", "gate", "approve"]
     # The independent review cannot be dropped from a change.
     c = stack.compile_stack(["prepare", "implement"])
-    assert not c.ok and "Needs Independent review" in c.issues[0].message
+    assert not c.ok and "Needs Review independently" in c.issues[0].message
 
 
 # A delegated workflow needs a helper with a model (said on its lead), turns delegation on when

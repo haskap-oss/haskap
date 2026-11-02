@@ -363,11 +363,11 @@ def test_conflicting_pins_built_at_once_each_run_on_their_own_environment_across
                "XDG_RUNTIME_DIR": str(tmp_path / "rt"), "HASKAP_SCRIPTED_TOKENS": "1000",
                "HASKAP_ARCHIVE_ROOT": str(tmp_path / "archive"), "HASKAP_ROOTS_HOME": str(home),
                "HASKAP_PYTHON_INDEX": idx.url}
-        # Network in commands on for the Builder, as the person turns it on in Agent profiles:
+        # Open downloads for the Builder, as the person chooses in Agent profiles:
         # a registry-only terminal never reaches an index on loopback by address
         # (tests/security/test_terminal_net.py), an open one does.
         turn_on = ("from harness.runtime import search_settings as s;"
-                   " assert s.save_network('builder', True)['ok']")
+                   " assert s.save_profile_settings('builder', {'downloads': 'open'})['ok']")
         on = subprocess.run([sys.executable, "-c", turn_on],
                             cwd=work, env=env, capture_output=True, text=True, timeout=60, check=False)
         assert on.returncode == 0, on.stderr[-2000:]

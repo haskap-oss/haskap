@@ -1,8 +1,9 @@
 // harness/ui/page/system_settings.js
-// Purpose: Expose offline checks and confirmed removal-helper downloads in Settings.
+// Purpose: Expose Library storage, offline checks and confirmed removal-helper downloads in Settings.
 // Used by: renderSettings in index.html; production page assembly.
-// System settings: fixed offline checks and a downloaded, manually confirmed removal helper.
+// System & storage: the Library limit and summary, fixed offline checks and a confirmed removal helper.
 async function drawSystemSettings(page) {
+  await drawStorageSettings(page);
   const checks = el('section', 'pcard'); checks.id = 'system-checks';
   checks.append(el('h3', null, 'Check your installation'),
     el('p', 'dim', 'Installation checks verify the files, dependencies and sandbox on the execution computer. They do not contact models or test your accounts.'));
@@ -27,7 +28,7 @@ async function drawSystemSettings(page) {
   };
   const read = async () => {
     try { paint(await api('/api/system/checks')); }
-    catch (_) { quick.disabled = false; full.disabled = true; result.textContent = 'Could not read check status. Reopen System to try again.'; }
+    catch (_) { quick.disabled = false; full.disabled = true; result.textContent = 'Could not read check status. Reopen System & storage to try again.'; }
   };
   const start = async kind => {
     quick.disabled = full.disabled = true; result.textContent = 'Starting checks…';

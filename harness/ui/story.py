@@ -567,7 +567,7 @@ def candidates(view, audit: Sequence[events.AuditEvent], checks: dict, outputs: 
                 # The dependency check that applies to it: on its revision, on an
                 # earlier one with the same manifests, or none.
                 "dependency": _dependency_view.for_candidate(audit, r.number, c.candidate_id),
-                # Diagnose and repair's reproduction (tests only, on the original
+                # Fix a bug's reproduction (tests only, on the original
                 # version): its tests failing is what it is for, and it is never
                 # reviewed or offered (harness.ui.execution).
                 "reproduction": bool(mine.get("reproduction")),
@@ -613,6 +613,7 @@ _STOP = {"escalated_round_cap": "Round limit reached", "budget_exceeded": "Spend
          "escalated_undecided": "No candidate was selected",
          "escalated_no_valid_branch": "The coordinator named no candidate",
          "interrupted": "Stopped", "awaiting_approval": "Ready for your review",
+         "awaiting_review": "Ready for your review",
          "ready_for_pr": "Ready", "no_change_needed": "No change needed",
          "ticket_invalid": "The task did not pass its checks"}
 
@@ -747,7 +748,7 @@ def milestones(view, audit: Sequence[events.AuditEvent], agents: dict, live: boo
     elif status == "ready_for_pr":
         add("approval", "Your approval", WAITING,
             "not asked for before the run by this configuration; approving opens the draft PR")
-    elif status == "awaiting_approval":
+    elif status in ("awaiting_approval", "awaiting_review"):
         add("approval", "Your approval", WAITING)
     else:
         add("approval", "Your approval", NOT_STARTED if live or stopped else NOT_APPLICABLE)
@@ -992,7 +993,7 @@ def timeline(audit: Sequence[events.AuditEvent], agents: dict, checks: dict,
             "tokens": a.get("tokens", 0), "elapsed_s": a["elapsed_s"],
             "conversation_id": a.get("conversation_id", ""),
         })
-    # Diagnose and repair's reproduction builds: tests only, on the original
+    # Fix a bug's reproduction builds: tests only, on the original
     # version, where they are meant to fail (harness.ui.execution.loop_rows).
     repro = {(c["round"], c["candidate_id"]): c.get("reproduction_result")
              for rr in (execution or {}).get("rounds") or []
@@ -1324,11 +1325,52 @@ def timeline(audit: Sequence[events.AuditEvent], agents: dict, checks: dict,
     out.extend(context_view.timeline_entries(audit_list))
     out.extend(_publication_entries(publication, run_dir))
     out.extend(_revision_entries(audit_list, run_dir))
+    out.extend(_board_entries(run_dir))
+    out.extend(_interruption_entries(run_dir))
     tail = _execution_entries(out, execution)
     out.sort(key=lambda x: (x.pop("sort_at", None) or x["start"] or "",
                             0 if x["kind"] == "event" else 1))
     _concurrent(out)
     return out + tail
+
+
+# Returns the shared board's typed posts as ordinary Activity entries, across run lineage.
+def _board_entries(run_dir: Path | None) -> list[dict]:
+    if run_dir is None:
+        return []
+    from harness.record import board
+
+    return [{"id": p["id"], "kind": "board", "state": "done", "start": p["at"], "end": p["at"],
+             "round": 0, "candidate_id": "", "builder_id": "", "role": p["author"],
+             "board_kind": p["kind"], "text": p["text"], "data": p.get("data"),
+             "artifact": p.get("artifact") or "", "step": p["step"]}
+            for p in board.listing(run_dir)]
+
+
+# Returns notices, requests and their decisions as ordinary Activity entries.
+def _interruption_entries(run_dir: Path | None) -> list[dict]:
+    if run_dir is None:
+        return []
+    from harness.record import interruptions
+
+    waiting = {r["request_id"] for r in interruptions.pending(run_dir)}
+    out = []
+    for rec in interruptions.history(run_dir):
+        event = rec.get("event")
+        if event not in ("person_notice", "person_request", "person_decision"):
+            continue
+        rid = str(rec.get("id") or rec.get("request_id") or rec.get("decision_id") or "")
+        text = (rec.get("text") if event == "person_notice" else rec.get("question")
+                if event == "person_request" else rec.get("answer") or rec.get("action"))
+        out.append({"id": rid, "kind": "interruption",
+                    "state": "waiting" if rid in waiting else "done",
+                    "start": rec.get("at") or "", "end": rec.get("at") or "",
+                    "round": 0, "candidate_id": "", "builder_id": "",
+                    "role": rec.get("agent") or rec.get("by") or "person",
+                    "interruption_kind": event.removeprefix("person_"), "level": rec.get("level") or "",
+                    "text": str(text or ""), "details": rec.get("details"),
+                    "approval_kind": rec.get("approval_kind") or ""})
+    return out
 
 
 # Returns the Activity entries of a run's Git work: each step its publication record holds

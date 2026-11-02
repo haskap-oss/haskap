@@ -18,7 +18,7 @@ from pathlib import Path
 
 from harness.decide.exit_codes import collected_nothing, runner_error
 from harness.models import SuiteResults
-from harness.runtime import untrusted
+from harness.runtime import run_python, untrusted
 
 # The lines pytest's short summary prints for each failing or erroring test,
 # with or without the trailing " - <reason>". `-q` still prints them; `-rN`
@@ -71,7 +71,8 @@ def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
     try:
         # The target's (and the candidate's) code: confined, writing only the worktree
         # and a scratch folder. A red suite is data, not an error.
-        proc = untrusted.run(command, kind=untrusted.TESTS, cwd=cwd, timeout=timeout)
+        proc = untrusted.run(run_python.for_test_command(command), kind=untrusted.TESTS,
+                             cwd=cwd, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         said = "".join(x if isinstance(x, str) else (x or b"").decode("utf-8", "replace")
                        for x in (exc.stdout, exc.stderr))

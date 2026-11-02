@@ -224,8 +224,7 @@ def team(params: Mapping | None, rts: Mapping | None = None) -> dict:
 
         for r in policy["agents"]:
             r["permission"] = search_permission.of(r)
-        policy["summary"] = search_permission.summary(policy["agents"], mode=policy["mode"],
-                                                      enabled=policy["global"])
+        policy["summary"] = search_permission.summary(policy["agents"], mode=policy["mode"])
     return {"selected": sel.connection, "default": sel.default, "off": sel.off,
             "required": sel.required, "policy": policy,
             "connection": connection(agents, policy, rts),

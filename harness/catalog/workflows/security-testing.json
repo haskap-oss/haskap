@@ -2,11 +2,11 @@
   "format": "haskap-builtin-workflow",
   "version": 1,
   "id": "security-testing",
-  "name": "Security testing",
+  "name": "Test security",
   "description": "Tests the copy of your application Haskap starts on this computer for weaknesses: Attackers probe it in parallel, one class each, every finding carries an executable proof Haskap re-runs on a fresh started copy, and the proven ones go to the Builder as failing tests to fix before your approval.",
   "needs": [],
   "body": {
-    "name": "Security testing",
+    "name": "Test security",
     "description": "Attackers probe the started copy in parallel, Haskap re-runs each proof, the Builder fixes the proven weaknesses, your approval.",
     "stages": [
       {

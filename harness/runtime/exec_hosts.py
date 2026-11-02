@@ -22,8 +22,8 @@
 # Readiness is read over that connection (PROBE): which programs the host has, whether a
 # run is working there, and when it last answered. A host that does not answer is
 # "unreachable" as of the last attempt; the page cannot tell an unreachable host from one
-# that is off. Runs execute on this computer only: registering, verifying and checking
-# SSH hosts works; running work on one is not implemented (docs/remote.md).
+# that is off. Ordinary runs execute on this computer; declared measurement commands can run
+# on a saved SSH host through harness.compute (docs/compute.md).
 # Every change to the registry is a read, change and write under one file lock (_locked),
 # so two changes at once cannot undo each other (a removed host coming back, for one).
 # No ssh outlives this process: ssh and ssh-keyscan get SIGKILL when the thread that
@@ -68,6 +68,8 @@ CAPABILITIES = {
     "node": ["node"],     # here: the version config/toolchains.yaml declares
     "cad": [],            # here: Haskap's CAD tools, by their preflight
     "documents": [],      # here: Haskap's document readers, by their preflight
+    "tectonic": [],       # here: Haskap's offline TeX engine and template cache
+    "diagrams": [],       # here: Haskap's offline Graphviz and Mermaid tools
 }
 SETUP = {
     "bubblewrap": "Install bubblewrap (Ubuntu: sudo apt install bubblewrap).",
@@ -83,6 +85,10 @@ SETUP = {
            "./setup.sh to repair it.",
     "documents": "The document readers are missing from this installation: in the Haskap "
                  "checkout, run ./setup.sh to repair it.",
+    "tectonic": "The offline TeX engine or templates are missing: in the Haskap checkout, run "
+                "./setup.sh install writing to repair them.",
+    "diagrams": "The offline diagram tools are missing: in the Haskap checkout, run "
+                "./setup.sh install writing to repair them.",
 }
 
 
@@ -537,6 +543,10 @@ CLOSE_SECONDS = 10.0
 
 
 PROBE = ("printf 'os=%s\\n' \"$(uname -sr)\"; "
+         "printf 'cpus=%s\\n' \"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 0)\"; "
+         "printf 'memory_mb=%s\\n' \"$(awk '/^MemTotal:/{printf \"%d\", $2/1024}' /proc/meminfo 2>/dev/null)\"; "
+         "if command -v nvidia-smi >/dev/null 2>&1; then "
+         "printf 'gpu=%s\\n' \"$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n1)\"; fi; "
          "for c in bwrap git python3 google-chrome google-chrome-stable docker node; do "
          "command -v \"$c\" >/dev/null 2>&1 && printf 'have=%s\\n' \"$c\"; done; "
          "python3 -c 'import playwright' >/dev/null 2>&1 && printf 'have=playwright\\n'; "
@@ -636,7 +646,14 @@ def _readiness(out: str, needs: list[str]) -> dict:
     os_line = next((line.split("=", 1)[1] for line in out.splitlines() if line.startswith("os=")), "")
     busy = any(line == "busy=1" for line in out.splitlines())
     missing = [n for n in needs if n not in caps]
+    hardware = {key: next((line.split("=", 1)[1] for line in out.splitlines()
+                          if line.startswith(key + "=")), None)
+                for key in ("cpus", "memory_mb", "gpu")}
+    for key in ("cpus", "memory_mb"):
+        if hardware[key] is not None and hardware[key].isdigit():
+            hardware[key] = int(hardware[key])
     return {"capabilities": sorted(caps), "missing": missing, "busy": busy, "os": os_line,
+            **hardware,
             "detail": ("Busy: a run is working on this host. " if busy else "")
                       + ("Missing: " + ", ".join(missing) + "." if missing else "Answered.")}
 
@@ -659,7 +676,7 @@ def describe(h: dict) -> dict:
             "state": state, "detail": last.get("detail", ""), "at": last.get("at"),
             "last_seen": h.get("last_seen"), "capabilities": last.get("capabilities", []),
             "missing": last.get("missing", []), "os": last.get("os", ""),
-            "runs_here": False}
+            "runs_here": True}
 
 
 # ------------------------------------------------------------------ this computer
@@ -705,6 +722,13 @@ def local_capabilities() -> set[str]:
         readers = False
     if readers:
         caps.add("documents")
+    from harness.writing import runtime as writing_runtime
+
+    available = writing_runtime.preflight()
+    if available["tectonic"]:
+        caps.add("tectonic")
+    if available["diagrams"]:
+        caps.add("diagrams")
     return caps
 
 

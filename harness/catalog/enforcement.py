@@ -201,6 +201,18 @@ EXECUTORS: dict[str, Executor] = {
                                "run_commands"}),
         authority=frozenset({"produces"}), host_needs=frozenset({"bubblewrap", "git"}),
         web_when_allowed=True),
+    "writing.author": Executor(
+        role="builder", stage="build", environment="worktree",
+        tools=_AGENT_TOOLS | _DEV_READ_TOOLS,
+        permissions=frozenset({"read_task", "read_repository", "write_worktree", "run_commands"}),
+        authority=frozenset({"produces"}), host_needs=frozenset({"bubblewrap", "git", "tectonic"}),
+        web_when_allowed=True),
+    "writing.illustrator": Executor(
+        role="builder", stage="build", environment="worktree",
+        tools=_AGENT_TOOLS | _DEV_READ_TOOLS | frozenset({"charts"}),
+        permissions=frozenset({"read_task", "read_repository", "write_worktree", "run_commands"}),
+        authority=frozenset({"produces"}),
+        host_needs=frozenset({"bubblewrap", "git", "diagrams"}), web_when_allowed=True),
     "pipeline.review.security": Executor(
         role="security_reviewer", stage="review", environment="snapshot",
         tools=_AGENT_TOOLS | _DEV_READ_TOOLS,
@@ -221,6 +233,12 @@ EXECUTORS: dict[str, Executor] = {
         role="dependency_check", stage="dependency_check", environment="none",
         tools=frozenset({"finish"}), permissions=frozenset({"read_candidates"}),
         authority=frozenset({"blocking"}), web_when_allowed=True),
+    # A bounded, no-tools call from the runtime's pre-command/download hooks.
+    # It is not a team step and never runs through a parent role's ledger.
+    "runtime.risk_checker": Executor(
+        role="risk_checker", stage="risk_check", environment="none",
+        tools=frozenset({"finish"}), permissions=frozenset(),
+        authority=frozenset({"blocking"}), availability="unused"),
     "pipeline.escalation": Executor(
         role="escalation", stage="escalate", environment="none",
         tools=frozenset({"finish"}), permissions=frozenset({"read_candidates"}),
@@ -282,8 +300,8 @@ class Restriction:
 # Returns: What confines an agent on this path with these tools, as
 #   Restriction sentences naming the code that holds each. Computed from the
 #   executor and tools only, so what a profile says about itself does not
-#   enter; network is whether its terminal has Network in commands
-#   (harness.runtime.terminal_net.decide).
+#   enter; network is whether its effective Downloads value is Open
+#   (harness.runtime.terminal_net).
 def restrictions(executor: Executor, tools: frozenset[str], *,
                  network: bool = False) -> list[Restriction]:
     out: list[Restriction] = []
@@ -381,9 +399,8 @@ def restrictions(executor: Executor, tools: frozenset[str], *,
                                    "read what other candidates of the run committed.",
                                    "not enforced", enforced=False))
         out.append(Restriction("Its shell has no network." if env == "docs_copy" else
-                               "Its shell reaches the network beyond the package registries "
-                               "(Network in commands), but not this computer's other services "
-                               "or the cloud metadata addresses." if network else
+                               "Its shell reaches public downloads through the recording proxy, "
+                               "but no private, LAN, loopback or metadata address." if network else
                                "Its shell reaches only the package registries.",
                                "the terminal's network mode (harness.runtime.terminal_net, "
                                "confine_net)"))
@@ -394,7 +411,7 @@ def restrictions(executor: Executor, tools: frozenset[str], *,
         out.append(Restriction("The criteria it scores against are protected inputs: neither it "
                                "nor the work it judges can change them.",
                                "the protected manifest (harness.loop.measure, harness.decide.protected)"))
-        out.append(Restriction("A confirming evaluation (Quality refinement's confirmation) gets "
+        out.append(Restriction("A confirming evaluation (Refine against a rubric's confirmation) gets "
                                "no run records, and its brief holds no earlier scores or "
                                "findings.", "the loop engine (harness.loop.engine, "
                                "harness.loop.calls, harness.context.brief)"))
@@ -494,9 +511,9 @@ CAPABILITY_GROUPS = ("Read", "Change", "Run", "Web", "Project", "See", "Document
 # harness.agents.roles.capability_mask): choosing one never adds a tool the step's
 # executor does not build. Web access takes effect only when the run, the workflow,
 # Settings and the agent's Web search setting also allow it
-# (harness.research.search_policy). Network in commands is separate: it decides only what
-# the agent's terminal reaches (harness.runtime.terminal_net.decide), and Web access never
-# changes it. Each summary is one plain line for the agent editor.
+# (harness.research.search_policy). Downloads is a separate agent setting, not a capability:
+# it selects the terminal and download tool (harness.runtime.download_scope). Each summary
+# is one plain line for the agent editor.
 CAPABILITIES_SELECTABLE: dict[str, Capability] = {
     "read_files": Capability(
         "Read", "Read files", "Opens and reads files and archives in its own copy of the work.",
@@ -521,17 +538,9 @@ CAPABILITIES_SELECTABLE: dict[str, Capability] = {
     "run_commands": Capability(
         "Run", "Run commands", "Runs commands in its own copy; package installs work, other "
         "network does not.", ("terminal", "task_list"),
-        "Landlock, the environment allow-list without credentials, the terminal's network "
-        "mode (package registries only without Network in commands) and the per-call timeout "
-        "(harness.runtime.confine, confine_net, terminal_net)", requires=("read_files",),
-        host_needs=("bubblewrap",)),
-    "network_commands": Capability(
-        "Run", "Network in commands", "Lets its commands reach the network beyond the package "
-        "registries.", (),
-        "the terminal's network mode (harness.runtime.terminal_net, confine_net): never "
-        "Haskap's own services or the cloud metadata addresses, no provider keys or GitHub "
-        "token in its environment (run_env, proxy); Documentation's terminal has no network",
-        requires=("run_commands",)),
+        "Landlock, the environment allow-list without credentials, the effective Downloads "
+        "mode and the per-call timeout (harness.runtime.confine, confine_net, terminal_net)",
+        requires=("read_files",), host_needs=("bubblewrap",)),
     "run_tests": Capability(
         "Run", "Run tests", "Runs the repository's tests and reports which failed and where. "
         "Haskap still runs its own checks.", ("test_runner",),
@@ -617,7 +626,7 @@ STEP_TOOLS = frozenset({"finish"})
 #   [{"id", "group", "label", "summary", "tools": [registry names], "enforced_by",
 #   "default", "requires", "host_needs", "needs_model"}]. A security-only capability
 #   (Capability.in_editor false, the Attacker's attack_app) is left out: it is not a general
-#   selectable tool, only carried by the agents of the Security testing workflow.
+#   selectable tool, only carried by the agents of the Test security workflow.
 def capability_catalogue() -> list[dict]:
     rank = {g: i for i, g in enumerate(CAPABILITY_GROUPS)}
     out = []
@@ -639,7 +648,7 @@ def tools_of_capabilities(caps) -> frozenset[str]:
 
 # Returns: The capabilities that give what an executor's tools are (a built-in profile as a
 #   template): its tools' capabilities, Web access when it may search
-#   (Executor.web_when_allowed), never Network in commands (no built-in terminal has it),
+#   (Executor.web_when_allowed), with Downloads inherited separately from the profile,
 #   project context when context (its role is given the task's project context), and See
 #   images when needs holds vision.
 def capabilities_of_tools(tools, *, web: bool = False, needs=(),

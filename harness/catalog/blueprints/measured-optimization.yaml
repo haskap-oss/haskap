@@ -1,4 +1,4 @@
-# Measured optimization. Informed by DeepMind, "AlphaEvolve" (2025-05-14): an
+# Improve a measured result. Informed by DeepMind, "AlphaEvolve" (2025-05-14): an
 # ensemble of generators, automated evaluators, a database of evaluated
 # programs from which the most promising are improved, and its scope condition
 # (only where progress is measured automatically); Sakana AI's AI Scientist-v2:
@@ -9,8 +9,8 @@ id: measured-optimization
 version: 1
 order: 31
 phase_rank: 31
-name: Measured optimization
-short: Optimize
+name: Improve a measured result
+short: Improve a measured result
 purpose: "Haskap measures a baseline with a fixed evaluator that no candidate can change, builders propose candidates in parallel (improving a promising earlier one or trying a new branch), Haskap scores each in a fresh copy against the pristine evaluator and its correctness tests, keeps every attempt in an archive, and stops when the target is met, progress stalls or a bound is reached. The best result is re-measured independently and reviewed before it is offered."
 useful_when: "A change whose quality is a number an automated evaluator can measure: speed, memory, accuracy on a fixed set. Not for work judged by taste."
 workflows: [loop]

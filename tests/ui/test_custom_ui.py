@@ -205,9 +205,11 @@ def test_built_in_agents_come_first_and_what_is_made_lands_in_my_agents(journey,
         err = page.js("return await until(() => document.getElementById('agent-new-name-err').textContent)")
         _set(page, "#agent-new-name", "Experiment runner")
         _set(page, "#agent-new-description", "Runs and records computational experiments.")
+        page.js("document.getElementById('agent-new-settings-downloads-registries').click(); return 1")
         page.click("#agent-new-save")
         cid = page.js("await until(() => /^#agent-profiles\\/ca-[0-9a-f]+$/.test(location.hash), 30000);"
                       " return location.hash.split('/')[1]")
+        created_downloads = custom.get(cid).downloads
         pre = f"agent-{cid}"
         page.js(f"await until(() => document.getElementById('{pre}-cap-read_files'), 30000); return 1")
         sw = f"""return Object.fromEntries([...document.querySelectorAll('#{pre}-tools [role=switch]')]
@@ -230,6 +232,7 @@ def test_built_in_agents_come_first_and_what_is_made_lands_in_my_agents(journey,
             return {{note: (c.querySelector('[data-part=custom-agent-note]') || {{}}).textContent || '',
                     spending: (c.innerText.match(/spending/gi) || []).length,
                     waits: !!document.querySelector('#{pre}-checked .myag-hint')}}""")
+        page.js(f"document.getElementById('{pre}-settings-downloads-open').click(); return 1")
         _fits(page, "custom-agent-editor", (f"#aprof-save-{cid}", f"#{pre}-cap-edit_files"), focus=f"#agent-profile-{cid}")
         page.click(f"#aprof-save-{cid}")
         page.js(f"await until(() => document.getElementById('aprof-status-{cid}').textContent === 'Saved.', 30000); return 1")
@@ -252,7 +255,7 @@ def test_built_in_agents_come_first_and_what_is_made_lands_in_my_agents(journey,
         page.click("#custom-import-confirm")
         imported = page.js(f"await until(() => /^#agent-profiles\\/ca-/.test(location.hash) && !['{cid}', '{copy}'].includes(location.hash.split('/')[1]), 30000);"
                            " return location.hash.split('/')[1]")
-        # The overview: My agents, selected, with the three.
+        # The overview: My agents, selected, with the four.
         _at(page, "#agent-profiles", "document.getElementById('my-agents-list')")
         mine = page.js("""return {selected: document.getElementById('agents-tab-mine').getAttribute('aria-selected'),
             rows: [...document.querySelectorAll('#my-agents-list [data-part=profile-row]')].map(a => a.id.replace('aprow-', '')),
@@ -278,7 +281,8 @@ def test_built_in_agents_come_first_and_what_is_made_lands_in_my_agents(journey,
     for place in (agents_place, workflows_place):
         assert place["before"] and place["above"] and place["panelsAfter"], (agents_place, workflows_place)
     assert agents_place["stops"][:3] == ["agents-tab-builtin", "agent-create", "agent-import"], agents_place
-    assert workflows_place["stops"][0] == "wf-tab-builtin" and workflows_place["stops"][-2:] == ["workflow-create", "workflow-import"], workflows_place
+    assert workflows_place["stops"][0] == "wf-tab-builtin" and workflows_place["stops"][-2:] == [
+        "workflow-create", "workflow-import"], workflows_place
     assert notice_after, "the setup notice stays with the actions row, below the tabs"
     assert keyed["focus"] == "agents-tab-mine" and keyed["selected"] == "true" and keyed["builtinHidden"], keyed
     assert "Made by an earlier build: recreate it." in keyed["old"] and keyed["oldButtons"] == ["Delete"], keyed
@@ -293,6 +297,7 @@ def test_built_in_agents_come_first_and_what_is_made_lands_in_my_agents(journey,
     assert notes["note"].startswith("Its tools decide what it may do") and notes["spending"] == 1, notes
     assert notes["waits"], notes
     assert saved is not None and saved.name == "Experiment runner"
+    assert created_downloads == "registries" and saved.downloads == "open"
     assert {"read_files", "edit_files", "run_commands"} <= set(saved.capabilities), saved.capabilities
     assert saved.instructions.startswith("State the hypothesis"), saved.instructions
     assert after_save["where"].startswith("Roles it can take:"), after_save
@@ -544,13 +549,9 @@ def test_the_agent_editor_says_which_saved_model_is_skipped_once_see_images_is_o
     assert alone["notes"] == [skipped, "None of Screen checker's models reads images, so it cannot run. Add one in Agents."], alone
 
 
-# The agent editor lists the tools in the catalogue's groups (Read, Change, Run, Web, Project,
-# See, Documents, CAD in that order), every capability once with the catalogue's one-line summary
-# (said once on the page) and what else it needs (Read files said once for all): one Web
-# access switch and a separate Network in commands switch under Run, both off for a new agent.
-# Turning Network in commands on turns Run commands and Read files on too and says so, and leaves
-# Web access off; the editor fits at each size.
-def test_the_agent_editor_groups_tools_with_web_access_and_network_apart(journey, tmp_path):
+# The agent editor lists every current capability once in catalogue group order, with its summary
+# and requirements. Web access remains a tool; the retired Network capability has no switch.
+def test_the_agent_editor_groups_tools_without_the_network_capability(journey, tmp_path):
     from harness.catalog import custom
     from harness.catalog.enforcement import (
         CAPABILITIES_SELECTABLE,
@@ -568,17 +569,13 @@ def test_the_agent_editor_groups_tools_with_web_access_and_network_apart(journey
                    l.querySelector('.myag-sum [data-part=custom-agent-summary]').textContent,
                    (l.querySelector('[data-part=custom-agent-needs]') || {{}}).textContent || '']),
                  shared: [...document.querySelectorAll('#agent-profile-{a.id} [data-part=custom-agent-needs-shared]')].map(x => x.textContent),
-                 text: document.getElementById('agent-profile-{a.id}').innerText,
-                 also: document.getElementById('{pre}-tools-also').textContent}}"""
+                 text: document.getElementById('agent-profile-{a.id}').innerText}}"""
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         signin.open_signed_in(page, journey, f"/#agent-profiles/{a.id}")
-        page.js(f"await until(() => document.getElementById('{pre}-cap-network_commands'), 30000); return 1")
+        page.js(f"await until(() => document.getElementById('{pre}-cap-web_access'), 30000); return 1")
         before = page.js(read)
-        page.click(f"#{pre}-cap-network_commands")
-        after = page.js(read)
-        _fits(page, "agent-tools-groups", (f"#{pre}-cap-web_access", f"#{pre}-cap-network_commands"),
-              focus=f"#{pre}-tools-h")
+        _fits(page, "agent-tools-groups", (f"#{pre}-cap-web_access",), focus=f"#{pre}-tools-h")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -587,16 +584,11 @@ def test_the_agent_editor_groups_tools_with_web_access_and_network_apart(journey
     assert before["groups"] == sorted(before["groups"], key=rank.__getitem__), before
     assert before["groups"][:4] == ["Read", "Change", "Run", "Web"], before
     lines = {cid: (on, summary) for cid, on, summary, _ in before["lines"]}
-    assert not {"web_search", "read_web_pages"} & set(lines), lines
-    # attack_app belongs to the Security testing context only: it is never a general selectable
-    # tool in the ordinary agent editor, though it stays a valid capability.
+    assert not {"web_search", "read_web_pages", "network_commands"} & set(lines), lines
     assert "attack_app" not in lines and "attack_app" in CAPABILITIES_SELECTABLE, lines
-    for cid in ("web_access", "network_commands"):
-        assert lines[cid] == ("false", CAPABILITIES_SELECTABLE[cid].summary), lines
+    assert lines["web_access"] == ("false", CAPABILITIES_SELECTABLE["web_access"].summary), lines
     assert all(s and "\n" not in s for _, s in lines.values()), lines
-    # Every capability of the catalogue once, in its group and order, Documents and the dev tools
-    # included, each with the catalogue's own line, said once on the page.
-    catalogue = capability_catalogue()
+    catalogue = [c for c in capability_catalogue() if c["id"] != "network_commands"]
     assert [x[0] for x in before["lines"]] == [c["id"] for c in catalogue], before["lines"]
     assert before["groups"] == list(dict.fromkeys(c["group"] for c in catalogue)), before
     assert {"Documents", "CAD"} <= set(before["groups"]), before
@@ -604,15 +596,11 @@ def test_the_agent_editor_groups_tools_with_web_access_and_network_apart(journey
             "run_tests"} <= set(lines), lines
     for c in catalogue:
         assert lines[c["id"]][1] == c["summary"] and before["text"].count(c["summary"]) == 1, c
-    # What a tool needs, once: on its own line, except Read files, said once under the heading.
     needs = {cid: need for cid, _, _, need in before["lines"] if need}
-    assert needs == {"network_commands": " Needs Run commands.", "make_charts": " Needs Edit files.",
-                     "browser": " Needs See images.", "cad_view": " Needs See images."}, needs
+    assert needs == {"make_charts": " Needs Edit files.", "browser": " Needs See images.",
+                     "cad_view": " Needs See images."}, needs
     assert before["shared"] == ["Tools that use its files need Read files. Turning a tool on turns on what it needs."], before
     assert before["text"].count("Needs Read files") == 0, before["text"]
-    on = {cid for cid, state, _, _ in after["lines"] if state == "true"}
-    assert {"network_commands", "run_commands", "read_files"} <= on and "web_access" not in on, on
-    assert after["also"] == "Run commands is on too: Network in commands needs it.", after
 
 
 # JS that keeps each answer of POST /api/custom/agents/draft the page receives, with what it sent,

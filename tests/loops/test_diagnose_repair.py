@@ -1,5 +1,5 @@
 # tests/loops/test_diagnose_repair.py
-# Purpose: Checks the Diagnose and repair workflow, run by the loop engine as its
+# Purpose: Checks the Fix a bug workflow, run by the loop engine as its
 #   released blueprint declares it, on the cart-discount fixture.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -10,7 +10,7 @@
 # repair); a repair that deletes or loosens an existing test, refused; one that
 # breaks a previously passing test; a regression check that passes on the
 # original; patience exhausted when the remaining failures stop changing; a stack
-# with Browser validation; and kill and resume.
+# with Test in a browser; and kill and resume.
 
 from __future__ import annotations
 
@@ -297,7 +297,7 @@ def test_patience_ends_a_repair_whose_remaining_failures_stop_changing(tmp_path)
     assert doc["bounds"]["used"]["no_progress"] == 1
 
 
-# ------------------------------------------------------------------ stacked with Browser validation
+# ------------------------------------------------------------------ stacked with Test in a browser
 
 # Checks that [diagnose-repair, browser-validation, independent-review] compiles to
 # one loop phase whose browser checks run only on the verified repair, not on the

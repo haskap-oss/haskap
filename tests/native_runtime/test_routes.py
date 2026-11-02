@@ -1,8 +1,8 @@
 """Native account/chat routes retain the production owner's access boundaries."""
 import importlib.util
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('native_routes', ROOT / 'desktop/native-macos/runtime/routes.py')

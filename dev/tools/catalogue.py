@@ -59,7 +59,8 @@ def render() -> str:
     # A part of a workflow (bp.PARTS) is listed after the workflows as the option it is, or
     # as Haskap's independent reviews.
     for pid, wf in bp.PARTS.items():
-        o = next((x for x in bp.OPTIONS.get(wf, ()) if x["part"] == pid), None)
+        o = next((x for x in bp.OPTIONS.get(wf, ()) if pid in bp.option_parts(x)
+                  or any(pid in (c.get("legacy") or ()) for c in x.get("choices") or ())), None)
         category_of.setdefault(pid, f"{bps[wf].name}: option {o['label']}" if o and wf in bps
                                else "Haskap: in every change")
     listed = [t["id"] for c in categories for t in c["workflows"]]
@@ -92,8 +93,8 @@ def render() -> str:
                "(`harness/loop`): each state is one agent call, one Haskap check or "
                "measurement, a selection or a verdict, and each transition's condition is "
                "decided by Haskap, never by an agent's own words. Every cycle is bounded; "
-               "the bounds below are the defaults a definition may lower. Each loop workflow "
-               "records the published ideas that informed it."), ""]
+               "the bounds below are the defaults a definition may lower. Where a loop drew on "
+               "published ideas, they are recorded below."), ""]
     for b in bps.values():
         if b.loop is None:
             continue
@@ -107,8 +108,10 @@ def render() -> str:
                   "- **Complete when:** " + "; ".join(card["success"]) + ".",
                   "- **Ends:** " + "; ".join(f"{(b.outcome_titles.get(k) or k.replace('_', ' ')).lower()}"
                                              f": {b.outcomes[k].rstrip('.')}"
-                                             for k in ends) + ".",
-                  "- **Informed by:** " + " ".join(f"{x}" for x in b.informed_by), ""]
+                                             for k in ends) + "."]
+        if b.informed_by:
+            lines.append("- **Informed by:** " + " ".join(f"{x}" for x in b.informed_by))
+        lines.append("")
     from harness.loop import handoff
 
     lines += ["", "### Loops in one run: hand-offs", "",
@@ -131,15 +134,15 @@ def render() -> str:
                      "as a required check: Haskap re-measures every version it judges with the "
                      "pristine evaluator and its correctness tests, and a version that misses the "
                      f"target {bps[a].name} reached is not verified and goes back.")
-    lines.append("- Research and preparation with Use helpers hands its plan on only when its "
+    lines.append("- Plan a change with Use helpers hands its plan on only when its "
                  "Lead Researcher's plan rests on a helper's finding (its delegation condition); "
                  "otherwise nothing after it starts.")
-    lines.append("- Research and preparation alone in a new plan runs as Evidence-based research.")
+    lines.append("- Plan a change alone in a new plan runs as Research from sources.")
     for (a, b), why in handoff.NOT_CARRIED.items():
         lines.append(f"- Refused: {bps[a].name} → {bps[b].name}: {why}.")
     for loop, why in handoff.NO_PLAN.items():
         if loop in bps:
-            lines.append(f"- Refused: Research and preparation (or its delegated form) → "
+            lines.append(f"- Refused: Plan a change (or its delegated form) → "
                          f"{bps[loop].name}: {why}.")
     lines.append("- Any other two loops in one plan are refused before Start, with the reason.")
     import yaml

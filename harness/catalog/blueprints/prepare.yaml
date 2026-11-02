@@ -1,10 +1,10 @@
 id: prepare
 version: 1
 order: 10
-name: Research and preparation
-short: Research
+name: Plan a change
+short: Plan a change
 purpose: "A researcher investigates the task in the repository and the documentation and turns what it finds into a plan: approaches that differ in structure, each with its trade-offs, risks and sources."
-useful_when: "Before building anything non-trivial, or before a Long-horizon project, whose milestone plan is built from it. Option Use helpers: a Lead Researcher splits the preparation among research helpers on their own models (Research and preparation with helpers). On its own, a new plan runs Evidence-based research instead: decomposition, parallel sources, verified citations and a gap round."
+useful_when: "Before building anything non-trivial, or before Build in milestones, whose milestone plan is built from it. Option Use helpers: a Lead Researcher splits the preparation among research helpers on their own models (Plan a change). On its own, a new plan runs Research from sources instead: decomposition, parallel sources, verified citations and a gap round."
 workflows: [build, investigate]
 steps: [compare, research]
 inputs:

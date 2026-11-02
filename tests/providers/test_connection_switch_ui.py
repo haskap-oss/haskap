@@ -44,7 +44,7 @@ pytestmark = [pytest.mark.browser,
 SHOTS = shots_folder("connection-switch-ui")
 SIZES = {"desktop": (1280, 900), "phone": (390, 844)}
 # The GLM card is the GLM Coding Plan alone (the GLM API is no longer supported).
-ROUTES = ["claude-code", "anthropic", "chatgpt", "openai", "kimi-code", "kimi", "glm-coding"]
+ROUTES = ["claude-code", "anthropic", "chatgpt", "openai", "openrouter", "kimi-code", "kimi", "glm-coding"]
 PAIRS = [("claude-code", "anthropic"), ("chatgpt", "openai"), ("kimi-code", "kimi")]
 
 
@@ -60,14 +60,15 @@ def shot(page, name, target):
 
 
 # Opens the Model providers settings signed in at the given size and waits for
-# all seven switches; returns the page.
+# every connection's switch (one per connection drawn); returns the page.
 def providers_page(w, tmp_path, size="desktop", name="chrome"):
     from tests.support.browser import Page
 
     width, h = SIZES[size]
     page = Page(tmp_path / name, width=width, height=h)
     signin.open_signed_in(page, w, "/#settings/providers")
-    page.js("await until(() => document.querySelectorAll('#provider-cards button[role=switch]').length === 7, 30000); return 1")
+    page.js("await until(() => { const n = document.querySelectorAll('[data-part=provider-route]').length;"
+            " return n > 1 && document.querySelectorAll('#provider-cards button[role=switch]').length === n }, 30000); return 1")
     return page
 
 
@@ -103,18 +104,26 @@ def wait_switch(page, route, on: bool):
 
 # On desktop and phone every card has its own enabled switch labelled "Use this
 # connection" in its actions row, at least 44 px tall and inside the viewport;
-# turning off Claude Code leaves the Anthropic API on, says saved profiles are
-# kept, and the page shows no technical text.
+# turning off Claude Code leaves the Anthropic API on, says so in the lower-right
+# toast (never beside the switch, so nothing around it moves), and the page shows no
+# technical text.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_every_connection_card_has_its_own_switch_with_its_actions(world, tmp_path, size):  # noqa: F811
     _connect(world, "glm-coding")
     page = providers_page(world, tmp_path, size)
     try:
         before = switches(page)
+        boxes = ("const b = document.getElementById('use-box-claude-code').getBoundingClientRect(),"
+                 " c = document.getElementById('route-claude-code').getBoundingClientRect();"
+                 " return [b.width, b.height, c.height]")
+        shape = page.js(boxes)
         page.click("#use-claude-code")
         wait_switch(page, "claude-code", False)
         after = switches(page)
         note = page.js("return document.getElementById('use-box-claude-code').innerText")
+        moved = page.js(boxes)
+        toast = page.js("await until(() => document.querySelector('#toasts [data-part=custom-note]'), 5000);"
+                        " return document.querySelector('#toasts [data-part=custom-note]').innerText")
         technical = page.js("return document.getElementById('provider-cards').innerText")
         shot(page, f"switch-claude-off-{size}.png", "provider-anthropic")
         page.click("#use-glm-coding")
@@ -131,7 +140,9 @@ def test_every_connection_card_has_its_own_switch_with_its_actions(world, tmp_pa
         assert s["right"] <= s["vw"] + 1, (r, s)            # nothing off the side
     assert after["claude-code"]["on"] == "false" and after["anthropic"]["on"] == "true"
     assert {r: s["on"] for r, s in after.items() if r != "claude-code"} == {r: "true" for r in ROUTES if r != "claude-code"}
-    assert "aved profiles are kept" in note
+    assert note.strip() == "Use this connection", note
+    assert moved == shape, ("the switch's box or its card changed size", shape, moved)
+    assert toast.startswith("Connection disabled."), toast
     perms = accounts.permissions()
     assert perms == {"claude-code": False, "glm-coding": False}
     for gone in ("_API_KEY", "XDG_", "/home/", "/tmp/", ".env", "Technical information"):
@@ -266,7 +277,7 @@ def test_the_team_says_which_backup_is_used_while_a_connection_is_off(world, tmp
     # Why it cannot start is said once, as Start's reason; the card keeps the ways to fix it.
     assert blocked is not None and "cannot start" in blocked["start"].lower(), blocked
     assert "cannot start" not in blocked["text"].lower(), blocked
-    assert blocked["links"][0] == ["Turn GLM Coding Plan back on", "#settings/providers/glm-coding"]
+    assert blocked["links"][0] == ["Turn GLM Coding Plan back on", "#settings/models/glm-coding"]
     assert ["Agent profiles", "#agent-profiles/builder"] in blocked["links"] or any(
         h.startswith("#agent-profiles/") for _, h in blocked["links"])
     assert landed == "false"

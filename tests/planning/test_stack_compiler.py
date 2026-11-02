@@ -93,14 +93,14 @@ def test_a_valid_stack_compiles_to_one_plan_in_execution_order(world):
 
 
 # A stack with implement before prepare is refused at parameters.stack[0], saying it must come
-# after Research and preparation.
+# after Plan a change.
 def test_validation_refuses_a_reordered_stack_beside_the_blueprint(world):
     d = v4.canonical(_params(world, stack.DEFAULT), world["cfg"], CONFIG)
     d["parameters"]["stack"] = ["implement", "prepare", "independent-review"]
     with pytest.raises(wf.WorkflowError) as err:
         wf.validate(d, world["cfg"], CONFIG)
     probs = {x.path: x.message for x in err.value.problems}
-    assert "Must come after Research and preparation" in probs.get("parameters.stack[0]", ""), probs
+    assert "Must come after Plan a change" in probs.get("parameters.stack[0]", ""), probs
 
 
 # ------------------------------------------------------------------ conditional branches
@@ -146,7 +146,7 @@ def test_the_plan_graph_shows_the_hierarchy_and_the_selected_models(world):
     assert helpers[0]["planned_model"]["ref"] == GPT2
     assert any(e["kind"] == "delegation" and e["to"] == helpers[0]["id"] for e in g["edges"])
     assert nodes["agent:research"]["planned_model"]["ref"] == KIMI
-    assert nodes["agent:research"]["components"] == ["Research and preparation"]
+    assert nodes["agent:research"]["components"] == ["Plan a change"]
     # The same model the run graph builds, so the page draws both alike.
     assert set(g) >= {"rows", "loops", "nodes", "edges", "states", "run", "version"}
 

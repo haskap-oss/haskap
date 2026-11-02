@@ -13,14 +13,13 @@ import argparse
 import fnmatch
 import hashlib
 import json
-import os
-from pathlib import Path
 import plistlib
 import re
 import shutil
-import subprocess
 import struct
+import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_PARTS = {'.git', '.venv', 'venv', 'node_modules', '__pycache__', '.pytest_cache',

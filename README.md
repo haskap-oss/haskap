@@ -39,11 +39,11 @@ independent reviews. See [provider setup](docs/providers.md#openrouter).
   ([Custom agents](docs/agents.md#custom-agents),
   [Custom workflows](docs/workflows.md#custom-workflows),
   [Glossary](docs/glossary.md)).
-- **CAD design.** Describe a part or an assembly; a CAD Builder writes
+- **Design a CAD part.** Describe a part or an assembly; a CAD Builder writes
   parametric source, Haskap's CAD check measures it and a CAD Reviewer looks at
-  it in 3D ([CAD design](docs/workflows.md#cad-design)). `./setup.sh` installs
+  it in 3D ([Design a CAD part](docs/workflows.md#cad-design)). `./setup.sh` installs
   the CAD tools with the rest of Haskap.
-- **Independent review of every change.** Reviewers on other model families and
+- **Review independently of every change.** Reviewers on other model families and
   deterministic checks (tests, scope, protected files, secrets) judge each
   candidate. Haskap adds them to every workflow that makes a change.
 - **You decide what reaches Git.** You read the exact change, request changes

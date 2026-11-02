@@ -88,7 +88,7 @@ class CriterionEvidenceOut(BaseModel):
                     "was delegated as the plan requires. records:review: independent review "
                     "(scope final for the finished change, each_milestone only when the plan "
                     "reviews every milestone). records:replication: results replicated by the "
-                    "plan's replication step. records:cad_review: in a CAD design plan, a "
+                    "plan's replication step. records:cad_review: in a Design a CAD part plan, a "
                     "visual fact of the model (a shape, a feature's form) that only the CAD "
                     "Reviewer's 3D review can show; it counts only when the reviewer states it "
                     "met, and is shown as reviewer-judged, not measured. review_only: the last "
@@ -169,7 +169,7 @@ class TicketOut(BaseModel):
                     "score each candidate. Null otherwise.")
     rubric: str = Field(
         default="",
-        description="Quality refinement only: the path of an existing rubric file (YAML with "
+        description="Refine against a rubric only: the path of an existing rubric file (YAML with "
                     "criteria) the work is judged against. Empty otherwise.")
     criteria_evidence: list[CriterionEvidenceOut] = Field(
         default_factory=list,
@@ -267,6 +267,95 @@ class StepPlanOut(BaseModel):
                                                   "the work back, 0 to 3.")
 
 
+# Task Planner output: a setup nested inside one plan option. This is deliberately not a
+# recursive SetupOut reference: recursion would replace SetupOut's root JSON schema with a $ref,
+# which existing schema consumers do not expect. The two models have the same setup fields.
+class PlanSetupOut(BaseModel):
+    """A complete setup proposed for one plan option."""
+
+    stack: list[str] = Field(
+        default_factory=list,
+        description="The plan as workflows from the WORKFLOWS section, by id, in the order "
+                    "their work depends on (for example prepare, implement), with the parts "
+                    "of the options you turn on (for example test-design). Every role of a "
+                    "workflow you choose takes part; choose only workflows that help this "
+                    "task.")
+    builders: int = Field(default=1, description="How many builders, 1 or 2 (2 only when two "
+                                                 "different approaches are worth building).")
+    delegation: bool = Field(
+        default=False,
+        description="Whether agents should be allowed to ask for help on separable parts.")
+    delegation_why: str = Field(default="", description="One sentence: why or why not.")
+    leads: list[LeadOut] = Field(
+        default_factory=list,
+        description="Which team members should lead helpers, and the kinds of helper under "
+                    "each. Empty when no one should (a small or tightly coupled task).")
+    delegation_limits: DelegationLimitsOut | None = Field(
+        default=None,
+        description="How deep and wide delegation may go. Omit for the usual limits.")
+    verification: list[str] = Field(
+        default_factory=list,
+        description="What would show the change works, in plain words (for example: a "
+                    "regression test for the reported case; using the page in a browser).")
+    needs: list[str] = Field(
+        default_factory=list,
+        description="Capabilities the work needs from models: 'vision' when screenshots or "
+                    "images matter, 'long_context' for very large inputs. Empty otherwise.")
+    search_required: bool = Field(
+        default=False,
+        description="True when the task cannot be done well without searching the web: "
+                    "external discovery (what others have published, which libraries or "
+                    "standards exist) or current information (recent releases, prices, "
+                    "news). Reading the repository or a URL the person gave is not search. "
+                    "Haskap then refuses to start without a search connection rather than "
+                    "researching from the repository alone.")
+    search: SearchPlanOut | None = Field(
+        default=None,
+        description="Whether agents whose Web search is Auto search in this task, and "
+                    "which. Omit only when unsure; search_required true implies use true.")
+    rounds: int = Field(default=2, description="Revision rounds worth allowing, 1 to 4.")
+    allowance_usd: float = Field(
+        default=0.0, description="A suggested API allowance in US dollars, or 0 for the default. "
+                                 "A person decides the real one.")
+    continuation: str = Field(
+        default="ask",
+        description="When an agent's models are used up: 'ask' (pause and ask) or 'wait' "
+                    "(save the work and resume when the provider says the limit resets).")
+    explanation: str = Field(
+        default="", description="Two or three short sentences on the important choices.")
+    request_limit: int = Field(
+        default=0, description="A ceiling on the run's model requests that the person asked "
+                               "for (for example 'keep it under 40 requests' gives 40); 0 when "
+                               "they asked for none. Haskap never raises a limit from this.")
+    requirements: RequirementsOut | None = Field(
+        default=None, description="What the work asks of models. Omit when unsure.")
+    steps: list[StepPlanOut] = Field(
+        default_factory=list,
+        description="Only to propose a workflow made agent by agent from the AGENTS FOR STEPS "
+                    "section (leave stack empty then): its steps in order. Empty otherwise.")
+
+
+# Task Planner output: one titled way to run the task. Its option-only setup type makes nesting
+# more options impossible while keeping SetupOut's established JSON schema flat.
+class PlanOptionOut(BaseModel):
+    """One plan choice, with a short label and when it is the better fit."""
+
+    title: str = Field(min_length=1, max_length=80,
+                       description="A short title for this plan option.")
+    when: str = Field(min_length=1, max_length=240,
+                      description="One sentence saying when to choose this option.")
+    setup: PlanSetupOut = Field(description="The complete setup for this option.")
+
+    @field_validator("setup", mode="before")
+    @classmethod
+    def _no_nested_options(cls, v):
+        if (isinstance(v, dict) and v.get("options")) or getattr(v, "options", None):
+            raise ValueError("an option's setup cannot contain more options")
+        if isinstance(v, BaseModel):
+            return v.model_dump(exclude={"options"})
+        return v
+
+
 # Task Planner output: the recommended setup a person edits on the setup page.
 class SetupOut(BaseModel):
     """The Task Planner's recommended setup for an accepted task: a proposal
@@ -338,6 +427,12 @@ class SetupOut(BaseModel):
         default_factory=list,
         description="Only to propose a workflow made agent by agent from the AGENTS FOR STEPS "
                     "section (leave stack empty then): its steps in order. Empty otherwise.")
+    options: list[PlanOptionOut] = Field(
+        default_factory=list, max_length=3,
+        description="One to three titled setups when ready: exactly one for a clear small task "
+                    "(repeat the recommended setup here), otherwise only genuinely different "
+                    "trade-offs. The top-level setup stays the recommended fallback. Empty for "
+                    "older-style single-plan answers. Do not nest options inside an option.")
 
 
 # Task Planner output: one item of PROJECT CONTEXT (or of the project_context tool's answer)

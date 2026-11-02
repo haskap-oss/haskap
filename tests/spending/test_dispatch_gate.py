@@ -426,9 +426,9 @@ def _search_case(tmp_path, monkeypatch, web, sent, *, glob, profile, run_mode, a
         apply_now()
     native = len(sent) - before_native
     paid = sum(1 for s in web.seen if s["path"].endswith("/tools/search")) - before_paid
-    # The rules: Settings off, the run disabled or the profile Off prohibit it
-    # (a helper never has more than its lead); required never overrides that.
-    permitted = glob and run_mode != "disable" and profile != "off"
+    # The run disabled or the profile Off prohibits it (a helper never has more than
+    # its lead); the retired global switch is ignored and required never overrides that.
+    permitted = run_mode != "disable" and profile != "off"
     if route_kind == "paid":
         allowed = permitted and state == "approved"
     else:

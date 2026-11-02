@@ -1,16 +1,16 @@
 # harness/ui/search_settings_view.py
-# Purpose: Builds and saves the Settings > Web search page data, each agent profile's Web search setting and a built-in profile's Network in commands.
+# Purpose: Builds and saves Web search and shared per-profile agent settings.
 # Used by: harness.ui.server.
 #
 # Settings > Web search and each agent profile's Web search setting, as the pages show
-# them. GET /api/web-search (view) returns the global switch, the preferred fallback
-# search connection (Automatic or a subscription's search, each with whether it can be
-# chosen now), the search limit per run, Strict search limits, paid search, and every
-# agent profile's setting (Auto, On, Off) with whether its role has web tools at all.
-# POST /api/web-search saves the settings, POST /api/web-search/profile one profile's
-# setting and POST /api/web-search/network a built-in profile's Network in commands, all
-# through harness.runtime.search_settings. Nothing here sends a request to
-# a provider or starts a search.
+# them. GET /api/web-search (view) returns the preferred fallback search connection
+# (Automatic or a subscription's search, each with whether it can be chosen now), the search
+# limit per run, Strict search limits, paid search, and every agent profile's setting
+# (Auto, On, Off) with whether its role has web tools at all. The retired global switch is
+# neither returned nor read.
+# POST /api/web-search saves the settings, POST /api/web-search/profile one profile's Web search,
+# and POST /api/agent-settings/profile a built-in profile's other shared settings, all through
+# harness.runtime.search_settings. Nothing here sends a request to a provider or starts a search.
 
 from __future__ import annotations
 
@@ -102,12 +102,9 @@ def save_profile(body) -> tuple[int, dict]:
     return (200 if out["ok"] else 400), out
 
 
-# Saves one built-in profile's Network in commands for POST /api/web-search/network
-# ("profile", "on") through search_settings.save_network.
-# Returns: (200, result) when saved; (400, result) for a profile that cannot have it or a value
-#   that is not on or off.
-# Side effects: Writes the search settings file.
-def save_network(body) -> tuple[int, dict]:
+# Saves one built-in profile's Communication, Interrupts and Downloads for POST
+# /api/agent-settings/profile ("profile", "values"); invalid input writes nothing.
+def save_profile_settings(body) -> tuple[int, dict]:
     body = body if isinstance(body, dict) else {}
-    out = search_settings.save_network(str(body.get("profile") or ""), body.get("on"))
+    out = search_settings.save_profile_settings(str(body.get("profile") or ""), body.get("values"))
     return (200 if out["ok"] else 400), out

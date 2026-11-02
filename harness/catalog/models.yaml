@@ -184,6 +184,8 @@ routes:
   openrouter:
     billing: pay_as_you_go
     overage: per token, within the approved Haskap API allowance and pinned provider price ceiling
+    # A router: it serves several families, so the family is each model's own
+    # (harness.providers.family_of), never the router's.
     family: ''
     runtime: haskap
     images: image input sent by Haskap through Chat Completions
@@ -193,7 +195,9 @@ routes:
     compaction:
       native: Haskap condenses history before the model context window
       threshold: documented
-      controls: []
+      controls:
+        - {setting: "Haskap's condenser (masking window per model)", documented: true, effective: true,
+           does: "Haskap's own: condenses before the model's window"}
     output:
       setting: max_tokens
       kind: hard

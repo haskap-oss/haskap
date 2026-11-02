@@ -320,7 +320,7 @@ What a finished ticket needs:
     `tests` for behaviour (scope `suite` when it is the whole suite passing,
     "pytest -q passes"); `measure` for a number the evaluator measures
     (with its `metric`); `cad_check` for a fact of a CAD model Haskap's CAD
-    check measures (CAD design only); `records:protected` for inputs that stay unchanged,
+    check measures (Design a CAD part only); `records:protected` for inputs that stay unchanged,
     naming them in `paths` (each listed in `protected_files`: "the benchmark,
     its data and tests stay as supplied" names the benchmark's files and
     folders); `records:scope` for "only these files change" (the files in
@@ -681,7 +681,8 @@ def _specialist_body(role: Role) -> str:
     from harness import catalog
 
     for p in catalog.catalog().profiles.values():
-        if (p.exec.specialist or role is Role.EVALUATOR) and p.role == role.value:
+        if (p.exec.specialist or role in (Role.EVALUATOR, Role.RISK_CHECKER)) \
+                and p.role == role.value:
             return p.instructions.strip()
     raise KeyError(f"no instructions for role {role.value!r}")
 
@@ -769,6 +770,13 @@ REPAIR_DEPENDENCY_NOTE = (
     "may be refused.\n")
 
 
+DOWNLOAD_DIRECTIVE = """RECORDED DOWNLOADS
+
+For external data you will cite, use the download tool when it is available instead of an
+unrecorded command download. Cite its dl-* record in results, figures and papers. Terminal
+commands record connection hosts and hashes of new files, but HTTPS hides their URLs."""
+
+
 # Assembles the full system prompt for a role: UNTRUSTED_CONTENT_DIRECTIVE, then
 # STRUCTURED_OUTPUT_DIRECTIVE, then the role's own text (from _ROLE_PROMPTS, else its
 # catalogue profile), with RUN_PYTHON_DIRECTIVE, DEPENDENCY_DIRECTIVE and AUTHORING_POLICY
@@ -779,6 +787,8 @@ REPAIR_DEPENDENCY_NOTE = (
 # Errors: KeyError through _specialist_body for a role with no prompt anywhere.
 def system_prompt(role: Role, *, addition: str = "") -> str:
     body = _ROLE_PROMPTS.get(role) or _specialist_body(role)
+    if role is not Role.RISK_CHECKER:
+        body = f"{body}\n\n{DOWNLOAD_DIRECTIVE}"
     if role in TERMINAL_ROLES:
         body = f"{body}\n\n{RUN_PYTHON_DIRECTIVE}"
     if role in DEPENDENCY_ROLES:

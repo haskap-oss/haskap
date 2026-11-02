@@ -1,7 +1,7 @@
 # Model providers
 
 Haskap runs its agents on the models of the providers you connect in
-**Settings > Model providers**. Each provider has one card. A card holds one or
+**Settings → Models & usage → Model providers**. Each provider has one card. A card holds one or
 two connections. Each connection has its own credential, its own billing and
 its own **Use this connection** switch, and one connection never changes
 another.
@@ -57,7 +57,7 @@ key at the provider.
 
 ## OpenRouter
 
-Open **Settings → Model providers → OpenRouter**, save your API key, then
+Open **Settings → Models & usage → Model providers → OpenRouter**, save your API key, then
 check the connection. Make keys at [OpenRouter](https://openrouter.ai/settings/keys).
 This connector is shared by the Linux, macOS and Windows desktop backends;
 it requires no provider CLI. A Mac connector does not enable the unfinished

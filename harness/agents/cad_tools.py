@@ -44,8 +44,8 @@ DEFAULT_EXPORT = "cad/export"
 MAX_CALLS = 60
 
 _SOURCE_HELP = ("The model's source: a Python file in your working copy, relative to it or "
-                f"absolute inside it (default {DEFAULT_SOURCE}). It uses smlibpy and ends with PARTS = [part, ...], "
-                "each part named with .named(\"...\"); optional PARAMS (dict), UNITS (\"mm\") "
+                f"absolute inside it (default {DEFAULT_SOURCE}). It uses build123d and ends with PARTS = [part, ...], "
+                "each part named with .label = \"...\"; optional PARAMS (dict), UNITS (\"mm\") "
                 "and ASSEMBLY = {\"name\": ..., \"parent\": {part: parent}}.")
 
 
@@ -182,7 +182,7 @@ class CadRunExecutor(_CadExecutor):
 
 _RUN_DESCRIPTION = """Run your CAD model's source and get each part's exact facts.
 
-The source runs in a separate confined process with the CAD kernel (smlibpy on SMLib): no
+The source runs in a separate confined process with the CAD kernel (build123d on OCCT/OCP): no
 network, CPU, memory and time limits, and it can write nothing in your working copy. You get,
 per part: valid solid or not, number of solids, volume, area, bounding box, holes found
 (cylindrical faces with the material outside). Run it after every change to the source."""
@@ -275,9 +275,10 @@ def _replaceable(target: Path, source: PurePosixPath, folder: PurePosixPath) -> 
 _EXPORT_DESCRIPTION = """Export your CAD model into your working copy.
 
 Runs the source (confined, as cad_run does) and writes, into the folder you name: one STEP
-file per part (parts/<name>.step), all parts as named bodies in assembly.step, and
-assembly.json (parts, parent, transform, units, the source's sha256). Nothing else: STEP is
-the only model format. The folder is replaced whole."""
+file per part (parts/<name>.step), all parts as named bodies in assembly.step,
+assembly.json (parts, parent, transform, units, the source's sha256), and a parameter-linked
+engineering drawing as drawing.svg and drawing.pdf. STEP is the only interchange model format.
+The folder is replaced whole."""
 
 
 # Registers the export tool with the SDK.

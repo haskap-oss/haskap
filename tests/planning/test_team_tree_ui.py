@@ -770,7 +770,7 @@ def test_the_exhaustion_choice_is_a_run_level_setting(world, tmp_path):
 
 # --------------------------------------------------------------- vision recovery
 
-# A change checked by the visual inspector (it reads the screenshots): Browser validation with
+# A change checked by the visual inspector (it reads the screenshots): Test in a browser with
 # its appearance option.
 VISION_STACK = ["prepare", "implement", "browser-validation", "browser-screenshots",
                 "independent-review"]
@@ -808,7 +808,7 @@ def test_vision_recovery_is_one_message_that_tells_not_connected_from_not_permit
 
     said = resolve.vision_recovery(accounts.routes())
     assert none["n"] == 1 and none["state"] == said["state"] == "no_credentials", none
-    assert any(h.startswith("#settings/providers/") for h in none["links"])
+    assert any(h.startswith("#settings/models/") for h in none["links"])
     assert body.count(said["message"]) == 1, "one message, not one per role"
     # An Anthropic key that exists but is turned off is a different message.
     _connect(world, "anthropic")
@@ -823,7 +823,7 @@ def test_vision_recovery_is_one_message_that_tells_not_connected_from_not_permit
         page.close()
     said = resolve.vision_recovery(accounts.routes())
     assert off["n"] == 1 and off["state"] == said["state"] == "not_permitted", off
-    assert off["links"] == ["#settings/providers/anthropic"], off
+    assert off["links"] == ["#settings/models/anthropic"], off
     assert body.count(said["message"]) == 1, "one message, not one per role"
 
 

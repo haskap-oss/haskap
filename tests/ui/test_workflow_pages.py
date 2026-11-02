@@ -46,7 +46,7 @@ INERT = """
   return {
     pointer: all.filter(e => getComputedStyle(e).cursor === 'pointer' && !acts(e) && !e.closest('a,button,label'))
                 .map(e => e.tagName + '.' + e.className),
-    tabbable: all.filter(e => e.tabIndex >= 0 && !acts(e)).map(e => e.tagName + '#' + e.id),
+    tabbable: all.filter(e => e.tabIndex >= 0 && !acts(e) && !e.matches('[data-part=agent-setting]')).map(e => e.tagName + '#' + e.id),
     buttons: [...root.querySelectorAll('button')].filter(b => !b.onclick && b.type !== 'submit').map(b => b.textContent),
     // The Workflows list's search and category filter (#workflow-filters) only filter the cards.
     radios: [...root.querySelectorAll('[role=radio],[role=radiogroup],input,select')].filter(e => !e.closest('#workflow-filters')).length,
@@ -120,13 +120,13 @@ def test_browsing_workflows_describes_them_and_changes_nothing(journey, tmp_path
         assert not page.errors, page.errors
     finally:
         page.close()
-    # The workflows are workflow blueprints and Haskap's workflows made agent by agent, in the
-    # order of the page's categories (harness/catalog/library.yaml).
+    # The workflows are workflow blueprints and Haskap's workflows made agent by agent, each once
+    # (harness/catalog/library.yaml; their order is test_workflow_sections_ui's).
     from harness.workflow import blueprints
 
     order = [t["id"] for c in blueprints.library_categories()
              for t in c["workflows"] + c["steps_workflows"]]
-    assert [c["id"] for c in cards] == [f"wcard-{x}" for x in order]
+    assert sorted(c["id"] for c in cards) == sorted(f"wcard-{x}" for x in order)
     for c in cards:
         # The card describes; its two actions read its workflow and draw its graph.
         assert c["controls"] == ["View workflow", "View graph"], c
@@ -153,7 +153,7 @@ def test_browsing_workflows_describes_them_and_changes_nothing(journey, tmp_path
     assert detail["conditional"] == [steps["document"]["text"]], detail["conditional"]
     assert detail["when"] == ["document"], detail["when"]
     assert "Produces" in detail["text"] and "Candidate" in detail["text"]
-    # Implementation lists its builder first (its Lead Builder with Use helpers after it);
+    # Build lists its builder first (its Lead Builder with Use helpers after it);
     # there are no optional roles.
     assert web["builders"].startswith("Builder\n1 builder, or up to 2 in a task’s setup") and web["tags"] == 0
     assert web["optional"] == [] and web["use"] is False, "opened without a task: nothing to add to"
@@ -194,13 +194,13 @@ def test_adding_a_component_changes_the_task_it_was_opened_for_and_no_other(jour
         assert not page.errors, page.errors
     finally:
         page.close()
-    usual = ["prepare", "implement"]      # (Haskap's independent reviews have no row or card)
+    usual = ["prepare", "implement", "independent-review"]
     # The cards marked as in the task, in the page's category order.
     assert before == usual and sorted(listing) == sorted(f"wcard-{x}" for x in usual)
     assert same.startswith("This task’s workflow includes it."), same
     # Placed where it runs, after the implementation.
-    assert after == {"notice": "Browser validation was added to the workflow. The team below is for it.",
-                     "rows": ["prepare", "implement", "browser-validation"]}
+    assert after == {"notice": "Test in a browser was added to the workflow. The team below is for it.",
+                     "rows": ["prepare", "implement", "browser-validation", "independent-review"]}
     assert other == {"rows": usual, "notice": False}, "the other task is unchanged"
 
 
@@ -223,9 +223,9 @@ def test_help_works_by_keyboard_at_each_width(journey, tmp_path, width, height):
         help_inert = page.js(INERT)
         if SHOTS.name:
             page.shot(SHOTS / f"help-{width}.png")
-        page.js("document.querySelector('#help-providers a[href=\"#settings/providers\"]').focus(); return 1")
+        page.js("document.querySelector('#help-providers a[href=\"#settings/models\"]').focus(); return 1")
         page.press("Enter")
-        landed = page.js("await until(() => location.hash === '#settings/providers'"
+        landed = page.js("await until(() => location.hash === '#settings/models'"
                          " && document.getElementById('settings-heading'), 15000); return location.hash")
         assert not page.errors, page.errors
     finally:
@@ -234,7 +234,7 @@ def test_help_works_by_keyboard_at_each_width(journey, tmp_path, width, height):
     # Help shows the topic asked for, with its questions.
     assert helped["current"] == "page" and {"help-providers", "help-provider-claude-code"} <= set(helped["questions"])
     assert help_inert["details"] == 0 and help_inert["pointer"] == [], help_inert
-    assert landed == "#settings/providers"
+    assert landed == "#settings/models"
 
 
 # Z.ai documents no way to read the account's automatic recharge, so the GLM card's one
@@ -248,7 +248,7 @@ def test_the_glm_card_keeps_its_disclosures_short_and_never_shows_a_key(journey,
     _call(journey, "POST", "/api/providers/glm-coding/key", {"key": key})
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#settings/providers/glm-coding';"
+        page.js("location.hash = '#settings/models/glm-coding';"
                 " await until(() => document.getElementById('learn-more-glm-coding'), 15000); return 1")
         warning = page.js("return document.getElementById('warning-glm-coding').innerText")
         card = page.js("return document.getElementById('route-glm-coding').innerText")
@@ -275,7 +275,7 @@ def test_the_kimi_warning_is_one_line_with_no_link_and_asks_nothing(journey, tmp
     _call(journey, "POST", "/api/providers/kimi-code/key", {"key": "sk-kimi-code-test-key-00000001"})
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#settings/providers/kimi-code';"
+        page.js("location.hash = '#settings/models/kimi-code';"
                 " await until(() => document.getElementById('warning-kimi-code'), 15000); return 1")
         seen = page.js("""const c = document.getElementById('route-kimi-code'),
                 w = document.getElementById('warning-kimi-code');

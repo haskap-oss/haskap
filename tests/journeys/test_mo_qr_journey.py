@@ -1,5 +1,5 @@
 # tests/journeys/test_mo_qr_journey.py
-# Purpose: Runs Measured optimization then Quality refinement, which keeps the fixed
+# Purpose: Runs Improve a measured result then Refine against a rubric, which keeps the fixed
 #   evaluator, as a real sandboxed run on local stand-ins
 #   (tests/support/mo_qr_journeys.py).
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -50,7 +50,7 @@ def test_the_optimised_candidate_is_refined_and_must_keep_its_speed(journey):
     # The slower revision: re-measured with the kept evaluator, missed the
     # target, blocked and sent back with what was measured.
     missed = [f for f in _events(run_dir, "ledger_finding")
-              if f["detail"].startswith("The fixed evaluator kept from Measured optimization")]
+              if f["detail"].startswith("The fixed evaluator kept from Improve a measured result")]
     assert missed and missed[0]["blocking"] and "misses the target 0.02" in missed[0]["detail"]
     assert len(journey["revisions"]) == 2
     assert "THE FIXED EVALUATOR STILL APPLIES" in journey["revisions"][0]

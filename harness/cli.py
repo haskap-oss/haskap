@@ -340,9 +340,11 @@ def cmd_resume(args: argparse.Namespace) -> int:
     if revising:
         from harness.record.revision import shown_number
 
-        print(f"revising {args.resumed_from}'s candidate as Revision "
-              f"{shown_number(args.revision_info['revision'])}: its first round starts from commit "
-              f"{args.revision_info['baseline']['commit'][:12]}")
+        baseline = args.revision_info["baseline"]
+        start = f": its first round starts from commit {baseline['commit'][:12]}" \
+            if baseline.get("commit") else " with the recorded result and Preview notes"
+        print(f"revising {args.resumed_from}'s result as Revision "
+              f"{shown_number(args.revision_info['revision'])}{start}")
     else:
         print(f"resuming {args.resumed_from}: completed, recorded calls can be reused when "
               "their replay identity matches; interrupted calls may run and cost again")
@@ -352,7 +354,7 @@ def cmd_resume(args: argparse.Namespace) -> int:
 # Prepares `harness resume --revision REQUEST_ID`: the request in origin_dir's revision
 # journal (harness.record.revision) must be one this new run was started for
 # (revision_started naming args.new_run_id), with a checked plan, of a run that ended with a
-# candidate awaiting approval, made by the build workflow.
+# candidate awaiting approval or a viewable result awaiting Person review.
 # Returns: Why the revision cannot start, or "".
 # Side effects: Sets args.revision_info (revision.CURRENT's value, with the plan, the
 #   baseline and the builder's instructions).
@@ -371,10 +373,11 @@ def _revision_setup(args, origin_dir: Path, records: list[dict], config) -> str:
         return ("this revision request was not started for this run "
                 f"({req['phase'].replace('_', ' ')})")
     outcomes = [e.get("status") for e in records if e.get("event") == "ticket_outcome"]
-    if not outcomes or outcomes[-1] not in ("awaiting_approval", "ready_for_pr"):
-        return "it has no candidate awaiting approval to revise"
-    if any(e.get("event") in ("loop_started", "loop_decision", "loop_outcome") for e in records) \
-            and not _agent_steps(origin_dir):
+    if not outcomes or outcomes[-1] not in ("awaiting_approval", "ready_for_pr", "awaiting_review"):
+        return "it has no reviewed result waiting for a decision to revise"
+    report = outcomes[-1] == "awaiting_review"
+    if not report and any(e.get("event") in ("loop_started", "loop_decision", "loop_outcome")
+                          for e in records) and not _agent_steps(origin_dir):
         # A workflow made agent by agent revises its candidate on the loop engine (its first
         # work step builds on the reviewed candidate); the other loops cannot yet.
         return "a loop workflow's candidate cannot be revised this way yet"
@@ -391,7 +394,7 @@ def _revision_setup(args, origin_dir: Path, records: list[dict], config) -> str:
     if problems:
         return "its revision plan does not pass Haskap's checks: " + "; ".join(problems)
     cand = dict(req.get("candidate") or {})
-    if not cand.get("commit") or not cand.get("tree"):
+    if not report and (not cand.get("commit") or not cand.get("tree")):
         return "the reviewed candidate's commit and tree are not on record"
     args.revision_info = _revision_info(origin_dir, records, req, plan, facts)
     return ""
@@ -413,20 +416,39 @@ def _step_answer(args, origin_dir: Path, outcomes: list) -> str:
     if ask is None or not outcomes or outcomes[-1] != "blocked_external":
         return "it did not stop for a question of one of its steps"
     args.step_answer = {"step": ask["step"], "label": ask["label"],
-                        "question": ask["question"], "answer": text}
+                        "question": ask["question"], "answer": text,
+                        "request_id": str(ask.get("request_id") or ""),
+                        "legacy": bool(ask.get("legacy"))}
     return ""
 
 
-# Returns: The task's notes with the person's answer to a step's question (args.step_answer)
-#   added as data for every step: "Answer to <step>'s question (<question>): <answer>"; notes
-#   unchanged without one.
+# Returns: The task's notes with the person's answer to a legacy step's question
+#   (args.step_answer); a tool question's answer goes only to its own conversation.
 def _with_answer(args, notes: str) -> str:
     a = getattr(args, "step_answer", None)
-    if not a:
+    if not a or (a.get("request_id") and not a.get("legacy")):
         return notes
     line = (f"Answer to {a['label']}'s question ({a['question']}), from the person: "
             f"{a['answer']}")
     return (notes.rstrip() + "\n\n" + line) if notes.strip() else line
+
+
+# Records a generic step answer in the new run, never in the sealed origin. The exact request
+# travels with it so replay finds the decision and its one-time application in this run's journal.
+def _record_step_answer(args, origin_dir: Path, new_dir: Path) -> None:
+    answer = getattr(args, "step_answer", None)
+    if not answer or not answer.get("request_id"):
+        return
+    from harness.record import interruptions, jsonl
+
+    made = interruptions.request_for(origin_dir, answer["request_id"])
+    if made is None:
+        raise interruptions.InterruptionError("the person request is no longer on record")
+    jsonl.append(Path(new_dir) / interruptions.FILE, made)
+    interruptions.decide(Path(new_dir), request_id=answer["request_id"],
+                         request_sha256=answer.get("request_sha256") or made["request_sha256"],
+                         action="answered",
+                         key=f"cli-answer-{answer['request_id']}", answer=answer["answer"], by="person")
 
 
 # Returns: Whether the run in run_dir ran a workflow made agent by agent (its saved
@@ -467,7 +489,8 @@ def _revision_info(origin_dir: Path, records: list[dict], req: dict, plan: dict,
             "plan": plan, "plan_sha256": req.get("plan_sha256") or rev.plan_sha256(plan),
             "ticket_path": req.get("ticket_path") or "",
             "ticket_sha256": req.get("ticket_sha256") or "",
-            "instructions": rev.instructions(plan, req["feedback"], int(req["revision"])),
+            "instructions": rev.instructions(plan, req["feedback"], int(req["revision"]),
+                                             facts.get("annotations") or ()),
             "findings": rev.findings_text(facts)}
 
 
@@ -486,6 +509,13 @@ def _revision_continued(args, origin_dir: Path) -> None:
     planned = next((e for e in rows if e.get("event") == "revision_planned"), {})
     plan = planned.get("plan") or {}
     base = dict(got.get("baseline") or {})
+    try:
+        parent_rows = rev.read(origin_dir.parent / str(got.get("parent_run_id") or ""))
+    except ValueError:
+        parent_rows = []
+    facts = next((r.get("facts") for r in reversed(parent_rows)
+                  if r.get("event") in ("revision_requested", "revision_facts")
+                  and r.get("request_id") == got.get("request_id") and r.get("facts")), {})
     args.revision_info = {
         "revision": int(got.get("revision") or 2), "parent_run_id": got.get("parent_run_id") or "",
         "request_id": got.get("request_id") or "", "feedback": got.get("feedback") or "",
@@ -494,7 +524,8 @@ def _revision_continued(args, origin_dir: Path) -> None:
         "ticket_path": planned.get("ticket_path") or "",
         "ticket_sha256": planned.get("ticket_sha256") or "",
         "instructions": rev.instructions(plan, got.get("feedback") or "",
-                                         int(got.get("revision") or 2)),
+                                         int(got.get("revision") or 2),
+                                         (facts or {}).get("annotations") or ()),
         "findings": str(base.get("findings") or ""), "continued": True}
 
 
@@ -1935,6 +1966,11 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
     metered = Metered(runs_root=Path(config.runs_root), run_id=run_id, ledger=ledger)
     audit, tracer = metered.audit, metered.tracer
     billing.audit = audit
+    from harness.record import lineage
+
+    resumed_from = str(getattr(args, "resumed_from", "") or "")
+    origin_dir = lineage.find(resumed_from, Path(config.runs_root)) if resumed_from else None
+    _record_step_answer(args, origin_dir or Path(config.runs_root) / resumed_from, audit.dir)
     prices_sha = prices_mod.pin(Path(config.runs_root) / run_id, snapshot)
     today = prices_mod.digest(list(snapshot.models) + list(snapshot.unpriced))
     # Saved once (exclusive create, never overwritten), before anything runs:
@@ -2024,6 +2060,13 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
         deadline_seconds=deadline.seconds,
         deadline_used_seconds=round(deadline.used_before, 1),
         features=sorted(run_build.FEATURES),
+        agent_settings=dict((definition or {}).get("parameters", {}).get(
+            "effective_agent_settings") or {}),
+        review_warnings=list((definition or {}).get("parameters", {}).get(
+            "review_warnings") or []),
+        plan_options=list((definition or {}).get("parameters", {}).get("plan_options") or []),
+        chosen_plan_option=int((definition or {}).get("parameters", {}).get(
+            "chosen_plan_option", -1)),
         # What each kind of check may reach, as now (a resume's too).
         **_network_record(),
     )
@@ -2342,7 +2385,10 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
         from harness.runtime import run_python
 
         if run_python.ensure(audit) is not None:
-            run_python.install_declared(copy.path, audit, tree_kind="working_copy")
+            run_python.install_declared(
+                copy.path, audit, tree_kind="working_copy",
+                approval=run_python.approval_for(config, config.builders[0].id,
+                                                 Path(config.runs_root) / run_id))
         # Probed again where it will run: a copy is a clone, so a gitignored
         # venv does not come with it. Still before any model call.
         return _unusable_target(config, allow_self=allow_self, where="the working copy")
@@ -2451,7 +2497,7 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
                     )
                     # Returns: The composed plan's research call (compare()) before its loops.
                     def loop_research(ticket=ticket):
-                        # A composed plan's Research and preparation, before its
+                        # A composed plan's Plan a change, before its
                         # loops (harness.loop.handoff): the build workflow's
                         # research call; its plan is handed to the first loop.
                         return compare(ticket=ticket, config=config, config_path=config_path,
@@ -2522,7 +2568,7 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
                         ))
                         approaches = offered
                     else:
-                        # A plan without Research and preparation: no research
+                        # A plan without Plan a change: no research
                         # call; the builder works from the task as written.
                         approaches = blueprint_run.task_as_written(ticket, audit)
                     stages = make_stages(
@@ -2551,7 +2597,7 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
                     # ticket to rewrite.
                     exit_code = 5
                 elif outcome.status not in ("ready_for_pr", "no_change_needed",
-                                            "awaiting_approval", "report_ready"):
+                                            "awaiting_approval", "awaiting_review", "report_ready"):
                     # Waiting for approval is not an escalation: the work is
                     # finished and every automated check passed.
                     exit_code = 2
@@ -2567,7 +2613,16 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
                     scope_stop,
                 )
 
-                if scope_stop(exc):
+                if getattr(exc, "scope", "") == "person":
+                    print(f"{ticket.id}: PAUSED FOR YOUR ANSWER: {exc}")
+                    if not getattr(exc, "recorded", False):
+                        conclude(audit, TicketOutcome(
+                            ticket_id=ticket.id, status="blocked_external",
+                            rounds_used=round_numbers.of_stop(
+                                exc, rounds_started(audit.entries(), ticket.id)),
+                            escalation=str(exc)))
+                    exit_code = 2
+                elif scope_stop(exc):
                     # Paused before sending: the run's request limit, or a call
                     # outside the resume's approved plan (request_limit).
                     print(f"{ticket.id}: PAUSED BEFORE SENDING: {exc}")
@@ -4685,6 +4740,9 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
     place = _copy_place(args, config, run_id, extra_rw)
     if place is not None:
         resume_copy_env = {**resume_copy_env, repo_copy.PLACE_ENV: str(place)}
+    from harness.sources import library as source_library
+
+    resume_copy_env = {**resume_copy_env, source_library.MOUNTS_ENV: source_library.handoff()}
     binds = sandbox.binds_for(config, harness_root=sandbox.HARNESS_ROOT,
                               tickets_root=Path(args.tickets_root), run_id=run_id,
                               extra_ro=[Path(args.config).resolve().parent, *extra_ro],
@@ -4970,11 +5028,13 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
     # harness.runtime.token_settings) and each agent's Context management
     # (harness.runtime.context_strategy), which the sandbox hides: handed to
     # every sandboxed command that may make a model request.
+    from harness.runtime import agent_profiles as _agent_profiles
     from harness.runtime import context_strategy as _ctx_settings
     from harness.runtime import token_settings as _tok_settings
 
     keys = {**keys, _tok_settings.ENV: _tok_settings.handoff(),
-            _ctx_settings.ENV: _ctx_settings.handoff()}
+            _ctx_settings.ENV: _ctx_settings.handoff(),
+            _agent_profiles.SPREAD_REVIEWERS_ENV: _agent_profiles.spread_reviewers_handoff()}
     if run_id:
         keys = {**keys, sandbox.RUN_ID_ENV: run_id, **resume_copy_env}
     if func in (cmd_spec, cmd_spec_turn):

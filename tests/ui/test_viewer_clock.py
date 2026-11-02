@@ -78,7 +78,7 @@ def test_the_page_sends_its_time_zone_with_every_api_call():
     from harness.ui import clock
 
     page = (ROOT / "harness" / "ui" / "index.html").read_text()
-    api = page[page.index("const api = async (p, o) => {"):page.index("const apiRaw = async (p, o) => {")]
+    api = page[page.index("let api = async (p, o) => {"):page.index("const apiRaw = async (p, o) => {")]
     api_raw = page[page.index("const apiRaw = async (p, o) => {"):page.index("const reachError")]
     assert f"'{clock.HEADER}': VIEWER_ZONE" in api, api
     assert f"'{clock.HEADER}': VIEWER_ZONE" in api_raw, api_raw

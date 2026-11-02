@@ -194,14 +194,15 @@ def test_the_library_cards_are_the_blueprints_each_showing_only_its_own_executed
         for s in shown:
             assert s["text"] in (words[s["id"]],
                                  "Haskap: " + words[s["id"]][:1].lower() + words[s["id"]][1:])
-    # Implementation's options are described with the agents they bring: a Lead Builder with
-    # its helpers for Use helpers, the test engineer for Write the tests first.
+    # Build's options are described with the agents they bring: a Lead Builder with
+    # its helpers for How builders work: As a team, the test engineer for Write tests first.
     by = {t["id"]: t for t in lib["workflows"]}
     opt = {(m["profile"], m["lead"]): m.get("option") for m in by["implement"]["team"]}
-    assert opt[("builder", "")] is None and opt[("builder", "lead-builder")] == "Use helpers"
-    assert opt[("builder-helper", "")] == "Use helpers"
-    assert opt[("test-engineer", "")] == "Write the tests first"
-    assert "Lead Builder (with Use helpers)" in by["implement"]["team_summary"]
+    assert opt[("builder", "")] is None
+    assert opt[("builder", "lead-builder")] == "How builders work: As a team"
+    assert opt[("builder-helper", "")] == "How builders work: As a team"
+    assert opt[("test-engineer", "")] == "Write tests first"
+    assert "Lead Builder (with How builders work: As a team)" in by["implement"]["team_summary"]
 
 
 # ---------------------------------------------------------------- descriptions
@@ -247,18 +248,24 @@ def test_descriptions_have_one_source_everywhere_they_are_shown():
             assert p["purpose"] == cat.variant(p["id"]).purpose
             continue
         assert p["purpose"] == cat.profile(p["id"]).purpose == setup[p["id"]]["purpose"]
-    bps = blueprints.blueprints()
+    bp = blueprints
+    bps = bp.blueprints()
     for t in lib["workflows"]:
         # A member reads as its responsibility in its blueprint, from the
         # blueprint's own definition (one source).
-        # (An option's member, from the definition of the part it adds.)
+        # (An option's member, from the definition of each part it adds or selects.)
         own = {}
-        for o in [None, *blueprints.OPTIONS.get(t["id"], ())]:
-            b = bps[o["part"] if o else t["id"]]
-            for r in b.roles:
-                own.setdefault((o and o["label"], r.profile, r.lead), r.responsibility)
-                own.update({(o and o["label"], h.profile, ""): h.responsibility
-                            for h in r.helpers})
+        for o in [None, *bp.OPTIONS.get(t["id"], ())]:
+            for part in (bp.option_parts(o) if o else [t["id"]]):
+                b = bps[part]
+                label = o and o["label"]
+                if o and o.get("choices"):
+                    choice = next(c for c in o["choices"] if c["part"] == part)
+                    label = f"{label}: {choice['label']}"
+                for r in b.roles:
+                    own.setdefault((label, r.profile, r.lead), r.responsibility)
+                    own.update({(label, h.profile, ""): h.responsibility
+                                for h in r.helpers})
         for m in t["team"]:
             assert m["purpose"] == own[(m.get("option"), m["profile"], m["lead"])], (t["id"], m)
     # The examples the product names, as the catalogue says them.

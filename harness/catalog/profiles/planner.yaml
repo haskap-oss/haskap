@@ -4,6 +4,9 @@ name: Objective splitter
 class: Plan
 group: Planning
 executor: planner
+web_search: auto
+communication: handoffs
+interrupts: silent
 purpose: Splits a command-line objective into separate tasks.
 useful_when: Command-line runs given an objective instead of a task file.
 runs: Not in runs started from a conversation.

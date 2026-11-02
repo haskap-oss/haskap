@@ -9,7 +9,7 @@ names, parents, units and transforms (identity, since the geometry is already pl
 keeps no construction history and no mates: the source is the parametric model.
 
 - Model each part in its own convenient frame (at the origin), then place it with a
-  transform: `Pos(x, y, z) * Rot(z=angle) * part` (read right to left: turn, then move).
+  transform: `Pos(x, y, z) * Rot(0, 0, angle) * part` (read right to left: turn, then move).
   `part.rotate(Axis(point, direction), angle)` turns about any axis, `part.moved(Location(...))`
   applies a stored placement.
 - Derive placements from PARAMS (a mate by numbers): the lid's z is the base height, the
@@ -22,7 +22,7 @@ keeps no construction history and no mates: the source is the parametric model.
   `distance`; parts that must touch have distance 0 and overlap 0.
 
 ```python
-from smlibpy import *
+from build123d import *
 
 PARAMS = dict(base_l=80.0, base_w=50.0, base_t=8.0, post_d=10.0, post_h=40.0, arm_l=60.0,
               arm_w=12.0, arm_t=6.0, arm_angle=30.0, pin_d=5.0, pin_clear=0.2, screw_d=4.0,
@@ -33,25 +33,31 @@ MIN = (Align.CENTER, Align.CENTER, Align.MIN)
 
 base = Box(P["base_l"], P["base_w"], P["base_t"], align=MIN)
 base -= GridLocations(P["screw_pitch_x"], 1, 2, 1) * Cylinder(P["screw_d"] / 2 + 0.2, 3 * P["base_t"])
-base = base.named("base")
+base.label = "base"
 
 post = Cylinder(P["post_d"] / 2, P["post_h"], align=MIN)
-post -= Pos(0, 0, P["post_h"] - 6) * Rot(x=90) * Cylinder(P["pin_d"] / 2 + P["pin_clear"], 2 * P["post_d"])
-post = post.translate(0, 0, P["base_t"]).named("post")
+post -= Pos(0, 0, P["post_h"] - 6) * Rot(90, 0, 0) * Cylinder(P["pin_d"] / 2 + P["pin_clear"], 2 * P["post_d"])
+post = post.translate((0, 0, P["base_t"]))
+post.label = "post"
 
 # the arm is made along +X at the origin, then turned about Y and moved to the pin axis
 arm = Box(P["arm_l"], P["arm_w"], P["arm_t"], align=(Align.MIN, Align.CENTER, Align.CENTER))
-arm -= Rot(x=90) * Cylinder(P["pin_d"] / 2 + P["pin_clear"], 2 * P["arm_w"])
+arm -= Rot(90, 0, 0) * Cylinder(P["pin_d"] / 2 + P["pin_clear"], 2 * P["arm_w"])
 pin_axis_z = P["base_t"] + P["post_h"] - 6
-arm_place = Pos(0, P["post_d"] / 2 + P["arm_w"] / 2 + 0.5, pin_axis_z) * Rot(y=-P["arm_angle"])
-arm = (arm_place * arm).named("arm")
+arm_place = Pos(0, P["post_d"] / 2 + P["arm_w"] / 2 + 0.5, pin_axis_z) * Rot(0, -P["arm_angle"], 0)
+arm = arm_place * arm
+arm.label = "arm"
 
-pin = (Pos(0, 0, pin_axis_z) * Rot(x=90) * Cylinder(P["pin_d"] / 2, 2 * P["post_d"] + 2 * P["arm_t"])).named("pin")
+pin = Pos(0, 0, pin_axis_z) * Rot(90, 0, 0) * Cylinder(P["pin_d"] / 2, 2 * P["post_d"] + 2 * P["arm_t"])
+pin.label = "pin"
 
 screws = []
 for i, x in enumerate((-P["screw_pitch_x"] / 2, P["screw_pitch_x"] / 2), 1):
-    s = Cylinder(P["screw_d"] / 2, P["screw_l"], align=MIN) + Cylinder(P["screw_d"], 3, align=MIN).translate(0, 0, P["screw_l"])
-    screws.append((Pos(x, 0, -4) * s).named(f"screw_{i}"))
+    shaft = Cylinder(P["screw_d"] / 2, P["screw_l"], align=MIN)
+    head = Cylinder(P["screw_d"], 3.2, align=MIN).translate((0, 0, P["screw_l"] - 0.2))
+    screw = Pos(x, 0, -4) * (shaft + head)
+    screw.label = f"screw_{i}"
+    screws.append(screw)
 
 PARTS = [base, post, arm, pin, *screws]
 ASSEMBLY = {"name": "pivot-stand",

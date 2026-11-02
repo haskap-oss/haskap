@@ -4,7 +4,7 @@
 #   harness.ui.troubleshooting.
 #
 # The workflows of one composed run (harness.loop.handoff) as the run page says them,
-# read from the run's own records only. A composed plan runs Research and preparation
+# read from the run's own records only. A composed plan runs Plan a change
 # once (when it has it), then each loop in order, each from what the one before handed
 # it (loop_handoff, recorded before the later loop starts); only the last loop's
 # verdict runs the shared reviews, browser and visual checks, the dependency check and
@@ -461,7 +461,7 @@ def latest_docs(run_dir: Path) -> list[dict]:
 
 
 # Returns: A candidate's lineage, as the Review tab says it: "descends from c3-increment
-#   (Long-horizon project)"; "" when no entry names a candidate.
+#   (Build in milestones)"; "" when no entry names a candidate.
 def lineage_words(entries: Iterable[Mapping]) -> str:
     last = None
     for e in entries or ():

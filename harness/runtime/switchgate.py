@@ -35,8 +35,8 @@ import hmac
 import json
 import os
 import signal
-import sys
 import socket
+import sys
 import tempfile
 import threading
 import time

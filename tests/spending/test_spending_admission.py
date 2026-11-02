@@ -1088,7 +1088,8 @@ def test_a_resume_whose_pinned_table_is_gone_is_refused(tmp_path, monkeypatch, c
 
 # Checks, in a child process with litellm's local cost map, that after use_prices
 # the cost the SDK compares with a call's ceiling is the pinned one (cache reads
-# and the long-context tier included) and model capabilities are unchanged or as
+# and the long-context tier included; a router's model at the rates its client
+# carries, never the direct provider's) and model capabilities are unchanged or as
 # the catalogue documents.
 def test_the_sdk_s_own_call_cost_comes_from_the_pinned_table(tmp_path):
     import os
@@ -1103,7 +1104,8 @@ from harness import providers
 from harness.catalog.enforcement import model_info
 from tests.support.probes import model_capabilities
 from harness.record import prices
-from harness.agents.roles import use_prices
+from harness.agents.roles import client_costs, use_prices
+from litellm.types.utils import CostPerToken, Usage
 snap = prices.snapshot_for(prices.configured().models)
 # The name the model client is given: Kimi's models are called through the
 # OpenAI client (openai/kimi-k3), the name litellm must price and describe.
@@ -1114,8 +1116,17 @@ before = litellm.cost_per_token(model="anthropic/claude-opus-5", prompt_tokens=1
 left = use_prices(snap)
 out = {"before_opus": sum(before), "left": left, "rows": []}
 for m, p in snap.models.items():
-    a, b = litellm.cost_per_token(model=name[m], prompt_tokens=300000, completion_tokens=1000,
-                                  cache_read_input_tokens=200000)
+    # A router's model is priced by the rates its client is built with (client_costs),
+    # from usage as Chat Completions reports it (cache reads inside prompt_tokens).
+    own = client_costs(m)
+    if own:
+        usage = Usage(prompt_tokens=300000, completion_tokens=1000, total_tokens=301000,
+                      prompt_tokens_details={"cached_tokens": 200000})
+        a, b = litellm.cost_per_token(model=name[m], prompt_tokens=300000, completion_tokens=1000,
+                                      usage_object=usage, custom_cost_per_token=CostPerToken(**own))
+    else:
+        a, b = litellm.cost_per_token(model=name[m], prompt_tokens=300000, completion_tokens=1000,
+                                      cache_read_input_tokens=200000)
     after = (litellm.supports_vision(name[m]), litellm.supports_function_calling(name[m]))
     # A model litellm knows keeps the capabilities it read; one it does not
     # gets the ones the catalogue records from the provider's documentation.

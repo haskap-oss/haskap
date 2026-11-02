@@ -259,11 +259,11 @@ def test_with_nothing_that_reads_images_connected_every_provider_that_could_is_l
     fix = resolve.vision_recovery(rts)
     assert fix["state"] == "no_credentials" and fix["capability"] == "vision"
     assert {link["anchor"] for link in fix["links"]} == {
-        f"#settings/providers/{c}" for c in {CARD_OF[i] for i in ("anthropic", "openai", "kimi")}}
+        f"#settings/models/{c}" for c in {CARD_OF[i] for i in ("anthropic", "openai", "kimi", "openrouter")}}
     assert len({link["anchor"] for link in fix["links"]}) == len(fix["links"])
     assert not any(link["anchor"].endswith("/glm") for link in fix["links"])
     # What the message tells to connect is every provider that serves such a model.
-    assert all(name in fix["message"] for name in ("Anthropic", "OpenAI", "Kimi"))
+    assert all(name in fix["message"] for name in ("Anthropic", "OpenAI", "Kimi", "OpenRouter"))
 
 
 # A Kimi connection turned off, at its balance limit, or with a rejected key is named as
@@ -273,7 +273,7 @@ def test_a_connection_that_is_off_or_at_a_limit_is_said_to_be_so_not_missing():
                                           permitted=False))
     fix = resolve.vision_recovery(off)
     assert fix["state"] == "not_permitted" and providers.registry()["kimi"].name in fix["message"]
-    assert [link["anchor"] for link in fix["links"]] == ["#settings/providers/kimi"]
+    assert [link["anchor"] for link in fix["links"]] == ["#settings/models/kimi"]
     assert not _can_read(off)
     limited = _routes(("glm-coding",), kimi=tw.route("kimi", "limited", "Kimi balance is used up."))
     fix = resolve.vision_recovery(limited)
@@ -281,7 +281,7 @@ def test_a_connection_that_is_off_or_at_a_limit_is_said_to_be_so_not_missing():
     rejected = _routes(("glm-coding",), kimi=tw.route("kimi", "rejected", "The Kimi key was rejected."))
     fix = resolve.vision_recovery(rejected)
     assert fix["state"] == "no_credentials" and "Reconnect" in fix["message"]
-    assert fix["links"][0]["anchor"] == "#settings/providers/kimi"
+    assert fix["links"][0]["anchor"] == "#settings/models/kimi"
 
 
 # A Kimi Code plan alone gives the Task Planner and the visual inspector the same
@@ -332,7 +332,7 @@ def test_the_setup_page_does_not_claim_nothing_reads_images_when_only_kimi_is_co
     out = get(ui, "/api/setup?stack=prepare,implement,browser-validation,browser-screenshots,independent-review")
     [miss] = [m for m in out["team"]["missing"] if m["profile"] == "visual-inspector"]
     assert miss["recovery"]["state"] == "not_permitted"
-    assert miss["recovery"]["links"][0]["anchor"] == "#settings/providers/kimi"
+    assert miss["recovery"]["links"][0]["anchor"] == "#settings/models/kimi"
     assert out["vision_recovery"] == miss["recovery"]
 
 

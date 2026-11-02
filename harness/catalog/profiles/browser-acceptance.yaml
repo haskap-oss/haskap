@@ -4,6 +4,9 @@ name: Browser acceptance
 class: Test
 group: Checks
 executor: specialist.browser_acceptance
+web_search: auto
+communication: handoffs
+interrupts: silent
 purpose: Runs browser interactions and assertions to check the feature against its acceptance criteria.
 useful_when: The task changes something a person sees or does in a web page.
 runs: Every candidate whose checks passed, every round.

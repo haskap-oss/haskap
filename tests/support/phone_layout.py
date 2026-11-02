@@ -59,16 +59,25 @@ for (const e of scope.querySelectorAll('*')) {
     out.wide.push([name(e), e.scrollWidth, e.clientWidth]);
 }
 const CONTROLS = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=menuitem]';
-const reach = e => {
-  e.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
-  // A link that wraps is several boxes: its first one is where a tap goes.
-  const r = e.getClientRects()[0], x = r.left + Math.min(r.width, W) / 2, y = r.top + r.height / 2;
+const at = (e, r) => {
+  const x = r.left + Math.min(r.width, W) / 2, y = r.top + r.height / 2;
   if (x < 0 || x > W || y < 0 || y > H) return 'off screen at ' + [Math.round(r.left), Math.round(r.top)];
   const hit = document.elementFromPoint(x, y);
   if (!hit) return 'nothing at its middle';
   if (hit === e || e.contains(hit) || (e.labels && [...e.labels].some(l => l.contains(hit))) || hit.contains(e)
       && getComputedStyle(e).opacity === '0') return '';
   return 'covered by ' + name(hit);
+};
+const reach = e => {
+  e.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+  // A link that wraps is several boxes: its first one is where a tap goes.
+  const why = at(e, e.getClientRects()[0]);
+  if (!why.startsWith('off screen')) return why;
+  // A control kept off screen until it has focus (the skip link) is reached by focusing it.
+  const was = document.activeElement; e.focus({preventScroll: true});
+  const focused = document.activeElement === e ? at(e, e.getClientRects()[0]) : why;
+  e.blur(); if (was && was !== e && was !== document.body && was.focus) was.focus({preventScroll: true});
+  return focused && why;
 };
 for (const e of scope.querySelectorAll(CONTROLS)) {
   if (!shown(e) || e.closest('[inert], [aria-hidden=true], .g-host svg')) continue;
@@ -89,8 +98,10 @@ return out;
 # Runs the in-page check (_CHECK) for the page's current state.
 # Returns: the findings as data: `page` (sideways overflow in pixels), `past`, `wide`,
 #   `unreachable`, `missing`, the open dialog's name and the number of controls checked; empty
-#   lists and page <= 0 when it fits.
+#   lists and page <= 0 when it fits. The page is told it has focus first, as a window a person
+#   uses does, so a control drawn only while focused (the skip link) is checked where it shows.
 def problems(page, required: tuple[str, ...] = ()) -> dict:
+    page.call("Emulation.setFocusEmulationEnabled", enabled=True)
     return page.js(_CHECK % json.dumps(list(required)))
 
 

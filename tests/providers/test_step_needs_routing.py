@@ -123,6 +123,7 @@ def test_web_search_off_holds_for_every_step(team_routes):
          "revisions": 0}]}
 
     # Settings as the person set them: Web search on or off, every profile On.
+    # The retired global switch is ignored; only the profile and run decide.
     def settings(enabled: bool):
         return SimpleNamespace(enabled=enabled, paid_enabled=False, limit_per_run=10,
                                fallback=False, strict=False, mode_of=lambda pid: "on")
@@ -131,7 +132,8 @@ def test_web_search_off_holds_for_every_step(team_routes):
     on = search_policy.compute(params, settings=settings(True))["agents"]
     assert on["step-s1"]["search"] is True
     off = search_policy.compute(params, settings=settings(False))["agents"]
-    assert not [a for a in off if off[a]["search"]] and off["step-s1"]["reason"] == "global_off"
+    assert [off[a]["search"] for a in off] == [True, True]
+    assert off["step-s1"]["reason"] == "profile_on" and off["step-s2"]["reason"] == "profile_on"
     params = cw.to_parameters({**rec, "settings": {"web_research": "off"}}, tw.config())
     off = search_policy.compute(params, settings=settings(True))["agents"]
     assert [off[s]["search"] for s in ("step-s1", "step-s2")] == [False, False]

@@ -1,10 +1,10 @@
 id: implement
 version: 1
 order: 30
-name: Implementation
+name: Build
 short: Build
-purpose: "One builder (or two, each from a different approach of the plan) implements the task in its own working copy and adds tests; each produces a candidate change."
-useful_when: "Any change, from a small fix to a large one. Option Use helpers: a Lead Builder splits the work among builder helpers (Implementation with helpers). Option Write the tests first: a test engineer writes the acceptance tests before anything is built (Implementation: tests first)."
+purpose: "One builder implements the task in its own working copy and adds tests, producing one candidate change."
+useful_when: "Small fixes and most changes. How builders work also offers As a team and Competing; Write tests first adds acceptance tests before building."
 workflows: [build]
 steps: [rounds, build, document]
 inputs:
@@ -29,9 +29,9 @@ checks:
 completion:
   - "Each builder returns a committed candidate, or says that no change is needed and why."
 revision: "When the review finds no eligible candidate, the builders work again in the next round from the coordinator's instructions, within the round limit."
-order_why: "Implementation comes after research and the tests written first, and before the checks and reviews of what it built."
+order_why: "Build comes after research and the tests written first, and before the checks and reviews of what it built."
 requires:
   - [independent-review]
 requires_why: "every change is reviewed independently before Haskap's final checks."
-excludes: [implement-delegated]
+excludes: [implement-delegated, implement-collaborate, implement-compete]
 excludes_why: "a stack has one implementation."

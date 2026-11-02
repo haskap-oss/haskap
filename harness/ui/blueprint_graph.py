@@ -73,23 +73,25 @@ def fragment_graph(bid: str, config, config_path) -> dict:
                  "bounds": ((g.get("stack") or {}).get("phases") or [{}])[0].get("bounds") or {}}
         return workflow_view.view(g, [phase], own=True)
     ids = bp.context_of(bid)
-    # A workflow with options is drawn with every option on, each option's cards dashed
-    # with its rule (_options).
+    # Boolean options are drawn on; a choices option previews its first non-default choice.
     opts = bp.OPTIONS.get(bid, ())
     for o in opts:
-        ids = bp.with_option(ids, bid, o["id"], True)
-    drawn = {bid} | {o["part"] for o in opts}
-    # A lead option's helpers are drawn as the lead's children (one of each).
-    children = {o["lead"][0]: [h.profile for h in bps[o["part"]].lead_role.helpers]
-                for o in opts if o.get("lead") and bps[o["part"]].lead_role is not None}
+        ids = bp.with_option(ids, bid, o["id"], o["choices"][1]["id"] if o.get("choices") else True)
+    ids, _ = bp.repair(ids)
+    drawn = {bid} | {bp.selected_part(o, ids) for o in opts}
+    lead_choices = [(o["lead"][0], o["lead"][1], o["part"]) for o in opts if o.get("lead")]
+    for o in opts:
+        role = bps[bp.selected_part(o, ids)].lead_role if o.get("choices") else None
+        if role is not None and role.lead:
+            lead_choices.append((role.profile, role.lead, bp.selected_part(o, ids)))
+    children = {base: [h.profile for h in bps[part].lead_role.helpers]
+                for base, _lead, part in lead_choices}
     params = v4.build_parameters(config, ids, children=children or None)
     # Drawn whether or not a helper's profile is saved here: one card per helper role.
-    for o in opts:
-        if not o.get("lead"):
-            continue
+    for base, lead_profile, _part in lead_choices:
         lead = next((aid for aid, a in params["agents"].items()
-                     if a.get("profile") == o["lead"][1] and not a.get("parent")), None)
-        for kid in children.get(o["lead"][0], ()):
+                     if a.get("profile") == lead_profile and not a.get("parent")), None)
+        for kid in children.get(base, ()):
             if lead and not any(a.get("parent") == lead and a.get("profile") == kid
                                 for a in params["agents"].values()):
                 params["agents"][agents.child_id(lead, kid, params["agents"])] = {
@@ -132,10 +134,10 @@ def fragment_graph(bid: str, config, config_path) -> dict:
                              "components": [c for c in plan["components"] if c["id"] in drawn]}
     g = run_graph.plan_graph(frag, team)
     for o in opts:
-        _own_details(g, bps[o["part"]], frag)
+        _own_details(g, bps[bp.selected_part(o, ids)], frag)
     _own_details(g, b, frag)
     _options(g, b, opts, bps, frag)
-    _boundaries(g, b, bps, steps, definition, [bps[o["part"]] for o in opts])
+    _boundaries(g, b, bps, steps, definition, [bps[bp.selected_part(o, ids)] for o in opts])
     card = bp.library_card(b)
     g["blueprint"] = card
     g["stack"] = {"components": [{"id": b.id, "name": b.name, "short": b.short or b.name}],
@@ -202,24 +204,30 @@ def _own_details(g: dict, b, definition: dict) -> None:
 # Side effects: Changes g's nodes and edges in place.
 def _options(g: dict, b, opts, bps: dict, definition: dict) -> None:
     from harness import catalog as cat_mod
+    from harness.workflow import blueprints as bp
 
     agents_def = definition["parameters"].get("agents") or {}
     cat = cat_mod.catalog()
     dashed: set[str] = set()
     for o in opts:
-        part = bps[o["part"]]
-        cond = {"rule": o["rule"], "short": "With " + o["tag"], "tag": o["tag"],
+        selected = bp.selected_part(o, definition["parameters"].get("stack"))
+        part = bps[selected]
+        choice = next((c for c in o.get("choices") or () if c["part"] == selected), {})
+        tag = choice.get("label", o["tag"])
+        cond = {"rule": o["rule"], "short": "With " + tag, "tag": tag,
                 "required": False, "rounds": {}, "option": o["id"]}
+        role = part.lead_role
+        lead = (o.get("lead") or ((role.profile, role.lead) if role is not None and role.lead else None))
         for n in g["nodes"]:
             prof = str((agents_def.get(n.get("agent") or "") or {}).get("profile") or "")
-            if o.get("lead") and n["kind"] == "agent" and prof == o["lead"][1]:
-                base = cat.profiles.get(o["lead"][0])
+            if lead and n["kind"] == "agent" and prof == lead[1]:
+                base = cat.profiles.get(lead[0])
                 n["label"] = base.name if base is not None else n["label"]
-                n["sub"] = f"{cat.variants[prof].name} when {o['tag']} is on" \
+                n["sub"] = f"{cat.variants[prof].name} when {tag} is on" \
                     if prof in cat.variants else n.get("sub", "")
                 n["detail"] = (o["rule"] + " " + str(n.get("detail") or "")).strip()
-            elif (o.get("lead") and n["kind"] == "helper") or (
-                    not o.get("lead") and n.get("owner") == part.id
+            elif (lead and n["kind"] == "helper") or (
+                    not lead and n.get("owner") == part.id
                     and n["kind"] in ("agent", "helper", "check", "attempt")):
                 n["conditional"] = True
                 n["condition"] = dict(cond)
@@ -346,18 +354,20 @@ def _boundaries(g: dict, b, bps: dict, steps: list[dict], definition: dict,
         words = "To " + _join(list(dict.fromkeys(to))) if to else "Recorded with the run"
         nid = f"io:out:{p.artifact}"
         new_nodes.append(_io(nid, name, words, "row:out", i, what, "output", p.conditional))
-        opt = next((o for o in bp.OPTIONS.get(b.id, ()) for x in parts if x.id == o["part"]
-                    and p not in b.outputs
+        opt = next((o for o in bp.OPTIONS.get(b.id, ()) for x in parts
+                    if x.id in bp.option_parts(o) and p not in b.outputs
                     and any(q.artifact == p.artifact for q in x.outputs)), None)
         # From the cards of the workflow that makes it: an option's part, else the rest.
         made = [s for s in at(_MADE_AT.get(p.artifact, ()))
-                if (nodes[s].get("owner") == opt["part"] if opt else
+                if (nodes[s].get("owner") in bp.option_parts(opt) if opt else
                     nodes[s].get("owner") not in {x.id for x in parts} - {
                         o["part"] for o in bp.OPTIONS.get(b.id, ()) if o.get("lead")})]
         for s in made:
+            tag = next((c["label"] for c in (opt or {}).get("choices") or ()
+                        if nodes[s].get("owner") == c["part"]), (opt or {}).get("tag", ""))
             new_edges.append({"id": f"handoff:{s}->{nid}", "from": s, "to": nid,
                               "kind": "handoff", "state": "planned",
-                              "label": ("With " + opt["tag"] if opt else
+                              "label": ("With " + tag if opt else
                                         "If no candidate is eligible" if p.conditional else ""),
                               "conditional": p.conditional})
     g["rows"] = ([{"id": "row:in", "label": "Uses", "within": ""}] + g["rows"]
@@ -490,7 +500,8 @@ def decorate(g: dict, definition: dict, *, artifact_edges: bool = True,
 
     # Each blueprint of the plan as the page names it (the agent steps as the run names them).
     steps_name = composed.name_of((definition or {}).get("parameters"))
-    named = {x.get("id"): steps_name if x.get("id") == composed.COMPONENT else x.get("name")
+    named = {x.get("id"): steps_name if x.get("id") == composed.COMPONENT
+             else bps[x["id"]].name if x.get("id") in bps else x.get("name")
              for x in plan.get("blueprints") or [] if isinstance(x, dict)}
     if plan.get("phases") and (g.get("run") or {}).get("preview"):
         # A plan of loop workflows: its phases, each loop as its state

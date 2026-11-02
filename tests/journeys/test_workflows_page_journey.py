@@ -5,7 +5,7 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Uses the journey fixture of tests/conftest.py. From a task's setup the person
-# opens Workflows, reads Implementation (its options), goes back, turns on its Write
+# opens Workflows, reads Build (its options), goes back, turns on its Write
 # the tests first option in the Workflow box and starts the run. The run reaches review on that stack, and its saved definition has
 # the current shape (version 4: the compiled team under workflow, no
 # parameters.template). Neither the pages nor the API answers they read carry
@@ -38,10 +38,9 @@ pytestmark = [pytest.mark.browser,
 PAGE_TEXT = """const b = document.body.cloneNode(true);
   b.querySelectorAll('script, style, template').forEach(e => e.remove());
   return b.outerHTML + '\\n' + location.hash + '\\n' + document.title;"""
-# The old workflow "template" naming, which must not leak. "template injection" and the
-# Attacker's "template or similar" are the name of a weakness class, not the old naming, so they
-# are not flagged.
-OLD = re.compile(r"template(?!\s+(?:injection|or similar))", re.IGNORECASE)
+# The old workflow "template" naming must not leak. "template injection", the
+# Attacker's "template or similar" and the ordinary phrase "LaTeX template" are not old naming.
+OLD = re.compile(r"(?<!LaTeX\s)template(?!\s+(?:injection|or similar))", re.IGNORECASE)
 SHOTS = shots_folder("workflows-page-journey")
 
 
@@ -74,8 +73,11 @@ def _old_names(value, path: str = "") -> list[str]:
     elif isinstance(value, list):
         for i, v in enumerate(value):
             out += _old_names(v, f"{path}[{i}]")
-    elif isinstance(value, str) and OLD.search(value):
-        out.append(f"{path}: {value[:80]!r}")
+    elif isinstance(value, str):
+        workflow_words = re.sub(r"LaTeX template|local template|unavailable template", "", value,
+                                flags=re.IGNORECASE)
+        if OLD.search(workflow_words):
+            out.append(f"{path}: {value[:80]!r}")
     return out
 
 
@@ -139,7 +141,7 @@ def test_a_workflow_option_chosen_after_the_workflows_page_runs_end_to_end_on_th
     assert listing == {"title": "Workflows", "heading": "Workflows", "current": "page",
                        "cards": len(answers["library"]["workflows"])
                        + len(answers["library"]["steps_workflows"])}, listing
-    assert rows == ["prepare", "implement"], rows
+    assert rows == ["prepare", "implement", "independent-review"], rows
 
     # The run executed that stack, on the current definition's shape.
     run_dir = tmp_path / "runs" / run_id

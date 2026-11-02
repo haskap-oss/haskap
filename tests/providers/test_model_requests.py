@@ -69,6 +69,10 @@ def _tools(role: Role, definition: dict | None) -> set[str]:
                 kept, definition["parameters"], None, role.value):
             web |= {"web_search"} | ({"fetch_url"} if kept.allows("fetch_url", role=role.value)
                                      else set())
+    # The other non-Documentation profiles in these runs offer the download tool.
+    if role not in (Role.DOCUMENTATION, Role.SPEC, Role.PLANNER, Role.RND_COMPARE,
+                    Role.DEPENDENCY_CHECK, Role.SYNTHESIZER):
+        web |= {"download"}
     if role in TOOL_LESS_ROLES:
         return {"finish"} | web
     declared = _declared(role)

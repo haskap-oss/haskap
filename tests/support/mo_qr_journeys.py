@@ -1,14 +1,14 @@
 # tests/support/mo_qr_journeys.py
-# Purpose: Measured optimization handing its candidate to Quality refinement, as a real sandboxed run on local stand-ins.
+# Purpose: Improve a measured result handing its candidate to Refine against a rubric, as a real sandboxed run on local stand-ins.
 # Used by: tests/journeys/test_mo_qr_journey.py; also runnable as
 #   `python -m tests.support.mo_qr_journeys ROOT [--hold]`.
-# Quality refinement keeps the fixed evaluator. The world is tests/support/loop_journeys.py's
+# Refine against a rubric keeps the fixed evaluator. The world is tests/support/loop_journeys.py's
 # `optimization` (unique-speed: the protected benchmark, two builders, one of which rewrites the
 # evaluator and is disqualified) with a README and a protected README rubric added, so that one
 # task holds both the evaluator and the rubric:
-# * Measured optimization makes `unique()` set-based, meets the 0.02 s target, re-measures it and
+# * Improve a measured result makes `unique()` set-based, meets the 0.02 s target, re-measures it and
 #   hands it on (its verdicts are its own; no review there).
-# * Quality refinement adopts it (no rebuild), scores the README, and its first revision rewrites
+# * Refine against a rubric adopts it (no rebuild), scores the README, and its first revision rewrites
 #   the README and puts the quadratic `unique()` back: the rubric passes, but Haskap re-measures that
 #   version with the kept evaluator, it misses the target, and it goes back with what was measured.
 #   The next revision keeps the speed; the final verdict (reviews, gate) runs on it.

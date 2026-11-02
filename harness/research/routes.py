@@ -880,9 +880,8 @@ def broker_grants(params: Mapping | None, *, usable: set[str] | None = None,
         return set(), set()
     if isinstance(params, Mapping) and isinstance(params.get("parameters"), Mapping):
         params = params["parameters"]
-    # Who may search, as the run's kept permissions say, narrowed by the
-    # global switch now (``search_policy.for_run``; read here, outside the
-    # run's sandbox): an agent that may not search is granted nothing.
+    # Who may search, as the run's kept permissions say (``search_policy.for_run``;
+    # read here, outside the run's sandbox): an agent that may not search is granted nothing.
     allowed_agents = _searching_agents(params)
     # And a Dependency check whose Auto searches when it judges a dependency
     # (``search_policy.dependency_searchers``): its call is granted search then.

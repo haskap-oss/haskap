@@ -21,10 +21,14 @@
 #   DELETE /api/custom/agents/<id>            delete (409 while a workflow uses it)
 #   POST   /api/custom/agents/<id>/<action>   duplicate | disable | enable | rename
 #   POST   /api/agent-profiles/<id>/duplicate a built-in profile copied as a new custom agent
-#   GET    /api/custom/workflows              {"workflows", "set_aside"}
+#   GET    /api/custom/workflows              {"workflows", "set_aside", "categories",
+#                                              "uncategorized", "category_problem"}
 #   GET    /api/custom/workflows/<id>         {"workflow"}
 #   DELETE /api/custom/workflows/<id>         delete
-#   POST   /api/custom/workflows/<id>/<action> duplicate | disable | enable | rename | parameters
+#   POST   /api/custom/workflows/<id>/<action> duplicate | disable | enable | rename | parameters |
+#                                            move | reorder
+#   POST   /api/custom/workflow-categories    create
+#   POST   /api/custom/workflow-category/<id>/<action> rename | delete | collapse
 #   POST   /api/custom/export                 {"ok", "name", "file"}
 #   POST   /api/custom/import                 a preview, or with "confirm" the import
 
@@ -69,6 +73,10 @@ def answer(state, method: str, path: str, body: dict) -> tuple[int, dict]:
         kind, rest = parts[2], parts[3:]
         if kind == "agents":
             return _agents(state, method, rest, body)
+        if kind == "workflow-categories":
+            return _workflow_categories(method, rest, body)
+        if kind == "workflow-category":
+            return _workflow_category(method, rest, body)
         if kind == "workflows":
             return _workflows(state, method, rest, body)
         if kind == "export" and method == "POST" and not rest:
@@ -177,7 +185,7 @@ def _users(cid: str) -> list[str]:
 def _fields(body: dict) -> dict:
     meta = {"id", "schema", "version", "enabled", "created", "saved_at", "history", "usable",
             "problems", "reason", "effective", "used_by", "side", "needs", "eligible_for",
-            "missing"}
+            "missing", "agent_settings"}
     return {k: v for k, v in body.items() if k not in meta}
 
 
@@ -195,14 +203,60 @@ def _agent_duplicate(state, pid: str) -> tuple[int, dict]:
 
 # ------------------------------------------------------------------ workflows
 
+# Returns: The current supported custom workflow ids, in their existing page order.
+def _arrangeable_ids(rows: list[dict]) -> list[str]:
+    return [row["id"] for row in rows if row.get("state") != "unsupported"]
+
+
+# Returns: A 422 response for an arrangement input problem.
+def _arrangement_refused(exc) -> tuple[int, dict]:
+    return 422, {"ok": False, "error": str(exc)}
+
+
+# Answers POST /api/custom/workflow-categories.
+def _workflow_categories(method: str, rest: list[str], body: dict) -> tuple[int, dict]:
+    from harness.workflow import workflow_arrangement as arrangement
+
+    if rest or method != "POST":
+        return 404, {"error": "no such endpoint"}
+    try:
+        category = arrangement.create_category(body.get("name"))
+    except arrangement.ArrangementError as exc:
+        return _arrangement_refused(exc)
+    return 200, {"ok": True, "category": category}
+
+
+# Answers /api/custom/workflow-category/<cid>/rename|delete|collapse.
+def _workflow_category(method: str, rest: list[str], body: dict) -> tuple[int, dict]:
+    from harness.workflow import workflow_arrangement as arrangement
+
+    if len(rest) != 2 or method != "POST":
+        return 404, {"error": "no such endpoint"}
+    cid, action = rest
+    try:
+        if action == "rename":
+            category = arrangement.rename_category(cid, body.get("name"))
+            return 200, {"ok": True, "category": category}
+        if action == "delete":
+            return 200, {"ok": True, **arrangement.delete_category(cid)}
+        if action == "collapse":
+            category = arrangement.set_collapsed(cid, body.get("collapsed"))
+            return 200, {"ok": True, "category": category}
+    except arrangement.ArrangementError as exc:
+        return _arrangement_refused(exc)
+    return 404, {"error": "no such endpoint"}
+
+
 # Answers the /api/custom/workflows routes.
 def _workflows(state, method: str, rest: list[str], body: dict) -> tuple[int, dict]:
     from harness.workflow import custom_workflows as cw
+    from harness.workflow import workflow_arrangement as arrangement
 
     config, config_path = _config(state)
     if not rest and method == "GET":
         got = cw.views(config=config, config_path=config_path)
-        return 200, got
+        arranged = arrangement.read_all(_arrangeable_ids(got["workflows"]))
+        return 200, {**got, **arranged}
     if len(rest) == 1 and method == "GET":
         rec = cw.get(rest[0])
         if rec is None:
@@ -210,6 +264,7 @@ def _workflows(state, method: str, rest: list[str], body: dict) -> tuple[int, di
         return 200, {"workflow": cw.view(rec, config=config, config_path=config_path)}
     if len(rest) == 1 and method == "DELETE":
         cw.delete(rest[0])
+        arrangement.prune(cw.listing()["workflows"])
         return 200, {"ok": True}
     if len(rest) == 2 and method == "POST":
         wid, action = rest
@@ -227,6 +282,23 @@ def _workflows(state, method: str, rest: list[str], body: dict) -> tuple[int, di
                 return 200, {"ok": True, "parameters": cw.to_parameters(rec, config)}
             except cw.CustomWorkflowError as exc:
                 return 422, {"ok": False, "problems": exc.problems}
+        if action in ("move", "reorder"):
+            if cw.get(wid) is None:
+                raise KeyError(wid)
+            try:
+                if action == "move":
+                    category_id = body.get("category_id", body.get("category"))
+                    placed = arrangement.move_workflow(wid, category_id)
+                    return 200, {"ok": True, "category_id": placed}
+                before = body.get("before")
+                if before is not None and (not isinstance(before, str) or cw.get(before) is None):
+                    if isinstance(before, str):
+                        raise KeyError(before)
+                    raise arrangement.ArrangementError("before must be a workflow id or null.")
+                order = arrangement.reorder_workflow(wid, before)
+                return 200, {"ok": True, "workflows": order}
+            except arrangement.ArrangementError as exc:
+                return _arrangement_refused(exc)
     return 404, {"error": "no such endpoint"}
 
 
@@ -332,7 +404,7 @@ def _import(state, body: dict) -> tuple[int, dict]:
                 "agents": [{"name": fields.get("name", ""), "capabilities": chosen,
                             "can": [caps[c].label for c in chosen]}],
                 "lines": [("It gets no model, Web search Off, project context Off, and no "
-                           "Web access or Network in commands."),
+                           "Web access, and Downloads set to Package registries."),
                           "Nothing runs until you use it in a task."]}}
         try:
             a = custom.import_agent(_freely_named(doc))

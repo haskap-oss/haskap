@@ -1,9 +1,9 @@
 # tests/journeys/test_cad_journeys.py
-# Purpose: The CAD and Task Planner journeys through the real UI in Chrome: a plan of the person's own agents dispatched through the actual routing (J7), a CAD design from ordinary chat through the CAD Builder, Haskap's fresh CAD check and the CAD Reviewer to approval (J8), a revision asked in the same conversation (J9), a misleading builder report caught by the CAD check (J11) and no evidence of an earlier candidate shown as current (J12).
+# Purpose: The CAD and Task Planner journeys through the real UI in Chrome: a plan of the person's own agents dispatched through the actual routing (J7), a Design a CAD part from ordinary chat through the CAD Builder, Haskap's fresh CAD check and the CAD Reviewer to approval (J8), a revision asked in the same conversation (J9), a misleading builder report caught by the CAD check (J11) and no evidence of an earlier candidate shown as current (J12).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Real: the UI server, the conversation, the Proposed plan, Start, the sandboxed `harness run`
-# and `harness resume --revision` children, the loop engine, the CAD kernel (smlibpy) behind the
+# and `harness resume --revision` children, the loop engine, the CAD kernel (build123d) behind the
 # CAD tools, Haskap's CAD check and the reviewer's 3D tool (headless Chrome and three-cad-viewer),
 # the run page's Model view. Stand-ins (labelled): every model reply is scripted
 # (tests/support/cad_standin.py on the stand-ins of tests/support/standin.py): the CAD Builder's
@@ -252,8 +252,8 @@ def test_j7_a_ui_started_plan_runs_the_person_s_eligible_agents(plain_ui, tmp_pa
     assert {"step-s1", "step-s2"} <= ran, ran
 
 
-# J8 and J9/J12: a CAD design from ordinary chat. The Task Planner asks what the request leaves
-# open, then proposes CAD design with checkable criteria; the CAD Builder (stand-in) writes real
+# J8 and J9/J12: a Design a CAD part from ordinary chat. The Task Planner asks what the request leaves
+# open, then proposes Design a CAD part with checkable criteria; the CAD Builder (stand-in) writes real
 # parametric source and calls the real CAD tools; Haskap's CAD check runs the submitted source
 # afresh and measures the export; the CAD Reviewer (stand-in) looks with the real 3D tool; the
 # run is ready for approval with the evidence bound to its candidate. Then, in the same
@@ -271,7 +271,7 @@ def test_j8_j9_j12_cad_from_chat_then_a_revision_in_the_same_conversation(cad_ui
         _shot(page, "j8-plan")
         run_id = _start_run(page, requests=60)
         state = _ended(page)
-        # The run names its workflow as CAD design in its header and on its graph.
+        # The run names its workflow as Design a CAD part in its header and on its graph.
         header = page.js("return (document.querySelector('[data-part=run-loop]') || {}).innerText || ''")
         page.js("location.hash = '#run/' + location.hash.split('/')[1] + '/graph';"
                 " await until(() => document.querySelector('#panel-graph [data-part=graph-process-lines],"
@@ -302,9 +302,9 @@ def test_j8_j9_j12_cad_from_chat_then_a_revision_in_the_same_conversation(cad_ui
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert "CAD design" in card and "CAD Builder:" in card and "CAD Reviewer reviews" in card, card
+    assert "Design a CAD part" in card and "CAD Builder:" in card and "CAD Reviewer reviews" in card, card
     assert "My workflow" not in card and "Your steps" not in card, card
-    assert header.startswith("CAD design") and "CAD design" in strip, (header, strip)
+    assert header.startswith("Design a CAD part") and "Design a CAD part" in strip, (header, strip)
     assert "Your steps" not in header + strip, (header, strip)
     assert "the CAD check of each candidate" in card, card
     assert state == "awaiting_approval", state

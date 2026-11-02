@@ -125,7 +125,7 @@ def test_a_turn_runs_on_the_recorded_model_and_keeps_a_held_recommendation(kimi,
     rec = spec_session.load(tickets, session.session_id).recommendation
     # The stack, repaired: in the order it runs, each component once, the
     # unknown one left out. Never optional roles.
-    assert rec["stack"] == ["prepare", "test-design", "implement", "independent-review"]
+    assert rec["stack"] == ["prepare", "test-design", "implement-compete", "independent-review"]
     assert "specialists" not in rec
     assert rec["builders"] == 2, "held to the implementation's range"
     assert rec["rounds"] == 4 and rec["needs"] == ["vision"]
@@ -186,11 +186,12 @@ def test_an_answer_naming_a_template_or_the_retired_components_gets_the_usual_st
     assert menu.startswith("WORKFLOWS") and "- implement [change]:" in menu
     # An option's part is said with its workflow, never offered as a workflow; Haskap adds the
     # independent reviews (blueprints.PARTS, OPTIONS).
-    assert "Write the tests first (add test-design to setup.stack)" in menu
-    assert "Use helpers (put lead-builder in setup.leads for builder)" in menu
+    assert "Write tests first (add test-design to setup.stack)" in menu
+    assert "As a team: implement-collaborate" in menu
+    assert "- independent-review [" in menu
     assert not [x for x in ("test-design", "implement-delegated", "prepare-delegated",
-                            "browser-screenshots", "independent-review", "visual-review",
-                            "user-journey") if f"- {x} [" in menu], menu
+                            "browser-screenshots", "visual-review", "user-journey")
+                if f"- {x} [" in menu], menu
     # Haskap's own gates are never offered as something to choose.
     assert "- final-checks" not in menu and "- report" not in menu
     assert "test-backed-implementation" not in menu and "Can add" not in menu

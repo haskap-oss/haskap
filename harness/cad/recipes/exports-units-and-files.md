@@ -11,12 +11,12 @@ Use for: delivering files, units other than millimetres, what to commit
   * Haskap's CAD check exports the submitted candidate again itself and keeps those files
     with the candidate, so commit exports only when the task asks for files in the repository.
 - STEP is the exact CAD geometry and the only model format Haskap delivers.
-- Units: smlibpy works in millimetres. For a task in inches, convert in PARAMS
+- Units: build123d works in millimetres. For a task in inches, convert in PARAMS
   (`IN = 25.4`; `l = 2.5 * IN`) and keep `UNITS = "mm"`; say so in the report.
 - The source's PARAMS go into assembly.json, so name them clearly (`wall_thickness`, not `t2`).
 
 ```python
-from smlibpy import *
+from build123d import *
 
 IN = 25.4  # the task gives inches; the model is built in millimetres
 PARAMS = dict(l_in=3.0, w_in=2.0, t_in=0.25, hole_in=0.25)
@@ -26,9 +26,9 @@ UNITS = "mm"
 l, w, t = P["l_in"] * IN, P["w_in"] * IN, P["t_in"] * IN
 plate = Box(l, w, t, align=(Align.CENTER, Align.CENTER, Align.MIN))
 plate -= GridLocations(l - 0.75 * IN, w - 0.75 * IN, 2, 2) * Cylinder(P["hole_in"] * IN / 2, 3 * t)
-plate = plate.named("plate")
+plate.label = "plate"
 
-print("plate in mm", plate.bbox().size)
+print("plate in mm", plate.bounding_box().size)
 PARTS = [plate]
 ```
 

@@ -359,7 +359,7 @@ def test_the_providers_api_carries_the_sign_in_usage_the_setting_and_the_count(j
     # Haskap's own count: the one every subscription has (usage_windows).
     assert kc["local_count"]["label"] == "Haskap's own requests"
     assert kc["connected"] is False and kc["signin"]["attempt"] is None
-    assert kc["runtime"]["installed"] is True and "version" not in kc["runtime"]
+    assert kc["runtime"]["installed"] is True and kc["runtime"]["tool"] == "Kimi Code CLI"
     assert all(p["usage"] is None for p in listing["providers"]
                if p["id"] not in ("kimi-code", "glm-coding"))
     assert {p["id"] for p in listing["providers"] if "signin" in p} == {"kimi-code", "claude-code"}

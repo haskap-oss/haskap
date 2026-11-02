@@ -121,6 +121,42 @@ def _installed(route_id: str) -> bool | None:
     return None
 
 
+# The CLI a subscription route runs on, and the installed version when local records
+# tell it: the toolchain directory Haskap's setup pinned (config/toolchains.yaml), or
+# the native Mac runtime's supported version. This is the integration's own version,
+# apart from any model identifier the connection offers. Returns: {"tool", "version"}
+# (version "" when the tool is there but its version cannot be told), or None for a
+# route that runs on no CLI of its own.
+def _cli(route_id: str) -> dict | None:
+    try:
+        if route_id in ("claude-code", "glm-coding"):
+            from harness.subscription import claude_code, native_claude
+
+            if native_claude.enabled() and route_id == "glm-coding":
+                return None
+            return {"tool": "Claude Code CLI",
+                    "version": str((claude_code.installed() or {}).get("version") or "")}
+        if route_id == "chatgpt":
+            from harness.subscription import native_codex
+
+            found = None
+            if native_codex.enabled():
+                found = native_codex.installed()
+            else:
+                from harness.runtime import toolchains
+
+                found = toolchains.codex()
+            return {"tool": "Codex CLI", "version": str((found or {}).get("version") or "")}
+        if route_id == "kimi-code":
+            from harness.subscription import kimi_server
+
+            return {"tool": "Kimi Code CLI",
+                    "version": str((kimi_server.installed() or {}).get("version") or "")}
+    except Exception:  # noqa: BLE001 - a version nobody can tell is shown as unknown
+        return None
+    return None
+
+
 # The route's catalogue models, each judged by ``availability.of`` with no role's
 # needs (a turned-off connection says "Turned off." on its own card); [] when the
 # route is not connected.
@@ -414,6 +450,13 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
     inst = _installed(a.id)
     if inst is not None:
         out["runtime"] = {"installed": inst, "install_hint": INSTALL.get(a.id, "")}
+        cli = _cli(a.id) if inst else None
+        if cli is not None:
+            # The installed CLI's own version (never a model identifier): shown as
+            # secondary text on the card, "" when it cannot be told from here. A
+            # missing CLI names none: its card says what to install instead.
+            out["runtime"]["tool"] = cli["tool"]
+            out["runtime"]["version"] = cli["version"]
         from harness.subscription import native_claude
         if native_claude.enabled():
             out["runtime"]["install_hint"] = ""

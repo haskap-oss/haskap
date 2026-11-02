@@ -116,7 +116,7 @@ function drawModel(sec, lv, r){
 // Builds the 3D view and its controls.
 // Returns: the element. Side effects: registers the frame in MODEL_FRAMES; on the frame's hello,
 //   GET /api/run/<id>/model/viewer?record=<key> and posts the viewer data to it.
-function modelViewer(lv, m, stale){
+function modelViewer(lv, m, stale, selection=null){
   const body = el('div', 'mdl-body'); body.dataset.part = 'model-3d';
   const stage = el('div', 'mdl-stage');
   const frame = el('iframe', 'mdl-frame'); frame.src = '/cad-frame/index.html';
@@ -178,9 +178,21 @@ function modelViewer(lv, m, stale){
       lab.append(cb, el('span', null, p.name));
       row.append(lab, btn('Isolate', 'Show only ' + p.name, () => send('show', 'isolate', [p.name]), 'model-isolate'),
         btn('Fit', 'Fit ' + p.name + ' in view', () => send('frame', p.name)));
+      if (selection) {
+        const choose = btn('Select', 'Select ' + p.name, e => selection.onSelect(p.name,
+          e.ctrlKey || e.metaKey || e.shiftKey), 'model-select');
+        choose.setAttribute('aria-pressed', String(selection.selected.has(p.name))); row.append(choose);
+      }
       plist.append(row); } };
   const handler = {frame, on: msg => {
-    if (msg.type === 'hello') {
+    if (msg.type === 'pick' && selection) {
+      post('/api/run/' + lv.run_id + '/model/pick', {record: m.key, ray: msg.ray, state: msg.state})
+        .then(hit => {
+          if (hit.error) { hint.textContent = sentence(hit.error); return; }
+          if (hit.hit && hit.part) selection.onSelect(hit.part, msg.additive);
+          else hint.textContent = 'No part is at that point.';
+        }).catch(() => { hint.textContent = 'The part could not be picked. Try again.'; });
+    } else if (msg.type === 'hello') {
       api('/api/run/' + lv.run_id + '/model/viewer?record=' + encodeURIComponent(m.key)).then(shapes => {
         if (!shapes || shapes.error) { hint.textContent = 'The model could not be shown. ' + sentence((shapes && shapes.error) || ''); return; }
         frame.contentWindow.postMessage({type: 'load', shapes}, location.origin);

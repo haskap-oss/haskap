@@ -185,7 +185,7 @@ def test_a_finished_loop_run_draws_its_machine_with_the_moves_it_took(tmp_path):
     marked = [n["id"] for n in cv.annotate(g, run)["nodes"] if n.get("context")]
     assert marked == ["state:long-horizon:repair"], marked
     assert g["run"]["process"]["loop"] is True
-    # One workflow is no group: it is drawn as Implementation's graph is.
+    # One workflow is no group: it is drawn as Build's graph is.
     assert g["groups"] == [] and g["view"] == "workflow", g["groups"]
     # A step that did not happen says why on its card: not reached, or its record's reason.
     assert nodes["state:long-horizon:increment:documentation"]["line"] == "Not reached"
@@ -418,7 +418,7 @@ def test_a_resumed_chain_shows_the_earlier_runs_work_as_done_there_never_skipped
 
 
 # A composed run draws each loop workflow as a group with its summary, the hand-off into
-# Quality refinement's candidate input card labelled with the handed candidate, and
+# Refine against a rubric's candidate input card labelled with the handed candidate, and
 # every machine move counted as the audit records it.
 def test_a_composed_run_draws_each_workflow_as_a_group_with_what_was_handed(tmp_path):
     run = composed_run(tmp_path / "runs")
@@ -431,7 +431,7 @@ def test_a_composed_run_draws_each_workflow_as_a_group_with_what_was_handed(tmp_
     assert lh["summary"].startswith("Completed, handed on · 2 iterations · best candidate-a-b2"), lh
     assert qr["summary"].startswith("Completed · ") and qr["state"] == "completed", qr
     assert set(lh["nodes"]) >= {"state:long-horizon:plan", "state:long-horizon:checkpoint"}
-    # The hand-off: from its last step into Quality refinement's input card (where its
+    # The hand-off: from its last step into Refine against a rubric's input card (where its
     # workflow draws what it uses), which says what was handed; on from it to its first state.
     hand = next(e for e in g["edges"] if e["from"] == "state:long-horizon:checkpoint"
                 and e["to"] == "io:quality-refinement:in:candidate")

@@ -1,3 +1,7 @@
+# harness/providers/openrouter.py
+# Purpose: Bounds OpenRouter requests to explicit model routing within Haskap's approved token budget.
+# Used by: harness.runtime.proxy.
+
 """Explicit OpenRouter model routing within Haskap's approved token budget."""
 
 from __future__ import annotations

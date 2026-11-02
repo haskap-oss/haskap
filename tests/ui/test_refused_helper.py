@@ -211,7 +211,8 @@ def test_graph_activity_and_troubleshooting_agree_on_the_helpers(served, runs, t
                   elapsed: !!document.querySelector('[data-part=graph-elapsed]'),
                   asked: (document.querySelector('[data-part=graph-asked]') || {}).textContent || '',
                   dot: dot ? getComputedStyle(dot).backgroundColor : '',
-                  warn: getComputedStyle(document.body).getPropertyValue('--st-warning').trim(),
+                  warn: dot ? getComputedStyle(dot).getPropertyValue('--st-warning').trim() : '',
+                  failed: dot ? getComputedStyle(dot).getPropertyValue('--st-failed').trim() : '',
                   panel: (m.closest('.g-panel, [role=dialog], aside') || document.body).textContent}""")
         _shot(page, f"c1-graph-refused-details-{size}-standin.png")
         page.js(f"location.hash = '#run/{rid}/activity'; return 1")
@@ -235,8 +236,9 @@ def test_graph_activity_and_troubleshooting_agree_on_the_helpers(served, runs, t
     assert "Refused: not started" in g["labels"] and g["labels"].count("No result: failed") == 1, g["labels"]
     assert "limit of 2 helpers" in det["panel"], det
     assert not det["elapsed"] and det["asked"].endswith("it never started"), det
-    # Activity's mark and tone for a refusal: the warning colour, never the failure red.
-    assert det["dot"] == _rgb(det["warn"]), det
+    # Activity's mark and tone for a refusal: the warning colour where it is drawn (the graph's
+    # own, from the workspace palette), never the failure colour.
+    assert det["dot"] == _rgb(det["warn"]) != _rgb(det["failed"]), det
     # Item 2: never ran, so no model as if used.
     assert "Not started" in g["refusedText"] and "Claude Haiku" not in g["refusedText"], g["refusedText"]
     assert not g["refusedConn"], "no connection chip on a helper that never started"

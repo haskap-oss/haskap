@@ -104,7 +104,8 @@ def test_a_scenario_is_not_handed_the_demos_isolation_or_a_credential(demo, monk
     assert "HASKAP_POLICY_LIFT" not in env
     assert not [k for k in env if k.startswith(("XDG_", "LITELLM_")) or k.endswith("_API_KEY")
                 or k in ("GITHUB_TOKEN", "GH_TOKEN")
-                or (k.startswith("HASKAP_") and k not in ("HASKAP_TOOLCHAINS", "HASKAP_POLICY_LIFT"))]
+                or (k.startswith("HASKAP_") and k not in ("HASKAP_TOOLCHAINS", "HASKAP_POLICY_LIFT",
+                                                            "HASKAP_TEST_ISOLATED_TOOLCHAINS"))]
 
 
 # The lane manifest saves each lane's kind and each skipped lane's reason.
@@ -198,7 +199,7 @@ def test_the_historical_run_is_dated_as_it_was(records):
 # ------------------------------------------------- the scenarios, on the stand-ins
 
 # Runs `python -m tests.support.demo_scenarios` with argv in a clean environment (no XDG
-# or HASKAP_ variables besides the layout, toolchains and any policy lift).
+# or HASKAP_ variables besides the layout, toolchains, isolated root and any policy lift).
 # Returns: The completed process with captured text output.
 def _scenario(*argv, timeout=300) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "HASKAP_"))}
@@ -207,6 +208,8 @@ def _scenario(*argv, timeout=300) -> subprocess.CompletedProcess:
     # A module's own lift of a restriction goes with it (local-only process).
     if os.environ.get("HASKAP_POLICY_LIFT"):
         env["HASKAP_POLICY_LIFT"] = os.environ["HASKAP_POLICY_LIFT"]
+    if os.environ.get("HASKAP_TEST_ISOLATED_TOOLCHAINS"):
+        env["HASKAP_TEST_ISOLATED_TOOLCHAINS"] = os.environ["HASKAP_TEST_ISOLATED_TOOLCHAINS"]
     from tests.support.claude_fixture import _ROOT
 
     env["HASKAP_TOOLCHAINS"] = str(_ROOT)
@@ -310,8 +313,8 @@ def test_the_planner_is_sent_the_picture_and_the_builder_gets_text(tmp_path):
     assert reader.live_view(run)["state"] == "completed"
 
 
-# The CAD design lane on the walkthrough's own scripted harness (its CAD answers scripted,
-# tests/support/cad_standin.py) and the real CAD tools: the conversation proposes CAD design, its
+# The Design a CAD part lane on the walkthrough's own scripted harness (its CAD answers scripted,
+# tests/support/cad_standin.py) and the real CAD tools: the conversation proposes Design a CAD part, its
 # run reaches approval through Haskap's CAD check (passed, bound to the candidate) and the CAD
 # Reviewer's 3D tool (its capture kept), the Model view offers the exports, and the manifest says
 # what was real and what simulated.

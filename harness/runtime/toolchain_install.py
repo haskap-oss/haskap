@@ -516,6 +516,15 @@ def install_documents() -> str:
     return put()
 
 
+# Installs the offline writing and diagram tools (harness.writing.install).
+# Returns: A line for the person.
+# Errors: InstallError and the rest through harness.writing.install.install_writing.
+def install_writing() -> str:
+    from harness.writing.install import install_writing as put
+
+    return put()
+
+
 # Builds Haskap's own git (harness.runtime.own_git.install).
 # Returns: A line for the person.
 # Errors: InstallError and the rest through harness.runtime.own_git.install.
@@ -527,4 +536,5 @@ def install_git() -> str:
 
 INSTALLERS = {"node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
               "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
-              "cad": install_cad, "documents": install_documents, "git": install_git}
+              "cad": install_cad, "documents": install_documents, "writing": install_writing,
+              "git": install_git}

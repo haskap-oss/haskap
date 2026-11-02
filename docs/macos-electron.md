@@ -96,7 +96,7 @@ VM. Nothing starts at login.
 
 ## Accounts and testing
 
-On Mac, **Settings → Model providers** detects the Claude and ChatGPT accounts
+On Mac, **Settings → Models & usage → Model providers** detects the Claude and ChatGPT accounts
 already signed in on this computer. It does not show the Linux `setup.sh install`
 instructions. For a connected Claude account, choose **Start conversation** and
 send a message in the main home-page composer. The main box uses the connected

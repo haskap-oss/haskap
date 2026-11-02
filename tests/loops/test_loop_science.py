@@ -165,7 +165,7 @@ def test_nearly_sorted_lists_support_the_hypothesis_with_replicated_measurements
         assert json.loads((raw / "metrics.json").read_text())["ratio"] == m["metrics"]["ratio"]
         assert json.loads((raw / "env.json").read_text())["cpu"] is not None
     end = lw.lines(log, "loop_outcome")[-1]
-    assert end["kind"] == "completed" and out.status == "report_ready"
+    assert end["kind"] == "completed" and out.status == "awaiting_review"
     doc = state.latest(log.dir)
     # Frozen before the first experiment: the preregistration's version precedes it.
     first_exp_version = min(d["state_version"] for d in lw.lines(log, "loop_decision")
@@ -187,7 +187,7 @@ def test_random_lists_are_a_valid_negative_result_never_completion(tmp_path):
     assert all(m["metrics"]["ratio"] >= 0.5 for m in exp)
     end = lw.lines(log, "loop_outcome")[-1]
     assert end["kind"] == "negative_result" and "H1 not_supported" in end["detail"]
-    assert out.status == "report_ready"
+    assert out.status == "awaiting_review"
     assert out.status not in ("ready_for_pr", "awaiting_approval")
 
 

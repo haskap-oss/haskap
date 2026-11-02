@@ -1,5 +1,5 @@
 # tests/planning/test_planner_steps.py
-# Purpose: Checks what the Task Planner is offered and may propose for workflows made agent by agent: the person's agents by eligibility, step lists checked before anything runs, and Haskap's CAD design workflow with its CAD Builder and CAD Reviewer.
+# Purpose: Checks what the Task Planner is offered and may propose for workflows made agent by agent: the person's agents by eligibility, step lists checked before anything runs, and Haskap's Design a CAD part workflow with its CAD Builder and CAD Reviewer.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The planner's turn runs in a sandbox that cannot read the stores, so the host hands it the
@@ -143,7 +143,7 @@ def test_a_proposed_step_list_is_set_up_as_the_validated_workflow_the_run_gets(t
     assert "custom_workflow" not in p        # the planner's steps keep their label
 
 
-# With the CAD tools missing from the installation (a broken or unfinished install), CAD design is
+# With the CAD tools missing from the installation (a broken or unfinished install), Design a CAD part is
 # listed for the planner with the repair to run, and a plan naming it is refused at the setup with
 # that sentence: it never pretends to run.
 def test_cad_design_with_its_component_missing_is_listed_and_never_runs(team, tmp_path):
@@ -157,12 +157,12 @@ def test_cad_design_with_its_component_missing_is_listed_and_never_runs(team, tm
         state, sid = _ready(tmp_path, SetupOut.model_validate({"stack": ["cad-design"]}))
     finally:
         spec._TURN_SET.reset(tok)
-    line = next(x for x in text.splitlines() if x.startswith('- cad-design "CAD design"'))
+    line = next(x for x in text.splitlines() if x.startswith('- cad-design "Design a CAD part"'))
     assert f"Not on this computer: {repair}" in line, line
     assert "--with-cad" not in text
     got = state.setup(sid)
     assert not got["ok"] and got["composed"]["id"] == "cad-design", got
-    assert got["error"] == f"CAD design cannot run on this computer. {repair}", got["error"]
+    assert got["error"] == f"Design a CAD part cannot run on this computer. {repair}", got["error"]
 
 
 # The CAD Builder and CAD Reviewer are built-in agents in the capability format: listed with the
@@ -187,7 +187,7 @@ def test_the_cad_agents_are_built_in_capability_agents(team):
         custom.delete("cad-builder")
 
 
-# The Proposed plan names each agent of CAD design and Haskap's CAD check in its checks line.
+# The Proposed plan names each agent of Design a CAD part and Haskap's CAD check in its checks line.
 def test_the_plan_names_the_cad_agents_and_haskap_s_cad_check(team):
     from harness.ui import plan_view
     from harness.workflow import custom_workflows as cw
@@ -253,9 +253,9 @@ def test_a_saved_agent_step_workflow_is_offered_and_set_up_as_saved(team, tmp_pa
         assert "builtin" not in got["parameters"]["custom_workflow"]
 
 
-# CAD design reaches its run by its own name: the definition the setup builds carries the
+# Design a CAD part reaches its run by its own name: the definition the setup builds carries the
 # built-in workflow's id and name from this build (never the planner's copy), so the Proposed
-# plan, the started plan, the run's header, Activity and graph say "CAD design", never "Your
+# plan, the started plan, the run's header, Activity and graph say "Design a CAD part", never "Your
 # steps" and never "My workflow". A definition naming a built-in workflow this build does not
 # have is refused.
 def test_cad_design_reaches_its_run_by_its_name(team, tmp_path, monkeypatch):
@@ -281,19 +281,19 @@ def test_cad_design_reaches_its_run_by_its_name(team, tmp_path, monkeypatch):
     got = state.setup(sid)
     assert got["ok"], got.get("error")
     snap = got["parameters"].get("custom_workflow") or {}
-    assert (snap.get("id"), snap.get("name"), snap.get("builtin")) == ("cad-design", "CAD design",
+    assert (snap.get("id"), snap.get("name"), snap.get("builtin")) == ("cad-design", "Design a CAD part",
                                                                        True), snap
-    assert got["composed"] == {"id": "cad-design", "name": "CAD design"}
+    assert got["composed"] == {"id": "cad-design", "name": "Design a CAD part"}
     assert got["custom_workflow"] is None
     definition = d.validate(v4.canonical(got["parameters"], tw.config(), tw.CONFIG), tw.config(),
                             tw.CONFIG)
-    assert plan_view.workflow_words(definition) == "CAD design"
+    assert plan_view.workflow_words(definition) == "Design a CAD part"
     assert plan_view.started_record("r1", {"definition": definition}, None,
-                                    name="Something else")["workflow"] == "CAD design"
-    assert stack_mod.names(definition["parameters"])["agent-steps"] == "CAD design"
-    assert [c["name"] for c in stack_mod.selected_of(definition)["components"]] == ["CAD design"]
+                                    name="Something else")["workflow"] == "Design a CAD part"
+    assert stack_mod.names(definition["parameters"])["agent-steps"] == "Design a CAD part"
+    assert [c["name"] for c in stack_mod.selected_of(definition)["components"]] == ["Design a CAD part"]
     graph = run_graph.plan_graph(definition)
-    assert [c["name"] for c in graph["stack"]["components"]] == ["CAD design"]
+    assert [c["name"] for c in graph["stack"]["components"]] == ["Design a CAD part"]
     # Its workflow view: the rounds its review repeats, the steps by their names.
     assert graph["view"] == "workflow" and [x["label"] for x in graph["loops"]] == ["Up to 3 rounds"], graph["loops"]
     assert "Your steps" not in json.dumps(graph)
@@ -304,18 +304,18 @@ def test_cad_design_reaches_its_run_by_its_name(team, tmp_path, monkeypatch):
                                  bounds={"iterations": 4}, scope_sha256="a" * 64,
                                  state_version=1)
     raw = [{"event": "loop_started", **started.model_dump(mode="json")}]
-    assert context_view.loop_of(run_dir, raw=raw)["workflow_name"] == "CAD design"
-    assert context_view.loop_strip(run_dir, raw=raw)["workflow_name"] == "CAD design"
+    assert context_view.loop_of(run_dir, raw=raw)["workflow_name"] == "Design a CAD part"
+    assert context_view.loop_strip(run_dir, raw=raw)["workflow_name"] == "Design a CAD part"
     assert context_view.activity_words(started, run_dir=run_dir).startswith(
-        "Loop started: CAD design")
+        "Loop started: Design a CAD part")
     bad = {**got["parameters"], "custom_workflow": {**snap, "id": "cad-other"}}
     assert [p.path for p in v4.snapshot_problems(bad)] == ["parameters.custom_workflow.builtin"]
 
 
-# Plan details and Adjust plan send the stack they show back with each change: a CAD design plan's
+# Plan details and Adjust plan send the stack they show back with each change: a Design a CAD part plan's
 # setup resolves the same with its stack sent (its steps are the plan's, never "There is no
 # workflow 'agent-steps'"), and the stack check of its order compiles with those steps and names
-# them "CAD design".
+# them "Design a CAD part".
 def test_a_cad_design_plan_resolves_with_the_stack_its_page_sends(team, tmp_path, monkeypatch):
     from harness.cad import runtime
     from harness.ui import plan_preview
@@ -335,10 +335,10 @@ def test_a_cad_design_plan_resolves_with_the_stack_its_page_sends(team, tmp_path
     assert again["ok"], again.get("error")
     assert again["parameters"]["steps"] == first["parameters"]["steps"]
     names = [c["name"] for c in again["stack_view"]["components"]]
-    assert names[0] == "CAD design" and "Your steps" not in names, names
+    assert names[0] == "Design a CAD part" and "Your steps" not in names, names
     assert not any(c["problem"] for c in again["stack_view"]["components"])
     code, view = plan_preview.stack_check({"stack": shown, "parameters": again["parameters"]})
     assert code == 200 and view["ok"], view
-    assert view["components"][0]["name"] == "CAD design"
+    assert view["components"][0]["name"] == "Design a CAD part"
     _code, bare = plan_preview.stack_check({"stack": shown})
     assert not bare["ok"], "without the plan's steps the order cannot compile"

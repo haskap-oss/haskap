@@ -1,11 +1,11 @@
 # tests/journeys/test_report_specialists.py
-# Purpose: Runs Browser validation with its appearance option as a report, and checks the
+# Purpose: Runs Test in a browser with its appearance option as a report, and checks the
 #   appearance check's report, records and run page.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Real sandboxed runs with scripted agents on the walkthrough's counter page
 # (the application with a build), started through the server calls the setup
-# page makes (scripts/demo_walkthrough.py), once for the module. Browser validation
+# page makes (scripts/demo_walkthrough.py), once for the module. Test in a browser
 # with Also check appearance at each screen size (["browser-validation",
 # "browser-screenshots"], an investigation): Haskap starts the application from the
 # project's own declaration, browser acceptance checks it, and Haskap takes
@@ -167,7 +167,7 @@ def _ended_with_its_report(runs, name) -> tuple[Path, list[dict], dict]:
     d, recs = _records(runs, name)
     stage, role, _ = SPECIALIST[name]
     [outcome] = _events(recs, "ticket_outcome")
-    assert outcome["status"] == "report_ready" and outcome["rounds_used"] == 0, outcome
+    assert outcome["status"] == "awaiting_review" and outcome["rounds_used"] == 0, outcome
     assert _events(recs, "run_end"), "the run did not end"
     [checked] = [e for e in _events(recs, "specialist_checked") if e["role"] == role]
     assert (checked["role"], checked["stage"], checked["round"], checked["candidate_id"]) == (
@@ -193,7 +193,7 @@ def _ready_session(d: Path, checked: dict) -> dict:
 
 
 # Asserts that the approved plan's steps are the steps the audit shows ran, in order,
-# that none was skipped, and that the execution model leaves none unreached.
+# that none was skipped, and that the execution model has no incomplete step.
 # Returns: The execution model's state per step.
 def _phases_are_the_plan(d: Path, recs: list[dict]) -> dict:
     from harness.ui import execution
@@ -207,7 +207,7 @@ def _phases_are_the_plan(d: Path, recs: list[dict]) -> dict:
             step = "app"
         elif e["event"] in ("role_started", "specialist_checked"):
             step = e["stage"]
-        elif e["event"] == "ticket_outcome" and e["status"] == "report_ready":
+        elif e["event"] == "ticket_outcome" and e["status"] == "awaiting_review":
             step = "read"
         if step and step not in ran:
             ran.append(step)
@@ -217,7 +217,7 @@ def _phases_are_the_plan(d: Path, recs: list[dict]) -> dict:
     model = execution.model(d)
     states = {st["step"]: st["state"] for st in model["stages"].values()}
     assert set(states) == set(planned), states
-    assert model["incomplete"] == [], model["incomplete"]
+    assert not model["incomplete"], model["incomplete"]
     return states
 
 
@@ -243,7 +243,7 @@ def _views_agree(d: Path, checked: dict, name: str, app: str) -> None:
         node["result"], card["word"], said["word"])
     assert nodes["step:app"]["state"] == app, nodes["step:app"]
     assert nodes["step:report"]["state"] == "completed" and nodes["step:read"]["state"] == "waiting"
-    assert lv["outcome"]["status"] == "report_ready" and lv["integrity"]["state"] == "passed"
+    assert lv["outcome"]["status"] == "awaiting_review" and lv["integrity"]["state"] == "passed"
     # The report the Review shows holds each finding the specialist recorded.
     for f in checked["findings"]:
         assert f["finding"] in lv["report"]["text"], (f, lv["report"]["text"])
@@ -314,11 +314,11 @@ def test_without_a_declared_launch_nothing_is_inspected_and_the_start_reads_fail
     assert (card["outcome"], card["state"]) == ("incomplete", want), card
     assert checked["summary"][:60] in lv["report"]["text"]
     assert not [e for e in lv["timeline"] if e.get("event") == "not_reached"], lv["timeline"][-2:]
-    assert lv["outcome"]["status"] == "report_ready" and lv["integrity"]["state"] == "passed"
+    assert lv["outcome"]["status"] == "awaiting_review" and lv["integrity"]["state"] == "passed"
 
 
 # Asserts that the no-launch run's plan has the five expected steps and the execution
-# model leaves none unreached.
+# model has no incomplete step.
 # Returns: The execution model's state per step.
 def _phases_are_the_plan_but_the_inspection(d: Path, recs: list[dict]) -> dict:
     from harness.ui import execution
@@ -326,7 +326,7 @@ def _phases_are_the_plan_but_the_inspection(d: Path, recs: list[dict]) -> dict:
     plan = [s["id"] for s in json.loads((d / "workflow.json").read_text())["stack"]["plan"]["steps"]]
     assert plan == ["ticket", "app", "acceptance", "inspection", "report", "read"], plan
     model = execution.model(d)
-    assert model["incomplete"] == [], model["incomplete"]
+    assert not model["incomplete"], model["incomplete"]
     return {st["step"]: st["state"] for st in model["stages"].values()}
 
 
@@ -437,7 +437,7 @@ def test_an_investigation_page_opens_fitted_and_keeps_digests_whole(runs, tmp_pa
         st = page.js(f"""await until(() => document.querySelector('#panel-graph .g-node[data-node]'), 30000);
             await document.fonts.ready; await new Promise(r => setTimeout(r, 800));
             const s = HaskapGraph.state({json.dumps(rid)});
-            return {{k: s.t.k, fit: s.limits.kFit, more: document.querySelector('#panel-graph [data-more]')
+            return {{k: s.t.k, fit: s.limits.kFit, bounds: s.bounds, more: document.querySelector('#panel-graph [data-more]')
               ? document.querySelector('#panel-graph [data-more]').dataset.more : ''}}""", timeout=60)
         # Fitted on open: the whole graph in view, readable, nothing past an edge (a report of
         # browser acceptance and the appearance check side by side fits a phone at 0.64).

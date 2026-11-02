@@ -406,12 +406,10 @@ def test_the_export_draws_the_context_tab_readably(served, tmp_path):
         return im.getpixel((int((gx - ox) * ppu), int((gy - oy) * ppu)))
 
     raised, ink = _rgb(got["light"]["--raised"])[:3], _rgb(got["light"]["--ink"])[:3]
-    # The tab's right end, beside its words (drawNode: 8 in from the card's right edge, 2
-    # below it, 17 high, 7 of padding after the words).
-    ground = at(x + w - 8 - 3.5, y + h + 2 + 8.5)
-    assert max(abs(ground[i] - raised[i]) for i in range(3)) <= 40, (ground, raised)
-    # Along the words' middle line, the darkest pixel is the ink, far from the ground.
+    # Along the tab's middle line (drawNode: it ends 8 in from the card's right edge, 2 below
+    # it, 17 high), between the letters is the light ground and the darkest pixel the ink.
     row = [at(x + w - 8 - 7 - k * 0.5, y + h + 2 + 9) for k in range(60)]
-    darkest = min(row, key=sum)
+    ground, darkest = max(row, key=sum), min(row, key=sum)
+    assert max(abs(ground[i] - raised[i]) for i in range(3)) <= 40, (ground, raised)
     assert max(abs(darkest[i] - ink[i]) for i in range(3)) <= 90, (darkest, ink)
     assert sum(ground) - sum(darkest) > 200, (ground, darkest)

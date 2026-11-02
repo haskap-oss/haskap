@@ -141,7 +141,7 @@ def test_connection_problems_are_grouped_per_connection_with_who_cannot_start():
     assert "Add your" in o["message"] and "Settings, Model providers" in o["message"]
     assert c["needed_by"] == ["Architecture reviewer"] and c["cannot_start"] == []
     assert c["message"].startswith("Turn ") and "back on" in c["message"]
-    assert o["anchor"] == "#settings/providers/openai"
+    assert o["anchor"] == "#settings/models/openai"
 
 
 # In Chrome: one OpenAI item names the step and every agent needing it, no card or team

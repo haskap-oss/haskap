@@ -209,7 +209,7 @@ def test_an_expired_run_does_no_further_work(config, ticket, tmp_path):
 
 # Checks that a deadline that has not passed, or None (no ceiling), does not
 # escalate and the run does work.
-@pytest.mark.parametrize("deadline", [Deadline(3600), None], ids=["live", "none"])
+@pytest.mark.parametrize("deadline", [Deadline(60, clock=lambda: 1000.0), None], ids=["live", "none"])
 def test_a_live_deadline_or_none_does_not_stop_the_run(config, ticket, tmp_path, deadline):
     from harness.pipeline import run_ticket
     from harness.record.audit import AuditLog

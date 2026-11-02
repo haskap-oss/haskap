@@ -5,8 +5,8 @@
 #
 # Simulated end to end: the models and the package index are scripted stand-ins;
 # the runs, sandbox, proxy, pinned Claude Code, Chrome, checks, records and pages
-# are the product. One composed run (Research and preparation, then Long-horizon
-# project, then Quality refinement) is checked for: the Task Planner turn that
+# are the product. One composed run (Plan a change, then Long-horizon
+# project, then Refine against a rubric) is checked for: the Task Planner turn that
 # requires search and the researcher's cited WebSearch; the plan and the
 # candidate handed on, the candidate adopted and not rebuilt; the final checks
 # bound to the final candidate, with a gate that fails only on human approval;
@@ -42,7 +42,7 @@ SHOTS = shots_folder("approval-ready-path")
 PATH_REQUESTS = {"rnd_compare": 3, "builder": 7, "documentation": 6, "evaluator": 3,
                  "browser_acceptance": 6, "security_reviewer": 2, "architecture_reviewer": 2,
                  "dependency_check": 1}
-# Before the hand-off to Quality refinement: the research, the milestone plan,
+# Before the hand-off to Refine against a rubric: the research, the milestone plan,
 # two increments and their documentation.
 UPSTREAM = {"rnd_compare": 3, "builder": 5, "documentation": 4}
 
@@ -83,7 +83,7 @@ def ready(tmp_path_factory):
     ap.close(out)
 
 
-# Module-scoped fixture: a run killed after the hand-off to Quality refinement and
+# Module-scoped fixture: a run killed after the hand-off to Refine against a rubric and
 # resumed from the run page.
 # Returns: The approval_path.kill_after_handoff() result dict; closed after the module.
 @pytest.fixture(scope="module")
@@ -130,13 +130,13 @@ def test_the_planner_requires_search_and_the_researcher_searches_and_cites(ready
     assert ap.SOURCE in cited["citations"], cited
     [plan_call] = [e for e in _events(run_dir, "plan_call") if e["role"] == "rnd_compare"]
     assert plan_call["provider"] == "claude-code" and plan_call["outcome"] == "ok"
-    # The plan, with its cited source, reached Long-horizon project's milestone plan.
+    # The plan, with its cited source, reached Build in milestones's milestone plan.
     asked = [r for r in w.script.log if r["role"] == "builder" and "MilestonesOut" in r["text"]]
-    assert asked and "THE PLAN FROM RESEARCH AND PREPARATION" in asked[0]["text"]
+    assert asked and "THE PLAN FROM PLAN A CHANGE" in asked[0]["text"]
     assert ap.SOURCE in asked[0]["text"]
 
 
-# Both loop hand-offs are recorded, and Quality refinement adopts the handed commit
+# Both loop hand-offs are recorded, and Refine against a rubric adopts the handed commit
 # instead of building its first version again.
 def test_the_plan_and_the_candidate_are_handed_on_and_the_candidate_adopted(ready):
     run_dir = ready["run_dir"]
@@ -363,7 +363,7 @@ def test_records_review_graph_changes_and_the_approval_box_agree(ready, monkeypa
     assert lines and all("one of the task's protected files" in x for x in lines), lines
     stones = {m["id"]: m for m in view["milestones"]}
     assert [stones[f"round{n}"]["state"] for n in (1, 2, 3)] == ["done"] * 3, stones
-    assert stones["research"]["detail"].endswith("handed on as the plan of Long-horizon project")
+    assert stones["research"]["detail"].endswith("handed on as the plan of Build in milestones")
     # Every page agrees with the records.
     assert truthful.unbacked(run_dir, view=view, graph=graph, destination=FULL) == []
 
@@ -477,8 +477,8 @@ def test_the_run_stays_within_its_request_limit_and_a_resume_would_ask_nothing(
 
 
 # Each role's start record holds its terminal network: the builder's is registries, since its
-# profile's Network in commands is off by default, and the reviewers may reach only the run's
-# index and the public registries.
+# Downloads defaults to Open for these profiles, so loopback stays refused rather than
+# reaching the test index; public package registries remain reachable.
 def test_each_role_s_terminal_network_is_on_the_record(ready):
     run_dir = ready["run_dir"]
     nets: dict[str, set] = {}
@@ -486,17 +486,15 @@ def test_each_role_s_terminal_network_is_on_the_record(ready):
     for e in _events(run_dir, "role_started"):
         nets.setdefault(e["role"], set()).add(e.get("terminal_network", ""))
         hosts.setdefault(e["role"], set()).update(e.get("terminal_hosts") or [])
-    assert nets == {"rnd_compare": {""}, "builder": {"registries"}, "documentation": {"none"},
+    assert nets == {"rnd_compare": {""}, "builder": {"open"}, "documentation": {"none"},
                     "evaluator": {""}, "browser_acceptance": {""},
-                    "security_reviewer": {"registries"}, "architecture_reviewer": {"registries"},
+                    "security_reviewer": {"open"}, "architecture_reviewer": {"open"},
                     "dependency_check": {""}}, nets
-    # The reviewers' registries: the run's own index (the stand-in) and the
-    # public registries, nothing else.
+    # Open downloads are public-only: the loopback index is not contacted.
     index = ready["index"].url.split("//", 1)[1].split("/", 1)[0]
     for r in ("security_reviewer", "architecture_reviewer"):
-        assert index in hosts[r] and hosts[r] <= {index, "pypi.org:443",
-                                                  "files.pythonhosted.org:443",
-                                                  "registry.npmjs.org:443"}, hosts[r]
+        assert index not in hosts[r]
+        assert not any(host.startswith(("127.", "localhost", "10.", "192.168.")) for host in hosts[r])
 
 
 # ------------------------------------------------------------------ the resume
@@ -506,7 +504,7 @@ def test_each_role_s_terminal_network_is_on_the_record(ready):
 # preview shows the same plan by digest.
 def test_the_resume_preview_takes_up_exactly_what_the_killed_run_finished(resumed):
     first_dir = resumed["first_run_dir"]
-    # Killed after the hand-off and before Quality refinement asked anything.
+    # Killed after the hand-off and before Refine against a rubric asked anything.
     assert resumed["killed_at"] > resumed["planner_requests"]
     assert not _events(first_dir, "ticket_outcome")
     [h] = [e for e in _events(first_dir, "loop_handoff") if e["to_blueprint"] ==
@@ -783,7 +781,7 @@ def test_a_request_limit_below_the_path_pauses_before_sending(tmp_path, monkeypa
                   if e["role"] == "builder"]
         assert rounds == [p["round"]] == [3], (rounds, p)
         assert content["call"]["round"] == 3
-        # The paused outcome counts Quality refinement's iteration, which had
+        # The paused outcome counts Refine against a rubric's iteration, which had
         # scored the adopted candidate before its build paused.
         assert t["rounds_used"] == 1, t
         _rounds_read_alike(more["run_dir"], monkeypatch, out["world"])

@@ -56,7 +56,7 @@ _stop_lc.Metered.end = _stop_slow_end
 """
 
 
-# Returns: True once the run's audit records the hand-off to Quality refinement.
+# Returns: True once the run's audit records the hand-off to Refine against a rubric.
 def _handed(run_dir: Path) -> bool:
     return any(e.get("event") == "loop_handoff" and e.get("outcome") == "handed"
                and e.get("to_blueprint") == "quality-refinement"
@@ -166,7 +166,7 @@ def test_a_composed_run_stays_controllable_across_restarts(tmp_path):
         gate.release()
 
         # ---- the composition hand-off, and a second UI meanwhile
-        gate.wait(1200, "the hand-off to Quality refinement")
+        gate.wait(1200, "the hand-off to Refine against a rubric")
         c = restart(b, "c")
         other = ui("other", testroot.free_port())
         time.sleep(1.5)

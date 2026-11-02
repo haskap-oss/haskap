@@ -44,6 +44,7 @@ class Role(str, Enum):
     ARCHITECTURE_REVIEWER = "architecture_reviewer"
     SYNTHESIZER = "synthesizer"
     ESCALATION = "escalation"
+    RISK_CHECKER = "risk_checker"
     # Specialists from the agent library (harness/catalog). Each runs only when
     # a run's validated definition puts it in the team; their instructions
     # are their profiles'.
@@ -93,7 +94,7 @@ REVIEWER_ROLES: frozenset[Role] = frozenset(
 # role outside it holds tools, runs under the path guard, and must leave hook
 # records.
 TOOL_LESS_ROLES: frozenset[Role] = frozenset(
-    {Role.SYNTHESIZER, Role.DEPENDENCY_CHECK, Role.ESCALATION}
+    {Role.SYNTHESIZER, Role.DEPENDENCY_CHECK, Role.ESCALATION, Role.RISK_CHECKER}
 )
 
 # Roles whose tools are the browser of harness.specialists.browser, the web

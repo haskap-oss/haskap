@@ -70,7 +70,7 @@ CONTRIBUTING_READERS = ("research-helper", "lead-researcher")
 # Lead Builder is refused at run time, ``chain.independence_gap``).
 DUAL_READERS = ("research-helper",)
 # The writers whose families a reviewer's Backup 1 also stays outside.
-CORE_WRITERS = ("builder", "lead-builder", "documentation")
+CORE_WRITERS = ("builder", "lead-builder", "documentation", "author", "illustrator")
 # The reviewers whose family the helpers and readers leave free: a review
 # helper takes what is left (its findings carry no veto), so the reviewers'
 # family stays one and the writers keep every other.
@@ -196,7 +196,7 @@ ORDERS: dict[str, tuple[tuple[str, ...], ...]] = {
     # attached pictures itself; the spec profile needs vision, so GLM is never placed).
     "conversation": ((_OPUS, _SOL, _SONNET, _K3), (_ASTRA, _K3S, _PK3, _GSOL),
                      (_HAIKU, _KFC, _LUNA)),
-    # Implementation, tests, documentation: Sonnet's agentic-coding result and
+    # Build, tests, documentation: Sonnet's agentic-coding result and
     # accepted builds, then GLM-5.3 on its own subscription; Kimi Code's K3
     # last of these (level with GLM-5.3 by Z.ai's comparison; Moonshot says it
     # still trails the strongest proprietary models).
@@ -219,10 +219,11 @@ ROLE_ORDER: dict[str, str] = {
     "research": "deep", "lead-researcher": "deep", "lead-builder": "deep",
     "reviewer-security": "deep", "reviewer-architecture": "deep", "lead-reviewer": "deep",
     "evaluator": "deep",
-    "builder": "code", "documentation": "code", "test-engineer": "code",
+    "builder": "code", "documentation": "code", "author": "code", "illustrator": "code",
+    "test-engineer": "code",
     "builder-helper": "light", "research-helper": "light", "reviewer-helper": "light",
-    "coordinator": "light", "dependency-check": "light", "escalation": "light",
-    "browser-acceptance": "vision", "visual-inspector": "vision",
+    "coordinator": "light", "dependency-check": "light", "risk-checker": "light",
+    "escalation": "light", "browser-acceptance": "vision", "visual-inspector": "vision",
     "designer": "light",
     # Haskap's own capability agents (harness.catalog.custom.builtin_agents).
     "cad-builder": "code", "cad-reviewer": "vision", "attacker": "deep",
@@ -497,7 +498,7 @@ WORK = {"spec": "planning the task", "research": "research", "lead-researcher": 
         "reviewer-architecture": "design review", "lead-reviewer": "leading review",
         "evaluator": "independent evaluation",
         "builder": "implementation", "test-engineer": "tests", "planner": "splitting objectives",
-        "documentation": "documentation",
+        "documentation": "documentation", "author": "research writing", "illustrator": "illustration",
         "coordinator": "summaries", "browser-acceptance": "browser checks",
         "visual-inspector": "visual inspection",
         "designer": "designing workflows",

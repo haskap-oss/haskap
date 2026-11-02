@@ -1,9 +1,9 @@
 id: browser-screenshots
 version: 1
 order: 41
-name: "Browser validation: appearance"
-short: Appearance
-purpose: "Browser validation's Also check appearance at each screen size option: Haskap takes screenshots of the started application at each screen size, and a visual inspector reports layout, readability and appearance problems. Advisory: its findings block nothing."
+name: Test in a browser
+short: Test in a browser
+purpose: "Test in a browser's Check appearance option: Haskap takes screenshots of the started application at each screen size, and a visual inspector reports layout, readability and appearance problems. Advisory: its findings block nothing."
 useful_when: "Layout or appearance matters at more than one screen size: each candidate in a change, or the current application in a report."
 workflows: [build, investigate]
 steps: [app, inspection]
@@ -24,6 +24,6 @@ revision: "Runs on each candidate whose tests passed, in every round. Advisory: 
 order_why: "It assesses a candidate after browser acceptance and before the reviews read its findings."
 requires:
   - [browser-validation]
-requires_why: "it is an option of Browser validation."
+requires_why: "it is an option of Test in a browser."
 sharing:
   - [visual-inspector, reviewer-architecture]

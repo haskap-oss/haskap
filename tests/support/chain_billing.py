@@ -20,11 +20,11 @@ from harness.runtime import agent_profiles as ap
 from harness.subscription import policy
 
 
-# A profile that plays `role` (the first such, not a lead or a variant).
+# A profile that plays `role` (the first such; helpers may inherit from their lead).
 # Errors: KeyError when no profile plays it.
 def profile_for(role: str) -> str:
     for d in ap.PROFILES:
-        if d.role == role and not d.variant_of and not d.lead:
+        if d.role == role and (d.helper or (not d.variant_of and not d.lead)):
             return d.id
     raise KeyError(role)
 

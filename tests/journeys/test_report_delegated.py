@@ -186,7 +186,7 @@ def test_the_planner_turn_is_accepted_and_recommends_the_delegated_report_as_its
     assert not s.problems, s.problems
     rec = s.recommendation
     assert rec["stack"] == ["prepare-delegated"], rec
-    assert not any("Evidence-based research" in n for n in rec["notes"]), rec["notes"]
+    assert not any("Research from sources" in n for n in rec["notes"]), rec["notes"]
 
 
 # Start passes with [prepare-delegated] as an investigate workflow that requires
@@ -214,5 +214,5 @@ def test_the_run_executes_the_report_with_the_lead_s_delegation(j):
     # A report: no build, and the run ended with it.
     assert _events(run_dir, "build") == []
     [outcome] = _events(run_dir, "ticket_outcome")
-    assert outcome["status"] == "report_ready", outcome
+    assert outcome["status"] == "awaiting_review", outcome
     assert (run_dir / "report.md").exists()

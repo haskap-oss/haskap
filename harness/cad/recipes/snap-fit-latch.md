@@ -6,7 +6,7 @@ Use for: lids that click on, battery doors, clips, toolless closures, housings w
 A cantilever snap fit is a flexible arm with a hook at its tip that springs into a window or
 under a ledge of the mating part.
 
-- Draw the arm and hook as one side profile (`Polygon` or `Profile`) and extrude it to the
+- Draw the arm and hook as one closed side profile (`Polygon` or connected curve edges) and extrude it to the
   arm width; the hook has a lead-in slope on the insertion side and a flat (or slightly
   negative) retaining face.
 - Fuse the arm to the part that carries it (a lid's lip, a wall); cut the catch window in the
@@ -18,7 +18,7 @@ under a ledge of the mating part.
 - Never claim the latch is strong enough or will not break: Haskap checks geometry only.
 
 ```python
-from smlibpy import *
+from build123d import *
 
 PARAMS = dict(wall_l=60.0, wall_h=30.0, wall_t=2.0, arm_l=16.0, arm_t=1.6, arm_w=8.0,
               hook_depth=1.2, hook_h=3.0, lead_in=2.0, clear=0.3, plate_t=2.0, plate_w=20.0)
@@ -31,13 +31,14 @@ wall = Box(P["wall_l"], P["wall_t"], P["wall_h"], align=(Align.CENTER, Align.MIN
 # The hook's lowest point and the catch window around the hook, clearance c on every side.
 hook_z0 = P["wall_h"] - P["arm_l"]
 window = Box(P["arm_w"] + 2 * c, 3 * P["wall_t"], P["hook_h"] + 2 * c,
-             align=(Align.CENTER, Align.CENTER, Align.MIN)).translate(0, P["wall_t"], hook_z0 - c)
-wall = (wall - window).named("base_wall")
+             align=(Align.CENTER, Align.CENTER, Align.MIN)).translate((0, P["wall_t"], hook_z0 - c))
+wall = wall - window
+wall.label = "base_wall"
 
 # The lid: a plate resting on the wall, the arm hanging down inside the wall (y < 0) with a
 # gap c, the hook reaching through the window (+Y).
 lid = Box(P["wall_l"], P["plate_w"], P["plate_t"], align=(Align.CENTER, Align.MAX, Align.MIN))
-lid = lid.translate(0, P["wall_t"], P["wall_h"])
+lid = lid.translate((0, P["wall_t"], P["wall_h"]))
 out = -c                      # the arm's outer face (towards the wall)
 inn = out - P["arm_t"]        # the arm's inner face
 # the side profile in the YZ plane, as (y, z): arm, lead-in slope, flat retaining face
@@ -48,8 +49,9 @@ profile = Polygon(
     (out + P["hook_depth"] + c, hook_z0 + P["lead_in"]),
     (out, hook_z0),                                             # lead-in slope to the tip
     (inn, hook_z0))
-arm = profile.on(Plane.YZ).extrude(P["arm_w"] / 2, both=True)
-lid = (lid + arm).named("lid")
+arm = extrude(Plane.YZ * profile, P["arm_w"] / 2, both=True)
+lid = lid + arm
+lid.label = "lid"
 
 print("arm/wall gap", c, "hook reaches y =", out + P["hook_depth"] + c)
 PARTS = [wall, lid]

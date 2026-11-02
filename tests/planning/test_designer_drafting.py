@@ -49,16 +49,20 @@ def test_only_designers_subscription_entries_may_draft(monkeypatch):
     assert "no_such_tool" not in got["message"]
 
 
-# The draft is text for the person to edit: each field cut to the agent's own limit, nothing
-# else taken from the answer (no tool, model or limit), labelled with its model.
+# The draft is text and the agent's own setting defaults for the person to edit: each text
+# field cut to the agent's own limit, nothing else taken from the answer (no tool, model or
+# limit), labelled with its model.
 def test_the_draft_is_text_only_and_cut_to_the_agents_limits():
     got = drafting.page_answer({"ok": True, "model": CHATGPT["model"], "route": "chatgpt",
                                 "requests": 1, "out": {
                                     "description": "  Reviews migrations.  " + "x" * 300,
                                     "purpose": "Checks each migration.",
                                     "instructions": "Read the migration first.",
+                                    "communication": "blind", "interrupts": "asks",
                                     "capabilities": ["run_commands"]}})
-    assert got["ok"] and set(got["draft"]) == {"description", "purpose", "instructions"}
+    assert got["ok"] and set(got["draft"]) == {"description", "purpose", "instructions",
+                                               "communication", "interrupts"}
+    assert got["draft"]["communication"] == "blind" and got["draft"]["interrupts"] == "asks"
     assert len(got["draft"]["description"]) == custom.LENGTHS["description"][1]
     assert got["draft"]["description"].startswith("Reviews migrations.")
     assert got["label"].startswith("Drafted by ") and got["requests"] == 1

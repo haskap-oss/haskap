@@ -257,53 +257,36 @@ def _hidden_paths(build: BuildResult, denylist: Sequence[str]) -> frozenset[str]
     return frozenset(p for p, _ in denylisted_paths(sorted(paths), denylist))
 
 
-# Builds the only object a reviewer is ever given. builder_id, model, family,
-# branch and worktree_path are never placed in it. Denylisted paths are removed
-# first, then the patch, ticket problem and notes, test summary and command,
-# withheld paths and changed test sources are scrubbed with packet_tokens().
+# Builds the typed object a reviewer is given. builder_id, model, family,
+# branch and worktree_path are never placed in it. Denylisted paths are always
+# removed. Blind packets also scrub the patch, ticket, test output and sources.
 # Returns: The ReviewPacket.
-# Errors: Raises PacketLeak when a token survives (_assert_packet_clean()).
+# Errors: Raises PacketLeak when a token survives a Blind packet's assertion.
 def to_review_packet(
-    *, ticket: Ticket, build: BuildResult, config: PipelineConfig
+    *, ticket: Ticket, build: BuildResult, config: PipelineConfig, blind: bool = True
 ) -> ReviewPacket:
     tokens = packet_tokens(build, config)
-    # Denylisted paths are removed before the diff is scrubbed, so a reviewer
-    # never reads a file the gate would refuse anyway. The gate still receives
-    # the whole diff; see diff_for_review.
+
+    def cleaned(text: str) -> str:
+        return scrub(text, tokens) if blind else text
+
     reviewable, withheld = diff_for_review(build.diff, config.gate.denylist_paths)
-    scrubbed_diff = reviewable.model_copy(
-        update={"patch": scrub(reviewable.patch, tokens)}
-    )
-    scrubbed_ticket = ticket.model_copy(
-        update={
-            "problem": scrub(ticket.problem, tokens),
-            "notes": scrub(ticket.notes, tokens),
-        }
-    )
-    # The suite summary is the one field guaranteed to contain absolute paths:
-    # pytest prints `rootdir: <worktree>`, and the worktree directory name
-    # carries the branch hash. Left unscrubbed, it would name the builder
-    # outright; the assertion below would catch that, but it would stop every
-    # review.
     packet = ReviewPacket(
-        ticket=scrubbed_ticket,
-        diff=scrubbed_diff,
+        ticket=ticket.model_copy(update={
+            "problem": cleaned(ticket.problem), "notes": cleaned(ticket.notes)}),
+        diff=reviewable.model_copy(update={"patch": cleaned(reviewable.patch)}),
         test_results=build.test_results.model_copy(update={
-            "summary": scrub(build.test_results.summary, tokens),
-            "command": scrub(build.test_results.command, tokens),
+            "summary": cleaned(build.test_results.summary),
+            "command": cleaned(build.test_results.command),
         }),
-        # Paths the builder chose, so they are redacted like the diff is.
-        withheld_paths=tuple(scrub(w, tokens) for w in withheld),
-        # Test sources the builder wrote or removed; scrubbed like the diff,
-        # and filtered by the same denylist: a withheld file must not come
-        # back through its before/after source.
+        withheld_paths=tuple(cleaned(w) for w in withheld),
         changed_tests=tuple(
-            t.model_copy(update={"before": scrub(t.before, tokens),
-                                 "after": scrub(t.after, tokens)})
+            t.model_copy(update={"before": cleaned(t.before), "after": cleaned(t.after)})
             for t in build.changed_tests
             if t.path not in _hidden_paths(build, config.gate.denylist_paths)),
     )
-    _assert_packet_clean(packet, build, tokens)
+    if blind:
+        _assert_packet_clean(packet, build, tokens)
     return packet
 
 
@@ -545,7 +528,10 @@ async def review_branch(
     attempt: AttemptFn | None = None,
 ) -> tuple[ReviewVerdict, ...]:
     models = select_reviewer_models(build=build, config=config)
-    packet = to_review_packet(ticket=ticket, build=build, config=config)
+    communications = getattr(config, "review_communication", {})
+    packets = {role: to_review_packet(
+        ticket=ticket, build=build, config=config,
+        blind=communications.get(role.value, "blind") == "blind") for role in models}
     collector = VerdictCollector(expected=len(models), roles=tuple(models))
     candidate = build.candidate_id or "candidate"
 
@@ -555,6 +541,7 @@ async def review_branch(
     #   after the chain is spent, the last failure (or BlindnessError when no model
     #   ran).
     async def run_one(role: Role, spec: ModelSpec) -> None:
+        packet = packets[role]
         # Within the family, and only within it. The configured model has
         # already exhausted its own backoff retries by the time an exception
         # reaches here (ServiceUnavailableError is in the SDK's retry set), so
@@ -584,7 +571,7 @@ async def review_branch(
                 })
                 continue
             try:
-                verdict = await _ask(role, tried)
+                verdict = await _ask(role, tried, packet)
             except Exception as failure:
                 # A spent ceiling is not this model failing: the next model in
                 # the chain would find the same ceiling spent, and the record
@@ -616,22 +603,21 @@ async def review_branch(
 
         raise last if last is not None else BlindnessError("no reviewer ran")
 
-    change = change_of(packet.diff.patch, packet.diff.files)
-
     # Gets one answer that is a review, or the one retry's outcome: an answer that
     # fails the contract is recorded and the same model is asked once more in a
     # fresh conversation.
     # Returns: The verdict (with retry_reasons after a retry; a pass that fails
     #   twice comes back marked invalid, as an incomplete pass).
     # Errors: Raises InvalidReview for a block that fails the contract twice.
-    async def _ask(role: Role, spec: ModelSpec) -> ReviewVerdict:
-        verdict = await _answer(role, spec, "")
+    async def _ask(role: Role, spec: ModelSpec, packet: ReviewPacket) -> ReviewVerdict:
+        change = change_of(packet.diff.patch, packet.diff.files)
+        verdict = await _answer(role, spec, "", packet)
         first = _contract(verdict, change)
         if not first:
             return verdict
         on_invalid({"role": role, "model": spec.model, "attempt": 1, "reasons": list(first),
                     "outcome": "retried", "response": verdict.model_dump(mode="json")})
-        retry = await _answer(role, spec, retry_note(first))
+        retry = await _answer(role, spec, retry_note(first), packet)
         again = _contract(retry, change)
         if not again:
             return retry.model_copy(update={"retry_reasons": first})
@@ -649,7 +635,8 @@ async def review_branch(
     # Errors: Raises BlindnessError when the verdict names another diff
     #   (presented_sha256) or role, or its model or family wrote part of the
     #   candidate.
-    async def _answer(role: Role, spec: ModelSpec, note: str) -> ReviewVerdict:
+    async def _answer(role: Role, spec: ModelSpec, note: str,
+                      packet: ReviewPacket) -> ReviewVerdict:
         # A fresh snapshot per attempt: snapshot.create rebuilds the directory,
         # so a substitute never inherits whatever the failed reviewer wrote.
         snapshot = snapshot_for(candidate, role, round_no)
@@ -706,7 +693,7 @@ async def review_branch(
     def _stamped(v: ReviewVerdict) -> ReviewVerdict:
         lost, approved, refused = split_lost(
             v.test_changes_lost, ticket.requirement_changes,
-            changed=packet.changed_tests, analyses=v.test_changes)
+            changed=build.changed_tests, analyses=v.test_changes)
         return v.model_copy(update={"candidate_id": candidate,
                                     "diff_sha256": identity.sha256,
                                     "test_changes_lost": lost,

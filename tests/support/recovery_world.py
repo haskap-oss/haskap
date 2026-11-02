@@ -58,7 +58,7 @@ def scenario(kind: str, into: Path) -> Path:
 
 
 # Runs the scenario in a child process with a clean environment (no XDG_ or HASKAP_ variables but
-# the toolchains, a policy lift and the xdg layout).
+# the toolchains, an isolated-toolchain root when given, a policy lift and the xdg layout).
 # Returns: its run directory under `into`.
 # Errors: AssertionError when the process fails.
 def _scenario(kind: str, into: Path) -> Path:
@@ -70,6 +70,8 @@ def _scenario(kind: str, into: Path) -> Path:
     # with it; the scenario is local-only, where alone it is honoured.
     if os.environ.get("HASKAP_POLICY_LIFT"):
         env["HASKAP_POLICY_LIFT"] = os.environ["HASKAP_POLICY_LIFT"]
+    if os.environ.get("HASKAP_TEST_ISOLATED_TOOLCHAINS"):
+        env["HASKAP_TEST_ISOLATED_TOOLCHAINS"] = os.environ["HASKAP_TEST_ISOLATED_TOOLCHAINS"]
     env["HASKAP_LAYOUT"] = "xdg"           # never the checkout's own haskap-data (harness.paths)
     done = subprocess.run([sys.executable, "-m", "tests.support.demo_scenarios", kind, str(into)], cwd=ROOT,
                           env=env, capture_output=True, text=True, timeout=600, check=False)

@@ -2,7 +2,7 @@
 # Purpose: Checks that a CAD model's source runs confined and bounded: limits, cancellation of the whole process tree, and the sandbox's refusals.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Journeys 15 and 16 for CAD. Every test runs a real model source on the real CAD tools
-# (harness.cad.confined, the installed SMLib kernel) and needs them installed (the `cad`
+# (harness.cad.confined, the installed build123d/OCCT kernel) and needs them installed (the `cad`
 # fixture skips without them, or fails with HASKAP_CAD_TESTS set). The sources are stand-ins
 # written to misbehave: they burn CPU, allocate, sleep, print without end, start a child and
 # a daemon in its own session, try the network, read Haskap's settings and the home folder,
@@ -23,7 +23,8 @@ import pytest
 from tests.support.cad_world import cad_fixture  # noqa: F401 - the `cad` fixture
 
 # A part, so a probe that survives its own misbehaviour still builds a model.
-_PART = "from smlibpy import Box\nPARTS = [Box(10, 20, 30).named('block')]\n"
+_PART = ("from build123d import Box\n"
+         "block = Box(10, 20, 30)\nblock.label = 'block'\nPARTS = [block]\n")
 
 
 # Returns: (workspace, out): a working copy holding cad/model.py with body (dedented), and an

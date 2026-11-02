@@ -163,10 +163,10 @@ def capabilities(*, components: Sequence[str], workflow: str, roles: Iterable[st
             "reviews_each_milestone": False,
             "delegation": bool(delegation), "dependency_check": True,
             "milestones": "long-horizon" in components,
-            # A review step that looks at the CAD model in 3D (agent steps' cad_view).
+            # A review step whose reviewed writer's artifacts declare the CAD viewer.
             "cad_review": bool(cad_review),
-            # Haskap's CAD check: after every step that writes CAD source or a CAD model
-            # (harness.workflow.composed._cad_checks).
+            # Haskap's CAD check: after steps whose artifact kinds declare it
+            # (harness.workflow.composed._artifact_checks).
             "cad_check": bool(cad_check)}
 
 
@@ -176,7 +176,7 @@ def of_definition(definition: Mapping) -> dict:
     stack = definition.get("stack") if isinstance(definition, Mapping) else None
     stack = stack if isinstance(stack, Mapping) else {}
     plan = stack.get("plan") if isinstance(stack.get("plan"), Mapping) else {}
-    from harness.workflow import composed
+    from harness.workflow import artifacts, composed
     from harness.workflow.definition import workflow_kind
 
     steps = [s for s in ((definition.get("parameters") or {}).get("steps") or ())
@@ -195,10 +195,9 @@ def of_definition(definition: Mapping) -> dict:
         roles=[str(s.get("role") or "") for s in definition.get("slots") or ()
                if isinstance(s, Mapping)],
         delegation=bool(plan.get("delegation_required")), inputs=inputs,
-        cad_review=any(s.get("mode") == "review" and s.get("cad_view") for s in steps),
-        cad_check=any(s.get("mode") == "write" and {str(o.get("kind")) for o in s.get("outputs")
-                                                    or () if isinstance(o, Mapping)}
-                      & composed.CAD_KINDS for s in steps))
+        cad_review=any(s.get("mode") == "review" and "cad_view" in composed.reviewers_of(steps, s)
+                       for s in steps),
+        cad_check="cad" in artifacts.checks_for(steps))
 
 
 # Returns: capabilities of a planner's proposed stack as harness.workflow.stack repairs and
@@ -231,7 +230,7 @@ def problems(ticket, cap: Mapping) -> list[str]:
     for cid, e in resolve(ticket).items():
         if e.get("cad_check") and not cap.get("cad_check"):
             out.append(f"{cid} is to be shown by Haskap's CAD check, but this plan has no step "
-                       "that writes a CAD model: choose CAD design, or have the criterion shown "
+                       "that writes a CAD model: choose Design a CAD part, or have the criterion shown "
                        "by tests")
         aspects = e["aspects"] or (["tests"] if e["kind"] == "behaviour" else [])
         for a in aspects:
@@ -271,7 +270,7 @@ def problems(ticket, cap: Mapping) -> list[str]:
                 out.append(f"{cid} is to be judged by the CAD Reviewer's 3D review"
                            + (" (its words take no form Haskap's CAD check reads)"
                               if e.get("unread_cad") else "")
-                           + ", but this plan has no CAD review: choose CAD design, or say what "
+                           + ", but this plan has no CAD review: choose Design a CAD part, or say what "
                            "else shows it")
             elif a == "review" and e["each"] and not cap.get("reviews_each_milestone"):
                 out.append(f"{cid} asks for an independent review of each milestone, but "
@@ -281,7 +280,7 @@ def problems(ticket, cap: Mapping) -> list[str]:
                            "choose a plan that reviews every milestone")
             elif a == "review" and not cap.get("reviews_final"):
                 out.append(f"{cid} asks for an independent review, but this plan holds no "
-                           "reviews: add Independent review to the plan")
+                           "reviews: add Review independently to the plan")
             elif a == "delegation" and not cap.get("delegation"):
                 out.append(f"{cid} asks for delegated work, but this plan does not require "
                            "delegation: choose a delegated workflow")

@@ -13,9 +13,12 @@
     if(!font||!/^[a-z][a-z0-9_-]*$/.test(font.id)||typeof font.family!=='string'||/[;{}]/.test(font.family))continue;
     FONTS[font.id]=font.family;FONT_LABELS[font.id]=String(font.label||font.id);FONT_STYLES[font.id]=font.style==='italic'?'italic':'normal';
   }
+  // The theme logos by name, as whole URLs, so the server versions each (harness.ui.asset_version).
+  const LOGOS={default:'/assets/logo-default.png',christmas:'/assets/logo-christmas.png',halloween:'/assets/logo-halloween.png'};
+  const logoUrl=id=>LOGOS[id]||LOGOS.default;
   const LIMITS = {fontSize:[14,20], lineHeight:[1.4,1.9], displaySize:[40,80], opacity:[20,95], blur:[0,32], radius:[8,28], sidebarWidth:[220,340]};
-  const HIDEABLE=['intro','setup','suggestions','status','pipeline','tabs','sidebar','composer'];
-  const ORDERS = {welcome:['intro','setup','suggestions'], run:['status','pipeline','tabs']};
+  const HIDEABLE=['intro','setup','suggestions','status','tabs','sidebar','composer'];
+  const ORDERS = {welcome:['intro','setup','suggestions'], run:['status','tabs']};
   const PRESETS = {
     pearl:['#F3F4F3','#222A29','#354B43','#FBFCFB','#58615F','#D6DCD9'],
     smoke:['#242628','#F0F2F1','#B8CCC2','#303336','#C0C6C3','#4B5350'],
@@ -34,7 +37,7 @@
   };
   const THEME_LABELS={pearl:'Pearl',smoke:'Smoke',midnight:'Midnight',ocean:'Ocean',plum:'Plum',sand:'Sand',forest:'Forest',slate:'Slate',rose:'Rose',amber:'Amber',mono:'Mono',contrast:'Contrast',christmas:'Christmas',halloween:'Halloween',original:'Original',custom:'Custom'};
   const clone = value => JSON.parse(JSON.stringify(value));
-  const defaults = () => ({version:1, palette:'universal', theme:'original', brandLogo:'default', hidden:[], colors:{light:{},dark:{}}, text:{}, material:{}, layout:{sidebar:'left',composer:'bottom',welcome:[...ORDERS.welcome],run:[...ORDERS.run]}});
+  const defaults = () => ({version:1, palette:'universal', theme:'original', brandLogo:'default', hidden:[], savedThemes:[], colors:{light:{},dark:{}}, text:{}, material:{}, layout:{sidebar:'left',composer:'bottom',welcome:[...ORDERS.welcome],run:[...ORDERS.run]}});
   function validate(raw) {
     const out=defaults(); if(!raw || raw.version!==1) return out;
     for(const mode of ['light','dark']) for(const key of COLORS) {
@@ -52,7 +55,29 @@
       if(Array.isArray(order) && order.length===ORDERS[group].length && new Set(order).size===order.length && order.every(x=>ORDERS[group].includes(x))) out.layout[group]=[...order];
     }
     out.hidden=Array.isArray(raw.hidden)?[...new Set(raw.hidden.filter(id=>HIDEABLE.includes(id)))]:[];
-    out.theme=Object.hasOwn(THEME_LABELS,raw.theme)?raw.theme:'custom';
+    // The person's saved theme templates: each holds what a theme may hold, checked as
+    // strictly as the live preferences (colors, typography, density, material, logo)
+    // and always a name; a broken entry is dropped, never repaired into live values.
+    // Built-in themes are never touched, and saved ones live after them.
+    out.savedThemes=[];
+    if(Array.isArray(raw.savedThemes))for(const entry of raw.savedThemes.slice(0,24)){
+      const id=typeof entry?.id==='string'&&/^st-[a-z0-9]{4,48}$/.test(entry.id)?entry.id:'';
+      const name=String(entry?.name||'').trim().slice(0,40);
+      if(!id||!name)continue;
+      const theme={id,name,colors:{light:{},dark:{}},text:{},material:{},
+        brandLogo:['default','christmas','halloween'].includes(entry.brandLogo)?entry.brandLogo:'default'};
+      for(const scheme of ['light','dark'])for(const key of COLORS){
+        const value=entry.colors?.[scheme]?.[key];
+        if(typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value))theme.colors[scheme][key]=value.toUpperCase();
+      }
+      for(const group of ['text','material'])for(const [key,value] of Object.entries(entry[group]||{})){
+        if(LIMITS[key]&&typeof value==='number'&&Number.isFinite(value))theme[group][key]=Math.min(LIMITS[key][1],Math.max(LIMITS[key][0],value));
+        else if(group==='text'&&['bodyFont','displayFont'].includes(key)&&Object.hasOwn(FONTS,value))theme.text[key]=value;
+        else if(group==='text'&&key==='density'&&['comfortable','compact','spacious'].includes(value))theme.text.density=value;
+      }
+      out.savedThemes.push(theme);
+    }
+    out.theme=Object.hasOwn(THEME_LABELS,raw.theme)?raw.theme:(out.savedThemes.some(x=>x.id===raw.theme)?raw.theme:'custom');
     out.brandLogo=['default','christmas','halloween'].includes(raw.brandLogo)?raw.brandLogo:(['christmas','halloween'].includes(out.theme)?out.theme:'default');
     const chosen=clone(out.colors[mode()]);out.colors.light=clone(chosen);out.colors.dark=clone(chosen);
     return out;
@@ -83,6 +108,15 @@
   .as-theme-previews{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 12px}.as-theme-tile{display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:0;border:0;background:none!important;min-width:0;border-radius:10px;box-shadow:none}.as-theme-preview{height:84px;border:1px solid var(--line);border-radius:10px;display:flex;align-items:stretch;overflow:hidden;padding:7px;gap:8px;transition:border-color .15s}.as-theme-tile:hover .as-theme-preview{border-color:var(--ink)}.as-theme-tile[aria-pressed=true] .as-theme-preview{outline:2px solid var(--accent);outline-offset:3px}.as-theme-mini-nav{display:flex;flex-direction:column;align-items:center;flex:none;width:27%;padding:5px 4px;gap:4px;border-radius:4px;overflow:hidden}.as-theme-logo{display:block;width:17px;height:17px;object-fit:contain;margin-bottom:3px}.as-theme-nav-line{display:block;height:2px;width:85%;border-radius:2px;opacity:.22}.as-theme-mini-content{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px;padding-top:8px}.as-theme-text-line{display:block;height:3px;border-radius:2px;opacity:.5}.as-theme-accent-line{display:block;width:54%;height:4px;border-radius:2px;margin:3px 0 3px auto}.as-theme-composer{display:block;height:11px;margin-top:auto;border-radius:4px;border:1px solid;opacity:.8}.as-theme-name{font-size:12px;color:var(--ink);text-align:left}.as-theme-tile[aria-pressed=true] .as-theme-name{font-weight:600}
   .as-font-picker{min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--raised);padding:0 16px}.as-font-picker>summary{display:flex;align-items:center;gap:16px;justify-content:space-between;min-height:62px;cursor:pointer;font-size:13px;font-weight:500;list-style:none}.as-font-picker>summary::-webkit-details-marker{display:none}.as-font-current{margin-left:auto;color:var(--dim);font-size:16px;font-weight:400}.as-font-chevron{width:14px;height:14px;flex:none;transition:transform .15s}.as-font-picker[open] .as-font-chevron{transform:rotate(180deg)}.as-font-search{width:100%;min-height:38px;margin-bottom:12px}.as-font-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:16px}.as-font-option{display:flex;flex-direction:column;gap:5px;align-items:flex-start;min-width:0;white-space:normal;text-align:left;padding:11px 12px;border:1px solid var(--line);background:transparent;border-radius:8px}.as-font-option:hover{background:var(--panel)}.as-font-option[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}.as-font-label{font-size:11px;color:var(--dim);font-family:Geist,system-ui,sans-serif;font-style:normal}.as-font-sample{font-size:17px;line-height:1.4}.as-font-empty{color:var(--dim);font-size:13px;padding-bottom:16px}.as-font-option[hidden],.as-font-empty[hidden]{display:none}
   .as-advanced{border:1px solid var(--line);border-radius:12px;padding:0 18px}.as-advanced>summary{padding:15px 0;font-size:13px;font-weight:500;cursor:pointer;color:var(--ink)}.as-advanced-body{display:grid;gap:28px;padding:4px 0 22px}.as-advanced-body>section{margin:0}.as-advanced-body>section:first-child{border:0;padding-top:0}
+  /* A saved theme's tile: the built-in tile look, with Rename and Delete under it. */
+  .as-theme-mine{display:flex;flex-direction:column;gap:6px;min-width:0}
+  .as-theme-mine .as-theme-tile{width:100%}
+  .as-theme-manage{display:flex;justify-content:center;gap:10px}
+  .as-theme-manage button{min-height:24px;font-size:12px}
+  .as-rename{display:flex;gap:6px;align-items:center;width:100%}
+  .as-rename input{flex:1 1 auto;min-width:0;min-height:32px;font-size:13px;padding:0 8px}
+  .as-save-theme input{flex:1 1 14rem;min-height:36px;font-size:14px}
+  .as-invalid{color:var(--st-failed);font-size:12px}
   @media(max-width:620px){.as-grid{grid-template-columns:minmax(0,1fr)}.appearance-studio{gap:24px}.as-theme-previews{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px}.as-theme-preview{height:74px;padding:6px;gap:6px}.as-font-options{grid-template-columns:minmax(0,1fr)}.as-heading{align-items:flex-start}}
   @media(max-width:380px){.as-theme-previews{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(prefers-reduced-motion:reduce){.as-theme-preview,.as-font-chevron{transition:none}}
@@ -106,7 +140,7 @@
     if(values.accent)s+='--link:'+values.accent+';--accent-fill:'+values.accent+';--accent-hover:'+values.accent+';--on-accent:'+onAccent(values.accent)+';--accent-soft:'+values.accent+'18;--accent-ring:'+values.accent+'44;';return s;}
   function regionNodes(group){
     if(group==='welcome') {const parent=document.querySelector('[data-part=welcome]');if(!parent)return [];return Array.from(parent.children).filter(n=>['intro','setup','suggestions'].includes(n.dataset.appearanceRegion));}
-    return Array.from(document.querySelectorAll('[data-appearance-region=status],[data-appearance-region=pipeline],[data-appearance-region=tabs]'));
+    return Array.from(document.querySelectorAll('[data-appearance-region=status],[data-appearance-region=tabs]'));
   }
   function reorder(group){const nodes=regionNodes(group);if(nodes.length<2)return; const parent=nodes[0].parentElement;if(!nodes.every(n=>n.parentElement===parent))return;
     const sorted=[...nodes].sort((a,b)=>prefs.layout[group].indexOf(a.dataset.appearanceRegion)-prefs.layout[group].indexOf(b.dataset.appearanceRegion));
@@ -117,7 +151,7 @@
   function apply(){
     const t=prefs.text,m=prefs.material;
     document.body.dataset.brandLogo=prefs.brandLogo;
-    const brandSource='/assets/logo-'+prefs.brandLogo+'.png';
+    const brandSource=logoUrl(prefs.brandLogo);
     for(const image of document.querySelectorAll('img[data-brand-logo]'))if(image.getAttribute('src')!==brandSource)image.setAttribute('src',brandSource);
     // The same allowlisted artwork supplies CSS marks in sidebar, messages and sign-in.
     let css=':root,:root[data-theme=dark],:root[data-theme=light]{--mark:url("'+brandSource+'");--mark-bg:transparent;--mark-pad:0px;}';
@@ -276,7 +310,7 @@
   function select(label,values,value,change){const wrap=field(label),control=make('select');control.setAttribute('aria-label',label);for(const [key,name] of values){const option=make('option',null,name);option.value=key;control.append(option);}control.value=value;control.onchange=()=>change(control.value);wrap.append(control);return wrap;}
   function range(label,key,group,value,step=1,suffix=''){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',group==='material'&&prefs[group][key]===undefined?'Default':value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=step;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs[group][key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
   function section(title,description){const sec=make('section');sec.append(make('h3',null,title),make('p',null,description));return sec;}
-  const labelOf={intro:'Welcome introduction',setup:'Setup steps',suggestions:'Prompt suggestions',status:'Run status',pipeline:'Pipeline',tabs:'Run tabs',sidebar:'Sidebar',composer:'Composer'};
+  const labelOf={intro:'Welcome introduction',setup:'Setup steps',suggestions:'Prompt suggestions',status:'Run status',tabs:'Run tabs',sidebar:'Sidebar',composer:'Composer'};
   function move(group,id,target){const list=prefs.layout[group],from=list.indexOf(id),to=typeof target==='number'?target:list.indexOf(target);if(from<0||to<0||to>=list.length)return;list.splice(from,1);list.splice(to,0,id);persist(labelOf[id]+' moved to position '+(to+1)+'.');}
   function mountBackdrop(container){
     const backdrop=window.HaskapBackdrop;if(!backdrop?.get||!backdrop?.apply)return;
@@ -297,28 +331,101 @@
     const overview=make('section','as-overview'),heading=make('div','as-theme-heading'),currentTheme=make('span','as-theme-current');heading.append(make('h3',null,'Theme'),currentTheme);overview.append(heading);
     const previews=make('div','as-theme-previews');previews.setAttribute('role','group');previews.setAttribute('aria-label','Themes');
     for(const id of Object.keys(PRESETS)){const button=make('button','as-theme-tile');button.type='button';button.setAttribute('aria-label','Apply '+THEME_LABELS[id]+' theme');const preview=make('span','as-theme-preview'),palette=PRESETS[id];preview.setAttribute('aria-hidden','true');preview.style.background=palette[0];
-      const nav=make('span','as-theme-mini-nav');nav.style.background=palette[3];const logo=make('img','as-theme-logo');logo.alt='';logo.src='/assets/logo-'+(['christmas','halloween'].includes(id)?id:'default')+'.png';nav.append(logo);
+      const nav=make('span','as-theme-mini-nav');nav.style.background=palette[3];const logo=make('img','as-theme-logo');logo.alt='';logo.src=logoUrl(id);nav.append(logo);
       for(let i=0;i<3;i++){const row=make('span','as-theme-nav-line');row.style.background=palette[1];nav.append(row);}
       const content=make('span','as-theme-mini-content');for(const width of [52,80,65]){const row=make('span','as-theme-text-line');row.style.width=width+'%';row.style.background=palette[1];content.append(row);}
-      const accent=make('span','as-theme-accent-line');accent.style.background=palette[2];const composer=make('span','as-theme-composer');composer.style.borderColor=palette[5];composer.style.background=palette[3];content.append(accent,composer);preview.append(nav,content);button.append(preview,make('span','as-theme-name',THEME_LABELS[id]));button.onclick=()=>chooseTheme(id);button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};tiles.push({id,button});previews.append(button);}overview.append(previews);host.append(overview);
+      const accent=make('span','as-theme-accent-line');accent.style.background=palette[2];const composer=make('span','as-theme-composer');composer.style.borderColor=palette[5];composer.style.background=palette[3];content.append(accent,composer);preview.append(nav,content);button.append(preview,make('span','as-theme-name',THEME_LABELS[id]));button.onclick=()=>chooseTheme(id);button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};tiles.push({id,button});previews.append(button);}
+    // The person's saved themes, after every built-in one: the same tile, plus Rename and
+    // Delete under it. Built-in themes stay immutable and keep their order; a saved theme
+    // restores exactly what was saved (colors, typography, density, material, logo).
+    const savedOf=id=>prefs.savedThemes.find(x=>x.id===id)||null;
+    const themeLabel=id=>(savedOf(id)||{}).name||THEME_LABELS[id]||'Custom';
+    // Redraws the whole studio where it stands (the same as Reset does): new tiles, new fields.
+    const rebuild=()=>{const prior=host;mount(container);container.insertBefore(host,prior);prior.remove();};
+    function saveTheme(name){
+      const theme={id:'st-'+(Date.now().toString(36)+Math.random().toString(36).slice(2,6)),name,
+        colors:clone(prefs.colors),text:clone(prefs.text),material:clone(prefs.material),brandLogo:prefs.brandLogo};
+      prefs.savedThemes=[...prefs.savedThemes,theme].slice(-24);
+      persist(name+' theme saved.');rebuild();
+    }
+    function renameTheme(id,name){const theme=savedOf(id);if(!theme)return;
+      theme.name=name;persist(name+' theme renamed.');rebuild();}
+    function deleteTheme(id){const theme=savedOf(id);if(!theme)return;
+      prefs.savedThemes=prefs.savedThemes.filter(x=>x.id!==id);
+      if(prefs.theme===id)prefs.theme='custom';
+      persist(theme.name+' theme deleted.');rebuild();}
+    function savedTile(t){
+      const mine=make('div','as-theme-mine');mine.dataset.themeId=t.id;
+      const button=make('button','as-theme-tile');button.type='button';
+      button.setAttribute('aria-label','Apply '+t.name+' theme');
+      const at=i=>t.colors.light[COLORS[i]]||PRESETS.pearl[i];
+      const preview=make('span','as-theme-preview');
+      preview.setAttribute('aria-hidden','true');preview.style.background=at(0);
+      const nav=make('span','as-theme-mini-nav');nav.style.background=at(3);
+      const logo=make('img','as-theme-logo');logo.alt='';logo.src=logoUrl(t.brandLogo);nav.append(logo);
+      for(let i=0;i<3;i++){const row=make('span','as-theme-nav-line');row.style.background=at(1);nav.append(row);}
+      const content=make('span','as-theme-mini-content');for(const width of [52,80,65]){const row=make('span','as-theme-text-line');row.style.width=width+'%';row.style.background=at(1);content.append(row);}
+      const accent=make('span','as-theme-accent-line');accent.style.background=at(2);const composer=make('span','as-theme-composer');composer.style.borderColor=at(5);composer.style.background=at(3);content.append(accent,composer);preview.append(nav,content);
+      button.append(preview,make('span','as-theme-name',t.name));
+      button.onclick=()=>chooseTheme(t.id);
+      button.onkeydown=event=>{const index=tiles.findIndex(item=>item.id===t.id);const to=event.key==='ArrowRight'?Math.min(tiles.length-1,index+1):event.key==='ArrowLeft'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?tiles.length-1:null;if(to===null)return;event.preventDefault();tiles[to].button.focus();};
+      tiles.push({id:t.id,button});
+      const manage=make('div','as-theme-manage');
+      const rename=make('button','link small','Rename');rename.type='button';rename.id='as-rename-'+t.id;rename.setAttribute('aria-label','Rename '+t.name+' theme');
+      rename.onclick=()=>{
+        const row=make('div','as-rename');const input=make('input');input.type='text';input.maxLength=40;input.value=t.name;input.setAttribute('aria-label','New name for '+t.name+' theme');
+        const ok=make('button','primary small','Save');ok.type='button';const no=make('button','small','Cancel');no.type='button';
+        const done=keep=>{if(keep){const name=input.value.trim();if(name){renameTheme(t.id,name);return;}}rebuild();};
+        ok.onclick=()=>done(true);no.onclick=()=>done(false);
+        input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();done(true);}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(false);}};
+        row.append(input,ok,no);manage.replaceChildren(row);
+      };
+      const del=make('button','link small','Delete');del.type='button';del.id='as-delete-'+t.id;del.setAttribute('aria-label','Delete '+t.name+' theme');
+      del.onclick=()=>deleteTheme(t.id);
+      manage.append(rename,del);
+      mine.append(button,manage);
+      return mine;
+    }
+    for(const t of prefs.savedThemes)previews.append(savedTile(t));
+    overview.append(previews);
+    const themes=make('details','as-advanced as-themes'),themeSummary=make('summary',null,'Themes'),themeBody=make('div','as-advanced-body');
+    themes.open=true;themes.append(themeSummary,themeBody);themeBody.append(overview);host.append(themes);
     function colorsValue(key){const current=mode();const base={light:PRESETS.pearl,dark:['#141618','#ECEFF1','#D0D7DE','#24272B','#BEC4C9','#464D54']}[current];return prefs.colors[current][key]||base[COLORS.indexOf(key)];}
-    function updateTheme(){currentTheme.textContent=THEME_LABELS[prefs.theme]||'Custom';for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));}
+    function updateTheme(){currentTheme.textContent=themeLabel(prefs.theme);for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));}
     function refreshColors(){for(const control of editors){const value=colorsValue(control.key);control.picker.value=value;control.text.value=value;control.error.textContent='';control.text.removeAttribute('aria-invalid');}updateTheme();}
-    function chooseTheme(id){if(id==='custom'){prefs.theme='custom';persist();updateTheme();return;}const chosen=id==='original'?{}:Object.fromEntries(COLORS.map((key,i)=>[key,PRESETS[id][i]]));for(const scheme of ['light','dark'])prefs.colors[scheme]=clone(chosen);prefs.theme=id;prefs.brandLogo=['christmas','halloween'].includes(id)?id:'default';persist(THEME_LABELS[id]+' theme applied.');refreshColors();}
+    function chooseTheme(id){if(id==='custom'){prefs.theme='custom';persist();updateTheme();return;}
+      const mine=savedOf(id);
+      if(mine){prefs.colors=clone(mine.colors);prefs.text=clone(mine.text);prefs.material=clone(mine.material);prefs.brandLogo=mine.brandLogo||'default';prefs.theme=id;persist(mine.name+' theme applied.');refreshColors();return;}
+      const chosen=id==='original'?{}:Object.fromEntries(COLORS.map((key,i)=>[key,PRESETS[id][i]]));for(const scheme of ['light','dark'])prefs.colors[scheme]=clone(chosen);prefs.theme=id;prefs.brandLogo=['christmas','halloween'].includes(id)?id:'default';persist(THEME_LABELS[id]+' theme applied.');refreshColors();}
     function colorField(key,title,compact=false){const wrap=field(title);if(compact)wrap.className='as-row';const pair=make('div','as-color'),picker=make('input'),text=make('input'),error=make('span','as-invalid');picker.type='color';text.type='text';text.maxLength=7;text.spellcheck=false;picker.setAttribute('aria-label',title+' color');text.setAttribute('aria-label',title+' hex color');error.setAttribute('aria-live','polite');const control={key,picker,text,error};editors.push(control);
       function set(value){for(const scheme of ['light','dark'])prefs.colors[scheme][key]=value;prefs.theme='custom';picker.value=value;text.value=value;error.textContent='';text.removeAttribute('aria-invalid');persist();updateTheme();}
       picker.oninput=()=>set(picker.value);text.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(text.value))set(text.value);else{text.setAttribute('aria-invalid','true');error.textContent='Use six hex digits, for example #315F74.';}};pair.append(picker,text);wrap.append(pair,error);return wrap;}
-    const fontPicker=make('details','as-font-picker'),fontSummary=make('summary'),fontCurrent=make('span','as-font-current');fontSummary.append(make('span',null,'Font'),fontCurrent);const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('viewBox','0 0 16 16');chevron.setAttribute('aria-hidden','true');chevron.classList.add('as-font-chevron');const line=document.createElementNS('http://www.w3.org/2000/svg','path');line.setAttribute('d','m4 6 4 4 4-4');line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','1.5');chevron.append(line);fontSummary.append(chevron);fontPicker.append(fontSummary);host.append(fontPicker);
+    const fontPicker=make('details','as-font-picker'),fontSummary=make('summary'),fontCurrent=make('span','as-font-current');fontSummary.append(make('span',null,'Font'),fontCurrent);const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('viewBox','0 0 16 16');chevron.setAttribute('aria-hidden','true');chevron.classList.add('as-font-chevron');const line=document.createElementNS('http://www.w3.org/2000/svg','path');line.setAttribute('d','m4 6 4 4 4-4');line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','1.5');chevron.append(line);fontSummary.append(chevron);fontPicker.append(fontSummary);
     const fontSearch=make('input','as-font-search');fontSearch.type='search';fontSearch.placeholder='Find a font';fontSearch.setAttribute('aria-label','Find a font');const fontOptionsGrid=make('div','as-font-options'),fontEmpty=make('div','as-font-empty','No matching fonts.');fontEmpty.hidden=true;fontEmpty.setAttribute('role','status');fontOptionsGrid.setAttribute('role','group');fontOptionsGrid.setAttribute('aria-label','Interface font');const fontButtons=[];
     function updateFont(){const id=prefs.text.bodyFont||'geist';fontCurrent.textContent=FONT_LABELS[id];fontCurrent.style.fontFamily=FONTS[id];fontCurrent.style.fontStyle=FONT_STYLES[id]||'normal';for(const item of fontButtons)item.button.setAttribute('aria-pressed',String(item.id===id));}
     for(const [id,label]of fontOptions){const button=make('button','as-font-option');button.type='button';button.setAttribute('aria-label','Use '+label+' font');button.append(make('span','as-font-label',label));const sample=make('span','as-font-sample','Make room for an idea.');sample.style.fontFamily=FONTS[id];sample.style.fontStyle=FONT_STYLES[id]||'normal';button.append(sample);button.onclick=()=>{prefs.text.bodyFont=id;persist(label+' font applied.');updateFont();fontPicker.open=false;fontSummary.focus();};fontButtons.push({id,label,button});fontOptionsGrid.append(button);}
     fontSearch.oninput=()=>{const query=fontSearch.value.trim().toLocaleLowerCase();let count=0;for(const item of fontButtons){item.button.hidden=!item.label.toLocaleLowerCase().includes(query);if(!item.button.hidden)count++;}fontEmpty.hidden=count>0;};fontPicker.append(fontSearch,fontOptionsGrid,fontEmpty);updateFont();refreshColors();
-    const advanced=make('details','as-advanced'),summary=make('summary',null,'Advanced');advanced.append(summary);const body=make('div','as-advanced-body');advanced.append(body);host.append(advanced);
+    const advanced=make('details','as-advanced as-create-theme'),summary=make('summary',null,'Create a theme');advanced.open=true;
+    advanced.append(summary);const body=make('div','as-advanced-body');advanced.append(body);body.append(fontPicker);host.append(advanced);
     const colors=section('Custom colors','Adjust any color without changing your layout or font.');const cg=make('div','as-grid');cg.append(colorField('accent','Accent'),colorField('background','Background'),colorField('ink','Text'),colorField('panel','Panels'),colorField('dim','Secondary text'),colorField('border','Borders'));colors.append(cg);body.append(colors);
     const type=section('Typography','Adjust the reading rhythm and welcome heading.');const tg=make('div','as-grid');tg.append(select('Heading font',fontOptions,prefs.text.displayFont||'serif',v=>{prefs.text.displayFont=v;persist();}),range('Text size','fontSize','text',prefs.text.fontSize||14,1,' px'),range('Line height','lineHeight','text',prefs.text.lineHeight||1.6,.05),range('Welcome heading size','displaySize','text',prefs.text.displaySize||68,1,' px'),select('Density',[['compact','Compact'],['comfortable','Comfortable'],['spacious','Spacious']],prefs.text.density||'comfortable',v=>{prefs.text.density=v;persist();}));tg.append(select('Logo',[['default','Original'],['christmas','Christmas'],['halloween','Halloween']],prefs.brandLogo,value=>{prefs.brandLogo=value;persist('Logo updated.');}));type.append(tg);body.append(type);
-    const material=section('Glass and shape','Adjust the floating surfaces. System accessibility settings take priority.');const mg=make('div','as-grid');mg.append(range('Glass opacity','opacity','material',prefs.material.opacity??50,1,'%'),range('Glass blur','blur','material',prefs.material.blur??24,1,' px'),range('Corner radius','radius','material',prefs.material.radius??19,1,' px'),range('Sidebar width','sidebarWidth','material',prefs.material.sidebarWidth??246,2,' px'));material.append(mg);body.append(material);mountBackdrop(body);refreshColors();
+    const material=section('Glass and shape','Adjust the floating surfaces. System accessibility settings take priority.');const mg=make('div','as-grid');mg.append(range('Glass opacity','opacity','material',prefs.material.opacity??50,1,'%'),range('Glass blur','blur','material',prefs.material.blur??24,1,' px'),range('Corner radius','radius','material',prefs.material.radius??19,1,' px'),range('Sidebar width','sidebarWidth','material',prefs.material.sidebarWidth??246,2,' px'));material.append(mg);body.append(material);
+    // Save as theme: the appearance as it stands — colors, heading font, typography, density,
+    // material and the chosen logo — kept under a name, listed after the built-in themes.
+    // Built-in themes are never changed; a saved theme can be renamed or deleted, and
+    // restoring it is one press of its tile.
+    const keep=section('Save as theme','Keep this appearance as a named theme beside the built-in ones. A saved theme restores its colors, fonts, typography, density and logo; the built-in themes stay unchanged.');
+    const krow=make('div','as-inline as-save-theme');
+    const kname=make('input');kname.type='text';kname.maxLength=40;kname.id='as-theme-name';kname.setAttribute('aria-label','Theme name');kname.placeholder='Name this theme';
+    const kerr=make('span','as-invalid');kerr.id='as-theme-name-error';kerr.setAttribute('aria-live','polite');
+    const kbtn=make('button','primary','Save as theme');kbtn.type='button';kbtn.id='as-save-theme';
+    kbtn.onclick=()=>{const name=kname.value.trim();
+      if(!name){kerr.textContent='Give the theme a name.';kname.setAttribute('aria-invalid','true');return;}
+      kerr.textContent='';saveTheme(name);};
+    krow.append(kname,kbtn);keep.append(krow,kerr);
+    mountBackdrop(body);body.append(keep);refreshColors();
     const foot=make('div','as-inline'),reset=make('button',null,'Reset appearance');reset.type='button';reset.onclick=()=>{prefs=defaults();exit();try{localStorage.removeItem(KEY);}catch(_){}window.HaskapBackdrop?.reset?.();decorate();const priorHost=host;mount(container);container.insertBefore(host,priorHost);priorHost.remove();status.textContent='Original appearance restored.';};foot.append(reset);status=make('div','as-state');status.setAttribute('role','status');status.textContent='Changes apply immediately and save on this browser.';host.append(foot,status);return host;
   }
-  window.HaskapAppearance={mount,apply,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY};
+  window.HaskapAppearance={mount,apply,logoUrl,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY};
   apply();
 })();

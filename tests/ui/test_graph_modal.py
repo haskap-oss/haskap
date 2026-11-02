@@ -75,7 +75,7 @@ def _workflows_page(served, tmp_path, size: str, media=None, wid: str = "impleme
     return page
 
 
-# Opens workflow wid's preview (Implementation's by default) by a click or by Enter on the
+# Opens workflow wid's preview (Build's by default) by a click or by Enter on the
 # focused button, and waits until its graph is drawn.
 def _open_preview(page, how: str = "click", wid: str = "implement") -> None:
     if how == "click":
@@ -135,7 +135,7 @@ return {B, head, bar, canvas, legend, title, close, outside, overlaps, scrollers
 
 # The preview dialog's parts stack without touching or clipping, with inner and outer
 # room, at most one scroller (the body on a phone, none on a desktop), readable text and
-# a single "Preview" mention. (On a phone, Research and preparation: Implementation's larger
+# a single "Preview" mention. (On a phone, Plan a change: Build's larger
 # graph adds the Overview button, a third row of the toolbar.)
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_the_preview_dialog_has_room_one_scroll_owner_and_readable_text(served, tmp_path, size):

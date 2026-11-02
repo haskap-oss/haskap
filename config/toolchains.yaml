@@ -147,40 +147,20 @@ browser:
   checked: "2026-10-08"          # the key Google serves at signing_key, primary key since 2016
 # The CAD tools: installed by every `./setup.sh` with the other toolchains (again: `./setup.sh
 # install cad`), into their own folder under the toolchains (never .venv), by
-# harness/cad/install.py.
-# Every part is permissive (MIT, BSD, Apache-2.0, ISC, Zlib): THIRD_PARTY_NOTICES.md.
-#   * numpy, built here from its pinned source without BLAS or LAPACK (setup_args): the
-#     PyPI wheel bundles libquadmath (LGPL-2.1-or-later) and libgfortran, this build links
-#     only the C and C++ runtime.
-#   * smlibpy (MIT) with the SMLib kernel of NVIDIA's usd-brep (Apache-2.0), built here from
-#     its pinned source distribution. That file is the tag's tree (commit, kernel_commit),
-#     compared file by file on the date checked; only the viewer app of its unused `mcp`
-#     module differs (a build output), and it is removed before the build, as are the
-#     bundled font (OFL-1.1, not on the list above), so `Text` has no default font.
-#   * the build tools (build_tools, wheels checked by hash) live in a temporary
-#     environment that is removed after the build.
-#   * the model viewer three-cad-viewer, installed by the pinned Node's npm ci from the
-#     viewer lockfile (each package checked against its sha512 there), scripts off; only
-#     its built files and licences are kept.
-# The build needs a C and C++ compiler and the C headers of Python, which ./setup.sh installs with
-# apt (Ubuntu: gcc, g++, python3.12-dev).
+# harness/cad/install.py. config/cad/requirements.txt is the complete transitive wheel lock:
+# every package and every offered artifact is pinned by sha256, with no source-build fallback.
+# build123d and bd_warehouse are Apache-2.0; OCP's bindings are Apache-2.0 and the OCCT kernel
+# is LGPL-2.1 with the Open CASCADE exception. The declared policy also permits unmodified
+# upstream weak-copyleft/runtime-exception components as separate or dynamically linked libraries.
+# Upstream fonts and every licence text are kept. THIRD_PARTY_NOTICES.md has the rationale.
 cad:
   python: "3.12"
-  numpy:
-    version: "2.5.4"
-    url: https://files.pythonhosted.org/packages/95/b0/c7453d0b6e2073c3264468b106ee1563750cecc910965e67357e3698c83e/numpy-2.5.4.tar.gz
-    sha256: 9a94cf751c9ad8ebaa835bcd3d40dacf8534ad086b88c38029b65123c7999d2a
-    setup_args: ["-Dallow-noblas=true", "-Dblas=none", "-Dlapack=none"]
-  smlibpy:
-    version: "0.3.5"
-    url: https://files.pythonhosted.org/packages/9a/8b/d375336964c54bcea01a31d2686837349d69fdacf94e4c3abb763cceb95f/smlibpy-0.3.5.tar.gz
-    sha256: a7b7ef62caf0689dc3398fdf3ab7e15e1401291ef13586f7d18cf99282e06217
-    tag: v0.3.5
-    commit: 316514b421285ae5abdfe5ed24936bd24ed9dec1
-    kernel: "usd-brep 1.0.0"
-    kernel_commit: c9c5979f04cea8c38213004d4f04df0dcfb40d05
-    remove: ["src/smlibpy/fonts", "src/smlibpy/mcp"]
-  build_tools: config/cad/build-tools.txt
+  requirements: config/cad/requirements.txt
+  licence_policy: config/cad/licences.yaml
+  upstream:
+    version: "0.13.0"
+    url: https://files.pythonhosted.org/packages/4b/6c/47b531b579d5238e4627b5113375d8f7a7145a24b3447413be318422ee71/build123d-0.13.0.tar.gz
+    sha256: 97c5577a777ff7219714b10f70f253c7109e84bb3ec621eea5d4597b4c7656b4
   viewer:
     package: three-cad-viewer
     version: "5.1.3"
@@ -188,16 +168,61 @@ cad:
     url: https://registry.npmjs.org/three-cad-viewer/-/three-cad-viewer-5.1.3.tgz
     lockfile: config/cad/viewer/package-lock.json
     lockfile_sha256: 520e6043d6bfff9b52f73a5107a40fa6de7a68943eccd7695cff071605ae3579
-  checked: "2026-10-20"          # sdists against PyPI's sha256; smlibpy's against the tag's tree
+  checked: "2026-11-01"          # complete PyPI/source locks and the declared upstream-component policy
 # The document readers of the Documents tools (read PDF and Excel files): installed by every
 # `./setup.sh` with the other toolchains (again: `./setup.sh install documents`), into their
 # own folder under the toolchains (never .venv), by harness/documents/install.py. Pure Python
-# wheels checked by hash (readers), each permissive (pypdf BSD-3-Clause; openpyxl and
-# et-xmlfile MIT): THIRD_PARTY_NOTICES.md. Word, OpenDocument and CSV files, the SQL queries
-# (Python's sqlite3) and the charts need nothing installed.
+# wheels checked by hash and the same declared licence policy as CAD. Word, OpenDocument and
+# CSV files, SQL queries (Python's sqlite3) and charts need nothing installed.
 documents:
   readers: config/documents/readers.txt
-  checked: "2026-10-21"          # wheels against PyPI's sha256; licence of each and of every file in them
+  licence_policy: config/cad/licences.yaml
+  checked: "2026-11-01"          # wheels against PyPI's sha256; declared licence of every installed file
+# Author and Illustrator: offline TeX and diagram engines, each in its own toolchain folder.
+# M4, Bison and Flex are built in user space from pinned sources, then Graphviz is built
+# with the existing recipe. M4 carries a reviewed glibc-2.42 macro-compatibility patch.
+# M4/Bison are separate GPL build programs; Flex is BSD; Graphviz is EPL.
+writing:
+  templates: config/writing/templates/registry.yaml
+  tectonic:
+    version: "0.17.0"
+    url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz
+    sha256: 8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7
+    licence: MIT
+    aarch64:
+      url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-unknown-linux-musl.tar.gz
+      sha256: b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8
+  m4:
+    version: "1.4.20"
+    url: https://ftp.gnu.org/gnu/m4/m4-1.4.20.tar.xz
+    sha256: e236ea3a1ccf5f6c270b1c4bb60726f371fa49459a8eaaebc90b216b328daf2b
+    licence: GPL-3.0
+    compatibility_patch: config/writing/m4-1.4.20-glibc-2.42.patch
+  bison:
+    version: "3.8.2"
+    url: https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz
+    sha256: 9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2
+    licence: GPL-3.0
+  flex:
+    version: "2.6.4"
+    url: https://github.com/westes/flex/releases/download/v2.6.4/flex-2.6.4.tar.gz
+    sha256: e87aae032bf07c26f85ac0ed3250998c37621d95f8bd748b31f15b33c45ee995
+    licence: BSD-2-Clause
+  graphviz:
+    version: "16.1.0"
+    url: https://gitlab.com/graphviz/graphviz/-/archive/16.1.0/graphviz-16.1.0.tar.gz
+    sha256: 1e028b2b3e84e946c1d3e8c47590f8f0741bba1041fe6eff36eee87e598ea249
+    licence: EPL-2.0
+  mermaid:
+    version: "12.0.0"
+    url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.0.0.tgz
+    sha256: b5b43bc60c2e6bc87f7d12ab3e6e78883c799213ea5b015363fecdd5e6363c84
+    licence: MIT
+    lockfile: config/writing/mermaid/package-lock.json
+    lockfile_sha256: a0f48ab282fd5e8df49548969e50a37b13f622c5385696572b34bdf4837f5566
+    puppeteer_version: "25.10.0"
+    puppeteer_sha256: 43a6eee31582e2aecab646a7ea40de67843166c3bcc61176d7de6f26c5c82030
+  checked: "2026-11-01"          # official source/package digests; tool/template licences in THIRD_PARTY_NOTICES.md
 # git for Haskap's own git calls (harness/runtime/host_git.py), built only where this
 # computer's git is older than host_git.MIN_VERSION (Ubuntu 24.04's 2.43): ./setup.sh builds it
 # from git's source tarball, checked against the sha256 that kernel.org's signed sha256sums.asc

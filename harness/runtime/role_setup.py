@@ -119,6 +119,10 @@ TIERS: dict[str, Tier] = {
                           "every statement from the code and checks commands and links.",
                           ("documentation-rule", "live-quota-readings", "claude-usage",
                            "claude-effort-api", "chatgpt-selection")),
+    "author": Tier("standard", "standard", "Standalone writing from recorded results and figures.",
+                   ("claude-usage", "chatgpt-selection")),
+    "illustrator": Tier("standard", "standard", "Diagram and figure construction from recorded data.",
+                        ("claude-usage", "chatgpt-selection")),
     "planner": Tier("standard", "standard", "Splits an objective into tasks.",
                     ("chatgpt-selection",)),
     "browser-acceptance": Tier("standard", "standard", "Tries the application against the "
@@ -135,6 +139,8 @@ TIERS: dict[str, Tier] = {
                         ("chatgpt-selection",)),
     "dependency-check": Tier("light", "light", "Checks changed dependencies: mechanical work.",
                              ("claude-usage", "chatgpt-selection")),
+    "risk-checker": Tier("light", "light", "Classifies one bounded action-metadata packet: a quick "
+                         "structured check.", ("claude-usage", "chatgpt-selection")),
     "escalation": Tier("light", "light", "Explains in a few lines why a run needs a decision.",
                        ("claude-usage", "chatgpt-selection")),
     "designer": Tier("light", "light", "Designs workflows in a conversation and drafts agent text; "

@@ -183,9 +183,9 @@ def test_each_profile_has_web_search_beside_its_models_and_switching_models_keep
         # The overview names it; the Evaluator is Off by its role's default.
         page.js("location.hash = '#agent-profiles'; await until(() => document.getElementById('aprow-research'), 30000); return 1")
         rows = page.js("return Object.fromEntries([...document.querySelectorAll('[data-part=profile-row]')]"
-                       ".map(a => [a.id.slice(6), (a.querySelector('[data-part=profile-web-search-tag]') || {}).innerText || '']))")
-        assert rows["research"] == "Web search Off", rows
-        assert rows["builder"] == "Web search Auto" and rows["evaluator"] == "Web search Off", rows
+                       ".map(a => [a.id.slice(6), ((a.querySelector('[data-part=profile-web-search-tag]') || {}).innerText || '').replace(/\\s+/g, ' ').trim()]))")
+        assert rows["research"] == "Web search · Off", rows
+        assert rows["builder"] == "Web search · Auto" and rows["evaluator"] == "Web search · Off", rows
         _both(page, "profiles-overview-web-search", "#aprow-research")
         page.js("location.hash = '#agent-profiles/evaluator'; await until(() => document.getElementById('aprof-ws-evaluator'), 30000); return 1")
         got = page.js(PROFILE % (json.dumps("evaluator"), json.dumps("evaluator")))
@@ -206,22 +206,23 @@ def test_each_profile_has_web_search_beside_its_models_and_switching_models_keep
         page.quit()
 
 
-# Settings > Web search saves the fallback route, the per-run limit, paid search and the
-# global switch, reads them back after a reload, and refuses a limit outside 1 to 100.
-# The turned-off route cannot be the fallback and paid search is never offered as one;
-# no search is started.
+# Settings > Web search saves the fallback route, per-run limit and paid search, reads them
+# back after a reload, and refuses a limit outside 1 to 100. The retired global switch is
+# absent; the turned-off route cannot be the fallback and paid search is never offered as one.
 @pytest.mark.usefixtures("web_search_on")
 def test_settings_web_search_round_trip_and_saving_starts_no_search(world, tmp_path):
     page = _page(world, tmp_path, "/#settings/search")
     try:
         page.js("await until(() => document.getElementById('web-search-settings'), 30000); return 1")
-        got = page.js("return {enabled: document.getElementById('ws-enabled').checked,"
+        got = page.js("return {globalSwitch: !!document.getElementById('ws-enabled'),"
+                      " explanation: (document.getElementById('ws-profile-policy') || {}).innerText || '',"
                       " paid: document.getElementById('ws-paid').checked,"
                       " limit: document.getElementById('ws-limit').value,"
                       " fallback: document.getElementById('ws-fallback').value,"
                       " options: [...document.querySelectorAll('#ws-fallback option')].map(o => [o.value, o.disabled, o.textContent]),"
                       " line: document.getElementById('ws-fallback-line').innerText}")
-        assert got["enabled"] is True and got["paid"] is False and got["limit"] == "20"
+        assert not got["globalSwitch"] and "Each agent searches as its Agent profile says" in got["explanation"]
+        assert got["paid"] is False and got["limit"] == "20"
         assert got["fallback"] == "" and got["options"][0] == ["", False, "Automatic"]
         opts = {o[0]: o[1] for o in got["options"]}
         # The turned-off route cannot be chosen; paid search is never a fallback.
@@ -234,7 +235,7 @@ def test_settings_web_search_round_trip_and_saving_starts_no_search(world, tmp_p
         page.click("#ws-paid")
         page.js("await until(() => document.getElementById('ws-settings-said').innerText.startsWith('Saved: paid'), 20000); return 1")
         s = ss.current()
-        assert (s.fallback, s.limit_per_run, s.paid_enabled, s.enabled) == ("claude-code", 7, True, True)
+        assert (s.fallback, s.limit_per_run, s.paid_enabled) == ("claude-code", 7, True)
         page.js("location.reload(); return 1")
         got = page.js("await until(() => document.getElementById('ws-fallback'), 30000);"
                       " return [document.getElementById('ws-fallback').value, document.getElementById('ws-limit').value,"
@@ -244,9 +245,6 @@ def test_settings_web_search_round_trip_and_saving_starts_no_search(world, tmp_p
         page.js("const n = document.getElementById('ws-limit'); n.value = '500'; n.dispatchEvent(new Event('change')); return 1")
         assert "from 1 to 100" in page.js("return document.getElementById('ws-settings-said').innerText")
         assert ss.current().limit_per_run == 7
-        page.click("#ws-enabled")
-        page.js("await until(() => document.getElementById('ws-settings-said').innerText.startsWith('Saved: web search off'), 20000); return 1")
-        assert ss.current().enabled is False
         assert world["searches"] == [], "saving started no search"
         assert page.errors == [], page.errors
     finally:
@@ -363,8 +361,7 @@ def test_run_setup_controls_and_an_off_profile_needs_an_explicit_allowance(world
 
 
 # A task that needs search with Research Off blocks Start with its reason and the offer
-# to allow it; allowing it clears that block, and web search turned off in Settings
-# blocks Start saying where to turn it on.
+# to allow it; allowing it clears that block. The retired global switch has no effect.
 @pytest.mark.usefixtures("web_search_on")
 def test_a_required_search_the_policy_rules_out_blocks_start_with_its_reason(world, tmp_path):
     ss.save_profile("research", "off")
@@ -386,15 +383,12 @@ def test_a_required_search_the_policy_rules_out_blocks_start_with_its_reason(wor
         page.click("#run-ws-allow-research")
         page.js("await until(() => !document.getElementById('start-blocked') || document.getElementById('start-blocked').hidden"
                 " || !document.getElementById('start-blocked').innerText.startsWith('This task needs web search'), 30000); return 1")
-        # Global off: absolute, and said with where to change it.
+        # The saved legacy global value neither revokes the allowance nor restores the switch.
         ss.save({"enabled": False})
         page.click("label[for=run-ws-mode-enable]")
-        page.js("await until(() => document.getElementById('run-ws-global-off'), 30000); return 1")
-        text = page.js("await until(() => (document.getElementById('start-blocked') || {}).innerText"
-                       " && document.getElementById('start-blocked').innerText.includes('turned off in Settings'), 30000);"
-                       " return document.getElementById('start-blocked').innerText")
-        assert "Turn it on to start" in text
-        _both(page, "required-search-global-off", "#search")
+        _until_mode(page, "enable", "document.querySelector('#run-ws-agents li[data-agent=research][data-search=true]')")
+        assert page.js("return !!document.getElementById('run-ws-global-off')") is False
+        assert page.js(RUN)["agents"]["research"]["reason"] == sp.OVERRIDE
         assert world["searches"] == []
         assert page.errors == [], page.errors
     finally:
@@ -409,19 +403,19 @@ def test_profile_search_modes_use_legible_theme_colors_and_distinct_edges(world,
     page = _page(world, tmp_path, "/#agent-profiles")
     try:
         page.js("await until(() => document.getElementById('aprow-evaluator'), 30000); return 1")
-        got = page.js("""const tag = id => document.querySelector('#aprow-' + id + ' [data-part=profile-web-search-tag]');
+        got = page.js(r"""const tag = id => document.querySelector('#aprow-' + id + ' [data-part=profile-web-search-tag]');
           const of = id => { const t = tag(id); if (!t) return null;
-            const s = getComputedStyle(t); return {text: t.innerText, on: t.classList.contains('ws-on'),
+            const s = getComputedStyle(t); return {text: t.innerText.replace(/\s+/g, ' ').trim(), on: t.classList.contains('ws-on'),
               color: s.color, weight: s.fontWeight, border: s.borderTopStyle,
               ink: getComputedStyle(document.body).color}; };
           return {evaluator: of('evaluator'), research: of('research'), builder: of('builder')}""")
         on, off = got["evaluator"], got["research"]
-        assert on["text"] == "Web search On" and on["on"], got
-        assert off["text"] == "Web search Off" and not off["on"], got
+        assert on["text"] == "Web search · On" and on["on"], got
+        assert off["text"] == "Web search · Off" and not off["on"], got
         assert on["color"] == off["color"] == on["ink"], got
         assert on["border"] == "double" and off["border"] == "solid", got
         auto = got["builder"]
-        assert auto["text"] == "Web search Auto" and auto["color"] == on["color"], got
+        assert auto["text"] == "Web search · Auto" and auto["color"] == on["color"], got
         assert auto["border"] == "dashed", got
         assert int(auto["weight"]) < int(on["weight"]), got
         _both(page, "profiles-overview-web-search-on", "#aprow-evaluator")

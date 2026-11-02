@@ -54,9 +54,7 @@ def of(row: Mapping) -> dict:
 # another reason with that reason. Helpers that may not search are not counted.
 # Returns: a fixed "No agent searches: ..." line when enabled is false (the global
 #   switch) or mode is search_policy.DISABLE; "" when no row is left to count.
-def summary(rows: Sequence[Mapping], *, mode: str = sp.PROFILE, enabled: bool = True) -> str:
-    if not enabled:
-        return "No agent searches: web search is turned off in Settings."
+def summary(rows: Sequence[Mapping], *, mode: str = sp.PROFILE) -> str:
     if mode == sp.DISABLE:
         return "No agent searches: web search is disabled for this run."
     rows = [r for r in rows if r.get("search") or not r.get("helper")]

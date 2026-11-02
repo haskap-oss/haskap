@@ -104,7 +104,7 @@ def _added(*files: tuple[str, list[str]]) -> Diff:
 def test_only_the_cad_exports_haskaps_check_made_do_not_count_against_the_diff_size(config):
     step = ["ISO-10303-21;"] + [f"#{i}=CARTESIAN_POINT('',(0.,0.,{i}.));" for i in range(2105)]
     manifest = ["{", ' "format": "haskap-cad-assembly/1",', ' "name": "joint"', "}"]
-    model = ["from smlibpy import Box", "PARTS = [Box(1, 1, 1).named('a')]"]
+    model = ["from build123d import Box", "PARTS = {'a': Box(1, 1, 1)}"]
     d = _added(("cad/model.py", model), ("cad/exports/assembly.step", step),
                ("cad/exports/a.step", step), ("cad/exports/assembly.json", manifest))
     forged = evaluate(diff=d, outcome=_passing(d), check_results=_ok_checks(),

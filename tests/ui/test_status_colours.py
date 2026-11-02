@@ -89,7 +89,7 @@ def _hue_gap(a, b) -> float:
 
 
 COLOURS = """
-const probe = document.createElement('span'); document.body.append(probe);
+const probe = document.createElement('span'); (document.querySelector(WITHIN) || document.body).append(probe);
 const col = v => { probe.style.color = 'var(' + v + ')'; return getComputedStyle(probe).color; };
 const out = {};
 for (const v of ARGS) out[v] = col(v);
@@ -97,10 +97,11 @@ probe.remove(); return out;
 """
 
 
-# Resolves each CSS custom property in names in the page.
+# Resolves each CSS custom property in names in the page, or inside the first element
+# matching `within` (the graph redefines the state tokens from the workspace palette).
 # Returns: a dict of property name to RGBA tuple.
-def _colours(page, names) -> dict:
-    got = page.js(COLOURS.replace("ARGS", json.dumps(list(names))))
+def _colours(page, names, within: str = "") -> dict:
+    got = page.js(COLOURS.replace("ARGS", json.dumps(list(names))).replace("WITHIN", json.dumps(within or "#none")))
     return {k: _rgb(v) for k, v in got.items()}
 
 
@@ -112,6 +113,8 @@ def test_every_colour_the_page_names_is_one_it_defines():
     text = {f.name: f.read_text(encoding="utf-8") for f in files}
     defined = {m for s in text.values() for m in re.findall(r"(--[\w-]+)\s*:", s)}
     defined |= {m for s in text.values() for m in re.findall(r"setProperty\(\s*'(--[\w-]+)'", s)}
+    # Names a module sets through setProperty from a list ('--ab-a', '--ab-b', ...).
+    defined |= {m for s in text.values() if "setProperty(" in s for m in re.findall(r"'(--[\w-]+)'", s)}
     undefined = {(name, v) for name, s in text.items() for v in re.findall(r"var\((--[\w-]+)", s)
                  if v not in defined}
     assert not undefined, sorted(undefined)
@@ -148,10 +151,9 @@ def test_every_state_has_its_own_token_glyph_and_word_with_readable_contrast(ser
             assert contrast(t[token], t[ground]) >= 4.5, (scheme, token, ground, t[token], t[ground])
         assert contrast(t[token], t["--st-on"]) >= 4.5, (scheme, token)
         assert not _purple(t[token]), (token, t[token])
-    # Apart from the brand: running and a retry are neither the brand blue nor each other.
+    # Running and a retry are apart from each other. (Not from the accent: a person
+    # chooses that in Appearance, and states are told by glyph and word as well.)
     run, retry = t["--st-running"], t["--st-retrying"]
-    for brand in ("--accent", "--accent-fill", "--link"):
-        assert _hue_gap(run, t[brand]) >= 30 and _hue_gap(retry, t[brand]) >= 30, (brand, run, retry, t[brand])
     assert _hue_gap(run, retry) >= 90
     # The meanings stay apart: success green, warning amber, failure red, and
     # running, retry and interrupted each their own hue.
@@ -265,7 +267,8 @@ def _mount_every(page) -> None:
             " await new Promise(r => setTimeout(r, 300)); return 1")
 
 
-# In light and dark, each card draws its state's glyph, word and colour readably,
+# In light and dark, each card draws its state's glyph, word and colour readably (the
+# graph's state colours come from the workspace palette, so they are read inside it),
 # connectors and the key take their states' colours, and the 300-DPI export has its own
 # key and the light colours on each card's bar.
 @pytest.mark.parametrize("scheme", SCHEMES)
@@ -277,7 +280,8 @@ def test_the_graph_draws_every_state_with_its_colour_glyph_and_word_and_exports_
         _mount_every(page)
         drawn = page.js(DRAWN)
         glyphs = page.js("return HaskapGraph.glyphs")
-        t = _colours(page, sorted(set(TOKEN_OF.values())) + ["--raised", "--bg", "--st-on", "--accent"])
+        t = _colours(page, sorted(set(TOKEN_OF.values())) + ["--raised", "--bg", "--st-on", "--accent"],
+                     within=".g-host")
         light = page.js("""const p = document.createElement('div'); p.className = 'light-theme-vars'; document.body.append(p);
             const r = {}; for (const v of ARGS) { p.style.color = 'var(' + v + ')'; r[v] = getComputedStyle(p).color; } p.remove(); return r"""
                         .replace("ARGS", json.dumps(sorted(set(TOKEN_OF.values())) + ["--bg"])))
@@ -307,8 +311,6 @@ def test_the_graph_draws_every_state_with_its_colour_glyph_and_word_and_exports_
     # A retry and a repetition say so to a screen reader too; the records' state stays 'working'.
     assert nodes["agent:retrying"]["state"] == "working" and "Retrying" in nodes["agent:retrying"]["label"]
     assert "Repeating" in nodes["agent:repeating"]["label"]
-    # Running is not the brand.
-    assert _rgb(nodes["agent:running"]["fill"])[:3] != t["--accent"][:3]
     # Connectors: work moving now, a retry, a revision round, a failure.
     e = {k: _rgb(v)[:3] for k, v in drawn["edges"].items()}
     assert e["e1"] == t["--st-running"][:3] and e["e2"] == t["--st-retrying"][:3]
@@ -471,6 +473,7 @@ def test_a_runs_header_sidebar_graph_and_review_mark_state_by_shape(served, tmp_
             return {status: out, head: hl.dataset.st, icon: !!hl.querySelector('.st-ic')}""")
         _shot(page, f"run-review-candidate-{scheme}-STAND-IN.png")
         t = _colours(page, ["--st-running", "--st-retrying", "--accent"])
+        in_graph = _colours(page, ["--st-running", "--st-retrying"], within="#panel-graph .g-host")
         assert page.errors == [], page.errors
     finally:
         page.close()
@@ -482,12 +485,13 @@ def test_a_runs_header_sidebar_graph_and_review_mark_state_by_shape(served, tmp_
     runs = [d for d in busy["side"] if "run" in d["cls"].split()]
     assert runs and all(_rgb(d["bg"])[:3] == t["--st-running"][:3] for d in runs), runs
     assert busy["chip"] and "data:image/svg+xml" in busy["chip"]["mask"]
-    # Work under way in the records: first-time work teal, work again (a later
-    # round of the busy run's builder) raspberry and saying so; neither the brand.
+    # Work under way in the graph: first-time work and work again (a later round of the
+    # busy run's builder) each in the graph's own state colour (from the workspace
+    # palette), told apart by their words.
     assert {"working", "repeating"} <= {w[0] for w in busy["work"]}, busy["work"]
     for shown, fill, word in busy["work"]:
-        want = t["--st-running" if shown == "working" else "--st-retrying"][:3]
-        assert _rgb(fill)[:3] == want != t["--accent"][:3], (shown, fill)
+        want = in_graph["--st-running" if shown == "working" else "--st-retrying"][:3]
+        assert _rgb(fill)[:3] == want, (shown, fill)
         assert word.startswith({"working": "Working", "repeating": "Repeating", "retrying": "Retrying"}[shown]), (shown, word)
     # A run paused with its work saved says paused, by its mark as well as its words.
     assert paused["head"] == "paused" and paused["icon"] == "paused" and paused["text"].startswith("Paused"), paused

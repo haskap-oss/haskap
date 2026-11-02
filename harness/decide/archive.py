@@ -6,9 +6,9 @@
 # Durability is a copy to destination_root, and the secret scan runs over the source files
 # before anything is written there. It refuses rather than redacts: a refusal names the file
 # and writes nothing, and the run's post-run checks then report that no archive was recorded.
-# Only the files directly in the run folder and delegations/*.json are archived (and
-# scanned); subfolders such as conversations/ are not copied. Deterministic: no SDK, litellm
-# or HTTP imports.
+# Only the files directly in the run folder, delegations/*.json and the immutable snapshots
+# named by artifacts.jsonl are archived (and scanned); subfolders such as conversations/ and
+# loop/ are not copied. Deterministic: no SDK, litellm or HTTP imports.
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from pathlib import Path
 
 from harness.decide.checks.secrets import scan_lines
 from harness.paths import guard_write
+from harness.record import artifacts
 from harness.record.events import SCHEMA
 
 # Artifacts an archived run must contain (else MissingArtifactError).
@@ -139,10 +140,16 @@ def archive_run(
     if not source.is_dir():
         raise FileNotFoundError(f"no run artifacts at {source}")
 
-    # The run's files, and the record of each delegated helper beside them
-    # (harness.delegation), scanned and copied the same way.
+    # The run's files, delegated helper records and exact artifact snapshots named by its
+    # journal are scanned and copied the same way. No other subfolder is included.
+    try:
+        snapshots = sorted(artifacts.snapshot_paths(source))
+    except (OSError, ValueError) as exc:
+        raise MissingArtifactError(f"refusing to archive {run_id}: {exc}. Nothing was written.") \
+            from None
     present = (sorted(p for p in source.iterdir() if p.is_file())
-               + sorted(p for p in (source / "delegations").glob("*.json") if p.is_file()))
+               + sorted(p for p in (source / "delegations").glob("*.json") if p.is_file())
+               + snapshots)
     hits = scan_for_secrets(present, secrets)
     if hits:
         detail = "; ".join(f"{f}: {', '.join(names)}" for f, names in sorted(hits.items()))

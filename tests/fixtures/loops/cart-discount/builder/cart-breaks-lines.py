@@ -1,4 +1,4 @@
-"""A tiny shopping cart (synthetic fixture for Diagnose and repair)."""
+"""A tiny shopping cart (synthetic fixture for Fix a bug)."""
 
 
 def line_total(item):

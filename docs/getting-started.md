@@ -52,7 +52,7 @@ download is checked against a pinned digest or signature:
 6. It starts Haskap in the background on port 8765 (or the port used before)
    and opens it in the browser. Without a browser, it prints the address.
 
-Nothing more is downloaded later: every workflow, CAD design included, uses
+Nothing more is downloaded later: every workflow, Design a CAD part included, uses
 what `./setup.sh` installed. `./setup.sh status` shows each part as ready,
 missing or broken, and why. When a part is missing or broken, the workflows
 that use it say so and do not start: run `./setup.sh` again to repair the
@@ -81,7 +81,7 @@ checkout folder while Haskap is stopped.
    Gmail app password. Haskap then emails you a 6-digit code. After that, you
    sign in with your address, your password and a new emailed code
    ([Signing in](access.md)).
-2. Connect at least one model provider in **Settings > Model providers**: an
+2. Connect at least one model provider in **Settings → Models & usage → Model providers**: an
    API key or a subscription sign-in ([Model providers](providers.md)).
    Connecting sends no model request. A paid API is used only within the
    spending limit of the run or conversation

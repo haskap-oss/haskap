@@ -9,7 +9,7 @@ Haskap listens only on `127.0.0.1` on the execution computer. Another device rea
 
 Either way, every browser signs in as the owner: email address and password, then a code emailed to the owner ([access.md](access.md#signing-in)). A request that arrives over loopback from the tunnel or the gateway gets no trust for that.
 
-[SSH hosts](#ssh-hosts) in **Settings > Execution** are a different thing: they register other computers and check them. No run executes on them.
+[SSH hosts](#ssh-hosts) in **Settings → Compute → SSH connections** are a different thing: they register other computers and check them. Declared measurement work can execute on them through **Settings → Compute** ([compute.md](compute.md)); ordinary conversations and their runs still execute on the execution computer.
 
 ## SSH tunnel
 
@@ -94,7 +94,7 @@ The gateway and the SSH tunnel were tested on a local network only; no internet-
 
 ## SSH hosts
 
-Registering SSH hosts is experimental. **Settings > Execution > SSH connections** registers other computers, pins their host keys and tests the connection. Running work on an SSH host is not implemented: every run executes on the execution computer, and an SSH host is never offered as a place to run.
+Registering SSH hosts is experimental. **Settings → Compute → SSH connections** registers other computers, pins their host keys and tests the connection. Ordinary runs execute on the execution computer. A declared measurement command can run on a saved SSH host through **Settings → Compute**, with isolated inputs/outputs and run-bound results ([compute.md](compute.md)).
 
 Haskap does not use git over SSH either: it clones from and pushes to GitHub over HTTPS with the connected GitHub token, and the target repository is a local folder.
 
@@ -104,7 +104,7 @@ The execution computer needs the OpenSSH client (`ssh`, `ssh-keygen`, `ssh-keysc
 
 ### Register a host
 
-1. Go to **Settings > Execution**. Under **Add an SSH connection**, enter a name, the host name or IPv4 address, the port, the user (a lowercase name), and the path of the private key file on the execution computer.
+1. Go to **Settings → Compute → SSH connections**. Under **Add an SSH connection**, enter a name, the host name or IPv4 address, the port, the user (a lowercase name), and the path of the private key file on the execution computer.
 2. Click **Add and scan its keys**. Haskap scans the host's keys and shows their fingerprints. Nothing is trusted yet.
 3. On the host, show its key fingerprint, for example with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and compare.
 4. Select the fingerprints that match and click **Trust the checked keys**.

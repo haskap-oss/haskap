@@ -40,8 +40,8 @@ package declares.
 | pnpm | `config/toolchains.yaml` | npm, `pnpm` | MIT |
 | Google Chrome | current stable | Google's apt repository | Google's terms of service |
 | Caddy (only when the HTTPS gateway is turned on) | `caddy:2` image | Docker Hub | Apache-2.0 |
-| The CAD tools | `config/toolchains.yaml` | built here: see [The CAD tools](#the-cad-tools) | permissive only: see below |
-| The document readers | `config/documents/readers.txt` | PyPI wheels: see [The document readers](#the-document-readers) | permissive only: see below |
+| The CAD tools | `config/toolchains.yaml`, `config/cad/requirements.txt` and `config/cad/licences.yaml` | official wheels and npm: see [The CAD tools](#the-cad-tools) | the declared upstream-component policy: see below |
+| The document readers | `config/documents/readers.txt` and `config/cad/licences.yaml` | PyPI wheels: see [The document readers](#the-document-readers) | the same declared policy: see below |
 | git (only where the computer's git is older than 2.45.1) | `config/toolchains.yaml` | kernel.org source tarball, built here | GPL-2.0: see below |
 
 git is GPL-2.0. Haskap uses it only as a separate program that it starts. Where
@@ -69,46 +69,55 @@ so `requirements.lock` and `./setup.sh` leave it out.
 
 ## The CAD tools
 
-`./setup.sh` builds the CAD tools on the computer where Haskap is installed,
-as part of every installation, from the sources `config/toolchains.yaml` and
-`config/cad/` pin, into their own folder under the toolchains folder (never
-`.venv`). They are not in this repository or the release archive. Every
-component is under a permissive licence; `harness/cad/licences.py` checks the
-installed folder for OCCT libraries, `libquadmath`, `libgfortran`, OpenBLAS,
-GPL, LGPL, MPL and OFL texts and fonts, and nothing is installed when it finds
-one.
+`./setup.sh` installs the CAD tools into their own folder under the toolchains
+folder (never `.venv`), from official, unmodified PyPI wheels for the machine.
+The complete transitive lock is `config/cad/requirements.txt`: every distribution
+and offered artifact has a pinned sha256 and installation requires hashes and
+binary wheels. Nothing is vendored into the repository or release archive.
+
+`config/cad/licences.yaml` declares the installation policy. Permissive licences
+are allowed freely. Weak copyleft, OFL fonts and named runtime exceptions are
+allowed for unmodified upstream components used as separate programs or
+dynamically linked libraries. Plain GPL/AGPL and unknown licences are blocked
+with the exact item named. This is Haskap's installation policy, not legal advice.
+Upstream fonts and licence texts are kept; `licences/notices.json` lists every
+installed distribution and its retained text files.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
-| smlibpy | 0.3.5 | PyPI source distribution, the tree of tag `v0.3.5` (commit `316514b`), built here; its bundled Lato font and its `mcp` module are removed before the build | MIT (AWV Informatik AG) |
-| SMLib, SM_API and SmPyLib, compiled into smlibpy | NVIDIA usd-brep 1.0.0 (commit `c9c5979`), with the changed copies in smlibpy's `third_party/patches` | in smlibpy's source distribution | Apache-2.0; usd-brep's own notices are installed as `licences/usd-brep-THIRD_PARTY_NOTICES.md` |
-| pybind11 headers, compiled into smlibpy | 3.1.0 | PyPI | BSD-3-Clause |
-| numpy | 2.5.4 | PyPI source distribution, built here without BLAS and LAPACK | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
+| build123d | 0.13.0 | PyPI wheel; its checked source distribution supplies documentation and examples only | Apache-2.0 |
+| bd_warehouse and bd_materials | 0.4.0 and 0.2.5 | PyPI wheels | Apache-2.0, both |
+| cadquery-ocp-novtk and cadquery-ocp-proxy (OCP bindings) | 8.0.1.1.0 | PyPI wheels; no-VTK build | Apache-2.0 |
+| Open CASCADE Technology (OCCT), in the OCP wheel | 8.0.1 | bundled in cadquery-ocp-novtk | LGPL-2.1 with the Open CASCADE exception |
+| numpy, scipy and scikit-learn | 2.5.4, 1.18.1 and 1.9.1 | PyPI wheels in the complete lock | BSD-3-Clause and their own bundled-component notices |
 | three-cad-viewer (model viewer), only its built files | 5.1.3 | npm, from `config/cad/viewer/package-lock.json` | MIT; its built files hold three 0.184.0 (MIT), n8ao 1.10.1 (ISC) and postprocessing 6.39.0 (Zlib), whose licences are installed beside it |
 
-Not installed: the build tools in `config/cad/build-tools.txt` (cmake 4.4.4,
-cython 3.3.0, meson 1.12.1, meson-python 0.22.1, ninja 1.13.2, packaging 26.3,
-pathspec 1.1.1, pybind11 3.1.0, pyproject-metadata 0.12.1, scikit-build-core
-1.1.1) are installed into a temporary environment for the build and removed
-after it. pathspec is MPL-2.0; the others are Apache-2.0, BSD or MIT.
+The remaining transitive packages keep their own declared licences and texts.
+The lock and scan cover all 59 distributions, not only this summary. certifi's
+MPL-2.0, Pillow's MIT-CMU, OFL fonts, and the numerical wheels' OpenBLAS and
+GNU Fortran/quadmath runtimes are evaluated on their own declarations, not
+covered by build123d's Apache-2.0 notice or treated as part of the OCCT exception.
+The GNU runtime components retain the GCC Runtime Library Exception. Native
+libraries stay separate and dynamically linked; unknown native libraries remain
+blocked.
 
-From the operating system: the C and C++ compiler (Ubuntu's `gcc` and `g++`)
-and, for a system Python, its C headers (`python3.12-dev`), which `./setup.sh`
-installs with apt for the build as it installs its other system packages; and
-the C and C++ runtime libraries the CAD tools link (glibc, libstdc++, libgcc_s,
-libm), as every Python on the computer does. They are the distribution's
-packages under the distribution's licences; Haskap does not ship them.
+**OCCT relinking.** The Open CASCADE exception permits use of the OCCT library
+under LGPL-2.1 with its additional conditions; it is not a blanket LGPL or GPL
+waiver. OCP and the OCCT shared libraries remain replaceable by the user: the
+installer keeps them as separate `.so` files in the CAD tools folder rather than
+statically linking them into Haskap. To relink, install a compatible OCP/OCCT
+wheel set in a separate folder, verify its checksums and the Open CASCADE
+licence/exception, and replace the corresponding OCP and `libTK*` files while
+preserving the Python/native ABI. Haskap does not distribute an alternate build
+in this pass. The complete OCCT licence and exception must accompany any such
+replacement.
 
-smlibpy's `Text` has no default font: the font smlibpy bundles is under the
-SIL Open Font License, so the CAD tools leave it out. Give `Text` a font file
-to use it.
-
-The CAD reference that `./setup.sh` builds in the CAD tools folder
-(`reference/`) holds smlibpy's documentation for agents (from the installed
-package), its user documentation and examples (copied from the checked source
-distribution into `upstream/`), and its API as listed from the installed
-package. They are smlibpy's (MIT, AWV Informatik AG): its `LICENSE` and
-`NOTICE` are kept beside the index, and every entry names its source file.
+The CAD reference in `reference/` holds the installed build123d API, its checked
+Apache-2.0 documentation and examples in `upstream/`, Haskap's recipes and the
+parametric block registry. The source distribution's `LICENSE` is kept beside
+the index, and every entry names its source. The block library uses local code
+and standard dimension tables only; it does not fetch parts or data from online
+catalogues.
 
 ## The document readers
 
@@ -131,3 +140,29 @@ Word (.docx), OpenDocument (.ods) and CSV files, the SQL queries and the
 charts use only the Python standard library (`sqlite3` with SQLite, which is
 in the public domain) and Haskap's own code. The charts' PNG text is drawn
 with Haskap's own stroke font; no font file is used.
+
+## The writing and diagram tools
+
+`./setup.sh install writing` installs pinned offline tools into their own
+folder under the toolchains folder (never `.venv`). Tectonic 0.17.0 is MIT;
+Graphviz 16.1.0 is EPL-2.0; Mermaid CLI 12.0.0 and Puppeteer 25.10.0 are MIT.
+M4 1.4.20 and Bison 3.8.2 are GPL-3.0 and are used only as separate build
+programs; Flex 2.6.4 is BSD-2-Clause. Their official source archives and
+Graphviz's are pinned by SHA-256 and built in user space. M4 applies the reviewed
+`config/writing/m4-1.4.20-glibc-2.42.patch`, which only removes colliding glibc
+macros before M4's own declarations. The Mermaid production lockfile pins the
+complete dependency graph and is checked by digest.
+`licences/notices.json` lists these components and their retained licence texts.
+Graphviz's `dot_builtins` links its core SVG/layout plugins directly. Its
+PostScript output is converted to PDF offline by the host's `ps2pdf`
+(Ghostscript, AGPL, a separate program); setup requires that converter and
+keeps Mermaid as fallback only when the Graphviz path is genuinely unavailable.
+None of these tools is in the repository or release archive.
+
+The local template skeletons in `config/writing/templates/` are Haskap's own.
+Their TeX classes come from the warmed offline bundle: IEEEtran, elsarticle
+and acmart are LPPL-1.3c; Springer LNCS is CC BY 4.0; the plain arXiv skeleton
+uses the standard LPPL article class. The bundle also holds third-party fonts
+and packages under their own licences, including LPPL, OFL and permissive
+font licences, which remain with that bundle. No publisher template file is
+vendored into this repository.

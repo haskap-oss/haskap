@@ -83,8 +83,9 @@ def of_stop(stop: BaseException, fallback: int) -> int:
     return fallback
 
 
-# Returns: True when `exc` is the run pausing (a harness.subscription.plan_role.PlanPaused
-#   or a request-limit pause inside it), not a failure; False when that cannot be decided.
+# Returns: True when `exc` is the run pausing (a person request, a
+#   harness.subscription.plan_role.PlanPaused or a request-limit pause inside it), not a
+#   failure; False when that cannot be decided.
 def is_pause(exc: BaseException) -> bool:
     from harness.record.budget import find_budget_error
 
@@ -92,7 +93,8 @@ def is_pause(exc: BaseException) -> bool:
         from harness.subscription import plan_role, request_limit
 
         stop = find_budget_error(exc)
-        return isinstance(stop, plan_role.PlanPaused) or request_limit.is_pause(stop)
+        return (getattr(stop, "scope", "") == "person"
+                or isinstance(stop, plan_role.PlanPaused) or request_limit.is_pause(stop))
     except Exception:  # noqa: BLE001 - unknown: treated as a failure
         return False
 

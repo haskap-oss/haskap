@@ -77,7 +77,7 @@ def schema_of(props: set[str]) -> str:
         return "ResearchFindingsOut"
     if "sections" in props:
         return "ReportOut"
-    # Diagnose and repair.
+    # Fix a bug.
     if "regression_tests" in props:
         return "RepairOut"
     if "relevant_files" in props and "symptom" in props:
@@ -299,7 +299,7 @@ def run(w: JourneyWorld, definition: dict, timeout: float = 900) -> tuple[str, P
 
 # ------------------------------------------------------------------ the journeys
 
-# Measured optimization on unique-speed: two builders; one rewrites the evaluator (disqualified
+# Improve a measured result on unique-speed: two builders; one rewrites the evaluator (disqualified
 # before it is measured), the other writes the set-based version (meets the 0.02 s target,
 # re-measured, reviewed, judged).
 # Returns: {"world", "run_id", "run_dir"}; the world stays open for the caller to close.
@@ -378,7 +378,7 @@ TE_ANSWER = {
     "decisions": [], "notes": ""}
 
 
-# Long-horizon project on notes-cli: three milestones, each built in a fresh session from the last
+# Build in milestones on notes-cli: three milestones, each built in a fresh session from the last
 # verified commit; milestone 3 first adds a third-party dependency (constraint C1 lost: caught,
 # repaired), then the search. The first milestone plan gives Haskap's own final checks a milestone
 # and is refused, then revised.
@@ -472,7 +472,7 @@ def test_shout_twice(capsys):
 """
 
 
-# Quality refinement on readme-rubric: v1 misses both mechanical criteria, the generic rewrite is
+# Refine against a rubric on readme-rubric: v1 misses both mechanical criteria, the generic rewrite is
 # flagged by the Evaluator, v2 meets every threshold and is confirmed in a fresh evaluation, then
 # reviewed and judged.
 # Returns: {"world", "run_id", "run_dir"}.
@@ -581,7 +581,7 @@ def science_world(root: Path, variant: str = "nearly-sorted") -> JourneyWorld:
 # investigator writes experiment.py and analysis.py (ANALYSIS.md in the analyse step) and
 # designs from the code it read; the critic accepts only what it saw; the interpreter cites
 # the measurement ids its request carries. tests/journeys/test_science_two_stage_journey.py
-# puts it after Evidence-based research.
+# puts it after Research from sources.
 # Returns: the LoopScript, for a Scripted.custom list.
 def science_script(variant: str = "nearly-sorted") -> LoopScript:
     f = FIX / "quicksort-pivot"
@@ -667,7 +667,7 @@ paper.md reports k-means inertia on data.csv. Reproduce its numerical claims her
 """
 
 
-# Diagnose and repair on cart-discount: the builder inspects, writes a failing reproduction
+# Fix a bug on cart-discount: the builder inspects, writes a failing reproduction
 # (Haskap runs it on the original version and records the failure), then a first repair that also
 # loosens and deletes existing tests (refused by Haskap: the next repair starts from the
 # reproduction), then the real repair with a regression check; Haskap runs it on the original
@@ -751,7 +751,7 @@ Answer from the documents in docs/ (the Lumen specification, field notes and FAQ
 """
 
 
-# Evidence-based research over the Lumen documents in the repository: the lead decomposes, a
+# Research from sources over the Lumen documents in the repository: the lead decomposes, a
 # helper answers each question quoting the pages it read, Haskap checks every quotation (one is
 # not in its page and is dropped), the Evaluator judges support, the contradicted record-length
 # question gets a bounded follow-up and is reported unresolved, the lead writes the report.
@@ -830,7 +830,7 @@ CLAUDE_SUB = {"route": "claude-code", "model": "anthropic/claude-sonnet-5"}
 KIMI_26 = {"route": "kimi", "model": "kimi/kimi-k2.6"}
 
 
-# Long-horizon project on notes-cli across continuations, end to end:
+# Build in milestones on notes-cli across continuations, end to end:
 # * milestone 1 on the Claude subscription (the real pinned Claude Code): its runtime compacts the
 #   session mid-call (compact_boundary -> context_condensed), and the next turn Haskap sends in
 #   that call re-anchors it with the constraints (context_supplied reanchor);

@@ -68,6 +68,9 @@ model:
   slots: [accessibility-inspector] # the team slot it fills; its model comes from its agent profile
   needs: [tool_calls, vision]      # only models recorded with both can be saved for it
 permissions: [read_task, view_screenshots]
+web_search: auto                   # auto, on or off
+communication: handoffs            # blind, handoffs or board
+interrupts: silent                 # silent, notifies, asks or approval
 limits:
   stage: inspection
   share_of_run: 0.2                # its stage threshold: 20% of the run threshold
@@ -80,11 +83,16 @@ instructions: |
   You check screenshots for contrast, focus visibility and text size.
 ```
 
+`web_search`, `communication` and `interrupts` declare the profile's agent-setting defaults.
+Their values are `auto`, `on` or `off`; `blind`, `handoffs` or `board`; and `silent`,
+`notifies`, `asks` or `approval`, respectively. A variant inherits them from its base.
+
 When the library loads, it refuses a profile that:
 
 * asks for a tool, permission or authority its executor does not provide;
 * names a stage other than its executor's;
-* is a specialist with no `share_of_run`.
+* is a specialist with no `share_of_run`;
+* declares an unknown Web search, Communication or Interrupts value.
 
 The refusal names the file and every problem. The pages never show a profile
 that failed to load.
@@ -199,7 +207,7 @@ loop:
 A loop's judgements that are not mechanical go to the **Evaluator**
 (`profiles/evaluator.yaml`), always from another model family than the work it
 judges. A loop that produces a `candidate` is a change's implementation: it
-needs Independent review, and its candidate meets Haskap's final checks and
+needs Review independently, and its candidate meets Haskap's final checks and
 your approval. A change to what a workflow compiles to moves the compiler
 revision (`blueprints.COMPILER`); a run whose plan another revision compiled is
 not resumed by this build (`harness/record/run_build.py`).
@@ -274,6 +282,24 @@ helpers. The saved definition records the variants, each slot it changes
 (`"profile": "lead-builder@1", "variant_of": "builder@1"`), and a catalogue
 digest that covers the variant files. Rewording a variant's description keeps a
 saved run resumable; changing its instructions does not.
+
+## Approved source declarations
+
+Outside material is a registry entry in `config/sources.yaml`, not a new
+workflow or downloader. Give its id, kind, URL, checksum, licence, terms link,
+allowed hosts and size limit. Approval, fetching, verification, cache metadata,
+revocation and the Settings page come from the same declaration
+([sources.md](sources.md)). A new checksum or licence must be verified before
+it is declared; a declaration that cannot establish them is not fetchable.
+
+## Compute resource declarations
+
+This PC and saved SSH machines are compute resources, not workflow branches.
+Capabilities and reachability determine the choices on a resource-request card.
+Future cloud, Kubernetes and Slurm pools use the same resource registry and a
+SkyPilot-shaped adapter; an unconfigured pool is only **not set up**. Never put
+provider credentials or a cloud-specific branch in a workflow
+([compute.md](compute.md)).
 
 ## When code is needed
 

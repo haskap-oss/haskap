@@ -1,36 +1,17 @@
 # harness/runtime/terminal_net.py
-# Purpose: Decides each agent terminal's network mode and runs the allow-listing proxy to the package registries.
+# Purpose: Enforces each terminal's effective Downloads mode and records public connections.
 # Used by: harness.agents.roles, harness.agents.sdk_stages, harness.agents.confined_tools,
 #   harness.runtime.untrusted, harness.specialists.documentation, harness.cli.
-# Three terminal network modes, decided per role call (decide), held in MODE for the call
-# by harness.agents.sdk_stages.run_traced_role, and recorded with the call's start
-# (events.RoleStarted.terminal_network). confine_env turns a mode into the
-# HASKAP_CONFINE_NET value; confine.py and confine_net enforce it.
-# none: the Documentation role, and an agent that builds CAD models (capability
-#   cad_modeling: the CAD Builder) without Network in commands. Haskap runs the
-#   documentation's examples and checks its links itself, and runs CAD source only in its
-#   own CAD runtime (the pinned CAD library, never a package from a registry); confine runs
-#   the terminal with --no-network: every internet connect is refused, Unix sockets only
-#   beneath its writable places.
-# registries: every other agent without Network in commands (decide), whatever its Web access
-#   and the run's web search allow, and a terminal no decided call set. confine_net lets
-#   its connects reach only AllowListProxy's exact address and port, the configured
-#   indexes on loopback, and loopback ports where every listener is held by the
-#   terminal's own process tree. No UDP sockets. The proxy forwards only to the
-#   allowed registry names, resolves them itself, refuses non-public addresses, and
-#   checks a CONNECT tunnel's TLS server name (SNI).
-# open: an agent with Network in commands (a custom agent's capability,
-#   harness.catalog.enforcement.CAPABILITIES_SELECTABLE, or a built-in profile's own setting,
-#   harness.runtime.search_settings, as the run kept it at Start; network_of). confine_net allows
-#   any non-loopback address except the cloud metadata addresses, UDP to any address,
-#   loopback TCP only to the system resolver (port 53), the configured loopback indexes,
-#   or the tree's own listeners. Haskap's services are protected only where they listen
-#   on loopback; private and LAN addresses are reachable.
-# In every mode a TCP server the terminal starts is bound to loopback (confine_net).
-# A helper's terminal never gets more than its lead's (stricter). Model API egress (the
-# model proxy, subscription runtimes) does not pass through this module.
-# harness.runtime.untrusted sends the target's tests and Haskap's installs through the
-# same proxy, whatever the run's search.
+# Offline (none) refuses internet sockets. Package registries (registries) reaches only the
+# declared registry hosts through the allow-listing proxy. Open downloads (open) reaches only
+# public addresses through a per-call recording proxy: private, LAN, loopback and cloud-metadata
+# addresses and internet UDP are refused, with only the narrow configured loopback and local
+# Unix allowances. Open records host, port, TLS server name, time and bytes in network.jsonl;
+# HTTPS URLs and contents are not intercepted. Connection time and per-run bytes are bounded.
+# Approve everything adds durable first-host and package-install pauses. A helper never gets
+# more than its lead (stricter). The app mode stays capability-bound and outside Downloads.
+# Legacy decide/network_of/network_refusal readers below exist only for older run records.
+# Model API egress and subscription runtimes do not pass through this module.
 
 from __future__ import annotations
 
@@ -38,11 +19,14 @@ import contextlib
 import ipaddress
 import re
 import select
+import shlex
 import socket
 import threading
+import time
 from collections.abc import Mapping
 from contextvars import ContextVar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlsplit
 
 NONE, REGISTRIES, OPEN, APP = "none", "registries", "open", "app"
@@ -60,6 +44,26 @@ TERMINAL_ROLES = frozenset({"builder", "security_reviewer", "architecture_review
 
 # The public registries, by host and port.
 PUBLIC = (("pypi.org", 443), ("files.pythonhosted.org", 443), ("registry.npmjs.org", 443))
+# Bound abandoned or endless connections; the previous idle-only timeout did not bound a busy one.
+CONNECTION_SECONDS = 900
+# A shared ceiling prevents concurrent Open terminals from downloading without bound.
+RUN_DOWNLOAD_BYTES = 2 * 1024**3
+_BYTE_USED: dict[str, int] = {}
+_BYTE_LOCK = threading.Lock()
+
+
+def charge_bytes(run_dir, amount: int) -> bool:
+    """Charges bytes to one run's shared Open-download ceiling, returning whether they fit."""
+    if not run_dir or amount <= 0:
+        return True
+    key = str(run_dir)
+    with _BYTE_LOCK:
+        used = _BYTE_USED.get(key, 0)
+        if used + amount > RUN_DOWNLOAD_BYTES:
+            return False
+        _BYTE_USED[key] = used + amount
+        return True
+
 
 # This call's mode (set by harness.agents.sdk_stages.run_traced_role for each role
 # call; a helper's call starts with its lead's).
@@ -75,6 +79,103 @@ TARGETS: ContextVar[tuple[str, ...]] = ContextVar("haskap_app_targets", default=
 # fail-closed (a local confined shell with no address to reach), so the feature degrades to
 # code-reading rather than to an uncontained terminal.
 SEALED: ContextVar[str] = ContextVar("haskap_sealed_id", default="")
+
+# Approve everything belongs to one agent call, never to the process-wide registry proxy.
+APPROVAL: ContextVar[dict | None] = ContextVar("haskap_terminal_approval", default=None)
+_CALL_PROXY: ContextVar[AllowListProxy | None] = ContextVar("haskap_terminal_call_proxy",
+                                                             default=None)
+
+
+def approve_everything(run_dir, agent: str):
+    """Sets this call's durable host-approval scope and restores it on exit."""
+    return recording(run_dir, agent, approve_all=True)
+
+
+def recording(run_dir, agent: str, *, approve_all: bool = False, config=None,
+              assignment: str = ""):
+    """Sets this call's network-recording scope and cleans up its proxy on exit."""
+    return _approval_scope(Path(run_dir) if run_dir else None, agent, approve_all=approve_all,
+                           config=config, assignment=assignment)
+
+
+@contextlib.contextmanager
+def _approval_scope(run_dir, agent: str, *, approve_all: bool = True, config=None,
+                    assignment: str = ""):
+    token = APPROVAL.set({"run_dir": str(run_dir), "agent": agent,
+                          "approve_all": approve_all, "config": config,
+                          "assignment": assignment} if run_dir else None)
+    held = _CALL_PROXY.set(None)
+    try:
+        yield
+    finally:
+        current = _CALL_PROXY.get()
+        if current is not None:
+            current.stop()
+        _CALL_PROXY.reset(held)
+        APPROVAL.reset(token)
+
+
+def raise_if_paused() -> None:
+    current = _CALL_PROXY.get()
+    paused = getattr(current, "paused", None) if current is not None else None
+    if paused is not None:
+        current.paused = None
+        raise paused
+
+
+def observed_hosts() -> list[str]:
+    current = _CALL_PROXY.get()
+    if current is None:
+        return []
+    with current._lock:
+        return sorted({str(row["host"]) for row in current.requests if row.get("host")})
+
+
+def _package_install(words: list[str]) -> bool:
+    if not words:
+        return False
+    while words and (re.match(r"^[A-Za-z_]\w*=", words[0]) or words[0] in {"env", "command"}):
+        words = words[1:]
+    if not words:
+        return False
+    name = Path(words[0]).name
+    rest = words[1:]
+    if name.startswith("python") and rest[:2] == ["-m", "pip"]:
+        name, rest = "pip", rest[2:]
+    if name == "uv" and rest[:1] == ["pip"]:
+        name, rest = "pip", rest[1:]
+    return ((name.startswith("pip") and rest[:1] == ["install"])
+            or (name == "npm" and rest[:1] in (["install"], ["i"]))
+            or (name in {"pnpm", "yarn"} and rest[:1] in (["add"], ["install"])))
+
+
+def require_command_approval(command: str) -> None:
+    scope = APPROVAL.get()
+    if not scope or not scope.get("approve_all"):
+        return
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
+        words = list(lexer)
+    except ValueError:
+        return
+    separators = {";", ";;", "&", "&&", "|", "||"}
+    segments, current = [], []
+    for word in words:
+        if word in separators:
+            segments.append(current)
+            current = []
+        else:
+            current.append(word)
+    segments.append(current)
+    if not any(_package_install(segment) for segment in segments):
+        return
+    from harness.record import interruptions
+
+    interruptions.require_approval(
+        Path(scope["run_dir"]), kind="install", key=command,
+        agent=str(scope.get("agent") or "agent"),
+        question="Approve this package installation command?",
+        details={"command": command})
 
 
 # Returns: the kept sealed target's id for this call's live terminal, or "" when there is none.
@@ -403,9 +504,14 @@ class AllowListProxy:
     # Side effects: Binds 127.0.0.1 on an ephemeral port and starts a daemon thread
     #   serving it; url is the proxy's http:// URL.
     def __init__(self, allow: frozenset[tuple[str, int]] | None = None,
-                 private_ok: frozenset[tuple[str, int]] | None = None) -> None:
+                 private_ok: frozenset[tuple[str, int]] | None = None,
+                 approval: dict | None = None, public: bool = False) -> None:
         self.allow = allow if allow is not None else allowed()
         self.private = private_ok if private_ok is not None else private()
+        self.public = public
+        self.approval = dict(approval) if approval else None
+        self.run_id = str((self.approval or {}).get("run_dir") or "")
+        self.paused = None
         self.requests: list[dict] = []
         self._lock = threading.Lock()
         proxy = self
@@ -428,10 +534,13 @@ class AllowListProxy:
             #   connection after it.
             def _refuse(self, target: str, why: str = "") -> None:
                 proxy._note(self.command, target, False, why=why)
-                body = (f"Haskap: {target} is not a package registry this process may reach"
-                        f"{f' ({why})' if why else ''}. It reaches the package registries "
-                        "only (a check, or a terminal whose web search is off): see "
-                        "docs/security.md, \"Network by process\".\n").encode()
+                rule = ("a public address this process may reach. It reaches public downloads "
+                        "through Haskap's recording proxy only" if proxy.public else
+                        "a package registry this process may reach. It reaches the package "
+                        "registries only")
+                body = (f"Haskap: {target} is not {rule}"
+                        f"{f' ({why})' if why else ''}: see docs/security.md, "
+                        "\"Network by process\".\n").encode()
                 self.send_response(403)
                 self.send_header("Content-Type", "text/plain")
                 self.send_header("Content-Length", str(len(body)))
@@ -446,17 +555,24 @@ class AllowListProxy:
             # Side effects: Records the request; a 502 is recorded as forwarded with
             #   its error. On success sets self.entry to the recorded entry.
             def _open(self, host: str, port: int, target: str) -> socket.socket | None:
+                from harness.record import interruptions
+
                 try:
                     up, address = proxy.connect(host, port)
                 except Refused as exc:
                     self._refuse(target, str(exc))
+                    return None
+                except interruptions.PersonPaused as exc:
+                    proxy.paused = exc
+                    self._refuse(target, "approval is required; the run is paused for your decision")
                     return None
                 except OSError as exc:
                     proxy._note(self.command, target, True, error=str(exc))
                     self.send_error(502)
                     self.close_connection = True
                     return None
-                self.entry = proxy._note(self.command, target, True, address=address)
+                self.entry = proxy._note(self.command, target, True, address=address,
+                                         host=host, port=port)
                 return up
 
             # Handles CONNECT host:port: refuses a target not in allow, opens the
@@ -469,7 +585,7 @@ class AllowListProxy:
             def do_CONNECT(self):
                 host, _, port = self.path.rpartition(":")
                 name = normalize_host(host) if port.isdigit() else None
-                if name is None or (name, int(port)) not in proxy.allow:
+                if name is None or not proxy.permits(name, int(port)):
                     return self._refuse(self.path)
                 up = self._open(name, int(port), self.path)
                 if up is None:
@@ -489,12 +605,14 @@ class AllowListProxy:
                         self.connection.sendall(_ALERT)
                     up.close()
                     return None
+                self.entry["tls_server_name"] = name
                 try:
                     up.sendall(hello.raw)
                 except OSError:
                     up.close()
                     return None
-                _relay(self.connection, up)
+                sent, received = _relay(self.connection, up, run_dir=proxy.run_id)
+                proxy._finish(self.entry, sent=sent, received=received)
                 return None
 
             # Handles an absolute http:// GET or HEAD to an allowed (host, port):
@@ -504,7 +622,7 @@ class AllowListProxy:
             #   absolute http:// URL in allow gets 403.
             def _forward(self):
                 hp = _host_port(self.path) if self.path.lower().startswith("http://") else None
-                if hp is None or hp not in proxy.allow:
+                if hp is None or not proxy.permits(*hp):
                     return self._refuse(self.path)
                 u = urlsplit(self.path)
                 up = self._open(*hp, self.path)
@@ -525,7 +643,8 @@ class AllowListProxy:
                     up.close()
                     return None
                 # The answer only: nothing more the client sends reaches it.
-                _relay_back(up, self.connection)
+                received = _relay_back(up, self.connection, run_dir=proxy.run_id)
+                proxy._finish(self.entry, received=received)
                 return None
 
             do_GET = do_HEAD = _forward
@@ -549,6 +668,10 @@ class AllowListProxy:
         threading.Thread(target=self.server.serve_forever, daemon=True,
                          name="haskap-terminal-registries").start()
 
+    # Returns whether this proxy may consider a host, before its public-address check.
+    def permits(self, host: str, port: int) -> bool:
+        return self.public or (host, port) in self.allow
+
     # Connects to an allowed host and port at an address its single resolution gave.
     # Returns: (connected socket with a 30 s timeout, the address text connected to).
     #   The addresses are tried in resolution order.
@@ -557,6 +680,15 @@ class AllowListProxy:
     #   or IPv6 address, or no address accepts the connection (the last connect error).
     # Side effects: DNS lookup; network connection.
     def connect(self, host: str, port: int) -> tuple[socket.socket, str]:
+        if self.approval and self.approval.get("approve_all"):
+            from harness.record import interruptions
+
+            key = f"{host}:{port}"
+            interruptions.require_approval(
+                Path(self.approval["run_dir"]), kind="host", key=key,
+                agent=str(self.approval.get("agent") or "agent"),
+                question=f"Approve the first connection to {key} in this run?",
+                details={"host": host, "port": port}, run_scope="key")
         try:
             infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (OSError, UnicodeError) as exc:
@@ -588,7 +720,7 @@ class AllowListProxy:
     # Returns: The appended entry (the same dict, so it can be updated later).
     def _note(self, method: str, target: str, forwarded: bool, **more: str) -> dict:
         entry = {"method": method, "target": target, "forwarded": forwarded,
-                 **{k: v for k, v in more.items() if v}}
+                 "started_at": time.time(), **{k: v for k, v in more.items() if v}}
         with self._lock:
             self.requests.append(entry)
         return entry
@@ -599,11 +731,31 @@ class AllowListProxy:
         with self._lock:
             entry.update(forwarded=False, why=why)
 
+    # Records a connection once, without URL contents or credentials.
+    def _finish(self, entry: dict, *, sent: int = 0, received: int = 0) -> None:
+        with self._lock:
+            if entry.get("recorded"):
+                return
+            entry["recorded"] = True
+            entry.update(bytes_sent=sent, bytes_received=received, ended_at=time.time())
+            row = {k: v for k, v in entry.items()
+                   if k in {"method", "host", "port", "address", "tls_server_name", "forwarded",
+                            "started_at", "ended_at", "bytes_sent", "bytes_received", "why", "error"}}
+        if self.run_id and entry.get("host"):
+            from harness.record import jsonl
+
+            jsonl.append(Path(self.run_id) / "network.jsonl", {
+                "event": "network_connection", "agent": (self.approval or {}).get("agent", ""),
+                "url": "unknown" if entry.get("method") == "CONNECT" else "not intercepted",
+                **row})
+
     # Stops serving and closes the listening socket. Tunnels already relaying in
     # their own threads are not interrupted.
     def stop(self) -> None:
         self.server.shutdown()
         self.server.server_close()
+        for entry in list(self.requests):
+            self._finish(entry)
 
 
 # ------------------------------------------------------------------ TLS server name
@@ -750,11 +902,10 @@ def _is_literal(host: str) -> bool:
     return True
 
 
-# Copies bytes both ways between a (client) and b (upstream) until either side closes,
-# a socket error, or 300 seconds without traffic. Waits with poll, not select: the proxy runs
-# in the UI's or a run's own process, whose descriptors can be numbered 1024 or higher.
-# Side effects: Clears both sockets' timeouts; closes b, never a.
-def _relay(a: socket.socket, b: socket.socket) -> None:
+# Copies bytes both ways, with idle and total deadlines and a shared per-run byte ceiling.
+# Returns (client-to-host, host-to-client) byte counts; closes b, never a.
+def _relay(a: socket.socket, b: socket.socket, *, run_dir: str = "") -> tuple[int, int]:
+    counts = [0, 0]
     try:
         a.settimeout(None)
         b.settimeout(None)
@@ -762,36 +913,44 @@ def _relay(a: socket.socket, b: socket.socket) -> None:
         poller = select.poll()
         for fd in socks:
             poller.register(fd, select.POLLIN)
-        while True:
-            ready = poller.poll(300_000)
+        deadline = time.monotonic() + CONNECTION_SECONDS
+        while time.monotonic() < deadline:
+            ready = poller.poll(min(300_000, max(1, int((deadline - time.monotonic()) * 1000))))
             if not ready:
-                return
+                break
             for fd, _ev in ready:
                 s = socks[fd]
                 data = s.recv(65536)
-                if not data:
-                    return
+                if not data or not charge_bytes(run_dir, len(data)):
+                    return tuple(counts)
+                counts[0 if s is a else 1] += len(data)
                 (b if s is a else a).sendall(data)
     except OSError:
-        return
+        pass
     finally:
         with contextlib.suppress(OSError):
             b.close()
+    return tuple(counts)
 
 
-# Copies up's answer to client until up closes, an error, or 300 seconds without data;
-# nothing flows from client to up.
-# Side effects: Closes up.
-def _relay_back(up: socket.socket, client: socket.socket) -> None:
+# Copies up's answer to client under the same total deadline and run byte ceiling.
+def _relay_back(up: socket.socket, client: socket.socket, *, run_dir: str = "") -> int:
+    count = 0
     try:
-        up.settimeout(300)
-        while data := up.recv(65536):
+        deadline = time.monotonic() + CONNECTION_SECONDS
+        while time.monotonic() < deadline:
+            up.settimeout(min(300, max(1, deadline - time.monotonic())))
+            data = up.recv(65536)
+            if not data or not charge_bytes(run_dir, len(data)):
+                break
+            count += len(data)
             client.sendall(data)
     except OSError:
-        return
+        pass
     finally:
         with contextlib.suppress(OSError):
             up.close()
+    return count
 
 
 _PROXY: AllowListProxy | None = None
@@ -801,8 +960,19 @@ _PROXY_LOCK = threading.Lock()
 # Returns: This process's AllowListProxy, started on first use with allowed() and
 #   private() as they are then; later environment changes do not reach it.
 # Side effects: The first call binds a loopback port and starts the proxy thread.
-def proxy() -> AllowListProxy:
+def proxy(mode: str | None = None) -> AllowListProxy:
     global _PROXY
+    approval = APPROVAL.get()
+    public = (mode or MODE.get()) == OPEN
+    if approval or public:
+        current = _CALL_PROXY.get()
+        if current is None or current.approval != approval or current.public != public:
+            if current is not None:
+                current.stop()
+            current = AllowListProxy(approval=approval, public=public,
+                                     private_ok=frozenset() if public else None)
+            _CALL_PROXY.set(current)
+        return current
     with _PROXY_LOCK:
         if _PROXY is None:
             _PROXY = AllowListProxy()
@@ -824,11 +994,9 @@ def loopback_indexes(env: Mapping[str, str] | None = None) -> list[str]:
     return sorted(out)
 
 
-# Returns: The HASKAP_CONFINE_NET value for a terminal of mode (read by
-#   confine.py --from-env): "none"; "registries=<proxy URL>"; or "open", with
-#   "=<address:port>,..." naming the configured loopback indexes when there are any.
-#   Any other mode is treated as open.
-# Side effects: For REGISTRIES, starts this process's proxy (proxy()).
+# Returns: HASKAP_CONFINE_NET for a terminal of mode: "none", "app=<targets>", or
+#   "registries=<proxy URL>[|<loopback indexes>]". Open always uses the public proxy.
+# Side effects: For REGISTRIES and OPEN, starts the appropriate per-call or shared proxy.
 def confine_env(mode: str) -> str:
     if mode == NONE:
         return "none"
@@ -838,6 +1006,8 @@ def confine_env(mode: str) -> str:
         targets = [t for t in TARGETS.get() if t]
         return "app=" + ",".join(targets) if targets else "none"
     if mode == REGISTRIES:
-        return "registries=" + proxy().url
-    local = loopback_indexes()
-    return "open=" + ",".join(local) if local else "open"
+        return "registries=" + proxy(mode).url
+    if mode == OPEN:
+        local = loopback_indexes()
+        return "public=" + proxy(mode).url + ("|" + ",".join(local) if local else "")
+    return "none"

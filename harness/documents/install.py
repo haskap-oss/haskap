@@ -53,8 +53,8 @@ def scan(home: Path) -> list[str]:
 # Installs the declared readers unless they are installed and import.
 # Returns: A line for the person.
 # Errors: InstallError when nothing is pinned, uv is missing, uv fails (a hash mismatch
-#   included), they do not import, or the scan finds a part that is not permissive (then
-#   nothing is installed). OSError propagates.
+#   included), they do not import, or the scan finds a part outside the declared policy
+#   (then nothing is installed). OSError propagates.
 def install_documents() -> str:
     from harness.paths import harness_root
 
@@ -98,8 +98,11 @@ def install_documents() -> str:
         shutil.rmtree(readers / "bin", ignore_errors=True)
         problems = scan(home)
         if problems:
-            raise InstallError("refused: the document readers would hold parts that are not "
-                               "permissive: " + "; ".join(problems[:5]))
+            raise InstallError("refused: the document readers would hold parts outside the "
+                               "declared licence policy: " + "; ".join(problems[:5]))
+        from harness.cad import licences
+
+        licences.write_notices(home)
         (home / runtime.INFO).write_text(json.dumps(
             {"format": 1, "digest": digest, "versions": versions}, indent=1) + "\n")
         (home / toolchains.MARKER).write_text(digest + "\n")

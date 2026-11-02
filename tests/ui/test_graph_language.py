@@ -11,7 +11,7 @@
 # A solid line is a move from one step to another; only a step that runs on a condition
 # (Documentation, the dependency check, a branch step) is drawn dashed, as a card, in a workflow, a
 # preview and a run alike. The key lists exactly what the graph draws.
-# A workflow's view and a run's stand in the same places: the steps of Long-horizon project
+# A workflow's view and a run's stand in the same places: the steps of Build in milestones
 # are where its workflow draws them, what it uses above them (harness/ui/workflow_view.py).
 # Legible on desktop and phone, for a single loop run, a composed run, a non-loop run
 # and a stacked one: at Fit every word is at least the readable size
@@ -138,7 +138,7 @@ def test_moves_are_never_conditional_and_only_conditional_steps_are(world, tmp_p
 
 # A study's output is its own report: Computational research's card names the study report and
 # describes what a study reports (answers from recorded measurements), never a sourced report of
-# quoted claims; Evidence-based research's output is still the sourced report.
+# quoted claims; Research from sources's output is still the sourced report.
 def test_a_studys_output_card_describes_the_study_report(world):  # noqa: F811
     # Returns: (label, what it holds) of blueprint bid's report output card.
     def out(bid):
@@ -222,7 +222,7 @@ def _switch(page, host: str = RUN) -> None:
 # In Chrome on desktop and phone, graphs show every step first, one switch folds and
 # restores the same drawing and holds across graphs, all lines are solid with only
 # conditional steps dashed, and the key lists what is drawn.
-# Also: the Long-horizon project states sit where its workflow template draws them, in
+# Also: the Build in milestones states sit where its workflow template draws them, in
 # the run, the template and the preview.
 @pytest.mark.browser
 @pytest.mark.parametrize("size", ["desktop", "phone"])
@@ -287,7 +287,7 @@ def test_every_step_first_one_switch_and_solid_moves(world, tmp_path, size):  # 
     assert first["toggles"] == 0 and folded["toggles"] == 0
     assert set(folded["groups"]) == groups and folded["button"] == "Show every step", folded
     assert not [i for i in folded["ids"] if i.startswith("state:")], folded
-    # A run of one workflow has no workflows to fold: drawn as Implementation's is.
+    # A run of one workflow has no workflows to fold: drawn as Build's is.
     assert other["groups"] == [], other
     assert back["ids"] == folded["ids"] and back["button"] == "Show every step"
     # Back to every step: the very same drawing, card for card; no third view.
@@ -308,7 +308,7 @@ def test_every_step_first_one_switch_and_solid_moves(world, tmp_path, size):  # 
     assert {"move", "planned"} <= set(tpl["key"]) and not {"taken", "untaken", "resume", "visits"} & set(tpl["key"])
     assert {"taken", "untaken"} <= set(first["key"]) and "planned" not in first["key"], first["key"]
     # The workflow's machine and the run's (and the preview's) line up: each
-    # state of Long-horizon project where its workflow draws it.
+    # state of Build in milestones where its workflow draws it.
     lh = sorted(i for i in where["tpl"] if i.startswith("state:long-horizon:"))
     assert len(lh) >= 10, lh
     # (Its main way: a branch step stands where the rows around it leave room.)
@@ -324,7 +324,7 @@ def test_every_step_first_one_switch_and_solid_moves(world, tmp_path, size):  # 
     def order(pos):
         return sorted(lh, key=lambda i: (pos[i][1], pos[i][0]))
     assert order(where["tpl"]) == order(pos0), (order(where["tpl"]), order(pos0))
-    # What it uses stands above its first step, in all three (as Implementation draws it).
+    # What it uses stands above its first step, in all three (as Build draws it).
     for pos, uses in ((where["tpl"], "io:in:task"), (where["pre"], "step:ticket"), (pos0, "step:ticket")):
         assert pos[uses][1] < pos["state:long-horizon:plan"][1]
 

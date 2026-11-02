@@ -4,6 +4,9 @@ name: Builder
 class: Build
 group: Building
 executor: pipeline.build
+web_search: auto
+communication: handoffs
+interrupts: silent
 purpose: Implements the task and adds tests in its working copy.
 useful_when: A second builder gives a second candidate, built from a different approach.
 runs: Every round, one candidate per builder.

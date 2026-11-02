@@ -214,7 +214,7 @@ def test_setup_settings_library_profiles_and_a_new_conversation_fit_a_phone(
                 timeout=90)
         phone_layout.assert_fits(page, "setup graph", ("#plan-graph-close",))
         page.js("document.getElementById('plan-graph-close').click(); return 1")
-        for section in ("providers", "search", "access", "execution", "appearance"):
+        for section in ("models", "running", "access", "appearance", "system"):
             _at(page, f"#settings/{section}", "document.getElementById('settings-heading')")
             phone_layout.assert_fits(page, f"settings {section}")
         _at(page, "#workflows", "document.querySelector('[data-part=workflow-card] button[id^=graph-]')")

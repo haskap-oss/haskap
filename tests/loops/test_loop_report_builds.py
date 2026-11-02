@@ -79,7 +79,7 @@ def test_the_design_s_answer_is_asked_on_its_commit_and_checked_against_it(tmp_p
     assert ("build", "design") in agents.made
     assert asked.schema == "PreregistrationOut" and asked.commit and asked.commit != agents.run_base
     assert "exp/qs.py" not in [f["detail"] for f in lw.lines(log, "ledger_finding")]
-    assert out.status == "report_ready"
+    assert out.status == "awaiting_review"
     doc = state.latest(log.dir)
     assert doc["artifacts"]["current"]["commit"] == asked.commit
 
@@ -123,7 +123,7 @@ def test_research_code_without_tests_is_judged_by_its_measurements(tmp_path):
     ex = lw.lines(log, "efficacy_exempted")
     assert ex and {e["reason"] for e in ex} == {"report_loop"}, ex
     assert "no tests of its own" in ex[0]["detail"] and ex[0]["tests_not_required"] is True
-    assert out.status == "report_ready"
+    assert out.status == "awaiting_review"
     assert not [b for b in state.latest(log.dir).get("blockers") or [] if "own tests" in b["detail"]]
 
 
@@ -147,4 +147,4 @@ def test_research_code_whose_tests_pass_completes(tmp_path):
     out, log = _science(tmp_path, _suite(), "unverified")
     ex = lw.lines(log, "efficacy_exempted")
     assert ex and "passed and are required" in ex[0]["detail"]
-    assert out.status == "report_ready"
+    assert out.status == "awaiting_review"

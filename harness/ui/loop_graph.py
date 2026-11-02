@@ -76,7 +76,7 @@ ACTION_WORDS = {
     "call": "Answers", "fanout": "Helpers in parallel", "build": "Builds and commits",
     "measure": "Haskap measures", "check": "Haskap checks", "judge": "Verdict",
     "evaluate": "Independent evaluation", "select": "Haskap selects", "report": "Report",
-    "review": "Reviews", "parallel": "Steps at once", "end": "Ends",
+    "review": "Reviews", "parallel": "Steps at once", "human": "Person review", "end": "Ends",
 }
 CHECK_WORDS = {
     "citations": "Quotations checked against the pages read",
@@ -92,6 +92,9 @@ CHECK_WORDS = {
     "repair_verdict": "Fails before, passes after, every passing test still passes, no test weakened",
     "cad": "The CAD source run afresh, exported, reopened, measured and rendered",
     "proofs": "Each proof re-run on a fresh started copy; only the ones that still exploit go on",
+    "latex": "Paper compiled offline with SyncTeX; numbers and figures checked against recorded runs",
+    "diagram": "Diagram rendered with its source map",
+    "figure": "Figure rendered with recorded data and provenance",
 }
 MEASURE_WORDS = {"baseline": "Baseline measured", "candidate": "Candidates measured",
                  "replication": "Replication measured", "analysis": "Analysis run",
@@ -110,16 +113,20 @@ CHECK_TITLES = {
     "reproduction": "Failure checked", "repair_verdict": "Repair checked",
     "cad": "CAD checked",
     "proofs": "Proofs re-run",
+    "latex": "Paper compiled",
+    "diagram": "Diagram rendered",
+    "figure": "Figure rendered",
 }
 MEASURE_TITLES = {"baseline": "Baseline", "candidate": "Measured", "replication": "Replicated",
                   "analysis": "Analysis run", "verification": "Re-measured",
                   "reproduction": "Run on original", "regression": "Before and after",
                   "suite": "Passing tests kept"}
-OTHER_TITLES = {"judge": "Verdict", "select": "Best kept", "report": "Report written"}
+OTHER_TITLES = {"judge": "Verdict", "select": "Best kept", "report": "Report written",
+                "human": "Person review"}
 # A column of a workflow made agent by agent (harness.workflow.composed, whose states are
 # named by step ids): what the step is, in a person's words.
 STEP_ROWS = {"build": "Work step", "call": "Work step", "review": "Review step",
-             "parallel": "Steps at once", "check": "Haskap checks"}
+             "parallel": "Steps at once", "check": "Haskap checks", "human": "Person review"}
 OUTCOME_WORDS = {"completed": "Completed", "negative_result": "Negative result",
                  "target_unmet": "Target not met", "resources_exhausted": "Bounds reached",
                  "external_blocker": "Blocked"}
@@ -402,13 +409,16 @@ def _machine(b, phase: dict, slot_nodes: dict, helper_nodes: dict, *, solo: bool
             word = (CHECK_WORDS.get(st.check) if st.action == "check" else
                     MEASURE_WORDS.get(st.purpose) if st.action == "measure" else
                     {"judge": "Tests, checks and reviews", "select": "Best verified kept",
-                     "report": "Haskap writes the report"}.get(st.action, _humane(s)))
+                     "report": "Haskap writes the report", "human": "You review the artifacts"}.get(
+                        st.action, _humane(s)))
             title = (CHECK_TITLES.get(st.check) if st.action == "check" else
                      MEASURE_TITLES.get(st.purpose) if st.action == "measure" else
                      OTHER_TITLES.get(st.action)) or _humane(s)
-            n = _blank(nid[s], kind="check", row=row, label=title, haskap=True, owner="haskap",
+            n = _blank(nid[s], kind="human" if st.action == "human" else "check", row=row,
+                       label=title, haskap=st.action != "human",
+                       owner="person" if st.action == "human" else "haskap",
                        sub=ACTION_WORDS[st.action],
-                       detail="Haskap: " + word + "." + head
+                       detail=("You: " if st.action == "human" else "Haskap: ") + word + "." + head
                        + (" Network off, in a fresh copy; the evaluator and protected inputs "
                           "come from Haskap's own copy." if st.action == "measure" else ""))
         if st.iteration:
@@ -598,9 +608,9 @@ def _step_moves(steps: list[dict]) -> dict[str, str]:
         later = next((x for x in us[i + 1:] if not x[0].get("when")), None)
         cond = us[i + 1:us.index(later) if later else len(us)]
         nxt = " and ".join(name[x["id"]] for x in later) if later else finish
-        cad = any(s.get("mode") == "write" and {str(o.get("kind")) for o in s.get("outputs") or ()
-                                                 if isinstance(o, dict)} & composed.CAD_KINDS
-                  for s in u)
+        from harness.workflow import artifacts
+
+        cad = any("cad" in artifacts.checks_for([s]) for s in u)
         for s in u:
             said: list[str] = []
             k = int(s.get("revisions") or 0)
@@ -715,8 +725,8 @@ def plan(g: dict, definition: dict) -> dict:
                     io.update(owner=b.id, artifact=art)
                     uses.append(io)
                 if composed and "evaluator" in ((ph.get("handoff") or {}).get("keeps") or ()):
-                    # A check it keeps of the earlier loop's: Quality
-                    # refinement after Measured optimization keeps its evaluator.
+                    # A check it keeps of the earlier loop's: Refine against
+                    # a rubric after Improve a measured result keeps its evaluator.
                     name, what = bp.ARTIFACTS.get("evaluator", ("Fixed evaluator", ""))
                     io = _io(f"io:{b.id}:in:evaluator", name, f"Kept from {frm_name}", urow,
                              len(uses), (what + " " if what else "") + "Haskap re-measures every "
@@ -890,7 +900,11 @@ def groups(g: dict, nodes: list[dict] | None = None, *, preview: bool = True,
     ran = {p["blueprint"]: p for p in phases or [] if isinstance(p, dict)}
     # Each workflow by the name the graph's stack gives it (the agent steps as the run names
     # them, stack.names), else its blueprint's.
-    named = {c.get("id"): c.get("name") for c in (g.get("stack") or {}).get("components") or ()
+    from harness.workflow import blueprints as bp
+
+    current = bp.blueprints()
+    named = {c.get("id"): current[c["id"]].name if c.get("id") in current else c.get("name")
+             for c in (g.get("stack") or {}).get("components") or ()
              if isinstance(c, dict) and c.get("name")}
     loops = [ph["blueprint"] for ph in plan if ph.get("kind") == "loop"]
     final = loops[-1] if loops else ""

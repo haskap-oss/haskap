@@ -384,14 +384,14 @@ def test_a_scope_that_leaves_out_a_file_the_task_adds_is_refused():
     assert criteria_plan.stated_problems(widened) == []
 
 
-# A CAD design plan's definition: a step that writes CAD source, so Haskap's CAD check runs
+# A Design a CAD part plan's definition: a step that writes CAD source, so Haskap's CAD check runs
 # after it (harness.workflow.composed), and its 3D review.
 CAD_DEFINITION = {"stack": {"components": ["agent-steps"]}, "parameters": {"steps": [
     {"id": "s1", "mode": "write", "outputs": [{"kind": "cad-source", "path": "cad/model.py"}]},
     {"id": "s2", "mode": "review", "of": "s1", "cad_view": True}]}}
 
 
-# A fact Haskap's CAD check measures is shown by it (cad_check): a CAD design plan can start with
+# A fact Haskap's CAD check measures is shown by it (cad_check): a Design a CAD part plan can start with
 # it, and a plan with no step that writes a CAD model is told so. A planner's "measure" for such
 # a fact, in a task with no evaluator, is read as the CAD check (never "the task names no
 # evaluator"), in the ticket it writes for a CAD plan too; with an evaluator a measure stays its.
@@ -415,7 +415,7 @@ def test_a_cad_fact_is_shown_by_the_cad_check_and_a_measure_of_it_does_not_block
     plain = criteria_plan.of_stack(["implement"])
     assert criteria_plan.problems(t, plain) == [
         ("AC1 is to be shown by Haskap's CAD check, but this plan has no step that writes a CAD "
-         "model: choose CAD design, or have the criterion shown by tests")]
+         "model: choose Design a CAD part, or have the criterion shown by tests")]
     # Words the check cannot read: the CAD Reviewer's (test_a_cad_check_criterion_the_check...).
     vague = t.model_copy(update={"criteria_checks": (CriterionCheck(id="AC2",
                                                                     verify_by="cad_check"),)})
@@ -441,7 +441,7 @@ def test_a_cad_fact_is_shown_by_the_cad_check_and_a_measure_of_it_does_not_block
     assert rep.criteria[0]["state"] == "verified_by_check"
 
 
-# The shapes three real CAD design plans had: the Task Planner stated Haskap's CAD check for a
+# The shapes three real Design a CAD part plans had: the Task Planner stated Haskap's CAD check for a
 # criterion worded in a form the check cannot read ("exactly 2 through-holes, each of diameter
 # 4.5 mm", "one stepped hole"). It never keeps the plan from starting: the CAD Reviewer judges it
 # in 3D (records:cad_review, reviewer-judged), the plan card says so, and the CAD review's brief
@@ -473,7 +473,7 @@ def test_a_cad_check_criterion_the_check_cannot_read_goes_to_the_reviewer_and_st
             "check reads, so the CAD Reviewer judges them instead.") in said
     e = SimpleNamespace(ticket=t, doc={"artifacts": {}}, run_dir="/nonexistent")
     assert steps.cad_criteria(e) == ["AC2", "AC3"]
-    # The planner's own ticket keeps its words; the CAD design plan reviews in 3D.
+    # The planner's own ticket keeps its words; the Design a CAD part plan reviews in 3D.
     assert spec.cad_reviewed(["cad-design"], ())
     kept, _said = cad_check.cad_ticket(t, reviewer=True)
     assert [c.verify_by for c in kept.criteria_checks] == ["cad_check"] * 3

@@ -1102,7 +1102,9 @@ def _group_rows(ix, ids: set, name: str, overrides: dict, removed: bool) -> list
 # Places session's conversation in its project before a Task Planner turn runs, by the same
 #   strong signals the sidebar uses (harness.decide.conversations.group: its repository, else
 #   its chosen folder, else the conversation a clarification is about). A conversation a
-#   person placed keeps its place.
+#   person placed keeps its place. A conversation with Designer is a workflow draft, which
+#   belongs to no repository: it goes to the Workflow drafts folder even while a repository
+#   is selected, so it never lands in that repository's project first.
 # Inputs: state, the UI state (tickets_root, roots, clones_root, _origin).
 # Returns: The conversation's project id after placement ("" for none). Never raises.
 def place_for_turn(state, session) -> str:
@@ -1117,7 +1119,9 @@ def place_for_turn(state, session) -> str:
             return rec.get("project_id") or ""
         path = str(getattr(session, "repo_path", "") or "")
         item = {"id": sid, "kind": "session", "repo": cl.repo_of_path(state, path),
-                "workspace": cl.workspace_of(path)}
+                "workspace": cl.workspace_of(path),
+                # The session head's own mark, the same one the sidebar groups by.
+                "designer": bool(getattr(session, "designer", None))}
         clar = getattr(session, "clarification", None) or {}
         run_id = str(clar.get("run_id") or "") if isinstance(clar, dict) else ""
         origin = _run_owner(state, run_id) if run_id else ""

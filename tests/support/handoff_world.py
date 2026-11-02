@@ -1,5 +1,5 @@
 # tests/support/handoff_world.py
-# Purpose: A composed plan's world (Long-horizon project hands its verified candidate to Quality refinement).
+# Purpose: A composed plan's world (Build in milestones hands its verified candidate to Refine against a rubric).
 # Used by: tests/loops/test_loop_handoff.py, tests/loops/test_loop_compose.py,
 #   tests/execution/test_dep_handoff.py, tests/review_gate/test_candidate_identity.py,
 #   tests/ui/test_loop_handoff_ui.py and 6 other test modules.
@@ -7,7 +7,7 @@
 # a note-taking command line built in three milestones, with its acceptance tests) plus a one-line
 # README and a protected rubric: one mechanical criterion (every command is documented, measured
 # by Haskap) and one judged one (clarity, scored by the Evaluator). The task's acceptance criteria
-# are the command line's behaviour; the rubric belongs to Quality refinement only.
+# are the command line's behaviour; the rubric belongs to Refine against a rubric only.
 # `phases(ids)` compiles the plan's phases as a run definition records them (blueprints.phases),
 # so the hand-off, the final verdict and the task inputs each loop uses come from the compiler.
 
@@ -173,7 +173,7 @@ def run_bounds(ids: list[str]) -> dict:
     return blueprints._run_bounds(ids, {})
 
 
-# The plan's research phase (Research and preparation before the loops), or None.
+# The plan's research phase (Plan a change before the loops), or None.
 def research_phase(ids: list[str]) -> dict | None:
     return next((p for p in blueprints.phases(ids, {}, SLOTS) if p.get("hands")), None)
 
@@ -184,7 +184,7 @@ APPROACHES = [("A1", "Store notes as JSON Lines and add one subcommand per miles
               ("A3", "Use sqlite3 from the standard library", "queries", "breaks constraint C2")]
 
 
-# Returns a stand-in for Research and preparation's answer that counts its calls.
+# Returns a stand-in for Plan a change's answer that counts its calls.
 # Inputs: calls receives one item per call.
 def research(calls: list):
     from harness.models import Approach

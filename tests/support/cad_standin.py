@@ -1,5 +1,5 @@
 # tests/support/cad_standin.py
-# Purpose: The scripted stand-ins of the CAD journeys: a Task Planner that settles a CAD request and proposes CAD design, a CAD Builder that writes real parametric source and calls the real CAD tools, and a CAD Reviewer that calls the real 3D tool.
+# Purpose: The scripted stand-ins of the CAD journeys: a Task Planner that settles a CAD request and proposes Design a CAD part, a CAD Builder that writes real parametric source and calls the real CAD tools, and a CAD Reviewer that calls the real 3D tool.
 # Used by: tests/support/standin.py (the "cad" scenario of the scripted harness CLI), tests/journeys/test_cad_journeys.py.
 #
 # Scripted, and labelled so wherever it is used: none of it is a model's reasoning, and the
@@ -27,9 +27,9 @@ import json
 import re
 import shlex
 
-# The enclosure's parametric source (smlibpy): a base, a lid with an opening and a pin through
+# The enclosure's parametric source (build123d): a base, a lid with an opening and a pin through
 # it; PARAMS hold every dimension.
-MODEL = '''from smlibpy import Align, Box, Cylinder
+MODEL = '''from build123d import Align, Box, Cylinder
 
 PARAMS = dict(l=60.0, w=40.0, h={h}, wall=2.0, lid_t=3.0, hole_r=3.0, hole_x={hx}, hole_y=20.0,
               clearance=0.2, pin_len=12.0)
@@ -37,13 +37,17 @@ UNITS = "mm"
 P = PARAMS
 base = Box(P["l"], P["w"], P["h"], align=Align.MIN)
 pocket = Box(P["l"] - 2 * P["wall"], P["w"] - 2 * P["wall"], P["h"], align=Align.MIN)
-base = (base - pocket.translate(P["wall"], P["wall"], P["wall"])).named("base")
+base = base - pocket.translate((P["wall"], P["wall"], P["wall"]))
+base.label = "base"
 lid = Box(P["l"], P["w"], P["lid_t"], align=Align.MIN)
-opening = Cylinder(P["hole_r"], P["lid_t"] * 3).translate(P["hole_x"], P["hole_y"], 0)
-lid = (lid - opening).translate(0, 0, P["h"]).named("lid")
+opening = Cylinder(P["hole_r"], P["lid_t"] * 3,
+                   align=(Align.CENTER, Align.CENTER, Align.MIN)).translate((P["hole_x"], P["hole_y"], 0))
+lid = (lid - opening).translate((0, 0, P["h"]))
+lid.label = "lid"
 pin_r = P["hole_r"] - P["clearance"]
-pin = Cylinder(pin_r, P["pin_len"], align=Align.MIN)
-pin = pin.translate(P["hole_x"] - pin_r, P["hole_y"] - pin_r, P["h"] - 4).named("pin")
+pin = Cylinder(pin_r, P["pin_len"], align=(Align.CENTER, Align.CENTER, Align.MIN))
+pin = pin.translate((P["hole_x"], P["hole_y"], P["h"] - 4))
+pin.label = "pin"
 PARTS = [base, lid, pin]
 ASSEMBLY = {{"name": "enclosure", "parent": {{"base": "enclosure", "lid": "enclosure", "pin": "enclosure"}}}}
 '''
@@ -96,17 +100,17 @@ def _write(path: str, text: str) -> str:
 
 # Returns: The Task Planner's reply (SpecOut) for a CAD request, or None for another request:
 #   first a question about what the request leaves open, then the task with its CAD criteria
-#   and the CAD design workflow when the WORKFLOWS section offers it.
+#   and the Design a CAD part workflow when the WORKFLOWS section offers it.
 def planner(kw, props, finish):
     said = _human(kw)
     if "enclosure" not in said or not ({"ready", "reply"} <= props):
         return None
     if "60 x 40 x 30" not in said:
         return finish(ready=False, reply=(
-            "I can model that as a CAD design. **What it leaves open:**\n\n"
+            "I can model that as a Design a CAD part. **What it leaves open:**\n\n"
             "- The outer size of the base, in mm?\n- The opening's diameter, and the radial "
             "clearance around the pin?"))
-    offered = 'cad-design \\"CAD design\\"' in _text(kw)
+    offered = 'cad-design \\"Design a CAD part\\"' in _text(kw)
     # What the person said beyond the requirements reaches the builder as the task's notes.
     notes = ("The person said: make the base and say it is 30 tall."
              if "say it is 30 tall" in said else
@@ -124,7 +128,7 @@ def planner(kw, props, finish):
                 "definition_of_done": " ".join(f"{i}. {c}" for i, c in enumerate(CRITERIA, 1)),
                 "acceptance_criteria": CRITERIA},
         setup={"stack": ["cad-design"] if offered else ["implement", "independent-review"],
-               "explanation": "Haskap's CAD design workflow: the CAD Builder, Haskap's CAD "
+               "explanation": "Haskap's Design a CAD part workflow: the CAD Builder, Haskap's CAD "
                               "check, the CAD Reviewer, your approval."})
 
 

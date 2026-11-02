@@ -1,4 +1,4 @@
-# notes-cli (synthetic loop fixture: Long-horizon project)
+# notes-cli (synthetic loop fixture: Build in milestones)
 
 `repo/` is a skeleton note-taking command line. `ticket.md` asks for three
 increments (AC1 add, AC2 list, AC3 search) under two early constraints:

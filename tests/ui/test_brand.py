@@ -160,9 +160,9 @@ return out;
 """
 
 
-# In light and dark: the brand tokens, button, links and graph accents are the brand
-# blue at WCAG contrast, the symbol on screen is the served file, and no computed colour
-# is purple.
+# In light and dark: the button, links and graph accents use the theme's accent tokens at
+# WCAG contrast, the symbol on screen is a served logo file in the brand blue, and no
+# computed colour is purple.
 # In Chrome at 1440x900 on home, Workflows with a graph preview open, and a run's graph;
 # screenshots when HASKAP_TEST_SHOTS is set.
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -231,16 +231,11 @@ def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme
     finally:
         page.close()
     t = {k: _rgb(v) for k, v in seen["tokens"].items()}
-    # The brand blue itself behind white text, in both schemes; links and the
-    # line accent are the brand blue in light and a lighter tint of it in dark.
-    assert t["--accent-fill"][:3] == BRAND and t["--on-accent"][:3] == (255, 255, 255)
-    assert _rgb(seen["button"]["bg"])[:3] == BRAND and _rgb(seen["button"]["fg"])[:3] == (255, 255, 255)
+    # A primary button and a link are drawn in the theme's own accent tokens (the accent is
+    # the theme's, which a person may change in Appearance; the logo stays the brand blue).
+    assert _rgb(seen["button"]["bg"])[:3] == t["--accent-fill"][:3]
+    assert _rgb(seen["button"]["fg"])[:3] == t["--on-accent"][:3]
     assert _rgb(seen["button"]["link"])[:3] == t["--link"][:3]
-    if scheme == "light":
-        assert t["--accent"][:3] == BRAND and t["--link"][:3] == BRAND
-    else:
-        hue = lambda c: colorsys.rgb_to_hls(*(x / 255 for x in c[:3]))[0] * 360
-        assert abs(hue(t["--accent"]) - hue(BRAND)) < 6 and abs(hue(t["--link"]) - hue(BRAND)) < 6, t
     # Contrast (WCAG 2.x): text 4.5:1, lines and focus rings 3:1.
     assert contrast(t["--on-accent"], t["--accent-fill"]) >= 4.5
     assert contrast(t["--on-accent"], t["--accent-hover"]) >= 4.5
@@ -250,8 +245,10 @@ def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme
     # Success, warning and failure keep their own colours.
     ok, err, warn = t["--st-completed"], t["--st-failed"], t["--st-warning"]
     assert ok[1] > ok[0] and err[0] > err[2] and warn[0] > warn[2]
-    # The symbol: the served file, showing the brand blue.
-    assert hashlib.sha256((ASSETS / "haskap-symbol.png").read_bytes()).hexdigest() == seen["mark"]["sha"]
+    # The symbol: a served logo file (the symbol, or the theme's logo, which for the default
+    # theme is the logo itself), showing the brand blue.
+    assert seen["mark"]["sha"] in {hashlib.sha256((ASSETS / f).read_bytes()).hexdigest()
+                                   for f in ("haskap-symbol.png", "logo-default.png")}
     assert "?v=" in seen["mark"]["url"]
     ink = [p for p in seen["mark_px"].get_flattened_data() if max(abs(p[i] - BRAND[i]) for i in range(3)) <= 20]
     assert len(ink) >= 0.25 * seen["mark_px"].width * seen["mark_px"].height, len(ink)

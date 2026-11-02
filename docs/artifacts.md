@@ -29,16 +29,21 @@ is right.
 | `delegations/` | `tree.json`, then one object per ended helper | what each helper was asked, by whom, its status, result and commits | the delegation tree |
 | `evidence_reruns.jsonl` | one evidence re-run that started a runner | the bounded, redacted output, argv, interpreter, exit status and how the runner ended; the `evidence_rerun` event names its row by `log_id` | the orchestrator |
 | `steering.jsonl` | one instruction a person gave the running run | what was asked of the run while it worked; each applied one is also a `steering_applied` event | the page |
+| `artifacts.jsonl` | one artifact version | its kind, exact store, producer, source version and commit/tree where relevant | the orchestrator and Haskap's checks |
+| `annotations.jsonl` | one annotation state | the author, text, status and every exact-version anchor, including parts, marks, crops and resolved elements | Preview and Person review |
+| `person-review.jsonl` | one pending, approved or sent-back review | who decided, which notes it carried and which revision or resumed run answers it | Preview and Person review |
 | `conversations/<conversation_id>/` | the SDK's saved conversation | exactly what a role saw turn by turn; what `harness resume` replays | the SDK |
 | `runtime_records.json` | one object (a resumed run only, mode 600) | for each subscription call the resumed run ended without a usable answer, the runtime's own session record and whether it holds a final answer | the run's supervisor |
 | `archive.json` | one object, in the archive only | that the copy happened, and a summary for listing | the archiver |
 
-When a run ends, the archiver scans every file at the top of its folder and in
-`delegations/` for stored credential values, refuses to archive if it finds one,
-and copies them to `runs-archive/<run_id>/` (`harness/decide/archive.py`).
-`conversations/` is a folder of the SDK's and stays in `runs/`, not scanned.
-Everything a later reader needs is in the JSONL files; `conversations/` is for
-resuming and for looking below the span.
+When a run ends, the archiver scans every file at the top of its folder, in
+`delegations/`, and the immutable snapshots named by `artifacts.jsonl` for
+stored credential values, refuses to archive if it finds one, and copies them
+to `runs-archive/<run_id>/` (`harness/decide/archive.py`). Other `loop/`
+contents are not copied. `conversations/` is a folder of the SDK's and stays
+in `runs/`, not scanned. Everything a later reader needs is in the JSONL files
+and recorded snapshots; `conversations/` is for resuming and for looking below
+the span.
 
 ### Conventions
 
@@ -110,12 +115,25 @@ too):
   digests that bind the run to its profiles, workflows, settings and prices;
 * `stack`: `{components, plan, plan_sha256}`, the compiled plan and its digest.
 
+The start record and kept permissions record each step's effective **Web
+search**, **Communication** and **Interrupts** values. The run page shows those
+recorded values, not later edits to an agent profile or workflow. A non-Blind
+review or judging step also has its independence warning recorded and shown on
+**Review**. Old permission records remain readable; a recorded `global_on`
+value from the removed global search switch is treated as true.
+
 A definition of another version (or without a stack or the agents' chains) was
 made by an unsupported development version. Haskap does not read it, and its run
 is not shown, resumed, approved or published.
 
 ### Other record formats
 
+* **Interruptions** (`runs/<id>/interruptions.jsonl`) is the append-only journal
+  of person notices, questions and typed approval requests, their exact-request
+  digests, decisions and one-time consumption. Decisions are idempotent and
+  locked, and revision lineage carries the history. Tool answers route to the
+  conversation that asked; legacy step questions keep their state-machine
+  behavior.
 * **A conversation file** (`tickets/sessions/<id>.jsonl`, format 4; a file of
   another format is not listed or opened, and stays on disk) records in its header the mode it was opened in, the request
   id that opened it, the repository's test command, `planner` (the Task
@@ -357,6 +375,8 @@ The kinds that agent steps add to the built-in workflows' artifacts:
 | `review-findings` (Review findings) | record | a review step |
 | CAD source, CAD model and assembly | candidate or record | an agent step |
 | rendered views, validation results | evidence | Haskap only |
+| LaTeX, Graphviz, Mermaid and figure sources | candidate | an agent step |
+| papers, diagrams and data figures | evidence | Haskap's offline render checks |
 
 Rules:
 
@@ -369,6 +389,27 @@ Rules:
   step uses it: each file is in the step's commit and has the kind's format,
   and each record is in the answer. A required output that is missing fails
   the step with a sentence that names it.
+* A kind also declares its media format, annotation anchor, whether it has
+  live versions, its source kind, whether versions follow that source, its
+  element map, and any Haskap check or reviewer. Viewers and review policy
+  read these declarations; workflow identity does not choose them. A known
+  media format gets the shared viewer automatically; an unknown format stays
+  under Files.
+* `artifacts.jsonl` records exact source-artifact links and source versions.
+  Resumed runs continue version numbers rather than starting again at 1.
+  Annotations are themselves a versioned artifact and can be handed to later
+  steps. Person-review decisions and annotations remain readable through run
+  lineage, so a durable resume consumes the original decision and every
+  anchor.
+
+### Author and Illustrator artifacts
+
+`latex-source`, `diagram-source` and `figure-source` are candidate files. Their
+declared checks make `paper`, `diagram` and `figure` as evidence, never from
+an agent-supplied rendered file. Tectonic writes PDF with SyncTeX; Graphviz
+and Mermaid write SVG/PDF with node and edge source maps; the figure writer
+keeps each point's run or measurement id, series, x and value. Every output
+follows its source's exact version and is viewable and markable in Preview.
 
 ### CAD review
 
@@ -381,3 +422,12 @@ picture. Captures and measurements are kept with the candidate's id, commit and
 tree and the export's digest. The tool cannot change the model or its
 evidence. A model that cannot read images is refused: it cannot do the visual
 review.
+
+
+## Library and storage
+
+The main **Library** page lists recorded run outputs, uploads and recorded downloads, including known-source caches. The index is built from `artifacts.jsonl`, attachment records and `downloads.jsonl`; bytes are never copied a second time. Items with the same SHA-256 appear once with every run, conversation or source use. Search covers names, runs, conversations and projects. Recent and Biggest are the only sorts, and grid and list views use the same records.
+
+Deleting selected items permanently removes their bytes and records a tombstone with name, SHA-256, size and deletion time. A file used by an active run cannot be deleted. Old records and citations stay, and Preview says **File deleted** where the content used to be. The storage bar counts Library items only; journals, toolchains and per-run environments are separate **Other Haskap data**.
+
+The optional storage limit is in **Settings → System & storage**, in GB, and defaults to no limit. Haskap checks it before keeping an artifact, each download, each upload and each hand-off. An approval-capable step pauses durably so the owner can raise the limit or free space and retry; other steps end with **Storage limit reached** and can resume after space is freed. Uploads are refused with the same reason. Checks happen at boundaries, so a single large command write can briefly overshoot the limit.

@@ -138,8 +138,8 @@ def test_a_refused_key_is_a_pause_that_names_the_agent_and_the_connection(served
     assert got["routes"][1].startswith(f"{rw.API_CONNECTION}: Unavailable, key rejected")
     assert [f["text"] for f in got["fixes"]] == ["Update GLM Coding Plan credentials",
                                                  f"Update {rw.API_CONNECTION} credentials"]
-    assert [f["href"] for f in got["fixes"]] == ["#settings/providers/glm-coding",
-                                                 f"#settings/providers/{rw.API_ROUTE}"]
+    assert [f["href"] for f in got["fixes"]] == ["#settings/models/glm-coding",
+                                                 f"#settings/models/{rw.API_ROUTE}"]
     assert got["retry"]["text"] == "Resume" and got["retry"]["disabled"] is True
     assert got["wait"] is None, "no route is at a limit"
     assert got["end"] and got["end"]["disabled"] is False
@@ -196,7 +196,7 @@ def test_update_credentials_opens_that_connections_card_and_resume_follows_the_c
         r = rw.API_ROUTE
         page.click(f"#cont-fix-{r}")
         page.js(f"await until(() => document.getElementById('route-{r}'), 30000); return 1")
-        assert page.js("return location.hash") == f"#settings/providers/{r}"
+        assert page.js("return location.hash") == f"#settings/models/{r}"
         # The refused key's own field is open and focused: replace it as a person would.
         page.js(f"await until(() => document.getElementById('key-{r}') === document.activeElement"
                 f" || document.getElementById('keyform-{r}') && !document.getElementById('keyform-{r}').hidden);"

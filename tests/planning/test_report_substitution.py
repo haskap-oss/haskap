@@ -3,8 +3,8 @@
 #   Simulated user journey is planned without, said why.
 # Used by: pytest (scripts/run_tests.py collects it).
 # A report-only Delegated research and preparation is judged, recommended and started as itself:
-# an investigation whose Lead Researcher must delegate. A report of Research and preparation alone
-# runs as Evidence-based research, and that is said wherever the plan is seen: the Task Planner's
+# an investigation whose Lead Researcher must delegate. A report of Plan a change alone
+# runs as Research from sources, and that is said wherever the plan is seen: the Task Planner's
 # menu, the feedback it gets when a criterion does not fit, the recommendation the setup page
 # shows, and the Workflows card. The planner's schema has no journey, and an answer naming the
 # removed workflow is planned without it.
@@ -45,7 +45,7 @@ def test_a_delegated_report_is_judged_as_itself_with_its_required_delegation():
     cap = criteria_plan.of_stack(["prepare-delegated"])
     assert cap["runs"] == ["prepare-delegated"] and cap["notes"] == []
     assert cap["delegation"] is True and cap["loop"] is False
-    # Research alone runs as Evidence-based research, and says so.
+    # Research alone runs as Research from sources, and says so.
     cap = criteria_plan.of_stack(["prepare"])
     assert cap["runs"] == ["evidence-research"] and cap["notes"] == [blueprints.REPORT_NOTE]
     assert cap["loop"] is True and cap["delegation"] is False
@@ -99,7 +99,7 @@ def test_research_alone_that_fits_is_recommended_with_the_note_the_page_shows(mo
 
 
 # The Task Planner's workflow menu and the Workflows cards say that prepare alone runs as
-# Evidence-based research and that prepare-delegated is a change or a report.
+# Research from sources and that prepare-delegated is a change or a report.
 def test_the_planner_menu_and_the_cards_say_what_runs():
     from harness.ui import team
 
@@ -111,7 +111,7 @@ def test_the_planner_menu_and_the_cards_say_what_runs():
     assert "prepare alone runs as evidence-research" in menu
     cards = {c["id"]: c for c in team.components_library()}
     assert cards["prepare"]["outcome"] == team.REPORT_ALONE
-    assert "Evidence-based research" in team.REPORT_ALONE
+    assert "Research from sources" in team.REPORT_ALONE
     assert "prepare-delegated" not in cards
     assert [o["id"] for o in cards["prepare"]["options"]] == ["helpers"]
 

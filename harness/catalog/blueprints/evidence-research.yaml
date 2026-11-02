@@ -1,4 +1,4 @@
-# Evidence-based research. Informed by Anthropic, "How we built our multi-agent
+# Research from sources. Informed by Anthropic, "How we built our multi-agent
 # research system" (2025-06-13): an orchestrator splitting the question among
 # parallel workers with bounded briefs, effort scaled to the question, and a
 # citation pass over the finished findings; and by "Effective context
@@ -9,8 +9,8 @@ id: evidence-research
 version: 1
 order: 12
 phase_rank: 12
-name: Evidence-based research
-short: Evidence research
+name: Research from sources
+short: Research from sources
 purpose: "The Research agent splits a question into sub-questions, research helpers investigate them in parallel from the sources they read, Haskap checks every quotation against the page it came from, an independent Evaluator judges whether each source supports the claim made from it, and the gaps that remain get a targeted second round before the Research agent writes a sourced report with its uncertainties."
 useful_when: "A question whose answer must rest on sources you can check: what a library or standard says, how others solved a problem, whether a claim holds. It changes nothing in the repository."
 workflows: [loop]

@@ -17,8 +17,7 @@
 #   ./setup.sh --help          every option
 #
 # This script installs what is missing on this computer (system packages
-# with apt and sudo, on Debian and Ubuntu, among them the C and C++ compiler
-# the CAD tools are built with), makes Haskap's own Python environment
+# with apt and sudo, on Debian and Ubuntu), makes Haskap's own Python environment
 # (.venv, with a pinned uv it downloads and checks), then hands over to
 # `harness setup`, which installs the runtimes, Google Chrome, the CAD
 # tools and, where this computer's git is too old, Haskap's own git, and
@@ -51,7 +50,7 @@ sign-in codes from that Gmail account); a code emailed to you finishes it.
 Run again before that is done, it continues the unfinished setup. Afterwards
 it opens the sign-in page.
 System packages are installed with sudo, which asks for your password. The
-first run also builds the CAD tools from their source, which takes a few
+first run also downloads the pinned CAD wheels and viewer, which takes a few
 minutes. Run it again at any time: finished steps are kept, and a part that is
 missing or damaged is installed again.
 
@@ -188,21 +187,9 @@ This kernel ($(uname -r)) provides ABI ${abi:-0}.
 Nothing was changed."
 fi
 
-# The CAD tools are built here (harness/cad/install.py), as every ./setup.sh
-# installs them: they need a C and C++ compiler and the C headers of .venv's
-# Python. --required-only installs neither, as it builds no CAD tools.
-CAD=1
-for a in "${ARGS[@]}"; do
-	[ "$a" != --required-only ] || CAD=0
-done
-
 # Commands setup and Haskap need, and the Debian/Ubuntu package for each.
 NEED_CMDS=(git curl tar sha256sum ss bwrap gpgv)
 NEED_PKGS=(git curl tar coreutils iproute2 bubblewrap gpgv)
-if [ "$CAD" = 1 ]; then
-	NEED_CMDS+=(cc c++)
-	NEED_PKGS+=(gcc g++)
-fi
 missing_pkgs=()
 missing_cmds=()
 for i in "${!NEED_CMDS[@]}"; do
@@ -423,12 +410,6 @@ else
 	fi
 	"$UV" venv --quiet --python "$PY_VERSION" --allow-existing .venv
 fi
-# A Python from uv has its C headers; a system Python has them in its -dev package.
-if [ "$CAD" = 1 ] && ! "$PY" -I -c 'import os, sys, sysconfig
-sys.exit(not os.path.isfile(os.path.join(sysconfig.get_paths()["include"], "Python.h")))' 2>/dev/null; then
-	apt_install "the C headers of Python $PY_VERSION, for the CAD tools" "python$PY_VERSION-dev"
-fi
-
 # What is installed is recorded by the digest of what it was installed from,
 # so a rerun after a change (a pull, an upgrade) installs again, and an
 # unchanged one does not.

@@ -13,8 +13,8 @@ The path of one change:
 1. You describe the change to the Task Planner in a conversation.
 2. The Task Planner writes the task and proposes the task's workflow and team.
 3. You review the task, the workflow and the team, and press **Start run**.
-4. Builders work in working copies, reviewers check each candidate blind, and
-   the gate decides whether a candidate is ready.
+4. Builders work in working copies, reviewers check each candidate (Blind by
+   default), and the gate decides whether a candidate is ready.
 5. You read the change and decide. Each Git operation after that (a local
    commit, a push to a branch, a pull request, a merge) is a separate
    approval. By default, approving opens a draft pull request. Nothing is
@@ -23,19 +23,19 @@ The path of one change:
 ## Workflows page
 
 **Workflows** in the sidebar (address `#workflows`) lists every workflow
-once. For reading, the built-in workflows fall into four areas:
+once. For reading, the built-in workflows fall into five categories:
 
-| Area | Workflows |
+| Category | Workflows |
 |---|---|
-| **Research & Science** | Evidence-based research, Computational scientific research |
-| **Build & Develop** | Research and preparation, Implementation, Diagnose and repair, Long-horizon project, CAD design |
-| **Improve & Optimize** | Measured optimization, Quality refinement |
-| **Evaluate & Verify** | Browser validation, Security testing |
+| **Research** | Research from sources, Research by computation |
+| **Build** | Plan a change, Build, Fix a bug, Build in milestones, Design a CAD part |
+| **Improve** | Improve a measured result, Refine against a rubric |
+| **Verify** | Review independently, Test in a browser, Test security |
+| **Write** | Make figures, Write a paper |
 
-These areas are a reading aid only: the page itself is not browsed by area —
-it shows the cards in two tabs, **Built-in workflows** and **My workflows**,
-with a text search. They do not limit which workflows a task's plan can
-combine.
+These categories are a reading aid only. The page shows the cards in two tabs,
+**Built-in workflows** and **My workflows**, with a text search. Categories do
+not limit which workflows a task's plan can combine.
 
 Each card gives what the workflow does, what it is best for, its limits and,
 for a workflow that is easy to confuse with another, how it differs. Type in
@@ -48,7 +48,7 @@ the workflow in the smallest plan it can run in. Opening a page or a graph
 sends no model request.
 
 Every workflow graph has the same form: a built-in workflow, a loop workflow,
-a workflow made agent by agent (such as CAD design), one of **My workflows**
+a workflow made agent by agent (such as Design a CAD part), one of **My workflows**
 and a Designer proposal. **Uses** is at the top and **Produces** at the bottom.
 Between them are the workflow's steps in order: one card for each agent
 (its name and what it does) and a small card for each Haskap check inside the
@@ -77,56 +77,72 @@ again.
 
 | Workflow | Id | Status |
 |---|---|---|
-| Research and preparation | `prepare` | supported |
-| Implementation | `implement` | supported |
-| Browser validation | `browser-validation` | supported |
-| Security testing | `security-testing` | experimental (loop workflow) |
-| Diagnose and repair | `diagnose-repair` | experimental (loop workflow) |
-| Evidence-based research | `evidence-research` | experimental (loop workflow) |
-| Computational scientific research | `computational-research` | experimental (loop workflow) |
-| Measured optimization | `measured-optimization` | experimental (loop workflow) |
-| Quality refinement | `quality-refinement` | experimental (loop workflow) |
-| Long-horizon project | `long-horizon` | experimental (loop workflow) |
+| Plan a change | `prepare` | supported |
+| Build | `implement` | supported |
+| Review independently | `independent-review` | supported |
+| Make figures | `illustrate` | supported |
+| Write a paper | `author-paper` | supported |
+| Test in a browser | `browser-validation` | supported |
+| Test security | `security-testing` | experimental (loop workflow) |
+| Fix a bug | `diagnose-repair` | experimental (loop workflow) |
+| Research from sources | `evidence-research` | experimental (loop workflow) |
+| Research by computation | `computational-research` | experimental (loop workflow) |
+| Improve a measured result | `measured-optimization` | experimental (loop workflow) |
+| Refine against a rubric | `quality-refinement` | experimental (loop workflow) |
+| Build in milestones | `long-horizon` | experimental (loop workflow) |
 
 The status column is a documentation label; the app does not show it.
 
 ### Options
 
-Some workflows have options. An option is off until the Task Planner or you
-turn it on. On the setup page each option is a check box on its workflow's
-row in the **Workflow** box. A workflow's **View graph** shows each optional
-step as a dashed card with its rule, for example "Only with Write the tests
-first".
+Some workflows have options. A boolean option is a check box on its workflow's
+row in the **Workflow** box. A choice among variants is a select. A workflow's
+**View graph** shows each optional step as a dashed card with its rule.
 
 | Workflow | Option | What it adds | Status |
 |---|---|---|---|
-| Research and preparation | **Use helpers** | A Lead Researcher splits the preparation among research helpers on their own models. At least one helper must return a finding. | experimental |
-| Implementation | **Use helpers** | A Lead Builder splits the work among builder helpers and integrates their changes into one candidate. The first round must integrate at least one helper's change. | experimental |
-| Implementation | **Write the tests first** | A test engineer writes the acceptance contract and a behavioural test for each criterion before anything is built. Every candidate is measured against them. | supported |
-| Browser validation | **Also check appearance at each screen size** | Haskap takes screenshots at each screen size and a visual inspector reports layout, readability and appearance problems. Advisory: the findings go to the reviewers and the next round's builders and block nothing. | experimental |
+| Plan a change | **Use helpers** | A Lead Researcher splits the preparation among research helpers on their own models. At least one helper must return a finding. | experimental |
+| Build | **How builders work** | Alone uses one builder. As a team coordinates helpers on the shared board. Competing reviews two independent approaches. | supported |
+| Build | **Write tests first** | A test engineer writes the acceptance contract and a behavioural test for each criterion before anything is built. Every candidate is measured against them. | supported |
+| Test in a browser | **Check appearance** | Haskap takes screenshots at each screen size and a visual inspector reports layout, readability and appearance problems. Advisory: the findings go to the reviewers and the next round's builders and block nothing. | experimental |
 
 An option is stored in the run's parameters as the stack already stores it.
-**Use helpers** is the lead in `parameters.variants` (`builder: lead-builder`,
-`research: lead-researcher`), and the stack then holds `implement-delegated`
-or `prepare-delegated` in place of the workflow. **Write the tests first** adds
-`test-design` and **Also check appearance at each screen size** adds
+Build's choice holds `implement`, `implement-collaborate` or
+`implement-compete` in `parameters.stack`, with the blueprint's default builder
+count. Plan a change's **Use helpers** is the lead in `parameters.variants`
+(`research: lead-researcher`), and its stack holds `prepare-delegated`.
+**Write tests first** adds `test-design` and **Check appearance** adds
 `browser-screenshots` to `parameters.stack`. These ids are parts of a
 workflow, not workflows: the Workflows page, the Task Planner and Designer do
 not offer them on their own.
 
+Earlier `implement-delegated` plans show Build's **As a team** choice, marked
+as an earlier version. An `implement` plan with two builders shows
+**Competing**, also marked as an earlier version. The recorded ids do not
+change. Earlier compiler records open read-only with these current names;
+they are not resumed.
+
+**Your categories.** On **My workflows**, **Create category** makes a personal
+category. Its menu renames or deletes it; deleting it moves its workflows to
+**Uncategorized**, which is shown last and only when it has items. A workflow's
+**⋯** menu moves it, and the arrow buttons reorder it within its category.
+Categories and collapsed state are saved on this computer. New, imported and
+duplicated workflows start in Uncategorized. This arrangement changes no
+workflow version or stack and is not included in Export.
+
 **Independent reviews.** Haskap adds the independent reviews
 (`independent-review`) to every plan that makes a change. A security reviewer
 and an architecture reviewer examine each candidate, and the coordinator selects one
-or asks for a revision. They are not a workflow you choose; a workflow's
-**What it does · Haskap around it** names them, and plans and runs show them
+or asks for a revision. **Review independently** is also listed under **Verify**;
+Haskap adds it automatically when a change requires it. A workflow's
+**What it does · Haskap around it** names the reviews, and plans and runs show them
 on the **Reviews** card.
 
-**Removed workflows.** Visual assessment (`visual-review`) is now Browser
-validation's appearance option. Simulated user journey (`user-journey`) and
+**Removed workflows.** Visual assessment (`visual-review`) is now Test in a
+browser's appearance option. Simulated user journey (`user-journey`) and
 its Simulated user agent were removed. A saved plan, team or custom workflow
 that names one is refused with one sentence, for example "Haskap no longer
-has the Simulated user journey workflow." A run planned by an earlier build
-is not resumed.
+has the Simulated user journey workflow."
 
 A loop workflow repeats its steps until its completion rule holds or a bound
 ends it. Haskap runs each loop as a state machine from its records: Haskap,
@@ -137,7 +153,7 @@ A loop's producer reads the Evaluator's scores and evidence for the failing
 criteria: that is the loop's feedback. Only the reviewers' and the
 Evaluator's searches, their answers and their helpers' records are kept from
 it. In
-Quality refinement, the confirming evaluation (the last evaluation met every
+Refine against a rubric, the confirming evaluation (the last evaluation met every
 threshold on the same version) is blind: the Evaluator gets no run records,
 and its brief has no earlier scores, no best version and no rubric findings.
 
@@ -145,9 +161,9 @@ Each workflow is a YAML file in `harness/catalog/blueprints/`; the categories
 and card texts are in `harness/catalog/library.yaml`. To add a workflow, see
 [extending.md](extending.md).
 
-## Security testing
+## Test security
 
-Security testing tests the copy of your application Haskap starts on this
+Test security tests the copy of your application Haskap starts on this
 computer for weaknesses. Propose it only when you ask to test your own
 application. It never tests a live, production or third-party host: the only
 target is the copy Haskap starts, and the test refuses to accept an external
@@ -196,9 +212,10 @@ says so, and **Try again** asks Designer again.
 A proposal that passes is a message of Designer: it says what the workflow is
 for. Its card shows the name, the steps on one line and the workflow as a
 graph. In the graph you can drag, zoom and select a step. A selected step
-shows its agent, assignment, inputs (**Takes**) and outputs (**Makes**). Under
-the graph, a line says what to do before the workflow can run, for example a
-model to choose for an agent.
+shows its agent, assignment, inputs (**Takes**), outputs (**Makes**) and three
+agent-setting labels. Each label says whether the workflow sets the value or
+inherits it from the agent profile. Under the graph, a line says what to do
+before the workflow can run, for example a model to choose for an agent.
 
 * **Approve** saves the workflow exactly as shown in **My workflows**. Haskap
   checks it again first. Approve starts nothing. The card then offers **Use
@@ -209,15 +226,18 @@ model to choose for an agent.
 
 To change a saved workflow, select **Change in chat** on its card. The
 conversation shows the workflow as saved. A proposal you approve there
-becomes the next version of the same workflow.
+becomes the next version of the same workflow. Designer keeps step parameters
+it was not asked to change and says which ones it changed.
 
 Designer uses the subscription models of the **Designer** agent profile. It
 never uses a paid API connection. Each answer is a model request of the
 conversation and counts against its planning requests, as for the Task
-Planner. Designer gets your words, the agents that steps can use, the
-artifact kinds, the conditions and the workflow it changes. It gets no
-project context and no web search. When Designer has no model it can use,
-Haskap says so and sends nothing.
+Planner. Designer gets your words, the agents that steps can use, their
+current Web search, Downloads, Communication and Interrupts values and choices, the
+artifact kinds, the conditions and the workflow it changes. It can set a step
+parameter when the workflow needs it, with a one-line reason, or leave it
+unset to inherit the profile. It gets no project context and no web search.
+When Designer has no model it can use, Haskap says so and sends nothing.
 
 ### Agent steps
 
@@ -245,8 +265,92 @@ the agent steps.
 
 After the steps, Haskap adds its checks, and **Your approval** for a change,
 or the report that Haskap writes from the recorded results. You cannot remove
-them. **Web search** and **Project context** can be **Default** or **Off** for
+them. Every run with a viewable artifact also ends in **Person review** in
+**Preview**: Approve accepts the result; Send back starts a revision with all
+its notes. A workflow can additionally insert a **Person review** step between
+steps to approve a viewable output before later steps use it. That pause is
+durable, and Send back routes to the earlier step within its declared revision
+limit. **Web search** and **Project context** can be **Default** or **Off** for
 the whole workflow.
+
+### Preview and markup
+
+Preview has one non-closable tab per viewable artifact. Linked artifacts form a
+collapsible tab group, and versions follow their source where the kind declares
+it. The version slider distinguishes Live, Earlier version, Latest and Final.
+All content comes from the run's immutable, digest-checked records, including
+older runs in the same lineage.
+
+On a 3D model, click a whole part or sub-assembly. Ctrl/Command/Shift-click
+selects several; **Step into** opens a sub-assembly, and the part list provides
+the same keyboard path. Selection and surface picks use the exact geometry of
+that recorded version. On an image, drawing, figure, diagram, screenshot or PDF,
+use **Pen**, **Arrow** or **Box**, with several marks per note and **Undo mark**.
+Keyboard alternatives are arrow keys to move, Space to start/finish, Escape to
+cancel and Ctrl/Command+Z to undo. Preview pads and zooms a crop around the
+marks and lists the recorded elements they resolve to.
+
+**Link another place** gathers anchors on several artifacts into one note. The
+note keeps every part, mark, crop, resolved element and exact version. Agent
+finding history is read-only and separate from the person's notes. **Clear this
+artifact** and **Clear all in run** both offer Undo in the corner toast. While
+agents work, **Send to the agent now** turns draft notes into steering. At Person
+review, **Send back** carries the notes into the checked revision, while
+**Approve** accepts a report or opens the existing approval stage for a change.
+
+### Shared board
+
+An agent with Communication **Shared board** gets the `shared_board` tool to
+post typed data, figures, notes and decisions and to read them. Every post is
+attributed and recorded, with its attachments in the artifact journal. Posts
+appear in Activity and the Board tab, and carry into revision runs of the same
+conversation. A person's post is delivered to agents as steering. Blind agents
+never receive board content.
+
+**Build** uses a Lead Builder and helpers for large changes
+with parts that can be built side by side. The lead and helpers share findings
+on the board, and the lead integrates one candidate. **Build**
+uses two independent builders for unclear or risky problems, at about twice the
+builder cost. Both use the same independent review and approval as every other
+implementation.
+
+### Agent interruptions
+
+An agent's effective Interrupts setting decides which person tools it receives.
+`notify_person` records a notice and opens a toast; an important notice also
+stays in **Needs your attention** until acknowledged. `ask_person` and
+`request_approval` write a durable request and pause the run without a process
+waiting. Approval requests cover budget, time, compute, network access and
+online sources, and show a typed card. The run resumes only after every pending
+request has a decision. Each answer, approval, decline and consumption is
+recorded once, and a tool-originated answer returns to the conversation that
+asked. Legacy step questions use the same journal and resume behavior. Notices,
+requests and decisions also appear in Activity.
+
+**Approve everything** is the highest Interrupts level. Haskap itself then requires a decision before each download or install, the first connection to each host, and each hand-off from that agent's step. The durable request offers **Approve once**, **Approve this kind for the rest of the run** (for a host, that host only), and **Decline**. A one-time approval covers only the exact action; a declined action is refused without asking again. The action is refused and the run pauses without leaving a process or socket waiting. These checks apply whether or not the agent asks for them, and do not change Haskap's spending checkpoints.
+
+### Agent settings in steps
+
+A workflow can set **Web search**, **Downloads**, **Communication** or
+**Interrupts** for any agent step. An absent parameter inherits the agent
+profile's current value. A workflow parameter overrides the profile only for
+that step in that workflow's runs; it does not edit the agent or another
+workflow. The values and enforcement are in
+[Web search, Downloads, Communication and Interrupts](agents.md#web-search-downloads-communication-and-interrupts).
+
+Built-in build workflows set their review steps to Communication **Blind**.
+A built-in edit, custom workflow or Designer proposal can instead make a
+review or judging step non-Blind. Haskap allows the choice but warns that the
+review is no longer independent. It records the warning on the run and shows
+it on **Review**.
+
+Workflow pages, **My workflows**, graph agent details and the setup team view
+show each agent's four labels. A label says **Set by this workflow**, with
+the workflow's reason when given, or **From the agent profile**, with the
+profile's current value and a link. Setup also marks a run-level change. A
+run page instead shows the effective values recorded at Start, so later
+profile edits do not rewrite its history
+([The workflow definition](artifacts.md#the-workflow-definition)).
 
 ### Validation
 
@@ -254,9 +358,10 @@ Haskap checks each proposal with no model request. It checks that each agent
 exists, is turned on and can take the step's role from its tools; that each
 input has a source and an earlier step makes that kind; the order (a step
 cannot use what a later step makes), parallel steps (they cannot use each
-other's outputs), conditions, the bounds of reviews and repeats, and that a
-change keeps independent review and your approval. Kinds must match; a name
-that matches is not enough. Haskap never changes a proposal by itself.
+other's outputs), conditions, the bounds of reviews and repeats, known agent
+setting values, and that a change keeps independent review and your approval.
+Kinds must match; a name that matches is not enough. Haskap never changes a
+proposal by itself.
 Approve, an import and a run check the workflow again; a run also checks the
 models and connections at Start. When the run executes, Haskap checks that
 each step made the outputs it must make before the next step uses them. A
@@ -320,19 +425,21 @@ file in `haskap-data/config/custom-workflows/` (mode 600).
 ### Import and export
 
 **Export** (in the **⋯** menu) shows the file, then **Download** saves it. It
-is JSON (`haskap-workflow` or `haskap-agent`) with the structure
-and your words only. It holds no ids, model chains, Web search or project
-context settings, keys, sign-ins, paths, conversation content or
-authorizations.
+is JSON (`haskap-workflow` or `haskap-agent`) with the structure and your
+choices. It holds no ids, model chains, project context settings, keys,
+sign-ins, paths, conversation content or authorizations. A custom-agent export
+carries its Downloads, Communication and Interrupts values.
 
 **Import** (on Workflows or Agent profiles) reads a file of at most 256 KB.
-Haskap checks it first: an unknown field, another format or version, or an
-unknown workflow, role, tool or agent refuses the whole file, and nothing is
-written. The preview says what each agent can do. Imported agents get no
-model, Web search Off and project context Off, and land in **My agents**. An
-import never gives paid API use, network or file access beyond the tools the
-file names, Git publishing or access to another project. There is no registry
-and no import from an address.
+Haskap checks it first: an unknown field, another format or version, an
+unknown workflow, role, tool or agent, or an invalid Downloads, Communication
+or Interrupts value refuses the whole file, and nothing is written. The preview
+says what each agent can do. Imported agents get no model, Web search Off and
+project context Off, and land in **My agents**. A legacy import without a
+Downloads field stays Registries only rather than gaining Open. An import
+never gives paid API use, file access beyond the tools the file names, Git
+publishing or access to another project. There is no registry and no import
+from an address.
 
 ## Task Planner
 
@@ -389,7 +496,7 @@ workflow, who leads whom, the kinds of helper and the delegation limits. It
 proposes no model: each agent uses its own saved profile.
 
 The Task Planner is given your saved workflows, Haskap's workflows made agent
-by agent (such as [CAD design](#cad-design)), and the agents a step may use:
+by agent (such as [Design a CAD part](#cad-design)), and the agents a step may use:
 yours and Haskap's, each with the kinds of step its tools allow (work that
 changes files, work that only reads, review). An agent whose tools fit no
 step is not offered. When you ask for your own agents, it may propose steps
@@ -407,7 +514,7 @@ agent not offered for it goes back to the Task Planner.
   approval).
 * **Workflow**: the workflows in the plan, or **My workflow:** and the name
   of your own workflow, which runs as you saved it, or the name of a workflow
-  made agent by agent (**CAD design**, **Steps proposed by the Task
+  made agent by agent (**Design a CAD part**, **Steps proposed by the Task
   Planner**). A workflow of yours
   chosen for the task stays until you ask for another with **Adjust plan**.
   **View graph** draws what Start runs.
@@ -468,9 +575,9 @@ When a subscription reports its usage limit during a turn, the turn stops
 with the reset time; see
 [billing-and-limits.md](billing-and-limits.md#plan-limit-pauses).
 
-## CAD design
+## Design a CAD part
 
-**CAD design** is a workflow Haskap ships, made agent by agent. It is in
+**Design a CAD part** is a workflow Haskap ships, made agent by agent. It is in
 **Build & Develop** on the Workflows page, and the Task Planner proposes it as
 it proposes the other workflows. It uses the CAD tools, which `./setup.sh`
 installs with the rest of Haskap. When they are missing or damaged, it says
@@ -490,19 +597,20 @@ and Start stays enabled. It says what it assumed.
 
 The workflow runs these steps:
 
-1. **CAD Builder** writes the model as editable parametric source
-   (`cad/model.py`), with named parts, units and an assembly. It runs,
-   measures and renders the model with the CAD tools. It looks up functions
-   and techniques in the CAD reference (see below). The candidate holds the
-   source; STEP files go into the repository only when the task asks for
-   them. Its brief starts with this contract, before the task. The task of a
-   CAD design plan names `cad/model.py` and no other model source, STEP file
-   or CAD library. The CAD library runs only through the CAD tools: the CAD
-   Builder's terminal has no network and cannot install another CAD package.
+1. **CAD Builder** writes the model as editable parametric build123d source
+   (`cad/model.py`), with labelled parts, units and an assembly. It runs,
+   measures and renders the model with the CAD tools. It looks up functions,
+   techniques and reusable parametric blocks in the CAD reference (see below),
+   imports blocks from `haskap_cad_blocks` and writes custom glue in build123d.
+   The candidate holds the source; STEP files go into the repository only when
+   the task asks for them. Its brief starts with this contract, before the task.
+   The CAD library runs only through the CAD tools: the CAD Builder's terminal
+   has no network and cannot install another CAD package or use OCP directly.
    The CAD Builder writes no test that imports the CAD library or runs
    `cad/model.py`: Haskap's tests cannot import it.
 2. **Haskap's CAD check** runs the submitted source again in a confined
-   process, exports each part and the assembly as STEP, opens the export
+   build123d/OCP process, exports each part and the assembly as STEP, generates
+   a parameter-linked engineering drawing as SVG and PDF, opens the export
    again, measures it and checks every criterion that states a CAD fact. The
    builder's report is not evidence. A failed check sends the work back to the
    CAD Builder with what failed. No workflow can remove this step. It first
@@ -597,28 +705,31 @@ The workflow runs these steps:
    a criterion is shown by tests and there are none, the work goes back to the
    builder to add them.
 
-The CAD reference is a local index that `./setup.sh` builds with the CAD
-tools, for the installed smlibpy version: its API (generated from the
-installed package), smlibpy's own documentation and examples (MIT), and
-Haskap's recipes for the model source (holes and patterns, revolves, sweeps,
-lofts, shells, fillets, assemblies, measuring, common errors). Every recipe
-and example runs through Haskap's CAD check in the tests. An agent with
-**Build CAD models** searches it with the `haskap_cad_reference` tool; it is
-read only and never uses the network. `./setup.sh` builds it again when it is
-missing or out of date.
+The CAD reference is a local SQLite FTS5 index that `./setup.sh` builds with
+the CAD tools, for the installed build123d version: its API (generated from the
+installed package), its Apache-2.0 documentation and examples, Haskap's 30
+recipes and the registered parametric blocks. Blocks cover ISO/DIN fasteners,
+bearings, gears, enclosures, hinges, snap-fits, clips, standoffs, profiles,
+pipe fittings, knobs, pulleys, heat sinks and brackets; each declares parameters,
+units, mounting points, mating faces and an executable example. Recipes and
+blocks run through Haskap's CAD check in the tests. An agent with **Build CAD
+models** searches the index with `haskap_cad_reference`; it is read only and
+never uses the network. `./setup.sh` rebuilds it when it is missing or out of date.
 
-Model files, previews, measurements and the reviewer's captures are bound to
-the candidate's commit. The run page's **Files** tab shows the model in 3D;
-anything of an earlier candidate is marked **Older candidate**. Under
-**Files of candidate**, download the files the CAD check exported:
-`assembly.step` (all parts as named bodies), one STEP file per part,
-and `assembly.json`. Haskap exports no other format.
-Haskap sends a file only when it is unchanged since the check of that
-candidate. `assembly.json` is the assembly manifest: the part names, each
-part's parent, the sub-assemblies, the units, each part's transform, the
-source's digest and the candidate (id, commit and tree) the check exported.
-The files stay in the run's records, so they are offered again after Haskap
-restarts.
+Model files, drawings, previews, measurements and the reviewer's captures are
+bound to the candidate's commit. Preview groups the model and its drawing and
+records a new version of both after every successful build, so selections and
+notes can steer the next build. The drawing has third-angle front, top and right
+views, an isometric view, visible and hidden lines, a section where holes or
+part relationships need one, dimensions linked to the model's `PARAMS`, hole
+callouts, a parts list and a title block. Its element map resolves dimensions,
+callouts, views and the title block for markup. Under **Files of candidate**,
+download `assembly.step` (all parts as named bodies), one STEP file per part,
+`assembly.json`, `drawing.svg` and `drawing.pdf`. Haskap sends a file only when
+it is unchanged since the check of that candidate. `assembly.json` records part
+names, parents, sub-assemblies, units, transforms, the source digest and the
+candidate (id, commit and tree). The files stay in the run's records, so they
+are offered again after Haskap restarts.
 
 The request limit before Start counts each step, the rounds the review and
 the CAD check can send the work back, and the final checks.
@@ -865,8 +976,8 @@ in `<tickets>/project_knowledge.json`.
 The task's workflow is an ordered list of workflows. Haskap compiles the list
 into one plan; it never runs several pipelines one after another.
 
-**Default.** When nothing usable is proposed, the task's workflow is Research
-and preparation and Implementation, with the independent reviews (`prepare`,
+**Default.** When nothing usable is proposed, the task's workflow is Plan
+a change and Build, with the independent reviews (`prepare`,
 `implement`, `independent-review`).
 
 **Repair of a proposal.** Haskap makes the Task Planner's proposal valid
@@ -875,16 +986,16 @@ before you see it, and lists each change on the setup page:
 * an unknown workflow is left out;
 * a workflow listed twice runs once;
 * a workflow that cannot be combined with an earlier one is left out;
-* a workflow that another one needs is added (for example, Implementation
+* a workflow that another one needs is added (for example, Build
   needs the independent reviews);
 * an option's part without its workflow is left out (for example,
-  `test-design` without Implementation);
+  `test-design` without Build);
 * a removed workflow is left out, with the sentence that says why;
 * a workflow that does not run in this kind of plan is left out;
 * the workflows are put in the order their work depends on.
 
-In a new setup, Research and preparation on its own runs as Evidence-based
-research.
+In a new setup, Plan a change on its own runs as Research from
+sources.
 
 **Editing.** The **Workflow** box on the setup page shows the list in run
 order. You can move a workflow up or down, remove it, add one (**Add a
@@ -942,14 +1053,14 @@ loop workflows is refused before Start, with the reason.
   not start.
 * The reviews, browser checks and final checks run once, on the final
   candidate.
-* Quality refinement after Measured optimization keeps the fixed evaluator as
-  a required check: a version that misses the target that Measured
-  optimization reached is not verified.
+* Refine against a rubric after Improve a measured result keeps the fixed evaluator as
+  a required check: a version that misses the target that Improve a measured
+  result reached is not verified.
 * Each loop runs under its own bounds and under the run's limits.
 
-## Computational scientific research
+## Research by computation
 
-Computational scientific research (`computational-research`, experimental)
+Research by computation (`computational-research`, experimental)
 answers a scientific or technical question with computations that Haskap
 runs: experiments, models, simulations or data analysis. Examples are the
 accuracy of a small model, the convergence order of a numerical method, the
@@ -993,7 +1104,7 @@ keeps these apart: the questions and answers, the hypotheses (a prediction is
 never evidence), the methods, data, commands, seeds, dependencies and
 environment, the observed results, the analysis, the Evaluator's
 interpretation, the limitations, the unverified assumptions, the failed runs
-and the follow-up. When the study comes after Evidence-based research, the
+and the follow-up. When the study comes after Research from sources, the
 study record also lists each handed claim that the design names as its
 background, with the claim and its source. The Review tab of the run page
 shows the report, each workflow's part in order. The investigator's commits
@@ -1006,6 +1117,15 @@ hypothesis is not supported, or the runs cannot answer a question (for
 example, each run failed). This is a valid result, and the report says which.
 *External blocker*: the study needs more than the measurement environment
 has.
+
+**Illustrations and papers.** With **Make figures and diagrams**, Illustrator
+writes method and figure sources from the recorded measurements, and Haskap
+renders SVG/PDF with source and point provenance. With **Write a paper**,
+Author uses the recorded report and illustrations in one of the five
+local LaTeX templates, and Haskap compiles offline with SyncTeX. Every plotted
+point cites its run, every referenced figure exists, and every number in the
+paper is present in a recorded run value. The linked artifacts appear in
+Preview.
 
 **Resource limits.** The design's brief gives the measurement environment as
 Haskap reads it on the execution computer: the Python version, the number of
@@ -1033,7 +1153,7 @@ owner's repository is never written.
 **Build workflows.** For a workflow that makes a change:
 
 1. Research (when the workflow has it) writes approaches.
-2. With Implementation's **Write the tests first**, the test engineer writes
+2. With Build's **Write tests first**, the test engineer writes
    acceptance tests before any builder starts.
 3. Builders work, each in its own working copy. The Documentation role
    (experimental) updates Markdown in its own copy after a build.
@@ -1044,7 +1164,7 @@ owner's repository is never written.
 6. Haskap gives each candidate a standing, selects one or plans a revision.
 7. The gate judges the selected candidate ([Evaluation](#evaluation)).
 
-A report workflow (for example, Browser validation alone) changes nothing
+A report workflow (for example, Test in a browser alone) changes nothing
 and ends with a report.
 
 **Rounds.** The rounds are a bound on a loop in the orchestrator, not an
@@ -1409,13 +1529,16 @@ a review, not whether it is correct.
 
 ## Review and approval
 
-**Blind review.** Each candidate gets one security reviewer and one design
-reviewer, whatever the number of builders. A reviewer receives the task, the
-diff, the test results and a private copy of a sanitized snapshot of the
-candidate. Builder ids, model names and families are removed. The two
-reviewers run at the same time with no shared conversation or workspace, and
-neither can read the other's verdict before both return. On a revision round,
-each reviewer starts a new conversation.
+**Blind review by default.** Each candidate gets one security reviewer and one
+design reviewer, whatever the number of builders. With the built-in Blind
+review parameters, a reviewer receives the task, the diff, the test results and
+a private copy of a sanitized snapshot of the candidate. Builder ids, model
+names and families are removed. The two reviewers run at the same time with no
+shared conversation or workspace, and neither can read the other's verdict
+before both return. On a revision round, each reviewer starts a new
+conversation. A workflow that makes a review or judging step non-Blind carries
+an independence warning instead of being refused
+([Agent settings in steps](#agent-settings-in-steps)).
 
 **Tree binding.** A review examines exactly the candidate's own commit. Haskap
 compares the tree given to the reviewer with that commit's tree before the
@@ -1635,7 +1758,7 @@ whole change from the base.
 A revision uses what is left of the task's model requests, counted over all
 runs of the lineage. If too few are left, the revision does not start and the
 page offers **Approve the larger budget**. A task can have 5 revisions
-(Settings, Execution, **Revisions per task (Request changes)**, 1 to 50); each
+(Settings → Models & usage → Usage limits, **Revisions per task (Request changes)**, 1 to 50); each
 revision run started counts. If the
 Task Planner refuses, the planning turn stops, or the revision run fails, the
 page says why, and you can approve the earlier candidate or request changes
@@ -1899,7 +2022,7 @@ stages then shows the real progress from the records: for a publication
 and **Completed**, only the stages of the chosen action (**Prepare commit** has
 no push and no pull request stage); for a revision **Feedback received**,
 **Reviewing existing work**, **Planning changes**, **Revising candidate**,
-**Running checks**, **Independent review** and **Ready for your review**, as
+**Running checks**, **Review independently** and **Ready for your review**, as
 they occur. Liveness comes from the publish lock or the process doing the
 work: quiet work whose process runs stays in progress, and a process that
 ended reads as stopped. The server gives the list

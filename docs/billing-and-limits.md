@@ -10,7 +10,7 @@ paused run continues, and what a resume reuses, is in
 ## Subscription and API billing
 
 Billing follows the connection, not the credential. Each connection on
-**Settings > Model providers** is one of two kinds, recorded in the model
+**Settings → Models & usage → Model providers** is one of two kinds, recorded in the model
 registry (`harness/catalog/models.yaml`, `routes.<id>.billing`):
 
 * **Subscription connections**: Claude subscription, ChatGPT plan, GLM Coding
@@ -261,7 +261,7 @@ How each connection holds the limit
   sending. The text under **change…** says so for a team that can use
   Codex.
 
-**Settings > Execution** shows the same per-connection table in its **Token
+**Settings → Models & usage → Usage limits** shows the same per-connection table in its **Token
 usage** card.
 
 ### Change the request limit for one run
@@ -277,7 +277,7 @@ does the same for a limit of 300.
 
 ### Change the request settings
 
-1. Open **Settings > Execution**.
+1. Open **Settings → Models & usage → Usage limits**.
 2. In the **Model requests per run** card, change one or more fields. Each
    field saves when you leave it:
    * **Most a run can be given** (default 500; 10 to 10000).
@@ -407,7 +407,7 @@ of one task carry together: a run and every resume that continues it. Each
 request re-sends its conversation, so this measures use better than a request
 count. A resume gets what is left. The default is 8,000,000 input tokens.
 
-1. Open **Settings > Execution**.
+1. Open **Settings → Models & usage → Usage limits**.
 2. In the **Token usage** card, type a number in **Task token usage limit**
    (500,000 to 200,000,000).
 3. Leave the field to save it.
@@ -524,7 +524,7 @@ do what they say:
   started without a limit cannot get one here.
 * **End and keep the work** ends the run with its records kept.
 
-Try again is also on the connection's card in **Settings > Model providers**,
+Try again is also on the connection's card in **Settings → Models & usage → Model providers**,
 on a saved choice in **Agent profiles** and in the Task Planner's failed turn.
 It never changes the chain's order, the other entries' checks or the API
 spending limit.

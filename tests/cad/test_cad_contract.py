@@ -1,5 +1,5 @@
 # tests/cad/test_cad_contract.py
-# Purpose: Checks that a CAD design task states the CAD contract first and consistently: its ticket names cad/model.py and no other model source, export or CAD library, and its builder's message opens with the contract, says what its terminal truly reaches and asks for no failing test of a fix.
+# Purpose: Checks that a Design a CAD part task states the CAD contract first and consistently: its ticket names cad/model.py and no other model source, export or CAD library, and its builder's message opens with the contract, says what its terminal truly reaches and asks for no failing test of a fix.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The Task Planner's answer is a scripted SpecOut (no model is asked); the builder's message is
@@ -32,7 +32,7 @@ def _ticket(setup: dict):
     return spec_mod._to_ticket(out)
 
 
-# A CAD design plan's ticket names cad/model.py as the model and none of the other model
+# A Design a CAD part plan's ticket names cad/model.py as the model and none of the other model
 # sources, STEP files or CAD libraries the planner wrote; another plan's ticket is unchanged.
 def test_a_cad_design_ticket_names_only_the_contracts_files():
     t = _ticket({"stack": ["cad-design"]})

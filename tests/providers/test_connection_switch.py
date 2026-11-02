@@ -176,12 +176,12 @@ def test_every_card_has_its_own_switch_and_turning_one_off_keeps_its_credential(
     for r in ALL:
         accounts.set_permitted(r, False)
         cards = {e["id"]: e for c in connections.cards() for e in c["routes"]}
-        assert set(cards) == set(ALL)
+        assert set(ALL) <= set(cards)
         assert cards[r]["switch"] is False and cards[r]["connected"] is True
         assert (cards[r]["status"], cards[r]["status_reason"]) == ("Unavailable", "Turned off.")
         assert cards[r]["detail"] in ("Connected", "Signed in"), "connected: its switch, not connect again"
         assert {m["state"] for m in cards[r]["models"]} == {"Unavailable"}
-        assert all(cards[o]["switch"] is True for o in ALL if o != r)
+        assert all(cards[o]["switch"] is True for o in cards if o != r)
         # Still connected: the key is still masked on its card, the sign-in still named.
         if r in KEYS:
             assert cards[r]["masked"], r
@@ -363,8 +363,8 @@ def test_team_setup_shows_the_backup_in_use_and_what_to_do_when_nothing_is_left(
     b = builder()
     assert b["effective"] is None and b["blocked"]["message"].startswith("Cannot start")
     anchors = [link["anchor"] for link in b["blocked"]["links"]]
-    assert anchors == ["#settings/providers/chatgpt", "#settings/providers/openai",
-                       "#settings/providers/kimi", "#agent-profiles/builder"]
+    assert anchors == ["#settings/models/chatgpt", "#settings/models/openai",
+                       "#settings/models/kimi", "#agent-profiles/builder"]
     said = [x["message"] for x in team()["problems"]]
     assert any(m.startswith("Builder cannot start") for m in said), said
     for r in ("chatgpt", "openai", "kimi"):

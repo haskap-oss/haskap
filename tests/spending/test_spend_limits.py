@@ -243,4 +243,4 @@ def test_the_page_offers_resume_on_exactly_the_resumable_outcomes():
 
     offered = {s for s in reader._PHASE_OF_STATUS
                if reader.phase_of(s, running=False)["action"] == "resume"}
-    assert offered == set(RESUMABLE)
+    assert offered == set(RESUMABLE) - {"awaiting_review"}

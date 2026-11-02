@@ -125,7 +125,7 @@ def test_a_helper_never_has_more_than_its_lead():
 # team agent may fill its own slot's protocol (the table matches what each executor builds).
 def test_system_owned_functions_are_never_fillable_and_builtins_fit_their_slots():
     everything = custom.create({"name": "Everything", "capabilities": [
-        "read_files", "edit_files", "run_commands", "network_commands", "web_access",
+        "read_files", "edit_files", "run_commands", "web_access",
         "project_context", "run_records", "see_images", "browser"]}).id
     for slot in ("spec", "planner", "dependency-check", "escalation", "designer"):
         pid = protocols.for_slot(slot)

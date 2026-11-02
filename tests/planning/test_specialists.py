@@ -1,6 +1,6 @@
 # tests/planning/test_specialists.py
 # Purpose: Checks the specialist roles end to end: the test engineer's commit rule, the browser
-#   sandbox boundary, browser acceptance with one repair, Browser validation's appearance option
+#   sandbox boundary, browser acceptance with one repair, Test in a browser's appearance option
 #   and the research investigation.
 # Used by: pytest (scripts/run_tests.py collects it); its helpers `_need_browser`, `_ready_task`
 #   and `_run` are also imported by tests/planning/test_browser_value.py and 23 other test
@@ -304,7 +304,7 @@ def test_a_web_feature_failing_browser_acceptance_is_repaired_once_and_rechecked
     assert second["candidate_id"] == build2["candidate_id"]
 
 
-# Browser validation's appearance option sends the harness's own screenshots (by digest) to the
+# Test in a browser's appearance option sends the harness's own screenshots (by digest) to the
 # model, drops a finding about a screenshot it never saw, and writes a report without building
 # anything; its findings are advisory.
 @pytest.mark.browser
@@ -327,7 +327,7 @@ def test_the_appearance_option_sends_the_screenshots_to_the_model_and_writes_a_r
     assert [f["screenshot"] for f in check["dropped"]] == ["S9"]
     report = (run_dir / "report.md").read_text()
     assert "## Visual inspection" in report and "screenshot S1" in report
-    assert next(e for e in events if e["event"] == "ticket_outcome")["status"] == "report_ready"
+    assert next(e for e in events if e["event"] == "ticket_outcome")["status"] == "awaiting_review"
     assert not any(e["event"] in ("build", "gate") for e in events), "nothing was built"
 
 
@@ -394,7 +394,7 @@ def test_a_research_investigation_reports_approaches_and_changes_nothing(journey
     kinds = [e["event"] for e in events]
     assert kinds.index("ticket_validated") < kinds.index("approaches") < kinds.index("investigation_report")
     [outcome] = [e for e in events if e["event"] == "ticket_outcome"]
-    assert outcome["status"] == "report_ready", outcome
+    assert outcome["status"] == "awaiting_review", outcome
     skipped = {e["stage"] for e in events if e["event"] == "stage_skipped"}
     assert "compare" not in skipped and {"build", "review", "synthesize"} <= skipped
     assert not [e for e in events if e["event"] == "build"], "nothing is built"

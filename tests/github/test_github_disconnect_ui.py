@@ -47,7 +47,7 @@ def _show_sidebar(page, size: str) -> None:
 # Checks that disconnecting from the GitHub sheet shows a notice that the token copy was
 #   deleted with a link to GitHub's token settings, leaves no account name or chosen
 #   repository on the page, and that the clone chosen again by path shows as "Local clone
-#   of" with GitHub not connected.
+#   of", connected as a local folder with GitHub not connected for publishing.
 @pytest.mark.parametrize("size", list(SIZES))
 def test_disconnecting_updates_the_page_at_once_and_keeps_the_local_clone_apart(ui, tmp_path, size):
     from tests.support.browser import Page
@@ -104,5 +104,7 @@ def test_disconnecting_updates_the_page_at_once_and_keeps_the_local_clone_apart(
     assert FULL not in after["side"]
     # The local clone, chosen by path: available, and said to be local.
     assert local["name"] == f"Local clone of {FULL} · main", local
-    assert local["who"] == "GitHub not connected" and "@octo" not in local["side"] + local["label"]
+    # It is the folder chosen to work in, and the label says GitHub is not connected for publishing.
+    assert local["who"] == "Connected to " + FULL.split("/")[-1], local
+    assert "GitHub is not connected for publishing" in local["label"] and "@octo" not in local["side"] + local["label"]
     assert get(ui, "/api/github")["connected"] is False

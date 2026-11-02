@@ -31,7 +31,7 @@ SENTENCE = "This record was made by an unsupported development version and canno
 # held only to the compiler revision. Computational research: it chooses its stages from the
 # question (no baseline state, an analysis only when the design names one, completion when
 # every research question is answered).
-CHANGED_LOOPS = ("computational-research",)
+CHANGED_LOOPS = ("computational-research", "illustrate", "author-paper")
 
 
 # Returns: Why the run that recorded `run_start` is not this build's (another schema, its
@@ -59,7 +59,7 @@ def refusal(run_start: dict | None) -> str:
 #   several loops that records no hand-offs, or a plan whose loop phase of a CHANGED_LOOPS
 #   workflow records a machine other than the one
 #   this build has (_changed_loop). "" for a value that is not a dict.
-def definition_refusal(definition: dict | None) -> str:
+def definition_refusal(definition: dict | None, *, for_read: bool = False) -> str:
     if not isinstance(definition, dict):
         return ""
     from harness.workflow import blueprints, stack
@@ -83,7 +83,7 @@ def definition_refusal(definition: dict | None) -> str:
         return f"its workflow definition (custom agents of another schema) was {WORDS}"
     stack = definition.get("stack") if isinstance(definition.get("stack"), dict) else {}
     plan = stack.get("plan") if isinstance(stack.get("plan"), dict) else None
-    if plan is not None and plan.get("format") == blueprints.FORMAT \
+    if plan is not None and plan.get("format") == blueprints.FORMAT and not for_read \
             and int(plan.get("compiler") or 1) != blueprints.COMPILER:
         return (f"its plan (compiler revision {int(plan.get('compiler') or 1)}) was {WORDS}")
     loops = [ph for ph in (plan or {}).get("phases") or ()
@@ -187,7 +187,7 @@ def _rows(run_dir: Path) -> list[dict]:
 
 # Returns: Why this build did not make the run at run_dir ("" when it did), or None when the
 #   run has no readable `run_start`. rows are its audit records when already read.
-def _why(run_dir: Path, rows: list[dict] | None = None) -> str | None:
+def _why(run_dir: Path, rows: list[dict] | None = None, *, for_read: bool = False) -> str | None:
     from harness.workflow import definition as wf
 
     rows = _rows(run_dir) if rows is None else rows
@@ -195,7 +195,7 @@ def _why(run_dir: Path, rows: list[dict] | None = None) -> str | None:
     if start is None:
         return None
     saved = wf.load_saved(run_dir)
-    return refusal(start) or definition_refusal(saved) or _unknown_workflows(saved)
+    return refusal(start) or definition_refusal(saved, for_read=for_read) or _unknown_workflows(saved)
 
 
 # Returns: Why a saved definition's stack names a workflow this build does not have (a
@@ -229,8 +229,9 @@ def made_earlier(run_dir: Path | str) -> bool:
 #   only what does not match (schema, features, definition shape), never record content.
 #   "" for a run this build made, and for one with no readable start (damaged or empty
 #   logs are reported as such by their readers). rows: its audit records, when read.
-def unsupported_because(run_dir: Path | str, rows: list[dict] | None = None) -> str:
-    return _why(Path(run_dir), rows) or ""
+def unsupported_because(run_dir: Path | str, rows: list[dict] | None = None, *,
+                        for_read: bool = False) -> str:
+    return _why(Path(run_dir), rows, for_read=for_read) or ""
 
 
 # Returns: Why this build does not resume the run at run_dir: it, or a run of its lineage,

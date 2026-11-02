@@ -1,6 +1,6 @@
 # tests/journeys/test_science_two_stage_journey.py
 # Purpose: The complete two-stage scientific journey through the real UI in Chrome: a custom
-#   workflow of Evidence-based research then Computational scientific research is built in
+#   workflow of Research from sources then Research by computation is built in
 #   the workflow editor, used in a new task, planned and started from the page; the sourced
 #   report is handed to the study's design, Haskap measures, replicates and judges, and one
 #   report holds both stages.
@@ -68,7 +68,7 @@ TICKET = {
         "every Lumen answer cites the exact words of a source in docs/",
         "the report states whether the pivot hypothesis is supported, citing the measurement ids"],
 }
-PRIOR = "PRIOR WORK FROM EVIDENCE-BASED RESEARCH"
+PRIOR = "PRIOR WORK FROM RESEARCH FROM SOURCES"
 
 
 # Applies the marks of a test that reads the journey: Chrome, slow, `harness run` in its
@@ -197,6 +197,8 @@ def j6(tmp_path_factory):
         activity = _tab(page, run_id, "activity")
         _shot(page, "j6-run-activity")
         files = _tab(page, run_id, "files")
+        preview = _tab(page, run_id, "preview")
+        page.js("await until(() => document.getElementById('panel-preview').innerText.includes('What text encoding do Lumen files use?'), 30000); return 1")
         errors = list(page.errors)
         stages = [s.workflow for s in cw.get(wid).stages]
     finally:
@@ -204,7 +206,7 @@ def j6(tmp_path_factory):
         world.close()
     return {"world": world, "wid": wid, "sid": sid, "run_id": run_id, "run_dir": run_dir,
             "chip": chip, "card": card, "summary": summary, "review": review,
-            "activity": activity, "files": files, "errors": errors, "stages": stages}
+            "activity": activity, "files": files, "preview": preview, "errors": errors, "stages": stages}
 
 
 # The run's state document at `version`.
@@ -248,7 +250,7 @@ def test_the_workflow_built_in_the_editor_is_planned_and_started_from_the_page(j
     audit = world.records(run_dir)
     [start] = [e for e in audit if e["event"] == "run_start"]
     assert start["ticket_path"] == session.ticket_path
-    assert [e["status"] for e in audit if e["event"] == "ticket_outcome"] == ["report_ready"], audit[-3:]
+    assert [e["status"] for e in audit if e["event"] == "ticket_outcome"] == ["awaiting_review"], audit[-3:]
     [post] = [e for e in audit if e["event"] == "postrun_result"]
     assert post["state"] == "passed", [e for e in audit if e["event"] == "postrun_failed"]
 
@@ -264,7 +266,7 @@ def test_the_sourced_report_s_verified_claims_reach_the_study_s_design(j6):
     audit = world.records(run_dir)
     assert [(e["blueprint"], e["kind"], e["status"]) for e in audit if e["event"] == "loop_outcome"] == [
         ("evidence-research", "completed", "handed_on"),
-        ("computational-research", "completed", "report_ready")]
+        ("computational-research", "completed", "awaiting_review")]
     research_end = next(e for e in audit if e["event"] == "loop_outcome")
     claims = _state(run_dir, research_end["state_version"])["facts"]["claims"]
     supporting = {c for c, v in claims.items() if v["verified"] and v.get("support") == "supports"}
@@ -401,26 +403,26 @@ def test_one_report_holds_the_sourced_claims_and_the_measured_verdict(j6):
 # hand-off between them, the freeze, the measurements, the replication and the rule.
 @_journey
 def test_the_run_page_tells_both_stages(j6):
-    assert "Report ready" in j6["summary"], j6["summary"]
-    assert "Evidence-based research › Computational scientific research" in j6["summary"], j6["summary"]
-    assert "The investigation is done. Read its report." in j6["review"], j6["review"]
+    assert "Waiting for your review" in j6["summary"], j6["summary"]
+    assert "Research from sources › Research by computation" in j6["summary"], j6["summary"]
+    assert "Review the artifacts in Preview, then approve them or send them back." in j6["review"], j6["review"]
     handed = len(_report_claims(j6["run_dir"]))
-    said = ["Loop started: Evidence-based research",
+    said = ["Loop started: Research from sources",
             "Q2 reported unresolved, with the sources tried",
-            (f"Handed the sourced report ({handed} verified claims) from Evidence-based research "
-             "to Computational scientific research"),
-            "Loop started: Computational scientific research",
+            (f"Handed the sourced report ({handed} verified claims) from Research from sources "
+             "to Research by computation"),
+            "Loop started: Research by computation",
             "Critique → Design frozen", "measurements: candidate", "measurements: replication",
             "Rule applied", "Completed: Every required item is verified"]
     at = [j6["activity"].find(x) for x in said]
     assert -1 not in at and at == sorted(at), dict(zip(said, at, strict=True))
 
 
-# The report the run wrote is on its page: Review (or Files) shows the research's answers and
+# The report the run wrote is on its page: Preview shows the research's answers and
 # the measured verdict.
 @_journey
 def test_the_run_page_shows_the_report_of_both_stages(j6):
-    shown = j6["review"] + "\n" + j6["files"]
+    shown = j6["preview"]
     assert "What text encoding do Lumen files use?" in shown
     assert "Verdict: supported" in shown
 
@@ -443,7 +445,7 @@ def test_the_run_page_and_records_say_each_finding_once_in_plain_words(j6):
     run_dir = j6["run_dir"]
     assert "was interrupted" not in j6["activity"], j6["activity"][:3000]
     assert "Research helper finished" in j6["activity"], j6["activity"][:3000]
-    assert "Final candidate: the Investigator\u2019s change" in j6["review"], j6["review"][:600]
+    assert "Final candidate: Builder\u2019s change" in j6["review"], j6["review"][:600]
     assert not re.search(r"\de[+-]\d", j6["summary"]), j6["summary"]
     handed = _report_claims(run_dir)
     said = [(c["claim"], c["source_id"]) for c in handed.values()]
@@ -463,7 +465,7 @@ def test_the_run_page_and_records_say_each_finding_once_in_plain_words(j6):
 
 
 # A ticket for a workflow of the person's own whose stages change nothing (Evidence-based
-# research, Computational scientific research) is a report and needs no files, as the same
+# research, Research by computation) is a report and needs no files, as the same
 # stages proposed by their built-in ids are.
 def test_a_report_only_workflow_of_the_persons_own_needs_no_files(journey):
     from harness.agents import spec

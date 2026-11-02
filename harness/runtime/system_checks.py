@@ -10,15 +10,15 @@ Results are memory-only; raw test output is not exposed to the UI.
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
-import re
 import os
+import re
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 _LOCK = threading.Lock()
@@ -97,7 +97,7 @@ def _run(kind: str) -> None:
                     details.append(line)
                 elif re.fullmatch(r'(?:\d+ (?:passed|failed|skipped|errors?|warnings?|deselected|xfailed|xpassed)(?:, )?)+ in [0-9.]+s(?: \([0-9:]+\))?', line.strip('=').strip()):
                     details.append(line.strip('=').strip()[:220])
-    except Exception:
+    except Exception:  # noqa: BLE001 - any failure to run the checks is reported as failed
         state = 'failed'
     finally:
         with _LOCK:

@@ -208,7 +208,7 @@ def test_a_context_overflow_in_a_loop_call_is_haskaps_defect(monkeypatch, tmp_pa
     assert res.error and res.harness_fault == ""
 
 
-# Checks, on the readme-rubric Quality refinement loop with stand-in agents, that the
+# Checks, on the readme-rubric Refine against a rubric loop with stand-in agents, that the
 # confirming evaluation is shown no earlier evaluation: its call is blind, its brief has
 # no earlier scores, no failing criteria in focus and no rubric finding, and every rubric
 # item reads as open; the scoring calls before it are not blind and see what was found.

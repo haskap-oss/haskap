@@ -3,11 +3,11 @@
 Kept in every desktop runtime, independently of the optional developer tools.
 Run with the installed Python: python -I tests/system/check_installation.py.
 """
-from pathlib import Path
 import importlib.util
 import json
 import sys
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))

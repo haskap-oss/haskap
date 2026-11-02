@@ -417,10 +417,9 @@ def saved_chain(profile_id: str) -> list[dict]:
 # child per wanted helper kind whose profile is saved (and, where the run
 # allows depth 2, a nested lead's own usual helpers). A slot run as a variant
 # uses the lead profile's own saved selection.
-# Inputs: saved defaults to the saved profiles; children (base profile id ->
-#   helper kinds, as the Task Planner proposed) narrows the kinds built under
-#   that member's lead to those it may have; the lead's own usual helpers are
-#   the default.
+# Inputs: saved defaults to the saved profiles; children (base or effective lead
+#   profile id -> helper kinds, as proposed) narrows the kinds built under that
+#   member's lead to those it may have; the lead's own usual helpers are the default.
 # Returns: {agent id: {profile, parent, chain, edited}}.
 def build(params: dict, saved: dict | None = None, children: dict | None = None) -> dict:
     from harness.workflow import resolve
@@ -442,8 +441,10 @@ def build(params: dict, saved: dict | None = None, children: dict | None = None)
         d = ap.BY_ID.get(pid)
         if d is None or not d.lead:
             continue
-        wanted = [k for k in (children or {}).get(s.profile) or ()
-                  if k in allowed_children(pid)] or list(d.children)
+        requested = (children or {}).get(pid)
+        if requested is None:
+            requested = (children or {}).get(s.profile)
+        wanted = [k for k in requested or () if k in allowed_children(pid)] or list(d.children)
         for kid in wanted:
             cfg = saved.get(kid)
             if cfg is None:
@@ -565,6 +566,31 @@ def derive(params: dict) -> dict:
     return out
 
 
+# Returns: A deep copy whose helpers inherit agent_parameters through their parent links,
+#   nearest first; values declared for a helper itself win. Membership is unchanged: validation
+#   still refuses an override that names an agent outside the roster.
+def inherit_agent_parameters(params: dict) -> dict:
+    out = copy.deepcopy(params)
+    agents = out.get("agents") if isinstance(out.get("agents"), dict) else {}
+    raw = out.get("agent_parameters")
+    if not isinstance(raw, dict):
+        return out
+    overrides = dict(raw)
+    for aid in sorted(agents, key=lambda x: depth_of(agents, x)):
+        a = agents.get(aid)
+        parent = a.get("parent") if isinstance(a, dict) else None
+        if not isinstance(parent, str) or parent not in agents:
+            continue
+        inherited = overrides.get(parent)
+        own = overrides.get(aid)
+        values = {**(inherited if isinstance(inherited, dict) else {}),
+                  **(own if isinstance(own, dict) else {})}
+        if values:
+            overrides[aid] = values
+    out["agent_parameters"] = overrides
+    return out
+
+
 # ------------------------------------------------------------------ checking
 
 # Checks parameters.agents without today's accounts: the shape of each entry;
@@ -643,7 +669,7 @@ def check(params: dict) -> list:
     from harness.catalog import protocols
 
     leads = _team_leads(params)
-    roles_profile: dict[str, str] = {}
+    slot_profiles: dict[str, str] = {}
     slot_kind: dict[str, str] = {}
     for sid, s in by_slot.items():
         a = shaped.get(sid)
@@ -670,7 +696,7 @@ def check(params: dict) -> list:
                                    f"{s.label} can be {names}, not "
                                    f"{name_of_profile(a['profile'])}"))
                 continue
-        if not step and roles_profile.setdefault(s.role, a["profile"]) != a["profile"]:
+        if not step and slot_profiles.setdefault(s.profile, a["profile"]) != a["profile"]:
             out.append(Problem(f"{path}.{sid}.profile",
                                f"every {name_of_profile(s.profile).lower()} in a run is the same "
                                "kind; switch both builders together"))
@@ -1461,7 +1487,7 @@ def _effective_of(chain: list[dict], status: dict | None, profile_id: str):
     rows = status["entries"]
     off = list(dict.fromkeys(e["route"] for e in rows if e.get("kind") == "not_permitted"))
     links = [{"label": f"Turn {av._route_name(r)} back on",
-              "anchor": f"#settings/providers/{r}"} for r in off]
+              "anchor": f"#settings/models/{r}"} for r in off]
     links.append({"label": "Agent profiles", "anchor": anchor(profile_id)})
     why = ("every connection in its list is turned off" if len(off) == len(rows) and off else
            "no model in its list can be used now")

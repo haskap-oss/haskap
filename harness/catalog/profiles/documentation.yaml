@@ -4,6 +4,10 @@ name: Documentation
 class: Build
 group: Building
 executor: specialist.documentation
+web_search: auto
+downloads: offline
+communication: handoffs
+interrupts: silent
 purpose: Keeps the project's Markdown documentation true to the code, and checks its commands, links and references.
 useful_when: A change alters what the documentation describes, such as public interfaces, setup, configuration, the command line or entry points, or the task asks for documentation.
 runs: After each builder's change and before Haskap's checks and reviews of it, only when the documentation rule holds for that change; in a long-horizon project, after each milestone's build.

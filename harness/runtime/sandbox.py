@@ -573,12 +573,15 @@ def binds_for(config, *, harness_root: Path, extra_rw: Iterable[Path] = (),
               records=None, own: Iterable[Path] = (), delegation_root: str = "") -> Binds:
     from harness.paths import clones_root
     from harness.runtime import toolchains
+    from harness.sources import library as source_library
 
     b = Binds()
     b.add_ro(harness_root)
     add_interpreter(b)
     hide_haskap_places(b)
     toolchains.bind(b)
+    for mounted in source_library.mounts():
+        b.add_ro(Path(mounted["path"]).parent)
     scoped = records is not None
     repo = Path(config.repo_path).expanduser()
     # A greenfield command that has no project of its own names the projects

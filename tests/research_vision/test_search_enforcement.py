@@ -173,13 +173,12 @@ def test_auto_not_needed_keeps_fetch_url_but_no_search(world):
     assert cap is None
 
 
-# Run-level Disable, and turning web search off in Settings after the run started, give
-# no web tool.
+# Run-level Disable gives no web tool; the legacy global value does not change a kept run.
 def test_run_disable_and_global_off_block_everything(world):
     assert _call(_research(world, _definition(world, search_mode="disable")))["web"] == set()
     d = _definition(world)
-    ss.save({"enabled": False})       # after the run started: absolute
-    assert _call(_research(world, d))["web"] == set()
+    ss.save({"enabled": False})
+    assert _call(_research(world, d))["web"] == {"web_search", "fetch_url"}
 
 
 # The permission is the agent's on every chain entry: an allowed agent gets native

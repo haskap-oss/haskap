@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,7 +41,7 @@ class NativeLauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             data = Path(temp) / "not-created"
             proc = subprocess.run([sys.executable, str(Path(launcher.__file__)), "--check",
-                                   "--data-root", str(data)], capture_output=True, text=True)
+                                   "--data-root", str(data)], capture_output=True, text=True, check=False)
             result = json.loads(proc.stdout)
             self.assertFalse(data.exists())
             self.assertNotIn("setup_grant", result)
@@ -64,7 +63,7 @@ class NativeLauncherTests(unittest.TestCase):
             data = Path(temp) / "data"
             proc = subprocess.run([sys.executable, str(Path(launcher.__file__)), "--serve",
                                    "--source-root", temp, "--data-root", str(data)],
-                                  capture_output=True, text=True)
+                                  capture_output=True, text=True, check=False)
             self.assertEqual(proc.returncode, 2)
             self.assertFalse(json.loads(proc.stdout)["source_valid"])
             self.assertFalse(data.exists())

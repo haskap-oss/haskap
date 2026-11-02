@@ -4,6 +4,9 @@ name: Dependency check
 class: Inspect
 group: Checks
 executor: pipeline.dependency
+web_search: auto
+communication: handoffs
+interrupts: silent
 purpose: Assesses the dependencies the selected change adds or updates and reports their risk.
 useful_when: Automatic, when the selected candidate changes a dependency manifest.
 runs: Only when the selected candidate changes a dependency manifest.

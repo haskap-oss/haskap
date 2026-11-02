@@ -60,12 +60,12 @@ proven on every provider and computer.
   writes a checked task with acceptance criteria
   ([workflows.md](workflows.md#task-planner)).
 * **Workflows**: the **Workflows** page with every workflow; the task's workflow
-  compiled into one plan; the workflows Research and preparation,
-  Implementation (with Write the tests first) and Browser validation, and the
+  compiled into one plan; the workflows Plan a change,
+  Build (with Write tests first) and Test in a browser, and the
   independent reviews of every change ([workflows.md](workflows.md)).
-* **Execution**: builders, blind independent review, the coordinator, the
-  dependency check, escalation, rounds, the gate, completeness of
-  acceptance criteria, and integrity checks.
+* **Execution**: builders, independent review (Blind by default), the
+  coordinator, the dependency check, escalation, rounds, the gate,
+  completeness of acceptance criteria, and integrity checks.
 * **Delegation**: the `delegate` tool with admission and tree limits, on by
   default ([workflows.md](workflows.md#delegation)).
 * **Stop, resume and recovery**: stop, resume with a work plan
@@ -83,9 +83,13 @@ proven on every provider and computer.
 * **Limits**: the API spending limit, request limits, the task token limit
   (hard on API keys), plan-limit pauses
   ([billing-and-limits.md](billing-and-limits.md)).
-* **Web search**: per-profile and per-run permission, the per-run search limit
-  with **Strict search limits** on, runtime-native search, the fallback
-  connection ([research.md](research.md)).
+* **Web search**: per-profile, per-workflow-step and per-run permission, the
+  per-run search limit with **Strict search limits** on, runtime-native search,
+  the fallback connection ([research.md](research.md)).
+* **Approved sources**: opt-in, checksum-pinned and licence-recorded outside
+  material with an offline cache, revocation and removal ([sources.md](sources.md)).
+* **Compute**: This PC limits, saved SSH execution machines, named or generic
+  resource requests and run-bound results ([compute.md](compute.md)).
 * **Sandbox and network**: bubblewrap, Landlock, the terminal network modes, the
   check-process network, the egress proxy, protected files, the path guard and
   record scope ([security.md](security.md)).
@@ -108,12 +112,12 @@ proven on every provider and computer.
 
 These work and are tested, but are less complete or less verified.
 
-* **Loop workflows**: Evidence-based research, Long-horizon project, Diagnose and
-  repair, Measured optimization, Quality refinement and Computational scientific
-  research, and their composition and hand-offs
+* **Loop workflows**: Research from sources, Build in milestones, Fix a bug,
+  Improve a measured result, Refine against a rubric and Research by computation,
+  and their composition and hand-offs
   ([workflows.md](workflows.md#composition)).
-* **Workflow options**: Use helpers (Research and preparation, Implementation)
-  and Also check appearance at each screen size (Browser validation, advisory)
+* **Workflow options**: Use helpers (Plan a change)
+  and Check appearance (Test in a browser, advisory)
   ([workflows.md](workflows.md#options)).
 * **Nested leads and live steering**: a Lead Reviewer, helpers that lead
   helpers, and instructions to a running run ([agents.md](agents.md#team-tree)).

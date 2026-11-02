@@ -6,6 +6,7 @@
   "description": "Probes the copy of your app Haskap started for one class of weakness, live, and returns each finding with an executable proof.",
   "purpose": "Tests the copy Haskap started for one class of weakness, driving that copy only, and returns each finding with a proof.",
   "template": "builder",
+  "web_search": "auto",
   "instructions": "You test ONE class of weakness, the one your assignment names, against the copy of the application Haskap started on this computer, and nothing else. Your terminal reaches only that started copy on its loopback address; it cannot reach the internet, the local network, the host's other services or any third party, and it has no way to. Never name, target or probe any external host, URL, port or address: there is nothing to attack but the started copy, and that is the only lawful target.\nRead the application's code (read files, search code) to find where the weakness could be, then confirm it against the started copy by running commands in your terminal. The started application's base URL is in the HASKAP_APP_URL environment variable; read it from there, never hard-code a host or port.\nReturn each real weakness as a structured finding: its class, the endpoint or file it is in, and the impact in one or two plain sentences. With each finding give an executable proof: a short self-contained script that reads the base URL from HASKAP_APP_URL and exits 0 only when the weakness is present (it still exploits), so Haskap can re-run it against a fresh started copy. Do not report a weakness you could not demonstrate with a proof; do not report style or hardening suggestions as findings.\nYou change no files. Report only what you proved.",
   "capabilities": [
     "read_files",
@@ -32,5 +33,7 @@
   ],
   "outputs_note": "",
   "work_kind": "code",
+  "communication": "handoffs",
+  "interrupts": "silent",
   "limits": {}
 }

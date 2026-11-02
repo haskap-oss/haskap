@@ -22,11 +22,11 @@ from tests.support import loop_world as lw
 GRAPH_JS = Path(__file__).resolve().parents[2] / "harness" / "ui" / "page" / "graph.js"
 
 
-# A requirement carried open to Quality refinement reads as due there and verified by
+# A requirement carried open to Refine against a rubric reads as due there and verified by
 # its final verdict on the verified commit; items handed verified keep their own line;
 # graph.js has the matching words.
 def test_a_carried_requirement_reads_what_the_final_verdict_showed(tmp_path):
-    # The composed run carries AC3's review part open to Quality refinement,
+    # The composed run carries AC3's review part open to Refine against a rubric,
     # whose final verdict verifies it (tests.loops.test_loop_carry).
     repo = lw.make_repo(tmp_path, carry_tests.hw.repo_files())
     _out2, log2 = carry_tests._run(tmp_path, repo, carry_tests._agents(repo), seen=[])
@@ -35,7 +35,7 @@ def test_a_carried_requirement_reads_what_the_final_verdict_showed(tmp_path):
     ctx = context_view.workflow_context(log2.dir, doc)
     [ac3] = [r for r in ctx["handed"]["requirements"] if r["id"] == "AC3"]
     verified = next(i for i in doc["ledger"]["items"] if i["id"] == "AC3")["verified"]
-    assert ac3["due"] == "shown by Independent review in Quality refinement"
+    assert ac3["due"] == "shown by Review independently in Refine against a rubric"
     assert ac3["now"]["status"] == "verified" and ac3["now"]["on"] == verified["commit"]
     assert ac3["now"]["by_words"]
     # An item handed verified keeps its own line.

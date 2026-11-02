@@ -1,9 +1,9 @@
 """The Mac Electron package must ship the actual Linux UI, including customization."""
 import importlib.util
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('electron_staging', ROOT / 'desktop/electron/stage_runtime.py')

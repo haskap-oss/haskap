@@ -144,7 +144,7 @@ def test_an_evaluator_entry_of_a_producers_family_is_passed_over_for_its_own_nex
     assert "independence" in repr(hop), hop
 
 
-# In Quality refinement an Evaluator whose only model shares the builder's OpenAI family
+# In Refine against a rubric an Evaluator whose only model shares the builder's OpenAI family
 # fails the independence check naming the builder; one from another family passes.
 def test_a_team_whose_evaluator_shares_every_producers_family_cannot_start(monkeypatch):
     from harness.workflow import v4

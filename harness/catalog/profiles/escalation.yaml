@@ -4,6 +4,9 @@ name: Escalation summary
 class: Decide
 group: Checks
 executor: pipeline.escalation
+web_search: auto
+communication: handoffs
+interrupts: silent
 purpose: Summarizes why a run stopped without a change to approve, and what is left to decide.
 useful_when: Automatic, when a run escalates.
 runs: Only when a run stops without a change ready for approval.

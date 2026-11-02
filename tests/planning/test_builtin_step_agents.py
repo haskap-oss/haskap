@@ -63,7 +63,7 @@ def test_the_investigator_and_data_analyst_are_gone(team):
     assert research["ids"] == ["evidence-research", "computational-research"]
     # The ids and names, in shipped source, docs, scripts and the page: only the refusal.
     # ("Investigation report" is the report of a run that changes nothing, and the Investigator
-    # of Computational scientific research is that workflow's role: other things.)
+    # of Research by computation is that workflow's role: other things.)
     pattern = re.compile(r"fact-investigator|data-analyst|data-analysis|\bData analys[ti]"
                          r"|\bInvestigation\b(?! report)|catalog/workflows/investigate")
     found = []

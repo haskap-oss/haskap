@@ -239,13 +239,14 @@ def earlier_choices(w: JourneyWorld) -> str:
 
 
 # On Settings, Model providers: turns `route` off with its switch and waits for the card to say so.
-# Returns: the note the card shows.
+# Returns: the lower-right toast the page shows (the switch itself changes state only, and
+# nothing around it moves).
 def turn_off(page, route: str) -> str:
     page.js(f"location.hash = '#settings/providers'; await until(() => document.getElementById('use-{route}'), 30000); return 1")
     assert page.js(f"return document.getElementById('use-{route}').getAttribute('aria-checked')") == "true"
     page.click(f"#use-{route}")
-    return page.js(f"return (await until(() => document.getElementById('use-{route}').getAttribute('aria-checked') === 'false'"
-                   f" && document.getElementById('use-note-{route}'), 30000)).textContent")
+    return page.js(f"""return (await until(() => document.getElementById('use-{route}').getAttribute('aria-checked') === 'false'
+                   && document.querySelector('#toasts .toast'), 30000)).innerText""")
 
 
 # Waits until `cond` (no arguments) is true, every half second.
@@ -334,10 +335,10 @@ def journey(tmp_path_factory):
         # What the Claude Code world had been sent (the sign-in) when the switches went off.
         out["claude_before"] = len(w.coding.anthropic_log)
         _shot(page, "providers-off", "document.getElementById('route-claude-code')")
-        # Web search is off until the person turns it on: they leave it so.
-        page.js("location.hash = '#settings/search'; await until(() => document.getElementById('ws-enabled'), 30000); return 1")
-        out["search_default"] = page.js("return document.getElementById('ws-enabled').checked")
-        out["search_hint"] = page.js("return document.getElementById('ws-enabled-hint').textContent")
+        # Agent profiles decide search; the retired global switch is absent.
+        page.js("location.hash = '#settings/search'; await until(() => document.getElementById('ws-profile-policy'), 30000); return 1")
+        out["search_default"] = page.js("return !!document.getElementById('ws-enabled')")
+        out["search_hint"] = page.js("return document.getElementById('ws-profile-policy').textContent")
         _shot(page, "web-search-off", "document.getElementById('web-search-settings')")
 
         # Background work: Refresh availability (nothing applied), then Create workflow with
@@ -366,6 +367,7 @@ def journey(tmp_path_factory):
 
         # Run A: the built-in team with a lead and its helper, backups and a retry.
         definition = w.setup(w.task(), variants={"research": "lead-researcher"}, edit=team_a)
+        definition["parameters"]["search_mode"] = "disable"
         out["a"] = w.start(definition, request_id="j14-a")
         out["a_dir"] = ended(w, out["a"])
         out["a_fallbacks"] = fallbacks(page, out["a"])
@@ -429,10 +431,10 @@ def moves(w, run_dir: Path, agent: str) -> list[tuple]:
 # and says each is turned off; Describe your workflow sends nothing, and its answer names the
 # reason.
 def test_the_switches_and_the_background_work(journey):
-    assert journey["notes"] == {"claude-code": "Off. The sign-in and saved profiles are kept.",
-                                "anthropic": "Off. The key and saved profiles are kept."}
+    assert journey["notes"] == {"claude-code": "Connection disabled. Saved profiles are kept.",
+                                "anthropic": "Connection disabled. Saved profiles are kept."}
     assert journey["search_default"] is False
-    assert journey["search_hint"].startswith("Off until you turn it on."), journey["search_hint"]
+    assert journey["search_hint"].startswith("Each agent searches as its Agent profile says;"), journey["search_hint"]
     conns, routes = journey["conns"], journey["refresh"]["routes"]
     for r in OFF:
         assert conns[r]["state"] == "unavailable", conns
@@ -453,7 +455,7 @@ def test_the_switches_and_the_background_work(journey):
 # Anthropic API stand-in (no model list read either), the Claude Code world saw nothing after the
 # sign-in, no scripted answer came from either, and the egress proxy of every run forwarded only to
 # the connections left on. No request offered a web tool, and every agent of every run, helpers
-# and the step's agent included, was kept from searching by Settings.
+# and the step's agent included, was kept from searching by the run and workflow settings.
 def test_nothing_reached_a_turned_off_connection_and_nothing_searched(journey):
     w = journey["world"]
     assert [p for p in w.providers.posts if p["provider"] == "anthropic"] == []
@@ -466,9 +468,8 @@ def test_nothing_reached_a_turned_off_connection_and_nothing_searched(journey):
         forwarded = {r.get("provider") for r in rows(run_dir, "proxy.jsonl")}
         assert forwarded and forwarded <= {"openai", "kimi"}, (key, forwarded)
         kept = json.loads((run_dir / "workflow.json").read_text())["parameters"]["search_policy"]
-        assert kept["global"] is False, (key, kept)
         assert {a: (e["search"], e["reason"]) for a, e in kept["agents"].items()} == {
-            a: (False, "global_off") for a in kept["agents"]}, (key, kept["agents"])
+            a: (False, "run_off") for a in kept["agents"]}, (key, kept["agents"])
         assert not [x for x in rows(run_dir, "research.jsonl") if x.get("kind") == "search"]
     agents_a = json.loads((journey["a_dir"] / "workflow.json").read_text())["parameters"]["search_policy"]["agents"]
     assert "research.helper" in agents_a and "step-s1" in json.loads(

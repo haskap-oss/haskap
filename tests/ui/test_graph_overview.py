@@ -174,7 +174,7 @@ def test_on_a_desktop_the_overview_is_beside_the_drawing_and_hiding_it_is_rememb
     assert ids[0] == "step:ticket" and ids.index("group:prepare") < ids.index("group:long-horizon") < ids.index("group:quality-refinement"), ids
     assert [x["id"] for x in on["stages"] if x["current"]] == ["group:quality-refinement"], on["stages"]
     by = {x["id"]: x for x in on["stages"]}
-    assert by["group:long-horizon"]["name"] == "Long-horizon project" and "iterations" in by["group:long-horizon"]["line"], by
+    assert by["group:long-horizon"]["name"] == "Build in milestones" and "iterations" in by["group:long-horizon"]["line"], by
     words = {"Completed", "Paused", "Waiting", "Planned", "Failed", "Not reached", "Working", "Warning", "Blocked", "Stopped", "Not applicable"}
     assert all(any(x["line"].startswith(w) for w in words) for x in on["stages"]), on["stages"]
     # The details: the card they are about is clear of them, beside them.

@@ -1,3 +1,7 @@
+# harness/runtime/macos_seatbelt.py
+# Purpose: Fail-closed macOS child confinement: deny-by-default Seatbelt policies applied before any workspace code starts.
+# Used by: harness.runtime.confine, harness.runtime.sandbox, harness.runtime.macos_sandbox, harness.agents.confined_tools, harness.subscription.native_codex.
+
 """Native, fail-closed macOS child confinement (stdlib-only before exec).
 
 Policies deny by default and are applied by Apple's sandbox-exec before any

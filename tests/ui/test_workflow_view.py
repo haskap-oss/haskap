@@ -1,13 +1,13 @@
 # tests/ui/test_workflow_view.py
-# Purpose: Checks that every workflow's graph is its workflow view (the Implementation workflow's style), alone, in a plan and in a run.
+# Purpose: Checks that every workflow's graph is its workflow view (the Build workflow's style), alone, in a plan and in a run.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Every built-in workflow (each one the catalogue lists: the built-in blueprints and the
-# workflows made agent by agent, such as CAD design) is drawn, through the real POST
+# workflows made agent by agent, such as Design a CAD part) is drawn, through the real POST
 # /api/plan/graph, as its workflow view: what it uses first, its own steps in order, what it
 # produces last; no engine ending, verdict or "else" move as a card or a line; every card
 # joined. In Chrome, each one's "View graph" on the Workflows page draws few crossing lines and
-# Implementation's chrome. A plan of CAD design draws Haskap's frame around its steps. A CAD
+# Build's chrome. A plan of Design a CAD part draws Haskap's frame around its steps. A CAD
 # design run with one revision (stand-in records written by the harness's own writers; no
 # agent runs) lights the same view: "Rounds: 2 of up to 3", the revision edge taken, the
 # reviewer's step accepted. HASKAP_TEST_SHOTS names a directory for screenshots
@@ -166,7 +166,7 @@ def _loop_of(body: dict):
     return composed.machine(cw.compile_steps(rec)), composed.COMPONENT
 
 
-# CAD design alone: its two agent steps and Haskap's CAD check between them, in one box of three
+# Design a CAD part alone: its two agent steps and Haskap's CAD check between them, in one box of three
 # rounds; the review's and the CAD check's revisions back to the build in plain words; the
 # Candidate it produces; Haskap's frame said in "Haskap around it".
 def test_cad_design_reads_as_its_steps_with_their_revisions():
@@ -190,11 +190,11 @@ def test_cad_design_reads_as_its_steps_with_their_revisions():
     assert gates[:4] == ["Task checked", "Tests on each candidate", "Independent reviews",
                          "Dependency check"] and gates[-2:] == ["Final checks", "Your approval"], gates
     assert g["blueprint"]["purpose"] == bw.get("cad-design")["body"]["description"], g["blueprint"]
-    assert [c["name"] for c in g["stack"]["components"]] == ["CAD design"], g["stack"]["components"]
+    assert [c["name"] for c in g["stack"]["components"]] == ["Design a CAD part"], g["stack"]["components"]
 
 
-# A plan with CAD design (the Proposed plan's graph) draws Haskap's frame as cards around the
-# steps, as an Implementation plan does: the task check first, then the steps (the CAD Builder,
+# A plan with Design a CAD part (the Proposed plan's graph) draws Haskap's frame as cards around the
+# steps, as an Build plan does: the task check first, then the steps (the CAD Builder,
 # Haskap's CAD check and the CAD Reviewer), the final checks and your decision last. A CAD plan
 # has no code independent review, so there is no "Review" row.
 def test_a_cad_design_plan_draws_haskap_around_its_steps():
@@ -220,7 +220,7 @@ def test_a_cad_design_plan_draws_haskap_around_its_steps():
 
 # ------------------------------------------------------------------ a run
 
-# The CAD design definition a run saves (v4.canonical of its parameters, its agents derived).
+# The Design a CAD part definition a run saves (v4.canonical of its parameters, its agents derived).
 def _cad_definition() -> dict:
     from harness.workflow import agents, v4
     from harness.workflow import builtin_workflows as bw
@@ -231,7 +231,7 @@ def _cad_definition() -> dict:
     return v4.canonical(agents.derive(params), config, path)
 
 
-# Writes a CAD design run with one revision: the build, Haskap's CAD check, the review asking
+# Writes a Design a CAD part run with one revision: the build, Haskap's CAD check, the review asking
 # for changes, the build and the CAD check again, the review accepting; `done` then the final
 # verdict (both reviewers pass, the final checks pass) and the completed ending awaiting your
 # approval, else the run is at the final verdict and alive. With blocked (and done), the final
@@ -301,7 +301,7 @@ def cad_run(root: Path, run_id: str, *, done: bool, blocked: bool = False,
         at(af.role_started(stage="review", role="security_reviewer", builder_id="", candidate_id="candidate-a",
                            round=2, ticket_id=T))
         gw.beat(run_dir)
-    # The loop's own record of its builds: each made by the CAD design's first step (step-s1).
+    # The loop's own record of its builds: each made by the Design a CAD part's first step (step-s1).
     doc = loop_state.initial(
         run_id=run_id, root_run_id=run_id,
         goal={"ticket_id": T, "title": "A sensor enclosure (simulated)", "ticket_sha256": "b" * 64, "summary": ""},
@@ -319,7 +319,7 @@ def cad_run(root: Path, run_id: str, *, done: bool, blocked: bool = False,
     return run_dir
 
 
-# A CAD design run with one revision draws the same view lit: the box says its round, the build
+# A Design a CAD part run with one revision draws the same view lit: the box says its round, the build
 # and the review are in round 2 of 3, the review's revision edge was taken once ("sent back
 # once"), the review's last move was its acceptance; no ending or verdict card, every card joined.
 @pytest.mark.parametrize("done", [False, True], ids=["mid-run", "completed"])
@@ -347,7 +347,7 @@ def test_a_cad_design_run_lights_its_round_and_its_revision(tmp_path, done):
     assert rows[0] == "Task" and rows[-2:] == ["Final checks", "Your decision"], rows
 
 
-# A CAD design run that ended at its final verdict (the reviews accepted, the final checks
+# A Design a CAD part run that ended at its final verdict (the reviews accepted, the final checks
 # failed): "Ended" is said on the final checks' card, where it ended, never on the CAD
 # Reviewer's step, whose last move was its acceptance.
 def test_a_run_ended_by_its_final_checks_says_so_on_the_final_checks(tmp_path):
@@ -363,7 +363,7 @@ def test_a_run_ended_by_its_final_checks_says_so_on_the_final_checks(tmp_path):
     assert "The workflow ended here" in str(ended[0].get("result")), ended[0]
 
 
-# A CAD design run whose CAD check failed on both versions (the builder sent back each time,
+# A Design a CAD part run whose CAD check failed on both versions (the builder sent back each time,
 # the run still at work): the CAD check's card follows the check's result, failed, never
 # "Completed"; the build's card is not failed.
 def test_a_cad_check_that_failed_is_drawn_failed(tmp_path):
@@ -449,7 +449,7 @@ def _view(page, wid: str) -> dict:
     return got
 
 
-# Each built-in workflow's "View graph" draws its workflow view with Implementation's chrome
+# Each built-in workflow's "View graph" draws its workflow view with Build's chrome
 # (Uses, the steps, Produces; the "What it does · Haskap around it" disclosure; Fit, Export PNG
 # and Full screen) and at most two crossing lines, on a desktop and a phone.
 @pytest.mark.parametrize("size", [pytest.param(s, marks=browser) for s in SIZES])
@@ -471,7 +471,7 @@ def test_every_view_graph_is_the_workflow_view_with_few_crossings(served, tmp_pa
         page.close()
     assert set(_builtin()) <= set(seen), set(_builtin()) - set(seen)
     for wid, got in seen.items():
-        # (A workflow that is not a loop is drawn as it always was: Independent review's three
+        # (A workflow that is not a loop is drawn as it always was: Review independently's three
         # inputs fan in to its two reviewers side by side.)
         if _loop_of(_builtin()[wid])[0] is not None:
             assert len(got["crossings"]) <= 2, (wid, got["crossings"])
@@ -482,10 +482,10 @@ def test_every_view_graph_is_the_workflow_view_with_few_crossings(served, tmp_pa
                                                              ":unverified", ":exhausted"))], (wid, got["cards"])
 
 
-# The Use helpers option is said plainly and whole on its workflow's graph: the role's card says
-# the lead it runs as "when Use helpers is on" (words past the card's line go on to its last
-# line, never cut), and the helper group says its helper comes with Use helpers (its role's
-# name giving way first in a narrow group), never "required" (it is an option).
+# Each helper option is said plainly and whole on its workflow's graph: the role's card says
+# the lead it runs as when the option is on (words past the card's line go on to its last
+# line, never cut), and the helper group names the option (its role's name giving way first
+# in a narrow group), never "required" (it is an option).
 @pytest.mark.parametrize("size", [pytest.param(s, marks=browser) for s in SIZES])
 def test_the_use_helpers_option_is_said_whole_on_its_workflow_graph(served, tmp_path, size):  # noqa: F811
     page = _workflows(served, tmp_path, size)
@@ -500,12 +500,12 @@ def test_the_use_helpers_option_is_said_whole_on_its_workflow_graph(served, tmp_
         assert page.errors == [], page.errors
     finally:
         page.close()
-    for wid, lead, role in (("prepare", "Lead Researcher", "Research"),
-                            ("implement", "Lead Builder", "Builder")):
+    for wid, lead, role, option in (("prepare", "Lead Researcher", "Research", "Use helpers"),
+                                    ("implement", "Lead Builder", "Builder", "As a team")):
         words = " ".join(got[wid]["lines"])
-        assert f"{lead} when Use helpers is on" in words and "…" not in words, (wid, got[wid])
-        assert [h for h in got[wid]["heads"] if h in (f"{role}: 1 helper, with Use helpers",
-                                                      "1 helper, with Use helpers")], (wid, got[wid])
+        assert f"{lead} when {option} is on" in words and "…" not in words, (wid, got[wid])
+        assert [h for h in got[wid]["heads"] if h in (f"{role}: 1 helper, with {option}",
+                                                      f"1 helper, with {option}")], (wid, got[wid])
         assert not [h for h in got[wid]["heads"] if "required" in h], (wid, got[wid])
 
 
@@ -554,7 +554,7 @@ def test_my_workflow_and_a_proposal_card_draw_the_same_view(served, tmp_path, si
         assert card["fit"] == "work", card
 
 
-# A CAD design run's Graph tab, at the final verdict and after it completed: the same view lit.
+# A Design a CAD part run's Graph tab, at the final verdict and after it completed: the same view lit.
 @pytest.mark.parametrize("size", [pytest.param(s, marks=browser) for s in SIZES])
 def test_a_cad_design_run_graph_tab_is_the_workflow_view(served, tmp_path, size):  # noqa: F811
     root = served["root"]
@@ -581,7 +581,7 @@ def test_a_cad_design_run_graph_tab_is_the_workflow_view(served, tmp_path, size)
         page.close()
     for name, x in got.items():
         assert x["box"] == ["Rounds: 2 of up to 3"], (name, x)
-        # Implementation's card size: drawn as its workflow, not as a loop machine's process.
+        # Build's card size: drawn as its workflow, not as a loop machine's process.
         assert x["card"] == [220, 72], (name, x["card"])
         assert not [c for c in x["cards"] if c.endswith((":done", ":final", ":blocked"))], (name, x)
         assert len(x["crossings"]) <= 2, (name, x)
@@ -741,7 +741,7 @@ DRAWN = """const host = document.querySelector('#panel-graph .g-host'), svg = ho
           ended: [...host.querySelectorAll('.g-node[data-node]')].filter(n => /Ended:/.test(n.textContent)).map(n => n.dataset.node)}"""
 
 
-# The Graph tab of a completed CAD design run (one the final checks ended, one awaiting your
+# The Graph tab of a completed Design a CAD part run (one the final checks ended, one awaiting your
 # approval) opens, and fits, on a desktop with no card and no line's words cut at the canvas's
 # left edge (a revision's words in the lanes left of the cards were cut); where the final checks
 # ended the run, their card is whole and "Ended" is on it. A phone shows one card at a time (its stepper, More to
@@ -795,7 +795,7 @@ LEFTMOST = """const host = document.querySelector('#panel-graph .g-host'), svg =
   return {left: Math.min(...shown.map(r => r.left - c.left)), count: shown.length}"""
 
 
-# The Graph tab of a paused CAD design run that a later run continued (the run a real CAD run
+# The Graph tab of a paused Design a CAD part run that a later run continued (the run a real CAD run
 # paused in, its builder at work when the limit came), and of a completed one, opens and fits
 # with a small margin between the drawing (its cards and its rows' names) and the canvas's left
 # border: never flush with it.

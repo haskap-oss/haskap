@@ -676,14 +676,14 @@ def test_losing_the_tunnel_mid_run_neither_stops_restarts_nor_repeats_anything(j
     assert w.events(run_dir, "build"), "the build was recorded"
 
 
-# The registered SSH host does not run the work: it is listed with runs_here false, none
-# of the run's files are on it, and every agent worked under this world.
+# The registered SSH host can run declared measurements: it is listed with runs_here true,
+# but this ordinary run's agents and files all worked under this world on the execution computer.
 def test_runs_execute_on_the_execution_computer_not_on_a_registered_ssh_host(j):
     h = j["seen"]["ssh_host"]
     assert h["tested"]["host"]["state"] in ("ready", "missing"), h["tested"]
     hosts = h["listing"]["hosts"]
     assert [x["kind"] for x in hosts] == ["local", "ssh"]
-    assert next(x for x in hosts if x["kind"] == "ssh")["runs_here"] is False
+    assert next(x for x in hosts if x["kind"] == "ssh")["runs_here"] is True
     # The run's work is on this computer, none of it on the SSH host.
     assert h["work_on_host"] == []
     hooks = [json.loads(x) for x in (j["seen"]["run_dir"] / "hooks.jsonl").read_text().splitlines() if x.strip()]

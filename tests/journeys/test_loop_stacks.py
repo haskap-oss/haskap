@@ -1,11 +1,11 @@
 # tests/journeys/test_loop_stacks.py
-# Purpose: Checks loop stacks through execution: a loop stacked with Browser validation
-#   and Independent review, how its run page shows skipped roles and the reproduction,
+# Purpose: Checks loop stacks through execution: a loop stacked with Test in a browser
+#   and Review independently, how its run page shows skipped roles and the reproduction,
 #   and the refusal of two loops in one plan.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The run is real and sandboxed on the stand-ins (tests/support/loop_stack_journeys.py):
-# Diagnose and repair on a small web application whose Add one link adds two.
+# Fix a bug on a small web application whose Add one link adds two.
 # For every candidate the loop judges, Haskap launches the application from the
 # project's own declaration and the browser worker's assertions run once in
 # Chrome against it: the first repair (its unit checks pass, the page still adds
@@ -173,7 +173,7 @@ def test_two_loops_in_one_plan_cannot_be_set_up_or_started(tmp_path):
         rows = setup["stack_view"]["components"]
         assert not setup["stack_view"]["ok"]
         assert [r["id"] for r in rows if r["problem"]] == ["measured-optimization"], rows
-        assert "cannot follow Computational scientific research" in rows[1]["problem"], rows
+        assert "cannot follow Research by computation" in rows[1]["problem"], rows
         # A team set up for one of them, then given both (a saved plan, an edit).
         params = w.state.setup(sid, 1, stack=ids[1:])["parameters"]
         checked = w.state.workflow_check(parameters={**params, "stack": ids,

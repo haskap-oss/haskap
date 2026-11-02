@@ -539,10 +539,10 @@ body.g-full-open{overflow:hidden}
     io: [240, 56], group: [236, 62]};
   let small = false, tight = false;
   // Whether g is a loop workflow's process (a run's process loop, or a graph with groups). A
-  // workflow view (g.view 'workflow', harness/ui/workflow_view.py) is drawn as Implementation's is.
+  // workflow view (g.view 'workflow', harness/ui/workflow_view.py) is drawn as Build's is.
   const isProcess = g => !!(g && ((g.view !== 'workflow' && (((g.run || {}).process) || {}).loop) || (g.groups || []).length));
   // Whether g is drawn as a graph of loop workflows (a process, or rows with a state machine).
-  // (A workflow view is drawn at Implementation's size, unless it is a plan of several workflows:
+  // (A workflow view is drawn at Build's size, unless it is a plan of several workflows:
   // those fold, and are drawn closer, as before.)
   const isLoops = g => !!g && (g.view !== 'workflow' ? isProcess(g) || (g.rows || []).some(r => r.machine)
     : !!(g.groups || []).length);
@@ -569,13 +569,15 @@ body.g-full-open{overflow:hidden}
   // application, its specialist, the report and your reading of it) on a
   // phone-width canvas: one stage under another, so the whole of it opens
   // fitted and readable, as a run's graph on a desktop does.
-  const COMPACT_W = 640, COMPACT_CARDS = 6;
+  const COMPACT_W = 640, COMPACT_ROWS = 6, COMPACT_CARDS = 8;
   // Whether graph g (default st.data) opens compact on this canvas: a canvas no wider than COMPACT_W,
-  // no rows within others, no loops, and at most COMPACT_CARDS top-level cards.
+  // no rows within others, no loops, and at most COMPACT_ROWS stages and COMPACT_CARDS top-level cards.
+  // A stage's parallel cards stack in its column, so they do not count as extra stages.
   function compact(st, g) {
     g = g || st.data;
     if (!g || box(st).w > COMPACT_W || (g.rows || []).some(r => r.within) || (g.loops || []).length) return false;
-    return g.nodes.filter(n => !n.parent && n.kind !== 'attempt').length <= COMPACT_CARDS;
+    return (g.rows || []).length <= COMPACT_ROWS
+      && g.nodes.filter(n => !n.parent && n.kind !== 'attempt').length <= COMPACT_CARDS;
   }
   // Places every node of graph `g` (see the layout notes above);
   // `collapsed` holds the leads whose helper groups are folded, `maxcol`
@@ -586,9 +588,9 @@ body.g-full-open{overflow:hidden}
   function layout(g, collapsed, maxcol = MAXCOL, opts) {
     small = isLoops(g);
     const wv = !small && g.view === 'workflow';
-    // A narrow view of a process (a phone): one stage under another, close
-    // together, without the stage names over each (its cards name them).
-    tight = small && !!(opts && opts.tight);
+    // A narrow view (a phone): one stage under another, close together,
+    // without the stage names over each (its cards name them).
+    tight = !!(opts && opts.tight);
     const colgap = small ? 40 : COLGAP, secgap = tight ? 32 : small ? 34 : SECGAP, sechead = tight ? 20 : SECHEAD;
     const byId = new Map(g.nodes.map(n => [n.id, n]));
     const kids = new Map(), atts = new Map();
@@ -1341,7 +1343,7 @@ body.g-full-open{overflow:hidden}
     const was = st.compact;
     st.compact = compact(st, g);
     if ((was !== undefined && was !== st.compact) || switched) st.pos = new Map();   // laid out afresh
-    const lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: tightOf(st)});
+    const lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
     st.lay = lay;
     st.pos = stabilise(st, lay);
     render(st);
@@ -1447,7 +1449,7 @@ body.g-full-open{overflow:hidden}
   }
   // A composed plan's workflows (harness/ui/composition.py), one
   // line each in the plan's order: a loop that ran with its own states,
-  // entries and outcome; Research and preparation with how it ended; a
+  // entries and outcome; Plan a change with how it ended; a
   // workflow that did not start with why. Between two, what was actually
   // handed (or why the chain stopped there); the final verdict (reviews,
   // browser checks, dependency check, final checks) on the loop whose
@@ -3262,7 +3264,7 @@ body.g-full-open{overflow:hidden}
   function relayout(st) {
     st.compact = compact(st);
     st.data = grouped(st, st.base || st.data);
-    st.lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: tightOf(st)});
+    st.lay = layout(st.data, st.collapsed, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
     st.pos = stabilise(st, st.lay);
     if (st.sel && hiddenBy(st.lay.byId.get(st.sel) || {}, st.lay.byId, st.collapsed)) closePanel(st, false);
     render(st); drawStatus(st); fillKey(st);
@@ -3402,6 +3404,12 @@ body.g-full-open{overflow:hidden}
         + (said ? ' ' + said : zero ? ' In this run: ' + (zero.occurred === true ? (zero.reason || 'it ran') + '.' : zero.occurred === false ? 'it did not apply (' + zero.reason + ').' : zero.reason) : ''), 'graph-condition');
     }
     p.append(dl);
+    if (typeof workflowAgentSettings === 'function') {
+      const settings = workflowAgentSettings(n, n.profile_settings || (typeof n.profile === 'object' ? n.profile : n),
+        {profileLink: true, source: 'profile', recorded: !!st.data.run, part: 'graph-agent-settings',
+          setting_choices: st.data.setting_choices});
+      if (settings.childNodes.length) { p.append(h('h4', null, 'Agent settings')); p.append(settings); }
+    }
     if ((n.preflight || []).length) {
       // A planned run (the setup page): what stops this agent starting, or changes how.
       p.append(h('h4', null, n.blocked_start ? 'Cannot start' : 'Before Start'));

@@ -76,9 +76,18 @@ def workflows_section() -> str:
     lines = [("WORKFLOWS (choose ids for setup.stack, in the order their work depends on; "
               "every role of a workflow you choose takes part; an option is off unless you "
               "turn it on as it says):")]
+    entries = []
+    for category in bp.library_categories():
+        for row in category["workflows"]:
+            if row["id"] in bps and row["id"] not in bp.PARTS:
+                entries.append((category["title"], bps[row["id"]]))
+    listed = {b.id for _heading, b in entries}
     for b in bps.values():
-        if b.id in bp.PARTS:
-            continue                    # an option's part, said with its workflow below
+        if b.id not in bp.PARTS and b.id not in listed:
+            entries.append(("Other workflows", b))
+    for heading, b in entries:
+        if heading:
+            lines.append(heading)
         roles = []
         for r in b.roles:
             who = r.lead or r.profile
@@ -99,8 +108,12 @@ def workflows_section() -> str:
                 where = "part of a change; on its own, it runs as evidence-research"
         opts = []
         for o in bp.OPTIONS.get(b.id, ()):
-            how = (f"put {o['lead'][1]} in setup.leads for {o['lead'][0]}" if o.get("lead")
-                   else f"add {o['part']} to setup.stack")
+            if o.get("choices"):
+                how = "replace " + b.id + " with " + ", ".join(
+                    f"{c['label']}: {c['part']}" for c in o["choices"])
+            else:
+                how = (f"put {o['lead'][1]} in setup.leads for {o['lead'][0]}" if o.get("lead")
+                       else f"add {o['part']} to setup.stack")
             opts.append(f"{o['label']} ({how}): {o['rule'].split(': ', 1)[-1]}")
         lines.append(f"- {b.id} [{where}]: {b.purpose} Uses: "
                      + ", ".join(p.artifact + (" (if any)" if p.optional else "")
@@ -111,12 +124,12 @@ def workflows_section() -> str:
                      + (f" Needs: {needs}." if needs else "")
                      + (f" Not with: {', '.join(x for x in b.excludes if x not in bp.PARTS)}."
                         if any(x not in bp.PARTS for x in b.excludes) else ""))
-    lines.append("A change: implement; turn on Write the tests first when the definition of "
-                 "done lists behaviours that each need a test, and Use helpers for a larger "
-                 "change with parts that can be built independently; add prepare (Use helpers "
+    lines.append("A change: implement; turn on Write tests first when the definition of "
+                 "done lists behaviours that each need a test, choose As a team for separable "
+                 "parts or Competing for uncertain approaches; add prepare (Use helpers "
                  "for separable preparation or a plan worth checking with a second model) and "
-                 "browser-validation (Also check appearance at each screen size when layout or "
-                 "appearance matters) when they help. Haskap adds the independent reviews "
+                 "browser-validation (Check appearance when layout or appearance matters) "
+                 "when they help. Haskap adds the independent reviews "
                  "(independent-review) to every plan that makes a change: never list it. "
                  "A report only: prepare with Use helpers (a lead researcher with its helpers; "
                  "prepare alone runs as evidence-research, a loop), or browser-validation. "
@@ -158,6 +171,13 @@ def workflows_section() -> str:
                      "Haskap runs it as they saved it):")
         lines += ["- " + x for x in mine]
     lines += composed_section(handed)
+    lines.append(
+        "PLAN OPTIONS (when ready, put 1 to 3 complete choices in setup.options, each with a "
+        "short title and when to choose it): for a clear small task, give exactly one, repeating "
+        "the recommended setup. Give more only for real trade-offs the person can act on, such "
+        "as independent approaches, review or rounds, never cosmetic rewording. Keep the "
+        "top-level setup as the recommended fallback, and never nest options. Haskap validates "
+        "each choice and computes its estimates and give-ups.")
     return "\n".join(lines)
 
 
@@ -177,7 +197,7 @@ def composed_section(handed: dict) -> list[str]:
             out.append(f'- {wid} "{w.get("name")}": {w.get("line") or ""}'
                        + ("" if w.get("ok") else f" Not on this computer: {w.get('why')}"))
         if "cad-design" in comp:
-            out.append("A CAD design (a part, an enclosure, an assembly to model in 3D): "
+            out.append("A Design a CAD part (a part, an enclosure, an assembly to model in 3D): "
                        "cad-design. Settle its requirements first, asking for what the person "
                        "left open: units, every dimension that matters, the parts and how they "
                        "fit, clearances and tolerances. Haskap delivers STEP files and the "
@@ -209,7 +229,7 @@ def composed_section(handed: dict) -> list[str]:
                        "runs it). Say what you assumed. Never promise strength, "
                        "manufacturability or a process.")
         if "security-testing" in comp:
-            out.append("Security testing (the person asks you to test their own application for "
+            out.append("Test security (the person asks you to test their own application for "
                        "weaknesses, find vulnerabilities, or run a penetration-style test of "
                        "it): security-testing. Propose it ONLY for that, and never add it to "
                        "another workflow. It tests the copy Haskap starts on this computer and "
@@ -292,7 +312,7 @@ def recommendation_from(setup, config: PipelineConfig, *, preferred: str = "") -
         proposed = list(stack_mod.DEFAULT)
         notes.append("no stack was proposed; the usual one is")
     # Blueprints as proposed, repaired.
-    ids, fixed = stack_mod.new_stack_of(proposed)
+    ids, fixed = stack_mod.new_stack_of(proposed, builders=int(setup.builders or 1))
     notes += fixed
     compiled = stack_mod.compile_stack(ids)
     if not compiled.ok:          # repair leaves a valid stack; said if it ever does not
@@ -388,17 +408,36 @@ def recommendation_for(session, setup, config: PipelineConfig) -> dict:
         setup = SetupOut()
     from harness.decide import spec_session
 
-    rec = recommendation_from(setup, config, preferred=session.preferred_workflow)
-    if "request_limit" in rec and not spec_session.person_set_requests(session,
-                                                                        rec["request_limit"]):
-        # The Task Planner's own number, not the person's: Haskap's estimate stands.
-        rec.pop("request_limit")
-    return rec
+    # Every choice goes through the same catalogue repair and bounds as the single plan.
+    def checked(proposed) -> dict:
+        made = recommendation_from(proposed, config, preferred=session.preferred_workflow)
+        if "request_limit" in made and not spec_session.person_set_requests(
+                session, made["request_limit"]):
+            # The Task Planner's own number, not the person's: Haskap's estimate stands.
+            made.pop("request_limit")
+        return made
+
+    rec = checked(setup)
+    proposed = list(getattr(setup, "options", None) or [])
+    if not proposed:
+        return rec
+    from harness.workflow import plan_options
+
+    # A request ceiling is a property of the person's task, not of one alternative. Apply the
+    # ceiling accepted on the recommended plan wherever an alternative did not set one itself.
+    asked = int(rec.get("request_limit") or 0)
+    candidates = []
+    for option in proposed:
+        made = checked(option.setup)
+        if asked and "request_limit" not in made:
+            made["request_limit"] = asked
+        candidates.append({"title": option.title, "when": option.when, "plan": made})
+    return plan_options.build(rec, candidates, config)
 
 
 # Returns: (the recommendation, the ticket, the reply) of an answer accepted on session
 #   (recommendation_for). After a plan the person had (Adjust plan, or a reply to a ready plan)
-#   its workflow stays unless their words asked to change it (kept_workflow; a CAD design
+#   its workflow stays unless their words asked to change it (kept_workflow; a Design a CAD part
 #   workflow kept holds the ticket to the CAD contract), what changed is Haskap's own
 #   comparison of the two plans (recommendation "changes", plan_changes), and the reply loses
 #   its own claim that everything else is unchanged.
@@ -412,6 +451,19 @@ def accepted_plan(session, setup, ticket, reply: str, config: PipelineConfig,
     if not before:
         return rec, ticket, reply
     rec = kept_workflow(before, rec, asked_since_plan(session))
+    if rec.get("options"):
+        # The workflow-keeping rule can change the primary after the choices were built. Rebase
+        # its comparison so the recommended entry is exactly the plan the person can start.
+        from harness.workflow import plan_options
+
+        offered = rec["options"]
+        primary = {k: v for k, v in rec.items() if k not in ("options", "recommendation_reason")}
+        rec = plan_options.build(primary, [
+            {"title": row.get("title"), "when": row.get("when"), "plan": row["plan"]}
+            for row in offered[1:] if isinstance(row, dict) and isinstance(row.get("plan"), dict)
+        ], config)
+        rec["options"][0]["title"] = offered[0].get("title") or plan_options.DEFAULT_TITLE
+        rec["options"][0]["when"] = offered[0].get("when") or plan_options.DEFAULT_WHEN
     if cad_recommendation(rec):
         from harness.cad import check as cad_check
 
@@ -493,6 +545,10 @@ def _workflow_parts(rec: dict) -> dict[tuple, str]:
 def asks_workflow_change(before: dict, rec: dict, asked: str) -> bool:
     if _ASKS_WORKFLOW_CHANGE.search(asked or ""):
         return True
+    if before.get("builders") != rec.get("builders") \
+            and re.search(r"\bbuilders?\b|\bapproaches?\b|\bcompeting\b|\bteam\b", asked or "",
+                          re.IGNORECASE):
+        return True
     said = {w.removesuffix("'s").rstrip("s") for w in re.findall(r"[a-z][a-z']+",
                                                                (asked or "").lower())}
     a, b = _workflow_parts(before), _workflow_parts(rec)
@@ -540,7 +596,7 @@ def kept_workflow(before: dict, rec: dict, asked: str) -> dict:
     return out
 
 
-# Returns: Whether a recommendation plans CAD design: Haskap's CAD design workflow, or steps
+# Returns: Whether a recommendation plans Design a CAD part: Haskap's Design a CAD part workflow, or steps
 #   with an agent that builds CAD models.
 def cad_recommendation(rec: dict) -> bool:
     from harness.runtime import terminal_net
@@ -1112,7 +1168,7 @@ class SpecOutcome:
 
 
 # Returns the Ticket a ready answer proposes (criteria without their "ACn:" labels, criteria
-# checks and loop inputs); for a CAD design plan (cad_plan) its files and names as the CAD
+# checks and loop inputs); for a Design a CAD part plan (cad_plan) its files and names as the CAD
 # contract has them (harness.cad.check.cad_ticket: cad/model.py, no other model source, no
 # export Haskap makes, no other CAD package).
 # Errors: ValueError when the answer carries no ticket.
@@ -1129,7 +1185,7 @@ def _to_ticket(out: SpecOut, repo: Path | None = None) -> Ticket:
     return made
 
 
-# Returns: Whether a setup plans CAD design: Haskap's cad-design workflow in its stack, or a
+# Returns: Whether a setup plans Design a CAD part: Haskap's cad-design workflow in its stack, or a
 #   proposed step list with an agent that builds CAD models.
 def cad_plan(setup) -> bool:
     if setup is None:
@@ -1507,7 +1563,7 @@ async def advance(
         getattr(out.setup, "stack", None) and not composed else None
     unmeetable = criteria_plan.problems(ticket, cap) if cap is not None else []
     # Judged on the plan that will run: when that is not the stack proposed
-    # (a report of Research and preparation alone), the planner is told so.
+    # (a report of Plan a change alone), the planner is told so.
     ran = ([f"criteria_evidence: the plan judged is the one that will run "
             f"({', '.join(cap['runs'])}): {n}" for n in cap.get("notes") or ()]
            if unmeetable and cap is not None else [])

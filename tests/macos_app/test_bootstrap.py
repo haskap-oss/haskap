@@ -1,11 +1,11 @@
 """Dependency-free checks of the macOS bootstrap's guest architecture and image handling."""
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMA = ROOT / 'desktop/macos/runtime/desktop'
@@ -112,7 +112,7 @@ class RenderTemplateTests(unittest.TestCase):
 class CommandLineTests(unittest.TestCase):
     def run_cli(self, *args, stdin):
         return subprocess.run([sys.executable, str(LIMA / 'macos_bootstrap.py'), *args], input=stdin,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, check=False)
 
     def test_check_images_takes_the_arch(self):
         one = json.dumps([image('aarch64')])

@@ -95,7 +95,7 @@ SIMULATED record (written through the real audit and event writers):
   damaged           runs, the record kept) and one with a damaged log line
   graph_nested      a simulated resumed delegated run with nested helpers at
                     work, for the Graph view (tests/support/graph_world.py)
-  cad_design        CAD design from chat to approval (real CAD integration, model
+  cad_design        Design a CAD part from chat to approval (real CAD integration, model
                     answers SIMULATED): the real CAD kernel, Haskap's CAD check, the
                     CAD Reviewer's 3D tool and the Model view; the Task Planner,
                     CAD Builder and CAD Reviewer are scripted stand-ins
@@ -186,7 +186,7 @@ def chain(params: dict, agent: str, *entries: tuple[str, str]) -> None:
 CHANGE = ["prepare", "implement", "independent-review"]
 TESTS_FIRST = ["prepare", "test-design", "implement", "independent-review"]
 # Options are parts in the stack (harness.workflow.blueprints.OPTIONS): test-design is
-# Implementation's Write the tests first, browser-screenshots Browser validation's appearance
+# Build's Write tests first, browser-screenshots Test in a browser's Check appearance
 # check.
 WEB_FEATURE = ["prepare", "test-design", "implement", "browser-validation", "browser-screenshots",
                "independent-review"]
@@ -1043,13 +1043,13 @@ def _vision_lane(state, ui, data: Path, manifest: Manifest) -> dict:
     return {**out, "vision_run": run_id}
 
 
-# The CAD design lane's request and answer: the words the scripted CAD Task Planner settles
+# The Design a CAD part lane's request and answer: the words the scripted CAD Task Planner settles
 # (tests/support/cad_standin.py).
 CAD_ASK = ("Design an enclosure for a small sensor: a box with a lid, and a pin that goes "
            "through an opening in the lid.")
 CAD_ANSWER = ("The base is 60 x 40 x 30 mm, the lid 3 mm thick with a 6 mm opening, and 0.2 mm "
               "radial clearance around the pin.")
-# What is real in the CAD design lane and what is simulated, as the manifest and the startup
+# What is real in the Design a CAD part lane and what is simulated, as the manifest and the startup
 # line say it.
 CAD_SAID = ("REAL: the CAD kernel runs the model's source, Haskap's CAD check exports, re-opens "
             "and measures it, the CAD Reviewer's 3D tool renders and measures the checked "
@@ -1088,8 +1088,8 @@ def _cad_tools_for_tests(data: Path) -> None:
     os.environ["HASKAP_TOOLCHAINS"] = str(joined)
 
 
-# CAD design from ordinary chat: a conversation asks for an enclosure, the scripted Task
-# Planner asks what the request leaves open and, answered, proposes Haskap's CAD design
+# Design a CAD part from ordinary chat: a conversation asks for an enclosure, the scripted Task
+# Planner asks what the request leaves open and, answered, proposes Haskap's Design a CAD part
 # workflow; a run of it starts as Start on the Proposed plan does. The CAD Builder's script
 # writes parametric source and calls the real CAD tools, Haskap's CAD check runs it afresh and
 # measures the export, the CAD Reviewer's script calls the real 3D tool, and the run waits for
@@ -1120,7 +1120,7 @@ def _cad_lane(state, manifest: Manifest) -> dict:
                  runtime="the real CAD tools (" + ", ".join(
                      f"{k} {v}" for k, v in sorted((ready.get("versions") or {}).items()))
                  + "); model answers simulated by scripted stand-ins",
-                 note="CAD design from chat to approval, with its Model view and downloads. "
+                 note="Design a CAD part from chat to approval, with its Model view and downloads. "
                       + CAD_SAID)
     return {"cad_design": run_id, "cad_conversation": conv.session_id}
 
@@ -1319,6 +1319,8 @@ def _careful_profiles() -> list[tuple[str, tuple[str, str], list[tuple[str, str]
         ("builder", (A, sonnet), [(CC, sonnet), (GC, "glm-coding/glm-5.3"), (K, k27)]),
         ("lead-builder", (A, sonnet), [(CC, sonnet), (GC, "glm-coding/glm-5.3")]),
         ("builder-helper", (A, sonnet), [(K, k27), (GC, "glm-coding/glm-5.3-flash")]),
+        ("author", (A, sonnet), [(CC, sonnet), (GC, "glm-coding/glm-5.3"), (K, k27)]),
+        ("illustrator", (A, sonnet), [(CC, sonnet), (GC, "glm-coding/glm-5.3"), (K, k27)]),
         ("reviewer-security", (O, gpt), [(CG, gpt), (K, "kimi/kimi-k3")]),
         ("reviewer-architecture", (O, gpt), [(O, sol), (CG, sol)]),
         ("lead-reviewer", (O, gpt), [(CG, gpt)]),
@@ -1327,6 +1329,7 @@ def _careful_profiles() -> list[tuple[str, tuple[str, str], list[tuple[str, str]
         ("coordinator", (A, opus), [(CC, opus), (O, sol)]),
         ("dependency-check", (CC, "anthropic/claude-sonnet-4-6"),
          [(A, "anthropic/claude-sonnet-4-6"), (K, k27)]),
+        ("risk-checker", (K, k27), [(GC, "glm-coding/glm-5.3-flash")]),
         ("escalation", (CC, sonnet), [(A, sonnet), (KC, "kimi-code/kimi-for-coding")]),
         ("test-engineer", (A, sonnet), [(CC, sonnet), (O, gpt)]),
         ("browser-acceptance", (A, sonnet), [(O, gpt), (CC, sonnet)]),
@@ -1689,7 +1692,7 @@ def main() -> int:
           "Use this connection on Anthropic, OpenAI, Claude and ChatGPT (Model providers), then open "
           "that task's setup with the Visual inspection and Report components", flush=True)
     if "cad_design" in runs:
-        print(f"  cad       open run {runs['cad_design']} (CAD design of an enclosure), Files tab: "
+        print(f"  cad       open run {runs['cad_design']} (Design a CAD part of an enclosure), Files tab: "
               f"the model in 3D and its files. {CAD_SAID}", flush=True)
     if revision_help(runs):
         print(revision_help(runs), flush=True)

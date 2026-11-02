@@ -203,7 +203,7 @@ _COPY_OPERATION = {ACCEPTANCE_COPY_PREFIX: ("acceptance_tests", "acceptance"),
 
 # How a recorded outcome reads as the run's state.
 _RUN_STATE = {
-    "awaiting_approval": "waiting", "spec_paused": "waiting",
+    "awaiting_approval": "waiting", "awaiting_review": "waiting", "spec_paused": "waiting",
     "ready_for_pr": "completed", "no_change_needed": "completed", "report_ready": "completed",
     "spec_ticket_written": "completed",
     "paused_limit": "paused", "paused_budget": "paused", "escalated_request_bound": "paused",
@@ -260,7 +260,7 @@ def _judge_states(blueprint: str) -> frozenset[str]:
 _ROW_VERDICT = {"verified": "loop_verified", "best": "loop_verified",
                 "not better": "loop_not_selected", "rejected": "loop_not_selected",
                 "demoted": "loop_not_selected", "kept": "loop_not_selected",
-                # Diagnose and repair's reproduction (tests only): never offered.
+                # Fix a bug's reproduction (tests only): never offered.
                 "reproduction": "loop_not_selected",
                 "blocked": "loop_not_verified", "failed": "loop_not_verified",
                 "disqualified": "loop_not_verified"}
@@ -303,7 +303,7 @@ def loop_rows(run_dir: Path) -> dict[str, dict]:
 
 # Returns who made a loop build: an agent step's agent name, else its label (agent
 # "step-<id>", from run_dir's saved definition), else the title of the role of
-# blueprint whose agent key it is (the Investigator of Computational scientific research)
+# blueprint whose agent key it is (the Investigator of Research by computation)
 # when that is not a builder slot (those are named by the run's builders, "Builder A"); ""
 # otherwise.
 def _maker(blueprint: str, agent: str, run_dir: Path | None = None) -> str:
@@ -340,13 +340,11 @@ def _step_made(agent: str, run_dir: Path) -> dict:
 # Returns: what a candidate of agent is in words: "model" for a step that writes CAD source or a
 #   CAD model, else "change".
 def _made_what(agent: str, run_dir: Path | None) -> str:
-    from harness.workflow import composed
+    from harness.workflow import artifacts, composed
 
     if not agent.startswith(composed.SLOT_PREFIX) or run_dir is None:
         return "change"
-    kinds = {str(o.get("kind")) for o in _step_made(agent, run_dir).get("outputs") or ()
-             if isinstance(o, dict)}
-    return "model" if kinds & composed.CAD_KINDS else "change"
+    return "model" if "cad" in artifacts.checks_for([_step_made(agent, run_dir)]) else "change"
 
 
 # Returns a candidate's place in a composed plan from its loop row, as the Review tab
@@ -377,7 +375,7 @@ def _rows_of(doc: dict) -> dict[str, dict]:
             if said.rstrip(": ") != "blocking findings":
                 why[str(a["candidate_id"])] = said
     best = _s(((doc.get("artifacts") or {}).get("best") or {}).get("candidate_id"))
-    # Diagnose and repair's reproduction builds (tests only, run on the
+    # Fix a bug's reproduction builds (tests only, run on the
     # original version), also where the row is left pending: its tests
     # failing there is expected.
     facts = doc.get("facts") or {}
@@ -922,7 +920,7 @@ class _Model:
                 step, state, outcome = "gate", "failed" if rest else "completed", (
                     "failed" if rest else "passed")
             elif isinstance(e, events.TicketOutcome) and e.status in (
-                    "ready_for_pr", "awaiting_approval"):
+                    "ready_for_pr", "awaiting_approval", "awaiting_review"):
                 step, outcome = "approve", e.status
                 state = "completed" if e.status == "ready_for_pr" else (
                     "running" if self.live else "not_applicable" if self._held() else "waiting")
@@ -933,7 +931,7 @@ class _Model:
                 step, state, outcome = "app", *self._base_app(e)
             if step:
                 self._operation(i, e, step, state, outcome)
-            if isinstance(e, events.TicketOutcome) and e.status == "report_ready" \
+            if isinstance(e, events.TicketOutcome) and e.status in ("report_ready", "awaiting_review") \
                     and "read" in self.step_ids:
                 # The report is the run's answer (a loop's is written by it, with
                 # no event of its own); reading it is yours.
@@ -1399,7 +1397,7 @@ class _Model:
                     "files": len(c.files), "lines": c.lines_changed,
                     "tests_passed": c.tests_passed, "parent_key": parent_key,
                     "state": cstate,
-                    # Diagnose and repair's reproduction (tests only, on the
+                    # Fix a bug's reproduction (tests only, on the
                     # original version): its tests are meant to fail there.
                     "reproduction": (rows.get(taken_up_candidate.loop_id(c.candidate_id, n)) or {}).get(
                         "outcome") == "reproduction",

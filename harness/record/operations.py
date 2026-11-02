@@ -44,6 +44,7 @@ LOST_AFTER_SECONDS = 180
 # Every run outcome, as the state it leaves the run in.
 STATE_OF_STATUS: dict[str, str] = {
     "awaiting_approval": COMPLETED,
+    "awaiting_review": COMPLETED,
     "ready_for_pr": COMPLETED,
     "no_change_needed": COMPLETED,
     "report_ready": COMPLETED,

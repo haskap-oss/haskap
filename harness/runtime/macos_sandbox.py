@@ -1,3 +1,7 @@
+# harness/runtime/macos_sandbox.py
+# Purpose: The native macOS outer workflow boundary from verified Seatbelt policies, with no filesystem mounts.
+# Used by: harness.runtime.sandbox, desktop/native-macos/runtime/launcher.py.
+
 """Native outer workflow boundary, using verified Seatbelt policies.
 
 Unlike Linux this uses no filesystem mounts. Scoped ticket records live in an

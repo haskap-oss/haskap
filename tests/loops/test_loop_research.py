@@ -143,7 +143,7 @@ def test_research_verifies_citations_reports_a_contested_question_and_rejects_a_
     report = json.loads((log.dir / "loop" / "report.json").read_text())
     q1 = next(s for s in report["questions"] if s["question"] == "Q1")
     assert [c["claim"] for c in q1["claims"]] == ["latency fell to 41 ms"]
-    assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed" and out.status == "report_ready"
+    assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed" and out.status == "awaiting_review"
     # The report says the outcome and each question's status in words, never the engine's names.
     md = (log.dir / "loop" / "report.md").read_text()
     assert "\nOutcome: Completed. " in md and "Status: Verified" in md, md[:600]

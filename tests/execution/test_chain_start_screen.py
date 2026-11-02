@@ -336,14 +336,14 @@ def test_a_lead_builder_and_a_lead_researcher_keep_their_slots_roles_and_a_helpe
 
 # ================================================================== paid web search
 
-# Provides the world with paid search allowed in the web search settings (still chosen per run)
-# and an all-subscription team saved (no API route in any chain). Keys are held by
-# _hold_search_keys.
+# Provides the world with web search on and paid search allowed in the web search settings (paid
+# search still chosen per run) and an all-subscription team saved (no API route in any chain).
+# Keys are held by _hold_search_keys.
 @pytest.fixture
 def searchable(world):
     from harness.runtime import search_settings
 
-    search_settings.save({"paid_enabled": True})
+    search_settings.save({"enabled": True, "paid_enabled": True})
     tw.save_team(world["rts"], builder=[sel("chatgpt", tw.GPT)],
                  research=[sel("chatgpt", tw.GPT2)],
                  reviewer_security=[sel("claude-code", tw.CLAUDE)],

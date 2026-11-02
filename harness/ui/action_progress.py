@@ -57,7 +57,7 @@ REVISION_STAGES = ("feedback", "facts", "clarify", "planning", "revising", "chec
 REVISION_LABELS = {"feedback": "Feedback received", "facts": "Reviewing existing work",
                    "clarify": "Waiting for clarification", "planning": "Planning changes",
                    "revising": "Revising candidate", "checks": "Running checks",
-                   "review": "Independent review", "ready": "Ready for your review"}
+                   "review": "Review independently", "ready": "Ready for your review"}
 # The revision phase (UIState.revision_view) that waits for the person's answer in a
 # clarification conversation (journal: revision_clarifying, then revision_clarified).
 CLARIFY_PHASES = frozenset({"clarifying"})
@@ -417,7 +417,7 @@ def revision(req: Mapping, view: Mapping, journal: Sequence[Mapping], rows: Sequ
                  "revising": f"Revising the candidate (Revision {shown}"
                              + (f", round {rnd}" if rnd > 1 else "") + ").",
                  "checks": "Running checks on the revised candidate.",
-                 "review": "Independent review of the revised candidate."}.get(
+                 "review": "Review independently of the revised candidate."}.get(
             cur, "Request received. Preparing the revision.")
         if phase == "planned" and not child:
             words = "The revision is planned. Its run starts next."

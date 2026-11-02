@@ -63,7 +63,7 @@ def group(rows: list[dict]) -> list[dict]:
             if not is_connection(e):
                 continue
             g = by.setdefault(e["route"], {"route": e["route"], "kind": e["kind"],
-                                           "anchor": f"#settings/providers/{e['route']}",
+                                           "anchor": f"#settings/models/{e['route']}",
                                            "needed_by": [], "cannot_start": [], "agents": []})
             if r["id"] not in g["agents"]:
                 g["agents"].append(r["id"])

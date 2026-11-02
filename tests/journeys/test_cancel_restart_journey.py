@@ -506,8 +506,8 @@ def _sidebar(page: Page, *ids: str) -> dict:
 
 # Custom agent and workflow persistence across a crash of the UI process. In Chrome a Careful
 # Builder (from the Builder, its own purpose and instructions, a stand-in model) is made on Agent
-# profiles and a custom workflow Careful change (Implementation with that builder, then
-# Independent review) is saved as Designer's Approve saves it. Run 1 of it ends awaiting approval; run 2 is held at
+# profiles and a custom workflow Careful change (Build with that builder, then
+# Review independently) is saved as Designer's Approve saves it. Run 1 of it ends awaiting approval; run 2 is held at
 # its first review when the UI process is killed (SIGKILL) and started again on the same port.
 # After the restart: both files on disk are byte for byte as saved (version and history
 # unchanged), and both are listed and open in their editors with the same fields; run 1's page

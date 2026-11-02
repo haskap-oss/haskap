@@ -1,3 +1,7 @@
+# harness/agents/macos_terminal.py
+# Purpose: The native macOS workflow terminal: the SDK's command parser over a private socket pair to a Seatbelt-confined host shell.
+# Used by: harness.agents.confined_terminal.
+
 """Native workflow terminal stream, reusing the SDK command parser.
 
 No host terminal devices are exposed. A private socket pair carries bytes to
@@ -23,6 +27,7 @@ from openhands.tools.terminal.terminal.terminal_session import TerminalSession
 from harness.agents.confined_terminal import ConfinedTerminalExecutor
 from harness.agents.confined_tools import CONFINED_SHELL
 from harness.runtime.confine_check import ConfinementRefused, require_confined
+from harness.runtime.run_env import subprocess_env
 
 
 class NativeStreamTerminal(SubprocessTerminal):
@@ -41,7 +46,9 @@ class NativeStreamTerminal(SubprocessTerminal):
                 stdout=slave,
                 stderr=slave,
                 cwd=self.work_dir,
-                env=env,
+                # The SDK's sanitized terminal environment, then Haskap's own credential
+                # stripping, as every other spawn gets; no Haskap tool is put on its PATH.
+                env=subprocess_env(env, harness_tools=False),
                 start_new_session=True,
                 close_fds=True,
             )

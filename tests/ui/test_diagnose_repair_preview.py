@@ -1,16 +1,16 @@
 # tests/ui/test_diagnose_repair_preview.py
-# Purpose: Checks Diagnose and repair on the Workflows page and in its graphs, in
+# Purpose: Checks Fix a bug on the Workflows page and in its graphs, in
 #   Chrome.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The Workflows page lists Diagnose and repair under "Build & Develop". Its "View
+# The Workflows page lists Fix a bug under "Build & Develop". Its "View
 # graph" draws its own machine with the transitions it executes: inspect, reproduce, the
 # reproduction run on the original, its check, repair, before and after, the original
 # tests, the repair's check, final verdict, with the loop-backs (another reproduction; a
 # repair sent back by its check or by the final verdict) and its ends; every edge's
 # condition in words, nothing faded, every title readable. Its View workflow page lists
-# the same states in the same order. A stacked plan [Diagnose and repair, Browser
-# validation, Independent review] draws the machine, the browser acceptance and the
+# the same states in the same order. A stacked plan [Fix a bug, Browser
+# validation, Review independently] draws the machine, the browser acceptance and the
 # reviewers inside the verdict, and Haskap's final checks and your decision.
 # Connections are SIMULATED; previews send no model request. Screenshots go to
 # HASKAP_TEST_SHOTS (labelled -preview).
@@ -52,7 +52,7 @@ def _e(a: str, z: str) -> str:
     return f"handoff:state:{DR}:{a}->state:{DR}:{z}"
 
 
-# At desktop and phone sizes, Diagnose and repair is under Build & Develop; its graph draws
+# At desktop and phone sizes, Fix a bug is under Build & Develop; its graph draws
 # every state, the main path, loop-backs and ends with readable titles and
 # non-overlapping labels; View workflow lists the states in the same order; no model
 # request is made.
@@ -86,11 +86,19 @@ def test_the_workflows_page_offers_it_under_build_and_its_graph_shows_its_transi
         # The cards say who acts: the builder at inspect, reproduce and repair; Haskap elsewhere.
         cards = page.js("""return [...document.querySelectorAll('#plan-graph-host .g-node[data-node^="state:"]')]
             .map(n => [n.dataset.node.split(':').pop(), (n.querySelector('.g-title') || {}).textContent || '',
-                       (n.querySelector('.g-sub') || {}).textContent || ''])""")
+                       (n.querySelector('.g-sub') || {}).textContent || '', n.getAttribute('aria-label') || ''])""")
         titles = {c[0]: (c[1], c[2]) for c in cards}
-        assert titles["run_reproduction"][0] == "Run on original", titles
-        assert titles["before_after"][0] == "Before and after", titles
-        assert titles["regression_suite"][0] == "Passing tests kept", titles
+        named = {c[0]: c[3] for c in cards}
+
+        # A card's title is its name, or as much as fits its card with "…" (the full name is in
+        # its label and in the export).
+        def says(step, name):
+            shown = titles[step][0]
+            return (shown == name or (shown.endswith("…") and name.startswith(shown[:-1]))) and name in named[step]
+
+        assert says("run_reproduction", "Run on original"), (titles, named)
+        assert says("before_after", "Before and after"), (titles, named)
+        assert says("regression_suite", "Passing tests kept"), (titles, named)
         assert all(titles[s][0] == "Builder" for s in ("inspect", "reproduce", "repair")), titles
         for r in g["read"]:
             assert r["state"] == "planned" and r["op"] >= 0.99 and r["contrast"] >= 4.5, r
@@ -115,7 +123,7 @@ def test_the_workflows_page_offers_it_under_build_and_its_graph_shows_its_transi
         page.quit()
 
 
-# A stack of Diagnose and repair, Browser validation and Independent review draws the
+# A stack of Fix a bug, Test in a browser and Review independently draws the
 # repair machine, browser acceptance, the reviewers and Haskap's checks and approval,
 # readable and without overlapping labels; no model request is made.
 @pytest.mark.parametrize("size", ["desktop"])

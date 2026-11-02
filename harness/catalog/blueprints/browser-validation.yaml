@@ -1,10 +1,10 @@
 id: browser-validation
 version: 1
 order: 40
-name: Browser validation
-short: Browser check
+name: Test in a browser
+short: Test in a browser
 purpose: "Haskap starts the application from its launch information; a browser agent then works through the acceptance criteria by using it, and asserts what it can check there."
-useful_when: "The result is something a person does in a web page: each candidate in a change, or the current application in a report. Option Also check appearance at each screen size: Haskap takes screenshots at each screen size and a visual inspector reports on appearance; those findings are advisory and block nothing (Browser validation: appearance)."
+useful_when: "The result is something a person does in a web page: each candidate in a change, or the current application in a report. Option Check appearance: Haskap takes screenshots at each screen size and a visual inspector reports on appearance; those findings are advisory and block nothing (Test in a browser)."
 workflows: [build, investigate]
 steps: [app, acceptance]
 inputs:

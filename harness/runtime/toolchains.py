@@ -459,6 +459,10 @@ def bind(binds, pnpm_too: bool = False) -> None:
     from harness.documents import runtime as doc_runtime
 
     doc_runtime.bind(binds)
+    # The offline writing and diagram tools, when installed (harness.writing).
+    from harness.writing import runtime as writing_runtime
+
+    writing_runtime.bind(binds.add_ro)
     # Haskap's own git, when setup built one (harness.runtime.own_git): Haskap's git calls in
     # the sandbox run it.
     from harness.runtime import own_git

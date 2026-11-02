@@ -103,8 +103,7 @@ def test_the_catalogue_offers_what_the_engine_runs(walk):
             # No shell or files: at most the web tools its profile declares.
             assert set(p["tool_ids"]) <= {"finish", "web_search", "fetch_url"}, p["id"]
             assert p["tools"] == "None" or p["id"] == "research", p["id"]
-    # One Builder profile, with one or two instances.
-    assert [p["id"] for p in t["profiles"] if p["role"] == "builder"] == ["builder"]
+    # The implementation Builder has one or two instances; writing profiles may share its engine role.
     assert prof["builder"]["instances"]["max"] == 2
     assert prof["builder"]["authority"] != "None", "it edits files and runs commands"
     for rid in ("reviewer-security", "reviewer-architecture"):
@@ -381,7 +380,7 @@ def _sid(walk, objective="Count a partial last page in total_pages"):
                 if s["objective"] == objective)
 
 
-# Turning on Implementation's "Write the tests first" option adds the test engineer (its
+# Turning on Build's "Write the tests first" option adds the test engineer (its
 # test-design part joins the stack) and the start summary leads with the stack's steps, "Tests
 # first" among them; the team settings dialog asks for neither a builder count nor how to
 # start the application (the workflow decides the one and each candidate says the other).
@@ -414,8 +413,8 @@ def test_team_settings_change_what_the_run_is_given(walk, tmp_path):
     asked, said, chosen, set_it, summary, stack_names = out
     assert asked == [] and not said and chosen and not set_it, out
     # The summary names the stack's workflows with the option's step among them.
-    assert stack_names.strip() == "Research → Build", out
-    assert summary.startswith("Research → Tests first → Build"), out
+    assert stack_names.strip() == "Plan a change → Build → Review independently", out
+    assert summary.startswith("Plan a change → Write tests first → Build"), out
 
 
 # The Files tab starts with files folded and unbuilt (and no Reviews heading), expands and

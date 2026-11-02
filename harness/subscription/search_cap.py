@@ -95,8 +95,8 @@ def reason(cap: int, *, refused: bool = False, run: bool = False,
 # The searches one session may start (``cap``; None: no session cap) and how many it
 # started and had stopped. ``budget`` is the run's shared searches (anything with
 # ``take()``, ``left`` and ``token``; None: the cap alone). ``gate``, set by the
-# session, is the dispatch decision asked before every search, so turning web search
-# off in Settings stops the next search of a session that was granted it.
+# session, is the dispatch decision asked before every search, so a permission revoked
+# for the run stops the next search of a session that was granted it.
 class Allowance:
     # An allowance of ``cap`` searches, with an optional shared ``budget`` and ``gate``.
     def __init__(self, cap: int | None, budget=None, gate=None) -> None:
@@ -105,8 +105,8 @@ class Allowance:
         # The dispatch decision for each search (``harness.runtime.
         # dispatch_gate``, set by the session): a callable answering why a
         # search may not be sent now ("" when it may), asked before every one,
-        # so web search turned off in Settings stops the next search of a
-        # session that was granted it. ``refusal``: its last answer.
+        # so a permission revoked for the run stops the next search of a session
+        # that was granted it. ``refusal``: its last answer.
         self.gate = gate
         self.refusal = ""
         self.started = 0

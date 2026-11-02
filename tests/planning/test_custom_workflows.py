@@ -62,8 +62,8 @@ def _problem(found: dict, field: str) -> dict:
     return got[0]
 
 
-# Returns: The Scientific investigation workflow: Evidence-based research (the Lead
-#   Researcher and its Evaluator), then Computational scientific research with the custom
+# Returns: The Scientific investigation workflow: Research from sources (the Lead
+#   Researcher and its Evaluator), then Research by computation with the custom
 #   Computational Experimenter as its investigator; the report is Haskap's.
 def _scientific(experimenter: str) -> dict:
     return {"name": "Scientific investigation", "description": "Research, then experiments.",
@@ -75,7 +75,7 @@ def _scientific(experimenter: str) -> dict:
 
 
 # Returns: The Independent implementation workflow: a custom Planner, two parallel
-#   builders, then Independent review with both reviewers and a custom Comparative
+#   builders, then Review independently with both reviewers and a custom Comparative
 #   Evaluator as coordinator; approval is Haskap's.
 def _independent(planner: str, evaluator: str) -> dict:
     return {"name": "Independent implementation",
@@ -230,7 +230,8 @@ def test_agent_without_a_model_blocks_the_run_not_the_save(team):
 def test_dependencies_are_required(team):
     p = _problem(_check({"name": "Review only", "stages": [{"workflow": "independent-review"}]}),
                  "stages[0].workflow")
-    assert p["message"].startswith("Needs Implementation or Implementation with helpers:")
+    assert p["message"].startswith("Needs Build")
+    assert "Build" in p["message"] and "Build" in p["message"]
 
 
 # Required inputs: what the task must name, and what a custom agent expects that no earlier
@@ -243,7 +244,7 @@ def test_required_inputs_are_noted(team):
         in found["notes"]
     found = _check({"name": "Refine", "stages": [{"workflow": "quality-refinement"},
                                                  {"workflow": "independent-review"}]})
-    assert any(n.startswith("Quality refinement needs a rubric") for n in found["notes"])
+    assert any(n.startswith("Refine against a rubric needs a rubric") for n in found["notes"])
 
 
 # Output compatibility: a stage whose output the next cannot take is refused with why.
@@ -261,8 +262,7 @@ def test_connectivity(team):
     for gone, words in (("user-journey", ("Haskap no longer has the Simulated user journey "
                                           "workflow.")),
                         ("visual-review", ("Visual assessment is no longer a workflow of its own: "
-                                           "choose Browser validation with Also check appearance "
-                                           "at each screen size."))):
+                                           "choose Test in a browser with Check appearance."))):
         p = _problem(_check({"name": "Journey", "stages": [
             {"workflow": "implement"}, {"workflow": gone},
             {"workflow": "independent-review"}]}), "stages[1].workflow")
@@ -271,8 +271,8 @@ def test_connectivity(team):
                                         {"workflow": "independent-review"}],
            "connections": [[0, 1], [0, 2]]}
     p = _problem(_check(rec), "connections[1]")
-    assert p["message"] == ("Stage 1 hands nothing to stage 3: Independent review does not use "
-                            "what Research and preparation makes.")
+    assert p["message"] == ("Stage 1 hands nothing to stage 3: Review independently does not use "
+                            "what Plan a change makes.")
     assert p["fix"]["record"]["connections"] == [[0, 1]]
     assert _check(p["fix"]["record"])["ok"]
 
@@ -351,7 +351,7 @@ def test_out_of_order_stages_are_refused_with_a_fix(team):
                                            {"workflow": "prepare", "purpose": "Plan."}]}
     found = _check(rec)
     p = _problem(found, "stages[0].workflow")
-    assert p["message"] == "Independent review runs after Implementation: it uses its candidate."
+    assert p["message"] == "Review independently runs after Build: it uses its candidate."
     assert p["fix"]["label"] == "Put in run order" and p["fix"]["order"] == [2, 1, 0]
     fixed = p["fix"]["record"]
     assert [s["workflow"] for s in fixed["stages"]] == ["prepare", "implement",
@@ -386,7 +386,7 @@ def test_lead_places_report_and_lead_variants(team):
     assert not [p for p in _check(rec)["problems"] if p["field"] == "stages[0].agents.research"]
     rec["stages"][0]["agents"] = {"research": "research"}
     p = _problem(_check(rec), "stages[0].agents.research")
-    assert p["message"] == "Evidence-based research runs this role as Lead Researcher."
+    assert p["message"] == "Research from sources runs this role as Lead Researcher."
     assert _check(p["fix"]["record"])["ok"]
 
     doc = _agent("Report Writer", "documentation", team)
@@ -400,8 +400,8 @@ def test_lead_places_report_and_lead_variants(team):
                                      {"workflow": "implement", "agents": {"builder": "lead-builder"}},
                                      {"workflow": "independent-review"}]}
     p = _problem(_check(rec), "stages[1].agents.builder")
-    assert p["message"] == ("A Lead Builder runs with Implementation's Use helpers option. Turn "
-                            "it on for this stage.")
+    assert p["message"] == ("A Lead Builder runs with Build's How builders work = As a team. "
+                            "Select it for this stage.")
     assert p["fix"]["record"]["stages"][1]["workflow"] == "implement-delegated"
 
 
@@ -411,7 +411,7 @@ def test_unknown_and_repeated_workflows(team):
                                        {"workflow": "implement"},
                                        {"workflow": "independent-review"}]}
     p = _problem(_check(rec), "stages[2].workflow")
-    assert p["message"] == "Implementation is in stages 2 and 3; a workflow runs once."
+    assert p["message"] == "Build is in stages 2 and 3; a workflow runs once."
     assert _check(p["fix"]["record"])["ok"]
     p = _problem(_check({"name": "Odd", "stages": [{"workflow": "teleport"}]}),
                  "stages[0].workflow")
@@ -493,8 +493,8 @@ def test_users_planner_lines_and_stale_plans(team):
     with pytest.raises(custom.AgentInUse):
         custom.delete(judge)
     lines = cw.planner_lines(config=tw.config(), config_path=CFG)
-    assert lines == [(f'{a.id} "Independent implementation": Research → Build (2 builders) → '
-                      "Review.")]
+    assert lines == [(f'{a.id} "Independent implementation": Plan a change → Build (2 builders) → '
+                      "Review independently.")]
     params = cw.to_parameters(a, tw.config())
     stale = run_build.stale_snapshot
     assert params["custom_workflow"]["version"] == 1 and stale({"parameters": params}) == []
@@ -664,8 +664,8 @@ def test_each_agent_step_rule_says_what_to_do(team, monkeypatch):
         (_steps(_step("s1", "builder"), _step("s2", "builder", **{"with": "s1"})),
          "stages[1].with", "At most one of the steps that run at once changes files."),
         (_steps(_step("s1", "research"), {"workflow": "implement"}), "stages[1].workflow",
-         ("Implementation runs as Haskap's build workflow, which does not run with agent steps "
-          "in one run. Use Long-horizon project (it builds from a plan) or an agent step that "
+         ("Build runs as Haskap's build workflow, which does not run with agent steps "
+          "in one run. Use Build in milestones (it builds from a plan) or an agent step that "
           "changes files.")),
         (_steps(_step("s1", "research"), {"workflow": "evidence-research"},
                 _step("s2", "research")), "stages[1].workflow",
@@ -675,7 +675,7 @@ def test_each_agent_step_rule_says_what_to_do(team, monkeypatch):
                 _step("s1", "research", inputs=[{"kind": "cad-model",
                                                  "from": "evidence-research"}])),
          "stages[1].inputs[0].kind",
-         ("Research needs a CAD model; Evidence-based research only makes a sourced report. "
+         ("Research needs a CAD model; Research from sources only makes a sourced report. "
           "Choose what it makes, or take the input from a step.")),
         ({**_steps(_step("s1", "builder")), "settings": {"approval": "skip"}},
          "settings.approval",
@@ -746,10 +746,10 @@ def _passing_judge():
     return judge
 
 
-# Whole workflows and agent steps in one workflow: Research and preparation runs first, its
+# Whole workflows and agent steps in one workflow: Plan a change runs first, its
 # plan is handed to a custom agent's step that takes it as a document (by the hand-off
 # contract, said in the step's brief as data), and the change the step makes goes through
-# Independent review and Haskap's final checks. The plan is compiled and run as recorded.
+# Review independently and Haskap's final checks. The plan is compiled and run as recorded.
 def test_a_research_block_hands_its_plan_to_an_agent_step_before_review(team, tmp_path):
     import asyncio
 
@@ -796,8 +796,8 @@ def test_a_research_block_hands_its_plan_to_an_agent_step_before_review(team, tm
 
 
 # Agent steps before a whole workflow: a custom agent's step writes a plan as a document,
-# and Long-horizon project (the workflow that builds from a plan) is handed it through its
-# plan contract and builds from it; Haskap's checks verify what it builds. (Implementation,
+# and Build in milestones (the workflow that builds from a plan) is handed it through its
+# plan contract and builds from it; Haskap's checks verify what it builds. (Build,
 # the build workflow, does not run with agent steps: refused with why in the rule test.)
 def test_an_agent_step_hands_its_plan_to_a_long_horizon_block(team, tmp_path):
     import asyncio
@@ -905,7 +905,7 @@ def test_the_run_says_its_steps_by_the_workflows_name(team, tmp_path):
     params = cw.to_parameters(cw.get(wf.id), tw.config())
     definition = d.validate(v4.canonical(params, tw.config(), CFG), tw.config(), CFG)
     names = [c["name"] for c in stack_mod.selected_of(definition)["components"]]
-    assert names == ["Bracket maker", "Independent review"], names
+    assert names == ["Bracket maker", "Review independently"], names
 
 
 # A step that runs on a condition and declares what it makes (or takes) is judged by its own place:
@@ -993,3 +993,17 @@ def test_two_steps_at_once_are_two_calls_on_the_page(tmp_path):
     calls = [x for x in view["execution"]["executions"] if x.get("role") == "rnd_compare"]
     assert [(x["state"], bool(x.get("superseded"))) for x in calls] == \
         [("completed", False), ("completed", False)], calls
+
+
+def test_person_step_requires_an_earlier_viewable_input(team):
+    writer = _agent("Writer", "documentation", team, outputs=["document"])
+    write = _step("s1", writer, outputs=[{"kind": "document"}])
+    found = _check(_steps({"type": "human", "id": "s1"}))
+    assert any(p["field"] == "stages[0].inputs" for p in found["problems"])
+
+    missing = _steps(write, {"type": "human", "id": "s2", "of": "later"})
+    found = _check(missing)
+    assert any(p["field"] == "stages[1].of" for p in found["problems"])
+
+    valid = _check(_steps(write, {"type": "human", "id": "s2", "of": "s1"}))
+    assert not [p for p in valid["problems"] if p["field"].startswith("stages[1]")], valid["problems"]

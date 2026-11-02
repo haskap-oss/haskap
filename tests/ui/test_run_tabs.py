@@ -367,7 +367,7 @@ def test_an_old_changes_address_opens_the_approve_tab(tabs_ui, tmp_path):
         page.close()
     assert got["hash"] == "#run/run-1/approve" and got["selected"] == "tab-approve", got
     assert got["shown"] == ["panel-approve"], got
-    assert got["tabs"] == ["tab-activity", "tab-files", "tab-review", "tab-approve", "tab-graph"], got
+    assert got["tabs"] == ["tab-activity", "tab-board", "tab-files", "tab-review", "tab-approve", "tab-graph"], got
 
 
 # A finished run with a candidate and nothing to approve (its final checks sent it back)
@@ -401,7 +401,7 @@ def test_a_run_with_nothing_to_approve_has_no_approve_tab(tabs_ui, tmp_path):
         page.close()
     for tail, got in seen.items():
         assert got["hash"] == "#run/run-2/files" and got["selected"] == "tab-files", (tail, got)
-        assert got["tabs"] == ["tab-activity", "tab-files", "tab-review", "tab-graph"], (tail, got)
+        assert got["tabs"] == ["tab-activity", "tab-board", "tab-files", "tab-review", "tab-graph"], (tail, got)
         assert got["approve"] == [False, 0] and "Files" in got["files"], (tail, got)  # the screen-reader heading
 
 
@@ -636,10 +636,11 @@ def test_routes_tablist_and_links_between_tabs(tabs_ui, tmp_path):
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert [t[1] for t in got["tabs"]] == ["Activity", "Files", "Review", "Approve", "Graph"], got["tabs"]
-    assert [t[2] for t in got["tabs"]] == ["panel-activity", "panel-files", "panel-review", "panel-approve", "panel-graph"]
-    assert got["panels"] == [["panel-activity", True], ["panel-files", True], ["panel-review", True],
-                             ["panel-approve", False], ["panel-graph", True]]
+    assert [t[1] for t in got["tabs"]] == ["Activity", "Board", "Files", "Review", "Approve", "Graph"], got["tabs"]
+    assert [t[2] for t in got["tabs"]] == ["panel-activity", "panel-board", "panel-files", "panel-review",
+                                          "panel-approve", "panel-graph"]
+    assert got["panels"] == [["panel-activity", True], ["panel-board", True], ["panel-files", True],
+                             ["panel-review", True], ["panel-approve", False], ["panel-graph", True]]
     assert got["toReview"] == ["#run/run-1/review", False, "tab-review"], got
     assert got["left"] == ["#run/run-1/files", "tab-files"], got
     assert got["ref"] == "review:2:architecture_reviewer", got

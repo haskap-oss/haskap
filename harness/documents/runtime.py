@@ -7,7 +7,8 @@
 # The readers are part of every installation: ./setup.sh installs them as it installs the other
 # pinned toolchains. config/toolchains.yaml pins them (section documents, naming a hash-pinned
 # requirement file); harness.documents.install puts them into install_root()/documents-<digest>
-# /readers, where digest covers the section and that file, so a changed pin is a new folder. A
+# /readers, where digest covers the section, requirement file and licence policy, so a change
+# makes a new folder. A
 # folder counts only when its .haskap-sha256 marker equals the digest (the installer writes it
 # last). The readers are pure Python and run on the interpreter Haskap runs on (driver.py
 # adds the folder to its path); Word, OpenDocument and CSV files, queries and charts use only
@@ -54,10 +55,11 @@ def digest(decl: dict | None = None) -> str:
 
     decl = declared() if decl is None else decl
     h = hashlib.sha256(json.dumps({"layout": LAYOUT, "documents": decl}, sort_keys=True).encode())
-    try:
-        h.update((harness_root() / str(decl.get("readers") or "")).read_bytes())
-    except OSError:
-        h.update(b"")
+    for rel in (decl.get("readers"), decl.get("licence_policy")):
+        try:
+            h.update((harness_root() / str(rel or "")).read_bytes())
+        except OSError:
+            h.update(b"")
     return h.hexdigest()
 
 

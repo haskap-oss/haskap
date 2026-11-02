@@ -496,7 +496,7 @@ def test_an_agent_is_called_by_its_catalogue_name_everywhere():
     for pid, prof in cat.profiles.items():
         if pid in ap.BY_ID and prof.role in reader.ROLE_NAME and ap.BY_ID[pid].role == prof.role \
                 and not ap.BY_ID[pid].lead:
-            assert reader.ROLE_NAME[prof.role] == prof.name, pid
+            assert reader.profile_name_table().get(pid, reader.ROLE_NAME[prof.role]) == prof.name, pid
     te = cat.profiles["test-engineer"].name
     assert policy.ROLE_WORDS["test_engineer"] == te
     assert troubleshooting.SLOT_NAMES["test-engineer"] == te

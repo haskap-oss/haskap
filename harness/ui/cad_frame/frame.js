@@ -24,6 +24,14 @@ addEventListener("message", e => {
       const el = document.getElementById("cad"); el.textContent = "";
       const s = size();
       api = start(el, m.shapes, ...s);
+      let down = null;
+      el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+      el.addEventListener('pointerup', e => {
+        if (!down || e.button !== 0 || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+        const rect = el.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
+        say({type: 'pick', ray: api.ray(x, y), state: api.state(),
+             additive: e.ctrlKey || e.metaKey || e.shiftKey});
+      });
       drawn = String(s);
       requestAnimationFrame(fit);
       say({type: "ready", parts: api.parts(), state: api.state()});

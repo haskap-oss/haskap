@@ -1536,6 +1536,10 @@ class Hooks:
             report += _research_section(approaches, self.run_dir)
         path = self.run_dir / "report.md"
         path.write_text(report, encoding="utf-8")
+        from harness.record import artifacts
+
+        artifacts.record(self.run_dir, name="report.md", kind="report", step="investigation",
+                         store="report.md", agent="Haskap", final=True)
         self.audit.record(events.InvestigationReport(
             ticket_id=ticket.id, revision=revision, path="report.md",
             stages=[r.stage for r in results]))

@@ -155,7 +155,8 @@ def loop_parts(cid: str) -> tuple[str, int] | None:
 #   anything approves). ids: the names its records use. reviewed: the commits its reviews in
 #   the gate's round examined (`scrub_verified`). commit and tree: a taken-up candidate's
 #   recorded ones; otherwise (built, or none on record) the single commit its reviews
-#   examined (tree only when exactly one is recorded for it), "" when none or several
+#   examined (tree only when exactly one is recorded for it), or for a gate recorded with
+#   reviewed false (no shared code review) the ones the gate names; "" when none or several
 #   (unknown). base_sha is the first `working_copy` record's.
 def judged(raw: Sequence[Mapping]) -> dict:
     gates = [e for e in raw if e.get("event") == "gate"]
@@ -191,6 +192,9 @@ def judged(raw: Sequence[Mapping]) -> dict:
         commit = reviewed[0]
         trees = {str(e.get("tree") or "") for e in scrubs if e.get("commit") == commit} - {""}
         tree = trees.pop() if len(trees) == 1 else ""
+    elif how != "taken_up" and gate.get("reviewed") is False and gate.get("commit"):
+        # A candidate whose kinds declare no shared code review: its gate names it.
+        commit, tree = str(gate["commit"]), str(gate.get("tree") or "")
     return {"round": rnd, "branch": str(taken.get("branch")) if taken else branch,
             "candidate_id": cid, "ids": sorted(ids), "commit": commit, "tree": tree,
             "diff_sha256": diff,

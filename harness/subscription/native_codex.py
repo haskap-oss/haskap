@@ -1,3 +1,7 @@
+# harness/subscription/native_codex.py
+# Purpose: Publisher-verified macOS Codex for Haskap's own OpenAI OAuth sessions, never the user's Codex CLI configuration.
+# Used by: harness.providers.accounts, harness.providers.availability, harness.providers.connections, harness.subscription.codex_runtime.
+
 """Publisher-verified macOS Codex for canonical Haskap OAuth sessions.
 
 This adapter never imports the user's Codex CLI auth/configuration. The existing

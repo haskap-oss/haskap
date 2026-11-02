@@ -251,7 +251,7 @@ def test_the_task_planners_proposed_hierarchy_shapes_the_team_with_the_saved_mod
     assert GPT2 not in json.dumps(get(ui, "/api/setup?session=" + sid)["recommendation"])
 
 
-# Checks that the page's stack says Implementation's Use helpers option: with the Task
+# Checks that the page's stack says Build's Use helpers option: with the Task
 # Planner's Lead Builder proposed, a stack naming the plain implementation runs without the lead
 # (it is not put back), and one naming the delegated part runs with it.
 def test_the_page_s_stack_turns_use_helpers_off_and_on(ui, connected):

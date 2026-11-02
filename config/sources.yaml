@@ -1,0 +1,33 @@
+# Known-source registry. A digest of "unverified" cannot establish publisher provenance;
+# every actual download is recorded and checked before a matching offline cache is used.
+# The Oxford SHA-256 values below were computed locally
+# from bytes verified against all 387 publisher-recommended torrent pieces;
+# they are not Oxford-published checksums.
+sources:
+  - id: oxford-iiit-pet
+    name: Oxford-IIIT Pet Dataset
+    kind: dataset
+    url: https://thor.robots.ox.ac.uk/~vgg/data/pets/images.tar.gz
+    sha256: 67195c5e1c01f1ab5f9b6a5d22b8c27a580d896ece458917e61d459337fa318d
+    licence: CC BY-SA 4.0; copyright remains with the original image owners
+    terms_url: https://www.robots.ox.ac.uk/~vgg/data/pets/
+    max_bytes: 900000000
+    hosts: [thor.robots.ox.ac.uk]
+  - id: oxford-iiit-pet-annotations
+    name: Oxford-IIIT Pet Dataset Annotations
+    kind: dataset
+    url: https://thor.robots.ox.ac.uk/~vgg/data/pets/annotations.tar.gz
+    sha256: 52425fb6de5c424942b7626b428656fcbd798db970a937df61750c0f1d358e91
+    licence: CC BY-SA 4.0; copyright remains with the original image owners
+    terms_url: https://www.robots.ox.ac.uk/~vgg/data/pets/
+    max_bytes: 25000000
+    hosts: [thor.robots.ox.ac.uk]
+  - id: elsarticle-harvard-template
+    name: elsarticle Harvard-style LaTeX template
+    kind: template
+    url: https://mirrors.ctan.org/macros/latex/contrib/elsarticle/elsarticle-template-harv.tex
+    sha256: unverified
+    licence: LPPL 1.3c
+    terms_url: https://ctan.org/pkg/elsarticle
+    max_bytes: 1000000
+    hosts: [mirrors.ctan.org]

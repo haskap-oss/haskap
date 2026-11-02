@@ -62,13 +62,15 @@ def _toolchains(tmp_path: Path, monkeypatch, without: tuple[str, ...] = ()) -> N
 CARD = """return Object.fromEntries(%s.map(id => {
   const c = document.getElementById('route-' + id);
   const btn = c && c.querySelector('button.primary');
+  const v = document.getElementById('runtime-version-' + id);
   return [id, {setup: !!document.getElementById('runtime-' + id), text: c ? c.innerText : '',
+               version: v ? v.innerText.trim() : '',
                signin: btn ? {label: btn.innerText.trim(), disabled: btn.disabled} : null}];
 }))"""
 
 
 # Waits for the Kimi Code card and returns, per runtime route, whether its setup
-# message is drawn, its text and its sign-in button's label and state.
+# message is drawn, its text, its installed-version line and its sign-in button's label and state.
 def _cards(page) -> dict:
     page.js("await until(() => document.getElementById('route-kimi-code')); return 1")
     return page.js(CARD % json.dumps(list(RUNTIME_ROUTES)))
@@ -82,8 +84,8 @@ def _listing(journey) -> dict:
 
 
 # With every runtime installed: the listing says installed and not connected,
-# and no card shows a setup message, setup command, path or version; the
-# ChatGPT and Kimi Code sign-ins are enabled.
+# no card shows a setup message, setup command or path, each names its installed
+# CLI's version, and the ChatGPT and Kimi Code sign-ins are enabled.
 @needs_runtimes
 def test_installed_runtimes_leave_no_setup_text_on_any_card(journey, tmp_path, monkeypatch):
     _toolchains(tmp_path, monkeypatch)
@@ -99,12 +101,16 @@ def test_installed_runtimes_leave_no_setup_text_on_any_card(journey, tmp_path, m
         assert not page.errors, page.errors
     finally:
         page.close()
+    codex = toolchains.declared()["codex"]["version"]
     for rid in RUNTIME_ROUTES:
         card = seen[rid]
         assert card["setup"] is False, rid
-        # No installation instructions, paths or versions on a card.
-        for technical in ("setup.sh", "install", "/home/", "toolchains", toolchains.declared()["codex"]["version"]):
+        # No installation instructions or paths on a card; the installed CLI's own version is
+        # one quiet line ("Installed: Codex CLI 0.x.y."), apart from any model identifier.
+        for technical in ("setup.sh", "./setup", "/home/", "toolchains"):
             assert technical not in card["text"], (rid, technical)
+        assert card["version"].startswith("Installed: ") and card["version"].endswith("."), (rid, card)
+    assert seen["chatgpt"]["version"] == f"Installed: Codex CLI {codex}."
     assert seen["chatgpt"]["signin"] == {"label": "Continue with ChatGPT", "disabled": False}
     assert seen["kimi-code"]["signin"]["disabled"] is False
 

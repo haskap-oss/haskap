@@ -12,7 +12,7 @@ Use for: heat sinks, cooling fins, grilles, combs, card guides, dividers, louvre
 - A sketch alternative for straight fins: one comb-shaped outline extruded once (fast).
 
 ```python
-from smlibpy import *
+from build123d import *
 
 PARAMS = dict(base_l=60.0, base_w=50.0, base_t=4.0, fin_n=9, fin_t=1.6, fin_h=22.0,
               hole_d=3.2, hole_margin=5.0)
@@ -22,11 +22,11 @@ UNITS = "mm"
 base = Box(P["base_l"], P["base_w"], P["base_t"], align=(Align.CENTER, Align.CENTER, Align.MIN))
 pitch = (P["base_w"] - P["fin_t"]) / (P["fin_n"] - 1)
 fin = Box(P["base_l"] - 2 * P["hole_margin"] - 2 * P["hole_d"], P["fin_t"], P["fin_h"] + 0.2,
-          align=(Align.CENTER, Align.CENTER, Align.MIN)).translate(0, 0, P["base_t"] - 0.2)
+          align=(Align.CENTER, Align.CENTER, Align.MIN)).translate((0, 0, P["base_t"] - 0.2))
 sink = base + GridLocations(1, pitch, 1, P["fin_n"]) * fin
 hx = P["base_l"] / 2 - P["hole_margin"]
 sink -= GridLocations(2 * hx, P["base_w"] - 2 * P["hole_margin"], 2, 2) * Cylinder(P["hole_d"] / 2, 4 * P["base_t"])
-sink = sink.named("heatsink")
+sink.label = "heatsink"
 
 print("fin pitch", round(pitch, 3), "gap", round(pitch - P["fin_t"], 3))
 PARTS = [sink]

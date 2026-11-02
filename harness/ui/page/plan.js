@@ -21,6 +21,10 @@ const PLAN_CSS = `
 .plan-card .plan-hd{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px}
 .plan-card .plan-hd h2{margin:0;font-size:15px;font-weight:600}
 .plan-card .plan-hd .ctx-used{margin-top:0}
+.plan-options{border:1px solid var(--line);border-radius:var(--r-box);padding:10px 12px;display:grid;gap:8px;min-width:0}
+.plan-option{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:baseline;padding:6px;border-radius:var(--r-ctl)}
+.plan-option:has(input:checked){background:var(--accent-soft)}.plan-option.unavailable{opacity:.6}
+.plan-option .dim,.plan-option .warn-note{grid-column:2;font-size:12.5px}
 .plan-card .plan-facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin:0;font-size:14px}
 .plan-card .plan-facts dt{color:var(--dim)}
 .plan-card .plan-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -104,6 +108,33 @@ function planGoal(f){
   return one && !one.endsWith('…') ? one + '.' : one;
 }
 
+function planOptionsView(current){
+  const v = current.view(), options = (((v.setup || {}).recommendation || {}).options) || [];
+  if (options.length < 2) return null;
+  const box = el('fieldset', 'plan-options'); box.dataset.part = 'plan-options';
+  box.append(el('legend', null, 'Choose a plan'));
+  const chosen = (v.params || {}).chosen_plan_option;
+  for (const [i, option] of options.entries()) {
+    const label = el('label', 'plan-option'); label.dataset.option = String(i);
+    const input = el('input'); input.type = 'radio'; input.name = 'plan-option'; input.value = String(i);
+    input.checked = i === chosen || (chosen == null && !!option.recommended);
+    input.disabled = option.affordable === false;
+    input.onchange = () => current.chooseOption(i);
+    label.append(input, el('b', null, option.title || 'Plan ' + (i + 1)));
+    if (option.recommended) label.append(el('span', 'agent-tag', 'Recommended'));
+    if (option.affordable === false) label.classList.add('unavailable');
+    if (option.when) label.append(el('span', 'dim', ' ' + option.when));
+    const estimate = option.estimate || {}, expected = estimate.expected_requests ?? estimate.expected;
+    if (expected != null) label.append(el('span', 'dim', ' · about ' + Math.ceil(expected) + ' requests'));
+    label.append(el('span', 'dim', ' · Time isn’t estimated.'));
+    for (const give of option.giveups || []) label.append(el('span', 'dim', ' · Gives up: ' + give));
+    const reason = option.reason || option.unaffordable_reason;
+    if (reason) label.append(el('span', 'warn-note', ' ' + reason));
+    box.append(label);
+  }
+  return box;
+}
+
 // Fills card node for conversation s: header (with the project context the plan used, once), the
 // facts, the visible decisions, Start run · Adjust plan · Plan details, and the folded agents,
 // models and settings (a setupPanel).
@@ -162,10 +193,15 @@ async function buildPlanCard(s, node){
   const inner = el('div', 'page'); more.append(inner);
 
   const current = await setupPanel(inner, s, t.sha256 || '', {visible: decisions, reveal: () => { more.open = true; }});
+  const optionView = planOptionsView(current); if (optionView) node.append(optionView);
   loading.remove();
   const rl = planRequestLimit('plan-request-limit', sid, t.sha256 || '', current, {plain: true});
   const res = el('div', 'plan-res-lines');
   resDd.append(rl, res);
+  let categories = (typeof libData !== 'undefined' && libData && libData.categories) || [];
+  if (!categories.length && typeof libraryData === 'function') {
+    try { categories = (await libraryData()).categories || []; } catch { categories = []; }
+  }
   // Draws the facts the check gives (steps, workflow, resources, Haskap's notes) again.
   const draw = () => {
     const v = current.view(), pl = v.plan || {}, p = v.params || {}, st = v.setup || {};
@@ -182,7 +218,7 @@ async function buildPlanCard(s, node){
     // Haskap's own workflow made agent by agent is never "My workflow" (its parameters mark it builtin).
     const mineP = p.custom_workflow && !p.custom_workflow.builtin ? p.custom_workflow : null;
     const rec = st.recommendation || s.recommendation || {}, cw = mineP || rec.custom_workflow || null;
-    // A workflow made agent by agent the Task Planner proposed (Haskap's own, such as CAD design,
+    // A workflow made agent by agent the Task Planner proposed (Haskap's own, such as Design a CAD part,
     // or its own steps): its name; the steps above name each agent.
     const comp = st.composed || rec.composed || (s.recommendation || {}).composed || null;
     // One of the person's own workflows: "My workflow: <name>", run as they saved it.
@@ -190,7 +226,12 @@ async function buildPlanCard(s, node){
       mine.append(el('b', null, 'My workflow: '), cw.name || cw.id); flowDd.append(mine); }
     else if (comp && comp.name) { const c = el('span', null, comp.name); c.dataset.part = 'composed-workflow';
       flowDd.append(c); }
-    else flowDd.append(typeof stackNamesOf === 'function' ? stackNamesOf(p.stack || [], st.stack_view) : (p.stack || []).join(', '));
+    else {
+      const names = typeof stackNamesOf === 'function' ? stackNamesOf(p.stack || [], st.stack_view) : (p.stack || []).join(', ');
+      const grouped = typeof workflowCategoryLine === 'function'
+        ? workflowCategoryLine(p.stack || [], categories, id => stackNamesOf([id], st.stack_view)) : '';
+      flowDd.append(grouped || names);
+    }
     if (p.builders > 1) flowDd.append(' · ' + p.builders + ' builders');
     const g = el('button', 'link small', 'View graph'); g.type = 'button'; g.id = 'plan-graph';
     g.onclick = () => current.graph(g); flowDd.append(' · ', g);

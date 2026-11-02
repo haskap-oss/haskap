@@ -89,7 +89,7 @@ function descendants(node, predicate) {
 let checks = 0;
 for (let which = 0; which < 3; which++) {
   const {context, nodes, document} = fixture();
-  vm.runInContext(actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context);
+  vm.runInContext(actualFunction('brandLogoUrl') + '\n' + actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context);
   context.renderWelcome();
   const ideas = descendants(nodes.thread, x => x.dataset.part === 'prompt-ideas')[0];
   assert(ideas); assert.equal(ideas.children[0].children.length, 3);
@@ -108,14 +108,14 @@ for (let which = 0; which < 3; which++) {
 {
   const {context, nodes, Element} = fixture();
   context.designerNewInLine = () => new Element('div');
-  vm.runInContext(actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context); context.renderWelcome();
+  vm.runInContext(actualFunction('brandLogoUrl') + '\n' + actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context); context.renderWelcome();
   assert.equal(descendants(nodes.thread, x => x.dataset.part === 'prompt-ideas').length, 0); checks++;
 }
 
 {
   const {context, nodes} = fixture();
   context.document.body.dataset.brandLogo = 'christmas';
-  vm.runInContext(actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context); context.renderWelcome();
+  vm.runInContext(actualFunction('brandLogoUrl') + '\n' + actualFunction('welcomeIdeas') + '\n' + actualFunction('renderWelcome'), context); context.renderWelcome();
   assert.equal(descendants(nodes.thread, x => x.className === 'welcome-logo')[0].src, '/assets/logo-christmas.png');
   const ideas = descendants(nodes.thread, x => x.dataset.part === 'prompt-ideas')[0];
   const list = ideas.children[0], more = ideas.children[1], labels = new Set();
@@ -124,6 +124,11 @@ for (let which = 0; which < 3; which++) {
     more.onclick();
   }
   assert.equal(labels.size, 12);
+  // The page does not assume every interaction is workflow building: one workflow idea
+  // among planning, debugging, research, implementation and review ones.
+  assert.equal([...labels].filter(x => x.toLowerCase().includes('workflow')).length, 1);
+  assert([...labels].some(x => x.toLowerCase().includes('research')));
+  assert([...labels].some(x => x.toLowerCase().includes('bug')));
   const first = list.children[0]; ideas.refreshIdeas(); assert.equal(list.children[0], first, 'poll preserves idea controls/focus');
   context.meta.repo_chosen = true; ideas.refreshIdeas(); list.children[0].onclick();
   assert(nodes.input.value.includes('First inspect the selected repository.'));
@@ -238,6 +243,36 @@ function drawerFixture() {
   const row=context.profileRow({id:'example',name:'Example',purpose:'A profile with no model.'});
   const state=descendants(row,x=>x.classList.contains('ar-state'))[0];
   assert(state.classList.contains('unset'));assert(!state.classList.contains('empty'));assert.equal(state.textContent,'Not set');checks++;
+  // The state pill and the chevron are one trailing group, whatever the pill's words.
+  const end=descendants(row,x=>x.classList.contains('ar-end'))[0];
+  assert(end);assert.equal(end.children.length,2);
+  assert(end.children[0].classList.contains('ar-state'));
+  assert(end.children[1].classList.contains('ar-go'));
+  assert.equal(row.children[0].children.length,3, 'who, route and the trailing group');
+  checks++;
+}
+
+{
+  // The conversation's two sides: the person's message is a compact bubble with no avatar
+  // (their side is named for a screen reader only); a system note keeps the harness mark.
+  const {context, Element} = fixture();
+  Object.assign(context, {WHO: {human: 'You', spec: 'Haskap', system: 'Haskap'},
+    specAvatar: () => new Element('div')});
+  vm.runInContext(actualFunction('bubble'), context);
+  const mine = context.bubble({who: 'human', text: 'Fix the pagination.'});
+  assert.equal(mine.className, 'msg me'); assert.equal(mine.dataset.who, 'person');
+  assert.equal(mine.children.filter(c => c.dataset && c.dataset.part === 'avatar').length, 0,
+    'no left-side You avatar');
+  const body = mine.children[mine.children.length - 1];
+  assert.equal(body.className, 'body');
+  assert.equal(body.children[0].className, 'who sr-only');
+  assert.equal(body.children[0].dataset.part, 'author');
+  assert.equal(body.children[1].className, 'txt');
+  assert.equal(body.children[1].textContent, 'Fix the pagination.');
+  const sys = context.bubble({who: 'system', text: 'Run started.'});
+  assert.equal(sys.className, 'msg sys note');
+  assert.equal(sys.children.filter(c => c.dataset && c.dataset.part === 'avatar').length, 1);
+  checks++;
 }
 
 (async () => {

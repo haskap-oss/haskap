@@ -91,7 +91,7 @@ def test_workflow_routes(ui):
     wid = cw.create(edited, config=ui["config"], config_path=tw.CONFIG).id
     status, got = call(ui, "GET", f"/api/custom/workflows/{wid}")
     assert status == 200 and got["workflow"]["version"] == 1
-    assert got["workflow"]["line"] == "Research → Build (2 builders) → Review"
+    assert got["workflow"]["line"] == "Plan a change → Build (2 builders) → Review independently"
     assert call(ui, "PUT", f"/api/custom/workflows/{wid}", PLAIN)[0] == 404
     assert cw.get(wid).version == 1
     status, got = call(ui, "POST", f"/api/custom/workflows/{wid}/rename", {"name": "Two builders"})
@@ -118,7 +118,7 @@ def test_preview(ui):
     assert status == 200 and graph["title"] == "Plain change", graph
     assert graph.get("nodes")
     status, got = call(ui, "POST", "/api/plan/graph", {"custom_workflow": backwards})
-    assert status == 422 and "Independent review runs after Implementation" in got["error"]
+    assert status == 422 and "Review independently runs after Build" in got["error"]
     assert cw.listing()["workflows"] == {}
 
 
@@ -251,3 +251,69 @@ def test_routes_need_the_session(ui):
                          ("POST", "/api/custom/import")):
         status, _ = call(ui, method, path, {} if method == "POST" else None, session=False)
         assert status in (401, 403), (method, path, status)
+
+
+# Custom arrangement lives only in its sidecar: new and duplicated workflows are Uncategorized,
+# category order and collapsed state persist, unsupported rows stay separate, deleting a category
+# keeps its workflows, and deleting a workflow prunes it. No arrangement changes export or history.
+def test_workflow_arrangement_routes(ui):
+    from harness.workflow import workflow_arrangement as arrangement
+
+    a = cw.create({**PLAIN, "name": "First"}, config=ui["config"], config_path=tw.CONFIG)
+    b = cw.create({**PLAIN, "name": "Second"}, config=ui["config"], config_path=tw.CONFIG)
+    original = cw.get(a.id).dump()
+    exported = cw.export_workflow(a.id)
+    status, got = call(ui, "GET", "/api/custom/workflows")
+    assert status == 200 and got["uncategorized"] == [a.id, b.id]
+    assert got["categories"] == [] and got["category_problem"] == ""
+
+    status, got = call(ui, "POST", "/api/custom/workflow-categories",
+                       {"name": "  Research\n   notes "})
+    assert status == 200 and got["category"]["name"] == "Research notes"
+    cid = got["category"]["id"]
+    assert arrangement.CATEGORY_ID_RE.fullmatch(cid)
+    assert call(ui, "POST", "/api/custom/workflow-categories", {"name": " research NOTES "})[0] == 422
+    assert call(ui, "POST", "/api/custom/workflow-categories", {"name": " "})[0] == 422
+    for wid in (a.id, b.id):
+        assert call(ui, "POST", f"/api/custom/workflows/{wid}/move", {"category_id": cid})[0] == 200
+    assert call(ui, "POST", f"/api/custom/workflows/{a.id}/move", {})[0] == 422
+    assert call(ui, "POST", f"/api/custom/workflows/{a.id}/reorder", {"before": None})[0] == 200
+    assert call(ui, "POST", f"/api/custom/workflow-category/{cid}/collapse", {"collapsed": 1})[0] == 422
+    assert call(ui, "POST", f"/api/custom/workflow-category/{cid}/collapse",
+                {"collapsed": True})[0] == 200
+    status, got = call(ui, "POST", f"/api/custom/workflows/{a.id}/duplicate", {})
+    assert status == 200
+    duplicate = got["workflow"]["id"]
+
+    unsupported = "cw-abcdefabcd"
+    (cw._dir() / f"{unsupported}.json").write_text(json.dumps({
+        "schema": 2, "id": unsupported, "name": "Future"}), encoding="utf-8")
+    status, got = call(ui, "GET", "/api/custom/workflows")
+    assert status == 200 and got["categories"] == [{
+        "id": cid, "name": "Research notes", "collapsed": True, "workflows": [b.id, a.id]}]
+    assert got["uncategorized"] == [duplicate]
+    grouped = set(got["uncategorized"]) | {wid for c in got["categories"]
+                                           for wid in c["workflows"]}
+    assert unsupported not in grouped
+    assert any(row["id"] == unsupported and row["state"] == "unsupported"
+               for row in got["workflows"])
+    assert cw.export_workflow(a.id) == exported and cw.get(a.id).dump() == original
+
+    assert call(ui, "POST", f"/api/custom/workflow-category/{cid}/rename",
+                {"name": " Renamed   group "})[0] == 200
+    assert call(ui, "POST", "/api/custom/workflow-category/cwc-0000000000/rename",
+                {"name": "Missing"})[0] == 404
+    assert call(ui, "POST", f"/api/custom/workflows/{a.id}/reorder",
+                {"before": duplicate})[0] == 422
+    assert call(ui, "POST", f"/api/custom/workflows/{a.id}/reorder",
+                {"before": "cw-0000000000"})[0] == 404
+    status, got = call(ui, "POST", f"/api/custom/workflow-category/{cid}/delete", {})
+    assert status == 200 and got["moved"] == [b.id, a.id]
+    status, got = call(ui, "GET", "/api/custom/workflows")
+    assert got["categories"] == [] and got["uncategorized"] == [b.id, a.id, duplicate]
+
+    assert call(ui, "DELETE", f"/api/custom/workflows/{a.id}")[0] == 200
+    status, got = call(ui, "GET", "/api/custom/workflows")
+    assert got["uncategorized"] == [b.id, duplicate]
+    saved = json.loads(arrangement.store_path().read_text(encoding="utf-8"))
+    assert a.id not in json.dumps(saved)

@@ -1,18 +1,18 @@
 # tests/loops/test_loop_routes.py
 # Purpose: Checks the routes between workflows of one run, as the compiler accepts
-#   them, and the Evidence-based research to Long-horizon project hand-off.
+#   them, and the Research from sources to Build in milestones hand-off.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The route table is what blueprints.compose accepts for a new setup, which follows
 # the hand-off contracts (harness.loop.handoff.CONTRACTS):
-# * pairs: Research and preparation, Delegated research and preparation, and
-#   Evidence-based research to Long-horizon project; Evidence-based research to
-#   Computational scientific research; Long-horizon project and Measured
-#   optimization to Quality refinement;
-# * chains of three: each of the three that hand Long-horizon project its plan or
-#   report, then Quality refinement.
+# * pairs: Plan a change, Delegated research and preparation, and
+#   Research from sources to Build in milestones; Research from sources to
+#   Research by computation; Build in milestones and Measured
+#   optimization to Refine against a rubric;
+# * chains of three: each of the three that hand Build in milestones its plan or
+#   report, then Refine against a rubric.
 # Every other combination is refused before Start, with its reason beside the
-# later workflow. For Evidence-based research to Long-horizon project, on
+# later workflow. For Research from sources to Build in milestones, on
 # stand-ins: the sourced report reaches the milestone plan, the task's criteria are
 # carried open, and a run killed at the hand-off or after it resumes with the
 # research kept and not asked again.
@@ -40,17 +40,25 @@ from tests.support import loop_world as lw
 
 PAIRS = {("prepare", "long-horizon"), ("prepare-delegated", "long-horizon"),
          ("evidence-research", "long-horizon"), ("evidence-research", "computational-research"),
-         ("long-horizon", "quality-refinement"), ("measured-optimization", "quality-refinement")}
+         ("long-horizon", "quality-refinement"), ("measured-optimization", "quality-refinement"),
+         ("computational-research", "illustrate"), ("computational-research", "author-paper"),
+         ("evidence-research", "computational-research", "author-paper")}
 CHAINS = {("prepare", "long-horizon", "quality-refinement"),
           ("prepare-delegated", "long-horizon", "quality-refinement"),
-          ("evidence-research", "long-horizon", "quality-refinement")}
+          ("evidence-research", "long-horizon", "quality-refinement"),
+          ("evidence-research", "computational-research", "illustrate"),
+          ("evidence-research", "computational-research", "author-paper"),
+          ("computational-research", "illustrate", "author-paper")}
 # What each pair hands on, by artifact type (the plan records it).
 HANDS = {("prepare", "long-horizon"): ("plan", "document", "plan"),
          ("prepare-delegated", "long-horizon"): ("plan", "document", "plan"),
          ("evidence-research", "long-horizon"): ("report", "sourced report", "plan"),
          ("evidence-research", "computational-research"): ("report", "sourced report", "design"),
          ("long-horizon", "quality-refinement"): ("candidate", "candidate", "produce"),
-         ("measured-optimization", "quality-refinement"): ("candidate", "candidate", "produce")}
+         ("measured-optimization", "quality-refinement"): ("candidate", "candidate", "produce"),
+         ("computational-research", "illustrate"): ("measurements", "evidence", "draw"),
+         ("computational-research", "author-paper"): ("report", "sourced report", "write"),
+         ("illustrate", "author-paper"): ("figure", "evidence", "write")}
 
 
 # Returns the ids of every loop blueprint and every research phase blueprint.
@@ -85,23 +93,25 @@ def _route(c) -> tuple[str, ...]:
 
 
 # Checks that the accepted pairs and chains of three are exactly PAIRS and CHAINS,
-# no four-workflow route composes, each pair compiles to a team, and each pair
-# hands on what HANDS says (Measured optimization keeps its evaluator).
+# the only four-workflow route is research → study → Illustrator → Author, each pair
+# compiles to a team, and each pair hands on what HANDS says (Improve a measured result keeps its evaluator).
 def test_the_route_table_is_exactly_the_hand_off_contracts():
     ws = _workflows()
     pairs = {_route(c) for a, b in itertools.permutations(ws, 2) if (c := _compose([a, b])).ok}
     assert pairs == PAIRS
-    for a, b in PAIRS:
-        assert stack.workflow_team({"stack": _compose([a, b]).asked}) is not None
+    for route in PAIRS:
+        assert stack.workflow_team({"stack": _compose(route).asked}) is not None
     chains = {_route(c) for t in itertools.permutations(ws, 3) if (c := _compose(list(t))).ok}
     assert chains == CHAINS
-    assert not [t for t in itertools.combinations(ws, 4) if _compose(list(t)).ok]
-    # Each pair is a contract of the hand-off module, and hands what it says.
+    fours = {_route(c) for t in itertools.combinations(ws, 4) if (c := _compose(list(t))).ok}
+    assert fours == {("evidence-research", "computational-research", "illustrate", "author-paper")}
+    # Every adjacent hand-off is a contract of the hand-off module, and hands what it says.
     bps = bp.blueprints()
-    for a, b in PAIRS:
-        [got] = handoff.carried(bps[a], bps[b]) or [None]
-        assert got is not None, (a, b)
-        assert (got["artifact"], got["type"], got["into"]) == HANDS[(a, b)]
+    for route in PAIRS:
+        for a, b in itertools.pairwise(route):
+            carried = handoff.carried(bps[a], bps[b])
+            assert any((got["artifact"], got["type"], got["into"]) == HANDS[(a, b)]
+                       for got in carried), (a, b, carried)
     assert handoff.keeps("measured-optimization", "quality-refinement") == ["evaluator"]
 
 
@@ -126,7 +136,7 @@ def test_every_other_combination_is_refused_before_start_with_its_reason():
         assert c.issues[0].message in str(refused.value)
 
 
-# ------------------------------------------------------------ Evidence-based research -> Long-horizon
+# ------------------------------------------------------------ Research from sources -> Long-horizon
 
 IDS = ["evidence-research", "long-horizon", "independent-review"]
 
@@ -159,7 +169,7 @@ def _agents(repo):
         builds={"increment": [hw.by_milestone]}), sources
 
 
-# Runs the Evidence-based research, Long-horizon project and Independent review
+# Runs the Research from sources, Build in milestones and Review independently
 # phases for `run_id` with the handoff_world ticket and judge.
 # Returns: (outcome, audit log).
 def _run(tmp: Path, repo, agents, sources, *, run_id, resumed_from="", seen=None):
@@ -182,7 +192,7 @@ def _research_calls(agents) -> list:
             ("decompose", "investigate", "follow_up", "support", "synthesize")]
 
 
-# Checks that research hands on to Long-horizon project: the hand-off carries the
+# Checks that research hands on to Build in milestones: the hand-off carries the
 # verified claim count, the report with its sha256, the criteria open and the
 # constraints; the milestone plan request lists the verified claims; and there is
 # one final verdict.
@@ -209,10 +219,10 @@ def test_evidence_research_hands_its_sourced_report_to_the_milestone_plan(tmp_pa
     assert h["carried"]["constraints"] == ["C1", "C2"]
     # The milestone plan is told the verified claims with their sources.
     [plan] = [r for r in agents.seen if getattr(r, "state", "") == "plan"]
-    assert "PRIOR WORK FROM EVIDENCE-BASED RESEARCH" in plan.message
+    assert "PRIOR WORK FROM RESEARCH FROM SOURCES" in plan.message
     for cid in verified:
         assert f"- {cid}: " in plan.message
-    # One final verdict, on Long-horizon project's candidate.
+    # One final verdict, on Build in milestones's candidate.
     assert [f for *_x, f in seen].count(True) == 1
 
 
@@ -257,7 +267,7 @@ def test_a_killed_report_route_resumes_with_the_research_kept(tmp_path, monkeypa
     assert out.status == "awaiting_approval", out
     # Nothing of the research again: no question, search, support or synthesis.
     assert len(_research_calls(agents)) == asked
-    # The research loop is not entered again; only Long-horizon project ends here.
+    # The research loop is not entered again; only Build in milestones ends here.
     assert "evidence-research" not in [e["blueprint"] for e in lw.lines(log, "loop_started")]
     assert [e["blueprint"] for e in lw.lines(log, "loop_outcome")] == ["long-horizon"]
     [h] = lw.lines(log, "loop_handoff")
@@ -266,4 +276,4 @@ def test_a_killed_report_route_resumes_with_the_research_kept(tmp_path, monkeypa
         # Recorded before the kill: taken up as it was, the same artifact.
         assert (h["taken_up_from"], h["sha256"]) == ("run-k1", handed[0]["sha256"])
     plans = [r for r in agents.seen if getattr(r, "state", "") == "plan"]
-    assert plans and all("PRIOR WORK FROM EVIDENCE-BASED RESEARCH" in r.message for r in plans)
+    assert plans and all("PRIOR WORK FROM RESEARCH FROM SOURCES" in r.message for r in plans)

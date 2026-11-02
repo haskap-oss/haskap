@@ -56,26 +56,26 @@ def _team(world, stack=None, research=None, **kw):
 
 # ------------------------------------------------------------------ precedence
 
-# Returns: The expected reason from the six precedence steps in order: global switch,
-#   run Disable, profile Off (or an override), run Enable, profile On, then the task's
-#   decision.
+# Returns: The expected reason from the precedence steps in order: run Disable, profile Off
+#   (or an override), run Enable, profile On, then the task's decision. The legacy global
+#   value has no effect.
 def _oracle(enabled, mode, setting, override, task):
-    if not enabled:
-        return sp.GLOBAL_OFF                                  # 1
     if mode == sp.DISABLE:
-        return sp.RUN_OFF                                     # 2
+        return sp.RUN_OFF
     if setting == "off":
-        return sp.OVERRIDE if override else sp.PROFILE_OFF    # 3
+        return sp.OVERRIDE if override else sp.PROFILE_OFF
+    if override:
+        return sp.OVERRIDE
     if mode == sp.ENABLE:
-        return sp.RUN_ENABLED                                 # 4
+        return sp.RUN_ENABLED
     if setting == "on":
-        return sp.PROFILE_ON                                  # 5
-    return sp.AUTO_TASK if task else sp.AUTO_NOT_NEEDED       # 6
+        return sp.PROFILE_ON
+    return sp.AUTO_TASK if task else sp.AUTO_NOT_NEEDED
 
 
-# For every combination of switch, run level, setting, override and task, the decision's
-# reason, search and fetch follow the six precedence steps, and fetch is refused only by
-# an explicit restriction.
+# For every combination of the legacy global value, run level, setting, override and task,
+# the decision's reason, search and fetch follow the precedence steps, and fetch is refused
+# only by an explicit restriction.
 @pytest.mark.parametrize("enabled,mode,setting,override,task", list(itertools.product(
     (True, False), sp.RUN_MODES, ("auto", "on", "off"), (False, True), (False, True))))
 def test_the_precedence_holds_for_every_combination(enabled, mode, setting, override, task):
@@ -91,9 +91,9 @@ def test_the_precedence_holds_for_every_combination(enabled, mode, setting, over
     assert got.fetch is (want not in (sp.GLOBAL_OFF, sp.RUN_OFF, sp.PROFILE_OFF))
 
 
-# The precedence rules hold one by one: global off beats Enable and an override, Disable
-# beats On, Enable never overrides an explicit Off without the person's override, and
-# Auto follows the task.
+# The precedence rules hold one by one: the legacy global value is ignored, Disable beats
+# On, Enable never overrides an explicit Off without the person's override, and Auto follows
+# the task.
 def test_the_owners_rules_read_as_a_table():
     a = {"r": {"profile": "research", "parent": None, "role": "rnd_compare"}}
 
@@ -103,8 +103,8 @@ def test_the_owners_rules_read_as_a_table():
                     "task": sp.TaskDecision(False)}
         return sp.decide(a, **{**base, **kw})["r"]
 
-    # Global disable beats a run-level Enable and an override.
-    assert one(enabled=False, mode=sp.ENABLE, overrides={"r"}).reason == sp.GLOBAL_OFF
+    # The legacy global switch is ignored, even when it says off.
+    assert one(enabled=False, mode=sp.ENABLE, overrides={"r"}).reason == sp.OVERRIDE
     # Run-level Disable beats a profile On.
     assert one(mode=sp.DISABLE, settings={"research": "on"}).reason == sp.RUN_OFF
     # Run-level Enable never silently overrides an explicit Off ...
@@ -215,16 +215,16 @@ def test_the_planners_decision_wins_over_the_rules_and_required_means_search(wor
 
 # ------------------------------------------------------------------ settings and migration
 
-# Web search is off until the person turns it on; reviewers and the Evaluator default to Off
-# and the other listed roles to Auto; only values the person saved are written, and invalid
-# values or profiles are refused.
+# Reviewers and the Evaluator default to Off and the other listed roles to Auto; only values
+# the person saved are written, and invalid values or profiles are refused.
 def test_defaults_by_role_and_saved_values_are_kept(world):
     s = ss.current()
-    assert s.enabled is False and s.fallback == "" and s.paid_enabled is False
+    assert s.fallback == "" and s.paid_enabled is False and "enabled" not in s.view()
     assert s.limit_per_run == routes.MAX_SEARCHES_PER_RUN
-    assert {p.id for p in ap.PROFILES if s.mode_of(p.id) == "off"} == {
-        "evaluator", "reviewer-security", "reviewer-architecture", "lead-reviewer",
-        "reviewer-helper", "cad-reviewer"}
+    from harness.catalog import agent_settings
+
+    declared_off = {p.id for p in ap.PROFILES if agent_settings.declared_web_search(p.id) == "off"}
+    assert {p.id for p in ap.PROFILES if s.mode_of(p.id) == "off"} == declared_off
     for pid in ("research", "lead-researcher", "spec", "builder", "lead-builder",
                 "documentation", "test-engineer"):
         assert s.mode_of(pid) == "auto"
@@ -254,37 +254,44 @@ def test_switching_models_never_changes_web_search(world):
     assert ss.current().mode_of("research") == "on"
 
 
-# Settings refuse a fallback search, a limit outside 1 to 100 and a non-boolean switch,
-# and keep valid values.
+# Settings refuse a fallback search or a limit outside 1 to 100 and keep valid values. A
+# legacy enabled value is preserved but ignored without a settings problem.
 def test_settings_refuse_what_they_cannot_hold(world):
     bad = ss.save({"fallback": "kimi"}, rts=world["rts"])
     assert not bad["ok"] and "never a fallback" in bad["errors"]["fallback"]
     assert not ss.save({"fallback": "openai"}, rts=world["rts"])["ok"]
     assert not ss.save({"limit_per_run": 0})["ok"]
     assert not ss.save({"limit_per_run": 101})["ok"]
-    assert not ss.save({"enabled": "yes"})["ok"]
-    assert ss.current() == ss.Settings(limit_per_run=routes.MAX_SEARCHES_PER_RUN)
+    from harness.runtime import private_json
+
+    path = private_json.config_dir() / ss.NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"enabled": "yes"}))
+    assert ss.save({"strict": True})["ok"]
+    assert ss.current().limit_per_run == routes.MAX_SEARCHES_PER_RUN
+    assert ss.current().problems == ()
+    saved = json.loads(path.read_text())
+    assert saved["enabled"] == "yes" and ss.current().problems == ()
     assert ss.save({"enabled": False, "limit_per_run": 5, "paid_enabled": True})["ok"]
     s = ss.current()
-    assert (s.enabled, s.limit_per_run, s.paid_enabled) == (False, 5, True)
+    assert (s.limit_per_run, s.paid_enabled) == (5, True)
 
 
 # Inside the sandbox, where the configuration folder is hidden, the run reads the
-# settings its supervisor handed in, with each built-in profile's Network in commands (a run
+# settings its supervisor handed in, with each built-in profile's Downloads value (a run
 # started inside the sandbox keeps it from there, search_policy.compute).
 def test_a_sandboxed_run_reads_the_settings_its_supervisor_handed_in(world, monkeypatch):
-    ss.save({"enabled": True})
     ss.save_profile("research", "off")
-    assert ss.save_network("builder", True)["ok"]
+    assert ss.save_profile_settings("builder", {"downloads": "open"})["ok"]
     handed = ss.handoff()
     # Inside the sandbox the configuration folder is hidden: an empty one here, read as the
-    # defaults (web search off).
+    # profile defaults.
     monkeypatch.setenv("XDG_CONFIG_HOME", str(world["tmp"] / "hidden"))
-    assert ss.current().enabled is False
+    assert ss.current().mode_of("research") == "auto"
     monkeypatch.setenv(ss.ENV, handed)
     s = ss.current()
-    assert s.enabled is True and s.mode_of("research") == "off"
-    assert s.network == {"builder": True}
+    assert s.mode_of("research") == "off"
+    assert s.trait_of("builder", "downloads") == "open"
     assert sp.network_profiles({"builder-a": {"profile": "builder"}}, s) == ["builder"]
 
 
@@ -348,8 +355,8 @@ def test_paid_search_is_never_implied_and_needs_settings_and_the_run(world):
     assert not r.ok and "approval" in r.refusal
 
 
-# A run's kept record is not widened by later profile changes, and turning web search
-# off in Settings narrows it until turned on again.
+# A run's kept record is not widened or narrowed by later profile changes or by the legacy
+# global switch's saved value.
 @pytest.mark.usefixtures("web_search_on")
 def test_later_changes_never_widen_a_kept_record_and_global_off_narrows_it(world):
     ss.save_profile("research", "off")
@@ -362,17 +369,15 @@ def test_later_changes_never_widen_a_kept_record_and_global_off_narrows_it(world
     kept = sp.for_run(definition)
     assert kept.allows("web_search", "research") is False
     assert kept.allows("fetch_url", "research") is False
-    # Turning web search off in Settings is absolute, for running runs too.
     ss.save_profile("research", "auto")
     p2 = sp.attach(_team(world), task_text=EXAMPLES[1][0])
     assert sp.for_run({"parameters": p2}).allows("web_search", "research") is True
+    # The retired global value is ignored rather than narrowing a running run.
     ss.save({"enabled": False})
-    narrowed = sp.for_run({"parameters": p2})
-    assert narrowed.narrowed and not narrowed.allows("web_search", "research")
-    assert not narrowed.allows("fetch_url", "research")
-    # Turned on again: the record as kept, nothing more.
-    ss.save({"enabled": True})
-    assert sp.for_run({"parameters": p2}) == sp.persisted({"parameters": p2})
+    current = sp.for_run({"parameters": p2})
+    assert current.allows("web_search", "research")
+    assert current.allows("fetch_url", "research")
+    assert current == sp.persisted({"parameters": p2})
 
 
 # A new run works out its record from its ticket and keeps it; a definition without a
@@ -440,9 +445,7 @@ def test_each_cause_of_a_required_search_that_cannot_run_has_its_code(world):
 
     assert code(_required(world)) is None
     ss.save({"enabled": False})
-    c = code(_required(world))
-    assert c[0] == sp.USER_DISABLED and "Settings" in c[1] and c[2] == sp.SETTINGS_AT
-    ss.save({"enabled": True})
+    assert code(_required(world)) is None
     c = code(_required(world, search_mode="disable"))
     assert c[0] == sp.USER_DISABLED and "for this run" in c[1] and c[2] == sp.RUN_AT
     ss.save_profile("research", "off")

@@ -57,11 +57,12 @@ KIND = {"spec": PLANNING, "planner": PLANNING, "designer": PLANNING,
         "builder": BUILD, "lead-builder": BUILD, "builder-helper": BUILD, "test-engineer": BUILD,
         "reviewer-security": REVIEW, "reviewer-architecture": REVIEW, "lead-reviewer": REVIEW,
         "reviewer-helper": REVIEW, "evaluator": REVIEW,
-        "documentation": DOCUMENTATION,
+        "documentation": DOCUMENTATION, "author": DOCUMENTATION, "illustrator": BUILD,
         "cad-builder": BUILD, "cad-reviewer": REVIEW, "attacker": BUILD,
         "coordinator": SYNTHESIS,
         "browser-acceptance": BROWSER,
-        "dependency-check": SHORT, "escalation": SHORT, "visual-inspector": SHORT}
+        "dependency-check": SHORT, "escalation": SHORT, "visual-inspector": SHORT,
+        "risk-checker": SHORT}
 # Auto: the behaviour by what the role needs and how complex the task is.
 AUTO_POLICY = {
     # Goals, constraints and decisions, not the whole conversation again: the

@@ -279,10 +279,11 @@ function projAsk(title, label, value, hint, okWord, ok){
   foot.append(cancel, save);
   setTimeout(() => { inp.focus(); inp.select(); }, 0);
 }
-// A short confirmation that a change was saved, gone after a few seconds; announced too.
+// A short confirmation that a change was saved, gone after a few seconds (held while hovered:
+//   toastLife); announced too.
 function projToast(text){
   const t = el('div', 'toast proj-toast'); t.setAttribute('role', 'status'); t.dataset.part = 'project-toast';
-  t.append(el('div', 'tb', text)); $('#toasts').append(t); setTimeout(() => t.remove(), 4000);
+  t.append(el('div', 'tb', text)); $('#toasts').append(toastLife(t, 4000));
 }
 // Creates a project from its name (POST /api/projects); then, when cid is given, moves that
 // conversation into it.

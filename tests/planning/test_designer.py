@@ -100,7 +100,7 @@ def test_designer_whole_workflow_still_requires_review_without_search(offline_de
     # independent-review requirement which produced the screenshot's error.
     rejected = pending(None, proposal(build))
     assert check(rejected) == "returned"
-    assert any("Needs Independent review" in line
+    assert any("Needs Review independently" in line
                for line in rejected.designer["last_problems"])
     accepted = pending(None, proposal(build, review))
     assert check(accepted) == "shown"
@@ -115,7 +115,6 @@ def test_designer_whole_workflow_still_requires_review_without_search(offline_de
 def test_optional_search_off_is_a_warning_and_not_a_start_failure(offline_designer_world,
                                                                  global_off):
     from harness.research import routes, search_policy
-    from harness.research import run as research_run
     from harness.runtime import search_settings
     from harness.workflow import agents, v4
 
@@ -129,15 +128,20 @@ def test_optional_search_off_is_a_warning_and_not_a_start_failure(offline_design
     # external evidence was checked. Genuinely search-dependent work still needs consent.
     assert routes.start_refusal(params, rts=rts) == ""
     notes = agents._search_notes(params, rts)
-    assert len(notes) == 1 and notes[0]["kind"] == "web_search_off"
-    assert "repository and supplied material" in notes[0]["message"]
-    assert "cannot check external sources" in notes[0]["message"]
+    # The legacy global value is ignored; only Disable for this run produces the notice.
+    assert len(notes) == (0 if global_off else 1)
+    if not global_off:
+        assert notes[0]["kind"] == "web_search_off"
+        assert "repository and supplied material" in notes[0]["message"]
+        assert "cannot check external sources" in notes[0]["message"]
     permissions = search_policy.for_run({"parameters": params})
     assert permissions is not None
-    assert not permissions.allows("web_search", agent="research")
-    assert not permissions.allows("fetch_url", agent="research")
-    assert routes.broker_grants(params, rts=rts) == (set(), set())
-    assert "web search" in routes.start_refusal({**params, "search_required": True}, rts=rts)
+    assert permissions.allows("web_search", agent="research") is global_off
+    assert permissions.allows("fetch_url", agent="research") is global_off
+    if not global_off:
+        assert routes.broker_grants(params, rts=rts) == (set(), set())
+    refusal = routes.start_refusal({**params, "search_required": True}, rts=rts)
+    assert ("web search" in refusal) is (not global_off)
 
 
 # ------------------------------------------------------------------ the check

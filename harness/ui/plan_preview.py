@@ -21,7 +21,7 @@ from typing import Any
 
 # Answers POST /api/stack/check for body["stack"], a list of at most 30 blueprint ids, with
 # body["parameters"] (the setup's) when the stack holds agent steps: its steps are part of what
-# compiles, and they are named as the plan names them (a CAD design plan's "CAD design").
+# compiles, and they are named as the plan names them (a Design a CAD part plan's "Design a CAD part").
 # Returns: (200, stack.view(ids, steps, name)); (400, error) for any other shape; (422, error)
 #   when stack.view raises StackError.
 def stack_check(body: Any) -> tuple[int, dict]:
@@ -33,8 +33,10 @@ def stack_check(body: Any) -> tuple[int, dict]:
     params = body.get("parameters") if isinstance(body.get("parameters"), dict) else {}
     steps = composed.steps_of(params) if composed.COMPONENT in ids else []
     try:
+        builders = params.get("builders")
         return 200, stack.view(ids, steps or None,
-                               composed.name_of(params) if steps else "")
+                               composed.name_of(params) if steps else "",
+                               builders=builders if isinstance(builders, int) else 1)
     except stack.StackError as exc:
         return 422, {"error": str(exc)}
 

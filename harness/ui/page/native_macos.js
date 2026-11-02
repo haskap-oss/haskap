@@ -1,3 +1,4 @@
+// harness/ui/page/native_macos.js
 // Purpose: Connect real Mac subscription accounts and provide an explicit no-tools conversation.
 // Used by: Native Mac runtime metadata; canonical provider settings and welcome page.
 // Linux/Windows do not advertise this capability and keep their existing provider UI.
@@ -177,7 +178,7 @@
 
   function chat(page, mine){
     const bar = el('div', 'row');
-    const back = el('button', 'ghost', 'Back to connections'); back.type = 'button'; back.onclick = () => open('settings', 'providers');
+    const back = el('button', 'ghost', 'Back to connections'); back.type = 'button'; back.onclick = () => open('settings', 'models');
     const label = el('label', null, 'Account'); const select = el('select'); select.setAttribute('aria-label', 'Conversation account');
     for (const account of state.accounts) {
       const option = el('option', null, account.name + (account.chatAvailable ? '' : ' · unavailable for chat'));

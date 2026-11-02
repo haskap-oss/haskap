@@ -473,12 +473,11 @@ def test_designer_is_an_interactive_profile():
     assert "designer" in [p.id for p in ap.PROFILES] and "workflow-drafter" not in ap.BY_ID
 
 
-# Web access and Network in commands are off until the person turns them on: a new agent and
-# a copy of any built-in start without them (a built-in's web tools exist only when its Web
-# search setting and the run allow them, and the reviewers' are Off; no built-in terminal has
-# Network in commands), and a copy never has a capability its built-in lacks.
+# Web access is off until the person turns it on: a new agent and a copy of any built-in start
+# without it (a built-in's web tools exist only when its Web search setting and the run allow them,
+# and the reviewers' are Off), and a copy never has a capability its built-in lacks.
 def test_web_is_off_by_default_and_a_copy_gains_nothing():
-    web = {"web_access", "network_commands"}
+    web = {"web_access"}
     assert not web & set(custom.create({"name": "Fresh"}).capabilities)
     for t in custom.TEMPLATES:
         copy = custom.duplicate(t)

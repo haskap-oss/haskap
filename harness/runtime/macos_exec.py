@@ -1,3 +1,7 @@
+# harness/runtime/macos_exec.py
+# Purpose: The scoped host-side child executor for Darwin's non-nestable Seatbelt: a fresh, narrowed policy per launched target.
+# Used by: harness.agents.confined_terminal, harness.runtime.confine, harness.runtime.confine_check, harness.runtime.macos_sandbox.
+
 """Scoped host-side child executor for Darwin's non-nestable Seatbelt.
 
 The trusted outer supervisor owns this server outside its worker's sandbox.

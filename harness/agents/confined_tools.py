@@ -123,6 +123,7 @@ def terminal_env(writable: list[Path], scratch: Path, network: str = "open") -> 
     native_protected = {}
     if sys.platform == "darwin":
         import json
+
         from harness.runtime import macos_seatbelt
         native_protected = {"HASKAP_CONFINE_PROTECTED": json.dumps(macos_seatbelt.protected_paths([*writable, scratch]))}
     bash = shutil.which("bash") or "/bin/bash"

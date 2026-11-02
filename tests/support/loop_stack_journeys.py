@@ -1,5 +1,5 @@
 # tests/support/loop_stack_journeys.py
-# Purpose: Loop stacks as real runs on local stand-ins: a loop stacked with Browser validation, checked in a real Chrome.
+# Purpose: Loop stacks as real runs on local stand-ins: a loop stacked with Test in a browser, checked in a real Chrome.
 # Used by: tests/journeys/test_loop_stacks.py, tests/support/approval_path.py,
 #   tests/support/loop_compose_journeys.py; also runnable as
 #   `python -m tests.support.loop_stack_journeys NAME ROOT [--shots DIR]` (NAME: diagnose-browser).

@@ -116,8 +116,12 @@ const aim = async (sel, ms) => {
       why = covered = named(hit) + ' would receive the click';
       e.scrollIntoView({block: ALIGN[tries++ % ALIGN.length], inline: 'center'}); last = null;
     }
-    // Moving only because it was scrolled clear of what covers it: that is the reason.
-    if (Date.now() >= end) return {why: why === 'it is still moving' && covered ? covered : why};
+    // A timeout still names what is covering the point, even if no second frame arrived.
+    if (Date.now() >= end) {
+      const hit = why === 'it is still moving' && e && document.elementFromPoint(x, y);
+      if (hit && hit !== e && !e.contains(hit)) covered = named(hit) + ' would receive the click';
+      return {why: why === 'it is still moving' && covered ? covered : why};
+    }
     await frame();
   }
 };

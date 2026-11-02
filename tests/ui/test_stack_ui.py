@@ -63,9 +63,8 @@ PROFILES = {"research": SONNET, "builder": GPT, "lead-builder": GPT, "builder-he
             # The Documentation role, on the builders' side.
             "documentation": GPT}
 STACK = ["prepare", "test-design", "implement-delegated", "browser-validation", "independent-review"]
-# The rows its Workflow box shows: the workflows (an option's part and Haskap's independent
-# reviews have none).
-SHOWN = ["prepare", "implement-delegated", "browser-validation"]
+# The rows its Workflow box shows: the workflows (an option's add-on part has none).
+SHOWN = ["prepare", "implement-delegated", "browser-validation", "independent-review"]
 TICKET = ("# T-1: Add export.\n\n<!-- haskap-ticket v2 -->\n"
           "<!-- written 2026-01-01 00:00:00Z by spec -->\n\n## Problem\n\nNo export.\n\n"
           "## Expected files\n\n- src/export.py\n- tests/test_export.py\n\n"
@@ -212,8 +211,8 @@ def _click(page, component, act):
 
 
 # The stack editor applies valid orders, explains and does not apply an order that cannot run
-# (the team stays the last valid one); a workflow's options are check boxes on its row (the
-# parts they add have no row, nor has Haskap's independent review), and turning one on or off,
+# (the team stays the last valid one); a workflow's options are controls on its row (the parts
+# they add have no row, but Haskap's independent review is visible), and turning one on or off,
 # or removing a workflow with its options, changes the team; no model request is made.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_the_stack_editor_adds_removes_and_reorders_and_explains_an_order_that_cannot_run(
@@ -227,7 +226,7 @@ def test_the_stack_editor_adds_removes_and_reorders_and_explains_an_order_that_c
         agents = set(_agents(page))
         assert {"research", "test-engineer", "builder-a", "browser-acceptance", "security-reviewer",
                 "design-reviewer", "coordinator"} <= agents
-        assert _options(page, "implement-delegated") == [["helpers", True], ["tests_first", True]]
+        assert _options(page, "implement-delegated") == [["builders", "team"], ["tests_first", True]]
         assert _options(page, "browser-validation") == [["screenshots", False]]
         assert _options(page, "prepare") == [["helpers", False]]
         _shot(page, f"stack-editor-{size}.png", "#stack-editor")
@@ -237,9 +236,10 @@ def test_the_stack_editor_adds_removes_and_reorders_and_explains_an_order_that_c
         _click(page, "prepare", "down")
         page.js("await until(() => document.querySelector('#stack-editor[data-state=invalid]'), 30000); return 1")
         rows = _rows(page)
-        assert [r["id"] for r in rows] == ["implement-delegated", "prepare", "browser-validation"]
+        assert [r["id"] for r in rows] == ["implement-delegated", "prepare", "browser-validation",
+                                           "independent-review"]
         bad = {r["id"]: r["why"] for r in rows if r["bad"]}
-        assert list(bad) == ["implement-delegated"] and "Must come after Research and preparation" \
+        assert list(bad) == ["implement-delegated"] and "Must come after Plan a change" \
             in bad["implement-delegated"], rows
         assert page.js("return document.getElementById('view-plan-graph').disabled") is True
         assert page.js(f"return setupCache.get('{sid}').choice.stack") == STACK
@@ -268,13 +268,14 @@ def test_the_stack_editor_adds_removes_and_reorders_and_explains_an_order_that_c
         notes = page.js("return document.getElementById('stack-editor').innerText")
         assert "share one application start" in notes, notes
 
-        # Use helpers off: the Lead Builder leaves (the Task Planner's lead is not put back).
-        _option(page, "implement-delegated", "helpers")
-        _wait_rows(page, ["prepare", "implement", "browser-validation"])
+        # Alone: the Lead Builder leaves (the Task Planner's lead is not put back).
+        _option(page, "implement-delegated", "builders", "alone")
+        _wait_rows(page, ["prepare", "implement", "browser-validation", "independent-review"])
         page.js("await until(() => ![...document.querySelectorAll('li.agent-node')].some(li => /builder-helper/.test(li.dataset.agent)), 60000); return 1")
         assert "implement" in page.js(f"return setupCache.get('{sid}').choice.stack")
-        assert _options(page, "implement") == [["helpers", False], ["tests_first", True]]
-        # Write the tests first off: the test engineer leaves.
+        assert page.js(f"return setupCache.get('{sid}').choice.builders") == 1
+        assert _options(page, "implement") == [["builders", "alone"], ["tests_first", True]]
+        # Write tests first off: the test engineer leaves.
         _option(page, "implement", "tests_first")
         page.js("await until(() => !document.querySelector('li.agent-node[data-agent=test-engineer]'), 60000); return 1")
         assert "test-design" not in page.js(f"return setupCache.get('{sid}').choice.stack")
@@ -291,15 +292,19 @@ def test_the_stack_editor_adds_removes_and_reorders_and_explains_an_order_that_c
         page.quit()
 
 
-# Returns: [[option id, checked]] of the component's stack row's options.
+# Returns: [[option id, checked or selected value]] of the component's stack row's options.
 def _options(page, component):
-    return page.js(f"return [...document.querySelectorAll('#stack-{component} [data-part=stack-options] input')]"
-                   ".map(i => [i.dataset.option, i.checked])")
+    selector = (f"#stack-{component} [data-part=stack-options] input, "
+                f"#stack-{component} [data-part=stack-options] select")
+    return page.js(f"return [...document.querySelectorAll({json.dumps(selector)})]"
+                   ".map(i => [i.dataset.option, i.tagName === 'SELECT' ? i.value : i.checked])")
 
 
-# Clicks the option's check box on the component's stack row.
-def _option(page, component, option):
-    page.js(f"document.querySelector('#stack-{component} input[data-option={option}]').click(); return 1")
+# Changes an option's check box or select on the component's stack row.
+def _option(page, component, option, value=""):
+    page.js(f"const e = document.querySelector('#stack-{component} [data-option={option}]');"
+            f"if (e.tagName === 'SELECT') {{ e.value = {json.dumps(value)};"
+            " e.dispatchEvent(new Event('change', {bubbles: true})); } else e.click(); return 1")
 
 
 # "View plan graph" draws the stacked plan as planned (preview chip, delegation,
@@ -337,8 +342,8 @@ def test_view_plan_graph_draws_the_stacked_plan_and_sends_no_model_request(world
         assert not any("if needed" in v.lower() for v in g["labels"].values())
         # The selected models, as planned.
         assert "GPT" in g["labels"]["agent:builder-a"] or "gpt" in g["labels"]["agent:builder-a"].lower()
-        # The plan's workflows: an option's part and Haskap's reviews are no workflow of it.
-        assert g["stack"] == ["Research", "Build", "Browser check"]
+        # The plan's workflows: an option's add-on part is no workflow of its own.
+        assert g["stack"] == ["Plan a change", "Build", "Test in a browser", "Review independently"]
         # Nothing in the plan is drawn faint, and Haskap's shared gates are
         # marked as Haskap's, not as any workflow's.
         marks = page.js("""const host = document.getElementById('plan-graph-host');
@@ -349,7 +354,7 @@ def test_view_plan_graph_draws_the_stacked_plan_and_sends_no_model_request(world
         assert marks["faint"] == 0, marks
         assert {"step:ticket", "step:checks", "step:gate", "step:approve"} <= set(marks["haskap"]), marks
         # The plan reaches the builder (past the test engineer): its own hand-off, named.
-        assert marks["plan"] == 1 and "Research and preparation \u2192 Plan \u2192 Implementation with helpers" in marks["header"], marks
+        assert marks["plan"] == 1 and "Plan a change \u2192 Plan \u2192 Build" in marks["header"], marks
         _shot(page, f"stack-plan-graph-{size}.png")
         # Close is on screen and nothing runs off the side, at either size.
         fits = page.js("""const c = document.getElementById('plan-graph-close').getBoundingClientRect();
@@ -385,7 +390,7 @@ def test_the_preview_endpoints_compute_only(world):
     runs = Path(world["state"].config.runs_root)
     before = sorted(p.name for p in runs.iterdir()) if runs.exists() else []
     v = post("/api/stack/check", {"stack": ["independent-review", "implement"]})
-    assert v["ok"] is False and "Must come after Implementation" in v["components"][0]["problem"]
+    assert v["ok"] is False and "Must come after Build" in v["components"][0]["problem"]
     g = post("/api/plan/graph", {"stack": STACK})
     assert g["run"]["preview"] and {n["state"] for n in g["nodes"]} == {"planned"}
     # One blueprint's own graph, computed the same way.

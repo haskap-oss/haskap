@@ -504,3 +504,49 @@ def test_a_related_conversation_inherits_use_context_and_a_damaged_store_is_kept
     kept = [p for p in Path(root).iterdir() if p.name.startswith(conv.STORE_NAME + ".damaged-")]
     assert len(kept) == 1 and kept[0].read_text() == "{not json"
     assert conv.set_use_context(root, "spec-orig2", True)["use_context"] is True
+
+
+# A workflow draft (a conversation with Designer) belongs to no repository: it is grouped
+# into the Workflow drafts folder whatever repository is selected, a draft that once
+# inherited the then-selected repository's project is moved there by the same read, the
+# placement a turn makes keeps a draft out of a repository's project, and a draft the
+# person moved somewhere stays where they put it.
+def test_workflow_drafts_belong_to_no_repository(state, tmp_path):
+    nest = _checkout(tmp_path / "one" / "nest1", "https://github.com/Octo-Org/NEST1.git")
+    # An ordinary conversation in that repository: that repository's project.
+    plain = _session(state, "spec-plain", "Fix the parser", nest)
+    # A draft made now, with no repository at all.
+    fresh = _session(state, "spec-draft-new", "Design a test workflow", "", designer={"workflow": ""})
+    rows, projects = _listing(state)
+    drafts = next(p["id"] for p in projects.values() if p["name"] == "Workflow drafts")
+    assert rows[plain]["project_id"] == next(p["id"] for p in projects.values()
+                                             if p["name"] == "NEST1")
+    assert rows[fresh]["project_id"] == drafts, "a draft carries no repository"
+    assert not projects[drafts].get("repo") and not projects[drafts].get("workspace")
+
+    # Before drafts stopped carrying one, a turn placed a draft by the repository that
+    # happened to be selected (the placement then had no Designer mark); the next read
+    # moves it back to the Workflow drafts folder.
+    stray = _session(state, "spec-draft-stray", "Design an older workflow", nest,
+                     designer={"workflow": ""})
+    conv.group(state.tickets_root, [{"id": stray, "kind": "session",
+                                     "repo": "Octo-Org/NEST1", "workspace": ""}])
+    before = conv.read_all(state.tickets_root)["conversations"][stray]
+    assert before["signal"] == "repo:octo-org/nest1", before
+    rows, _ = _listing(state)
+    assert rows[stray]["project_id"] == drafts, "an inherited repository is not kept"
+    assert conv.read_all(state.tickets_root)["conversations"][stray]["signal"] == "designer"
+
+    # The placement a turn makes sends a draft to the drafts folder even while its record
+    # still names a repository, so it never lands in that repository's project first.
+    from harness.context import project_context
+
+    turn = spec_session.Session(session_id="spec-draft-turn", objective="Design another workflow",
+                                repo_path=str(nest), designer={"workflow": ""})
+    assert project_context.place_for_turn(state, turn) == drafts
+
+    # A draft a person moved to a project of their own keeps its place.
+    own = conversation_list.post(state, "/api/projects", {"name": "Mine"})[1]["project"]
+    conversation_list.post(state, f"/api/conversation/{fresh}/move", {"project_id": own["id"]})
+    rows, _ = _listing(state)
+    assert rows[fresh]["project_id"] == own["id"]

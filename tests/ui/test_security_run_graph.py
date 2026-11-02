@@ -1,5 +1,5 @@
 # tests/ui/test_security_run_graph.py
-# Purpose: The Security testing run graph lights its testing roles, the proofs re-runs and the
+# Purpose: The Test security run graph lights its testing roles, the proofs re-runs and the
 #   Builder as the run moves, mid-run and completed (harness/ui/run_graph.py).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -23,7 +23,7 @@ SHOTS = shots_folder("security-run-graph")
 T = "T-1"
 
 
-# The canonical plan definition the Security testing workflow compiles to.
+# The canonical plan definition the Test security workflow compiles to.
 def _sec_definition() -> dict:
     from harness.workflow import agents, v4
     from harness.workflow import builtin_workflows as bw
@@ -35,7 +35,7 @@ def _sec_definition() -> dict:
     return v4.canonical(agents.derive(params), config, path)
 
 
-# Writes a Security testing run: the four Attackers run alongside one another, Haskap's proofs
+# Writes a Test security run: the four Attackers run alongside one another, Haskap's proofs
 # re-run keeps the proven findings, the Builder fixes them, Haskap's proofs re-run confirms the
 # fix, and (done) the final verdict passes and the run awaits approval; else the run is mid-fix,
 # at the Builder, alive.
@@ -98,7 +98,7 @@ def sec_run(root: Path, run_id: str, *, done: bool) -> Path:
     return run_dir
 
 
-# The run graph draws the Security testing view with the two proofs re-runs, lit as the run
+# The run graph draws the Test security view with the two proofs re-runs, lit as the run
 # moved: mid-run the Builder is at work and the first proofs re-run is done; completed, both
 # proofs re-runs and the Builder are done.
 @pytest.mark.parametrize("done", [False, True], ids=["mid-run", "completed"])

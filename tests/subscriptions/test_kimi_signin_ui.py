@@ -221,8 +221,9 @@ def test_the_membership_key_stays_a_second_way(journey, kimi, tmp_path):
         assert "Membership key" in text and "Continue with Kimi" in text
         assert page.js("return !document.getElementById('kimi-key-body').hidden") is True
         kimi.sign_in()
-        page.js("location.reload(); return 1")
-        page.js("await until(() => document.getElementById('who-kimi-code'), 30000); return 1")
+        page.js("window.__beforeReload = true; location.reload(); return 1")
+        page.js("await until(() => !window.__beforeReload && document.getElementById('who-kimi-code') "
+                "&& document.getElementById('kimi-key-body'), 30000); return 1")
         text = _card(page)
         assert page.js("return !document.getElementById('kimi-key-body').hidden") is False
         assert page.js("return document.getElementById('kimi-key-toggle').getAttribute('aria-expanded')") == "false"

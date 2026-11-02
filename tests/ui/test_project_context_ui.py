@@ -35,8 +35,6 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config/pipeline.yaml"
 SHOTS = shots_folder("project-context")
 INTERFACE_TEXT = "GET /export returns RFC 4180 CSV with a header row."
-NODE_CANDIDATES = (
-    Path("/var/tmp/haskap-rounds/r29-moved/i27/checkout/haskap-data/toolchains/node-v24.21.0-linux-x64/bin/node"),)
 
 
 # A UIState on the trial mode with the test's own runs and tickets folders.
@@ -327,12 +325,13 @@ def test_a_turn_runs_after_its_conversation_is_placed_in_its_project(state, tmp_
 
 # The page script is valid JavaScript.
 def test_the_page_script_parses():
-    node = next((p for p in NODE_CANDIDATES if p.exists()), None)
-    if node is None:
-        from harness.runtime import toolchains
+    import shutil
 
-        node = getattr(toolchains, "node", lambda: None)()
-    if node is None:
+    from harness.runtime import toolchains
+
+    pinned = toolchains.node()
+    node = shutil.which("node") or (pinned and str(pinned["bin"] / "node"))
+    if not node:
         pytest.skip("no Node.js here")
     got = subprocess.run([str(node), "--check", str(ROOT / "harness/ui/page/projctx.js")],
                          capture_output=True, text=True, check=False)

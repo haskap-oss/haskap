@@ -1020,7 +1020,7 @@ def _edges(pg: dict, by_id: dict, w: dict, chain: list[dict], run_dir: Path, *, 
             if e["to"].startswith("state:") and not _did(z) and z.get("visits"):
                 n = 1
             if pz[0] == "state" and pa[0] != "state":
-                # Into a loop from Research and preparation (or the task).
+                # Into a loop from Plan a change (or the task).
                 bp = pz[1]
                 h = next((x for (f, t), x in handed.items() if t == bp), None)
                 if h:

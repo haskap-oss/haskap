@@ -1,7 +1,7 @@
 """Contracts that keep the actual run review preview useful and read-only."""
-from pathlib import Path
 import importlib.util
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("review_fixture", ROOT / "scripts/ui_preview_run.py")

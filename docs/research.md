@@ -21,17 +21,16 @@ asks, and Haskap decides whether and how the request is made
 
 ## Who may search
 
-One policy decides, for each agent of the team, before Start
-(`harness/research/search_policy.py`). It applies these rules in order:
+Web search is an agent setting, not a global switch. A workflow can set
+**Web search** for one step; an unset parameter inherits the agent profile's
+value. The run's search policy applies these rules in order:
 
-1. **Settings > Web search** off (the default until you turn it on): no agent
-   of any run searches.
-2. The run set to **Disable for this run**: no agent of this run searches.
-3. An agent whose profile has web search **Off** does not search, unless you
+1. The run set to **Disable for this run**: no agent of this run searches.
+2. An agent whose effective setting is **Off** does not search, unless you
    allow it for this run (**Allow for this run** on the run's setup page).
-4. The run set to **Enable for this run**: every other agent may search.
-5. A profile set to **On**: the agent may search.
-6. **Auto**: the task decides. The Task Planner says whether the task needs
+3. The run set to **Enable for this run**: every other agent may search.
+4. An effective setting of **On**: the agent may search.
+5. **Auto**: the task decides. The Task Planner says whether the task needs
    current or outside information, and for which agents. Without its answer,
    a fixed rule reads the task's text and allows search only on a sign of
    current or outside information (recent developments, a current
@@ -45,8 +44,9 @@ may not search. None of these settings authorises paid search
 
 ### Where you set it
 
-* **Settings > Web search**: **Allow agents to search the web** (the switch
-  for every agent and run; off until you turn it on), **Fallback search connection**, **Searches per
+* **Settings → Models & usage → Web search** explains that each agent follows its Agent
+  profile, a workflow can set search for its own steps, and a run can disable
+  search for itself. The page keeps **Fallback search connection**, **Searches per
   run** (1 to 100, 20 by default; new runs only; also the limit of each Task
   Planner conversation), **Strict search limits** (on by default) and **Paid
   search** (**Allow paid search to be chosen for a run**, off by default).
@@ -56,10 +56,17 @@ may not search. None of these settings authorises paid search
   The Evaluator, the Security reviewer, the Architecture reviewer, the Lead
   Reviewer and the Review helper are Off by default; every other agent is
   Auto. Changing the defaults never rewrites a value you saved.
+* **Workflows**: a step can set Web search or inherit it from the agent
+  profile ([Agent settings in steps](workflows.md#agent-settings-in-steps)).
 * **The run's setup page**: **Web search for this run** (**Use profile
   settings**, **Enable for this run** or **Disable for this run**). Each
   agent's line says its permission for the run and, when it may search, the
   route it would use. **View graph** says the same on each agent's node.
+
+The old global **Allow agents to search the web** switch is removed. Haskap
+ignores its saved `enabled` value without reporting a settings problem, so an
+old `web-search.json` stays readable. Old run records stay readable too; their
+recorded `global_on` value is treated as true when it is read.
 
 ### What a permission covers
 
@@ -79,27 +86,26 @@ may not search. None of these settings authorises paid search
   Evaluator's scores and evidence in the loop's records: they are the loop's
   feedback ([workflows.md](workflows.md#workflows-page)).
 * An agent that Auto decided does not need search may still read the pages
-  the task names with `fetch_url`. An agent that is prohibited (Settings off,
-  the run disabled, its profile Off, or under a prohibited lead) may not use
+  the task names with `fetch_url`. An agent that is prohibited (the run
+  disabled, its effective setting Off, or under a prohibited lead) may not use
   `fetch_url` either. None of this changes what an agent's terminal reaches:
-  only an agent's **Network in commands** does
+  only the agent's **Downloads** setting does
   ([security.md](security.md#network-permissions)).
-* The Task Planner, in its conversation before any run, follows the
-  Settings switch and then its own profile. Under Auto it reads your messages
-  with the fixed rule. Its search runs on its own runtime, else a helper turn
-  on a subscription, never on paid search. **Strict search limits** apply
-  as in a run. The conversation shares one search limit. Each search shows in the conversation as one line, and the
+* The Task Planner, in its conversation before any run, follows its own
+  profile. Under Auto it reads your messages with the fixed rule. Its search
+  runs on its own runtime, else a helper turn on a subscription, never on paid
+  search. **Strict search limits** apply as in a run. The conversation shares
+  one search limit. Each search shows in the conversation as one line, and the
   pages its answer relied on go into the task's notes as untrusted references.
 * The Objective splitter and Designer have no web tools.
 
-The permissions are worked out for the team you review and kept in the run's
-definition (`parameters.search_policy`). The run, its helpers, retries,
-backups, later workflows and every resume read that record, never the current
-profiles. A later change can only narrow it: turning search off in Settings
-stops further searches of running runs at their next session. An agent that
-the record does not name gets no web tool. When the record cannot be read, no
-agent gets a web tool, every agent terminal reaches only the package
-registries, and `research.jsonl` records why (`permissions_unreadable`).
+The effective permissions are worked out for the team you review and kept in
+the run's definition (`parameters.search_policy`). The run, its helpers,
+retries, backups, later workflows and every resume read that record, never the
+current profiles. An agent that the record does not name gets no web tool.
+When the record cannot be read, no agent gets a web tool, every agent terminal
+reaches only the package registries, and `research.jsonl` records why
+(`permissions_unreadable`).
 
 ## Search routes
 

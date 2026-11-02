@@ -32,6 +32,7 @@ import contextvars
 import hashlib
 import os
 import re
+import shlex
 import subprocess
 import sys
 import sysconfig
@@ -596,6 +597,25 @@ def terminal(env: dict[str, str]) -> dict[str, str]:
                             path_front(rp)]])})
 
 
+# A configured test command that uses the run's environment even when it names Haskap's
+# absolute interpreter, which PATH alone cannot override. Only an initial sys.executable is
+# replaced: another interpreter the person configured, and the rest of the shell command, stay
+# exactly as written.
+# Returns: command unchanged without a current() environment, when its first word is not
+#   sys.executable, or when shell parsing fails.
+def for_test_command(command: str) -> str:
+    rp = current()
+    if rp is None:
+        return command
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return command
+    if not words or words[0] != sys.executable:
+        return command
+    return command.replace(sys.executable, str(rp.python), 1)
+
+
 # A check's environment (the target's suite, a re-run, a probe) with the run's
 # environment on it.
 # Returns: env unchanged when there is no current() environment; else a new dict with
@@ -890,10 +910,23 @@ def _digest(tree: Path, manifests: list[str]) -> str:
     return h.hexdigest()
 
 
+# Returns the install-approval scope for the exact effective agent slot, or None.
+def approval_for(config, agent: str, run_dir) -> dict | None:
+    from harness.catalog import agent_settings
+    from harness.workflow import composed
+
+    rows = getattr(config, "effective_agent_settings", {}) or {}
+    slot = agent if agent in rows else composed.slot_id(agent)
+    if str((rows.get(slot) or {}).get("interrupts") or "") != agent_settings.APPROVE_ALL:
+        return None
+    return {"run_dir": str(run_dir), "agent": slot}
+
+
 # Installs what tree declares into the current() environment, or its Python lockfile's
 # exact pins (dep_set.lock_pins) instead when it has one, unless the same declarations
 # were installed successfully in this process already.
-# Inputs: tree_kind and candidate_id label the record.
+# Inputs: tree_kind and candidate_id label the record; approval is the effective agent's optional
+#   Approve everything scope, which durably pauses before the install (approval_for).
 # Returns: None when there is no environment or nothing is declared; {"outcome":
 #   "unchanged"} when already installed; otherwise {"outcome": "installed" or
 #   "failed", "detail": the error, the last 600 characters of output, or ""}.
@@ -905,7 +938,8 @@ def _digest(tree: Path, manifests: list[str]) -> str:
 #   run_python_install and then note_changes. A failure does not stop the run.
 # uv runs the environment's interpreter, which agents can change, so the install is
 # treated as untrusted code.
-def install_declared(tree: Path, audit=None, *, tree_kind: str, candidate_id: str = "") -> dict | None:
+def install_declared(tree: Path, audit=None, *, tree_kind: str, candidate_id: str = "",
+                     approval: dict | None = None) -> dict | None:
     rp = current()
     if rp is None:
         return None
@@ -932,6 +966,16 @@ def install_declared(tree: Path, audit=None, *, tree_kind: str, candidate_id: st
     with _lock:
         if _installed.get(str(rp.place)) == digest:
             return {"outcome": "unchanged"}
+    if approval:
+        from harness.record import interruptions
+
+        key = digest + ":" + ",".join(manifests)
+        interruptions.require_approval(
+            Path(approval["run_dir"]), kind="install", key=key,
+            agent=str(approval.get("agent") or "agent"),
+            question="Approve installing this declared package set: " + ", ".join(names) + "?",
+            details={"manifests": manifests, "packages": names, "sha256": digest,
+                     "tree": tree_kind, "candidate_id": candidate_id})
     uv = _uv()
     if uv is None:
         out = {"outcome": "failed", "detail": "uv is not installed"}

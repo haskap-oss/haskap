@@ -1,3 +1,7 @@
+# harness/runtime/macos_keeper.py
+# Purpose: Owns a native workflow child and stops its process group before reaping its leader.
+# Used by: harness.runtime.run_control and harness.ui.server (run by path under python -I -S).
+
 """Own a native workflow child and stop its group before reaping its leader.
 
 Loaded by absolute path under -I -S. This supervisor is trusted; descendants

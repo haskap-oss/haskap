@@ -942,26 +942,24 @@ def test_no_network_reaches_no_unix_socket_but_its_own(reach):
     assert r["bypass_direct"] == "PermissionError"
 
 
-# Boundary: the open terminal. It reaches another computer's address (this
-# computer's own network address stands in), datagrams and any kind of socket,
-# and an index configured on loopback by address, but not Haskap's services
-# (the model proxy and orchestrator on loopback, Unix sockets in the sandbox's
-# /tmp) nor anything else on loopback it did not start.
+# Open reaches public hosts only through its proxy. Direct LAN/private addresses and UDP are
+# refused; the narrow loopback index and the terminal's own listeners remain available.
 @needs_sandbox
-def test_an_open_terminal_reaches_the_network_but_not_haskaps_own_services(reach):
+def test_an_open_terminal_uses_the_public_proxy_but_not_haskaps_own_services(reach):
     r = reach[terminal_net.OPEN]
-    assert r["proxy"] == ""
+    assert r["proxy"].startswith("http://127.0.0.1:")
     for name in HASKAP:
         assert r[name] == "PermissionError", (name, r[name])
     for name in ("d_lan", "d_link"):
         if name in r:
-            assert r[name] == "connected", (name, r[name])
+            assert r[name] == "PermissionError", (name, r[name])
     assert reach["has"]["lan"] or reach["has"]["link"], "no outside address to stand in"
     # A package index configured on loopback, by address, though not its own.
     assert r["d_extra_index"] == "connected"
     assert r["own_thread_v4"] == r["own_any"] == r["own_child_v6"] == "connected"
     assert r["own_http"] == 200 and r["own_unix"] == "connected"
-    assert r["udp"] == r["unix_dgram"] == r["netlink_diag"] == r["pair_dgram"] == "made"
+    assert r["udp"] == r["netlink_diag"] == "PermissionError"
+    assert r["unix_dgram"] == r["pair_dgram"] == "made"
 
 
 # ------------------------------------------------------------------ the terminal's shell

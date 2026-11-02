@@ -4,26 +4,25 @@
 #   harness.research.tools and 9 other modules.
 
 # Decides deterministically which agents of a run may search the web and read pages.
-# Inputs: Settings > Web search (harness.runtime.search_settings), the run level
-# (parameters.search_mode: profile, enable or disable), each agent profile's Web search
-# setting (Auto, On, Off), the per-run overrides the person approved for agents whose
-# profile is Off (parameters.search_overrides), and the task's decision
-# (parameters.search_task: the Task Planner's answer, else the rules in classify).
-# Precedence for each agent (decide): Settings off (global_off); run Disable (run_off);
-# profile Off (profile_off) unless overridden for the run (override); run Enable
-# (run_enabled); profile On (profile_on); Auto, decided by the task (auto_task or
-# auto_not_needed). A helper never gets search when its lead has none (parent_denied). A
-# custom agent searches and reads pages only with its Web access capability
-# (harness.catalog.custom); without it it is no_web_tools whatever the run, Settings and its
-# Web search setting allow. Nothing here decides an agent's terminal network
-# (harness.runtime.terminal_net: Network in commands).
+# Inputs: each agent's effective Web search (workflow parameters over its Agent profile),
+# the run level (parameters.search_mode: profile, enable or disable), per-run overrides the
+# person approved for agents whose profile is Off (parameters.search_overrides), and the
+# task's decision (parameters.search_task: the Task Planner's answer, else the rules in
+# classify). The retired global Settings switch is ignored, including in legacy records.
+# Precedence for each agent (decide): run Disable (run_off); profile Off (profile_off)
+# unless overridden for the run (override); run Enable (run_enabled); profile On
+# (profile_on); Auto, decided by the task (auto_task or auto_not_needed). A helper never
+# gets search when its lead has none (parent_denied). A custom agent searches and reads
+# pages only with its Web access capability (harness.catalog.custom); without it it is
+# no_web_tools whatever its effective setting allows. Nothing here decides an agent's
+# terminal network (harness.runtime.terminal_net applies the effective Downloads setting).
 # search permits the agent's web search by any route; fetch permits fetch_url. Only the
 # prohibitions in PROHIBITED also deny fetch_url; auto_not_needed still allows it.
 # Paid search needs its own authorization (paid_refusal); no permission here grants it.
 # The permissions are computed when the person reviews the team (attach) or when a run
 # starts without them (for_new_run), and kept in parameters.search_policy. A running or
-# resumed run reads the kept record (for_run); the only later narrowing applied there
-# is Settings' web search switch turned off. Nothing here sends a request.
+# resumed run reads the kept record (for_run); later profile edits do not rewrite it.
+# Nothing here sends a request.
 
 from __future__ import annotations
 
@@ -71,8 +70,8 @@ USER_DISABLED, PROFILE_RESTRICTED, NO_CONNECTION, PROVIDER_REFUSED = (
 ALLOWANCE_EXHAUSTED, LIMIT_EXCEEDED, UNSUPPORTED, PAID_NOT_AUTHORIZED = (
     "allowance_exhausted", "limit_exceeded", "unsupported", "paid_not_authorized")
 UNAVAILABLE = {
-    USER_DISABLED: "Web search is turned off. Turn it on in Settings → Web search, or for "
-                   "this run.",
+    USER_DISABLED: "Web search is off for this run, or for every agent that could do it. "
+                   "Review this run's Web search choices.",
     PROFILE_RESTRICTED: "The agent that would search has web search Off in its profile. "
                         "Allow it for this run, or change its profile.",
     NO_CONNECTION: "No search connection is connected. Connect a subscription that can "
@@ -301,20 +300,22 @@ def web_capabilities(params: Mapping | None, agents: Mapping[str, Mapping]) -> d
 
 
 # Computes each agent's effective permission by the precedence in the module comment.
-# Inputs: agents is team_agents' output; enabled is Settings' switch; mode the run level
-#   (an unknown one counts as profile); settings maps profile id to its Web search
-#   setting (missing: Auto); overrides are agent ids allowed despite profile Off; task is
-#   the Auto decision; capable says whether each agent's role has web tools (missing:
-#   its lead's value, else True); web_caps (web_capabilities) holds a custom agent's own
-#   (may search, may fetch), which only narrows.
+# Inputs: agents is team_agents' output; mode the run level (an unknown one counts as
+#   profile); settings maps profile or agent id to its effective Web search setting (missing:
+#   Auto); overrides are agent ids allowed despite profile Off; task is the Auto decision;
+#   capable says whether each agent's role has web tools (missing: its lead's value, else
+#   True); web_caps (web_capabilities) holds a custom agent's own (may search, may fetch),
+#   which only narrows. The legacy enabled argument is accepted and ignored: the global
+#   switch no longer exists.
 # Returns: {agent id: Entry}, in the order of agents. An Auto agent under a lead follows
 #   the lead; an Auto top-level agent searches when the task searches and it is named in
 #   task.members, or, with no members named, when it is a Research agent (or, in a team
 #   without one, any agent outside INDEPENDENT_ROLES unless the decision is "role").
-def decide(agents: Mapping[str, Mapping], *, enabled: bool, mode: str,
+def decide(agents: Mapping[str, Mapping], *, mode: str,
            settings: Mapping[str, str], overrides: Collection[str], task: TaskDecision,
            capable: Mapping[str, bool] | None = None,
-           web_caps: Mapping[str, tuple[bool, bool]] | None = None) -> dict[str, Entry]:
+           web_caps: Mapping[str, tuple[bool, bool]] | None = None,
+           enabled: bool | None = None) -> dict[str, Entry]:
     capable = capable or {}
     web_caps = web_caps or {}
     mode = mode if mode in RUN_MODES else PROFILE
@@ -328,15 +329,15 @@ def decide(agents: Mapping[str, Mapping], *, enabled: bool, mode: str,
             return out[aid]
         a = agents[aid]
         profile = str(a.get("profile") or "")
-        setting = settings.get(profile, AUTO)
+        setting = settings.get(aid, settings.get(profile, AUTO))
         parent = a.get("parent")
         lead = one(parent) if parent in agents and parent != aid else None
-        if not enabled:
-            reason = GLOBAL_OFF
-        elif mode == DISABLE:
+        if mode == DISABLE:
             reason = RUN_OFF
         elif setting == OFF:
             reason = OVERRIDE if aid in overrides else PROFILE_OFF
+        elif aid in overrides:
+            reason = OVERRIDE
         elif mode == ENABLE:
             reason = RUN_ENABLED
         elif setting == ON:
@@ -389,14 +390,17 @@ def overrides_of(params: Mapping | None) -> list[str]:
 #   search_task. With no task to read, Research agents search; search_required forces
 #   the decision to search.
 # Returns: {version, global, mode, required, paid_enabled, limit, fallback, strict,
-#   task, agents: {aid: Entry.view()}, network: network_profiles()}.
+#   task, agents: {aid: Entry.view()}}. New records do not compute terminal network;
+# persisted() still reads the legacy network field of an old run record.
 # Errors: through search_settings.current.
 def compute(params: Mapping | None, *, settings=None, task: TaskDecision | None = None) -> dict:
+    from harness.catalog import agent_settings
     from harness.runtime import search_settings
 
     params = dict(params or {})
     s = settings if settings is not None else search_settings.current()
     agents = team_agents(params)
+    effective = agent_settings.effective(params, settings=s)
     task = task or task_of(params) or TaskDecision(False, "No task decision was given.",
                                                    by="role", members=())
     if task.by == "role" and not task.search:
@@ -409,29 +413,24 @@ def compute(params: Mapping | None, *, settings=None, task: TaskDecision | None 
                             members=task.members)
     roles = _web_roles(params)
     capable = {aid: a["role"] in roles for aid, a in agents.items() if not a["parent"]}
-    entries = decide(agents, enabled=s.enabled, mode=run_mode(params),
-                     settings={a["profile"]: s.mode_of(a["profile"]) for a in agents.values()},
+    entries = decide(agents, mode=run_mode(params),
+                     settings={aid: row["web_search"] for aid, row in effective.items()},
                      overrides=set(overrides_of(params)), task=task, capable=capable,
                      web_caps=web_capabilities(params, agents))
-    return {"version": VERSION, "global": s.enabled, "mode": run_mode(params),
+    return {"version": VERSION, "global": True, "mode": run_mode(params),
             "required": bool(params.get("search_required")), "paid_enabled": s.paid_enabled,
             "limit": s.limit_per_run, "fallback": s.fallback, "strict": s.strict,
             "task": task.view(),
-            "agents": {aid: e.view() for aid, e in entries.items()},
-            "network": network_profiles(agents, s)}
+            "agents": {aid: e.view() for aid, e in entries.items()}}
 
 
-# Returns: The built-in profiles of a team's agents (team_agents) whose own Network in
-#   commands is on in settings (search_settings.Settings.network), sorted: what the run keeps
-#   at Start for their terminals (harness.runtime.terminal_net.network_of). A profile that
-#   cannot have one (terminal_net.network_refusal: Documentation, a custom agent, one that runs
-#   no commands) is left out.
+# Compatibility for callers that need the current effective terminal mode. compute() deliberately
+# does not call this or persist the result in new search_policy records.
 def network_profiles(agents: Mapping[str, Mapping], settings) -> list[str]:
     from harness.runtime import terminal_net
 
-    on = getattr(settings, "network", None) or {}
     return sorted({str(a.get("profile") or "") for a in agents.values()
-                   if on.get(a.get("profile")) is True
+                   if settings.trait_of(str(a.get("profile") or ""), "downloads") == "open"
                    and not terminal_net.network_refusal(str(a.get("profile") or ""))})
 
 
@@ -471,7 +470,9 @@ def check_params(params: Mapping) -> list[tuple[str, str]]:
 # by for_new_run.
 def attach(params: dict, *, settings=None, task_text: str | None = None,
            planner: Mapping | None = None) -> dict:
-    params = dict(params)
+    from harness.catalog import agent_settings
+
+    params = agent_settings.attach(dict(params), settings=settings)
     if task_of(params) is None:
         t = from_planner(planner) if planner else None
         if t is None and task_text is not None:
@@ -489,12 +490,13 @@ def attach(params: dict, *, settings=None, task_text: str | None = None,
 # level is Disable.
 def affected(params: Mapping | None) -> list[dict]:
     pol = (params or {}).get("search_policy")
-    if not isinstance(pol, Mapping) or not pol.get("global") or pol.get("mode") == DISABLE:
+    if not isinstance(pol, Mapping) or pol.get("mode") == DISABLE:
         return []
     agents = team_agents(params)
     out = []
     for aid, e in (pol.get("agents") or {}).items():
-        if isinstance(e, Mapping) and e.get("setting") == OFF and e.get("capable", True):
+        if isinstance(e, Mapping) and (e.get("setting") == OFF or e.get("reason") == OVERRIDE) \
+                and e.get("capable", True):
             # A reviewer or the Evaluator is asked about under Enable only: a
             # search the task needs is the team's own agents'.
             if (agents.get(aid) or {}).get("role") in INDEPENDENT_ROLES \
@@ -507,20 +509,20 @@ def affected(params: Mapping | None) -> list[dict]:
 
 # ------------------------------------------------------------------ in a run
 
-# A run's effective permissions as its definition keeps them, plus narrowed when
-# Settings' web search was turned off after the run started. Immutable.
+# A run's effective permissions as its definition keeps them. Immutable. Legacy global_on
+# and narrowed fields remain readable, but the retired global switch has no current effect.
 @dataclass(frozen=True)
 class Persisted:
     agents: Mapping[str, Mapping] = field(default_factory=dict)
     global_on: bool = True
     mode: str = PROFILE
     required: bool = False
-    narrowed: bool = False   # turned off in Settings since the run started
+    narrowed: bool = False   # legacy record field; no longer set by current policy
     # Why nothing is allowed (``unreadable``): the run's permissions could
     # not be read, so no agent gets a web tool; "" for a readable record.
     refusal: str = ""
-    # The built-in profiles whose terminals have Network in commands in this run
-    # (network_profiles at Start); web search settings never narrow it.
+    # Legacy terminal record, read-only for old runs. New search_policy records omit it;
+    # Downloads is an effective agent setting instead.
     network: frozenset = frozenset()
 
     # Returns the kept entry of an agent; when the agent is not named or not kept, the entry
@@ -537,11 +539,10 @@ class Persisted:
         return None
 
     # Whether the kept permissions let the agent (or the role's top-level agent) use tool.
-    # Returns: False when Settings' switch is off, when the record could not be read
-    #   (refusal) and for an agent the record does not hold (fetch_url included);
+    # Returns: False when the record could not be read (refusal) or does not name the agent;
     #   otherwise the entry's search flag for web_search and its fetch flag for any other tool.
     def allows(self, tool: str, agent: str | None = None, role: str | None = None) -> bool:
-        if not self.global_on or self.refusal:
+        if self.refusal:
             return False
         e = self.entry(agent, role)
         if e is None:
@@ -559,23 +560,22 @@ class Persisted:
 
 
 # Returns a helper's web tools: its lead's (inherited), without web_search and fetch_url
-# when Settings' switch is off or the record could not be read, and held to the helper's
-# own entry (allows: none for a helper the record does not hold). With no kept record,
-# none; with no agent named, its lead's.
+# when the record could not be read, and held to the helper's own entry (allows: none for a
+# helper the record does not hold). With no kept record, none; with no agent named, its lead's.
 def helper_web(kept: Persisted | None, inherited: Collection[str],
                agent: str | None) -> frozenset[str]:
     web = frozenset(inherited or ())
     if kept is None:
         return frozenset()
-    if not kept.global_on or kept.refusal:
+    if kept.refusal:
         return frozenset(t for t in web if t not in ("web_search", "fetch_url"))
     return kept.web_for(web, agent=agent) if agent else web
 
 
 # Returns permissions that allow nothing, for a run whose permissions could not be read:
-# Settings' switch counts as off and reason is kept as refusal (cut to 300 characters).
+# every entry is absent and reason is kept as refusal (cut to 300 characters).
 def unreadable(reason: str) -> Persisted:
-    return Persisted(agents={}, global_on=False,
+    return Persisted(agents={},
                      refusal=" ".join(str(reason or "").split())[:300]
                      or "the run's search permissions could not be read")
 
@@ -592,7 +592,7 @@ def persisted(definition: Mapping | None) -> Persisted | None:
         return None
     net = pol.get("network")
     return Persisted(agents={str(k): v for k, v in pol["agents"].items() if isinstance(v, Mapping)},
-                     global_on=pol.get("global") is not False,
+                     global_on=True,
                      mode=pol.get("mode") if pol.get("mode") in RUN_MODES else PROFILE,
                      required=bool(pol.get("required")),
                      network=frozenset(x for x in net if isinstance(x, str))
@@ -627,10 +627,9 @@ def for_new_run(definition: dict, *, objective: str = "", ticket: str = "",
 
 
 # Returns what a running or resumed run may do: its kept permissions, or, for a
-# definition without them, permissions computed now from its parameters and the current
-# settings. When Settings' web search is off now, the result has global_on False and
-# narrowed True, so no tool is allowed; no later setting change grants more than the
-# kept record. None for a definition that is not a mapping.
+# definition without them, permissions computed from its parameters and current agent
+# settings. The legacy global switch is treated as true. No later profile change widens
+# or narrows the kept record. None for a definition that is not a mapping.
 # Errors: through search_settings.current when settings is None.
 def for_run(definition: Mapping | None, *, settings=None) -> Persisted | None:
     from harness.runtime import search_settings
@@ -645,20 +644,17 @@ def for_run(definition: Mapping | None, *, settings=None) -> Persisted | None:
         p = persisted({"parameters": {"search_policy": compute(params, settings=s)}})
         if p is None:
             return None
-    if not s.enabled and p.global_on:
-        return Persisted(agents=p.agents, global_on=False, mode=p.mode, required=p.required,
-                         narrowed=True, network=p.network)
     return p
 
 
 # Decides whether a Dependency check call that judges an added or upgraded dependency
 # may search (Auto's decision at the call; the kept record is not changed).
 # Returns: True only for the dependency_check role whose kept entry is Auto with reason
-#   auto_not_needed, with Settings' switch on and a task that did not say to work
-#   offline; False otherwise. The caller checks dependency_search.NEEDED.
+#   auto_not_needed and a task that did not say to work offline; False otherwise. The caller
+#   checks dependency_search.NEEDED.
 def dependency_auto(kept: Persisted | None, params: Mapping | None, agent: str | None,
                     role: str | None) -> bool:
-    if kept is None or not kept.global_on or role != DEPENDENCY_ROLE:
+    if kept is None or role != DEPENDENCY_ROLE:
         return False
     e = kept.entry(agent, role)
     if not isinstance(e, Mapping) or e.get("reason") != AUTO_NOT_NEEDED \
@@ -699,14 +695,12 @@ def dependency_held(kept: Persisted | None, params: Mapping | None, agent: str |
     return not (a is not None and members and _members_of(aid, a["profile"], agents) & members)
 
 
-# Returns the agents the team's permissions (for_run) let search; an empty set when
-# Settings' switch is off; None only when params is not a mapping.
+# Returns the agents the team's permissions (for_run) let search; an empty set when none
+# may search; None only when params is not a mapping.
 def searching_agents(params: Mapping | None) -> set[str] | None:
     p = for_run({"parameters": params} if isinstance(params, Mapping) else None)
     if p is None:
         return None
-    if not p.global_on:
-        return set()
     return {aid for aid, e in p.agents.items() if e.get("search")}
 
 
@@ -731,7 +725,7 @@ def required_searchers(params: Mapping | None) -> frozenset[str]:
 # (routes.broker_grants).
 def dependency_searchers(params: Mapping | None) -> set[str]:
     p = for_run({"parameters": params} if isinstance(params, Mapping) else None)
-    if p is None or not p.global_on:
+    if p is None:
         return set()
     return {aid for aid, a in team_agents(params).items()
             if a["role"] == DEPENDENCY_ROLE and dependency_auto(p, params, aid, DEPENDENCY_ROLE)}
@@ -778,8 +772,6 @@ def paid_refusal(definition: Mapping | None, *, settings=None) -> str:
     if pol.get("paid_enabled") is not True:
         return ("paid search was not enabled when this run started" if kept else
                 "paid search is turned off in Settings")
-    if settings is not None and not settings.enabled:
-        return UNAVAILABLE[USER_DISABLED]
     if settings is not None and not settings.paid_enabled:
         return "paid search is turned off in Settings"
     if not searching_agents(params):
@@ -792,9 +784,9 @@ def paid_refusal(definition: Mapping | None, *, settings=None) -> str:
 
 # ------------------------------------------------------------------ required search
 
-# Where each cause is fixed: Settings → Web search, the run's own Web search
-# section, an agent's profile, or Model providers.
-SETTINGS_AT, RUN_AT, PROVIDERS_AT = "#settings/search", "#search", "#settings/providers"
+# Where each cause is fixed: Models & usage, the run's own Web search section,
+# an agent's profile, or the provider group.
+SETTINGS_AT, RUN_AT, PROVIDERS_AT = "#settings/models/search", "#search", "#settings/models"
 
 
 # Why a required search cannot run: a code from UNAVAILABLE, a message, the agent, the
@@ -857,10 +849,10 @@ def required_unavailable(params: Mapping | None, *, rts=None,
     pol = params.get("search_policy")
     pol = pol if isinstance(pol, Mapping) else compute(params, settings=settings)
     p = for_run({"parameters": {**params, "search_policy": pol}}, settings=settings)
-    if p is None or not p.global_on:
-        return Unavailable(USER_DISABLED, "This task needs web search, and web search is "
-                                          "turned off in Settings → Web search. Turn it on "
-                                          "to start.", fix=SETTINGS_AT)
+    if p is None or p.refusal:
+        return Unavailable(USER_DISABLED, "This task needs web search, and its search "
+                                          "permissions cannot be read. Review the run's Web "
+                                          "search choices.", fix=RUN_AT)
     if p.mode == DISABLE:
         return Unavailable(USER_DISABLED, "This task needs web search, and it is disabled "
                                           "for this run. Choose Use profile settings or "
@@ -942,7 +934,7 @@ def view(params: Mapping | None, *, rts=None) -> dict | None:
                      "line": WORDS.get(str(e.get("reason")), "")})
     un = required_unavailable(params, rts=rts) if params.get("search_required") else None
     task = pol.get("task") if isinstance(pol.get("task"), Mapping) else {}
-    return {"global": pol.get("global") is not False, "mode": pol.get("mode", PROFILE),
+    return {"global": True, "mode": pol.get("mode", PROFILE),
             "required": bool(pol.get("required")), "paid_enabled": bool(pol.get("paid_enabled")),
             "task": dict(task), "agents": rows, "affected": affected(params),
             "unavailable": un.view() if un is not None else None}

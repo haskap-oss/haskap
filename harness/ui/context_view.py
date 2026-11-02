@@ -83,7 +83,7 @@ FINAL_CHECKS_FAILED = "Final checks failed"
 
 
 # Returns a loop outcome in words: the blueprint's own title for it where it has one
-# (Diagnose and repair's negative result: "Not reproduced"), else OUTCOME_WORDS. A loop
+# (Fix a bug's negative result: "Not reproduced"), else OUTCOME_WORDS. A loop
 # whose outcome is resources_exhausted or external_blocker with status escalated_gate
 # (it met its bar and Haskap's final checks refused it) reads FINAL_CHECKS_FAILED.
 def outcome_words(kind: str, blueprint: str = "", status: str = "", detail: str = "") -> str:
@@ -596,7 +596,7 @@ def workflow_context(run_dir: Path, st: dict, raw: list[dict] | None = None) -> 
     if h:
         c = h.get("candidate") if isinstance(h.get("candidate"), dict) else {}
         handed = {
-            "from": str((h.get("from") or {}).get("name") or (h.get("from") or {}).get("blueprint") or ""),
+            "from": _blueprint_name(str((h.get("from") or {}).get("blueprint") or ""), run_dir),
             "label": composition.payload_label(h),
             "artifacts": [{"artifact": str(a.get("artifact") or ""), "type": str(a.get("type") or ""),
                            "how": str(a.get("how") or "")}
@@ -1390,7 +1390,7 @@ def measurement_words(group: list[events.AuditEvent]) -> str:
     first = group[0]
     what = {"baseline": "baseline", "candidate": "candidate", "replication": "replication",
             "analysis": "analysis", "verification": "verification",
-            # Diagnose and repair (harness.loop.repair): pytest runs whose
+            # Fix a bug (harness.loop.repair): pytest runs whose
             # failures on the original version are what they must show.
             "reproduction": "reproduction run", "regression": "regression check run",
             "suite": "original tests run"}.get(first.purpose, first.purpose)

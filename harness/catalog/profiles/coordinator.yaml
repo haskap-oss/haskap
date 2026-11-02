@@ -4,6 +4,9 @@ name: Coordinator
 class: Decide
 group: Review
 executor: pipeline.coordinate
+web_search: auto
+communication: handoffs
+interrupts: silent
 purpose: Selects among eligible candidates or prepares feedback for another revision round.
 useful_when: Every build workflow. With one eligible candidate it is not called.
 runs: In a round where not exactly one candidate is eligible. With exactly one, that candidate is selected without it.

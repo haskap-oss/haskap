@@ -1,4 +1,4 @@
-# quicksort-pivot (synthetic loop fixture: Computational scientific research)
+# quicksort-pivot (synthetic loop fixture: Research by computation)
 
 A bounded, CPU-only, standard-library experiment for the `computational-research`
 template. Everything here is synthetic and deterministic.

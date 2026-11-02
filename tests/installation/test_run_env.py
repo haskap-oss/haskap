@@ -316,9 +316,82 @@ def _inherits_nothing(expr, tree) -> bool:
     return isinstance(expr, ast.Dict) and literal(expr)
 
 
+# The functions that make an environment safe to hand a child: Haskap's own
+# (strips every credential) and the confined one (an allowlist of names).
+SANITIZERS = ("subprocess_env", "untrusted_environment")
+
+# Spawns reviewed one by one whose env= no syntactic rule can prove clean, by
+# (file, enclosing function), each with why it inherits nothing it should not.
+REVIEWED = {
+    # A stdlib-only (-I -S) group keeper: it relays the environment its parent
+    # (harness.runtime.run_control, harness.ui.server) already built with subprocess_env.
+    ("harness/runtime/macos_keeper.py", "main"),
+    # validate() returns the request's env passed through confine.untrusted_environment.
+    ("harness/runtime/macos_exec.py", "handle"),
+    # environment() is an allowlist (USER, LOGNAME, LANG, LC_ALL, TMPDIR and fixed switches).
+    ("harness/subscription/native_claude.py", "installed"),
+    # A packaging tool run by hand on a Mac build machine, with plain python3 and no
+    # Haskap credentials loaded; it starts git, swift, codesign and ditto.
+    ("scripts/build_macos_app.py", "source_files"),
+    ("scripts/build_macos_app.py", "run"),
+    ("scripts/build_macos_app.py", "build"),
+}
+
+
+# Returns the innermost function of tree holding line `lineno`, or None at module level.
+def _function_at(tree, lineno: int):
+    import ast
+
+    found = None
+    for fn in ast.walk(tree):
+        if (isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.lineno <= lineno <= fn.end_lineno
+                and (found is None or fn.lineno >= found.lineno)):
+            found = fn
+    return found
+
+
+# Returns True when the env= name is assigned, in the same function, from a sanitizer or
+# from another name that is, and never straight from os.environ.
+def _sanitized_name(expr, fn) -> bool:
+    import ast
+
+    if fn is None or not isinstance(expr, ast.Name):
+        return False
+    values: dict[str, list] = {}
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    values.setdefault(target.id, []).append(node.value)
+
+    def clean(name, seen=frozenset()) -> bool:
+        for value in values.get(name, []):
+            text = ast.unparse(value)
+            if "os.environ" in text or "getenv" in text:
+                continue
+            if any(s in text for s in SANITIZERS):
+                return True
+            if any(isinstance(n, ast.Name) and n.id not in seen and n.id != name and clean(n.id, seen | {name})
+                   for n in ast.walk(value)):
+                return True
+        return False
+
+    return clean(expr.id)
+
+
+# Returns True when env= is a dict literal that never reads os.environ (its values are
+# the child's own paths and constants).
+def _fixed_dict(expr) -> bool:
+    import ast
+
+    text = ast.unparse(expr)
+    return isinstance(expr, ast.Dict) and "os.environ" not in text and "getenv" not in text
+
+
 # Proves every subprocess call in harness/ and scripts/ passes env=, built by
-# subprocess_env or only from literals, so no spawn inherits os.environ with its
-# credentials; at least 16 call sites are found.
+# subprocess_env (or the confined allowlist) or only from fixed values, so no spawn
+# inherits os.environ with its credentials; the few reviewed exceptions are named in
+# REVIEWED with their reasons; at least 16 call sites are found.
 def test_no_subprocess_anywhere_inherits_a_raw_environment():
     import ast
 
@@ -326,6 +399,7 @@ def test_no_subprocess_anywhere_inherits_a_raw_environment():
     seen = 0
     for path in _every_spawning_source():
         tree = ast.parse(path.read_text())
+        rel = path.relative_to(ROOT).as_posix()
         for call in ast.walk(tree):
             if not (isinstance(call, ast.Call)
                     and isinstance(call.func, ast.Attribute)
@@ -334,13 +408,18 @@ def test_no_subprocess_anywhere_inherits_a_raw_environment():
                     and call.func.value.id == "subprocess"):
                 continue
             seen += 1
+            fn = _function_at(tree, call.lineno)
+            if (rel, fn.name if fn else "") in REVIEWED:
+                continue
             kwargs = {k.arg: k.value for k in call.keywords}
-            where = f"{path.relative_to(ROOT)} line {call.lineno}"
+            where = f"{rel} line {call.lineno}"
             assert "env" in kwargs, (
                 f"{where}: spawns without env=, so it inherits os.environ "
                 "whole -- credentials included")
-            assert ("subprocess_env" in ast.unparse(kwargs["env"])
-                    or _inherits_nothing(kwargs["env"], tree)), (
+            env = kwargs["env"]
+            assert (any(s in ast.unparse(env) for s in SANITIZERS)
+                    or _inherits_nothing(env, tree) or _fixed_dict(env)
+                    or _sanitized_name(env, fn)), (
                 f"{where}: passes an env that does not come from "
                 "subprocess_env, which is what strips credentials")
     # A floor, not an exact count: the point is that the walk found the call

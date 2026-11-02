@@ -116,7 +116,7 @@ def test_an_abstaining_builder_is_sent_back_once_with_what_to_commit(tmp_path):
     assert [a["outcome"] for a in doc["attempts"] if a["state"] == "design"][:1] == ["abstained"]
     assert doc["bounds"]["used"].get("design_revisions", 0) == 0
     assert not [f for f in lw.lines(log, "ledger_finding") if f["detector"] == "repeat_no_change"]
-    assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed" and out.status == "report_ready"
+    assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed" and out.status == "awaiting_review"
 
 
 # Checks that a builder that abstains again is diagnosed and blocked without a
@@ -156,7 +156,7 @@ def test_a_critique_s_blocking_issue_makes_the_revision_a_new_attempt(tmp_path):
     fps = [a["inputs_fingerprint"] for a in doc["attempts"] if a["state"] == "design"
            and a.get("inputs_fingerprint")]
     assert len(set(fps)) == 2, doc["attempts"]
-    assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed" and out.status == "report_ready"
+    assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed" and out.status == "awaiting_review"
 
 
 # Checks that critique feedback is compared as content: the same issue with other
@@ -427,7 +427,7 @@ def test_a_repository_page_cited_with_its_line_is_its_source(tmp_path, suffix):
     assert one["source_id"].startswith("docs/") and one["cited_as"].endswith(suffix)
     assert one["locator"].startswith("L6")
     assert not [x for x in lw.lines(log, "ledger_finding") if "is not a recorded source" in x["detail"]]
-    assert lw.lines(log, "loop_outcome")[-1]["kind"] == exp["outcome"] and out.status == "report_ready"
+    assert lw.lines(log, "loop_outcome")[-1]["kind"] == exp["outcome"] and out.status == "awaiting_review"
     # The helpers were told the forms accepted.
     assert briefs and all("docs/spec.html:6-9" in b for b in briefs)
 

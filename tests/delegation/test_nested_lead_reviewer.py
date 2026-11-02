@@ -152,9 +152,11 @@ def test_a_lead_reviewer_may_have_readers_reviewers_and_leads_of_those_kinds_and
 # ----------------------------------------------------------------------------- setup
 
 # The nested review team validates and resolves, its depth-two helper keeps its own
-# chain, and the run's roster has the same templates, kinds and parents.
+# chain and inherits its slot's settings, and the run's roster has the same templates,
+# kinds and parents.
 def test_a_lead_reviewer_with_a_nested_lead_and_its_own_helper_validates_and_resolves(world):
     p = _reviewing_team(world)
+    assert set(p["agent_parameters"]) <= set(p["agents"])
     assert _problems(world, p) == []
     d = v4.resolve_parameters(p, world["cfg"], CONFIG)
     assert wf.validate(json.loads(json.dumps(d)), world["cfg"], CONFIG) == d
@@ -164,6 +166,13 @@ def test_a_lead_reviewer_with_a_nested_lead_and_its_own_helper_validates_and_res
     assert wa.depth_of(agents, "design-reviewer--lead-reviewer--reviewer-helper") == 2
     assert deep["parent"] == "design-reviewer--lead-reviewer"
     assert deep["chain"] == [sel(KIMI_API, KIMI2)], "its own model and connection"
+    settings = d["parameters"]["agent_parameters"]
+    assert set(settings) <= set(agents)
+    for aid in ("design-reviewer--lead-reviewer",
+                "design-reviewer--lead-reviewer--reviewer-helper",
+                "design-reviewer--lead-researcher",
+                "design-reviewer--lead-researcher--research-helper"):
+        assert settings[aid] == settings["design-reviewer"]
     # The roster the run executes agrees: the same templates, kinds and parents.
     roster = dagents.Roster(agents)
     assert dagents.problems(agents, max_depth=2) == []
@@ -171,6 +180,47 @@ def test_a_lead_reviewer_with_a_nested_lead_and_its_own_helper_validates_and_res
         ("design-reviewer--lead-reviewer--reviewer-helper", "reviewer")]
     assert {t.id: t.kind for t in roster.children("design-reviewer")} == {
         "design-reviewer--lead-reviewer": "reviewer", "design-reviewer--lead-researcher": "reader"}
+
+
+# Inheritance follows the actual top-level slot, not a lead variant's first base profile;
+# a nested declaration wins and passes to its own helpers.
+def test_nested_settings_inherit_from_the_actual_slot_and_keep_nested_overrides():
+    security = {"communication": "handoffs", "reason": "Security review."}
+    architecture = {"communication": "blind", "reason": "Architecture review."}
+    params = {
+        "agents": {
+            "security-reviewer": {"profile": "lead-reviewer", "parent": None},
+            "security-reviewer--reviewer-helper": {
+                "profile": "reviewer-helper", "parent": "security-reviewer"},
+            "design-reviewer": {"profile": "lead-reviewer", "parent": None},
+            "design-reviewer--lead-reviewer": {
+                "profile": "lead-reviewer", "parent": "design-reviewer"},
+            "design-reviewer--lead-reviewer--reviewer-helper": {
+                "profile": "reviewer-helper", "parent": "design-reviewer--lead-reviewer"},
+        },
+        "agent_parameters": {
+            "security-reviewer": security,
+            "design-reviewer": architecture,
+            "design-reviewer--lead-reviewer": {"reason": "Nested architecture review."},
+        },
+    }
+    got = wa.inherit_agent_parameters(params)["agent_parameters"]
+    assert got["security-reviewer--reviewer-helper"] == security
+    nested = {"communication": "blind", "reason": "Nested architecture review."}
+    assert got["design-reviewer--lead-reviewer"] == nested
+    assert got["design-reviewer--lead-reviewer--reviewer-helper"] == nested
+    assert "design-reviewer--lead-reviewer--reviewer-helper" not in params["agent_parameters"]
+
+
+# Deferring generated helper inheritance does not admit an override for an agent the
+# submitted roster does not have.
+def test_an_override_for_a_removed_helper_is_still_refused(world):
+    p = _reviewing_team(world)
+    p["agent_parameters"]["design-reviewer--reviewer-helper"] = dict(
+        p["agent_parameters"]["design-reviewer"])
+    got = [x for x in _problems(world, p)
+           if x.path == "parameters.agent_parameters.design-reviewer--reviewer-helper"]
+    assert [x.message for x in got] == ["names an agent this workflow does not have"]
 
 
 # A depth limit of 1 refuses both depth-two helpers on their parent fields, and a

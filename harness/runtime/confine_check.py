@@ -86,7 +86,7 @@ def problems(site: str) -> list[str]:
     from harness.record.events import MIN_CONFINEMENT
 
     if sys.platform == 'darwin':
-        from harness.runtime import macos_seatbelt, macos_exec
+        from harness.runtime import macos_exec, macos_seatbelt
         _, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
         if site == 'browser':
             return [*found, 'native browser network isolation is not implemented']
@@ -217,7 +217,7 @@ def probe() -> tuple[str, list[str]]:
     from concurrent.futures import ThreadPoolExecutor
 
     if sys.platform == 'darwin':
-        from harness.runtime import macos_seatbelt, macos_exec
+        from harness.runtime import macos_exec, macos_seatbelt
         summary, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
         found = [*found, *git_problems()]
         return ('', found) if found else (summary, [])
@@ -369,7 +369,7 @@ RESTRICTIONS = (
 # Side effects: Runs "bwrap --version" (10 s timeout) when bwrap is found.
 def host() -> dict:
     if sys.platform == 'darwin':
-        from harness.runtime import macos_seatbelt, macos_exec
+        from harness.runtime import macos_exec, macos_seatbelt
         summary, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
         return {'system':'macOS', 'kernel':os.uname().release, 'bwrap':'',
                 'landlock':0, 'machine':os.uname().machine, 'seccomp_notify':False,

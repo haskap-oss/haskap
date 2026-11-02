@@ -1,3 +1,7 @@
+# harness/subscription/native_claude.py
+# Purpose: The trusted macOS Claude model runtime on the official CLI's own sign-in, with agent tools kept in Haskap's sandbox.
+# Used by: harness.providers.accounts, harness.providers.availability, harness.providers.connections, harness.subscription.claude_code.
+
 """Trusted macOS Claude model runtime; agent tools remain in Haskap's sandbox.
 
 The official CLI keeps its own existing Keychain sign-in. No credential is read

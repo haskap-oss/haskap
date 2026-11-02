@@ -148,6 +148,9 @@ TicketStatus = Literal[
     # authorization naming the exact candidate the gate judged, and `harness
     # publish --authorization` carries it out (a draft PR by default).
     "awaiting_approval",
+    # A report or other viewable result is waiting for Person review in Preview;
+    # it has no candidate to publish and never enters candidate integrity rules.
+    "awaiting_review",
     "escalated_undecided", "escalated_gate",
     # Written by the CLI when a context-window overflow ends a run, and by
     # `_record_budget_stop` when a ceiling trips. Listed here so the drift
@@ -198,6 +201,9 @@ TicketStatus = Literal[
     # An optimisation or refinement loop converged below its target. The best
     # verified artifact is kept with its comparison; nothing is offered as met.
     "target_unmet",
+    # The optional Library storage limit stopped further writes; finished work is kept and
+    # the run can resume after space is freed or the limit is raised.
+    "storage_limit_reached",
     # A loop stopped on something outside the work: an environment or tool
     # defect, missing data or compute, inaccessible sources, or a failed
     # continuation check. Its detail names it (`loop_outcome`).
@@ -720,6 +726,16 @@ def _open_build_batch(ledger, audit, ticket, round_no: int, config, approaches):
 def _record_budget_stop(audit, ticket, stop, *, round_no, stage, rounds_used, ledger=None):
     from harness.record import checkpoints
 
+    if getattr(stop, "scope", "") == "person":
+        conclude(audit, TicketOutcome(ticket_id=ticket.id, status="blocked_external",
+                                      rounds_used=rounds_used, escalation=str(stop)))
+        stop.recorded = True
+        return
+    if getattr(stop, "scope", "") == "storage":
+        conclude(audit, TicketOutcome(ticket_id=ticket.id, status="storage_limit_reached",
+                                      rounds_used=rounds_used, escalation=str(stop)))
+        stop.recorded = True
+        return
     if request_bound_stop(stop):
         record_request_bound(audit, ticket.id, stop, round_no=round_no, stage=stage,
                              rounds_used=rounds_used, ledger=ledger)
@@ -2317,5 +2333,9 @@ async def run_investigation(*, ticket: Ticket, config: PipelineConfig, stages: S
         return conclude(audit, TicketOutcome(ticket_id=ticket.id, status="ticket_invalid",
                                              rounds_used=0, escalation=detail))
     summary = await stages.specialists.investigate(ticket, approaches=approaches)
-    return conclude(audit, TicketOutcome(ticket_id=ticket.id, status="report_ready",
+    from harness.record import artifacts
+
+    status = "awaiting_review" if any(a["viewable"] for a in artifacts.listing(audit.dir)) \
+        else "report_ready"
+    return conclude(audit, TicketOutcome(ticket_id=ticket.id, status=status,
                                          rounds_used=0, escalation=summary))
