@@ -289,15 +289,36 @@ sudo desktop/native-macos/worker-helper/install.sh        # install / update
 sudo desktop/native-macos/worker-helper/uninstall.sh      # remove (journaled)
 ```
 
-With `HASKAP_NATIVE_WORKFLOWS=1`, readiness now also requires that helper to
-be installed and valid, and its kernel controls to pass from inside a worker
-UID: KERN_PROCARGS2 cannot read an owner fixture's or another slot's
-arguments, plus every existing file, protected-input, signal, process-group
-and network control. Without the helper, readiness is refused and the app
-says the helper is not installed. Even with it, readiness stays refused until
-workflow candidates are staged into worker run roots (engine work, not done
-yet). No helper has been installed on the development Mac, so its real-UID
-controls have not run yet; tests that need it skip.
+### Agent execution readiness (November 2)
+
+As on Linux, the real kernel controls alone decide whether agents may run;
+there is no opt-in flag. At every backend start the launcher runs
+`macos_sandbox.available()`: the same-user Seatbelt controls, then the
+installed helper's verification and every control again from inside a worker
+UID (`EXPECTED_CONTROLS` plus `EXPECTED_PEER_CONTROLS`: KERN_PROCARGS2 cannot
+read an owner fixture's or another slot's arguments, the worker cannot signal
+either, and the file, protected-input, signal, process-group and network
+controls hold). A missing result counts as a failure. `HASKAP_NATIVE_WORKFLOWS=0`
+is only an off-switch; no value of it can enable execution. The launcher
+then sets it to `1` or `0` for the provider adapters and child commands.
+
+**Backend → Check backend sandbox** runs `launcher.py --doctor`: the same
+real probes, read-only (no backend, VM, helper install or agent command), in
+`harness preflight`'s READINESS shape (`[ok]`, `[!!]`, `[--]` with `->`
+actions), ending in READY or NOT READY. Its verdict is exactly the startup
+decision. **Status** reports whether the local API runs and the agent
+execution state its verified startup handshake published.
+
+On the development Mac (macOS 27, Apple Silicon) the doctor currently shows:
+the 10 same-user controls hold; owner process arguments are readable as the
+same UID (expected; the worker UID closes this); the helper is not installed,
+so the worker-UID controls have not run; workflow workspaces are not staged
+into worker run roots; agent execution blocked. Without the helper, readiness
+is refused and the app says the helper is not installed. Even with it,
+readiness stays refused until workflow candidates, snapshots and checks are
+staged into worker run roots (`macos_worker.STAGED_WORKSPACES`, engine work,
+not done yet). No helper has been installed on the development Mac, so its
+real-UID controls have not run yet; tests that need it skip.
 
 Native Codex's managed-preference startup problem is fixed with an exact
 read-only identity-service lookup and Codex preference-domain grant. A real

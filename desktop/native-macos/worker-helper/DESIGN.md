@@ -343,8 +343,10 @@ The helper alone is still not a working port: the SDK and Git paths assume
 owner-readable real paths. That is why readiness keeps a separate staging gate.
 
 1. The person installs the helper (`sudo …/install.sh`), then runs the skipped
-   `InstalledBoundary` tests and the readiness probe with
-   `HASKAP_NATIVE_WORKFLOWS=1`.
+   `InstalledBoundary` tests and the readiness report (Backend → Check
+   backend sandbox, or `desktop/native-macos/runtime/launcher.py --doctor`).
+   No opt-in flag is needed any more: the controls decide, and
+   `HASKAP_NATIVE_WORKFLOWS=0` only turns workflows off.
 2. Stage candidates, snapshots, checks and SDK editor/terminal trees into
    `Lease.work`, return results through the existing review and approval flow,
    then set `STAGED_WORKSPACES` so `run_supervised` leases a slot per run.
