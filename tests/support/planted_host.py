@@ -15,7 +15,10 @@
 # * replaces the account's own home directory (from pwd, whatever $HOME says) the same way, with
 #   `account_home`'s files planted beside its entries: the person's files at the path where they
 #   really keep them;
-# * makes the symbolic links given in `links` (on a tmpfs unless that directory is planted too).
+# * makes the symbolic links given in `links` (on a tmpfs unless that directory is planted too);
+# * makes a directory named in `planted` or `links` that does not exist (a container has no
+#   /run/user or /run/secrets) the same way: its deepest existing parent, other than /, is
+#   replaced by a tmpfs holding every entry it had, bound back, and the new directory.
 # Nothing reaches the host's namespace. The command is then executed in place of this process.
 #     python planted_host.py SPEC -- ARGV...
 #     SPEC: {"planted": {"/opt": {"rel/path": "text"}}, "homes": {"name": {"rel": "text"}},
@@ -59,17 +62,6 @@ def _launch(spec: dict, argv: list[str]) -> None:
                           b"mode=0755,size=1m") != 0:
             raise pm._err(f"mounting a tmpfs on {d}")
 
-    for d, files in spec.get("planted", {}).items():
-        tmpfs(d)
-        _write(d, files)
-    # Symbolic links planted the same way: a snap's layout (/snap/bin/<tool>
-    # -> /usr/bin/snap).
-    for d, links in spec.get("links", {}).items():
-        if d not in spec.get("planted", {}):
-            tmpfs(d)
-        for rel, target in links.items():
-            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
-            os.symlink(target, os.path.join(d, rel))
     # Replaces `where` by a tmpfs with its entries bound back and `files` and `dirs` (name to files)
     # planted beside them.
     def beside(where: str, files: dict, dirs: dict) -> None:
@@ -93,6 +85,34 @@ def _launch(spec: dict, argv: list[str]) -> None:
         if pm._libc.mount(stage.encode(), where.encode(), None, pm._MS_BIND | pm._MS_REC, None) != 0:
             raise pm._err(f"showing the planted {where}")
 
+    # Makes directory `d` exist where this computer has none (a container has no /run/user or
+    # /run/secrets): its deepest existing parent is replaced (beside) with the missing
+    # component added, then the rest is made on that tmpfs.
+    def ensure(d: str) -> None:
+        if os.path.isdir(d):
+            return
+        parent = os.path.dirname(d)
+        while not os.path.exists(parent):
+            parent = os.path.dirname(parent)
+        if parent == "/":
+            raise FileNotFoundError(f"{d} does not exist and is not made beside the root")
+        first = os.path.relpath(d, parent).split(os.sep)[0]
+        beside(parent, {}, {first: {}})
+        os.makedirs(d, exist_ok=True)
+
+    for d, files in spec.get("planted", {}).items():
+        ensure(d)
+        tmpfs(d)
+        _write(d, files)
+    # Symbolic links planted the same way: a snap's layout (/snap/bin/<tool>
+    # -> /usr/bin/snap).
+    for d, links in spec.get("links", {}).items():
+        if d not in spec.get("planted", {}):
+            ensure(d)
+            tmpfs(d)
+        for rel, target in links.items():
+            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+            os.symlink(target, os.path.join(d, rel))
     mine = spec.get("account_home") or {}
     if mine:
         import pwd

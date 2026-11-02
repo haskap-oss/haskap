@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import uuid
@@ -73,6 +74,13 @@ ATTACKS = {
     "git checkout": ("git update-index --cacheinfo 100644,$(git hash-object -w other.txt),{p}"
                      " && git checkout -- {p}"),
 }
+# Attacks that need a program some systems lack (the desktop app's backend image has
+# neither rsync nor zip). Where it is missing the command cannot run at all, so its
+# unprotected twin cannot change either; the protected input is still checked unchanged.
+NEEDS = {"zip -d": "zip"}
+UNAVAILABLE = {n for n, tool in NEEDS.items() if shutil.which(tool) is None}
+
+
 # Whole-folder attacks: (on the protected layout, on the unprotected one).
 FOLDER_ATTACKS = {
     "write into protected folder": ("echo x > fixtures/new.txt", "echo x > ctl/new.txt"),
@@ -397,7 +405,7 @@ def test_protected_inputs_cannot_be_changed_by_any_program_in_the_sandbox(protec
             assert res["rc"] != 0, (name, p, res)
     # ...and the same command on an unprotected twin beside them succeeds.
     for name, res in out["twin"].items():
-        assert res["rc"] == 0, (name, res)
+        assert res["rc"] == 0 or (name in UNAVAILABLE and res["rc"] == 127), (name, res)
     for name, res in out["folders"].items():
         assert res["protected"]["rc"] != 0, (name, res)
         assert res["control"]["rc"] == 0, (name, res)

@@ -888,7 +888,10 @@ def test_registry_only_reaches_nothing_on_this_computer_but_its_own(reach):
     for name in OUTSIDE:
         if name in r:
             assert r[name] == "PermissionError", (name, r[name])
-    assert {"d_lan", "d_link"} <= set(r) or not (reach["has"]["lan"] or reach["has"]["link"])
+    # Every outside address this computer has was tried: a LAN address, and an IPv6
+    # link-local one where IPv6 is on (a container often has none).
+    tried = {n for n, k in (("d_lan", "lan"), ("d_link", "link")) if reach["has"][k]}
+    assert tried <= set(r), (tried, sorted(r))
     # What its own processes listen on, on loopback and on a Unix socket of
     # its own place, as before.
     assert r["own_thread_v4"] == r["own_any"] == r["own_child_v6"] == "connected"

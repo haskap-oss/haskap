@@ -104,14 +104,20 @@ jobs:
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             --security-opt systempaths=unconfined \
             --env HASKAP_TEST_ISOLATED_TOOLCHAINS=/home/haskap/haskap-data/toolchains \
-            --env HASKAP_TEST_TMP=/out/tmp \
             --volume "$RUNNER_TEMP/out:/out" \
             --entrypoint bash haskap-desktop-test -c '
               set -o pipefail
               uname -a
               ./setup.sh --no-start --required-only &&
               .venv/bin/python scripts/run_tests.py -n 4 -q -rfE --junitxml=/out/junit.xml \
-                tests/security/ 2>&1 | tee /out/suite.log'
+                tests/security/ 2>&1 | tee /out/suite.log
+              rc=$?
+              # The run root stays in the container'"'"'s own /tmp, as in the app; keep its logs.
+              for d in /tmp/haskap-tests-*/logs; do
+                [ -d "$d" ] && mkdir -p "/out/tmp/${d#/tmp/}" && cp -r "$d/." "/out/tmp/${d#/tmp/}/"
+              done
+              chmod -R a+rX /out
+              exit $rc'
 
       - name: Summary
         if: always()
