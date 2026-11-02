@@ -23,6 +23,15 @@ import tempfile
 from pathlib import Path
 
 PROOF_ENV = "HASKAP_MACOS_OUTER_PROOF"
+# Owner switch, not a proof: "0" turns native workflows off without probing.
+# Unset or "1" leaves the decision to the real kernel controls below, as on
+# Linux. Any other value is refused rather than guessed.
+WORKFLOWS_ENV = "HASKAP_NATIVE_WORKFLOWS"
+DISABLED_REASON = "native workflows are turned off (HASKAP_NATIVE_WORKFLOWS=0)"
+
+
+def switched_off() -> bool:
+    return os.environ.get(WORKFLOWS_ENV, "1") != "1"
 
 
 def available() -> tuple[bool, str]:
@@ -38,11 +47,8 @@ def available() -> tuple[bool, str]:
     """
     from harness.runtime import macos_seatbelt, macos_worker
 
-    if os.environ.get("HASKAP_NATIVE_WORKFLOWS") != "1":
-        return (
-            False,
-            "native workflows are disabled while their execution broker is being validated",
-        )
+    if switched_off():
+        return False, DISABLED_REASON
     if sys.platform != "darwin":
         return False, "the native Seatbelt backend requires macOS"
     _summary, problems = macos_seatbelt.probe()
@@ -52,6 +58,100 @@ def available() -> tuple[bool, str]:
     if not ready:
         return False, "; ".join([*problems, reason])
     return True, ""
+
+
+SAME_USER_CONTROLS = (
+    "write_own", "write_outside", "read_secret", "symlink_escape", "protected_write",
+    "protected_delete", "signal_parent", "setsid", "setpgid", "network")
+
+
+def _control_failures(observed: dict, expected: dict) -> list[str]:
+    """Names whose observed kernel outcome differs; a missing result is a failure."""
+    return [name for name, want in expected.items()
+            if name not in observed or observed[name] is not want]
+
+
+def doctor() -> tuple[bool, list[tuple[str, str, str, str]]]:
+    """(ready, checks) for the desktop's Check sandbox; runs the real probes.
+
+    Each check is (status, name, detail, action) with status "ok", "warn" or
+    "missing", the shape of `harness preflight`'s READINESS list. ``ready`` is
+    exactly ``available()``: this report only explains that one decision and
+    never upgrades a control it did not observe.
+    """
+    from harness.runtime import macos_seatbelt, macos_worker
+
+    checks = []
+    if switched_off():
+        checks.append(("missing", "native workflows", "turned off by HASKAP_NATIVE_WORKFLOWS=0",
+                       "unset it to let the kernel controls decide"))
+        return False, checks
+    if sys.platform != "darwin" or not os.path.isfile(macos_seatbelt.SANDBOX_EXEC):
+        checks.append(("missing", "Seatbelt", "sandbox-exec is unavailable on this system",
+                       "native confinement needs macOS with /usr/bin/sandbox-exec"))
+        return False, checks
+    ready, _reason = available()
+    _summary, seatbelt_problems = macos_seatbelt.probe()
+    observed = dict(macos_seatbelt.LAST_CONTROLS)
+    checks.append(("ok", "Seatbelt", "sandbox-exec present; deny-default per-tool policies"))
+    same_user = {k: macos_seatbelt.EXPECTED_CONTROLS[k] for k in SAME_USER_CONTROLS}
+    other = [p for p in seatbelt_problems if p != macos_seatbelt.HOST_ARGUMENTS_PROBLEM]
+    failed = _control_failures(observed, same_user)
+    if not observed:
+        checks.append(("missing", "same-user controls", "the control program did not run",
+                       "nothing can be enabled until it runs"))
+    elif failed or other:
+        checks.append(("missing", "same-user controls",
+                       "failed: " + (", ".join(failed) or "; ".join(other)),
+                       "agent execution stays blocked"))
+    else:
+        checks.append(("ok", "same-user controls",
+                       f"{len(same_user)}/{len(same_user)} file, secret, protected-input, "
+                       "signal, process-group and network controls hold"))
+    if observed.get("host_arguments") is True:
+        checks.append(("warn", "owner process arguments",
+                       "readable by a same-UID agent (KERN_PROCARGS2 compares UIDs only)",
+                       "closed only by running agents as a separate worker UID"))
+    elif observed.get("host_arguments") is False:
+        checks.append(("ok", "owner process arguments", "unreadable even as the same UID"))
+    install_problems = macos_worker.installation_problems()
+    if install_problems == [macos_worker.REASON_NOT_INSTALLED]:
+        checks.append(("missing", "worker identity helper", "not installed",
+                       "an administrator runs: " + macos_worker.INSTALL_COMMAND))
+    elif install_problems:
+        checks.append(("missing", "worker identity helper",
+                       "installed but invalid: " + install_problems[0],
+                       "re-run: " + macos_worker.INSTALL_COMMAND))
+    else:
+        slots = len(macos_worker.slots_from_config(macos_worker.load_config()))
+        checks.append(("ok", "worker identity helper", f"installed and verified ({slots} slots)"))
+    worker_expected = {**macos_seatbelt.EXPECTED_CONTROLS, **macos_seatbelt.EXPECTED_PEER_CONTROLS}
+    worker_seen = dict(macos_worker.LAST_CONTROLS)
+    if install_problems:
+        checks.append(("missing", "worker UID controls", "not run: the helper is not usable",
+                       "they run automatically once the helper verifies"))
+    elif not worker_seen:
+        why = ("not run: the same-user controls failed" if other or failed or not observed
+               else "did not run inside a worker slot")
+        checks.append(("missing", "worker UID controls", why, "agent execution stays blocked"))
+    else:
+        bad = _control_failures(worker_seen, worker_expected)
+        uid = worker_seen.get("uid")
+        if bad or not isinstance(uid, int) or uid in (0, os.getuid()):
+            checks.append(("missing", "worker UID controls",
+                           "failed: " + (", ".join(bad) or "not run as a worker UID"),
+                           "agent execution stays blocked"))
+        else:
+            checks.append(("ok", "worker UID controls",
+                           f"{len(worker_expected)}/{len(worker_expected)} hold as UID {uid}, "
+                           "against an owner fixture and another slot's fixture"))
+    if not macos_worker.STAGED_WORKSPACES:
+        checks.append(("missing", "workspace staging",
+                       "workflow candidates, snapshots and checks are not yet staged into "
+                       "worker run roots", "not available in this build"))
+    checks.append(("ok", "agent execution", "available: every control passed") if ready else
+                  ("missing", "agent execution", "blocked", "fix the items marked [--] above"))
+    return ready, checks
 
 
 def verify() -> list[str]:
