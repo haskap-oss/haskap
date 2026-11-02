@@ -151,12 +151,21 @@ Apple Silicon Mac. On macOS the setup status shows "macOS Seatbelt sandbox" and
 (`sandbox.available()`, `confine_check.problems`), in place of bubblewrap and
 Landlock. They stay unavailable until those checks pass.
 
-**Browser roles stay off on macOS.** Chrome for Testing is the only Mac Chrome
-that can be pinned to a version. Google publishes no digest or signature for it,
-and its `mac-arm64` app is ad-hoc signed with no Developer ID team, so nothing
-can verify a download (checked on 156.0.8078.80). Setup refuses with that
-reason and downloads nothing. The writing tools (Tectonic, Graphviz, Mermaid)
-are pinned for Linux only and are refused on macOS too.
+**Chrome and the writing tools on macOS.** Chrome for Testing has no digest or
+signature and is ad-hoc signed, so it is not used. Setup installs Google Chrome
+(no sudo, into the toolchains folder) from Google's universal disk image instead,
+and only if the image and the copied app both pass `codesign --verify --strict`
+with team identifier EQHXZ8M8AV and bundle id `com.google.Chrome`, and
+`spctl --assess` reports a notarized Developer ID (checked 2026-11-02 on
+156.0.8078.80). Google does not pin versions, so the version is the current
+stable one, as with the Linux apt route. Tectonic 0.17.0 installs from the
+release's Mac build, checked against the sha256 GitHub records for the asset (as
+for Linux), and Mermaid CLI from its npm lockfile (every package checked against
+the lockfile's sha512); Mermaid draws with the verified Chrome. Graphviz stays
+refused on macOS: it publishes no Mac binary and a source build needs CMake,
+Bison 3, Flex and Ghostscript, none pinned for macOS. The toolchains folder must
+not be on a File Provider volume (for example an iCloud-synced Documents
+folder), which adds extended attributes that make `codesign` refuse the copy.
 
 Drag `Haskap.app` to Applications. Start it, click **Start Haskap**, and complete
 the normal owner setup form. Set the new owner password and Gmail app password

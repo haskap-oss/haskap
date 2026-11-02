@@ -14,7 +14,7 @@ from pathlib import Path
 
 from harness.runtime import toolchains
 from harness.runtime.run_env import subprocess_env
-from harness.runtime.toolchain_install import InstallError, _fetch
+from harness.runtime.toolchain_install import InstallError, _fetch, _require_pin
 from harness.writing import runtime
 
 
@@ -130,6 +130,8 @@ def _graphviz(home: Path, decl: dict, build_tools: dict) -> None:
 def _write_notices(home: Path, decl: dict) -> None:
     components = []
     for name in ("tectonic", "m4", "bison", "flex", "graphviz", "mermaid"):
+        if toolchains.unavailable(decl[name]):
+            continue
         folder = home / "licences" / name
         components.append({"name": name, "version": decl[name]["version"],
                            "licence": decl[name]["licence"],
@@ -195,10 +197,19 @@ def _warm(home: Path) -> dict:
     return {"sha256": _tree_digest(cache), "templates": [row["id"] for row in runtime.templates()]}
 
 
+# Returns: decl with each tool's declaration resolved for this machine (its "aarch64:",
+#   "darwin-arm64:" or "darwin-x64:" block applied; a Mac tool with blocks but none for this
+#   Mac, or whose block says why, gets "unavailable"), the other keys unchanged.
+def _resolved(decl: dict) -> dict:
+    tag = toolchains.platform_tag()
+    return {k: toolchains.resolve(v, tag) if isinstance(v, dict) else v for k, v in decl.items()}
+
+
 def install_writing() -> str:
-    decl = runtime.declared()
-    if not decl:
+    raw = runtime.declared()
+    if not raw:
         raise InstallError("refused: config/toolchains.yaml pins no writing tools")
+    decl = _resolved(raw)
     if runtime.installed() and all(runtime.preflight().values()):
         return f"Writing tools are installed at {runtime.home_dir()}"
     dest = runtime.home_dir()
@@ -206,9 +217,11 @@ def install_writing() -> str:
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".writing-") as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
+        _require_pin("Tectonic", decl["tectonic"])
         _tectonic(home, decl["tectonic"])
         graphviz_problem = ""
         try:
+            _require_pin("Graphviz", decl["graphviz"])
             _graphviz(home, decl["graphviz"], decl)
         except InstallError as exc:
             graphviz_problem = str(exc)
@@ -216,12 +229,12 @@ def install_writing() -> str:
         cache = _warm(home)
         _write_notices(home, decl)
         (home / runtime.MARKER_INFO).write_text(json.dumps(
-            {"format": 1, "digest": runtime.digest(decl), "cache": cache,
+            {"format": 1, "digest": runtime.digest(raw), "cache": cache,
              "graphviz_problem": graphviz_problem,
              "versions": {k: decl[k]["version"]
                           for k in ("tectonic", "m4", "bison", "flex", "graphviz", "mermaid")}},
             indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(runtime.digest(decl) + "\n")
+        (home / toolchains.MARKER).write_text(runtime.digest(raw) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     detail = "; all five TeX templates compile offline with SyncTeX"

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from harness.runtime import toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.writing import runtime
 
@@ -67,12 +68,13 @@ def render(source: Path, *, out_dir: Path) -> dict:
         raise RenderError(f"the pinned offline {kind} renderer is not installed")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    from harness.runtime import toolchains
-
     node = toolchains.node()
     path = (str(node["home"] / "bin") + ":" if node is not None else "") + "/usr/local/bin:/usr/bin:/bin"
+    from harness.runtime import toolchain_install
+
+    chrome = toolchain_install.chrome_executable() if toolchains.is_darwin() else None
     environment = {"HOME": str(out_dir), "PATH": path,
-                   "PUPPETEER_EXECUTABLE_PATH": "/usr/bin/google-chrome"}
+                   "PUPPETEER_EXECUTABLE_PATH": str(chrome or "/usr/bin/google-chrome")}
     converter = shutil.which("ps2pdf", path=path) if kind == "dot" else None
     if kind == "dot" and converter is None:
         raise RenderError("offline dot PDF rendering needs the ps2pdf converter")

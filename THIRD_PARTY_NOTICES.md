@@ -74,8 +74,10 @@ voice-runtime libraries (GStreamer, GLib, libffi, Opus, PCRE2, zlib and
 proxy-libintl) with their licence texts in
 `package/vendor/<target>/codex-resources/voice/licenses/` (LGPL-2.1 for the
 GStreamer and GLib libraries, which are separate dynamically loaded files).
-Google Chrome is not installed on a Mac (see `browser:` in
-`config/toolchains.yaml`), and the writing tools are pinned for Linux only.
+On a Mac, Google Chrome is installed from Google's signed, notarized disk image
+(see `browser:` in `config/toolchains.yaml`; Google's terms of service apply);
+Tectonic and Mermaid CLI install as on Linux from their Mac pins, and Graphviz is
+not installed.
 
 ## Bundled in the Haskap Mac app
 
