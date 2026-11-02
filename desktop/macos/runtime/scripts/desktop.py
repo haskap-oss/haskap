@@ -126,6 +126,12 @@ def build_context(root: Path, destination: Path) -> None:
 
 
 
+# The engine's reported machine and the image platform built for it. The image is
+# always built and run at the engine's own architecture (never an emulated one).
+ENGINE_PLATFORMS = {"x86_64": "linux/amd64", "amd64": "linux/amd64",
+                    "aarch64": "linux/arm64", "arm64": "linux/arm64"}
+
+
 class DockerBackend:
     """A local Docker Desktop engine or Docker inside Haskap's isolated Lima VM."""
 
@@ -135,6 +141,7 @@ class DockerBackend:
         if kind not in {"docker", "lima", "windows-vm"}:
             raise DesktopError(f"Unknown backend: {kind}")
         self.kind = kind
+        self.platform: str | None = None
         self.prefix = (["limactl", "shell", "haskap", "--", "sudo", "docker"]
                        if kind == "lima" else ["docker"])
         self.env = os.environ.copy()
@@ -200,12 +207,13 @@ class DockerBackend:
             raise DesktopError("Switch Docker Desktop to Linux containers, then try again.")
         # The image is built for the engine's own architecture, so its kernel
         # runs the backend natively; only the pinned machines are accepted.
-        if info.get("Architecture") not in {"x86_64", "amd64", "aarch64", "arm64"}:
+        if info.get("Architecture") not in ENGINE_PLATFORMS:
             raise DesktopError(
                 "The backend must be a real x86-64 or ARM64 Linux kernel. Container emulation "
                 "cannot provide Haskap's syscall sandbox. On a Mac use ./setup-macos.sh to create "
                 "its native Linux VM."
             )
+        self.platform = ENGINE_PLATFORMS[info["Architecture"]]
         return info
 
     def inspect_container(self) -> dict | None:
@@ -247,12 +255,14 @@ class DockerBackend:
                             check=False, timeout=30).returncode == 0
 
     def build(self) -> None:
+        if self.platform is None:
+            raise DesktopError("Check the Docker engine's architecture before building the image.")
         print("Building Haskap's Linux image from the project source...", flush=True)
         with tempfile.TemporaryDirectory(prefix="haskap-build-") as temporary:
             context = Path(temporary) / "context.tar.gz"
             build_context(ROOT, context)
             with context.open("rb") as source:
-                self.execute(["build", "--tag", IMAGE, "--file", "desktop/Dockerfile", "-"],
+                self.execute(["build", "--platform", self.platform, "--tag", IMAGE, "--file", "desktop/Dockerfile", "-"],
                              stdin=source)
 
     def sandbox_probe(self) -> dict:
@@ -482,12 +492,27 @@ def verify_packaged_image(backend: DockerBackend) -> None:
                            "That confirmed action rebuilds the bundled UI and preserves VM data.")
 
 
+def verify_image_architecture(backend: DockerBackend) -> None:
+    """Refuse an existing image built for another architecture than the engine's."""
+    if not backend.image_exists():
+        return
+    result = backend.execute(["image", "inspect", IMAGE, "--format", "{{.Os}}/{{.Architecture}}"],
+                             capture=True, check=False, timeout=30)
+    actual = (result.stdout or "").strip()
+    if result.returncode or actual != backend.platform:
+        raise DesktopError(f"Haskap's backend image is for {actual or 'an unknown platform'}, but this "
+                           f"Docker engine runs {backend.platform}. It was not started or replaced. "
+                           "Finish any active runs, then choose the app’s Rebuild Backend action.")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     backend = DockerBackend(args.backend)
     try:
         info = backend.check_daemon()
         command = args.command
+        if command == "run" or (command == "doctor" and not args.rebuild):
+            verify_image_architecture(backend)
         if command == "run":
             verify_packaged_image(backend)
         if command in {"build", "doctor"}:

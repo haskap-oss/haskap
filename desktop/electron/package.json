@@ -53,12 +53,7 @@
     "artifactName": "Haskap-${version}-${os}-${arch}.${ext}",
     "win": {
       "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
+        "nsis"
       ],
       "icon": "build/icon.ico"
     },
