@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness import providers
+from harness import desktop_host, providers
 from harness.catalog import capabilities
 from harness.providers import Adapter, api_limits, route_policy
 
@@ -1436,8 +1436,9 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
                      "Model providers.", offered)
     if kimi_server.installed() is None:
         return Route(a, True, True, "not_installed",
-                     "Kimi sign-in needs the Kimi Code CLI on this computer; run ./setup.sh "
-                     "install kimi-code.", offered)
+                     desktop_host.say("Kimi sign-in needs the Kimi Code CLI on this computer; run "
+                                      "./setup.sh install kimi-code.", "install",
+                                      "Kimi sign-in needs the Kimi Code CLI"), offered)
     return _limit_route(a, acc.get("limit"), offered)
 
 
@@ -1467,8 +1468,9 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
         return Route(a, True, True, "unsupported", "The GLM Coding Plan runtime has not been ported to native Mac workflows.", None)
     if claude_code.installed() is None:
         return Route(a, True, True, "not_installed",
-                     "The GLM Coding Plan needs Claude Code on this computer; run ./setup.sh "
-                     "install claude-code.", None)
+                     desktop_host.say("The GLM Coding Plan needs Claude Code on this computer; run "
+                                      "./setup.sh install claude-code.", "install",
+                                      "The GLM Coding Plan needs Claude Code"), None)
     return _limit_route(a, acc.get("limit"), None)
 
 
@@ -1496,8 +1498,9 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
             return Route(a, True, True, "not_installed",
                          f"This Mac needs the verified Claude Code {claude_code.pinned_version()} for native workflows.", None)
         return Route(a, True, True, "not_installed",
-                     "The Claude subscription needs Claude Code on this computer; run ./setup.sh "
-                     "install claude-code.", None)
+                     desktop_host.say("The Claude subscription needs Claude Code on this computer; "
+                                      "run ./setup.sh install claude-code.", "install",
+                                      "The Claude subscription needs Claude Code"), None)
     return _limit_route(a, acc.get("limit"), None)
 
 

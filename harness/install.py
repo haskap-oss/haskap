@@ -70,9 +70,14 @@ class Component:
     # file itself (config/toolchains.yaml ``binary_sha256``), when one is.
     binary_sha256: str = ""
 
-    # Returns: The component as a plain dict.
+    # Returns: The component as a plain dict. Behind a desktop app (harness.desktop_host)
+    #   its detail names the app's menu action instead of a ./setup.sh or sudo apt command.
     def view(self) -> dict:
-        return asdict(self)
+        from harness import desktop_host
+
+        out = asdict(self)
+        out["detail"] = desktop_host.replace(self.detail, "install", f"{self.name} is not ready")
+        return out
 
 
 # ------------------------------------------------------------------ components

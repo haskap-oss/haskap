@@ -87,7 +87,7 @@ import WebKit
         let backend = addMenu("Runtime")
         for (title, action) in [("Start / Reconnect", #selector(start)), ("Startup Log", #selector(showLog)),
             ("Stop Backend and VM…", #selector(stopBackend)), ("Rebuild Backend…", #selector(rebuildBackend)),
-            ("Copy Prerequisite Command", #selector(copyInstall))] {
+            ("Owner Recovery", #selector(recoverOwner)), ("Copy Prerequisite Command", #selector(copyInstall))] {
             command(backend, title, action, target: self)
         }
         NSApp.mainMenu = menu
@@ -125,7 +125,7 @@ import WebKit
     @objc func openHome() { workspaceCommand("home") }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if [#selector(newConversation), #selector(openSettings), #selector(openHome)].contains(item.action) { return workspaceAvailable() }
-        if [#selector(start), #selector(stopBackend), #selector(rebuildBackend)].contains(item.action) { return process == nil }
+        if [#selector(start), #selector(stopBackend), #selector(rebuildBackend), #selector(recoverOwner)].contains(item.action) { return process == nil }
         return true
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -185,6 +185,14 @@ import WebKit
         alert.beginSheetModal(for: window) { result in
             if result == .alertFirstButtonReturn { self.run("stop-vm") }
         }
+    }
+    // The in-app replacement for `./setup.sh recover-owner`: the running backend prints a
+    // recovery link (#setup=...) that receive() picks up and the window opens. Nothing is
+    // started; a stopped backend reports that in the startup log.
+    @objc func recoverOwner() {
+        guard process == nil else { showLog(); return }
+        status.stringValue = "Opening an owner recovery link. It sets a new password after a code emailed to the owner's address. Start Haskap first if it is stopped."
+        run("recover-owner")
     }
     @objc func rebuildBackend() {
         guard process == nil else { showLog(); return }

@@ -8905,9 +8905,15 @@ class Handler(BaseHTTPRequestHandler):
         del query
         if path == "/api/auth/status":
             # Which screen a signed-out page shows. Not who the owner is.
-            self._json(200, {**access_web.public_status(),
-                             "signed_in": self.state.authorised(
-                                 self._session_header(), client=self._client())})
+            from harness import desktop_host
+
+            answer = {**access_web.public_status(),
+                      "signed_in": self.state.authorised(self._session_header(), client=self._client())}
+            # Behind a desktop app, how its menus replace ./setup.sh on the sign-in and setup
+            # screens (harness.desktop_host); absent on a Linux installation.
+            if (desktop := desktop_host.describe()) is not None:
+                answer["desktop"] = desktop
+            self._json(200, answer)
             return True
         return False
 
@@ -9049,7 +9055,7 @@ class Handler(BaseHTTPRequestHandler):
             target = self.state.target_path()
             import socket
 
-            from harness import VERSION_LABEL
+            from harness import VERSION_LABEL, desktop_host
             from harness.catalog.enforcement import known_models, model_info
 
             return self._json(200, {
@@ -9085,6 +9091,9 @@ class Handler(BaseHTTPRequestHandler):
                 "profile_names": reader.profile_name_table(),
                 # Milestone and operation states on the run page (harness.ui.story).
                 "step_states": story.STATE_TABLE,
+                # Behind a desktop app, the menu actions that replace ./setup.sh and its
+                # subcommands (harness.desktop_host); None on a Linux installation.
+                "desktop": desktop_host.describe(),
             })
 
         if path == "/api/runs":

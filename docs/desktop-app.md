@@ -78,6 +78,10 @@ python3 -m unittest discover -s tests/ui_refresh -v
 
 The desktop tests cover origin/scheme refusal, bootstrap-grant redaction, renderer isolation preferences, native/fallback platform selection, argument-array launch behavior, architecture refusal and package/icon configuration. Platform installers and real Linux isolation must still be exercised on the target computers before a release is called supported end to end.
 
+## Setup commands in the app
+
+Behind a desktop app the person has no shell where `./setup.sh` or `sudo apt` could run. The backend detects that (`HASKAP_DESKTOP_CONTAINER=1` in the desktop image; `HASKAP_NATIVE_DESKTOP=1` for the no-VM Mac API, see `harness/desktop_host.py`) and its setup, sign-in and repair messages name the app's menu action instead: **Rebuild backend…** to install or repair (turn Lightweight setup off first to install optional tools), **Start / Reconnect** for a fresh setup link, **Owner recovery** for a recovery link, the startup log, and **Stop backend…**. The Mac app's **Runtime** menu and the shared host's **Backend** menu provide these. A Linux installation keeps its command-line wording.
+
 ## Desktop navigation
 
 Native File menus provide New Conversation (**⌘N / Ctrl+N**). Settings uses **⌘, / Ctrl+,**, in the Mac application menu or the Windows/Linux File menu. Home uses the existing workspace home control. Edit and Window menus follow platform conventions; backend start/stop/rebuild actions remain separate and have no keyboard accelerators. Browser reload/developer-tool entries are omitted from the shared View menu. Commands remain unavailable outside the current loaded workspace and follow its sign-in, modal and disabled-control guards. The visual design and backend approval flow are unchanged. See the native Mac guide for its Dock/window lifecycle and **Runtime** menu.

@@ -28,7 +28,7 @@ import argparse
 import json
 import os
 
-from harness import install
+from harness import desktop_host, install
 
 
 # Adds the setup subcommand and its subcommands to harness's argparse
@@ -135,7 +135,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     if rec:
         _say(f"Haskap is running at http://127.0.0.1:{port} (process {rec['pid']}).")
     else:
-        _say(f"Haskap is not running for this checkout on port {port}. Start it with ./setup.sh.")
+        _say(desktop_host.say(f"Haskap is not running for this checkout on port {port}. Start it "
+                              "with ./setup.sh.", "link", f"Haskap is not running on port {port}"))
     return 0
 
 
@@ -233,7 +234,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         return _run(args)
     except KeyboardInterrupt:
         _say("")
-        _say("Interrupted. Run ./setup.sh again: it continues where it stopped.")
+        _say(desktop_host.say("Interrupted. Run ./setup.sh again: it continues where it stopped.",
+                              "link", "Interrupted. Setup continues where it stopped"))
         return 130
     finally:
         signal.signal(signal.SIGTERM, previous)
@@ -274,11 +276,13 @@ def _run(args: argparse.Namespace) -> int:
     _say(install.report(found))
     if failed:
         _say("")
-        _say("Not installed: " + ", ".join(name for name, _ in failed) + ". Everything else works; "
-             "run ./setup.sh again to retry (what finished is kept).")
+        _say(desktop_host.replace("Not installed: " + ", ".join(name for name, _ in failed)
+                                  + ". Everything else works; run ./setup.sh again to retry "
+                                  "(what finished is kept).", "install"))
     if args.no_start:
         _say("")
-        _say("Installed. Start Haskap and open its setup with ./setup.sh.")
+        _say(desktop_host.say("Installed. Start Haskap and open its setup with ./setup.sh.",
+                              "link", "Installed"))
         return 0
     port, why = _choose_port(args)
     if port < 0:
@@ -292,8 +296,10 @@ def _run(args: argparse.Namespace) -> int:
     if rec and args.restart:
         if install.busy(int(rec["pid"])):
             _say("")
-            _say("Haskap is busy (a run or a conversation is under way), so it was not "
-                 "restarted. Run ./setup.sh --restart again when it is idle.")
+            _say(desktop_host.say("Haskap is busy (a run or a conversation is under way), so it "
+                                  "was not restarted. Run ./setup.sh --restart again when it is "
+                                  "idle.", "rebuild", "Haskap is busy (a run or a conversation is "
+                                  "under way), so it was not restarted"))
         else:
             install.stop(port)
             rec = None
@@ -303,8 +309,11 @@ def _run(args: argparse.Namespace) -> int:
         here = install._commit(install.harness_root())
         _say(f"Haskap is already running for this checkout at http://127.0.0.1:{port}.")
         if rec.get("commit") and here and rec["commit"] != here:
-            _say(f"  It runs an earlier version ({rec['commit']}; this checkout is {here}). "
-                 "Run ./setup.sh --restart to use this one; it waits until Haskap is idle.")
+            _say(desktop_host.say(f"  It runs an earlier version ({rec['commit']}; this checkout "
+                                  f"is {here}). Run ./setup.sh --restart to use this one; it "
+                                  "waits until Haskap is idle.", "rebuild",
+                                  f"  It runs an earlier version ({rec['commit']}; this checkout "
+                                  f"is {here})"))
     else:
         # Its folder found again where the checkout is now (harness.runtime.root_move).
         from harness.runtime import root_move
@@ -317,8 +326,9 @@ def _run(args: argparse.Namespace) -> int:
         except RuntimeError as exc:
             _say(f"  !! {exc}")
             return 1
-        _say(f"  Started. Its log is {install.log_path(port)}; stop it with "
-             "./setup.sh stop.")
+        _say(desktop_host.say(f"  Started. Its log is {install.log_path(port)}; stop it with "
+                              "./setup.sh stop.", "stop",
+                              f"  Started. Its log is {install.log_path(port)}"))
     from harness.access import setup as access_setup
 
     resuming = bool(access_setup.needed()) and access_setup.resumable()
@@ -338,7 +348,9 @@ def _run(args: argparse.Namespace) -> int:
              "Haskap password, and a Gmail app password (Google creates it so Haskap can "
              "send your sign-in codes from that Gmail account). A code is then emailed to you "
              "to finish.")
-        _say("It works for two hours and only here; ./setup.sh makes a new one:")
+        _say(desktop_host.say("It works for two hours and only here; ./setup.sh makes a new one:",
+                              "link", "It works for two hours and only here")
+             .removesuffix(".") + (":" if desktop_host.kind() else ""))
         _say(f"  {url}")
         _tunnel_note(port, opened)
     else:
@@ -366,7 +378,8 @@ def _tunnel_note(port: int, opened: bool) -> None:
 def cmd_link(args: argparse.Namespace) -> int:
     port = _port(args)
     if install.running(port) is None:
-        _say(f"Haskap is not running for this checkout on port {port}. Run ./setup.sh.")
+        _say(desktop_host.say(f"Haskap is not running for this checkout on port {port}. Run "
+                              "./setup.sh.", "link", f"Haskap is not running on port {port}"))
         return 1
     from harness.access import setup as access_setup
 

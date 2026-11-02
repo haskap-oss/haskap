@@ -301,10 +301,14 @@ def is_snap(path: str | Path) -> bool:
 def snap_refusal(name: str, path: str | Path) -> str:
     if not is_snap(path):
         return ""
-    return (f"{name} is a snap ({path}); snaps cannot run inside Haskap's sandbox (they need "
-            "snapd, its socket and set-user-ID start-up, none of which a sandbox shows). "
-            f"Install a non-snap build of {name} or use the pinned toolchain "
-            "(./setup.sh install)")
+    from harness import desktop_host
+
+    # Behind a desktop app the fix is the app's rebuild, not a command (harness.desktop_host).
+    return desktop_host.replace(
+        f"{name} is a snap ({path}); snaps cannot run inside Haskap's sandbox (they need "
+        "snapd, its socket and set-user-ID start-up, none of which a sandbox shows). "
+        f"Install a non-snap build of {name} or use the pinned toolchain "
+        "(./setup.sh install)", "install")
 
 
 # Reduces PATH entries to absolute, non-snap places the sandbox shows (shown(resolved
