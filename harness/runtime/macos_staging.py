@@ -35,6 +35,7 @@ from __future__ import annotations
 import errno
 import os
 import pwd
+import re
 import secrets
 import shutil
 import stat
@@ -61,6 +62,47 @@ _CREATE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | _CLOEXEC
 
 class StagingError(ValueError):
     """A refused staging or return; the owner's trees are left as they were."""
+
+
+# Paths embedded in one argument: "--opt=/path", "-X/path" (also "-X=/path")
+# and "key=/path". Only a value that starts with "/" is a path candidate, so
+# relative values, URLs ("https://...") and plain words are left alone.
+_LONG_OPTION = re.compile(r"(--[A-Za-z0-9][A-Za-z0-9._-]*=)(/.*)", re.S)
+_SHORT_OPTION = re.compile(r"(-[A-Za-z]=?)(/.*)", re.S)
+_KEY_VALUE = re.compile(r"([A-Za-z_][A-Za-z0-9_.-]*=)(/.*)", re.S)
+# Option or key names whose value a tool writes. Any other embedded path is
+# authorised as a read; a misclassified write still meets the per-tool
+# Seatbelt policy, which grants writes only to staged write grants, and a
+# read-only tree's changes are never returned.
+WRITE_OPTIONS = frozenset({
+    "o", "of", "out", "output", "outdir", "out-dir", "out_dir", "output-dir", "output_dir",
+    "outfile", "out-file", "output-file", "output_file", "dest", "destination", "target-dir",
+    "build-dir", "cache-dir", "log-file", "logfile", "report-dir", "junitxml", "basetemp",
+})
+
+
+def embedded_path(arg):
+    """(prefix, values, writes) for an argument that embeds absolute paths, else None.
+
+    ``values`` holds one path, or each element of a ":"-separated list whose
+    elements are all absolute (``PATH=/a/bin:/b/bin``). A whole-path argument,
+    a multi-line argument (a script) or a value holding "://" is not one.
+    """
+    if not isinstance(arg, str) or arg.startswith("/") or "\n" in arg:
+        return None
+    for pattern in (_LONG_OPTION, _SHORT_OPTION, _KEY_VALUE):
+        match = pattern.fullmatch(arg)
+        if match is None:
+            continue
+        prefix, value = match.groups()
+        if "://" in value:
+            return None
+        parts = value.split(os.pathsep)
+        if len(parts) > 1 and not all(p.startswith("/") for p in parts):
+            parts = [value]
+        name = prefix.lstrip("-").rstrip("=").lower()
+        return prefix, parts, name in WRITE_OPTIONS
+    return None
 
 
 def _under(path: str, root: str) -> bool:
@@ -322,6 +364,46 @@ class Workspace:
             new_writes = [p for p in (stage(str(w), write=True) for w in writes) if p]
             new_reads = [p for p in (stage(str(r)) for r in readable) if p]
             new_protected = [p for p in (stage(str(x)) for x in protected) if p]
+            grant_w = [os.path.realpath(str(w)) for w in writes]
+            grant_p = [os.path.realpath(str(x)) for x in protected]
+            grant_r = [*grant_w, *grant_p, *(os.path.realpath(str(r)) for r in readable)]
+            masked = [os.path.realpath(str(h)) for h in hidden]
+
+            def embedded(value, write):
+                """The staged path for one path embedded in an argument, or refuse.
+
+                Authorised against this request's (already checked) grants on
+                the owner's real path first; anything else is refused rather
+                than passed through untranslated.
+                """
+                real = os.path.realpath(value)
+                if self._excluded(real) or any(_under(real, h) for h in masked):
+                    raise StagingError("an argument names a hidden or excluded path")
+                if _under(real, stage_root) or _under(stage_root, real):
+                    raise StagingError("a worker grant cannot name the staged workspace")
+                if _under(real, run_root):
+                    return real
+                if write:
+                    if not any(_under(real, g) for g in grant_w):
+                        raise StagingError("an argument writes a path outside this tool's "
+                                           "write grants")
+                    if any(_under(real, p) for p in grant_p):
+                        raise StagingError("an argument writes a protected input")
+                elif any(_under(real, s) for s in self.system):
+                    return real
+                elif not (any(_under(real, g) for g in grant_r)
+                          or self._runtime_root(real) is not None):
+                    raise StagingError("an argument names a path outside this tool's grants")
+                mapped = stage(real, write=write)
+                if mapped is None:
+                    raise StagingError("an argument names a path that is not staged")
+                runtime = self._runtime_root(real)
+                if runtime is not None:
+                    new_reads.append(self._translate(runtime))
+                if value.endswith("/") and not mapped.endswith("/"):
+                    mapped += "/"
+                return mapped
+
             new_argv = []
             for arg in argv:
                 if os.path.isabs(arg) and not keep(os.path.realpath(arg)) and \
@@ -331,6 +413,12 @@ class Workspace:
                     if stage(arg):
                         new_reads.append(self._translate(
                             self._runtime_root(os.path.realpath(arg))))
+                found = embedded_path(arg)
+                if found is not None:
+                    prefix, values, write = found
+                    new_argv.append(prefix + os.pathsep.join(
+                        embedded(v, write) for v in values))
+                    continue
                 new_argv.append(self.translate(arg))
             new_env = {}
             for key, value in env.items():
