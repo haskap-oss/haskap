@@ -211,6 +211,11 @@ def _cannot_run(program: str, exc: OSError) -> HostError:
     if isinstance(exc, FileNotFoundError):
         from harness import desktop_host
 
+        if desktop_host.kind() == desktop_host.NATIVE_MACOS:
+            # OpenSSH is part of macOS: nothing to install, so no "choose Install".
+            return _ToolMissing(f"{program} was not found on this Mac. OpenSSH ships with "
+                                f"macOS (/usr/bin/{program}), so check that it has not been "
+                                "removed or blocked.")
         return _ToolMissing(desktop_host.say(
             f"{program} is not installed on the execution computer. Install the "
             "OpenSSH client (Ubuntu: sudo apt install openssh-client).", "install",
@@ -771,4 +776,15 @@ def _setup_hint(m: str) -> str:
     text = SETUP.get(m, "")
     if desktop_host.kind() is None or not desktop_host.names_command(text):
         return text
+    if desktop_host.kind() == desktop_host.NATIVE_MACOS:
+        # "Choose Install" only where the Tools page has an Install for it
+        # (app_install.APP_COMPONENTS); git comes from Apple's command-line tools.
+        from harness.runtime import app_install
+
+        if m == "git":
+            return ("git is missing from this Mac: install Apple's command-line tools by "
+                    "running xcode-select --install in Terminal (it needs no administrator "
+                    "password), then check again.")
+        if m not in app_install.APP_COMPONENTS:
+            return f"{m} is missing from this Mac, and the Mac app cannot install it yet."
     return desktop_host.say(text, "install", f"{m} is missing from the backend")

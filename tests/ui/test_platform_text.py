@@ -220,3 +220,24 @@ def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
     fallback = html[html.index("Quit Haskap and open it again"):][:300]
     assert "new setup link" in fallback
     assert html.index("nativeMac()\n    ? 'Quit Haskap") < html.index("On the computer that runs Haskap, run ./setup.sh in the Haskap folder")
+
+
+def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monkeypatch):
+    from harness import desktop_host
+    from harness.runtime import app_install, exec_hosts
+
+    monkeypatch.setenv("HASKAP_NATIVE_DESKTOP", "1")
+    monkeypatch.setattr(desktop_host.sys, "platform", "darwin")
+    git = exec_hosts._setup_hint("git")
+    assert "xcode-select --install" in git and "choose Install" not in git
+    for m in ("node", "cad", "documents"):
+        if m in exec_hosts.SETUP and m in app_install.APP_COMPONENTS:
+            assert "choose Install for it in Settings > System & storage > Tools on this Mac" in \
+                exec_hosts._setup_hint(m)
+    assert "choose Install" not in exec_hosts._setup_hint("playwright")
+    err = exec_hosts._cannot_run("ssh", FileNotFoundError())
+    assert "ships with macOS" in str(err) and "Install" not in str(err)
+    # Linux keeps its text.
+    monkeypatch.delenv("HASKAP_NATIVE_DESKTOP")
+    assert exec_hosts._setup_hint("git") == exec_hosts.SETUP["git"]
+    assert "OpenSSH client" in str(exec_hosts._cannot_run("ssh", FileNotFoundError()))
