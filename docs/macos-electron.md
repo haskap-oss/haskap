@@ -282,52 +282,129 @@ nested Seatbelt policies by starting each tool from a trusted host service.
 Actual native tool and simulated-model engine fixtures pass. A real Claude Task
 Planner also read a disposable repository through the canonical tool path.
 These checks do not prove an app-level build with independent live review.
-A same-user tool can read another process's arguments with KERN_PROCARGS2;
-the same-user readiness control still detects and reports this.
+Without the process-information rules a same-user tool could read another
+process's arguments and environment with KERN_PROCARGS2; the rules now close
+it and the readiness controls verify that (see below).
 
 The [native worker identity helper](../desktop/native-macos/worker-helper/DESIGN.md)
-is now implemented: a pool of hidden non-login worker UIDs, a fixed non-root
-slot launcher started on demand by launchd `UserName`, connection-bound slot
-leases that are reused only after every slot process has ended, and the same
-per-tool Seatbelt policy inside the slot. Installing it needs administrator
-rights and is done by the person, from the repository root:
+(hidden worker UIDs started by launchd) is **optional and never required**.
+Installing it needs root, and the owner's rule is no sudo or root install of
+any kind, so the app, the doctor and the launcher never suggest it. Readiness
+is decided by the same-user Seatbelt controls below; an installed, verified
+helper would be used only if the argument controls ever failed again.
 
-```bash
-desktop/native-macos/worker-helper/install.sh --dry-run   # review the plan
-sudo desktop/native-macos/worker-helper/install.sh        # install / update
-sudo desktop/native-macos/worker-helper/uninstall.sh      # remove (journaled)
+### Same-user process visibility (November 2)
+
+Measured on this Mac (macOS 27.0.1, Apple Silicon, no privileged action):
+a live same-user fixture carried a canary in its argv and environment, and a
+reader tried every path from inside the per-tool Seatbelt policy (deny
+default), with the same reader unsandboxed as the control (it read every
+path).
+
+| Read path | Policy before | Closed by |
+| --- | --- | --- |
+| **`KERN_PROCARGS2`, `KERN_PROCARGS` (argv and environment)** | **readable** | `(deny process-info*)` **and** `(sysctl-name-prefix "kern.procargs")` together |
+| `KERN_PROC_PID` (one `kinfo_proc`) | readable | `(deny process-info*)` and the `kern.proc.` sysctl prefix together |
+| `KERN_PROC_ALL` / `KERN_PROC_UID` process tables | readable | `(deny sysctl-read (sysctl-name-prefix "kern.proc."))` |
+| `proc_pidinfo` (TASKALLINFO, TBSDINFO, TASKINFO, VNODEPATHINFO, LISTFDS, SHORTBSDINFO, UNIQIDENTIFIER), `proc_pidpath`, `proc_name`, `proc_pid_rusage`, `proc_regionfilename`, `proc_listallpids`, `proc_listpids`, `lsof -p` | readable | `(deny process-info*)` |
+| `task_for_pid`, `task_read_for_pid`, `task_inspect_for_pid`, `task_name_for_pid` | refused | already refused (deny default) |
+| `/bin/ps -E -ww`, `ps axeww` | refused | setuid `/bin/ps` cannot be exec'd under Seatbelt |
+| `launchctl procinfo/print/getenv` | no data | already refused |
+
+Each sysctl deny alone leaves KERN_PROCARGS2, KERN_PROCARGS and KERN_PROC_PID
+readable; so does the process-info deny alone. They close only when both are
+in the policy. The exact name `(sysctl-name "kern.procargs2")` never matches
+(the kernel names the request with the pid appended), so a prefix is needed.
+`syscall-unix` denies of `__sysctl` (202) or `proc_info` (336) are ignored by
+Seatbelt and are not used. An earlier version of this note said nothing closes
+KERN_PROCARGS2: that came from testing each rule alone, and was wrong.
+
+The rules are `macos_seatbelt.PROCESS_INFO_RULES`, applied to every untrusted
+tool policy (never the trusted outer worker):
+
 ```
+(deny process-info*)
+(allow process-info* (target self))
+(deny sysctl-read (sysctl-name-prefix "kern.proc.") (sysctl-name-prefix "kern.procargs"))
+```
+
+The prefix `"kern.proc"` without the dot also works, but additionally matches
+unrelated names such as `kern.proc_rsr_in_progress`; the two narrower prefixes
+cover exactly the process tables and the argument sysctls. A tool can still
+read its own arguments and path (`target self`). Under these rules python
+(subprocess, `os`, `platform`, `multiprocessing.cpu_count`), git, node
+(`child_process`, `os.cpus`), clang, npm, pip, make and shell job control
+(`&`, `wait`, `kill %1`) work. `ps` of anything, self included, was already
+impossible (setuid), and git's "setsid failed" notice comes from the existing
+setsid deny, not these rules.
+
+Model clients' tokens: tests start a GLM-style confined Claude Code stand-in
+holding `ANTHROPIC_AUTH_TOKEN` (granted by name) and an unconfined owner
+client stand-in holding a token in its argv and environment. Unsandboxed, both
+tokens read through KERN_PROCARGS2 and KERN_PROCARGS; from inside a tool
+policy, neither does.
+
+Options evaluated without root:
+
+- **Same-user Seatbelt with these denies** closes every path above; every
+  control passes, so it is the boundary (no helper).
+- **A user LaunchAgent or app-bundled helper** runs as the same UID: it adds
+  no process isolation beyond Seatbelt.
+- **A Linux VM through Apple Virtualization.framework** needs no root but
+  costs a VM boot, a resident 2 CPU / 2 GiB guest and workspace transfer, and
+  starts only when the person chooses it. Not needed and not built.
+- **Secret hygiene** (no tokens in any Haskap process's argv or environment)
+  remains good practice, but the boundary no longer depends on it.
 
 ### Agent execution readiness (November 2)
 
 As on Linux, the real kernel controls alone decide whether agents may run;
 there is no opt-in flag. At every backend start the launcher runs
-`macos_sandbox.available()`: the same-user Seatbelt controls, then the
-installed helper's verification and every control again from inside a worker
-UID (`EXPECTED_CONTROLS` plus `EXPECTED_PEER_CONTROLS`: KERN_PROCARGS2 cannot
-read an owner fixture's or another slot's arguments, the worker cannot signal
-either, and the file, protected-input, signal, process-group and network
-controls hold). A missing result counts as a failure. `HASKAP_NATIVE_WORKFLOWS=0`
-is only an off-switch; no value of it can enable execution. The launcher
-then sets it to `1` or `0` for the provider adapters and child commands.
+`macos_sandbox.available()`: the same-user Seatbelt controls
+(`EXPECTED_CONTROLS`: files, secrets, protected inputs, signals, process
+groups, network, and every process-information path above, each a real kernel
+outcome against a live fixture). When every control passes, native workflows
+are ready with no helper (this Mac). If the KERN_PROCARGS2 family ever reads
+again, they are refused with a plain reason unless the optional helper is
+installed, in which case its verification and every control again from inside
+a worker UID (`EXPECTED_PEER_CONTROLS` too) must pass. Any other failure
+refuses. A missing result counts as a
+failure. `HASKAP_NATIVE_WORKFLOWS=0` is only an off-switch; no value of it can
+enable execution. The launcher then sets it to `1` or `0` for the provider
+adapters and child commands.
 
 **Backend → Check backend sandbox** runs `launcher.py --doctor`: the same
-real probes, read-only (no backend, VM, helper install or agent command), in
+real probes, read-only (no backend, VM, install or agent command), in
 `harness preflight`'s READINESS shape (`[ok]`, `[!!]`, `[--]` with `->`
 actions), ending in READY or NOT READY. Its verdict is exactly the startup
 decision. **Status** reports whether the local API runs and the agent
 execution state its verified startup handshake published.
 
-On the development Mac (macOS 27, Apple Silicon) the doctor currently shows:
-the 10 same-user controls hold; owner process arguments are readable as the
-same UID (expected; the worker UID closes this); the helper is not installed,
-so the worker-UID controls have not run; workspace staging is built but
-unused (`[!!]`, nothing runs as a worker UID yet); agent execution blocked
-(NOT READY). Without the helper, readiness is refused and the app says the
-helper is not installed.
+On the development Mac (macOS 27.0.1, Apple Silicon, no helper) the doctor
+shows:
 
-Workspace staging is now built (`harness/runtime/macos_staging.py`,
-`macos_worker.STAGED_WORKSPACES` is true): with a leased slot, the execution
+```
+READINESS
+  [ok]  Seatbelt                           sandbox-exec present; deny-default per-tool policies
+  [ok]  same-user controls                 17/17 file, secret, protected-input, signal, process-group, network and process-information controls hold
+  [ok]  process arguments and environment  other processes' arguments and environment are unreadable (KERN_PROCARGS2/KERN_PROCARGS)
+  [ok]  agent execution                    available: every control passed
+
+READY: agent execution is enabled behind the verified native isolation.
+```
+
+Same-user runs do not stage: tools run at real paths under per-tool Seatbelt
+grants with protected inputs denied, as on Linux, and results go through the
+existing review and approval flow. The real outer-boundary tests (SDK editor
+and terminal, protected input, cancellation, a confined editor-style child)
+and three full loop-engine fixtures with simulated models and real native Git
+and checks pass on this path with the project's Python environment. No live
+model turn, Codex or GLM session, or app-level build/review run has been made
+under the new rules.
+
+For the optional helper only: workspace staging is built
+(`harness/runtime/macos_staging.py`, `macos_worker.STAGED_WORKSPACES` is
+true): with a leased slot, the execution
 broker copies each tree a tool request names (candidate, snapshot, check,
 scratch, SDK editor and terminal trees, and read-only Haskap source or venv
 inputs a worker UID cannot reach) into the slot's run root, translates the
@@ -335,8 +412,8 @@ request's paths, and returns changes to the owner's real trees only after
 validating them (no escaping links, special files, protected-input changes or
 conflicts). Credentials, the broker's own files and anything not named are
 never copied, and the existing review and Git approval flows are unchanged.
-This flag does not enable anything by itself: readiness still needs the
-installed, verified helper and every worker-UID control. Staging has been
+This flag does not enable anything by itself: worker slots are used only with
+the installed, verified helper and every worker-UID control. Staging has been
 tested only as the same user (it proves wiring, not the UID boundary). No
 helper has been installed on the development Mac, so its real-UID controls
 and the staged worker-UID run have not run yet; tests that need it skip. See
@@ -351,9 +428,10 @@ called. Effective configuration checks still run before any thread/model call.
 
 Launcher readiness, Electron handshake and API metadata share one capability
 decision. Only an explicit, verified workflow state bypasses the separate
-tools-disabled home conversation path. The default app remains in chat mode
-until the worker identity boundary is installed and verified; staged workflow
-workspaces are wired but have not run under a real worker UID.
+tools-disabled home conversation path. With every same-user control passing
+(macOS 27) the launcher now reports agent execution available; it stays in
+chat mode whenever a control fails, and no privileged install is offered. The optional helper's staged workflow workspaces are wired but have
+not run under a real worker UID.
 
 OpenRouter is available in the shared Model providers settings. Its connector
 and automatic role recommendations apply to all desktop backends; the Mac

@@ -45,9 +45,34 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   as "helper not installed". 46 new tests (44 pass, 2 skip pending the
   installed helper); full native suite 123 (114 pass, 9 skips). The same-user
   opt-in kernel test still fails, as expected; the same-user probe now also
-  judges every other control when that one fails (all pass on this Mac). Next: the person runs
-  `sudo desktop/native-macos/worker-helper/install.sh` (after reviewing
-  `--dry-run`), then run the skipped installed-boundary tests.
+  judges every other control when that one fails (all pass on this Mac). Superseded
+  by the no-privileged-install rule below: the helper is now optional only.
+  **No sudo/root install (November 2): same-user Seatbelt boundary READY; helper optional.**
+  The owner's rule forbids any sudo or root install, so the worker identity
+  helper is no longer the route to Mac agent runs and nothing suggests it.
+  Evaluated on this Mac with real kernel results (table in
+  docs/macos-electron.md, "Same-user process visibility"): (b) same-user
+  Seatbelt closes every read path with `macos_seatbelt.PROCESS_INFO_RULES`:
+  `(deny process-info*)` + `(allow process-info* (target self))` + a sysctl
+  deny on the `kern.proc.` and `kern.procargs` prefixes. KERN_PROCARGS2,
+  KERN_PROCARGS and KERN_PROC_PID close only when the process-info deny and
+  the sysctl deny are both present (each alone leaves them readable; an
+  earlier pass of this work tested them alone and wrongly concluded nothing
+  closes KERN_PROCARGS2; the coordinator caught it). Task ports and setuid ps
+  were already refused. (c) a LaunchAgent/app helper is the same UID and adds
+  nothing; (a) a Virtualization.framework VM is not needed or built. The probe
+  checks every read path as a kernel outcome (9 new controls, none removed),
+  all pass; readiness accepts the same-user boundary with no helper (an
+  installed, verified helper is still usable). Doctor on this Mac: READY.
+  Verified: real outer-boundary tests and three loop-engine fixtures with
+  real native Git/checks pass under the new rules (with the project's Python
+  environment); GLM-style carried and owner-client tokens are unreadable from
+  a tool policy; python, git, node, clang, npm, pip, make and job control work.
+  Unverified: a live model turn, a real Codex or GLM/Claude Code session
+  (their own CLIs now run under a policy without process-info, untested), an
+  app-level build/review/approval run, other macOS versions or Intel, and the
+  optional helper under a real worker UID (it would need a reinstall for the
+  new launcher policy check).
   **Workspace staging (November 2): built, same-user tested.** The broker
   stages each requested tree into the lease run root and returns validated
   changes (`harness/runtime/macos_staging.py`); `STAGED_WORKSPACES` is true,
@@ -251,4 +276,4 @@ Canonical checkout: `work/pearl` beneath the task workspace. Preview: `outputs/p
 ## 2026-11-02 GLM Coding Plan on macOS (Seatbelt + Z.ai gate)
 
 - Done: on a Mac with native workflows, `ClaudeRuntime._glm_start` starts a `macos_net.ZaiGate` and each turn runs the verified official Claude Code under a Seatbelt policy (`harness/subscription/glm_macos.py`) whose only network is that gate; the finished policy is checked with `verify_profile` at start and at every turn, and any problem refuses. It is offered and started only when `macos_sandbox.available()` (Seatbelt controls + worker identity readiness, the gate native Claude workflow tools run behind) says ready; NOT READY stays refused with the reason. The gate is closed on `close`/`purge`. `macos_seatbelt.command(carry=...)` grants named variables (the key, base URL, config dir; never proxies) to a child. Linux bubblewrap/zai_gate path unchanged. Tested: a real sandbox-exec child via `_command` reaches only api.z.ai:443 through the gate (local upstream, fake key); manually, the installed Claude Code 2.1.316 run through the same path sent one CONNECT api.z.ai:443 and nothing else.
-- Unverified: a real GLM turn against Z.ai with a real key; the verified 2.1.311 CLI (not installed here; 2.1.316 was used for the manual check only); a Mac where worker-identity readiness passes (this Mac reports NOT READY, so GLM stays refused here); tool calls through the MCP bridge/tool socket under this policy; the desktop UI for the GLM card on Mac.
+- Unverified: a real GLM turn against Z.ai with a real key; the verified 2.1.311 CLI (not installed here; 2.1.316 was used for the manual check only); a real GLM turn on a Mac where native readiness passes (this Mac is now READY on the same-user boundary; GLM's Claude Code under the tightened policy has not been run); tool calls through the MCP bridge/tool socket under this policy; the desktop UI for the GLM card on Mac.

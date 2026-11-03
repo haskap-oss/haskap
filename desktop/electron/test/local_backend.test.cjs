@@ -46,9 +46,9 @@ test('failed and oversized startup are refused and only the owned child is stopp
 });
 test('status shows agent execution enabled only from an accepted, verified handshake',async()=>{
  const f=fixture();assert.match(f.backend.status(),/backend: not running/);assert.match(f.backend.status(),/agent execution: unknown/);
- const blocked={...record,execution_reason:'Native workflows need the worker identity helper, which is not installed.'};
+ const blocked={...record,execution_reason:'Native agent runs are off on this Mac: macOS lets any process of the same user read other processes\' arguments and environment, and the sandbox policy did not block it.'};
  const ready=f.backend.start('/source','/native/data');f.child.stdout.emit('data',Buffer.from(JSON.stringify(blocked)+'\n'));await ready;
- assert.match(f.backend.status(),/backend: running/);assert.match(f.backend.status(),/agent execution: blocked \(Native workflows need the worker identity helper/);
+ assert.match(f.backend.status(),/backend: running/);assert.match(f.backend.status(),/agent execution: blocked \(Native agent runs are off on this Mac/);
  await f.backend.stop();assert.match(f.backend.status(),/agent execution: unknown/);
  const verified={agent_execution:true,conversation_only:false,confinement_verified:true};
  const g=fixture(),started=g.backend.start('/source','/native/data');g.child.stdout.emit('data',Buffer.from(JSON.stringify({...record,agent_execution:true,native_capabilities:verified})+'\n'));await started;
@@ -62,7 +62,7 @@ test('doctor runs the real launcher probe report read-only, never a shell or a b
  const run=runs[0];assert.equal(run.command,'/fixture/python');assert.equal(run.options.shell,false);
  assert.deepEqual(run.args,[path.posix.join('/source','desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root','/source']);
  assert(!run.args.includes('--serve'));assert.equal(run.options.env.HASKAP_NATIVE_WORKFLOWS,undefined);
- run.child.stderr.emit('data',Buffer.from('private diagnostic'));run.child.stdout.emit('data',Buffer.from('READINESS\n  [--]  worker identity helper     not installed\nNOT READY: 1 thing(s) to fix\n'));run.child.emit('close',0);
+ run.child.stderr.emit('data',Buffer.from('private diagnostic'));run.child.stdout.emit('data',Buffer.from('READINESS\n  [--]  process arguments and environment  readable by any same-user process\nNOT READY: 2 blocking item(s), marked [--] above.\n'));run.child.emit('close',0);
  const text=await pending;assert.match(text,/NOT READY/);assert(!text.includes('private diagnostic'));assert.equal(out.join(''),text);
  const failing=doctor('/source',{spawnProcess,python:'/fixture/python'});runs[1].child.emit('close',2);await assert.rejects(failing,/could not run \(exit 2\).*stays blocked/);
 });

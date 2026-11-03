@@ -63,8 +63,8 @@ function executionState(line){
   const reason=typeof value.execution_reason==='string'?value.execution_reason.slice(0,600):'';
   return{agent_execution:enabled,reason:enabled?'':reason};
 }
-// Read-only native isolation report: the launcher's --doctor runs the real Seatbelt and
-// worker-identity probes and prints READINESS. Exit 0 = the report ran (ready or not).
+// Read-only native isolation report: the launcher's --doctor runs the real same-user Seatbelt
+// probes (and the optional worker-identity ones, only where installed) and prints READINESS. Exit 0 = the report ran (ready or not).
 // Stdout only: stderr may carry private diagnostics and is dropped.
 function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180000}={}){
   const command=python||pythonFor();

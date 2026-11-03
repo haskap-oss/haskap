@@ -1,14 +1,22 @@
 # Native worker identity boundary
 
-Status (November 2): **implemented, not yet installed on any machine.** The
-helper, its installer/uninstaller and the readiness gate exist in source and
-are unit-tested. No worker account, LaunchDaemon or root-owned file has been
-created; that needs the person's own administrator command (below). Native
-agent execution stays disabled: readiness is refused while the helper is
-absent, and after installation it is allowed only when the installation
-verifies and every worker-UID control passes. Workspace staging into worker
-run roots is now built (below) and tested as the same user only. The existing
-failed same-user host-argument control is unchanged and still reported.
+Status (November 2): **optional; implemented, not installed on any machine,
+and never required.** The owner's rule is no sudo or root install of any
+kind, so this helper is no longer the path to Mac agent runs and the app,
+doctor and launcher never suggest installing it. It stays in the repository
+as an optional component: if someone installs it and it verifies, native
+readiness may use its worker slots for the one gap below; nothing requires it.
+
+Native readiness is decided by the same-user Seatbelt controls
+(`macos_sandbox.available`). On macOS 27 every one of them passes, including
+KERN_PROCARGS2/KERN_PROCARGS (other same-user processes' argv and
+environment), which `macos_seatbelt.PROCESS_INFO_RULES` close: the
+process-info deny and the `kern.procargs` sysctl prefix together. So native
+agent runs are ready on the same-user boundary with no helper. See
+[docs/macos-electron.md](../../../docs/macos-electron.md#same-user-process-visibility-november-2)
+for the experiments. The helper would only matter if the argument controls
+failed again. Workspace staging into worker run roots is built (below) and
+tested as the same user only.
 
 ## What is implemented
 
@@ -19,11 +27,13 @@ failed same-user host-argument control is unchanged and still reported.
 | Installer / uninstaller (root, journaled, idempotent, `--dry-run`) | `install.py`, `install.sh`, `uninstall.sh` |
 | Tool launches inside a leased slot with the same per-tool policy | `macos_exec.Service(worker=lease)` |
 | Workspace staging into the lease's run root and validated return | `harness/runtime/macos_staging.py` |
-| Readiness gate | `macos_sandbox.available` → `macos_worker.readiness` |
+| Readiness gate | `macos_sandbox.available`: same-user controls; `macos_worker.readiness` only when the helper is installed |
 | Native Codex workflow sessions gated on the same readiness | `harness/subscription/native_codex.py` (`readiness`) |
 | Tests | `tests/native_runtime/test_worker_identity.py`, `test_worker_staging.py`, `test_worker_venv.py`, `test_codex_worker_slots.py` |
 
-Install, from the repository root (review the plan first):
+Optional install, only for someone who chooses a privileged install (the
+Haskap owner's machines do not; nothing in the app asks for it), from the
+repository root (review the plan first):
 
 ```bash
 desktop/native-macos/worker-helper/install.sh --dry-run
@@ -104,12 +114,17 @@ any failure other than the known host-argument one refuses. It then requires
 3. `STAGED_WORKSPACES` is true (it now is: the broker stages every tree a
    tool request names, see below). This flag never makes readiness pass on
    its own: items 1 and 2 still decide. On a Mac without the helper the
-   doctor reports NOT READY with "helper is not installed". The desktop shows
-   a fixed, path-free explanation for each refusal.
+   helper is not consulted or mentioned; the doctor reports the same-user
+   result (READY on macOS 27). The desktop
+   shows a fixed, path-free explanation for each refusal, never an install
+   command.
 
-`run_supervised` leases a slot only when the helper's configuration exists,
-and then refuses the run (instead of falling back to same-user execution)
-unless `readiness()` passed.
+`run_supervised` leases a slot only when the helper's configuration exists and
+`readiness()` passed. If an installed helper does not verify, the run needs the
+same-user boundary to pass every control by itself, or it is refused; it never
+falls back to anything weaker. The slot launcher refuses a child policy
+without `PROCESS_INFO_RULES`, so an installed helper must be reinstalled to
+pick up the new launcher bytes (its verification fails until then).
 
 ### Workspace staging as built
 
@@ -293,8 +308,8 @@ Verified here (macOS 27, Apple Silicon, no administrator action taken):
 - the real launcher code, sandbox-exec, descriptor passing and tool
   attestation end to end through `Service(worker=lease)`, **as the same user**
   over a socketpair. This proves protocol and policy wiring only;
-- readiness logic; on this Mac (helper absent) native readiness is refused
-  with "helper is not installed";
+- readiness logic; on this Mac (helper absent) native readiness is READY on
+  the same-user boundary, and the helper is not consulted or mentioned;
 - workspace staging as the same user: layout and modes in a temporary run
   root, exclusions, runtime inputs, refusal of escaping or chained links,
   special files, protected inputs and conflicts on return, root-to-link
@@ -582,15 +597,16 @@ simulation cannot establish this boundary.
 - A real workflow reaches its existing final review and Git approval screen;
   publishing remains an explicit, separately authorized action.
 
-## Remaining work before enabling
+## Remaining work before enabling (optional helper only)
 
 Workspace staging (item 2) is built and tested as the same user; the rest
 needs the installed helper or later work.
 
-1. The person installs the helper (`sudo …/install.sh`), then runs the skipped
+1. Not planned on the owner's machines (no privileged install). Only if
+   someone chooses the optional helper: install it, then run the skipped
    `InstalledBoundary` tests and the readiness report (Backend → Check
    backend sandbox, or `desktop/native-macos/runtime/launcher.py --doctor`).
-   No opt-in flag is needed any more: the controls decide, and
+   No opt-in flag is needed: the controls decide, and
    `HASKAP_NATIVE_WORKFLOWS=0` only turns workflows off.
 2. Done in source: candidates, snapshots, checks and SDK editor/terminal trees
    are staged into `Lease.work` by the broker and results return through the
