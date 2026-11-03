@@ -2,8 +2,9 @@
 
 Real processes and real loopback sockets on this Mac: ``kimi_server.listening_ports``,
 ``_owned_by`` (the check before the server token is sent), ``tree``, ``_start_time``
-and ``_state_of`` answer as the Linux /proc versions do. The Kimi Code card stays
-refused in the native Mac app, with the precise reason.
+and ``_state_of`` answer as the Linux /proc versions do. The Kimi Code card is
+refused in the native Mac app with the readiness reason while Kimi's Mac sandbox is
+not ready (tests/native_runtime/test_kimi_macos.py covers the rest).
 """
 from __future__ import annotations
 
@@ -132,20 +133,22 @@ class MacSockets(unittest.TestCase):
             s.close()
 
 
-class MacKimiCardStaysRefused(unittest.TestCase):
-    def test_signed_in_kimi_is_refused_with_the_precise_reason(self):
+class MacKimiCardFollowsReadiness(unittest.TestCase):
+    def test_signed_in_kimi_is_refused_with_the_readiness_reason_when_not_ready(self):
         from harness import providers
         from harness.providers import accounts
-        from harness.subscription import kimi_signin
+        from harness.subscription import kimi_macos, kimi_signin
         from harness.ui import platform_text
 
         a = providers.adapter("kimi-code")
         with patch.object(kimi_signin, "account", return_value={"state": "ok", "models": []}), \
-                patch.object(platform_text, "native_mac", return_value=True):
+                patch.object(platform_text, "native_mac", return_value=True), \
+                patch.object(kimi_macos, "readiness",
+                             return_value=(False, kimi_macos.NOT_READY + ": x.")):
             r = accounts._kimi_code_route(a, {}, None)
         self.assertEqual(r.state, "unsupported")
-        self.assertIn("listen on this Mac and reach Kimi directly", r.reason)
-        self.assertIn("no reviewed policy", r.reason)
+        self.assertIn("NOT READY", r.reason)
+        self.assertIn("Kimi Code is not started", r.reason)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,8 @@
 # permission request answered by Haskap (Haskap's tools approved once, anything else
 # rejected); no hidden retries (``KIMI_LOOP_MAX_ATTEMPTS_PER_STEP=1``); the turn's
 # request grant as the CLI's own step limit (``KIMI_LOOP_MAX_STEPS_PER_TURN``); and its
-# own sandbox (``kimi_server.jail_argv``). What each turn did is read from the CLI's
+# own sandbox (``kimi_server.jail_argv``: bubblewrap, or on a Mac Seatbelt with the Kimi gate
+# as its only network, harness.subscription.kimi_macos). What each turn did is read from the CLI's
 # own record of the session (``sessions/<dir>/<id>/agents/main/wire.jsonl``): tools
 # offered (``llm.tools_snapshot``), each model request (``llm.request``) and its tokens
 # (``step.end``), and how the turn ended (``turn.ended``). ACP's own answer says less:
@@ -32,6 +33,7 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -271,7 +273,7 @@ class AcpRuntime:
             why = search_gate_check.check(
                 command, ks.gate_root(), tool_name=ks.SEARCH_TOOL, id_key="tool_call_id",
                 jail=lambda a: ks.jail_argv(a, ro=[], home=self.session_home,
-                                            workdir=self.workdir))
+                                            workdir=self.workdir, network=False))
             if why:
                 self.withdrawn, self.search = why, False
                 try:
@@ -310,7 +312,8 @@ class AcpRuntime:
         sockets = [self.tools_socket] if self.tools_socket is not None else []
         jailed = ks.jail_argv(argv, ro=ro, home=self.session_home, workdir=self.workdir,
                               sockets=sockets)
-        self.boundary = {"sandbox": Path(jailed[0]).name, "writable": str(ks.kimi_code_home()),
+        self.boundary = {"sandbox": "sandbox-exec" if sys.platform == "darwin" else Path(jailed[0]).name,
+                         "writable": str(ks.kimi_code_home()),
                          "sockets": [str(s) for s in sockets],
                          "tools_policy": list(ks.tools_enabled(self.search)),
                          "agent_tools": [TOOL_PREFIX + "*",

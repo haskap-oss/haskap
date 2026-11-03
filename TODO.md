@@ -124,38 +124,85 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   is not installed here; a minimal stand-in relays the call), a real worker
   UID (`InstalledCodexRun` skips until the helper is installed) and a real
   ChatGPT workflow.
-  **Kimi Code on Mac (November 3, pushed as a171f4d): evaluated,
-  still refused with a precise reason; /proc use has macOS equivalents.**
-  Pinned CLI: one exists and can be checked. `kimi_code` 2.1.1 is a
-  platform-neutral npm package (registry dist.integrity re-read on November 3
-  and equal to the pinned sha512; no os/cpu fields; engines node >=22.19).
-  `npm ci --ignore-scripts --omit=optional` from the pinned lockfile installs
-  only pure-JS packages (the clipboard and node-pty natives are optional and
-  omitted). It runs on the pinned Node 24.21.0 darwin-arm64 (nodejs.org
-  SHASUMS256). It was not installed or run on this Mac. Process checks:
-  `kimi_server` `_start_time`, `_state_of`, `tree`, `listening_ports` and
-  `_owned_by` (the check before the server token is sent) now use libproc on
-  macOS (`run_control.proc_stat`, `macos_process.table`, new
-  `harness/runtime/macos_sockets.py`, with socket_fdinfo offsets measured on
-  macOS 27) in place of /proc and /proc/net. Linux is unchanged. Tested with
-  real processes and IPv4/IPv6 loopback sockets
-  (`tests/native_runtime/test_kimi_macos_sockets.py`). Still refused because
-  the CLI's `kimi web` server must listen on loopback and reach Kimi directly.
-  Its Linux bubblewrap shares the host network; it has no network limit. On a
-  Mac, `macos_seatbelt.profile` allows listeners and open egress only for the
-  trusted outer worker, and allowing them for the CLI would weaken a
-  confinement rule. To run it safely the Mac needs:
-  (1) a Kimi host allow-list gate like `macos_net.ZaiGate`, using the CLI's
-  documented hosts, which were not verified here;
-  (2) a reviewed loopback-listener grant for one model-client policy;
-  (3) a Seatbelt `jail_argv` for `kimi web`, `kimi acp` and the search-gate
-  hook, checked like `glm_macos` with `verify_profile`;
-  (4) gating on `native_*` readiness;
-  (5) a real device-flow sign-in in the Mac browser.
-  Device-flow sign-in itself needs nothing from the browser except Kimi's own
-  page.
-  On macOS the Linux-only kimi tests now fail at "bwrap is not installed"
-  instead of erroring on /proc, as expected.
+  **Kimi Code on Mac (November 3, local branch parity4/kimi, not pushed): runs in
+  its own Seatbelt policy and is offered when that policy passes its controls on the
+  Mac; device-code sign-in to a real account and a real model turn are unverified.**
+  Earlier (a171f4d) the CLI's process and socket checks moved to libproc
+  (`macos_sockets`); the five needs listed then are now:
+  (1) Gate: `macos_net.KimiGate` (the `ZaiGate` code as `HostGate`, limited to
+  `KIMI_HOSTS`): CONNECT to `auth.kimi.com`, `api.kimi.com`, `auth.kimi.ai`,
+  `api.kimi.ai` on 443 only, 403 otherwise. The hosts are taken from the pinned
+  tarball itself (downloaded November 3, sha512 and sha256 equal to
+  `config/toolchains.yaml`): `KIMI_REGION_PROFILES` in `dist/main.mjs` gives each
+  region's `oauthHost` (device code) and `baseUrl` (`/coding/v1`: models, usage,
+  and `<baseUrl>/search` for the membership's web search). Left out: the CDN hosts
+  (`code.kimi.com`/`.ai`, `cdn.kimi.com`: self-update, ripgrep, plugin, computer-use
+  and WebBridge downloads), `telemetry-logs.kimi.com`, `code-rc.kimi.com`/`.ai`
+  (Remote Control) and the www sites. The CLI honours `HTTPS_PROXY` (it installs
+  undici's `EnvHttpProxyAgent` as the global dispatcher).
+  (2) Listener: Seatbelt cannot keep a listener on loopback. Measured on macOS
+  27.0.1: `(local tcp "localhost:PORT")` matches the port only, so a bind or inbound
+  grant let a process bind 0.0.0.0 on it and accept a connection to the Mac's LAN
+  address, and an IP in the filter is refused ("host must be * or localhost"). So
+  no bind grant was added for anything. Haskap binds and listens on 127.0.0.1:PORT
+  itself and hands the descriptor to `kimi web` (`macos_seatbelt.command(...,
+  inherited_listener=(fd, port))`). The supervisor passes it on only after checking
+  it is a loopback TCP listener on the port the policy names, and the policy ends
+  with exactly `(allow network-inbound (local tcp "localhost:PORT"))` and
+  `(deny network-bind)`; without the deny, the inbound grant alone let a bind to
+  0.0.0.0:PORT through (measured). `harness/subscription/kimi_listen.mjs`, a Node
+  `--import` preload, sends the CLI's own listen to that descriptor. It grants
+  nothing: if the CLI listened another way, the bind would be refused.
+  `profile()` refuses the listener together with Chrome, proxy listeners or a
+  trusted outer worker. `confine.py` (agent tools) cannot ask for it.
+  `PROCESS_INFO_RULES` and every other untrusted-child rule are unchanged.
+  (3) `kimi_macos.jail_argv` (through `kimi_server.jail_argv` on darwin) builds the
+  three policies, each checked by `macos_net.verify_profile` before start:
+  `kimi web` gets the gate and the inherited listener; `kimi acp` gets the gate and
+  the session's tool socket, with no inbound grant; `kimi web rotate-token` and the
+  search-gate hook check get no network. All write only Haskap's Kimi directory,
+  with `TMPDIR` inside it, and read the system places, Node and the CLI. A
+  local-only process gets no network on a Mac.
+  (4) `kimi_macos.readiness`: native workflows on, `macos_sandbox.available` with
+  tools behind the verified boundary (as `native_codex.readiness`), and
+  `kimi_macos.probe`. The probe runs every same-user control (strict, with no
+  worker-identity exception) under the Kimi server policy, plus 13 controls:
+  - the inherited 127.0.0.1 listener accepts and serves;
+  - no bind on 0.0.0.0 (same or other port), 127.0.0.1 (other port) or `::`;
+  - no listen on an unbound socket;
+  - no connection to another loopback port or to 1.1.1.1;
+  - through the gate, a Kimi host on 443 is tunnelled (to a local stand-in), and
+    `example.com:443` and `api.kimi.com:80` are refused;
+  - the gate's own record agrees.
+  The probe passes on this Mac (0.2 s). The card is `unsupported` with the
+  readiness reason until all of this holds. `jail_argv` refuses to start while not
+  ready.
+  (5) Run here with the pinned CLI, installed into a scratch toolchains folder by
+  `toolchain_install.install_kimi_code` on Node 24.21.0 darwin-arm64, with a
+  scratch HASKAP_HOME:
+  - `kimi --version` printed 2.1.1.
+  - `kimi_server.ensure()` started `kimi web` confined, and `validate` matched
+    `server-contract.json` (2.1.1, 105 paths).
+  - The server's process tree held one TCP socket, LISTEN on 127.0.0.1:PORT, and a
+    connection to the LAN address was refused.
+  - `_owned_by` refused a foreign listener.
+  - `POST /api/v1/oauth/login` started a device code through the gate (reached
+    `auth.kimi.com:443` only), and it was cancelled at once.
+  - `stop()` ended the server.
+  - `kimi acp` initialized (ACP 1) with no TCP socket, and the strict search-hook
+    check passed under the no-network policy.
+  The server logs harmless `EMFILE ... watch` errors, because Seatbelt denies the
+  file watcher, and it serves anyway.
+  Tests: `tests/native_runtime/test_kimi_macos.py` (the opt-in pinned-CLI case runs
+  when `HASKAP_TOOLCHAINS` holds the CLI). Unverified:
+  - a completed device-code sign-in (no credentials);
+  - a real model turn and web search through the gate;
+  - the card and sign-in in the running Mac app;
+  - the Mac app installing the CLI (it cannot yet; the card says so);
+  - Intel Macs;
+  - worker-UID routing (the CLI runs as the user, behind the strict probe).
+  The Linux-only stand-in tests in `tests/subscriptions` still fail on macOS (now
+  at Mac readiness instead of at bwrap), as before.
 
 - **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
   now share a consistent verified capability state. A rejected/throwing probe
@@ -239,7 +286,7 @@ The backend runs in Linux inside the VM, but the person uses it from a Mac app. 
   | --- | --- | --- | --- | --- |
   | ChatGPT plan (also the Codex runtime, which uses these tokens) | Haskap's own PKCE sign-in; OpenAI returns to `http://127.0.0.1:<port>/auth/callback` | **Broken.** The callback listener was on a random port inside the container, which the browser cannot reach | **Fixed.** With `HASKAP_DESKTOP_CONTAINER=1` the attempt opens no listener and returns to the app's own port; the UI server answers `/auth/callback` by the attempt's state. State, PKCE, ID-token, client and plan checks are unchanged. Unverified against real OpenAI: it relies on OpenAI accepting any loopback port, which the code comments say its docs allow | Listener runs on the Mac itself, so the browser can reach it. Unchanged, not checked in the app |
   | Claude subscription | Claude Code's own `claude auth login`. Relaying the code through Haskap's page stays restricted (`route_policy` `SIGNIN_RELAY`), so the page shows a terminal command | **Broken.** The command was for a shell inside the container and the page named the container's host name | **Fixed (command only).** The page shows a command for the person's own terminal: `docker exec -it haskap-desktop … entrypoint.py claude-signin`, or the Lima or Windows-VM form from `HASKAP_DESKTOP_ENGINE`, which the launcher now sets. `scripts/desktop.py claude-signin` does the same. The person pastes Anthropic's code at Claude Code's own prompt; nothing is relayed. Not run on a real engine. Containers created before this change have no `HASKAP_DESKTOP_ENGINE` and show the Docker form; on the Mac VM that form needs the `limactl shell` prefix | **Fixed (command only).** The command included `CLAUDE_CONFIG_DIR=~/.claude`, but the native runtime reads the CLI's default sign-in, and Claude Code stores the sign-in for an explicit config dir separately (believed to be a separate Keychain item; not checked on a Mac). It is now the plain official CLI command |
-  | Kimi Code | Device code: Kimi's own page and user code; nothing returns to Haskap | Works by design: the Kimi CLI server is on container loopback and only the backend talks to it | Unchanged | Refused, reason updated (November 3, see "Kimi Code on Mac" in Finish next) |
+  | Kimi Code | Device code: Kimi's own page and user code; nothing returns to Haskap | Works by design: the Kimi CLI server is on container loopback and only the backend talks to it | Unchanged | **Offered when ready (November 3, parity4/kimi, not pushed).** The CLI runs in Seatbelt with a Kimi-host gate as its only network and a 127.0.0.1 listener made by Haskap (no bind of its own). It is refused with the readiness reason until the Kimi policy probe passes. On this Mac: probe passed, `kimi web` started and began a device code through the gate. A completed sign-in, a model turn and the running app are unverified. See "Kimi Code on Mac" in Finish next |
   | GitHub | Personal access token pasted in Settings; no OAuth app or callback | Works | Unchanged | Works |
   | API keys (Anthropic, OpenAI, OpenRouter, Z.ai, Kimi platform) | Pasted key, checked server-side | Works | Unchanged | Works |
   | Owner email | SMTP with the person's credential; no OAuth (Outlook personal accounts are unsupported by design) | Works (item 2 owns mailer links) | Unchanged | Unchanged |

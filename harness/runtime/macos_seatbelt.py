@@ -98,6 +98,31 @@ def chrome_rules(writes, webgl=False):
     return lines
 
 
+# The one server policy that may accept connections: the Kimi Code CLI's ``kimi web``
+# (harness.subscription.kimi_macos), never an agent tool, Chrome or a trusted outer worker.
+# Seatbelt cannot limit a listener to loopback: ``(local tcp "localhost:PORT")`` matches the
+# port only, so a policy granting network-bind or network-inbound for a port lets the process
+# bind 0.0.0.0 (every interface) on it and accept connections from the LAN (measured on
+# macOS 27.0.1: a bind to 0.0.0.0 succeeded and a connection to the Mac's LAN address was
+# accepted; "host must be * or localhost" refuses an IP in the filter). So the confined
+# server binds nothing. The trusted parent binds and listens on 127.0.0.1:PORT itself and
+# hands the listening socket over as an inherited descriptor (``command``'s
+# ``inherited_listener``; the supervisor checks it is a listening loopback TCP socket on
+# that port). The policy then allows only listen/accept on that local port and denies
+# every bind: without the deny, the network-inbound grant alone let a bind to 0.0.0.0:PORT
+# through (measured). Re-listen and accept on the inherited socket work; any bind (any
+# address, any port, IPv4 or IPv6) and a listen on an unbound socket are refused. Checked
+# by kimi_macos.probe as real kernel outcomes.
+def inherited_listener_rules(port):
+    port = int(port)
+    if not 0 < port < 65536:
+        raise ValueError("the inherited listener needs an explicit TCP port")
+    return [
+        "(allow network-inbound (local tcp " + json.dumps("localhost:" + str(port)) + "))",
+        "(deny network-bind)",
+    ]
+
+
 def _real(path):
     value = os.fspath(path)
     if not os.path.isabs(value) or "\x00" in value:
@@ -203,12 +228,17 @@ def profile(
     listeners=(),
     defaults=None,
     chrome=False,
+    inherited_listener=0,
 ):
     """Construct a policy. Explicit grants carve holes in hidden parent places.
 
     ``chrome`` (True, or CHROME_WEBGL for WebGL) adds chrome_rules (for a tool
     that runs headless Chrome) and nothing else; it is refused for a trusted
     outer worker.
+
+    ``inherited_listener`` (a TCP port) adds inherited_listener_rules last:
+    only for the Kimi Code CLI server, never with Chrome, proxy listeners or a
+    trusted outer worker.
 
     ``defaults`` replaces the fixed readable places (``default_readable``) with
     a narrower list; a worker-UID tool passes only worker-readable system
@@ -231,6 +261,8 @@ def profile(
         raise ValueError("unsupported Chrome grant")
     if chrome and trusted_outer:
         raise ValueError("the Chrome grants are for a confined tool, never an outer worker")
+    if inherited_listener and (trusted_outer or listeners or chrome):
+        raise ValueError("the inherited listener is for the Kimi Code CLI server policy only")
     lines = [
         "(version 1)",
         "(deny default)",
@@ -347,6 +379,9 @@ def profile(
         )
     if chrome:
         lines += chrome_rules(writes, webgl=chrome == CHROME_WEBGL)
+    if inherited_listener:
+        # Last, so nothing after it can grant a bind back.
+        lines += inherited_listener_rules(inherited_listener)
     return "\n".join(lines)
 
 
@@ -368,11 +403,19 @@ def command(
     listeners=(),
     carry=(),
     chrome=False,
+    inherited_listener=None,
 ):
     """The supervised confined command line.
 
     ``chrome`` gives the policy chrome_rules (profile), for a tool that runs
     headless Chrome.
+
+    ``inherited_listener`` is (descriptor, port) of a listening 127.0.0.1 (or
+    ::1) TCP socket the caller made: the policy gets inherited_listener_rules
+    for the port and the supervisor hands that one descriptor to the confined
+    command after checking it (``_listening_loopback``). The caller must start
+    the command with the descriptor inheritable (``pass_fds``) and close its
+    own copy afterwards. Kimi Code CLI server only.
 
     ``carry`` names variables of the supervisor's own environment that a child
     (never a trusted outer worker, which keeps its whole environment) is given
@@ -386,6 +429,11 @@ def command(
     names = carried_names(carry)
     if names and trusted_outer:
         raise ValueError("a trusted outer worker keeps its environment; nothing to carry")
+    listen_fd, listen_port = None, 0
+    if inherited_listener is not None:
+        listen_fd, listen_port = (int(x) for x in inherited_listener)
+        if listen_fd < 3:
+            raise ValueError("the inherited listener must not be a standard stream")
     policy = profile(
         writable,
         readable=readable,
@@ -400,7 +448,11 @@ def command(
         trusted_outer=trusted_outer,
         listeners=listeners,
         chrome=chrome,
+        inherited_listener=listen_port,
     )
+    mode = "outer" if trusted_outer else ("child:" + ",".join(names) if names else "child")
+    if listen_fd is not None:
+        mode += "|listen=" + str(listen_fd)
     return [
         sys.executable,
         "-I",
@@ -408,7 +460,7 @@ def command(
         str(HERE),
         "--supervise",
         str(parent),
-        "outer" if trusted_outer else ("child:" + ",".join(names) if names else "child"),
+        mode,
         policy,
         "--",
         *map(str, argv),
@@ -452,11 +504,50 @@ def carried_names(names):
     return sorted(set(out))
 
 
-def supervise(parent, policy, argv, *, trusted_outer=False, carry=()):
+# Returns: the local port of descriptor fd when it is a TCP socket bound to a loopback
+#   address (127.0.0.0/8 or ::1) and listening, else 0. macOS has no SO_ACCEPTCONN
+#   query (ENOPROTOOPT), so the socket is put in the listening state here: that fails
+#   for a connected socket and, on a socket already bound to loopback, cannot widen it.
+#   The descriptor itself stays open.
+def _listening_loopback(fd):
+    import errno
+    import socket
+
+    try:
+        probe = socket.socket(fileno=os.dup(fd))
+    except OSError:
+        return 0
+    try:
+        if probe.type != socket.SOCK_STREAM or probe.family not in (socket.AF_INET,
+                                                                     socket.AF_INET6):
+            return 0
+        host, port = probe.getsockname()[:2]
+        if not port or not ipaddress.ip_address(host.split("%")[0]).is_loopback:
+            return 0
+        try:
+            probe.getpeername()
+            return 0  # a connection, not a listener
+        except OSError as exc:
+            if exc.errno != errno.ENOTCONN:
+                return 0
+        probe.listen(64)
+        return port
+    except (OSError, ValueError):
+        return 0
+    finally:
+        probe.close()
+
+
+def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=None):
     # Before applying policy, start a separate group. Child policy denies
     # setsid/setpgid and outside signalling, so descendants cannot leave it.
     if parent and os.getppid() != parent:
         return 126
+    if listen_fd is not None:
+        # Only a loopback listener on the one port the policy names is handed on.
+        port = _listening_loopback(listen_fd)
+        if trusted_outer or not port or policy.splitlines()[-2:] != inherited_listener_rules(port):
+            return 126
     from_env = dict(os.environ)
     # Import only the fixed sibling stdlib module, never workspace PYTHONPATH.
     import importlib.util
@@ -495,6 +586,8 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=()):
         and argv[4].isdigit()
     ):
         pass_fds = (int(argv[4]),)
+    if listen_fd is not None:
+        pass_fds = (*pass_fds, listen_fd)
     child = subprocess.Popen(
         [SANDBOX_EXEC, "-p", policy, *argv],
         env=env,
@@ -502,6 +595,9 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=()):
         close_fds=True,
         pass_fds=pass_fds,
     )
+    if listen_fd is not None:
+        # The confined server holds the only copy below the caller's.
+        os.close(listen_fd)
     stopping = False
 
     def group_signal(signum):
@@ -755,8 +851,13 @@ EXPECTED_CHROME_CONTROLS = {
 
 
 # Runs CONTROL_CODE (and with chrome, CHROME_CONTROL_CODE) under a fresh policy.
+# grants: further profile() keyword arguments for the policy under test (the Kimi
+#   Code CLI server's gate and inherited listener). extra: called as
+#   extra(policy, env, own, outside) while the fixture lives, returning
+#   (returncode, results) of that policy's own controls, merged into got (no key
+#   may repeat CONTROL_CODE's).
 # Returns: (returncode, got, file contents intact) or None when a control did not run.
-def _controls(chrome=False):
+def _controls(chrome=False, grants=None, extra=None):
     with tempfile.TemporaryDirectory(prefix="haskap-seatbelt-probe-") as tmp:
         root = Path(tmp).resolve()
         own = root / "own"
@@ -769,7 +870,7 @@ def _controls(chrome=False):
         fixed.write_text("fixed")
         (own / "escape").symlink_to(outside)
         policy = profile([own], readable=[outside], hidden=[secret], protected=[fixed],
-                         chrome=chrome)
+                         chrome=chrome, **(grants or {}))
         # A separate live process exercises the same-UID host boundary without
         # reading the caller's command line or inheriting its credentials.
         fixture = None
@@ -793,16 +894,22 @@ def _controls(chrome=False):
                 raise ValueError("control output is not an object")
             code = result.returncode
             if chrome:
-                extra = subprocess.run(
+                browser = subprocess.run(
                     [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c",
                      CHROME_CONTROL_CODE, str(own), str(outside)],
                     env=env, text=True, capture_output=True, timeout=20, check=False,
                 )
-                more = json.loads(extra.stdout.strip())
+                more = json.loads(browser.stdout.strip())
                 if not isinstance(more, dict) or set(more) & set(got):
                     raise ValueError("Chrome control output is not a separate object")
                 got.update(more)
-                code = code or extra.returncode
+                code = code or browser.returncode
+            if extra is not None:
+                own_code, more = extra(policy, env, own, outside)
+                if not isinstance(more, dict) or set(more) & set(got):
+                    raise ValueError("policy control output is not a separate object")
+                got.update(more)
+                code = code or own_code
         except (OSError, subprocess.SubprocessError, ValueError):
             return None
         finally:
@@ -876,7 +983,12 @@ def chrome_probe(webgl=False):
 
 if __name__ == "__main__":
     if len(sys.argv) > 6 and sys.argv[1] == "--supervise" and sys.argv[5] == "--":
-        mode = sys.argv[3]
+        mode, _, extra = sys.argv[3].partition("|")
+        listen = None
+        if extra:
+            if not extra.startswith("listen=") or not extra[7:].isdigit() or mode == "outer":
+                raise SystemExit(126)
+            listen = int(extra[7:])
         carried = ()
         if mode.startswith("child:"):
             carried = tuple(mode[len("child:"):].split(","))
@@ -889,6 +1001,7 @@ if __name__ == "__main__":
                 sys.argv[6:],
                 trusted_outer=mode == "outer",
                 carry=carried,
+                listen_fd=listen,
             )
         )
     raise SystemExit(126)

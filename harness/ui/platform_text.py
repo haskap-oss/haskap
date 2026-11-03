@@ -50,9 +50,9 @@ INSTALL = {
               "Install the official Codex CLI for macOS and sign in to it (codex login), then check again in "
               "Settings > Model providers."),
     "kimi-code": ("unavailable",
-                  "Kimi Code is not available in the Mac app yet: its CLI runs a local server "
-                  "that must listen on this Mac and reach Kimi directly, and Haskap's Mac "
-                  "sandbox has no reviewed policy that allows that."),
+                  "Kimi sign-in is not available in the Mac app until the pinned Kimi Code "
+                  "CLI is in Haskap's toolchains folder, and the Mac app cannot install it "
+                  "yet."),
 }
 
 
@@ -94,8 +94,8 @@ WORDING: list[tuple[str, str]] = [
     (r"Haskap did not answer\. On this computer, \./setup\.sh status says whether it is "
      r"running\.", "Haskap did not answer. In the Haskap app, choose Backend > Start / "
      "reconnect."),
-    # Runtimes with no macOS sandbox path (harness.subscription.kimi_server,
-    # harness.specialists.browser).
+    # Runtimes with no macOS sandbox path (harness.specialists.browser; the Kimi Code
+    # CLI's Linux-only message, kept for a Linux answer shown on a Mac).
     (r"Bubblewrap \(bwrap\) is not installed, so the Kimi Code CLI cannot be kept in a "
      r"sandbox of its own\.", _KIMI),
     (r"bubblewrap is not installed, and a browser session needs it",
