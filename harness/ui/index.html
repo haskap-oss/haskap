@@ -4530,7 +4530,7 @@ function claudeTerminal(s, btn, msg, redraw){
     if (r.ok && r.connected) { await redraw('Signed in.'); announce('Signed in to Claude.'); return; }
     msg.textContent = sentence(r.error || 'Claude Code on ' + hostName() + ' is not signed in yet.'); };
   const foot = el('div', 'row pactions'); foot.append(copyBtn(s.terminal || '', 'Copy command'), check);
-  if (s.terminal) box.append(why, el('p', 'pline', 'On ' + hostName() + ', run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:'), cmd, foot);
+  if (s.terminal) box.append(why, el('p', 'pline', (s.terminal_where || 'On ' + hostName()) + ', run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:'), cmd, foot);
   else box.append(why);  // No command to run here (the native Mac app: relay_reason says where Claude connects).
   msg.before(box); btn.setAttribute('aria-expanded', 'true');
 }

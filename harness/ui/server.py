@@ -61,7 +61,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlparse
 
 from harness.config import PipelineConfig
 from harness.record import events
@@ -963,18 +963,22 @@ class UIState:
         return out
 
     # Handles a subscription action: "openai/connect" (a new sign-in attempt; any pending
-    # one is closed as replaced) or "openai/disconnect" (accounts.disconnect).
+    # one is closed as replaced) or "openai/disconnect" (accounts.disconnect). In the
+    # desktop app's container (openai_signin.app_callback) the attempt returns to
+    # ``port``, this server's own, the one port the person's browser reaches there.
     # Returns: {"ok", ...}; {"ok": False, "error"} for an unknown action.
-    def subscription_action(self, action: str, body: dict) -> dict:
+    def subscription_action(self, action: str, body: dict, *, port: int | None = None) -> dict:
         from harness.subscription import openai_signin, store
 
         if action == "openai/connect":
+            app_port = port if openai_signin.app_callback() else None
             with self._lock:
                 for a in self._attempts.values():
                     if a.status == "pending":
                         a.close()
                         a.status, a.message = "failed", "Replaced by a newer sign-in."
-                attempt = openai_signin.Attempt(another_account=bool(body.get("another_account")))
+                attempt = openai_signin.Attempt(another_account=bool(body.get("another_account")),
+                                                app_port=app_port)
                 self._attempts[attempt.id] = attempt
             return {"ok": True, "attempt": attempt.id, "authorize_url": attempt.authorize_url}
         if action == "openai/disconnect":
@@ -982,6 +986,16 @@ class UIState:
 
             return {"ok": True, **accounts.disconnect("chatgpt"), "account": store.public("openai")}
         return {"ok": False, "error": "no such action"}
+
+    # Hands OpenAI's callback, arrived at this server's own port, to the attempt it
+    # belongs to (openai_signin.callback; only attempts that return here).
+    # Returns: (HTTP status, page).
+    def openai_callback(self, query: dict) -> tuple[int, bytes]:
+        from harness.subscription import openai_signin
+
+        with self._lock:
+            attempts = list(self._attempts.values())
+        return openai_signin.callback(attempts, query)
 
     # Applies a paused run's choice (body["action"]): set the continuation mode
     # (automatic/manual; waiting only where a reset time is known), end it and keep the
@@ -6783,7 +6797,8 @@ class UIState:
             # Sign-in is Claude Code's own, in a terminal on the execution
             # computer (docs/providers-policy.md#claude-sign-in-relayed-through-haskaps-page):
             # the page shows the command.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command())
+            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+                       terminal_where=claude_signin.terminal_where())
         return out
 
     # Handles Sign in with Claude (harness.subscription.claude_signin): "signin/start" starts
@@ -8951,6 +8966,22 @@ class Handler(BaseHTTPRequestHandler):
         self._json(res.status, res.body)
         return True
 
+    # Answers OpenAI's sign-in callback at this server's own port, in the desktop app's
+    # container only (openai_signin.app_callback): there the browser that signed in (the
+    # system browser, without the owner's session) cannot reach any other port. The
+    # attempt's state, PKCE verifier and ID-token checks authorise it, as they do at the
+    # attempt's own listener elsewhere; the query (it carries a code) is never logged.
+    # Returns: True when answered; False elsewhere (the path is then like any other).
+    def _openai_callback(self, raw_query: str) -> bool:
+        from harness.subscription import openai_signin
+
+        if not openai_signin.app_callback():
+            return False
+        status, page = self.state.openai_callback(dict(parse_qsl(raw_query)))
+        self._send(status, page, "text/html; charset=utf-8",
+                   policy="default-src 'none'; style-src 'unsafe-inline'")
+        return True
+
     # Answers every read. Checks the Host first (403 "loopback only"), then answers without a
     # session only /healthz, GET /api/auth/status, GET /api/setup/status (setup grant from
     # a local browser), the page (with PAGE_POLICY) and its assets (by name from
@@ -9039,6 +9070,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Security-Policy", cad_model.FRAME_POLICY)
             self.end_headers()
             self.wfile.write(found[0])
+            return None
+
+        if path == "/auth/callback" and self._openai_callback(url.query):
             return None
 
         # Everything else needs the owner's session, including a path that
@@ -10124,7 +10158,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": "connect from a browser on the execution "
                                                  "computer: OpenAI returns to this computer's "
                                                  "own address after sign-in"})
-            return self._json(200, self.state.subscription_action(action, body))
+            return self._json(200, self.state.subscription_action(
+                action, body, port=self.server.server_address[1]))
 
         if path.startswith("/api/run/") and path.endswith("/model/pick"):
             from harness.ui import cad_model

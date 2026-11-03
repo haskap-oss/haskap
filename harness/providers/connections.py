@@ -269,7 +269,8 @@ def _signin(route_id: str) -> dict | None:
         if why := claude_signin.relay_refusal():
             # Claude Code's own sign-in, in a terminal on the execution
             # computer: the page shows the command, never a code field.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command())
+            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+                       terminal_where=claude_signin.terminal_where())
         from harness.subscription import native_claude
         from harness.ui import platform_text
         if platform_text.native_mac() and not native_claude.enabled():
