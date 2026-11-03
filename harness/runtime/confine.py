@@ -372,26 +372,30 @@ NONE, REGISTRIES, OPEN, APP = "none", "registries", "open", "app"
 #   ("address:port") are the started application's endpoints, passed only with APP, the
 #   only addresses an app-scoped terminal may reach; parent is the pid that will start
 #   it: if that process is gone, confine.py refuses to run, and its supervisor kills the
-#   command and its descendants (confine_net.supervise).
+#   command and its descendants (confine_net.supervise); chrome (macOS only) gives the
+#   Seatbelt policy macos_seatbelt.chrome_rules, for a tool that runs headless Chrome ("webgl"
+#   adds its WebGL rule); Linux
+#   ignores it (Chrome there runs in bubblewrap's view).
 # Returns: The argv list ending in "--" and argv. Nothing is started here.
 # Errors: ValueError for any other net, REGISTRIES without a proxy, or APP without an
 #   address.
 def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
             proxy: str = "", indexes: Sequence[str] = (), app: Sequence[str] = (),
             parent: int = 0,
-            hidden: Sequence[Path | str] = (), readable: Sequence[Path | str] = ()) -> list[str]:
+            hidden: Sequence[Path | str] = (), readable: Sequence[Path | str] = (),
+            chrome: bool | str = False) -> list[str]:
     if sys.platform == 'darwin':
         from harness.runtime import macos_exec, macos_seatbelt
         remote = macos_exec.command(argv, writable, readable=readable, hidden=hidden,
             net=net, proxy=proxy, indexes=indexes, app=app, parent=parent,
-            protected=macos_seatbelt.protected_paths(writable))
+            protected=macos_seatbelt.protected_paths(writable), chrome=chrome)
         if remote is not None:
             return remote
         from harness.runtime import sandbox
         return macos_seatbelt.command(argv, writable, net=net, proxy=proxy,
                                       indexes=indexes, app=app, parent=parent,
                                       hidden=hidden, readable=[p for p in readable if not str(p).startswith(LIST_ONLY)],
-                                      denied=sandbox.secret_paths())
+                                      denied=sandbox.secret_paths(), chrome=chrome)
     out = [sys.executable, *PYTHON_FLAGS, str(CONFINE_PY)]
     if parent:
         out += ["--parent", str(int(parent))]

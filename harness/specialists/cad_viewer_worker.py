@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -86,6 +87,11 @@ class Viewer:
         # cfg["chrome"] (macOS only, cad_viewer._mac_chrome) is the signature-verified Chrome;
         # elsewhere Playwright's "chrome" channel finds the installed Google Chrome.
         where = ({"executable_path": self.chrome} if self.chrome else {"channel": "chrome"})
+        if self.chrome and os.environ.get("TMPDIR"):
+            # The Mac's Chrome tool policy (macos_seatbelt.chrome_rules) lets Chrome bind its
+            # ProcessSingleton socket only in this worker's own folder: Chrome takes its
+            # temporary folder from MAC_CHROMIUM_TMPDIR, not TMPDIR.
+            os.environ["MAC_CHROMIUM_TMPDIR"] = os.environ["TMPDIR"]
         self.browser = self.pw.chromium.launch(**where, headless=True, args=CHROME_ARGS,
                                                timeout=60_000)
         w, h = self.size

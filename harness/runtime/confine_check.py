@@ -77,6 +77,37 @@ def notify_available() -> bool:
                          ctypes.byref(action)) == 0
 
 
+# Why the browser specialist stays refused on macOS although headless Chrome renders under
+# the native Chrome tool policy (macos_seatbelt.chrome_rules): its sandbox is built from
+# bubblewrap (worker_argv in harness.specialists.browser), whose private network namespace
+# gives the application under test and the browser a loopback of their own, joined by the
+# testing terminals. Seatbelt has no network namespace: the application's port would be on
+# the Mac's own loopback, reachable by every local process, and nothing of that sandbox has a
+# Seatbelt port yet.
+NATIVE_BROWSER_REASON = ("the browser checks' sandbox needs a private network namespace "
+                         "(bubblewrap) for the application and the browser, which macOS "
+                         "Seatbelt cannot provide; headless Chrome itself renders under the "
+                         "native Chrome tool policy, but the browser specialist has no "
+                         "Seatbelt port")
+
+
+# Returns why a tool may not start headless Chrome here; [] when it may. macOS: every
+# same-user control (problems("check")) and every control again under the Chrome tool policy
+# (macos_seatbelt.chrome_probe, through the run's executor inside a run); webgl: under the
+# WebGL variant (the CAD viewer). Elsewhere [] (Chrome runs in the bubblewrap view there;
+# nothing changes).
+def chrome_problems(webgl: bool = False) -> list[str]:
+    if sys.platform != 'darwin':
+        return []
+    from harness.runtime import macos_exec, macos_seatbelt
+    found = problems('check')
+    if os.environ.get(macos_exec.AUTH_ENV):
+        _, more = macos_exec.probe(chrome="webgl" if webgl else True)
+    else:
+        _, more = macos_seatbelt.chrome_probe(webgl=webgl)
+    return [*found, *more]
+
+
 # Returns why site cannot be started confined here; empty when it can.
 # Not Linux: refused. "browser" and "runtime": bwrap_problems only. Every other site:
 # Landlock at least MIN_CONFINEMENT; for the confine.py sites (_CONFINED) also a seccomp
@@ -89,7 +120,7 @@ def problems(site: str) -> list[str]:
         from harness.runtime import macos_exec, macos_seatbelt
         _, found = macos_exec.probe() if os.environ.get(macos_exec.AUTH_ENV) else macos_seatbelt.probe()
         if site == 'browser':
-            return [*found, 'native browser network isolation is not implemented']
+            return [*found, NATIVE_BROWSER_REASON]
         return [*found, *(git_problems() if site == 'git' else [])]
     if not sys.platform.startswith("linux"):
         return [("this platform is not Linux; Haskap confines agents with Linux's Landlock, "

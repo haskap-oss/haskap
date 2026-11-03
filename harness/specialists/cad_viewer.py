@@ -163,22 +163,30 @@ def _environment(base: dict[str, str], scratch: Path, token: str,
 class Worker:
     # Starts argv confined (no network; writable: its scratch folder only; not readable: _hidden,
     #   except scratch and readable beneath them), with HOME and TMPDIR in its scratch folder, and
-    #   waits for its first line.
+    #   waits for its first line. chrome (macOS: the viewer, "webgl") gives its policy the Chrome tool
+    #   grants (macos_seatbelt.chrome_rules) once confine_check.chrome_problems is empty.
     # Errors: ViewerError when it cannot be confined, does not start, or says it is not ready.
     def __init__(self, name: str, argv: list[str], scratch: Path, base_env: dict | None = None,
-                 readable: list[Path] | tuple = (), tmpdir: Path | None = None):
+                 readable: list[Path] | tuple = (), tmpdir: Path | None = None,
+                 chrome: bool | str = False):
         from harness.runtime import confine_check, run_control
 
         self.name, self.scratch = name, scratch
         try:
             confine_check.require_confined("check")
+            # On a Mac, a worker that starts Chrome gets the Chrome tool policy
+            # (macos_seatbelt.chrome_rules), only after its controls pass.
+            found = (confine_check.chrome_problems(webgl=chrome == "webgl") if chrome
+                     else [])
+            if found:
+                raise confine_check.ConfinementRefused("check", found)
         except Exception as exc:  # nothing starts unconfined
             raise ViewerError(f"the {name} cannot be confined here: {exc}") from exc
         self.token = secrets.token_hex(12)
         with open(scratch / "stderr.txt", "w") as err:
             self.proc = subprocess.Popen(
                 confine.command(argv, [scratch], net=confine.NONE, parent=os.getpid(),
-                                hidden=_hidden(),
+                                hidden=_hidden(), chrome=chrome,
                                 # confine itself loads harness/runtime once it is confined.
                                 readable=[scratch, Path(confine.__file__).parent, *readable]),
                 cwd=str(scratch),
@@ -340,7 +348,9 @@ class Review:
                                  base_env={"PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1"},
                                  readable=[self.work, harness_root(), Path(sys.prefix),
                                            Path(sys.base_prefix).resolve(), tcv, *chrome_places],
-                                 tmpdir=self._short(scratch))
+                                 tmpdir=self._short(scratch),
+                                 # WebGL (SwiftShader) needs IOSurface besides Chrome's grants.
+                                 chrome="webgl" if chrome_places else False)
         return self.viewer
 
     # Returns: a short name for folder (a link in the system's /tmp) when its path is too long for

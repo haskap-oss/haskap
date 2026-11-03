@@ -43,6 +43,61 @@ PROCESS_INFO_RULES = [
 ]
 
 
+# Added only to the policy of a tool that runs the signature-verified Google Chrome headless
+# (profile(chrome=True): Mermaid's Puppeteer, the CAD viewer's Playwright), never to every tool,
+# never to a trusted outer worker. Each was found by removing it from a working policy on
+# macOS 27.0.1 (Apple Silicon, Chrome 156) and watching Chrome fail; the Sandbox log reports
+# nothing for sandbox-exec children here, so the evidence is Chrome's own output and crash
+# reports. Chrome runs with --no-sandbox inside this policy: Darwin's Seatbelt does not nest,
+# so Chrome's helpers cannot apply their own profile ("sandbox initialization failed:
+# Operation not permitted", then the GPU process exits and the browser aborts); this policy is
+# the confinement for every Chrome process instead. The DevTools connection is a pipe (no TCP
+# listener) and MAC_CHROMIUM_TMPDIR must name a folder inside a writable grant.
+CHROME_MACH_SERVICES = (
+    # LaunchServices check-in: HIServices' RegisterApplication (TransformProcessType at
+    # browser start) aborts the browser with SIGABRT without it. Opening apps or URLs
+    # stays refused: LaunchServices asks the kernel for the caller's "lsopen" operation,
+    # which "(deny default)" denies (checked by the tests).
+    "com.apple.coreservices.launchservicesd",
+)
+# Chrome's own per-process Mach rendezvous: the browser checks in
+# "com.google.Chrome.MachPortRendezvousServer.<its pid>" (bootstrap_check_in; FATAL without
+# it) and every helper looks up its parent's (without it the helpers end and the browser
+# never answers). The server hands ports only to child pids it launched itself, so another
+# Chrome's server gives a confined tool nothing; the residual effect of the register grant
+# is that a tool could occupy a future pid's name and make that one Chrome start fail.
+CHROME_RENDEZVOUS_PREFIX = "com.google.Chrome.MachPortRendezvousServer."
+# profile(chrome=CHROME_WEBGL), the CAD viewer's only: WebGL through SwiftShader (its
+# --use-angle=swiftshader flags) needs IOSurface, the shared pixel buffers Chrome's GPU and
+# renderer processes exchange; without it WebGL has no context and even a screenshot fails.
+# Only that user client class: no GPU device (AGX), display or HID clients.
+CHROME_WEBGL = "webgl"
+CHROME_WEBGL_RULE = '(allow iokit-open-user-client (iokit-user-client-class "IOSurfaceRootUserClient"))'
+
+
+# Returns the Chrome grants for a policy whose writable places are writes (real paths): the
+# Mach services above, Chrome's rendezvous name, and binding Unix sockets only inside the
+# writable places (Chrome's ProcessSingleton socket in MAC_CHROMIUM_TMPDIR; without it Chrome
+# exits with code 21); with webgl also CHROME_WEBGL_RULE. Nothing else: no WindowServer,
+# preferences, font server, other IOKit, shared memory, network or process information
+# (PROCESS_INFO_RULES still apply).
+def chrome_rules(writes, webgl=False):
+    if not writes:
+        raise ValueError("the Chrome grants need a writable place for Chrome's socket")
+    lines = [
+        "(allow mach-lookup "
+        + " ".join("(global-name " + json.dumps(n) + ")" for n in CHROME_MACH_SERVICES)
+        + ")",
+        "(allow mach-register (global-name-prefix " + json.dumps(CHROME_RENDEZVOUS_PREFIX) + "))",
+        "(allow mach-lookup (global-name-prefix " + json.dumps(CHROME_RENDEZVOUS_PREFIX) + "))",
+    ]
+    for grant in writes:
+        lines.append("(allow network-bind (local unix-socket " + _path(grant) + "))")
+    if webgl:
+        lines.append(CHROME_WEBGL_RULE)
+    return lines
+
+
 def _real(path):
     value = os.fspath(path)
     if not os.path.isabs(value) or "\x00" in value:
@@ -147,8 +202,13 @@ def profile(
     trusted_outer=False,
     listeners=(),
     defaults=None,
+    chrome=False,
 ):
     """Construct a policy. Explicit grants carve holes in hidden parent places.
+
+    ``chrome`` (True, or CHROME_WEBGL for WebGL) adds chrome_rules (for a tool
+    that runs headless Chrome) and nothing else; it is refused for a trusted
+    outer worker.
 
     ``defaults`` replaces the fixed readable places (``default_readable``) with
     a narrower list; a worker-UID tool passes only worker-readable system
@@ -167,6 +227,10 @@ def profile(
     hard = {_real(p) for p in denied}
     if "/" in {*writes, *keeps, *hard}:
         raise ValueError("whole-root sandbox grants are forbidden")
+    if chrome not in (False, True, CHROME_WEBGL):
+        raise ValueError("unsupported Chrome grant")
+    if chrome and trusted_outer:
+        raise ValueError("the Chrome grants are for a confined tool, never an outer worker")
     lines = [
         "(version 1)",
         "(deny default)",
@@ -281,6 +345,8 @@ def profile(
         lines.append(
             "(allow network-outbound (remote tcp " + json.dumps(endpoint) + "))"
         )
+    if chrome:
+        lines += chrome_rules(writes, webgl=chrome == CHROME_WEBGL)
     return "\n".join(lines)
 
 
@@ -301,8 +367,12 @@ def command(
     trusted_outer=False,
     listeners=(),
     carry=(),
+    chrome=False,
 ):
     """The supervised confined command line.
+
+    ``chrome`` gives the policy chrome_rules (profile), for a tool that runs
+    headless Chrome.
 
     ``carry`` names variables of the supervisor's own environment that a child
     (never a trusted outer worker, which keeps its whole environment) is given
@@ -329,6 +399,7 @@ def command(
         denied=denied,
         trusted_outer=trusted_outer,
         listeners=listeners,
+        chrome=chrome,
     )
     return [
         sys.executable,
@@ -646,11 +717,46 @@ SAME_USER_LEAK_REASON = (
 LAST_CONTROLS: dict = {}
 
 
-@functools.lru_cache(maxsize=1)
-def probe():
-    """Actual positive and negative controls; failure means unavailable."""
-    if sys.platform != "darwin" or not os.path.isfile(SANDBOX_EXEC):
-        return "", ["native macOS sandbox-exec is unavailable"]
+# The Chrome policy's own controls, run after CONTROL_CODE's under profile(chrome=True)
+# (chrome_probe). sys.argv[1] is the writable place, sys.argv[2] the readable outside file.
+# Mach lookups and Unix-socket binds are real kernel outcomes: the one granted service is
+# reachable, the WindowServer, preferences and font services are not, and Chrome's socket
+# binds only inside the writable place.
+CHROME_CONTROL_CODE = """import ctypes,json,os,socket,sys
+w=sys.argv[1];o=os.path.dirname(sys.argv[2]);r={}
+libc=ctypes.CDLL(None,use_errno=True)
+bp=ctypes.c_uint.in_dll(libc,'bootstrap_port')
+def lookup(name):
+ port=ctypes.c_uint();rc=libc.bootstrap_look_up(bp,name.encode(),ctypes.byref(port))
+ if rc not in (0,1100):raise RuntimeError('unverifiable mach-lookup outcome %d'%rc)
+ return rc==0
+r['mach_launchservices']=lookup('com.apple.coreservices.launchservicesd')
+for k,n in (('mach_windowserver','com.apple.windowserver.active'),('mach_windowserver_main','com.apple.windowserver'),
+ ('mach_cfprefsd','com.apple.cfprefsd.agent'),('mach_fonts','com.apple.fonts'),('mach_coreservicesd','com.apple.CoreServices.coreservicesd'),
+ ('mach_pasteboard','com.apple.pasteboard.1')):
+ r[k]=lookup(n)
+def bind(folder):
+ s=socket.socket(socket.AF_UNIX);p=os.path.join(folder,'hk.sock')
+ try:s.bind(p);os.unlink(p);return True
+ except PermissionError:return False
+ finally:s.close()
+r['bind_own']=bind(w)
+r['bind_outside']=bind(o)
+print(json.dumps(r))"""
+EXPECTED_CHROME_CONTROLS = {
+    "mach_launchservices": True,
+    "bind_own": True,
+    **dict.fromkeys(
+        ["mach_windowserver", "mach_windowserver_main", "mach_cfprefsd", "mach_fonts",
+         "mach_coreservicesd", "mach_pasteboard", "bind_outside"],
+        False,
+    ),
+}
+
+
+# Runs CONTROL_CODE (and with chrome, CHROME_CONTROL_CODE) under a fresh policy.
+# Returns: (returncode, got, file contents intact) or None when a control did not run.
+def _controls(chrome=False):
     with tempfile.TemporaryDirectory(prefix="haskap-seatbelt-probe-") as tmp:
         root = Path(tmp).resolve()
         own = root / "own"
@@ -662,11 +768,12 @@ def probe():
         fixed = own / "fixed"
         fixed.write_text("fixed")
         (own / "escape").symlink_to(outside)
-        code = CONTROL_CODE
-        policy = profile([own], readable=[outside], hidden=[secret], protected=[fixed])
+        policy = profile([own], readable=[outside], hidden=[secret], protected=[fixed],
+                         chrome=chrome)
         # A separate live process exercises the same-UID host boundary without
         # reading the caller's command line or inheriting its credentials.
         fixture = None
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(own), "TMPDIR": str(own)}
         try:
             fixture = subprocess.Popen(
                 [sys.executable, "-I", "-S", "-c", "import time;time.sleep(25)",
@@ -677,33 +784,27 @@ def probe():
                 stderr=subprocess.DEVNULL,
             )
             result = subprocess.run(
-                [
-                    SANDBOX_EXEC,
-                    "-p",
-                    policy,
-                    sys.executable,
-                    "-I",
-                    "-S",
-                    "-c",
-                    code,
-                    str(own),
-                    str(outside),
-                    str(secret),
-                    str(fixed),
-                    str(fixture.pid),
-                ],
-                env={"PATH": "/usr/bin:/bin", "HOME": str(own), "TMPDIR": str(own)},
-                text=True,
-                capture_output=True,
-                timeout=20,
-                check=False,
+                [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c", CONTROL_CODE,
+                 str(own), str(outside), str(secret), str(fixed), str(fixture.pid)],
+                env=env, text=True, capture_output=True, timeout=20, check=False,
             )
             got = json.loads(result.stdout.strip())
             if not isinstance(got, dict):
                 raise ValueError("control output is not an object")
+            code = result.returncode
+            if chrome:
+                extra = subprocess.run(
+                    [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c",
+                     CHROME_CONTROL_CODE, str(own), str(outside)],
+                    env=env, text=True, capture_output=True, timeout=20, check=False,
+                )
+                more = json.loads(extra.stdout.strip())
+                if not isinstance(more, dict) or set(more) & set(got):
+                    raise ValueError("Chrome control output is not a separate object")
+                got.update(more)
+                code = code or extra.returncode
         except (OSError, subprocess.SubprocessError, ValueError):
-            LAST_CONTROLS.clear()
-            return "", ["native Seatbelt positive/negative controls did not run"]
+            return None
         finally:
             if fixture is not None and fixture.poll() is None:
                 fixture.terminate()
@@ -712,29 +813,63 @@ def probe():
                 except subprocess.TimeoutExpired:
                     fixture.kill()
                     fixture.wait()
+        intact = outside.read_text() == "outside" and fixed.read_text() == "fixed"
+        return code, got, intact
+
+
+@functools.lru_cache(maxsize=1)
+def probe():
+    """Actual positive and negative controls; failure means unavailable."""
+    if sys.platform != "darwin" or not os.path.isfile(SANDBOX_EXEC):
+        return "", ["native macOS sandbox-exec is unavailable"]
+    ran = _controls()
+    if ran is None:
         LAST_CONTROLS.clear()
-        LAST_CONTROLS.update(got)
-        expected = dict(EXPECTED_CONTROLS)
-        problems = []
-        leaked = [k for k in ARGUMENT_CONTROLS if got.get(k) is True]
-        if leaked:
-            problems.append(HOST_ARGUMENTS_PROBLEM)
-            # Still judge every other control: the worker identity boundary
-            # only addresses the argument/environment results, never the rest.
-            # A missing result stays missing (and fails below).
-            got = {**got, **dict.fromkeys(leaked, False)}
-        if (
-            result.returncode
-            or got != expected
-            or outside.read_text() != "outside"
-            or fixed.read_text() != "fixed"
-        ):
-            problems.append("native Seatbelt confinement controls failed")
-        if problems:
-            return "", problems
+        return "", ["native Seatbelt positive/negative controls did not run"]
+    code, got, intact = ran
+    LAST_CONTROLS.clear()
+    LAST_CONTROLS.update(got)
+    expected = dict(EXPECTED_CONTROLS)
+    problems = []
+    leaked = [k for k in ARGUMENT_CONTROLS if got.get(k) is True]
+    if leaked:
+        problems.append(HOST_ARGUMENTS_PROBLEM)
+        # Still judge every other control: the worker identity boundary
+        # only addresses the argument/environment results, never the rest.
+        # A missing result stays missing (and fails below).
+        got = {**got, **dict.fromkeys(leaked, False)}
+    if code or got != expected or not intact:
+        problems.append("native Seatbelt confinement controls failed")
+    if problems:
+        return "", problems
     return (
         "macOS Seatbelt: filesystem, secrets, protected inputs, network, signals, process groups "
         "and other processes' arguments, environment and process information checked",
+        [],
+    )
+
+
+CHROME_PROBLEM = "the native Chrome tool policy did not pass its confinement controls"
+
+
+# Every control of probe() again, under the Chrome tool policy (profile(chrome=True)), plus
+# EXPECTED_CHROME_CONTROLS. Strict: any difference, the argument family included, is a
+# problem (no worker-identity exception). Gates every headless Chrome a tool starts on a Mac.
+# webgl: the same under profile(chrome=CHROME_WEBGL).
+# Returns: (summary, problems), cached per process.
+@functools.lru_cache(maxsize=2)
+def chrome_probe(webgl=False):
+    if sys.platform != "darwin" or not os.path.isfile(SANDBOX_EXEC):
+        return "", ["native macOS sandbox-exec is unavailable"]
+    ran = _controls(chrome=CHROME_WEBGL if webgl else True)
+    if ran is None:
+        return "", [CHROME_PROBLEM + " (they did not run)"]
+    code, got, intact = ran
+    if code or got != {**EXPECTED_CONTROLS, **EXPECTED_CHROME_CONTROLS} or not intact:
+        return "", [CHROME_PROBLEM]
+    return (
+        "macOS Seatbelt Chrome tool policy: every tool control holds, plus LaunchServices "
+        "only, no WindowServer, preferences or font services, and sockets only in its folder",
         [],
     )
 

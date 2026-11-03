@@ -31,6 +31,9 @@ import time
 from pathlib import Path
 
 AUTH_ENV = "HASKAP_MACOS_EXEC_AUTH"
+# Headless Chrome under a leased worker UID was never run: the worker cannot read the
+# owner-installed Chrome bundle and the Chrome grants were measured for the owner UID only.
+WORKER_CHROME = "headless Chrome is not verified under a worker identity"
 MAX_LINE = 1024 * 1024
 HERE = Path(__file__).resolve()
 
@@ -76,9 +79,11 @@ def ask(body):
             return json.loads(file.readline(MAX_LINE))
 
 
-def probe():
+# chrome (True or "webgl"): the broker's Chrome tool policy controls
+# (macos_seatbelt.chrome_probe) instead.
+def probe(chrome=False):
     try:
-        result = ask({"action": "probe"})
+        result = ask({"action": "probe", **({"chrome": chrome} if chrome else {})})
         return result.get("summary", ""), result.get(
             "problems", ["native executor did not attest its boundary"]
         )
@@ -98,6 +103,7 @@ def command(
     app=(),
     parent=0,
     protected=(),
+    chrome=False,
 ):
     auth = authorization()
     if auth is None:
@@ -119,6 +125,7 @@ def command(
         "proxy": proxy,
         "indexes": list(indexes),
         "app": list(app),
+        "chrome": chrome if chrome == "webgl" else bool(chrome),
         "cwd": os.getcwd(),
         "env": env,
     }
@@ -291,6 +298,8 @@ class Service:
         argv, writes, options, env, cwd = self._checked(
             body, probe_read=probe_read, probe_deny=probe_deny
         )
+        if options.get("chrome"):
+            raise ValueError(WORKER_CHROME)
         seatbelt = sibling("macos_seatbelt")
         system = self.worker_defaults
         if system is None:
@@ -393,6 +402,9 @@ class Service:
             body.get("proxy") or requested_indexes or not requested_app
         ):
             raise ValueError("invalid app network request")
+        chrome = body.get("chrome", False)
+        if chrome not in (False, True, "webgl") or type(chrome) not in (bool, str):
+            raise ValueError("invalid native Chrome grant")
         env = body.get("env")
         if not isinstance(env, dict) or not all(
             isinstance(k, str) and isinstance(v, str) for k, v in env.items()
@@ -412,6 +424,7 @@ class Service:
             indexes=body.get("indexes", ()),
             app=body.get("app", ()),
             protected=body["protected"],
+            chrome=chrome,
             denied=[
                 *self.denied,
                 self.auth,
@@ -447,6 +460,14 @@ class Service:
                 str(body.pop("key", "")), self.key
             ):
                 raise ValueError("native executor authorization refused")
+            if body.get("action") == "probe" and body.get("chrome") in (True, "webgl"):
+                if self.worker is not None:
+                    summary, problems = "", [WORKER_CHROME]
+                else:
+                    summary, problems = sibling("macos_seatbelt").chrome_probe(
+                        webgl=body["chrome"] == "webgl")
+                send({"summary": summary, "problems": problems})
+                return
             if body.get("action") == "probe":
                 if self.worker is not None:
                     # The same kernel controls, as this run's worker UID.
