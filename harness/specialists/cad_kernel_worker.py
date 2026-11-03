@@ -62,6 +62,11 @@ class Model:
             self.parts[key] = p
         self._faces: dict[str, list] = {}
         self._edges: dict[str, list] = {}
+        # The kernel's STEP reader gives an empty shape, not an error, for a file it cannot
+        # open (outside this worker's readable places) or that holds nothing: say so here,
+        # rather than showing an empty model.
+        if not any(self.faces(n) for n in self.parts):
+            raise ValueError("the STEP export has no solids or surfaces, or could not be read")
 
     # Returns the part's faces (kernel order, cached).
     def faces(self, name: str) -> list:
@@ -356,7 +361,14 @@ def answer(m: Model, req: dict) -> dict:
 # The worker's entry point: sys.argv[1] is {"model": <STEP path>}. Says {"ready": true, "parts":
 # [names]} (or {"ready": false, "error"}), then answers each stdin line until it ends.
 def main() -> int:
-    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+    except (ValueError, OSError):
+        # macOS cannot lower RLIMIT_AS (setrlimit fails with "current limit exceeds maximum
+        # limit"), so the address-space cap holds on Linux only; the Mac worker's other
+        # confinement (Seatbelt policy, no network, CPU time in the parent) is unchanged.
+        if sys.platform != "darwin":
+            raise
     cfg = json.loads(sys.argv[1])
     try:
         m = Model(str(cfg["model"]))
