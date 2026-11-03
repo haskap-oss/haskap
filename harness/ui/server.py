@@ -3027,11 +3027,16 @@ class UIState:
 
         from harness.access import owner as access_owner
         from harness.access import web as access_web
-        from harness.runtime import remote_access
+        from harness.runtime import desktop_host, remote_access
 
         r = self.remote
         port = self.port if hasattr(self, "port") else 8765
-        origin = r.origin or (remote_access.suggestions()
+        # Behind a desktop app another device cannot reach this server, and this host's
+        # names and addresses (a container's id, a Docker bridge address) are not ones
+        # another device could use: no suggestions, and enabling is refused.
+        unavailable = desktop_host.remote_access_unavailable()
+        suggestions = [] if unavailable else remote_access.suggestions()
+        origin = r.origin or (suggestions
                               or [f"https://{socket.gethostname()}.local:8443"])[0]
         own = access_owner.load()
         me = access_web.authorize(current)
@@ -3042,7 +3047,8 @@ class UIState:
         mail = access_config.load().mail
         preset = mail_presets.by_id(mail.preset or mail_presets.guess(mail.host))
         return {"enabled": r.enabled, "origin": r.origin, "local": local,
-                "suggestions": remote_access.suggestions(), "upstream_port": port,
+                "unavailable": unavailable,
+                "suggestions": suggestions, "upstream_port": port,
                 "caddyfile": remote_access.caddyfile(origin, port),
                 "gateway_file": remote_access.deployed(origin, port),
                 "docker": remote_access.docker_command(str(remote_access.gateway_dir())),
@@ -8889,11 +8895,19 @@ class Handler(BaseHTTPRequestHandler):
                                          user_agent=self.headers.get("User-Agent") or ""))
         return self._json(404, {"error": "no such endpoint"})
 
-    # Returns the address the browser is on: the remote-access origin through the gateway,
-    # else "http://<Host header>".
+    # Returns the address the browser is on: the remote-access origin through the gateway;
+    # behind a desktop app, the address its window opens (harness.runtime.desktop_host:
+    # http://127.0.0.1:<published port>, which the backend's own Host header can differ
+    # from, e.g. localhost); else "http://<Host header>". Only names the address in setup
+    # status and code emails; no check uses it.
     def _origin(self) -> str:
         if self._via_gateway():
             return self.state.remote.origin
+        from harness.runtime import desktop_host
+
+        desktop = desktop_host.client_origin(self.server.server_address[1])
+        if desktop and self._is_local():
+            return desktop
         return f"http://{self.headers.get('Host') or ''}"
 
     # Answers GET /api/auth/status without a session (which screen a signed-out page shows,
@@ -9051,6 +9065,7 @@ class Handler(BaseHTTPRequestHandler):
 
             from harness import VERSION_LABEL
             from harness.catalog.enforcement import known_models, model_info
+            from harness.runtime import desktop_host
 
             return self._json(200, {
                 "version": VERSION_LABEL,
@@ -9060,7 +9075,12 @@ class Handler(BaseHTTPRequestHandler):
                 "model_names": {m: model_info(m).get("name") or m for m in known_models()},
                 # The execution computer, by name: a browser on another
                 # device must not read "this computer" as itself.
-                "host_name": socket.gethostname(),
+                # Behind the desktop app's container the host name is the container's
+                # id; the page then says "the execution computer" (desktop_host).
+                "host_name": desktop_host.display_host_name(socket.gethostname()),
+                # "container", "native" or "": whether a desktop app's window, not a
+                # browser, shows this page (harness.runtime.desktop_host.kind).
+                "desktop_host": desktop_host.kind(),
                 "repo_chosen": self.state.target_chosen(),
                 # The repository chosen last that this start could not choose
                 # again, and why (``restore_target``); None otherwise.
@@ -9980,6 +10000,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": "only a browser on the execution computer, "
                                                  "connected directly, can change remote access"})
             if action == "enable":
+                from harness.runtime import desktop_host
+
+                unavailable = desktop_host.remote_access_unavailable()
+                if unavailable:
+                    return self._json(200, {"ok": False, "error": unavailable})
                 try:
                     r = remote_access.enable(str(body.get("origin") or ""))
                 except ValueError as exc:
