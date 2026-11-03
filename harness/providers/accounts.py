@@ -1475,17 +1475,22 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
         return Route(a, True, True, "expired",
                      "Z.ai says the GLM Coding Plan has expired; renew it, then save the key "
                      "again in Settings, Model providers.", None)
-    from harness.subscription import native_claude
+    from harness.subscription import glm_macos, native_claude
     from harness.ui import platform_text
     if native_claude.enabled() or platform_text.native_mac():
-        # The key is kept. The Z.ai-only network enforcement exists for the Mac
-        # (harness.runtime.macos_net: a loopback allow-list gate that Seatbelt makes the
-        # only way out), but Claude Code's GLM session is not yet started under it, so
-        # the plan stays refused rather than run with a weaker boundary.
-        return Route(a, True, True, "unsupported",
-                     "The GLM Coding Plan does not run in the Mac app yet: its Z.ai-only network "
-                     "boundary is built for macOS but the Claude Code session is not started "
-                     "inside it. Your key is kept.", None)
+        # On a Mac Claude Code's GLM session runs under Seatbelt with the Z.ai
+        # allow-list gate as its only network (harness.subscription.glm_macos), and
+        # only while the native workflow sandbox (the same readiness native Claude
+        # workflows' tools run behind) is ready. Otherwise it stays refused; the key
+        # is kept.
+        ok, why = glm_macos.readiness()
+        if not ok:
+            return Route(a, True, True, "unsupported", f"{why} Your key is kept.", None)
+        if claude_code.installed() is None:
+            return Route(a, True, True, "not_installed",
+                         f"The GLM Coding Plan on this Mac needs the verified Claude Code "
+                         f"{claude_code.pinned_version()}. Your key is kept.", None)
+        return _limit_route(a, acc.get("limit"), None)
     if claude_code.installed() is None:
         return Route(a, True, True, "not_installed",
                      "The GLM Coding Plan needs Claude Code on this computer; run ./setup.sh "

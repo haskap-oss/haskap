@@ -145,6 +145,15 @@ def command(argv: list[str], *, profile, sockets=(), net=None) -> list[str]:
         raise cc.Unavailable(
             "This native adapter supports the Claude subscription only; GLM/network proxy execution is not ported."
         )
+    found = verified()
+    return [str(found["binary"]), *checked_args(argv, profile=profile, sockets=sockets)]
+
+
+# The verified official CLI ({"binary", "home", ...}).
+# Errors: claude_code.Unavailable when it is missing or not the publisher's bytes.
+def verified() -> dict:
+    from harness.subscription import claude_code as cc
+
     found = installed()
     if found is None:
         raise cc.Unavailable(
@@ -152,6 +161,17 @@ def command(argv: list[str], *, profile, sockets=(), net=None) -> list[str]:
         )
     if refusal := binary_refusal(found):
         raise cc.Unavailable(refusal)
+    return found
+
+
+# ``argv`` (the CLI's arguments) checked as a Haskap workflow or control command
+# and returned with the native restrictions added. Shared by the Claude
+# subscription and the GLM Coding Plan's Seatbelt launch (glm_macos), whose
+# bridge path is its own profile's.
+# Errors: claude_code.Unavailable for anything else.
+def checked_args(argv: list[str], *, profile, sockets=()) -> list[str]:
+    from harness.subscription import claude_code as cc
+
     # Only commands constructed by Haskap use this entry point. The CLI itself
     # is trusted; agent-controlled commands execute solely behind ToolServer.
     if argv[:1] == ["-p"]:
@@ -214,4 +234,4 @@ def command(argv: list[str], *, profile, sockets=(), net=None) -> list[str]:
         argv = [*argv, "--restricted", "--permission-prompts", "none"]
     elif argv not in (["--version"], ["auth", "status", "--json"], ["auth", "logout"]):
         raise cc.Unavailable("Unsupported native Claude control command.")
-    return [str(found["binary"]), *argv]
+    return list(argv)

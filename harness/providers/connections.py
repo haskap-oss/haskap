@@ -111,11 +111,9 @@ def _detail(r: accounts.Route) -> str:
 # that needs none.
 def _installed(route_id: str) -> bool | None:
     if route_id in ("claude-code", "glm-coding"):
-        from harness.subscription import claude_code, native_claude
+        from harness.subscription import claude_code
 
-        if native_claude.enabled() and route_id == "glm-coding":
-            return False
-
+        # On a Mac GLM runs the same verified official CLI (glm_macos).
         return claude_code.installed() is not None
     if route_id == "chatgpt":
         from harness.subscription import native_codex
@@ -140,10 +138,8 @@ def _installed(route_id: str) -> bool | None:
 def _cli(route_id: str) -> dict | None:
     try:
         if route_id in ("claude-code", "glm-coding"):
-            from harness.subscription import claude_code, native_claude
+            from harness.subscription import claude_code
 
-            if native_claude.enabled() and route_id == "glm-coding":
-                return None
             return {"tool": "Claude Code CLI",
                     "version": str((claude_code.installed() or {}).get("version") or "")}
         if route_id == "chatgpt":
