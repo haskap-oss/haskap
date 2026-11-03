@@ -145,9 +145,9 @@ there. The translation happens at the broker boundary, in
 3. Read-only inputs a worker UID cannot traverse are staged only when a
    request names them: the fixed readable places of `default_readable()`
    are split into world-readable system places (kept as they are) and owner
-   places such as the Haskap source, `vendor/` or a venv in the owner's home,
-   which are copied read-only (without `__pycache__`); a write grant into one
-   is refused. The worker policy gets only the system places as its fixed
+   places such as the Haskap source or `vendor/`, which are copied read-only
+   (without `__pycache__`); a write grant into one is refused. Python venvs
+   are handled separately (see "Python venvs in a slot" below). The worker policy gets only the system places as its fixed
    readable set (`macos_seatbelt.profile(defaults=...)`), never an owner path.
    Nothing is granted by owner-path ACLs or by loosening owner permissions.
 4. Never copied: the run's credential denials and masked places, the
@@ -179,6 +179,69 @@ there. The translation happens at the broker boundary, in
 8. `Service.close` removes the stage; the launcher then removes the run root
    when the lease ends.
 
+### Python venvs in a slot
+
+A venv's `bin/python` links to a base interpreter and its console scripts
+carry the venv's absolute path in `#!`, so a venv in the owner's home, or one
+built on an interpreter that lives there (a uv-managed Python under
+`~/.local/share/uv`), cannot run as a worker UID. `macos_venv` (used by
+`macos_staging.Workspace`) relocates venvs instead of granting anything:
+
+1. A venv (a directory with its own regular `pyvenv.cfg`) is never part of a
+   staged tree: tree scans skip it on both sides, so the owner's venv is not
+   copied in with a candidate and nothing a tool puts in a directory with a
+   `pyvenv.cfg` is ever returned.
+2. It is relocated only when a request names it: a whole argument
+   (`.venv/bin/python`, `.venv/bin/pytest`; the last component is not
+   resolved, so the interpreter link still belongs to its venv), a
+   non-output embedded argument, a grant inside it, or an environment path
+   (`PATH`, `VIRTUAL_ENV`). The venv must lie inside the request's
+   already-checked grants or a runtime input; otherwise the value is left as
+   it was and nothing is copied. A write grant or output argument inside a
+   venv is refused (`worker tools cannot write a Python venv`).
+3. Planning reads `pyvenv.cfg` and the `bin/python*` links without running
+   anything. The base interpreter (its real path) and its standard library
+   (`<prefix>/lib/pythonX.Y/os.py`) must be in a worker-readable system place
+   the worker policy already grants (`split_defaults` system places: Homebrew,
+   Command Line Tools, or the python.org framework or bundled runtime the
+   broker itself runs on, when outside the home). If the base is inside a
+   bundled runtime (`RUNTIME-MANIFEST.json`; the parent of the broker's
+   `sys.base_prefix` or a development `desktop/electron/staged/runtime`), the
+   manifest's digest must match its entries and the interpreter and
+   `libpython` must match their sha256 (as `runtime_manifest.cjs
+   verifyInterpreter` does on every app start). A bundled runtime that is only
+   in the owner's home (a development build) is copied: `python/` minus
+   `site-packages` (included only for a venv with
+   `include-system-site-packages = true`), every file checked against the
+   manifest sha256 while it is copied, links only relative and inside
+   `python/`. Any other base interpreter only in the owner's home is refused
+   with that reason, which reaches the caller as `Native execution refused: a
+   Python venv's base interpreter is only in the owner's home ...` (staging
+   refusals now report their fixed, path-free reason instead of only
+   `StagingError`). A venv refused while only named in the environment leaves
+   the variable as it was instead of failing the tool.
+4. The copy (`stage/venvs/vNN-<key>/<name>`) is made through `O_NOFOLLOW`
+   descriptors, without `__pycache__` or excluded places. Links that do not
+   resolve inside the venv are dropped; `bin/` links to the base interpreter
+   point at the worker-readable interpreter. `pyvenv.cfg` `home`/`executable`
+   are rewritten and `command` is dropped; the venv's old path is rewritten in
+   `bin/` scripts, and a `#!` line whose new path has whitespace (slot run
+   roots are under `Application Support`) or is long becomes pip's `/bin/sh`
+   `'''exec'` wrapper. Python derives `sys.prefix` from the copy's location.
+   Files are 0400/0500 and directories 0500.
+5. The worker policy gets the copy (and any runtime copy) as readable places
+   only; neither is under a write grant, and they belong to no tree, so
+   copy-back can never return them.
+6. Cache: per Workspace, i.e. per lease run root, never shared between slots
+   or runs. The key is a sha256 of the owner venv's metadata (names, kinds,
+   sizes, mtimes, modes, link targets), its path and the plan; an unchanged
+   venv is not copied again, a changed one gets a new copy and the old one is
+   removed once no running tool uses it. Before every reuse the copy is
+   re-scanned and must match the snapshot taken when it was made, including
+   inodes and ctimes (which a writer cannot restore); a mismatch refuses the
+   request (`changed after it was copied`). A verified runtime copy is cached
+   the same way by manifest digest. Everything is removed with the stage.
+
 ## Verified and not verified
 
 Verified here (macOS 27, Apple Silicon, no administrator action taken):
@@ -209,7 +272,26 @@ Verified here (macOS 27, Apple Silicon, no administrator action taken):
   grants, writes outside write grants or to protected inputs, hidden,
   excluded and staged-workspace places; and through `Service(worker=lease)`
   over a socketpair a tool that reads `--file=` and writes `-o` on the
-  staged tree, with its output returned, and a refused escaping request.
+  staged tree, with its output returned, and a refused escaping request;
+- Python venvs, as the same user (`tests/native_runtime/test_worker_venv.py`):
+  a real venv made with the current python.org Python 3.14 and a real wheel
+  installed offline by its own pip, relocated and run directly and through
+  `Service(worker=lease)` over a socketpair under the per-tool Seatbelt
+  policy: it imports the package, `sys.prefix` is the copy, the console
+  script runs through the `/bin/sh` wrapper (the test run root contains
+  `Application Support`), a write into `sys.prefix` is denied, the tool's
+  other output returns and the owner venv is unchanged; the policy grants
+  nothing outside the run root and system places and never writes the copy;
+  cache reuse (same inode), re-copy after an owner change, refusal of a
+  tampered copy; no relocation outside the grants; dropped escaping links
+  (including a `same/..` chain); venvs never staged or returned with a
+  writable tree; refusal for a home-only interpreter (a fake one, and a real
+  uv-managed Python 3.12 venv on this Mac, also end to end); a fake bundled
+  runtime copied with manifest checks and refused when a file, the
+  interpreter or the manifest digest differs. Once, opt-in
+  (`HASKAP_TEST_BUNDLED_RUNTIME`), a venv on a real staged bundled runtime
+  (Python 3.12.16, in the owner's home) ran from its verified copy (about
+  one second of copying), without the Seatbelt wrapper.
 
 Not verified (needs the installed helper or later work):
 
@@ -237,9 +319,15 @@ is now refused. Tools still see staged paths in their own output: relayed
 stdout/stderr is not mapped back, because a byte rewrite could corrupt binary
 output (an archive or build product written to stdout that embeds a staged
 path) and a path split across relayed chunks would need output held back,
-delaying interactive prompts. A venv whose interpreter lives in the owner's home cannot be staged
-usefully (its interpreter link is dropped) until an immutable runtime is
-bundled; staging a large repository or venv costs a copy per run.
+delaying interactive prompts. A venv whose interpreter exists only in the
+owner's home and is not the manifest-verified bundled runtime is refused
+(recreate it on a system or the bundled Python). Venvs are read-only in a
+slot: `pip install` into a project venv fails, and a venv a tool creates is
+not returned. Editable installs and `.pth` entries naming owner paths are not
+rewritten (those imports fail in a slot). The venv cache lasts one lease run,
+so each run still copies each venv it uses once, and a development bundled
+runtime once (about 80 MB without `site-packages`); staging a large
+repository also costs a copy per run.
 
 ### Deviations from the proposal
 

@@ -62,6 +62,20 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   tools. Still open: staged paths in relayed output are not mapped back
   (binary-safety; see the worker-helper DESIGN.md), and paths inside
   `sh -c` scripts are not translated.
+  **Python venvs in worker slots (November 2): done, same-user tested.**
+  `harness/runtime/macos_venv.py`: a venv a request names (inside its grants
+  or a runtime input) is relocated as a read-only, per-run cached and
+  revalidated copy onto its base interpreter when that is in a worker-readable
+  system place, or onto a manifest-verified copy of Haskap's bundled runtime;
+  a base interpreter only in the owner's home (uv-managed Python) is refused
+  with the reason. Venvs never travel with staged trees and are never
+  returned; writes into them are refused. Verified as one user with a real
+  venv, a real offline wheel install and `Service(worker=lease)`; a real
+  staged bundled runtime once by hand (opt-in test). Unverified: under a real
+  worker UID (ACL read access to the 0400/0500 copies), with the packaged app
+  in `/Applications`, Homebrew/CLT-based venvs, and real projects. Open: pip
+  installs into project venvs in a slot, editable installs/`.pth` owner
+  paths, and a cache that outlives one lease run.
 
 - **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
   now share a consistent verified capability state. A rejected/throwing probe

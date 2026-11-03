@@ -12,8 +12,11 @@ against the run's grants) is mapped to a copy beneath the lease's run root:
 
 - the topmost requested path becomes one staged *tree*; later requests inside
   it reuse that copy, refreshed from the owner side first;
-- read-only runtime inputs the worker cannot reach (the Haskap source, a venv
-  in the owner's home) are staged read-only, only when a request names them;
+- read-only runtime inputs the worker cannot reach (the Haskap source, the
+  harness's own files) are staged read-only, only when a request names them;
+- a Python venv a request names is never part of a tree: it is relocated as a
+  read-only copy onto a worker-readable interpreter (harness.runtime.macos_venv),
+  or refused when its interpreter exists only in the owner's home;
 - the run's credential denials, masked places and the broker's own private
   files are never copied; links are never followed, and a link is copied only
   when it stays inside its tree or names a worker-readable system place.
@@ -33,6 +36,7 @@ so neither side's unrelated changes are overwritten. Standard library only.
 from __future__ import annotations
 
 import errno
+import importlib.util
 import os
 import pwd
 import re
@@ -62,6 +66,30 @@ _CREATE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | _CLOEXEC
 
 class StagingError(ValueError):
     """A refused staging or return; the owner's trees are left as they were."""
+
+
+def _sibling(name):
+    spec = importlib.util.spec_from_file_location(
+        "_haskap_native_" + name, Path(__file__).resolve().with_name(name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Venv relocation (harness.runtime.macos_venv); its VenvError is reported as StagingError.
+venvs = _sibling("macos_venv")
+
+
+class VenvCopy:
+    """A relocated read-only venv (or bundled runtime) copy beneath the stage."""
+
+    def __init__(self, owner, stage, key, check, runtime=None):
+        self.owner = owner
+        self.stage = stage
+        self.key = key
+        self.check = check
+        self.runtime = runtime
+        self.live = 0
 
 
 # Paths embedded in one argument: "--opt=/path", "-X/path" (also "-X=/path")
@@ -207,7 +235,7 @@ class Workspace:
     """The staged trees of one leased worker run, owned by the broker."""
 
     def __init__(self, root, *, exclude=(), system=(), runtime_roots=(), home=None,
-                 min_interval=0.1):
+                 min_interval=0.1, bundled=None):
         self.root = Path(root)
         if self.root.exists() or self.root.is_symlink():
             raise StagingError("the stage root already exists")
@@ -226,6 +254,14 @@ class Workspace:
         self.min_interval = min_interval
         self.last = 0.0
         self.closed = False
+        # Relocated venvs: owner venv -> VenvCopy; replaced copies still in use;
+        # verified bundled runtime copies by (manifest digest, with site-packages).
+        self.bundled = [os.path.realpath(p) for p in (
+            venvs.bundled_runtimes() if bundled is None else bundled)]
+        self.venvs: dict = {}
+        self.retired: list = []
+        self.runtimes: dict = {}
+        self.venv_count = 0
 
     # ------------------------------------------------------------ mapping
 
@@ -236,6 +272,9 @@ class Workspace:
         return None
 
     def _translate(self, path: str):
+        for copy in self.venvs.values():
+            if _under(path, copy.owner):
+                return copy.stage + path[len(copy.owner):]
         tree = self._tree_for(path)
         if tree is None:
             return None
@@ -314,6 +353,94 @@ class Workspace:
             self._drop(t)
         return self._new_tree(path, runtime=runtime)
 
+    # ------------------------------------------------------------ venvs
+
+    def _holder(self, label: str) -> Path:
+        parent = self.root / "venvs"
+        if not parent.exists():
+            parent.mkdir(mode=STAGE_DIR_MODE)
+        self.venv_count += 1
+        holder = parent / ("%s%02d-%s" % (label[0], self.venv_count, label[1:17]))
+        holder.mkdir(mode=STAGE_DIR_MODE)
+        return holder
+
+    @staticmethod
+    def _validate(copy: VenvCopy):
+        """A cached copy is used again only if nothing changed it since it was made."""
+        for item in (copy, copy.runtime):
+            if item is not None and venvs.snapshot(item.stage) != item.check:
+                raise StagingError("a relocated Python venv changed after it was copied; "
+                                   "it is not used again")
+
+    def _runtime_copy(self, plan) -> VenvCopy:
+        """The verified copy of Haskap's bundled runtime a relocated venv runs on."""
+        key = (plan.manifest["digest"], plan.include_system)
+        copy = self.runtimes.get(key)
+        if copy is not None:
+            self._validate(copy)
+            return copy
+        holder = self._holder("r" + plan.manifest["digest"])
+        dest = str(holder / "runtime")
+        try:
+            venvs.copy_runtime(plan, dest)
+            copy = VenvCopy(plan.runtime, dest, key, venvs.snapshot(dest))
+        except BaseException:
+            remove_tree(holder)
+            raise
+        self.runtimes[key] = copy
+        return copy
+
+    def _venv(self, owner: str) -> VenvCopy:
+        """The validated, read-only relocated copy of one owner venv, made when needed.
+
+        Keyed by the owner venv's metadata and its relocation plan: an
+        unchanged venv is not copied again, a changed one gets a new copy (the
+        old one is removed once no tool uses it).
+        """
+        try:
+            plan = venvs.plan(owner, system=self.system, home=self.home, bundled=self.bundled)
+            skip = self._skip_for(owner, True)
+            key = venvs.fingerprint(owner, skip, owner + "\0" + plan.identity())
+            current = self.venvs.get(owner)
+            if current is not None and current.key == key:
+                self._validate(current)
+                return current
+            runtime = None
+            interpreter = plan.base
+            if plan.mode == "bundled":
+                runtime = self._runtime_copy(plan)
+                interpreter = os.path.join(runtime.stage,
+                                           venvs.interpreter_files(plan.manifest)[0])
+            holder = self._holder("v" + key)
+            dest = str(holder / os.path.basename(owner))
+            try:
+                venvs.relocate(plan, dest, interpreter=interpreter, skip=skip)
+                copy = VenvCopy(owner, dest, key, venvs.snapshot(dest), runtime)
+            except BaseException:
+                remove_tree(holder)
+                raise
+        except venvs.VenvError as error:
+            raise StagingError(str(error)) from None
+        except OSError as error:
+            raise StagingError("a Python venv could not be relocated (%s)"
+                               % type(error).__name__) from None
+        if current is not None:
+            self.retired.append(current)
+        self.venvs[owner] = copy
+        self._purge()
+        return copy
+
+    def _purge(self):
+        """Remove replaced or vanished venv copies that no tool is using."""
+        for owner, copy in list(self.venvs.items()):
+            if not copy.live and not os.path.lexists(owner):
+                del self.venvs[owner]
+                self.retired.append(copy)
+        for copy in list(self.retired):
+            if not copy.live:
+                self.retired.remove(copy)
+                remove_tree(Path(copy.stage).parent)
+
     # ------------------------------------------------------------ requests
 
     def prepare(self, *, argv, writes, readable, hidden, protected, env, cwd, run_root):
@@ -329,12 +456,22 @@ class Workspace:
                 raise StagingError("the staged workspace is closed")
             for tree in [t for t in self.trees if not t.live and not os.path.lexists(t.owner)]:
                 self._drop(tree)
-            used, wrote = [], []
+            self._purge()
+            used, wrote, used_venvs = [], [], []
 
             def keep(path):
                 return _under(path, run_root) or any(_under(path, s) for s in self.system)
 
             stage_root = str(self.root)
+
+            def use_venv(venv):
+                if self._excluded(venv):
+                    raise StagingError("refusing to stage an excluded place")
+                copy = self._venv(venv)
+                for item in (copy, copy.runtime):
+                    if item is not None and item not in used_venvs:
+                        used_venvs.append(item)
+                return copy
 
             def stage(path, *, write=False):
                 real = os.path.realpath(path)
@@ -344,6 +481,14 @@ class Workspace:
                     raise StagingError("a worker grant cannot name the staged workspace")
                 if keep(real):
                     return real
+                venv = venvs.find_venv(real)
+                if venv is not None and not keep(venv):
+                    # A venv is a read-only relocated copy, never part of a tree.
+                    if write:
+                        raise StagingError("worker tools cannot write a Python venv; "
+                                           "it is staged read-only")
+                    use_venv(venv)
+                    return self._translate(real)
                 runtime = self._runtime_root(real)
                 if write and runtime is not None:
                     raise StagingError("worker tools cannot write a runtime input")
@@ -369,6 +514,31 @@ class Workspace:
             grant_r = [*grant_w, *grant_p, *(os.path.realpath(str(r)) for r in readable)]
             masked = [os.path.realpath(str(h)) for h in hidden]
 
+            def relocated(value):
+                """A whole path inside an authorised venv as its relocated copy, else None.
+
+                The venv (found without resolving the path's last component, so
+                ``venv/bin/python`` stays in its venv) must lie in this
+                request's grants or a runtime input; the whole read-only copy
+                and its interpreter become readable, nothing else.
+                """
+                if not isinstance(value, str) or not os.path.isabs(value) or "\0" in value:
+                    return None
+                named = venvs.parents_resolved(value)
+                venv = venvs.find_venv(named)
+                if venv is None or keep(venv) or self._excluded(venv) or \
+                        any(_under(venv, h) for h in masked) or \
+                        _under(venv, stage_root) or _under(stage_root, venv):
+                    return None
+                if not (any(_under(venv, g) for g in grant_r)
+                        or self._runtime_root(venv) is not None):
+                    return None
+                copy = use_venv(venv)
+                new_reads.append(copy.stage)
+                if copy.runtime is not None:
+                    new_reads.append(copy.runtime.stage)
+                return copy.stage + named[len(venv):]
+
             def embedded(value, write):
                 """The staged path for one path embedded in an argument, or refuse.
 
@@ -376,6 +546,10 @@ class Workspace:
                 the owner's real path first; anything else is refused rather
                 than passed through untranslated.
                 """
+                if not write:
+                    mapped = relocated(value)
+                    if mapped is not None:
+                        return mapped + ("/" if value.endswith("/") else "")
                 real = os.path.realpath(value)
                 if self._excluded(real) or any(_under(real, h) for h in masked):
                     raise StagingError("an argument names a hidden or excluded path")
@@ -406,6 +580,10 @@ class Workspace:
 
             new_argv = []
             for arg in argv:
+                mapped = relocated(arg) if os.path.isabs(arg) else None
+                if mapped is not None:
+                    new_argv.append(mapped)
+                    continue
                 if os.path.isabs(arg) and not keep(os.path.realpath(arg)) and \
                         self._runtime_root(os.path.realpath(arg)) is not None:
                     # The whole read-only runtime tree (a package needs its
@@ -420,10 +598,19 @@ class Workspace:
                         embedded(v, write) for v in values))
                     continue
                 new_argv.append(self.translate(arg))
+            def env_path(part):
+                # A venv in PATH or VIRTUAL_ENV is relocated like an argument;
+                # one that cannot run in a slot only fails the tool if the tool
+                # names it, so the value then stays as it was.
+                try:
+                    return relocated(part) or self.translate(part)
+                except StagingError:
+                    return self.translate(part)
+
             new_env = {}
             for key, value in env.items():
                 parts = value.split(os.pathsep) if os.pathsep in value else [value]
-                new_env[key] = os.pathsep.join(self.translate(p) for p in parts)
+                new_env[key] = os.pathsep.join(env_path(p) for p in parts)
             real_cwd = os.path.realpath(cwd)
             if keep(real_cwd):
                 new_cwd = real_cwd
@@ -443,9 +630,16 @@ class Workspace:
                 self._reconcile(tree, "in")
             for tree in used:
                 tree.live += 1
+            runtime_copies = list(self.runtimes.values())
+            for copy in used_venvs:
+                copy.live += 1
+                if copy in runtime_copies:
+                    # The verified interpreter a relocated venv runs on: read-only.
+                    new_reads.append(copy.stage)
             for tree in wrote:
                 tree.writable = True
-            job = {"used": used, "wrote": wrote, "protected": new_protected, "last": 0.0}
+            job = {"used": used, "wrote": wrote, "protected": new_protected, "last": 0.0,
+                   "venvs": used_venvs}
             return (job, new_argv, new_writes, list(dict.fromkeys(new_reads)), new_hidden,
                     new_protected, new_env, new_cwd)
 
@@ -474,7 +668,10 @@ class Workspace:
             with self.lock:
                 for tree in job["used"]:
                     tree.live = max(0, tree.live - 1)
-                job["used"], job["wrote"] = [], []
+                for copy in job.get("venvs", ()):
+                    copy.live = max(0, copy.live - 1)
+                job["used"], job["wrote"], job["venvs"] = [], [], []
+                self._purge()
 
     def close(self) -> list:
         """Final return of every writable tree, then remove the whole stage."""
@@ -540,6 +737,12 @@ class Workspace:
             if sig[0] == "d":
                 sub = os.open(entry.name, _DIR, dir_fd=fd)
                 try:
+                    if venvs.is_venv_fd(sub):
+                        # A venv never travels with a tree: it is relocated
+                        # read-only when a request names it, and never returned.
+                        del found[child]
+                        totals[0] -= 1
+                        continue
                     self._walk(sub, child, skip, found, totals)
                 finally:
                     os.close(sub)

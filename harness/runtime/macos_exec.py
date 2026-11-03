@@ -590,7 +590,11 @@ class Service:
         except (OSError, ValueError, TypeError, KeyError) as error:
             if file is not None:
                 with contextlib.suppress(OSError):
-                    send({"error": "Native execution refused: " + type(error).__name__})
+                    # Staging refusals carry a fixed reason (never a path),
+                    # e.g. why a venv cannot run in a worker slot.
+                    why = (str(error) if type(error).__name__ == "StagingError"
+                           else type(error).__name__)
+                    send({"error": "Native execution refused: " + why})
         finally:
             if proc is not None:
                 if proc.poll() is None:
