@@ -50,7 +50,9 @@ INSTALL = {
               "Install the official Codex CLI for macOS and sign in to it (codex login), then check again in "
               "Settings > Model providers."),
     "kimi-code": ("unavailable",
-                  "Kimi Code is not available in the Mac app yet: its CLI has no macOS sandbox."),
+                  "Kimi Code is not available in the Mac app yet: its CLI runs a local server "
+                  "that must listen on this Mac and reach Kimi directly, and Haskap's Mac "
+                  "sandbox has no reviewed policy that allows that."),
 }
 
 

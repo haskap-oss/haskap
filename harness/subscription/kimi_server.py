@@ -17,7 +17,8 @@
 # directory read-write; it binds 127.0.0.1, never with ``--dangerous-bypass-auth``,
 # telemetry off. Its own token: rotated before each start (``kimi web rotate-token``),
 # read from the CLI's file per request and sent only when the connection's server side
-# belongs to the process Haskap started (``_owned_by``, through ``/proc``). One
+# belongs to the process Haskap started (``_owned_by``, through ``/proc``; on macOS
+# libproc's socket tables, harness.runtime.macos_sockets). One
 # instance: started on demand under a lock, recorded with its pid, start time, boot id
 # and port, reused by this user's Haskap processes, stopped when idle (``IDLE_SECONDS``)
 # or when its starting process exits; only the recorded process is ever signalled
@@ -371,9 +372,11 @@ def cli_argv(found: dict, *args: str) -> tuple[list[str], list[Path]]:
             [Path(found["node_home"]), Path(found["home"])])
 
 
-# A process's start time (/proc/<pid>/stat field 22), so a reused pid is not taken for
-# ours; "" when gone.
+# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's, through
+# run_control.proc_stat), so a reused pid is not taken for ours; "" when gone.
 def _start_time(pid: int) -> str:
+    if sys.platform == "darwin":
+        return str((run_control.proc_stat(pid) or {}).get("start") or "")
     try:
         raw = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
@@ -381,9 +384,16 @@ def _start_time(pid: int) -> str:
     return raw.rsplit(")", 1)[-1].split()[19] if ")" in raw else ""
 
 
-# Every process's children by parent pid, read from ``/proc``.
+# Every process's children by parent pid, read from ``/proc`` (on macOS from libproc's
+# process table, macos_process.table).
 def _children() -> dict[int, list[int]]:
     out: dict[int, list[int]] = {}
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+
+        for pid, row in macos_process.table().items():
+            out.setdefault(int(row["ppid"]), []).append(pid)
+        return out
     for d in os.listdir("/proc"):
         if not d.isdigit():
             continue
@@ -425,8 +435,13 @@ def _inodes(pids: set[int]) -> set[int]:
     return found
 
 
-# Loopback ports a process of ``pid``'s tree listens on.
+# Loopback ports a process of ``pid``'s tree listens on (on macOS from libproc's
+# socket tables, harness.runtime.macos_sockets, in place of /proc/net).
 def listening_ports(pid: int) -> list[int]:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_sockets
+
+        return macos_sockets.listening_ports(tree(pid))
     from harness.providers.kimi_usage import _proc_address
 
     mine = _inodes(tree(pid))
@@ -450,9 +465,20 @@ def listening_ports(pid: int) -> list[int]:
 # started (or one below it), waiting up to 2 s for it to be accepted.
 # Returns: "" when it does; otherwise why the token is not sent.
 def _owned_by(sock, pid: int) -> str:
+    port = sock.getpeername()[1]
+    if sys.platform == "darwin":
+        # libproc's socket tables in place of /proc/net and /proc/<pid>/fd.
+        from harness.runtime import macos_sockets
+
+        found = macos_sockets.owner_problem(sock, lambda: tree(pid))
+        if found == "not_found":
+            return f"Haskap could not tell which program answered on port {port}, so nothing was sent."
+        if found:
+            return (f"Another program answered on port {port}, not the Kimi Code CLI Haskap "
+                    "started, so nothing was sent.")
+        return ""
     from harness.providers.kimi_usage import _accepted_inode
 
-    port = sock.getpeername()[1]
     deadline = time.monotonic() + 2.0
     inode = _accepted_inode(port, sock.getsockname()[1])
     while not inode and time.monotonic() < deadline:
@@ -504,8 +530,11 @@ def _save_record(rec: dict) -> None:
     _write_private(kimi_code_runtime_path(), rec)
 
 
-# A process's state letter from ``/proc/<pid>/stat``, or "" when gone.
+# A process's state letter from ``/proc/<pid>/stat`` (on macOS run_control.proc_stat's),
+# or "" when gone.
 def _state_of(pid: int) -> str:
+    if sys.platform == "darwin":
+        return str((run_control.proc_stat(pid) or {}).get("state") or "")
     try:
         raw = Path(f"/proc/{pid}/stat").read_text()
     except OSError:

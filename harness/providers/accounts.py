@@ -1471,8 +1471,12 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
                      "Model providers.", offered)
     from harness.ui import platform_text
     if platform_text.native_mac():
-        # The Kimi Code CLI runs only inside bubblewrap (kimi_server.jail_argv); the
-        # Mac app has no macOS sandbox for it, so it is never started there.
+        # The Kimi Code CLI runs only inside bubblewrap (kimi_server.jail_argv). Its
+        # pinned npm build is platform-neutral and verifiable on a Mac, and its process
+        # and socket checks have macOS equivalents (macos_sockets), but its server must
+        # listen on loopback with direct egress to Kimi, which no Seatbelt policy here
+        # allows (macos_seatbelt: no listeners or open egress for untrusted policies),
+        # so it is never started there.
         return Route(a, True, True, "unsupported", platform_text.INSTALL["kimi-code"][1], offered)
     if kimi_server.installed() is None:
         return Route(a, True, True, "not_installed",

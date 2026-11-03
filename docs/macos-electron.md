@@ -236,10 +236,10 @@ Linux and Windows send no `native_macos`, so they keep their existing text.
 | Connector | Mac app status |
 | --- | --- |
 | Claude subscription (Mac accounts) | Works: the official CLI's own sign-in, text conversation only. |
-| Claude subscription (workflow card) | Unavailable until native workflows are enabled; the Linux terminal sign-in command is not shown. |
+| Claude subscription (workflow card) | Runnable when native workflows are READY; otherwise Unavailable with the plain NOT READY reason (chat in Mac accounts still works). The Linux terminal sign-in command is not shown. |
 | ChatGPT (Mac accounts) | Works with Codex CLI 0.160.1 and no managed Codex settings; text conversation only. |
-| ChatGPT (Continue with ChatGPT card) | Sign-in works natively (OpenAI returns to a 127.0.0.1 listener on this Mac); workflow use waits for native workflows. In Electron the sign-in page opens through the link the card shows, after the app's external-link confirmation. |
-| Kimi Code | Unavailable: its CLI runs only inside bubblewrap and has no macOS sandbox. |
+| ChatGPT (Continue with ChatGPT card) | Sign-in works natively (OpenAI returns to a 127.0.0.1 listener on this Mac); workflow use needs native workflows READY; otherwise the card shows the plain NOT READY reason. In Electron the sign-in page opens through the link the card shows, after the app's external-link confirmation. |
+| Kimi Code | Unavailable: its pinned CLI (npm 2.1.1, platform-neutral, checked by the lockfile's sha512s on the pinned darwin Node) could be installed, and its process and socket checks now have libproc equivalents, but its `kimi web` server must listen on loopback and reach Kimi directly; no Seatbelt policy here allows a listener or open egress for anything but the trusted outer worker, so it is not started. |
 | GLM Coding Plan | Key can be saved; unavailable to run (its Z.ai-only network sandbox is Linux-only). |
 | Anthropic, OpenAI, OpenRouter, Kimi Platform API keys | Keys are checked and stored natively; agent use waits for native workflows. |
 | GitHub | Token paste works natively (no callback). |

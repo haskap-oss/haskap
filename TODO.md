@@ -145,6 +145,38 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   native Mac app). Tests: `tests/native_runtime/test_mac_route_readiness.py`
   (14). On this Mac the real gates all return READY. Unverified: the cards in
   the running Electron/Swift app, and a real NOT READY Mac.
+  **Kimi Code on Mac (November 3, branch parity3/cards, not pushed): evaluated,
+  still refused with a precise reason; /proc use has macOS equivalents.**
+  Pinned CLI: one exists and can be checked. `kimi_code` 2.1.1 is a
+  platform-neutral npm package (registry dist.integrity re-read on November 3
+  and equal to the pinned sha512; no os/cpu fields; engines node >=22.19).
+  `npm ci --ignore-scripts --omit=optional` from the pinned lockfile installs
+  only pure-JS packages (the clipboard and node-pty natives are optional and
+  omitted). It runs on the pinned Node 24.21.0 darwin-arm64 (nodejs.org
+  SHASUMS256). It was not installed or run on this Mac. Process checks:
+  `kimi_server` `_start_time`, `_state_of`, `tree`, `listening_ports` and
+  `_owned_by` (the check before the server token is sent) now use libproc on
+  macOS (`run_control.proc_stat`, `macos_process.table`, new
+  `harness/runtime/macos_sockets.py`, with socket_fdinfo offsets measured on
+  macOS 27) in place of /proc and /proc/net. Linux is unchanged. Tested with
+  real processes and IPv4/IPv6 loopback sockets
+  (`tests/native_runtime/test_kimi_macos_sockets.py`). Still refused because
+  the CLI's `kimi web` server must listen on loopback and reach Kimi directly.
+  Its Linux bubblewrap shares the host network; it has no network limit. On a
+  Mac, `macos_seatbelt.profile` allows listeners and open egress only for the
+  trusted outer worker, and allowing them for the CLI would weaken a
+  confinement rule. To run it safely the Mac needs:
+  (1) a Kimi host allow-list gate like `macos_net.ZaiGate`, using the CLI's
+  documented hosts, which were not verified here;
+  (2) a reviewed loopback-listener grant for one model-client policy;
+  (3) a Seatbelt `jail_argv` for `kimi web`, `kimi acp` and the search-gate
+  hook, checked like `glm_macos` with `verify_profile`;
+  (4) gating on `native_*` readiness;
+  (5) a real device-flow sign-in in the Mac browser.
+  Device-flow sign-in itself needs nothing from the browser except Kimi's own
+  page.
+  On macOS the Linux-only kimi tests now fail at "bwrap is not installed"
+  instead of erroring on /proc, as expected.
 
 - **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
   now share a consistent verified capability state. A rejected/throwing probe
@@ -228,7 +260,7 @@ The backend runs in Linux inside the VM, but the person uses it from a Mac app. 
   | --- | --- | --- | --- | --- |
   | ChatGPT plan (also the Codex runtime, which uses these tokens) | Haskap's own PKCE sign-in; OpenAI returns to `http://127.0.0.1:<port>/auth/callback` | **Broken.** The callback listener was on a random port inside the container, which the browser cannot reach | **Fixed.** With `HASKAP_DESKTOP_CONTAINER=1` the attempt opens no listener and returns to the app's own port; the UI server answers `/auth/callback` by the attempt's state. State, PKCE, ID-token, client and plan checks are unchanged. Unverified against real OpenAI: it relies on OpenAI accepting any loopback port, which the code comments say its docs allow | Listener runs on the Mac itself, so the browser can reach it. Unchanged, not checked in the app |
   | Claude subscription | Claude Code's own `claude auth login`. Relaying the code through Haskap's page stays restricted (`route_policy` `SIGNIN_RELAY`), so the page shows a terminal command | **Broken.** The command was for a shell inside the container and the page named the container's host name | **Fixed (command only).** The page shows a command for the person's own terminal: `docker exec -it haskap-desktop … entrypoint.py claude-signin`, or the Lima or Windows-VM form from `HASKAP_DESKTOP_ENGINE`, which the launcher now sets. `scripts/desktop.py claude-signin` does the same. The person pastes Anthropic's code at Claude Code's own prompt; nothing is relayed. Not run on a real engine. Containers created before this change have no `HASKAP_DESKTOP_ENGINE` and show the Docker form; on the Mac VM that form needs the `limactl shell` prefix | **Fixed (command only).** The command included `CLAUDE_CONFIG_DIR=~/.claude`, but the native runtime reads the CLI's default sign-in, and Claude Code stores the sign-in for an explicit config dir separately (believed to be a separate Keychain item; not checked on a Mac). It is now the plain official CLI command |
-  | Kimi Code | Device code: Kimi's own page and user code; nothing returns to Haskap | Works by design: the Kimi CLI server is on container loopback and only the backend talks to it | Unchanged | Refused: the Kimi Code CLI needs bubblewrap, which macOS doesn't have. Left refused |
+  | Kimi Code | Device code: Kimi's own page and user code; nothing returns to Haskap | Works by design: the Kimi CLI server is on container loopback and only the backend talks to it | Unchanged | Refused, reason updated (November 3, see "Kimi Code on Mac" below) |
   | GitHub | Personal access token pasted in Settings; no OAuth app or callback | Works | Unchanged | Works |
   | API keys (Anthropic, OpenAI, OpenRouter, Z.ai, Kimi platform) | Pasted key, checked server-side | Works | Unchanged | Works |
   | Owner email | SMTP with the person's credential; no OAuth (Outlook personal accounts are unsupported by design) | Works (item 2 owns mailer links) | Unchanged | Unchanged |
