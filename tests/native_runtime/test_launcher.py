@@ -29,7 +29,13 @@ class NativeLauncherTests(unittest.TestCase):
         self.assertEqual(launcher.default_source(), ROOT)
 
     def test_report_never_claims_agents_or_a_vm(self):
-        with patch.object(launcher.importlib.metadata, "version", return_value="1"):
+        # The verdict is the probe's; here a refusing one (this Mac's real
+        # verdict is covered by test_process_visibility).
+        refused = {"agent_execution": False, "conversation_only": True,
+                   "confinement_verified": False, "execution_reason": launcher.EXECUTION_REASON,
+                   "unsupported": ["browser", "open-terminal-network"]}
+        with patch.object(launcher.importlib.metadata, "version", return_value="1"), \
+             patch.object(launcher, "workflow_capabilities", return_value=refused):
             result = launcher.report(ROOT, Path("/tmp/native-store"))
         self.assertTrue(result["source_valid"])
         self.assertFalse(result["agent_execution"])

@@ -571,8 +571,8 @@ class SameUserStagedEndToEnd(unittest.TestCase):
 INSTALLED = sys.platform == "darwin" and not macos_worker.installation_problems()
 
 
-@unittest.skipUnless(INSTALLED, "the native worker identity helper is not installed on this host "
-                     "(install with: " + macos_worker.INSTALL_COMMAND + ")")
+@unittest.skipUnless(INSTALLED, "the optional native worker identity helper is not installed on this host "
+                     "(see desktop/native-macos/worker-helper/DESIGN.md)")
 class InstalledStagedRun(unittest.TestCase):
     """A real worker UID on staged trees: runs only after the helper is installed."""
 

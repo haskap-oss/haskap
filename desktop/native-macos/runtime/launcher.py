@@ -37,8 +37,9 @@ def workflow_capabilities() -> dict:
     """One startup decision for the app and API; never an environment-only proof.
 
     As on Linux, the real OS controls decide: macos_sandbox.available() runs
-    the same-user Seatbelt controls and, through the installed worker identity
-    helper, every control again as a worker UID. HASKAP_NATIVE_WORKFLOWS=0 is
+    the same-user Seatbelt controls (no privileged install is needed or
+    suggested) and, only if the optional worker identity helper is installed,
+    every control again as a worker UID. HASKAP_NATIVE_WORKFLOWS=0 is
     only an owner off-switch; no value of it can enable execution. A missing or
     failing probe keeps chat mode. Provider-specific readiness and Start's
     capability gates still apply later.
@@ -64,18 +65,23 @@ def workflow_capabilities() -> dict:
     return result
 
 
-# Fixed, path-free explanations keyed by macos_worker's stable reason prefixes.
-# Probe text itself never reaches the handshake (it can name private paths).
+# Fixed, path-free explanations keyed by stable reason prefixes (macos_seatbelt
+# and the optional worker identity helper in macos_worker). Probe text itself
+# never reaches the handshake (it can name private paths). No reason suggests a
+# privileged install: the helper is optional and never required.
 WORKER_REASONS = (
+    ("macOS lets any process of the same user read other processes' arguments",
+     "Native agent runs are off on this Mac: macOS lets any process of the same user "
+     "read other processes' arguments and environment, and the sandbox policy did not block it. "
+     "Agent commands remain blocked; chat remains available."),
     ("the native worker identity helper is not installed",
-     "Native workflows need the worker identity helper, which is not installed. "
-     "Agent commands remain blocked. An administrator can install it with "
-     "`sudo desktop/native-macos/worker-helper/install.sh`."),
+     "Native agent runs are off on this Mac: the same-user isolation checks did not "
+     "all pass. Agent commands remain blocked; chat remains available."),
     ("the native worker identity helper installation is not valid",
-     "The native worker identity helper is installed but failed verification. "
-     "Agent commands remain blocked; re-run the helper installer."),
+     "The optional native worker identity helper is installed but failed verification, "
+     "and the same-user isolation checks did not all pass. Agent commands remain blocked."),
     ("the native worker identity controls failed",
-     "The native worker identity controls failed. Agent commands remain blocked."),
+     "The optional native worker identity controls failed. Agent commands remain blocked."),
     ("the native worker slots are busy",
      "Native worker slots were busy during validation. Agent commands remain blocked."),
     ("the native worker identity boundary passed its controls",
@@ -202,7 +208,7 @@ MARKS = {"ok": "[ok]  ", "warn": "[!!]  ", "missing": "[--]  "}
 def doctor(source: Path, output) -> int:
     """Run the real native isolation probes and print a READINESS report.
 
-    Read-only: no backend, VM, helper install or agent command starts. The
+    Read-only: no backend, VM, install or agent command starts. The
     verdict is macos_sandbox.available() itself; exit 0 means the report ran
     (READY or NOT READY), 2 means it could not run.
     """
@@ -219,7 +225,7 @@ def doctor(source: Path, output) -> int:
         return 2
     print("READINESS", file=output)
     for status, name, detail, *action in checks:
-        print(f"  {MARKS[status]}{name:<26} {detail}", file=output)
+        print(f"  {MARKS[status]}{name:<34} {detail}", file=output)
         if action and action[0] and status != "ok":
             print(f"        -> {action[0]}", file=output)
     print(file=output)
@@ -228,7 +234,7 @@ def doctor(source: Path, output) -> int:
               file=output)
     else:
         blocking = sum(1 for c in checks if c[0] == "missing")
-        print(f"NOT READY: {blocking} thing(s) to fix, listed above with ->. "
+        print(f"NOT READY: {blocking} blocking item(s), marked [--] above. "
               "Agent commands stay blocked; chat remains available.", file=output)
     output.flush()
     return 0

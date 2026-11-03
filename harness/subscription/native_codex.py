@@ -19,8 +19,10 @@ Haskap's MCP bridge -> ToolServer -> ``confine.command`` ->
 ``macos_exec.Service(worker=lease)``: in a leased worker slot, on staged copies,
 with results returned through the validated copy-back and review/approval flow.
 ``readiness`` gates every workflow start on exactly the gate those tools run
-behind (``macos_sandbox.available`` plus routed worker slots); while it is NOT
-READY no command is built and nothing falls back to same-user execution.
+behind (``macos_sandbox.available`` plus either a same-user boundary that
+passes every control by itself or routed worker slots of the optional helper);
+while it is NOT READY no command is built and nothing falls back to a weaker
+boundary.
 
 The separate text-only Mac conversation (``chat_arguments``) runs the person's
 own signed-in Codex CLI with its configuration ignored and every tool surface
@@ -70,9 +72,12 @@ NOT_READY = ("The Mac's native workflow sandbox is NOT READY, so native ChatGPT 
 
 
 # Returns: (True, "") when native Codex workflow runs may start: the Mac's native
-#   workflow sandbox is ready (``macos_sandbox.available``: every Seatbelt control,
-#   the installed worker identity helper and every worker-UID control) and the run's
-#   tools are routed into leased worker slots (``macos_worker.routing_enabled``);
+#   workflow sandbox is ready (``macos_sandbox.available``: every same-user Seatbelt
+#   control, or, only where the optional worker identity helper is installed, every
+#   worker-UID control) and the run's tools run behind that verified boundary: the
+#   same-user boundary passing every control by itself (``same_user_ready``,
+#   other processes' arguments and environment included) or leased worker slots
+#   (``macos_worker.routing_enabled``);
 #   else (False, why), with the readiness reason. The same gate as GLM's
 #   (``glm_macos.readiness``) and as the run itself (``cli._enter_sandbox``).
 def readiness() -> tuple[bool, str]:
@@ -84,7 +89,7 @@ def readiness() -> tuple[bool, str]:
 
     try:
         ok, why = macos_sandbox.available()
-        routed = ok and macos_worker.routing_enabled()
+        routed = ok and (macos_sandbox.same_user_ready() or macos_worker.routing_enabled())
     except Exception as exc:  # a probe that cannot run is not a ready sandbox
         ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
     if not ok:

@@ -442,17 +442,25 @@ class SameUserProtocolEndToEnd(unittest.TestCase):
 class ReadinessLogic(unittest.TestCase):
     host = macos_seatbelt.HOST_ARGUMENTS_PROBLEM
 
-    def available(self, seatbelt_problems, worker):
+    def available(self, seatbelt_problems, worker, *, installed=True):
         with patch.dict(os.environ, {"HASKAP_NATIVE_WORKFLOWS": "1"}), \
              patch.object(macos_sandbox.sys, "platform", "darwin"), \
              patch.object(macos_seatbelt, "probe", return_value=("", seatbelt_problems)), \
+             patch.object(macos_sandbox, "helper_installed", return_value=installed), \
              patch.object(macos_worker, "readiness", return_value=worker) as readiness:
             return macos_sandbox.available(), readiness
 
-    def test_missing_helper_keeps_workflows_refused_with_a_clear_reason(self):
-        (ready, reason), _ = self.available([self.host], (False, macos_worker.REASON_NOT_INSTALLED))
+    def test_missing_optional_helper_refuses_with_a_plain_reason_and_no_install(self):
+        (ready, reason), readiness = self.available([self.host], (True, ""), installed=False)
+        self.assertEqual((ready, reason), (False, macos_seatbelt.SAME_USER_LEAK_REASON))
+        readiness.assert_not_called()
+        for word in ("sudo", "install", "helper", "administrator"):
+            self.assertNotIn(word, reason)
+
+    def test_an_installed_but_failing_helper_keeps_workflows_refused(self):
+        (ready, reason), _ = self.available([self.host], (False, macos_worker.REASON_INVALID))
         self.assertFalse(ready)
-        self.assertIn(macos_worker.REASON_NOT_INSTALLED, reason)
+        self.assertIn(macos_worker.REASON_INVALID, reason)
         self.assertIn("host process arguments", reason)
 
     def test_other_seatbelt_failures_refuse_even_with_a_verified_boundary(self):
@@ -461,10 +469,17 @@ class ReadinessLogic(unittest.TestCase):
         self.assertFalse(ready)
         readiness.assert_not_called()
 
-    def test_ready_only_with_seatbelt_controls_and_the_worker_boundary(self):
+    def test_ready_with_every_same_user_control_or_the_verified_optional_helper(self):
         self.assertEqual(self.available([self.host], (True, ""))[0], (True, ""))
-        self.assertEqual(self.available([], (True, ""))[0], (True, ""))
-        self.assertFalse(self.available([], (False, macos_worker.REASON_CONTROLS))[0][0])
+        # Every same-user control passing is enough by itself: the helper is
+        # never required (nor consulted), installed or not.
+        for installed in (True, False):
+            for worker in ((True, ""), (False, macos_worker.REASON_CONTROLS),
+                           (False, macos_worker.REASON_NOT_INSTALLED)):
+                (got, readiness) = self.available([], worker, installed=installed)
+                self.assertEqual(got, (True, ""))
+                readiness.assert_not_called()
+        self.assertFalse(self.available([self.host], (False, macos_worker.REASON_CONTROLS))[0][0])
 
     def test_readiness_requires_install_controls_and_staging(self):
         cases = [
@@ -519,7 +534,12 @@ class ReadinessLogic(unittest.TestCase):
     def test_same_user_probe_keeps_its_exact_controls(self):
         self.assertEqual(set(macos_seatbelt.EXPECTED_CONTROLS), {
             "write_own", "write_outside", "read_secret", "symlink_escape", "protected_write",
-            "protected_delete", "signal_parent", "host_arguments", "setsid", "setpgid", "network"})
+            "protected_delete", "signal_parent", "host_arguments", "setsid", "setpgid", "network",
+            "host_environment", "host_procargs", "host_process_entry", "host_process_table",
+            "host_pidinfo", "host_pidpath", "host_pid_list", "host_task_port", "host_ps"})
+        self.assertEqual({k for k, v in macos_seatbelt.EXPECTED_CONTROLS.items() if v}, {"write_own"})
+        self.assertEqual(set(macos_sandbox.SAME_USER_CONTROLS) | set(macos_seatbelt.ARGUMENT_CONTROLS),
+                         set(macos_seatbelt.EXPECTED_CONTROLS))
         self.assertIn("if len(sys.argv)>6:", macos_seatbelt.CONTROL_CODE)
 
     def test_same_user_probe_still_judges_every_control_beside_host_arguments(self):
@@ -563,7 +583,8 @@ class ReadinessLogic(unittest.TestCase):
                                     masked=[])
             with patch.object(macos_worker, "routing_enabled", return_value=True), \
                  patch.object(macos_worker, "readiness",
-                              return_value=(False, macos_worker.REASON_NOT_INSTALLED)), \
+                              return_value=(False, macos_worker.REASON_INVALID)), \
+                 patch.object(macos_sandbox, "same_user_ready", return_value=False), \
                  patch.object(macos_worker, "acquire") as acquire, \
                  patch.object(macos_exec, "Service") as service:
                 with self.assertRaises(confine_check.ConfinementRefused):
@@ -572,25 +593,30 @@ class ReadinessLogic(unittest.TestCase):
             service.assert_not_called()
 
     def test_desktop_reasons_are_fixed_path_free_texts(self):
-        for reason in (macos_worker.REASON_NOT_INSTALLED, macos_worker.REASON_INVALID,
-                       macos_worker.REASON_CONTROLS, macos_worker.REASON_BUSY, macos_worker.REASON_STAGING):
+        for reason in (macos_seatbelt.SAME_USER_LEAK_REASON, macos_worker.REASON_NOT_INSTALLED,
+                       macos_worker.REASON_INVALID, macos_worker.REASON_CONTROLS,
+                       macos_worker.REASON_BUSY, macos_worker.REASON_STAGING):
             text = desktop.refusal_reason(self.host + "; " + reason + ": /Users/someone/private")
             self.assertIn("blocked", text)
             self.assertNotIn("/Users/", text)
             self.assertNotEqual(text, desktop.refusal_reason("other"))
+            for word in ("sudo", "install.sh", "administrator"):
+                self.assertNotIn(word, text)
         with patch.dict(os.environ, {"HASKAP_NATIVE_WORKFLOWS": "1"}), \
              patch.object(desktop.sys, "platform", "darwin"), \
              patch.object(macos_sandbox, "available",
-                          return_value=(False, self.host + "; " + macos_worker.REASON_NOT_INSTALLED)):
+                          return_value=(False, macos_seatbelt.SAME_USER_LEAK_REASON)):
             result = desktop.workflow_capabilities()
         self.assertIs(result["agent_execution"], False)
-        self.assertIn("install.sh", result["execution_reason"])
+        self.assertIn("other processes' arguments and environment", result["execution_reason"])
+        self.assertNotIn("helper", result["execution_reason"])
 
     def test_the_kernel_controls_decide_without_an_opt_in_flag_and_zero_turns_them_off(self):
         environ = {k: v for k, v in os.environ.items() if k != macos_sandbox.WORKFLOWS_ENV}
         with patch.dict(os.environ, environ, clear=True), \
              patch.object(macos_sandbox.sys, "platform", "darwin"), \
              patch.object(macos_seatbelt, "probe", return_value=("", [self.host])) as probe, \
+             patch.object(macos_sandbox, "helper_installed", return_value=True), \
              patch.object(macos_worker, "readiness", return_value=(True, "")):
             self.assertEqual(macos_sandbox.available(), (True, ""))
         probe.assert_called_once()
@@ -602,7 +628,8 @@ class ReadinessLogic(unittest.TestCase):
             probe.assert_not_called()
 
     def _doctor(self, seatbelt, worker, *, installed=(), staged=False, ready=None):
-        same = {**macos_seatbelt.EXPECTED_CONTROLS, "host_arguments": True}
+        same = {**macos_seatbelt.EXPECTED_CONTROLS,
+                **dict.fromkeys(macos_seatbelt.ARGUMENT_CONTROLS, True)}
         observed, seatbelt_problems = seatbelt if seatbelt is not None else (same, [self.host])
         with patch.dict(os.environ, {macos_sandbox.WORKFLOWS_ENV: "1"}), \
              patch.object(macos_sandbox.sys, "platform", "darwin"), \
@@ -620,18 +647,25 @@ class ReadinessLogic(unittest.TestCase):
         return got, {name: (status, detail) for status, name, detail, *_ in checks}
 
     def test_doctor_reports_this_hosts_state_without_the_helper(self):
-        ready, rows = self._doctor(None, {}, installed=[macos_worker.REASON_NOT_INSTALLED],
-                                   staged=True)
-        self.assertFalse(ready)
-        self.assertEqual(rows["same-user controls"][0], "ok")
-        self.assertEqual(rows["owner process arguments"][0], "warn")
-        self.assertEqual(rows["worker identity helper"], ("missing", "not installed"))
-        self.assertEqual(rows["worker UID controls"][0], "missing")
-        self.assertEqual(rows["workspace staging"][0], "warn")
-        self.assertEqual(rows["agent execution"], ("missing", "blocked"))
-        _ready, rows = self._doctor(None, {}, installed=[macos_worker.REASON_NOT_INSTALLED],
-                                    staged=False)
-        self.assertEqual(rows["workspace staging"][0], "missing")
+        for staged in (True, False):
+            ready, rows = self._doctor(None, {}, installed=[macos_worker.REASON_NOT_INSTALLED],
+                                       staged=staged)
+            self.assertFalse(ready)
+            self.assertEqual(rows["same-user controls"][0], "ok")
+            self.assertEqual(rows["process arguments and environment"][0], "missing")
+            self.assertIn("KERN_PROCARGS2", rows["process arguments and environment"][1])
+            # The optional helper is not mentioned at all when it is absent.
+            self.assertFalse([name for name in rows if "helper" in name or "worker" in name
+                              or "staging" in name], rows)
+            self.assertEqual(rows["agent execution"], ("missing", "blocked"))
+
+    def test_doctor_accepts_the_same_user_boundary_when_every_control_holds(self):
+        clean = dict(macos_seatbelt.EXPECTED_CONTROLS)
+        ready, rows = self._doctor((clean, []), {}, installed=[macos_worker.REASON_NOT_INSTALLED],
+                                   ready=(True, ""))
+        self.assertTrue(ready)
+        self.assertEqual(rows["process arguments and environment"][0], "ok")
+        self.assertEqual(rows["agent execution"][0], "ok")
 
     def test_doctor_never_counts_a_missing_or_failed_control_as_passing(self):
         partial = {k: v for k, v in macos_seatbelt.EXPECTED_CONTROLS.items() if k != "network"}
@@ -662,16 +696,16 @@ class ReadinessLogic(unittest.TestCase):
 
     def test_desktop_doctor_prints_the_readiness_shape(self):
         import io
-        checks = [("ok", "Seatbelt", "present"), ("warn", "owner process arguments", "x", "y"),
-                  ("missing", "worker identity helper", "not installed", macos_worker.INSTALL_COMMAND)]
+        checks = [("ok", "Seatbelt", "present"), ("warn", "process arguments and environment", "x", "y"),
+                  ("missing", "agent execution", "blocked", "see the items marked [--] above")]
         out = io.StringIO()
         with patch.object(macos_sandbox, "doctor", return_value=(False, checks)):
             self.assertEqual(desktop.doctor(ROOT, out), 0)
         text = out.getvalue()
         self.assertIn("READINESS\n  [ok]  Seatbelt", text)
-        self.assertIn("  [!!]  owner process arguments", text)
-        self.assertIn("-> " + macos_worker.INSTALL_COMMAND, text)
-        self.assertIn("NOT READY: 1 thing(s) to fix", text)
+        self.assertIn("  [!!]  process arguments and environment", text)
+        self.assertIn("-> see the items marked [--] above", text)
+        self.assertIn("NOT READY: 1 blocking item(s)", text)
         out = io.StringIO()
         with patch.object(macos_sandbox, "doctor", side_effect=RuntimeError("/Users/private")):
             self.assertEqual(desktop.doctor(ROOT, out), 2)
@@ -679,16 +713,20 @@ class ReadinessLogic(unittest.TestCase):
         self.assertIn("blocked", out.getvalue())
 
     @unittest.skipUnless(sys.platform == "darwin", "native readiness is macOS-only")
-    def test_this_host_without_the_helper_stays_refused(self):
+    def test_this_host_without_the_helper_follows_the_same_user_controls(self):
         if not macos_worker.Layout().config.exists():
             with patch.dict(os.environ, {"HASKAP_NATIVE_WORKFLOWS": "1"}):
                 macos_worker.readiness.cache_clear()
+                macos_seatbelt.probe.cache_clear()
                 try:
                     ready, reason = macos_sandbox.available()
+                    _summary, problems = macos_seatbelt.probe()
                 finally:
                     macos_worker.readiness.cache_clear()
-            self.assertFalse(ready)
-            self.assertIn(macos_worker.REASON_NOT_INSTALLED, reason)
+            if problems == [self.host]:
+                self.assertEqual((ready, reason), (False, macos_seatbelt.SAME_USER_LEAK_REASON))
+            else:
+                self.assertEqual(ready, not problems, reason)
         else:
             self.skipTest("a worker helper is installed on this host")
 
@@ -825,8 +863,8 @@ class InstallerPlans(unittest.TestCase):
 INSTALLED = sys.platform == "darwin" and not macos_worker.installation_problems()
 
 
-@unittest.skipUnless(INSTALLED, "the native worker identity helper is not installed on this host "
-                     "(install with: " + macos_worker.INSTALL_COMMAND + ")")
+@unittest.skipUnless(INSTALLED, "the optional native worker identity helper is not installed on this host "
+                     "(see desktop/native-macos/worker-helper/DESIGN.md)")
 class InstalledBoundary(unittest.TestCase):
     """Real worker UIDs: run only after the administrator installed the helper."""
 
@@ -844,7 +882,7 @@ class InstalledBoundary(unittest.TestCase):
         finally:
             macos_worker.readiness.cache_clear()
         rows = {name: status for status, name, *_ in checks}
-        self.assertEqual(rows["worker identity helper"], "ok")
+        self.assertEqual(rows["worker identity helper (optional)"], "ok")
         self.assertEqual(rows["worker UID controls"], "ok")
         self.assertEqual(ready, macos_worker.STAGED_WORKSPACES)
 

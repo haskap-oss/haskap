@@ -157,10 +157,18 @@ class NotReady(unittest.TestCase):
         with (patch.object(native, "enabled", return_value=True),
               patch.object(native.sys, "platform", "darwin"),
               patch.object(macos_sandbox, "available", return_value=(True, "")),
+              patch.object(macos_sandbox, "same_user_ready", return_value=False),
               patch.object(macos_worker, "routing_enabled", return_value=False)):
             ok, why = native.readiness()
             self.assertFalse(ok)
             self.assertIn("leased worker slots", why)
+        # A same-user boundary that passes every control needs no helper.
+        with (patch.object(native, "enabled", return_value=True),
+              patch.object(native.sys, "platform", "darwin"),
+              patch.object(macos_sandbox, "available", return_value=(True, "")),
+              patch.object(macos_sandbox, "same_user_ready", return_value=True),
+              patch.object(macos_worker, "routing_enabled", return_value=False)):
+            self.assertEqual(native.readiness(), (True, ""))
         with (patch.object(native, "enabled", return_value=True),
               patch.object(native.sys, "platform", "darwin"),
               patch.object(macos_sandbox, "available", side_effect=RuntimeError("probe")),):
@@ -214,14 +222,20 @@ class NotReady(unittest.TestCase):
 
     @unittest.skipUnless(DARWIN and macos_worker.installation_problems()
                          == [macos_worker.REASON_NOT_INSTALLED],
-                         "needs macOS without the worker identity helper installed")
-    def test_this_mac_without_the_helper_is_refused_by_the_real_gate(self):
+                         "needs macOS without the optional worker identity helper installed")
+    def test_this_mac_without_the_helper_follows_the_real_gate(self):
+        from harness.runtime import macos_sandbox
+
         with (patch.object(native, "enabled", return_value=True),
               patch.dict(os.environ, {"HASKAP_NATIVE_WORKFLOWS": "1"})):
             ok, why = native.readiness()
-        self.assertFalse(ok)
-        self.assertTrue(why.startswith(native.NOT_READY), why)
-        self.assertIn("not installed", why)
+            same_user = macos_sandbox.same_user_ready()
+        # No helper: ready exactly when the same-user boundary passes every
+        # control (it does on macOS 27); otherwise refused with no install.
+        self.assertEqual(ok, same_user, why)
+        if not ok:
+            self.assertTrue(why.startswith(native.NOT_READY), why)
+            self.assertNotIn("sudo", why)
 
 
 @unittest.skipUnless(DARWIN, "needs macOS sandbox-exec")
@@ -348,8 +362,8 @@ class SameUserCodexThroughLease(unittest.TestCase):
 INSTALLED = sys.platform == "darwin" and not macos_worker.installation_problems()
 
 
-@unittest.skipUnless(INSTALLED, "the native worker identity helper is not installed on this host "
-                     "(install with: " + macos_worker.INSTALL_COMMAND + ")")
+@unittest.skipUnless(INSTALLED, "the optional native worker identity helper is not installed on this host "
+                     "(see desktop/native-macos/worker-helper/DESIGN.md)")
 class InstalledCodexRun(unittest.TestCase):
     """A Codex tool call as a real worker UID: runs only after the helper is installed."""
 

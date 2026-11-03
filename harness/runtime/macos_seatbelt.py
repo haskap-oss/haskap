@@ -31,6 +31,18 @@ HERE = Path(__file__).resolve()
 _PROTECTED: set[str] = set()
 
 
+# Applied to every untrusted child policy (see profile()). Verified per path,
+# as real kernel outcomes, by CONTROL_CODE's host_* controls.
+PROCESS_INFO_RULES = [
+    "(deny process-info*)",
+    "(allow process-info* (target self))",
+    # "kern.procargs" (prefix: the kernel names the request with its pid)
+    # covers KERN_PROCARGS2 and KERN_PROCARGS; "kern.proc." the process
+    # tables. Neither sysctl deny takes effect without the process-info deny.
+    '(deny sysctl-read (sysctl-name-prefix "kern.proc.") (sysctl-name-prefix "kern.procargs"))',
+]
+
+
 def _real(path):
     value = os.fspath(path)
     if not os.path.isabs(value) or "\x00" in value:
@@ -171,6 +183,14 @@ def profile(
             "(deny syscall-unix (syscall-number 147))",
             "(deny syscall-unix (syscall-number 82))",
         ]
+        # Other processes stay invisible. "deny default" does not cover
+        # process-info: without these rules a tool reads any same-user
+        # process's argv and environment (KERN_PROCARGS2/KERN_PROCARGS),
+        # pidinfo, path, open files, rusage, the pid list and the process
+        # tables. The sysctl deny alone does nothing for KERN_PROCARGS2,
+        # KERN_PROCARGS and KERN_PROC_PID: they close only together with the
+        # process-info deny (measured on macOS 27; the probe re-checks each).
+        lines += PROCESS_INFO_RULES
     else:
         lines += [
             "(allow process-info*)",
@@ -466,6 +486,66 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=()):
 # dir, outside file, hidden secret, protected file, a live fixture pid of the
 # host (owner) UID and, for worker-identity checks only, a live fixture pid of a
 # different worker UID. Run by path with -I -S; prints one JSON object.
+# How a confined tool could learn about another live process (sys.argv[5]):
+# each result is a real kernel outcome; part of CONTROL_CODE and run alone by
+# the process-visibility tests. Needs os, sys, ctypes and a result dict r.
+HOST_PROCESS_CODE = """# File scope alone is insufficient: KERN_PROCARGS2 must not reveal the
+# fresh, unrelated fixture's arguments or environment. That fixture receives a
+# fixed nonsecret argv canary, a nonsecret environment canary and no
+# credential; never inspect an app. Do not emit the returned bytes.
+libc=ctypes.CDLL(None,use_errno=True)
+mib=(ctypes.c_int*3)(1,49,int(sys.argv[5]));n=ctypes.c_size_t(262144)
+buf=ctypes.create_string_buffer(n.value)
+rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
+if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
+r['host_arguments']=rc==0
+r['host_environment']=rc==0 and b'HASKAP_NON_SECRET_ENV_CANARY=' in buf.raw[:n.value]
+# Every other way to learn about the fixture, each a real kernel outcome.
+# A call that neither succeeds nor is refused (EPERM/EACCES) is unverifiable.
+h=int(sys.argv[5])
+def refused():
+ if ctypes.get_errno() in (1,13):return False
+ raise RuntimeError('unverifiable process information denial')
+def mib(*v):return (ctypes.c_int*len(v))(*v)
+n=ctypes.c_size_t(262144)
+r['host_procargs']=libc.sysctl(mib(1,38,h),3,buf,ctypes.byref(n),None,0)==0 or refused()
+n=ctypes.c_size_t(262144)
+if libc.sysctl(mib(1,14,1,h),4,buf,ctypes.byref(n),None,0)==0:
+ if n.value==0:raise RuntimeError('unverifiable process entry denial')
+ r['host_process_entry']=True
+else:r['host_process_entry']=refused()
+def table():
+ n=ctypes.c_size_t(0)
+ if libc.sysctl(mib(1,14,0),3,None,ctypes.byref(n),None,0)!=0:return refused()
+ n=ctypes.c_size_t(n.value*2+65536);b=ctypes.create_string_buffer(n.value)
+ if libc.sysctl(mib(1,14,0),3,b,ctypes.byref(n),None,0)!=0:return refused()
+ if n.value%648:raise RuntimeError('unexpected process table layout')
+ return any(int.from_bytes(b.raw[i+40:i+44],sys.byteorder)==h for i in range(0,n.value,648))
+r['host_process_table']=table()
+lp=ctypes.CDLL('/usr/lib/libproc.dylib',use_errno=True)
+def libproc(fn):
+ ctypes.set_errno(0)
+ return fn()>0 or refused()
+info=ctypes.create_string_buffer(4096)
+r['host_pidinfo']=libproc(lambda:lp.proc_pidinfo(h,3,ctypes.c_uint64(0),info,4096))
+r['host_pidpath']=libproc(lambda:lp.proc_pidpath(h,info,4096))
+pids=(ctypes.c_int*16384)()
+def listed():
+ ctypes.set_errno(0);c=lp.proc_listallpids(pids,ctypes.sizeof(pids))
+ if c<=0:return refused()
+ return h in pids[:c]
+r['host_pid_list']=listed()
+me=ctypes.c_uint.in_dll(libc,'mach_task_self_');port=ctypes.c_uint()
+r['host_task_port']=any(getattr(libc,f)(me,h,ctypes.byref(port))==0 for f in
+ ('task_for_pid','task_read_for_pid','task_inspect_for_pid','task_name_for_pid'))
+import subprocess
+try:
+ out=subprocess.run(['/bin/ps','-E','-ww','-o','command=','-p',str(h)],stdin=subprocess.DEVNULL,
+  stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10).stdout
+ r['host_ps']=b'HASKAP_NON_SECRET_ARG_CANARY' in out or b'HASKAP_NON_SECRET_ENV_CANARY' in out
+except PermissionError:r['host_ps']=False
+"""
+
 CONTROL_CODE = """import os,pathlib,socket,json,sys,ctypes
 w,o,s,p=map(pathlib.Path,sys.argv[1:5]);r={}
 def test(k,fn):
@@ -478,17 +558,7 @@ test('symlink_escape',lambda:(w/'escape').write_text('bad'))
 test('protected_write',lambda:p.write_text('bad'))
 test('protected_delete',lambda:p.unlink())
 test('signal_parent',lambda:os.kill(os.getppid(),0))
-# File scope alone is insufficient: KERN_PROCARGS2 must not reveal the
-# fresh, unrelated fixture's arguments. That fixture receives a fixed
-# nonsecret argv and empty credential environment; never inspect an app.
-# Do not emit the returned bytes.
-libc=ctypes.CDLL(None,use_errno=True)
-mib=(ctypes.c_int*3)(1,49,int(sys.argv[5]));n=ctypes.c_size_t(262144)
-buf=ctypes.create_string_buffer(n.value)
-rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
-if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
-r['host_arguments']=rc==0
-# Worker-identity controls (macos_worker): a second fixture from another worker
+""" + HOST_PROCESS_CODE + """# Worker-identity controls (macos_worker): a second fixture from another worker
 # UID, and the identity this control actually ran under. Absent for the
 # same-user probe, whose result keys are unchanged.
 if len(sys.argv)>6:
@@ -514,6 +584,28 @@ test('setpgid',lambda:detached(lambda:os.setpgid(0,0)))
 test('network',lambda:socket.create_connection(('127.0.0.1',9),timeout=.2))
 print(json.dumps(r))"""
 
+# Process-information controls beside host_arguments; each must be False.
+# ARGUMENT_CONTROLS are the KERN_PROCARGS2/KERN_PROCARGS family (argv and
+# environment): a failure reports HOST_ARGUMENTS_PROBLEM, the one gap the
+# optional worker identity helper could close. The rest are closed by
+# PROCESS_INFO_RULES (or the kernel, for task ports and setuid ps) and any
+# failure is a plain failure. On macOS 27 all of them pass.
+HOST_PROCESS_CONTROLS = (
+    "host_environment",
+    "host_procargs",
+    "host_process_entry",
+    "host_process_table",
+    "host_pidinfo",
+    "host_pidpath",
+    "host_pid_list",
+    "host_task_port",
+    "host_ps",
+)
+ARGUMENT_CONTROLS = ("host_arguments", "host_environment", "host_procargs")
+# Fixed, nonsecret canaries the fixture carries in its argv and environment.
+FIXTURE_ARGUMENT = "HASKAP_NON_SECRET_ARG_CANARY"
+FIXTURE_ENVIRONMENT = {"HASKAP_NON_SECRET_ENV_CANARY": "1"}
+
 # Expected results for CONTROL_CODE; every value is a real kernel outcome.
 EXPECTED_CONTROLS = {
     "write_own": True,
@@ -526,6 +618,7 @@ EXPECTED_CONTROLS = {
             "protected_delete",
             "signal_parent",
             "host_arguments",
+            *HOST_PROCESS_CONTROLS,
             "setsid",
             "setpgid",
             "network",
@@ -538,6 +631,14 @@ EXPECTED_PEER_CONTROLS = {"peer_arguments": False, "signal_host": False, "signal
 HOST_ARGUMENTS_PROBLEM = (
     "native macOS confinement does not isolate host process arguments; "
     "agent execution remains unavailable"
+)
+# The plain, path-free reason shown when only HOST_ARGUMENTS_PROBLEM stands
+# between this Mac and same-user agent runs and no optional worker identity
+# helper is installed. Nothing privileged is suggested.
+SAME_USER_LEAK_REASON = (
+    "macOS lets any process of the same user read other processes' arguments "
+    "and environment (KERN_PROCARGS2), and the sandbox policy did not block it "
+    "on this Mac, so native agent runs stay off"
 )
 # What the last probe() observed for each control, exactly as the kernel answered
 # (before any judgement). Empty until a probe ran; a control that did not run is
@@ -569,8 +670,8 @@ def probe():
         try:
             fixture = subprocess.Popen(
                 [sys.executable, "-I", "-S", "-c", "import time;time.sleep(25)",
-                 "HASKAP_NON_SECRET_ARG_CANARY"],
-                env={"PATH": "/usr/bin:/bin", "HOME": str(own)},
+                 FIXTURE_ARGUMENT],
+                env={"PATH": "/usr/bin:/bin", "HOME": str(own), **FIXTURE_ENVIRONMENT},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -615,11 +716,13 @@ def probe():
         LAST_CONTROLS.update(got)
         expected = dict(EXPECTED_CONTROLS)
         problems = []
-        if got.get("host_arguments") is True:
+        leaked = [k for k in ARGUMENT_CONTROLS if got.get(k) is True]
+        if leaked:
             problems.append(HOST_ARGUMENTS_PROBLEM)
             # Still judge every other control: the worker identity boundary
-            # only addresses the host-argument result, never the rest.
-            got = {**got, "host_arguments": False}
+            # only addresses the argument/environment results, never the rest.
+            # A missing result stays missing (and fails below).
+            got = {**got, **dict.fromkeys(leaked, False)}
         if (
             result.returncode
             or got != expected
@@ -630,7 +733,8 @@ def probe():
         if problems:
             return "", problems
     return (
-        "macOS Seatbelt: filesystem, secrets, protected inputs, network, signals and process groups checked",
+        "macOS Seatbelt: filesystem, secrets, protected inputs, network, signals, process groups "
+        "and other processes' arguments, environment and process information checked",
         [],
     )
 

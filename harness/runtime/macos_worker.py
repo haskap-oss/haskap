@@ -1,7 +1,7 @@
 # harness/runtime/macos_worker.py
 # Purpose: The native worker identity boundary, owner side: the slot/identity model, launchd
 #   description rendering, installation verification, slot leases and the kernel controls
-#   that must pass inside a worker UID before native workflows may count as ready.
+#   that must pass inside a worker UID before the optional helper's slots may be used.
 # Used by: harness.runtime.macos_sandbox (readiness, supervised runs), harness.runtime.macos_exec
 #   (tool launches inside a leased slot), desktop/native-macos/worker-helper/install.py (loads it
 #   by path, as root, with the system Python).
@@ -16,7 +16,9 @@ launchd ``UserName`` through a fixed non-root launcher
 its own fresh per-tool Seatbelt policy inside the slot.
 
 Root is only needed to install or remove the identities, files and launchd jobs
-(install.py). Nothing here elevates, creates accounts or loads jobs.
+(install.py). Nothing here elevates, creates accounts or loads jobs. The helper
+is optional: native readiness never requires it, and the app never suggests
+installing it (macos_sandbox.available).
 
 Standard library only and Python 3.9 compatible: the installer loads this
 module by path under the system interpreter.
@@ -65,14 +67,19 @@ HERE = Path(__file__).resolve()
 SOURCE_DIR = HERE.parents[2] / "desktop" / "native-macos" / "worker-helper"
 LAUNCHER_SOURCE = SOURCE_DIR / "launcher.py"
 TOOL_PROBE_SOURCE = HERE.with_name("macos_tool_probe.py")
+# The helper is optional and never required; the app and doctor never suggest
+# this privileged command. Kept for the helper's own documentation and tools.
 INSTALL_COMMAND = "sudo desktop/native-macos/worker-helper/install.sh"
 
 # The engine still creates candidates, snapshots and checks at the owner's real
 # paths; the broker (macos_exec.Service with a lease) stages every tree a tool
 # request names into the leased slot's run root (``Lease.work``) and returns
 # changes validated (harness.runtime.macos_staging). This only lets readiness
-# consider the boundary: readiness still requires the installed helper, its
-# verification and every worker-UID control (``readiness`` below).
+# consider the boundary: worker readiness still requires the installed helper,
+# its verification and every worker-UID control (``readiness`` below). Same-user
+# runs (no helper) do not stage: they run at real paths under per-tool Seatbelt
+# grants with protected inputs denied, as Linux does, and need every same-user
+# control to pass (macos_sandbox.available).
 STAGED_WORKSPACES = True
 
 # Stable, path-free reasons the desktop launcher may show.
@@ -632,11 +639,14 @@ def stage_controls(work: Path) -> dict:
 
 
 def _owner_fixture():
-    # Fixed nonsecret argv and empty credential environment; never an app.
+    # Fixed nonsecret argv and environment canaries, no credential; never an app.
+    from harness.runtime import macos_seatbelt
+
     return subprocess.Popen(
         [sys.executable, "-I", "-S", "-c", "import time;time.sleep(30)",
-         "HASKAP_NON_SECRET_ARG_CANARY"],
-        env={"PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
+         macos_seatbelt.FIXTURE_ARGUMENT],
+        env={"PATH": "/usr/bin:/bin", **macos_seatbelt.FIXTURE_ENVIRONMENT},
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
@@ -708,6 +718,9 @@ def evaluate_controls(got: dict, expected: dict, *, code: int, outside: str, fix
     problems = []
     if got.get("host_arguments") is not False:
         problems.append(REASON_CONTROLS + ": a worker can read an owner process's arguments")
+    if any(got.get(k) is not False for k in ("host_environment", "host_procargs")):
+        problems.append(REASON_CONTROLS + ": a worker can read an owner process's "
+                        "arguments or environment")
     if "peer_arguments" in expected and got.get("peer_arguments") is not False:
         problems.append(REASON_CONTROLS + ": a worker can read another worker slot's arguments")
     if "uid" in expected and got.get("uid") != expected["uid"]:

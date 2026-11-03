@@ -14,10 +14,11 @@
 # configuration, emptied HOME, temp and work directories). The CLI is the same
 # verified official build and argument checks the Mac's Claude subscription uses
 # (native_claude), and like it the session's tools run only behind Haskap's
-# ToolServer, in leased worker slots on staged workspaces. So GLM is offered and
+# ToolServer, behind the verified native boundary (leased worker slots on staged
+# workspaces only where the optional helper is installed). So GLM is offered and
 # started only when the Mac's native workflow sandbox is ready
-# (``macos_sandbox.available``: every Seatbelt control and the worker identity
-# boundary), and refused otherwise. Every launch's finished policy is checked with
+# (``macos_sandbox.available``: every same-user Seatbelt control, or the optional
+# worker identity boundary where it is installed), and refused otherwise. Every launch's finished policy is checked with
 # ``macos_net.verify_profile``; any problem refuses the start.
 
 from __future__ import annotations

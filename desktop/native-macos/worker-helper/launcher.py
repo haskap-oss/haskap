@@ -70,6 +70,9 @@ POLICY_REQUIRED = (
     "(version 1)\n(deny default)\n",
     "(deny syscall-unix (syscall-number 147))",
     "(deny syscall-unix (syscall-number 82))",
+    # Other processes' information (macos_seatbelt.PROCESS_INFO_RULES).
+    "(deny process-info*)\n(allow process-info* (target self))\n",
+    '(deny sysctl-read (sysctl-name-prefix "kern.proc.") (sysctl-name-prefix "kern.procargs"))',
 )
 POLICY_FORBIDDEN = ("(allow process-info*)", "(allow signal (target children))")
 CLEANUP_SECONDS = 10.0
