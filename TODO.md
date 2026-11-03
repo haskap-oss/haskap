@@ -76,6 +76,31 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   in `/Applications`, Homebrew/CLT-based venvs, and real projects. Open: pip
   installs into project venvs in a slot, editable installs/`.pth` owner
   paths, and a cache that outlives one lease run.
+  **Native Codex runs through worker slots (November 2): done, same-user
+  tested.** Native ChatGPT (Codex) workflow sessions now start only behind
+  `native_codex.readiness()`: `macos_sandbox.available()` (every Seatbelt
+  control, the installed helper and every worker-UID control) plus
+  `macos_worker.routing_enabled()`. NOT READY refuses in `AppServer.start`
+  before anything is written or spawned, and again in `native_codex.command`
+  before any policy is built, with the readiness reason; nothing falls back
+  to same-user execution. The app-server stays the owner-UID model client
+  under its unchanged Seatbelt policy (it holds the OAuth token, which must
+  never share a UID with agent tools); its built-in tools are off and
+  verified off, so its only workspace access is Haskap's MCP tools, which run
+  through `confine.command` -> `Service(worker=lease)` on staged copies with
+  validated copy-back, as Claude's and GLM's do. Tests
+  (`tests/native_runtime/test_codex_worker_slots.py`): NOT READY builds no
+  command and starts no session (and this Mac, helper absent, is refused by
+  the real gate); with readiness patched, a stand-in Codex CLI launched by the
+  real `native_codex.command` cannot write the owner workspace, its tool call
+  runs through the real launcher/Lease/Service over a socketpair on the
+  staged tree, and the edit returns; the Codex policy equals its previous
+  construction (no extra grants); the token is in no argv. Unverified: the
+  real pinned Codex binary through this path, the real `ToolServer` (its SDK
+  is not installed here; a minimal stand-in relays the call), a real worker
+  UID (`InstalledCodexRun` skips until the helper is installed) and a real
+  ChatGPT workflow. The ChatGPT route card does not yet show NOT READY on its
+  own (as for Claude, the run itself is refused by `cli._enter_sandbox`).
 
 - **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
   now share a consistent verified capability state. A rejected/throwing probe

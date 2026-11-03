@@ -9,6 +9,19 @@ The workflow adapter never imports the user's Codex CLI auth/configuration. The
 existing OpenAI OAuth broker supplies its own token to a private app-server
 process; Haskap's tools remain behind the canonical scoped MCP server.
 
+Worker slots: native Codex workflow runs follow the same route as native Claude
+and GLM workflows. The app-server is the trusted model client: it holds the
+OAuth token, so it stays in the owner UID under its own Seatbelt policy
+(``command``), never in a worker slot beside agent tools of the same slot UID.
+Every built-in Codex tool is off and verified off (``verify_configuration``)
+before any model request, so the model's only way to act on a workspace is
+Haskap's MCP bridge -> ToolServer -> ``confine.command`` ->
+``macos_exec.Service(worker=lease)``: in a leased worker slot, on staged copies,
+with results returned through the validated copy-back and review/approval flow.
+``readiness`` gates every workflow start on exactly the gate those tools run
+behind (``macos_sandbox.available`` plus routed worker slots); while it is NOT
+READY no command is built and nothing falls back to same-user execution.
+
 The separate text-only Mac conversation (``chat_arguments``) runs the person's
 own signed-in Codex CLI with its configuration ignored and every tool surface
 off; it never reads or copies that sign-in itself.
@@ -52,6 +65,44 @@ def enabled() -> bool:
     )
 
 
+NOT_READY = ("The Mac's native workflow sandbox is NOT READY, so native ChatGPT (Codex) "
+             "workflows are not started")
+
+
+# Returns: (True, "") when native Codex workflow runs may start: the Mac's native
+#   workflow sandbox is ready (``macos_sandbox.available``: every Seatbelt control,
+#   the installed worker identity helper and every worker-UID control) and the run's
+#   tools are routed into leased worker slots (``macos_worker.routing_enabled``);
+#   else (False, why), with the readiness reason. The same gate as GLM's
+#   (``glm_macos.readiness``) and as the run itself (``cli._enter_sandbox``).
+def readiness() -> tuple[bool, str]:
+    if sys.platform != "darwin":
+        return False, "native ChatGPT (Codex) workflows require macOS"
+    if not enabled():
+        return False, "native ChatGPT (Codex) workflows are not enabled in this process"
+    from harness.runtime import macos_sandbox, macos_worker
+
+    try:
+        ok, why = macos_sandbox.available()
+        routed = ok and macos_worker.routing_enabled()
+    except Exception as exc:  # a probe that cannot run is not a ready sandbox
+        ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
+    if not ok:
+        return False, f"{NOT_READY}: {why or 'no reason given'}."
+    if not routed:
+        return False, f"{NOT_READY}: agent tools would not run in leased worker slots."
+    return True, ""
+
+
+# Errors: RuntimeUnavailable with ``readiness``'s reason while NOT READY.
+def require_ready() -> None:
+    from harness.subscription.codex_runtime import RuntimeUnavailable
+
+    ok, why = readiness()
+    if not ok:
+        raise RuntimeUnavailable(why)
+
+
 def installed() -> dict | None:
     """Only exact publisher bytes; never execute a project/npm PATH wrapper."""
     if not enabled() or platform.machine() != "arm64":
@@ -84,9 +135,18 @@ def installed() -> dict | None:
 def command(
     argv: list[str], *, home: Path, workdir: Path, binary_dir: Path, sockets=()
 ) -> list[str]:
+    """The owner-UID Seatbelt launch of the trusted model client (the app-server).
+
+    Not an agent execution path: Codex's own tools are off and verified off, and
+    the agent's tool calls run in leased worker slots behind ``sockets`` (see the
+    module docstring). Refused, before anything is built, while ``readiness`` is
+    NOT READY. The token is never on this command line: ``AppServer`` gives it to
+    the child's environment only.
+    """
     from harness.runtime import macos_seatbelt
     from harness.subscription.codex_runtime import RuntimeUnavailable
 
+    require_ready()
     found = installed()
     if found is None:
         raise RuntimeUnavailable(

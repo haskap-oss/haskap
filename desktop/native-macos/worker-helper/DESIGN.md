@@ -20,7 +20,8 @@ failed same-user host-argument control is unchanged and still reported.
 | Tool launches inside a leased slot with the same per-tool policy | `macos_exec.Service(worker=lease)` |
 | Workspace staging into the lease's run root and validated return | `harness/runtime/macos_staging.py` |
 | Readiness gate | `macos_sandbox.available` → `macos_worker.readiness` |
-| Tests | `tests/native_runtime/test_worker_identity.py`, `test_worker_staging.py` |
+| Native Codex workflow sessions gated on the same readiness | `harness/subscription/native_codex.py` (`readiness`) |
+| Tests | `tests/native_runtime/test_worker_identity.py`, `test_worker_staging.py`, `test_worker_venv.py`, `test_codex_worker_slots.py` |
 
 Install, from the repository root (review the plan first):
 
@@ -242,6 +243,42 @@ built on an interpreter that lives there (a uv-managed Python under
    request (`changed after it was copied`). A verified runtime copy is cached
    the same way by manifest digest. Everything is removed with the stage.
 
+### Native Codex workflow runs
+
+Codex runs take the same route as native Claude and GLM runs: the model
+client stays in the owner UID, and everything the model does to a workspace
+runs in a leased worker slot.
+
+1. `codex_runtime.AppServer.start` (native) first calls
+   `native_codex.require_ready()`: `macos_sandbox.available()` (every
+   Seatbelt control, the installed helper and every worker-UID control) and
+   `macos_worker.routing_enabled()`. NOT READY raises `RuntimeUnavailable`
+   with `native_codex.NOT_READY` and the readiness reason before the home is
+   written, the model catalog is read or anything is spawned; the plan broker
+   reports it as the session's refusal. `native_codex.command` checks again
+   before building a policy. There is no same-user fallback.
+2. The app-server is the trusted model client. It holds the Haskap OAuth
+   token (in its environment only, never on argv), needs the provider's
+   network and runs under its own unchanged owner-UID Seatbelt policy
+   (`native_codex.command`: private home and empty workdir, the verified
+   binary, the interpreter, the scoped tool socket, credential places
+   denied). It is deliberately not moved into a slot: a slot UID can read the
+   arguments and environment of other processes of that UID (KERN_PROCARGS2),
+   so the token would be exposed to the agent tools the slot runs. A slot
+   launch also could not carry its policy: the launcher refuses trusted-outer
+   grants and the broker gives a tool no provider network (`none`, the
+   registry proxy or an approved app's endpoints only).
+3. That Seatbelt launch is therefore kept, but it is not an agent execution
+   path: shell, exec, patching, code mode, sub-agents, plugins, skills,
+   browser/computer use and the rest of `codex_runtime.FEATURES_OFF` are off,
+   approval is `never`, the sandbox read-only, and `verify_configuration`
+   checks the effective settings and that Haskap's bridge is the only MCP
+   server before any model request. The model's only way to act is Haskap's
+   MCP bridge -> `ToolServer` -> `confine.command` ->
+   `macos_exec.Service(worker=lease)`: the leased slot, staged copies, the
+   validated copy-back and the existing review/approval flow, exactly as for
+   Claude.
+
 ## Verified and not verified
 
 Verified here (macOS 27, Apple Silicon, no administrator action taken):
@@ -273,6 +310,16 @@ Verified here (macOS 27, Apple Silicon, no administrator action taken):
   excluded and staged-workspace places; and through `Service(worker=lease)`
   over a socketpair a tool that reads `--file=` and writes `-o` on the
   staged tree, with its output returned, and a refused escaping request;
+- native Codex, as the same user (`tests/native_runtime/test_codex_worker_slots.py`):
+  NOT READY refuses with the readiness reason, builds no command, writes and
+  spawns nothing, and this Mac (helper absent) is refused by the real gate;
+  with readiness patched, a stand-in Codex CLI launched through the real
+  `native_codex.command` and sandbox-exec cannot write the owner's workspace,
+  its tool call (relayed by a minimal stand-in for `ToolServer`, whose SDK is
+  not installed here) runs through the production `confine.command`, the
+  macos_exec client and `Service(worker=lease)` over a socketpair on the
+  staged tree, and its edit returns to the owner tree; the Codex policy equals
+  its previous construction (no extra grants) and the token is in no argv;
 - Python venvs, as the same user (`tests/native_runtime/test_worker_venv.py`):
   a real venv made with the current python.org Python 3.14 and a real wheel
   installed offline by its own pip, relocated and run directly and through
@@ -304,9 +351,10 @@ Not verified (needs the installed helper or later work):
   staged files, worker-created files returning, and the installed staged-run
   test (`test_worker_staging.InstalledStagedRun`, skipped until installed);
 - XPC with code-signing requirements (see below), a bundled immutable
-  runtime, a real workflow through slots, and native Codex execution
-  (`harness/subscription/native_codex.py` still builds its own same-user
-  Seatbelt command and is outside this change).
+  runtime, and a real workflow through slots;
+- native Codex with the real pinned binary, the real `ToolServer` and a real
+  worker UID (`test_codex_worker_slots.InstalledCodexRun` skips until the
+  helper is installed), and a real ChatGPT workflow.
 
 Known staging limits: Unix sockets the orchestrator serves in its private
 folder (browser sessions, plan brokers) cannot be reached by a worker UID, so
