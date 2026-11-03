@@ -33,6 +33,7 @@
     "files": [
       "main.cjs",
       "policy.cjs",
+      "signin.cjs",
       "runtime.cjs",
       "local_backend.cjs",
       "runtime_manifest.cjs",

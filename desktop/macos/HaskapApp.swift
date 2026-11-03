@@ -87,7 +87,8 @@ import WebKit
         let backend = addMenu("Runtime")
         for (title, action) in [("Start / Reconnect", #selector(start)), ("Startup Log", #selector(showLog)),
             ("Stop Backend and VM…", #selector(stopBackend)), ("Rebuild Backend…", #selector(rebuildBackend)),
-            ("Owner Recovery", #selector(recoverOwner)), ("Copy Prerequisite Command", #selector(copyInstall))] {
+            ("Owner Recovery", #selector(recoverOwner)), ("Sign in to Claude in Terminal…", #selector(claudeSignIn)),
+            ("Copy Prerequisite Command", #selector(copyInstall))] {
             command(backend, title, action, target: self)
         }
         NSApp.mainMenu = menu
@@ -166,6 +167,48 @@ import WebKit
         status.stringValue = missing.isEmpty
             ? "Ready to start. No account or model calls occur until you configure Haskap."
             : "Install the prerequisites once in Terminal, then return here:\n\n" + install + "\n\nMissing: " + missing.joined(separator: ", ")
+    }
+    // Claude Code's own sign-in, in the person's Terminal, so the command need not be copied
+    // from the page. It is the command harness/subscription/claude_signin.py shows for the
+    // Lima VM (desktop_terminal_command); nothing is relayed through Haskap, and the person
+    // pastes Anthropic's code at Claude Code's own prompt. Fixed text only: nothing from
+    // the page, the VM or the environment is placed in the script. `open` with Terminal's
+    // URL needs no Automation permission, unlike Terminal's AppleScript `do script`.
+    static func claudeSignInScript(directory: String) -> String {
+        let quoted = "'" + directory.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return """
+        #!/bin/bash
+        export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        cleanup() { rm -rf -- \(quoted); }
+        trap cleanup EXIT
+        echo "Haskap: signing in to Claude with Claude Code's own sign-in, inside Haskap's VM."
+        echo "Paste the code Anthropic's page shows at Claude Code's prompt here, not into Haskap."
+        echo
+        LIMA_HOME="$HOME/Library/Application Support/Haskap/lima" limactl shell haskap -- sudo docker exec -it haskap-desktop /opt/haskap/.venv/bin/python /opt/haskap/desktop/entrypoint.py claude-signin
+        status=$?
+        echo; echo "Finished (exit $status). You can close this window and return to Haskap."
+        exit "$status"
+
+        """
+    }
+    @objc func claudeSignIn() {
+        do {
+            let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                appropriateFor: FileManager.default.temporaryDirectory, create: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            let file = directory.appendingPathComponent("Claude sign-in.command")
+            try Self.claudeSignInScript(directory: directory.path).write(to: file, atomically: false, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+            guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+                try? FileManager.default.removeItem(at: directory)
+                status.stringValue = "Terminal.app was not found."; return
+            }
+            NSWorkspace.shared.open([file], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+                guard let error = error else { return }
+                try? FileManager.default.removeItem(at: directory)
+                DispatchQueue.main.async { self?.status.stringValue = "Could not open Terminal: " + error.localizedDescription }
+            }
+        } catch { status.stringValue = "Could not prepare the Claude sign-in: " + error.localizedDescription }
     }
     @objc func copyInstall() {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(install, forType: .string)
@@ -424,6 +467,9 @@ import WebKit
         if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--workspace-script" {
             guard let script = HaskapApp.workspaceScript(CommandLine.arguments[2]) else { exit(2) }
             print(script); return
+        }
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--signin-script" {
+            print(HaskapApp.claudeSignInScript(directory: CommandLine.arguments[2])); return
         }
         if CommandLine.arguments.contains("--self-test") {
             let accepted = ["http://127.0.0.1:8765/", "http://127.0.0.1:8765/#setup=private"]
