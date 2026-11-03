@@ -134,7 +134,9 @@ def test_missing_claude_code_desktop(container, monkeypatch):
 
 def test_missing_claude_code_native_mac(native_mac, monkeypatch):
     route = _claude_route(monkeypatch)
-    assert "no-VM Mac app cannot install it yet" in route.reason
+    # The native Mac app's own route reason (harness.ui.platform_text) takes precedence
+    # over the desktop-container wording; either way no command is shown.
+    assert "Mac app" in route.reason and "not enabled yet" in route.reason
     _no_command(route.reason)
 
 
