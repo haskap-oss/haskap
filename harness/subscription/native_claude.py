@@ -21,14 +21,16 @@ import sys
 import time
 from pathlib import Path
 
-SUPPORTED_VERSION = "2.1.311"
-# Anthropic's manifest, read 2026-10-28 over its official HTTPS origin:
-# https://downloads.claude.ai/claude-code-releases/2.1.311/manifest.json
+SUPPORTED_VERSION = "2.1.316"
+# Anthropic's manifest, read 2026-11-03 over its official HTTPS origin:
+# https://downloads.claude.ai/claude-code-releases/2.1.316/manifest.json
+# (darwin-arm64 also checked against the published binary downloaded from that
+# origin; its OpenPGP signature was not checked: no gpg on the Mac that pinned it).
 # The Mac executable's embedded signature currently fails codesign verification
 # despite matching the publisher's release bytes, so verify those exact bytes.
 PUBLISHED_SHA256 = {
-    "arm64": "85d8c08707fcfd1e78ffa0204eefbc6ec9e4fe22f375fb2767ef85d957ed3161",
-    "x86_64": "d34e1cb82015b050471a97574aa6ea6f698ecf3a97a61c980961f43ad9f838f5",
+    "arm64": "64c327e92b2c5e0f78c0a980c5a518121e1f0d140ca771ca5dd4488d1a2dcb3f",
+    "x86_64": "203d22fbafdab9f6b0cda962ec573e32ab970894c63b1dfb0409378f28b9c344",
 }
 _installed: tuple[float, dict | None] = (0, None)
 
@@ -258,7 +260,7 @@ def checked_args(argv: list[str], *, profile, sockets=()) -> list[str]:
                     "The native MCP bridge is not Haskap's fixed scoped bridge."
                 )
         # safe-mode suppresses explicitly configured MCP too (verified against
-        # 2.1.311), so use restricted + empty sources + disabled slash commands,
+        # 2.1.311; these flags are still in 2.1.316's --help), so use restricted + empty sources + disabled slash commands,
         # with initialization/tool-pool checks in ClaudeRuntime._event.
         argv = [*argv, "--restricted", "--permission-prompts", "none"]
     elif argv not in (["--version"], ["auth", "status", "--json"], ["auth", "logout"]):

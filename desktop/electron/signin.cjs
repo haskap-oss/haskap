@@ -14,9 +14,9 @@ const DOCKER_COMMAND='docker exec -it haskap-desktop /opt/haskap/.venv/bin/pytho
 // The no-VM Mac path: the official CLI, as native_claude.py finds and verifies it (these
 // candidate paths, in this order, and these published sha256 values; tests keep them equal).
 const MAC_CANDIDATES=['.local/bin/claude','/opt/homebrew/bin/claude','/usr/local/bin/claude'];
-const PUBLISHED_SHA256={arm64:'85d8c08707fcfd1e78ffa0204eefbc6ec9e4fe22f375fb2767ef85d957ed3161',x86_64:'d34e1cb82015b050471a97574aa6ea6f698ecf3a97a61c980961f43ad9f838f5'};
+const PUBLISHED_SHA256={arm64:'64c327e92b2c5e0f78c0a980c5a518121e1f0d140ca771ca5dd4488d1a2dcb3f',x86_64:'203d22fbafdab9f6b0cda962ec573e32ab970894c63b1dfb0409378f28b9c344'};
 const MAC_ARGS='auth login --claudeai';
-const SUPPORTED_VERSION='2.1.311';  // native_claude.SUPPORTED_VERSION
+const SUPPORTED_VERSION='2.1.316';  // native_claude.SUPPORTED_VERSION
 
 function shellQuote(value){const text=String(value);if(/[\0\r\n]/.test(text))throw Error('Refusing a path with control characters.');return"'"+text.replace(/'/g,"'\\''")+"'";}
 async function sha256(file){const hash=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(file))hash.update(chunk);return hash.digest('hex');}

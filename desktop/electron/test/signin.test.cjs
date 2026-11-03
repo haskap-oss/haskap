@@ -47,7 +47,7 @@ test('macOS opens Terminal.app with a private 0700 .command file and no AppleScr
 });
 test('macOS without the verified Claude Code writes nothing, opens nothing and says why',async()=>{
  const tmp=scratch(),log=[];try{
-  await assert.rejects(signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>null,spawnFn:fakeSpawn(log)}),/verified Claude Code 2\.1\.311/);
+  await assert.rejects(signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>null,spawnFn:fakeSpawn(log)}),/verified Claude Code 2\.1\.316/);
   assert.equal(log.length,0);assert.deepEqual(fs.readdirSync(tmp),[],'the temporary folder is removed');
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
