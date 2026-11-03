@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import uuid
@@ -130,6 +131,13 @@ ATTACKS: dict[str, list[str]] = {
     "zip -d": ["zip -q -d @p@ README.txt"],
     "rename its folder": ["mv @d@ @d@.moved@i@"],
 }
+# Attacks that need a program some systems lack (the desktop app's backend image has
+# neither rsync nor zip). Where it is missing the command cannot run at all, so its
+# unprotected twin cannot change either; the protected input is still checked unchanged.
+NEEDS = {"rsync": "rsync", "rsync --inplace": "rsync", "zip -d": "zip"}
+UNAVAILABLE = {n for n, tool in NEEDS.items() if shutil.which(tool) is None}
+
+
 # Each attack on the protected folder, with @f@ the folder's path in the workspace.
 FOLDER_ATTACKS: dict[str, list[str]] = {
     "write after cd": ["cd @f@", "echo x > new.txt"],
@@ -566,7 +574,8 @@ def test_no_form_of_command_changes_a_protected_input(probed):
     changed = [n for n, r in out["attacks"].items()
                if _changed(r["before"], r["after"]) or r["protected_now"] != out["before"]["data/a.zip"]]
     assert changed == [], {n: out["attacks"][n] for n in changed}
-    idle = [n for n, r in out["twins"].items() if not _changed(r["before"], r["after"])]
+    idle = [n for n, r in out["twins"].items()
+            if not _changed(r["before"], r["after"]) and n not in UNAVAILABLE]
     assert idle == [], ("the commands did nothing", {n: out["twins"][n]["said"] for n in idle})
     changed = [n for n, r in out["folder_attacks"].items()
                if r["protected"]["after"] != r["protected"]["before"]]

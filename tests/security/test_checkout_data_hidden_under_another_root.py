@@ -105,3 +105,25 @@ def test_a_checkouts_data_folder_is_hidden_from_its_haskap_under_another_root(co
         assert Path(seen["home"]).resolve() != (copy / paths.ROOT_DIR_NAME).resolve(), seen
         assert seen["shown"] == dict.fromkeys(PRIVATE, False), (root, seen)
         assert seen["harness"], "the rest of the checkout stays readable"
+
+
+# The copy is made in a checkout without .git too (the desktop app's backend image is
+# built from a source-only context): every source file and symlink, none of the data
+# folder, the environment or caches.
+def test_a_checkout_without_git_is_copied_without_its_data_or_environment(tmp_path, monkeypatch):
+    from tests.support import checkout_clone
+
+    src = tmp_path / "src"
+    for rel in ("setup.sh", "pyproject.toml", "harness/a.py", ".github/workflows/x.yml",
+                "haskap-data/config/provider-keys.json", ".venv/bin/python",
+                "harness/__pycache__/a.cpython-312.pyc"):
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_text(rel)
+    (src / "link").symlink_to("harness")
+    monkeypatch.setattr(checkout_clone, "ROOT", src)
+    dest = checkout_clone.copy_tree(tmp_path / "copy")
+    got = sorted(str(p.relative_to(dest)) for p in dest.rglob("*")
+                 if p.is_file() or p.is_symlink())
+    assert got == [".github/workflows/x.yml", "harness/a.py", "link", "pyproject.toml",
+                   "setup.sh"], got
+    assert os.readlink(dest / "link") == "harness"

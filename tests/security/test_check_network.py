@@ -21,7 +21,8 @@
 # The stand-ins live in a network namespace of the test's own (a user namespace
 # maps the test's account; a second one drops every capability before anything
 # runs), with documentation and private addresses on its loopback interface,
-# and an empty /run/systemd/resolve with a recording stand-in socket in it:
+# and an empty /run/systemd/resolve with a recording stand-in socket in it (made in
+# the namespace where the computer has none, as in the desktop app's container):
 # nothing leaves the computer, and no real local service or resolver is ever
 # connected to.
 
@@ -279,6 +280,24 @@ set -e
 ip link set lo up
 echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start
 for a in {addresses}; do ip addr add "$a/32" dev lo; done
+if [ ! -d /run/systemd/resolve ]; then
+  # No systemd-resolved here (a container such as the desktop app's backend):
+  # make the folder in this mount namespace only. Its deepest existing parent
+  # gets a tmpfs whose entries are the originals bound back in place, so
+  # nothing else under it changes for the checks.
+  a=/run/systemd/resolve
+  while [ ! -e "$a" ]; do a="${{a%/*}}"; done
+  mount --rbind "$a" {orig}
+  mount -t tmpfs -o mode=0755 haskap-standin "$a"
+  for e in {orig}/* {orig}/.[!.]* {orig}/..?*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    n="$a/${{e##*/}}"
+    if [ -L "$e" ]; then ln -s "$(readlink "$e")" "$n"
+    elif [ -d "$e" ]; then mkdir "$n"; mount --rbind "$e" "$n"
+    else touch "$n"; mount --bind "$e" "$n"; fi
+  done
+  mkdir -p /run/systemd/resolve
+fi
 mount --bind {resolve} /run/systemd/resolve
 exec unshare --user --map-user={uid} --map-group={gid} "$@"
 """
@@ -303,8 +322,8 @@ def reached(tmp_path_factory):
     if uv is None:
         pytest.skip("no pinned uv here")
     base = tmp_path_factory.mktemp("checknet")
-    work, resolve, index = base / "work", base / "resolve", base / "index"
-    for d in (work, resolve, index):
+    work, resolve, index, orig = base / "work", base / "resolve", base / "index", base / "orig"
+    for d in (work, resolve, index, orig):
         d.mkdir()
     node = toolchains.node()
     nodebin = str(node["bin"]) if node else ""
@@ -342,7 +361,8 @@ def reached(tmp_path_factory):
             "resolver": str(resolve / "io.systemd.Resolve"),
             "planted_unix": str(base / "planted.sock"), "index": str(index),
             "registry": REGISTRY, "work": str(work), "uv": str(uv), "secrets": SECRETS}
-    setup = SETUP.format(addresses=" ".join(ADDRESSES), resolve=resolve, uid=os.getuid(),
+    setup = SETUP.format(addresses=" ".join(ADDRESSES), resolve=resolve, orig=orig,
+                         uid=os.getuid(),
                          gid=os.getgid())
     env = {**os.environ, "HASKAP_PYTHON_INDEX": "http://registry.haskap.test:8080/simple",
            "HASKAP_PYTHON_EXTRA_INDEX": "http://127.0.0.1:8081/simple",
