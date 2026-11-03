@@ -1386,6 +1386,27 @@ def _api_route(a: Adapter, rec: dict, offered: frozenset[str] | None) -> Route:
     return dataclasses.replace(route, model_limits=models) if models else route
 
 
+# Why the native Mac workflow runtime behind a subscription card (``native``:
+# native_codex or native_claude) cannot run now, or "": its readiness reason while
+# native workflows are on (the same gate the run itself passes at start,
+# cli._enter_sandbox), or the launcher's plain startup NOT READY reason when its
+# check turned them off. "" off the native Mac app (Linux and the container paths are
+# unchanged) and when the owner turned native workflows off (the card then says the
+# runtime is not enabled, as before). The run is refused at start either way.
+def _mac_not_ready(native) -> str:
+    from harness.ui import platform_text
+
+    if not platform_text.native_mac():
+        return ""
+    if native.enabled():
+        ok, why = native.readiness()
+        return "" if ok else why
+    from harness.runtime import macos_sandbox
+
+    startup = macos_sandbox.startup_refusal()
+    return f"{native.NOT_READY}: {startup}" if startup else ""
+
+
 # The ChatGPT plan: not connected, off, expired, or as its recorded limit shows.
 def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     from harness.subscription import policy, store
@@ -1403,6 +1424,12 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
                      "The ChatGPT sign-in ended; sign in again in Settings, Model providers.",
                      offered)
     from harness.subscription import native_codex
+    if why := _mac_not_ready(native_codex):
+        # This card governs ChatGPT workflows (agent runs); the Mac's text-only
+        # ChatGPT conversation is separate and needs no agent execution.
+        return Route(a, True, True, "unsupported",
+                     f"{why} ChatGPT conversations still work from Mac accounts in Settings, "
+                     "Model providers.", offered)
     if native_codex.enabled() and native_codex.installed() is None:
         return Route(a, True, True, "not_installed",
                      "This Mac needs the verified Codex 0.160.1 runtime for ChatGPT workflows.", offered)
@@ -1518,6 +1545,13 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     if acc.get("state") == "other_method":
         return Route(a, True, True, "other_method",
                      claude_signin._other_method_message(acc), None)
+    from harness.subscription import native_claude
+    if why := _mac_not_ready(native_claude):
+        # This card governs Claude workflows (agent runs); the Mac's text-only
+        # Claude conversation is separate and needs no agent execution.
+        return Route(a, True, True, "unsupported",
+                     f"{why} Claude conversations still work from Mac accounts in Settings, "
+                     "Model providers.", None)
     if claude_code.installed() is None:
         from harness.subscription import native_claude
         from harness.ui import platform_text

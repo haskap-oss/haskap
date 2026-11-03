@@ -45,14 +45,17 @@ def applies() -> bool:
 
 # Returns: (True, "") when the Mac's native workflow sandbox is ready (the same gate
 #   native Claude workflows' tools run behind: Seatbelt controls plus the worker
-#   identity boundary with staged workspaces), else (False, why).
+#   identity boundary with staged workspaces), else (False, why). When the Mac
+#   launcher's startup check left native workflows off as NOT READY, why is that
+#   check's plain reason (``macos_sandbox.startup_refusal``) rather than NOT_NATIVE.
 def readiness() -> tuple[bool, str]:
-    from harness.runtime import macos_seatbelt
+    from harness.runtime import macos_sandbox, macos_seatbelt
 
     if sys.platform != "darwin":
         return False, "the GLM Coding Plan's Mac sandbox requires macOS"
     if not applies():
-        return False, NOT_NATIVE
+        startup = macos_sandbox.startup_refusal()
+        return False, f"{NOT_READY}: {startup}" if startup else NOT_NATIVE
     if not os.path.isfile(macos_seatbelt.SANDBOX_EXEC):
         return False, NOT_READY + ": sandbox-exec is unavailable on this system."
     from harness.runtime import macos_sandbox

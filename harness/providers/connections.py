@@ -91,6 +91,19 @@ MAC_CLAUDE_SIGNIN = ("In the Mac app, Claude connects through the official Claud
                      "need Haskap's native workflow runtime, which is not enabled yet.")
 
 
+# MAC_CLAUDE_SIGNIN, or, when the launcher's startup check left native workflows off
+# as NOT READY, the same sign-in sentence with that check's plain reason.
+def mac_claude_signin() -> str:
+    from harness.runtime import macos_sandbox
+
+    startup = macos_sandbox.startup_refusal()
+    if not startup:
+        return MAC_CLAUDE_SIGNIN
+    return ("In the Mac app, Claude connects through the official Claude Code sign-in on "
+            "this Mac: see Mac accounts above. Workflows on this card are not started: the "
+            f"Mac's native workflow sandbox is NOT READY. {startup}")
+
+
 # The card's main status, Available or Unavailable (``availability.connection_status``,
 # the same judgement every agent entry on the connection gets first).
 def _status_text(r: accounts.Route) -> str:
@@ -273,7 +286,7 @@ def _signin(route_id: str) -> dict | None:
             # The terminal command names Haskap's own Claude Code home for a
             # pinned Linux build; the Mac app has neither. Its accounts section
             # reads the official CLI's own sign-in instead.
-            out.update(relay=False, relay_reason=MAC_CLAUDE_SIGNIN, terminal="")
+            out.update(relay=False, relay_reason=mac_claude_signin(), terminal="")
         return out
     if route_id == "kimi-code":
         from harness.providers import kimi_usage as ku

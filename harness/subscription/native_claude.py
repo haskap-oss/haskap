@@ -41,6 +41,35 @@ def enabled() -> bool:
     )
 
 
+NOT_READY = ("The Mac's native workflow sandbox is NOT READY, so native Claude workflows "
+             "are not started")
+
+
+# Returns: (True, "") when native Claude workflow runs may start: the same gate as
+#   native Codex's (``native_codex.readiness``) and as the run itself
+#   (``cli._enter_sandbox`` -> ``macos_sandbox.available``, whose supervisor also
+#   refuses unless the same-user boundary passes every control or worker slots are
+#   routed); else (False, why) with the readiness reason. For the Claude card: the
+#   run is still refused at start whatever this says.
+def readiness() -> tuple[bool, str]:
+    if sys.platform != "darwin":
+        return False, "native Claude workflows require macOS"
+    if not enabled():
+        return False, "native Claude workflows are not enabled in this process"
+    from harness.runtime import macos_sandbox, macos_worker
+
+    try:
+        ok, why = macos_sandbox.available()
+        routed = ok and (macos_sandbox.same_user_ready() or macos_worker.routing_enabled())
+    except Exception as exc:  # a probe that cannot run is not a ready sandbox
+        ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
+    if not ok:
+        return False, f"{NOT_READY}: {why or 'no reason given'}."
+    if not routed:
+        return False, f"{NOT_READY}: agent tools would not run in leased worker slots."
+    return True, ""
+
+
 def environment(**extra: str) -> dict[str, str]:
     # USER/LOGNAME identify the existing macOS Keychain account to the official
     # CLI. No API key, proxy, config override or inherited hook survives.

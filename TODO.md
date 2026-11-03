@@ -124,8 +124,27 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   real pinned Codex binary through this path, the real `ToolServer` (its SDK
   is not installed here; a minimal stand-in relays the call), a real worker
   UID (`InstalledCodexRun` skips until the helper is installed) and a real
-  ChatGPT workflow. The ChatGPT route card does not yet show NOT READY on its
-  own (as for Claude, the run itself is refused by `cli._enter_sandbox`).
+  ChatGPT workflow.
+  **Route cards show NOT READY (November 3, branch parity3/cards, not pushed):
+  done, tested with readiness patched.** On the native Mac app the ChatGPT
+  (`accounts._plan_route`) and Claude (`_claude_code_route`) cards now say
+  "Unavailable" with the plain NOT READY reason, as GLM's already did: while
+  native workflows are on, from `native_codex.readiness()` /
+  the new `native_claude.readiness()` (the same gate as Codex: Seatbelt
+  controls plus a same-user boundary or routed worker slots); when the
+  launcher's startup check turned them off, from its fixed, path-free reason,
+  which the launcher now hands on in `HASKAP_NATIVE_NOT_READY_REASON`
+  (`macos_sandbox.startup_refusal()`; text only, it enables nothing, and it is
+  never set when the owner turned workflows off, which keeps the old "not
+  enabled yet" wording). GLM uses that startup reason too. READY leaves the
+  normal route (installed, limits). These cards govern workflow runs only; the
+  Mac's text-only Claude/ChatGPT conversations (native-macos accounts/chat)
+  never read them, so chat is not blocked, and each reason says so. The run is
+  still refused at start by `cli._enter_sandbox` whatever the card says.
+  Linux and container paths are unchanged (no readiness is consulted off the
+  native Mac app). Tests: `tests/native_runtime/test_mac_route_readiness.py`
+  (14). On this Mac the real gates all return READY. Unverified: the cards in
+  the running Electron/Swift app, and a real NOT READY Mac.
 
 - **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
   now share a consistent verified capability state. A rejected/throwing probe

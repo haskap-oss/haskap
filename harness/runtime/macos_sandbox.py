@@ -34,6 +34,20 @@ def switched_off() -> bool:
     return os.environ.get(WORKFLOWS_ENV, "1") != "1"
 
 
+# The native Mac launcher's plain, path-free reason (launcher.refusal_reason) when its
+# startup check found the sandbox NOT READY and so set HASKAP_NATIVE_WORKFLOWS=0. Text
+# for the provider cards only: it never enables anything, and an absent value means
+# the owner turned workflows off or no launcher decided.
+STARTUP_REASON_ENV = "HASKAP_NATIVE_NOT_READY_REASON"
+
+
+def startup_refusal() -> str:
+    """Why the launcher left native workflows off at startup, or "" when it recorded none."""
+    if not switched_off():
+        return ""
+    return " ".join(os.environ.get(STARTUP_REASON_ENV, "").split())[:400]
+
+
 def available() -> tuple[bool, str]:
     """Ready only when real kernel controls show agent tools cannot escape.
 

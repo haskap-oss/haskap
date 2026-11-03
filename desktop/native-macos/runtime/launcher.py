@@ -97,6 +97,23 @@ def refusal_reason(reason: str) -> str:
     return "Native isolation validation failed; agent commands remain blocked."
 
 
+STARTUP_REASON_ENV = "HASKAP_NATIVE_NOT_READY_REASON"   # macos_sandbox.STARTUP_REASON_ENV
+
+
+def export_startup_reason(capabilities: dict, owner_off: bool,
+                          environ: dict | None = None) -> None:
+    """Hands the provider cards the startup check's plain NOT READY reason.
+
+    Only the fixed, path-free ``execution_reason`` of a check that failed, never
+    an inherited value and never when the owner turned workflows off. It is text
+    for macos_sandbox.startup_refusal and enables nothing.
+    """
+    env = os.environ if environ is None else environ
+    env.pop(STARTUP_REASON_ENV, None)
+    if not capabilities.get("agent_execution") and not owner_off:
+        env[STARTUP_REASON_ENV] = str(capabilities.get("execution_reason") or EXECUTION_REASON)
+
+
 def report(source: Path, data: Path, *, capabilities: dict | None = None) -> dict:
     missing = []
     for name in PACKAGES:
@@ -154,12 +171,14 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     config = load_config(config_path)
     from harness.agents.roles import credential_env_names
     credentials.harden_environment(credential_env_names(config))
+    owner_off = os.environ.get("HASKAP_NATIVE_WORKFLOWS", "1") != "1"
     capabilities = workflow_capabilities()
     # The provider adapters (native Claude/Codex, the plan broker) and every
     # child command read this one startup decision: "1" only after the real
     # controls passed, otherwise "0" so no continuation can treat an inherited
     # value as permission.
     os.environ["HASKAP_NATIVE_WORKFLOWS"] = "1" if capabilities["agent_execution"] else "0"
+    export_startup_reason(capabilities, owner_off)
     server = backend_serve(config=config, config_path=config_path,
                            tickets_root=resolve("tickets"), port=port)
     # Load the native-only extension from this launcher's fixed source folder.
