@@ -21,7 +21,8 @@
 # before any download, with the reason. Google Chrome installs on a Mac from Google's universal
 # disk image, taken only when the image and the copied app carry Google's Developer ID
 # signature (team EQHXZ8M8AV) and pass notarization (install_chrome); the writing tools install
-# Tectonic (release digest) and Mermaid (npm lockfile) there, and Graphviz stays refused.
+# Tectonic (release digest) and Mermaid (npm lockfile) there, and on Apple Silicon Graphviz,
+# built from its pinned source with Kitware's sha256- and signature-checked CMake.
 # Google Chrome (Debian or Ubuntu, x86_64 or aarch64): Google's signing key must have the pinned
 # fingerprint, gpgv must report a valid signature by that primary key on the repository's
 # InRelease, the package list must match the signed index's sha256, and the .deb must match
@@ -772,8 +773,9 @@ def install_documents() -> str:
 
 
 # Installs the offline writing and diagram tools (harness.writing.install). On a Mac: Tectonic
-# (the release's Mac build, sha256 checked) and Mermaid CLI (npm lockfile); Graphviz is refused
-# there and reported as unavailable.
+# (the release's Mac build, sha256 checked), Mermaid CLI (npm lockfile) and, on Apple Silicon,
+# Graphviz built from source (harness.writing.install._graphviz); an Intel Mac reports Graphviz
+# as unavailable.
 # Returns: A line for the person.
 # Errors: InstallError and the rest through harness.writing.install.install_writing.
 def install_writing() -> str:

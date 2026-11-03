@@ -149,9 +149,10 @@ def test_installers_refuse_unpinned_toolchains_on_macos(monkeypatch):
     _as(monkeypatch, "arm64", "Darwin")
     monkeypatch.setattr(toolchain_install.urllib.request, "urlopen",
                         lambda *a, **k: pytest.fail("nothing may be downloaded"))
-    # Graphviz has no Mac artifact: refused with its reason, before any download.
-    gv = toolchains.resolve(RAW["writing"]["graphviz"], "darwin-arm64")
-    with pytest.raises(toolchain_install.InstallError, match="Graphviz publishes no macOS binary"):
+    # Graphviz's Mac source build was run only on Apple Silicon: an Intel Mac is refused with
+    # its reason, before any download.
+    gv = toolchains.resolve(RAW["writing"]["graphviz"], "darwin-x64")
+    with pytest.raises(toolchain_install.InstallError, match="never on an Intel Mac"):
         toolchain_install._require_pin("Graphviz", gv)
     with pytest.raises(toolchain_install.InstallError, match="pins no darwin-arm64 build"):
         toolchain_install._require_pin("Example", toolchains.resolve(

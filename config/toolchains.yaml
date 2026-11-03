@@ -272,8 +272,11 @@ documents:
 # Author and Illustrator: offline TeX and diagram engines, each in its own toolchain folder.
 # M4, Bison and Flex are built in user space from pinned sources, then Graphviz is built
 # with the existing recipe. On macOS Tectonic and Mermaid are pinned (and Mermaid draws with the
-# Google Chrome that setup installs there, browser: above); Graphviz is refused. M4 carries a reviewed glibc-2.42 macro-compatibility patch.
-# M4/Bison are separate GPL build programs; Flex is BSD; Graphviz is EPL.
+# Google Chrome that setup installs there, browser: above); on Apple Silicon Graphviz is built from
+# the same pinned sources with Kitware's notarized CMake (cmake: below) and renders SVG, PDF and PNG
+# through Apple's Quartz, so no Ghostscript is needed. M4 carries a reviewed glibc-2.42
+# macro-compatibility patch. M4/Bison are separate GPL build programs; Flex is BSD; Graphviz is
+# EPL; CMake (a build program only, removed after the build) is BSD-3-Clause.
 writing:
   templates: config/writing/templates/registry.yaml
   tectonic:
@@ -316,13 +319,37 @@ writing:
     url: https://gitlab.com/graphviz/graphviz/-/archive/16.1.0/graphviz-16.1.0.tar.gz
     sha256: 1e028b2b3e84e946c1d3e8c47590f8f0741bba1041fe6eff36eee87e598ea249
     licence: EPL-2.0
-    # macOS: refused (checked 2026-11-02). Graphviz ships no Mac binary (its releases are source
-    # only), a source build needs CMake, Bison 3, Flex and Ghostscript's ps2pdf for PDF output, and
-    # Haskap pins no verified macOS build of any of them (Apple's bison is 2.3).
+    # macOS (checked 2026-11-03): Graphviz ships no Mac binary, so it is built here from the same
+    # pinned source with the pinned M4, Bison and Flex above and Kitware's CMake (cmake: below),
+    # without Homebrew, MacPorts or XQuartz libraries. Its Quartz plugin (Apple frameworks only)
+    # writes SVG, PDF and PNG, so ps2pdf is not needed. Built and smoke-tested on Apple Silicon
+    # (macOS 27.0.1); an Intel Mac build was never run, so it stays refused there.
     darwin-arm64:
-      unavailable: "Graphviz publishes no macOS binary: it would be built from source here, which needs CMake, Bison 3 and Flex plus Ghostscript (ps2pdf) for PDF output, and none of those has a pinned, verified macOS build; Mermaid renders diagrams on macOS instead"
+      pdf: quartz
     darwin-x64:
-      unavailable: "Graphviz publishes no macOS binary: it would be built from source here, which needs CMake, Bison 3 and Flex plus Ghostscript (ps2pdf) for PDF output, and none of those has a pinned, verified macOS build; Mermaid renders diagrams on macOS instead"
+      unavailable: "Graphviz is built from source on a Mac, and that build has been run and checked only on Apple Silicon, never on an Intel Mac; Mermaid renders diagrams here instead"
+  # CMake, only to build Graphviz on a Mac (Linux uses the system cmake package): Kitware's
+  # universal release, sha256 from Kitware's cmake-4.4.4-SHA-256.txt (equal to GitHub's asset
+  # digest), then CMake.app must pass codesign --strict --deep, team W38PE5Y733 (Kitware Inc.),
+  # identifier org.cmake.cmake and Gatekeeper's notarized Developer ID check. It is unpacked in
+  # the build's temporary folder and removed with it.
+  cmake:
+    version: "4.4.4"
+    licence: BSD-3-Clause
+    darwin-arm64:
+      url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
+      sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
+      team_id: W38PE5Y733
+      bundle_id: org.cmake.cmake
+      app: cmake-4.4.4-macos-universal/CMake.app
+      checked: "2026-11-03"      # Kitware's SHA-256.txt and the GitHub asset digest agree
+    darwin-x64:
+      url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
+      sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
+      team_id: W38PE5Y733
+      bundle_id: org.cmake.cmake
+      app: cmake-4.4.4-macos-universal/CMake.app
+      checked: "2026-11-03"
   mermaid:
     version: "12.0.0"
     url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.0.0.tgz
