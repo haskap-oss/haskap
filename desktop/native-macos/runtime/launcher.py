@@ -154,6 +154,10 @@ def native_environment(data: Path, base: dict[str, str]) -> dict[str, str]:
 def serve(source: Path, data: Path, port: int, output) -> int:
     os.environ.clear()
     os.environ.update(native_environment(data, _START_ENV))
+    # Two fixed import roots, never cwd or PYTHONPATH: the harness source root and
+    # this launcher's own folder (accounts/chat/routes). Under `python -I` the
+    # script folder is not on sys.path, so name it explicitly.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.path.insert(0, str(source))
     os.chdir(source)
     data.mkdir(mode=0o700, parents=True, exist_ok=True)

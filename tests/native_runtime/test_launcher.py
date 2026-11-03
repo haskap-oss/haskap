@@ -53,6 +53,40 @@ class NativeLauncherTests(unittest.TestCase):
             self.assertNotIn("setup_grant", result)
             self.assertEqual(proc.returncode, 0 if result["ok"] else 2)
 
+    def test_serve_starts_under_isolated_python_without_cwd_or_pythonpath(self):
+        # `python -I` drops the script folder, cwd and PYTHONPATH from sys.path;
+        # the launcher must still find its own accounts/chat/routes modules.
+        with tempfile.TemporaryDirectory() as temp:
+            data, neutral = Path(temp) / "data", Path(temp) / "cwd"
+            neutral.mkdir()
+            env = {"HOME": temp, "PATH": "/usr/bin:/bin"}
+            probe = subprocess.run([sys.executable, "-I", str(Path(launcher.__file__)), "--check",
+                                    "--source-root", str(ROOT), "--data-root", str(data)],
+                                   capture_output=True, text=True, check=False, env=env, cwd=neutral)
+            try:
+                ready = json.loads(probe.stdout)["ok"]
+            except ValueError:
+                ready = False
+            if not ready:
+                self.skipTest("this Python lacks the runtime packages --serve needs")
+            proc = subprocess.Popen([sys.executable, "-I", str(Path(launcher.__file__)), "--serve",
+                                     "--source-root", str(ROOT), "--data-root", str(data), "--port", "0"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                    env=env, cwd=neutral)
+            try:
+                line = proc.stdout.readline()
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            self.assertTrue(line, "no startup line from --serve under -I")
+            result = json.loads(line)
+            self.assertNotIn("error_type", result, result)
+            self.assertTrue(result["ok"])
+
     def test_native_environment_separates_vm_stores_without_marking_sandboxed(self):
         original = {"HASKAP_HOME": "/old", "HASKAP_LAYOUT": "xdg", "HASKAP_DATA_HOME": "/old/data",
                     "HASKAP_SANDBOX": "1", "HASKAP_SUBSCRIPTIONS": "/old/keys", "PATH": "/bin"}
