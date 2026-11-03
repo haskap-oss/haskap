@@ -12,6 +12,7 @@ test('the command and binary data equal what the Python side shows and verifies'
  assert.match(claude,/f"\{shlex\.quote\(binary\)\} auth login --claudeai"/);assert.equal(signin.MAC_ARGS,'auth login --claudeai');
  const native=fs.readFileSync(path.join(root,'harness/subscription/native_claude.py'),'utf8');
  for(const [arch,hash] of Object.entries(signin.PUBLISHED_SHA256))assert(native.includes(`"${arch}": "${hash}"`),arch);
+ assert(native.includes(`SUPPORTED_VERSION = "${signin.SUPPORTED_VERSION}"`),"pinned version matches native_claude");
  for(const candidate of signin.MAC_CANDIDATES){const python=candidate.startsWith('/')?`Path("${candidate}")`:`Path.home() / "${candidate}"`;assert(native.includes(python),candidate);}
 });
 test('shellQuote survives quotes, spaces and metacharacters and refuses control characters',()=>{
@@ -46,7 +47,7 @@ test('macOS opens Terminal.app with a private 0700 .command file and no AppleScr
 });
 test('macOS without the verified Claude Code writes nothing, opens nothing and says why',async()=>{
  const tmp=scratch(),log=[];try{
-  await assert.rejects(signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>null,spawnFn:fakeSpawn(log)}),/official Claude Code/);
+  await assert.rejects(signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>null,spawnFn:fakeSpawn(log)}),/verified Claude Code 2\.1\.311/);
   assert.equal(log.length,0);assert.deepEqual(fs.readdirSync(tmp),[],'the temporary folder is removed');
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });

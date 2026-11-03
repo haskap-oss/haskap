@@ -16,6 +16,7 @@ const DOCKER_COMMAND='docker exec -it haskap-desktop /opt/haskap/.venv/bin/pytho
 const MAC_CANDIDATES=['.local/bin/claude','/opt/homebrew/bin/claude','/usr/local/bin/claude'];
 const PUBLISHED_SHA256={arm64:'85d8c08707fcfd1e78ffa0204eefbc6ec9e4fe22f375fb2767ef85d957ed3161',x86_64:'d34e1cb82015b050471a97574aa6ea6f698ecf3a97a61c980961f43ad9f838f5'};
 const MAC_ARGS='auth login --claudeai';
+const SUPPORTED_VERSION='2.1.311';  // native_claude.SUPPORTED_VERSION
 
 function shellQuote(value){const text=String(value);if(/[\0\r\n]/.test(text))throw Error('Refusing a path with control characters.');return"'"+text.replace(/'/g,"'\\''")+"'";}
 async function sha256(file){const hash=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(file))hash.update(chunk);return hash.digest('hex');}
@@ -59,7 +60,7 @@ function windowsScript(){
 async function plan({platform=process.platform,backend,directory,macBinary=macClaudeBinary}={}){
   if(platform==='darwin'&&backend==='native-macos'){
     const binary=await macBinary();
-    if(!binary)throw Error('Haskap could not find the official Claude Code on this Mac (checked ~/.local/bin, /opt/homebrew/bin and /usr/local/bin for the published build). Install it from code.claude.com, then try again.');
+    if(!binary)throw Error('Haskap could not find the verified Claude Code '+SUPPORTED_VERSION+' on this Mac (checked ~/.local/bin, /opt/homebrew/bin and /usr/local/bin for its published build). A different version, such as an automatic update, is not used.');
     return{kind:'mac',file:'Claude sign-in.command',content:macScript(binary,directory),mode:0o700};
   }
   if(platform==='win32'&&backend==='docker')return{kind:'windows',file:'Claude sign-in.cmd',content:windowsScript(),mode:0o700};
@@ -86,4 +87,4 @@ async function openTerminal({platform=process.platform,backend,tmpdir=os.tmpdir(
     return{directory,file,kind:spec.kind};
   }catch(error){try{fsApi.rmSync(directory,{recursive:true,force:true});}catch(_){}throw error;}
 }
-module.exports={DOCKER_COMMAND,MAC_CANDIDATES,MAC_ARGS,PUBLISHED_SHA256,shellQuote,macClaudeBinary,macScript,windowsScript,plan,available,openTerminal};
+module.exports={SUPPORTED_VERSION,DOCKER_COMMAND,MAC_CANDIDATES,MAC_ARGS,PUBLISHED_SHA256,shellQuote,macClaudeBinary,macScript,windowsScript,plan,available,openTerminal};
