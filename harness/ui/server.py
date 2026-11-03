@@ -9103,7 +9103,8 @@ class Handler(BaseHTTPRequestHandler):
             target = self.state.target_path()
             import socket
 
-            from harness import VERSION_LABEL, desktop_host
+            from harness import VERSION_LABEL
+            from harness import desktop_host as desktop_wording
             from harness.catalog.enforcement import known_models, model_info
             from harness.runtime import desktop_host
 
@@ -9147,7 +9148,7 @@ class Handler(BaseHTTPRequestHandler):
                 "step_states": story.STATE_TABLE,
                 # Behind a desktop app, the menu actions that replace ./setup.sh and its
                 # subcommands (harness.desktop_host); None on a Linux installation.
-                "desktop": desktop_host.describe(),
+                "desktop": desktop_wording.describe(),
             })
 
         if path == "/api/runs":

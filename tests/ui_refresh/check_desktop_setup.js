@@ -19,6 +19,8 @@ for(const [name,desktop] of [['linux',null],...Object.entries(hosts)]){
   isLoopback:()=>true,keepSignin:()=>{},location:{reload(){},replace(){}},SETUP_KEY:'k',
   copyLine:(t,id)=>{const r=new Element('div','wz-copy',t);r.id=id;return r;},
   signinSheet:(title,id)=>{const s={title,id,body:new Element('div'),foot:new Element('div')};sheets.push(s);return s;}});
+ // Not the native Mac app here (its wording is tested in test_platform_text_page.py).
+ vm.runInContext('const nativeMac = () => false; const platformText = s => s;',context);
  vm.runInContext('const deskHost = () => (typeof meta === "object" && meta && meta.desktop) || DESKTOP;',context);
  for(const f of ['deskSay','deskLine','deskHelp','routeWarnings','showSetupRequired','showNoPassword','showSetupClosed'])vm.runInContext(actual(f),context);
  // Model provider card for a runtime that is missing here.
