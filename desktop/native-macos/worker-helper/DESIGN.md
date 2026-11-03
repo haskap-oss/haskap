@@ -127,6 +127,21 @@ there. The translation happens at the broker boundary, in
    absorbs inner trees once no tool uses them). argv elements, environment
    path lists (`PATH`, `HOME`, `TMPDIR`, ...) and hidden paths are translated
    with it. A cwd the request does not grant becomes an empty directory.
+   A path embedded in one argument (`--opt=/path`, `-X/path`, `-X=/path`,
+   `key=/path`, and `key=/a:/b` lists whose elements are all absolute) is
+   authorised before it is rewritten: its real path (links and `..`
+   resolved) must lie under one of the request's already-checked grants
+   (`_under` on whole components, so `/proj-evil` is not `/proj`), never in
+   a hidden, excluded or staged-workspace place. A value whose option name is
+   a known output (`-o`, `--output`, `--outdir`, `of=`, `--junitxml`, ...)
+   needs a write grant and may not name a protected or runtime input;
+   any other is checked as a read, may name a worker-readable system place
+   (left as it is) or a runtime input (staged read-only). Anything else is
+   refused (`StagingError`), not passed through. Relative values, URLs
+   (`://`), multi-line arguments (scripts) and arguments that do not match
+   these forms are left unchanged, as relative whole arguments are; the
+   per-tool Seatbelt policy still decides what a tool may actually reach, so
+   a write option the list does not know meets a read-only staged tree.
 3. Read-only inputs a worker UID cannot traverse are staged only when a
    request names them: the fixed readable places of `default_readable()`
    are split into world-readable system places (kept as they are) and owner
@@ -186,7 +201,15 @@ Verified here (macOS 27, Apple Silicon, no administrator action taken):
   replacement, cleanup, a policy that grants nothing outside the run root and
   worker-readable system places, and a tool run end to end through
   `Service(worker=lease)` over a socketpair whose changes reach the owner's
-  tree. Again this proves wiring, not the UID boundary.
+  tree. Again this proves wiring, not the UID boundary;
+- embedded argument paths, as the same user: every form translated, system
+  places kept, runtime inputs staged read-only; URLs, relative values and
+  plain words unchanged; refusal of `..` and link escapes, `/proj-evil`
+  prefix confusion, ungranted absolute paths, list elements outside the
+  grants, writes outside write grants or to protected inputs, hidden,
+  excluded and staged-workspace places; and through `Service(worker=lease)`
+  over a socketpair a tool that reads `--file=` and writes `-o` on the
+  staged tree, with its output returned, and a refused escaping request.
 
 Not verified (needs the installed helper or later work):
 
@@ -205,9 +228,16 @@ Not verified (needs the installed helper or later work):
 
 Known staging limits: Unix sockets the orchestrator serves in its private
 folder (browser sessions, plan brokers) cannot be reached by a worker UID, so
-tools that need them do not work in a slot yet; an argument that embeds a
-path (`--file=/path`) is not translated; tools see staged paths in their own
-output; a venv whose interpreter lives in the owner's home cannot be staged
+tools that need them do not work in a slot yet; paths inside a shell script
+(`sh -c '... /path ...'`), other embedded forms (`-DNAME=/path`,
+`-Wl,-rpath,/path`) and relative embedded values are not translated (the
+Seatbelt policy still confines them); an option whose value is any
+ungranted absolute path, including a harmless one such as `--prefix=/opt/x`,
+is now refused. Tools still see staged paths in their own output: relayed
+stdout/stderr is not mapped back, because a byte rewrite could corrupt binary
+output (an archive or build product written to stdout that embeds a staged
+path) and a path split across relayed chunks would need output held back,
+delaying interactive prompts. A venv whose interpreter lives in the owner's home cannot be staged
 usefully (its interpreter link is dropped) until an immutable runtime is
 bundled; staging a large repository or venv costs a copy per run.
 

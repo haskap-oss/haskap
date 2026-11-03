@@ -338,6 +338,93 @@ class CopyBack(StagingFixture):
         self.assertFalse(self.space.root.exists())
 
 
+class EmbeddedArguments(StagingFixture):
+    """Paths inside one argument: authorised like whole paths, then translated."""
+
+    def setUp(self):
+        super().setUp()
+        self.evil = self.owner / "candidate-evil"
+        self.evil.mkdir()
+        (self.evil / "x.txt").write_text("evil\n")
+
+    def staged_argv(self, args):
+        job, argv, writes, reads, *_ = self.prepare(
+            writes=[self.cand], readable=[self.snap], protected=[self.cand / "src" / "a.py"],
+            argv=["/bin/true", *args])
+        self.addCleanup(self.space.finish, job)
+        return argv[1:], Path(writes[0]), reads
+
+    def test_each_form_is_translated_to_the_staged_path(self):
+        c = self.cand
+        argv, stage, reads = self.staged_argv([
+            f"--file={c}/src/a.py", f"-I{c}/src", f"-o{c}/build/out.bin", f"-o={c}/o2",
+            f"--output={c}/build/", f"key={self.snap}/view.txt", f"of={c}/dd.img",
+            f"PATH={c}/bin:/usr/bin", f"--inside={c}/inside", f"--norm={c}/src/../run.sh"])
+        snap = Path([r for r in reads if r.endswith("/snapshot")][0])
+        self.assertEqual(argv, [
+            f"--file={stage}/src/a.py", f"-I{stage}/src", f"-o{stage}/build/out.bin",
+            f"-o={stage}/o2", f"--output={stage}/build/", f"key={snap}/view.txt",
+            f"of={stage}/dd.img", f"PATH={stage}/bin:/usr/bin",
+            f"--inside={stage}/src/a.py", f"--norm={stage}/run.sh"])
+        self.assertEqual(Path(argv[0].split("=", 1)[1]).read_text(), "print('a')\n")
+
+    def test_system_places_stay_and_runtime_inputs_are_staged_read_only(self):
+        argv, _stage, reads = self.staged_argv(
+            ["-I/usr/include", f"--module={self.runtime}/pkg/tool.py"])
+        self.assertEqual(argv[0], "-I/usr/include")
+        staged = Path(argv[1].split("=", 1)[1])
+        self.assertTrue(staged.is_relative_to(self.space.root), staged)
+        self.assertEqual(staged.read_text(), "print('tool')\n")
+        self.assertIn(str(staged.parents[1]), reads)
+
+    def test_urls_relative_values_and_plain_words_are_left_alone(self):
+        args = ["--url=https://example.com/a/b", "repo=https://example.com/x.git",
+                "--file=src/a.py", "-Wall", "--flag", "x=y", "-", "--", "-o", "--opt=",
+                "--proxy=http://127.0.0.1:1/", "msg=hello /proj", "-c\nx=/etc/passwd"]
+        argv, *_ = self.staged_argv(args)
+        self.assertEqual(argv, args)
+
+    def assert_refused(self, arg, words):
+        with self.assertRaisesRegex(StagingError, words, msg=arg):
+            self.prepare(writes=[self.cand], readable=[self.snap],
+                         protected=[self.cand / "src" / "a.py"], argv=["/bin/true", arg])
+
+    def test_escapes_and_ungranted_paths_are_refused(self):
+        c, o = self.cand, self.owner
+        for arg in (f"--file={c}/../secret.txt",        # ".." out of the grant
+                    f"-I{c}/src/../../secret.txt",
+                    f"--file={c}/escape",                # link out of the grant
+                    f"key={c}/abs",
+                    f"--file={self.evil}/x.txt",         # /candidate-evil vs /candidate
+                    f"-I{self.evil}",
+                    f"--file={o}/secret.txt",            # an ungranted absolute path
+                    "--conf=/private/var/root/x",
+                    f"PATH={c}/bin:{o}/bin"):            # one ungranted list element
+            self.assert_refused(arg, "outside this tool's grants")
+
+    def test_writes_outside_write_grants_or_to_protected_inputs_are_refused(self):
+        self.assert_refused(f"--output={self.snap}/view.txt", "write grants")
+        self.assert_refused(f"of={self.snap}/new.img", "write grants")
+        self.assert_refused("-o/usr/local/bin/x", "write grants")
+        self.assert_refused(f"-o{self.cand}/src/a.py", "protected")
+        self.assert_refused(f"--output={self.cand}-evil/x", "write grants")
+
+    def test_hidden_excluded_and_stage_paths_are_refused(self):
+        self.assert_refused(f"--token={self.denied}/token", "hidden or excluded")
+        job, *_ = self.prepare(writes=[self.cand])
+        self.space.finish(job)
+        self.assert_refused(f"--file={self.space.root}/t01", "staged workspace")
+        with self.assertRaisesRegex(StagingError, "hidden"):
+            self.prepare(writes=[self.cand], hidden=[self.cand / "src"],
+                         argv=["/bin/true", f"--file={self.cand}/src/a.py"])
+
+    def test_a_refusal_leaves_no_tree_in_use(self):
+        self.assert_refused(f"--file={self.owner}/secret.txt", "grants")
+        job, *_ = self.prepare(writes=[self.owner / "candidate"])
+        self.space.finish(job)
+        self.assertTrue(all(t.live == 0 for t in self.space.trees))
+
+
 class WorkerPolicy(unittest.TestCase):
     def test_split_defaults_keeps_owner_places_out_of_worker_grants(self):
         home = os.path.realpath(os.path.expanduser("~"))
@@ -446,6 +533,27 @@ class SameUserStagedEndToEnd(unittest.TestCase):
         self.assertIn("staged results were not returned", records[-1]["error"])
         self.assertFalse(os.path.lexists(self.cand / "leak"))
         self.assertTrue((self.cand / "gone.txt").exists())
+
+    def test_paths_embedded_in_arguments_are_staged_and_results_return(self):
+        script = ('printf "%s\\n" "$1" "$2"; cat "${1#--file=}"; '
+                  'echo made > "${2#-o}"')
+        body = {"argv": ["/bin/sh", "-c", script, "sh", f"--file={self.cand}/input.txt",
+                         f"-o{self.cand}/made.txt"]}
+        out, records = self.request("", **body)
+        self.assertEqual(records[-1].get("exit"), 0, records)
+        first, second, content = out.splitlines()
+        stage = Path(self.lease.work) / "stage"
+        self.assertTrue(Path(first.split("=", 1)[1]).is_relative_to(stage), first)
+        self.assertTrue(Path(second[2:]).is_relative_to(stage), second)
+        self.assertEqual(content, "staged")
+        self.assertEqual((self.cand / "made.txt").read_text(), "made\n")
+
+    def test_an_embedded_path_outside_the_grants_is_refused(self):
+        for arg in (f"--file={self.secret}", f"--file={self.cand}/../secret.txt"):
+            out, records = self.request("", argv=["/bin/cat", arg])
+            self.assertEqual(out, "")
+            self.assertIn("error", records[-1], records)
+            self.assertIn("refused", records[-1]["error"])
 
     def test_close_removes_the_staged_tree_and_release_the_run_root(self):
         self.request("echo kept > kept.txt")

@@ -54,6 +54,14 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
   readiness still requires the installed helper and all worker-UID controls.
   Next after installing: `test_worker_staging.InstalledStagedRun`, then a real
   workflow; orchestrator Unix-socket services are not reachable from a slot yet.
+  **Embedded argument paths (November 2): done, same-user tested.**
+  `--opt=/path`, `-X/path` and `key=/path` are authorised against the
+  request's grants (writes for known output options) and rewritten to staged
+  paths; escapes, prefix confusion and ungranted paths are refused. Unverified:
+  under a real worker UID (needs the installed helper) and with real build
+  tools. Still open: staged paths in relayed output are not mapped back
+  (binary-safety; see the worker-helper DESIGN.md), and paths inside
+  `sh -c` scripts are not translated.
 
 - **Readiness wiring (October 29):** launcher, Electron handshake and API metadata
   now share a consistent verified capability state. A rejected/throwing probe
