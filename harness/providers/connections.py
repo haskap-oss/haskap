@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from harness import providers
+from harness import desktop_host, providers
 from harness.providers import accounts, availability
 
 # A connection's card asks about no role: a model on it is Available or
@@ -485,6 +485,10 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
             hint = platform_text.install_hint(COMPONENT.get(a.id, a.id))
             out["runtime"].update(install_hint="", install_action=hint["action"],
                                   mac_reason=hint["text"])
+        elif desktop_host.kind() is not None and not inst:
+            # Behind a desktop app there is no shell to run the command in: what to choose in
+            # the app instead (the command stays in install_hint for what it installs).
+            out["runtime"]["desktop_hint"] = desktop_host.say("", "install", "It is not installed")
         if not inst and a.id in ("claude-code", "glm-coding"):
             from harness.runtime import toolchains
 

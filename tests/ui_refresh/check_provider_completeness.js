@@ -22,7 +22,7 @@ const cards=[{id:'anthropic',name:'Anthropic',routes:ids.slice(0,2).map(id=>({id
   assert.deepEqual(rendered,ids);assert.equal(prefixed,native?1:0);checks++;
  }
  for(const native of [false,true]){
-  const context=vm.createContext({meta:native?{native_macos:{conversation_only:true}}:{},el:(...args)=>new Element(...args),hostName:()=> 'example-host',tryAgain:()=>null});
+  const context=vm.createContext({meta:native?{native_macos:{conversation_only:true}}:{},el:(...args)=>new Element(...args),hostName:()=> 'example-host',tryAgain:()=>null,deskHost:()=>null});
   vm.runInContext(actual('routeWarnings'),context);
   const notes=context.routeWarnings({id:'chatgpt',runtime:{installed:false,install_hint:'./setup.sh install codex'}});
   const text=notes[0].children.map(x=>typeof x==='string'?x:x.textContent).join('');

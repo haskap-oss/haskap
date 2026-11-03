@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+from harness import desktop_host
 from harness.access import config, mail_presets, owner, passwords
 from harness.access import setup as access_setup
 from harness.access.login import LoginError
@@ -43,9 +44,22 @@ REFUSED = {
 }
 
 
+# The same refusals behind a desktop app (harness.desktop_host), whose user has no
+# ./setup.sh to run: the app's own Start / Reconnect opens a fresh setup link.
+def _desktop_refused(reason: str) -> str | None:
+    if desktop_host.kind() is None or reason == "remote":
+        return None
+    if reason == "no_link":
+        return desktop_host.say("", "link", "This page needs a setup link")
+    return desktop_host.say("", "link", "This setup link is not valid any more: it expired, it was "
+                                        "replaced by a newer one, or setup is complete")
+
+
 # Returns the 403 answer for reason (a REFUSED key; any other key reads as setup_closed).
 def refused(reason: str = "setup_closed") -> tuple[int, dict]:
-    return 403, {"error": REFUSED.get(reason, REFUSED["setup_closed"]), "reason": reason}
+    reason_key = reason if reason in REFUSED else "setup_closed"
+    text = _desktop_refused(reason_key) or REFUSED[reason_key]
+    return 403, {"error": text, "reason": reason}
 
 
 # Returns why a request authorize turned away is refused: "remote" when not local,
@@ -163,8 +177,10 @@ def submit(mode: str, token: str, body: dict, *, client: str, origin: str) -> tu
         if current is None:
             # The recovery link was checked while an owner existed; the
             # owner record is gone now, so there is nothing to recover.
-            return 409, {"error": "There is no owner to recover: run ./setup.sh to set "
-                                  "Haskap up.", "reason": "mode"}
+            return 409, {"error": desktop_host.say("There is no owner to recover: run ./setup.sh "
+                                                   "to set Haskap up.", "link",
+                                                   "There is no owner to recover"),
+                         "reason": "mode"}
         email = current.email
         new_email = config.normalise_email(str(body.get("new_email") or ""))
         if new_email and not config.valid_email(new_email):

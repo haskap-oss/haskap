@@ -209,8 +209,12 @@ class _ToolMissing(HostError):
 # so the page says what is missing instead of failing the request.
 def _cannot_run(program: str, exc: OSError) -> HostError:
     if isinstance(exc, FileNotFoundError):
-        return _ToolMissing(f"{program} is not installed on the execution computer. Install the "
-                            "OpenSSH client (Ubuntu: sudo apt install openssh-client).")
+        from harness import desktop_host
+
+        return _ToolMissing(desktop_host.say(
+            f"{program} is not installed on the execution computer. Install the "
+            "OpenSSH client (Ubuntu: sudo apt install openssh-client).", "install",
+            f"{program} is not installed in the backend"))
     return _ToolMissing(f"{program} could not run: {exc.strerror or exc}")
 
 
@@ -755,4 +759,16 @@ def local(needs: list[str] = (), *, busy: bool = False) -> dict:
                       + ("Missing: " + ", ".join(missing) + "." if missing else "Ready."),
             "at": time.time(), "last_seen": time.time(), "capabilities": sorted(caps),
             "missing": missing, "os": " ".join(os.uname()[0:3:2]), "runs_here": True,
-            "setup": {m: SETUP.get(m, "") for m in missing}}
+            "setup": {m: _setup_hint(m) for m in missing}}
+
+
+# Returns SETUP's hint for capability m ("" when none). Behind a desktop app
+# (harness.desktop_host), whose user has no checkout or apt to run, a hint that names
+# ./setup.sh or sudo apt says which app menu action installs m instead.
+def _setup_hint(m: str) -> str:
+    from harness import desktop_host
+
+    text = SETUP.get(m, "")
+    if desktop_host.kind() is None or not desktop_host.names_command(text):
+        return text
+    return desktop_host.say(text, "install", f"{m} is missing from the backend")

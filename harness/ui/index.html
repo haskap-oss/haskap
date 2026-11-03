@@ -1781,7 +1781,10 @@ const reachError = (e, extra) => { console.error(e);
 // with a password. Nothing about who the owner is.
 // Returns: the parsed answer, or null when the server does not answer.
 async function authStatus(){
-  try { const st = await (await fetch('/api/auth/status', {headers: {'X-Haskap-Session': SESSION}})).json(); noteNativeMac(st); return st; }
+  try { const st = await (await fetch('/api/auth/status', {headers: {'X-Haskap-Session': SESSION}})).json();
+    noteNativeMac(st);
+    if (st && st.desktop) DESKTOP = st.desktop;
+    return st; }
   catch (e) { return null; }
 }
 // The native Mac app (desktop/native-macos/runtime/routes.py) says so in /api/meta and, before
@@ -1801,6 +1804,33 @@ const platformText = s => { if (!macWording || typeof s !== 'string') return s;
 // What the Mac app offers for a new setup link (desktop/electron/main.cjs Backend menu).
 const MAC_NEW_LINK = 'In the Haskap app, choose Backend > Stop backend, then Backend > Start / reconnect. While no owner is set up, Haskap opens this page with a new setup link that works for two hours.';
 const MAC_NO_RECOVERY = 'Owner recovery (a new password, or new mail settings) is not available in the Mac app yet. Your data and settings are kept.';
+// Behind a desktop app (the "desktop" of GET /api/auth/status and /api/meta,
+// harness.desktop_host): {kind, actions, names}, where a person has no shell to run
+// ./setup.sh in and the app's menu does that job; null on a Linux installation, whose
+// text is unchanged.
+let DESKTOP = null;
+const deskHost = () => (typeof meta === 'object' && meta && meta.desktop) || DESKTOP;
+// The sentence for a desktop action ('install', 'rebuild', 'link', 'recover', 'status',
+// 'stop'): "<lead>; <what to choose>." or "<What to choose>."; '' on a Linux installation.
+function deskSay(action, lead){
+  const d = deskHost(), c = d && d.actions && d.actions[action];
+  if (!c) return '';
+  return lead ? lead + '; ' + c + '.' : c.charAt(0).toUpperCase() + c.slice(1) + '.';
+}
+// A paragraph (with id) saying deskSay(action).
+function deskLine(action, id){ const p = el('p', 'desktop-action', deskSay(action)); p.id = id; return p; }
+// Help text with its ./setup.sh commands named as the desktop app's menu commands
+// (deskHost().names); text unchanged on a Linux installation.
+function deskHelp(text){
+  const d = deskHost(), n = d && d.names;
+  if (!n) return text;
+  const cap = (s, at, all) => (at === 0 || /[.!?]\s*$/.test(all.slice(0, at))) ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  return text
+    .replace(/`\.\/setup\.sh` on the execution computer sets it up/g, (m, at, all) => cap(n.link, at, all) + ' sets it up')
+    .replace(/`\.\/setup\.sh recover-owner`(?: there)?/g, (m, at, all) => cap(n.recover, at, all))
+    .replace(/Run the `\.\/setup\.sh install …` command the card shows/g, 'Do what the card says')
+    .replace(/`\.\/setup\.sh(?: (?:install|--restart)[^`]*)?`/g, (m, at, all) => cap(n.install, at, all));
+}
 // Draws the sign-in screen once however many requests are refused together; returns its promise.
 function showLocked(st){ return lockShown || (lockShown = drawLocked(st)); }
 const SIGNIN_KEYS = ['haskap_signin_pending', 'haskap_signin_binding', 'haskap_signin_to'];
@@ -1963,7 +1993,7 @@ function showSignIn(st, said){
     if (r.reason === 'mail' && r.repair && r.pending && r.binding) { pw.value = ''; wrap.remove(); return showMailRepair(st, r); }
     note.replaceChildren(r.reason === 'mail' ? wzNote('err', MAIL_FAILED[r.kind] || 'The code was not sent', r.error,
       nativeMac() ? 'Nothing was signed in. ' + MAC_NO_RECOVERY
-        : 'Nothing was signed in. On the computer that runs Haskap, ./setup.sh recover-owner opens a page to check the mail settings.')
+        : deskSay('recover', 'Nothing was signed in. To check the mail settings') || 'Nothing was signed in. On the computer that runs Haskap, ./setup.sh recover-owner opens a page to check the mail settings.')
       : wzNote('err', r.reason === 'throttled' ? 'Too many attempts' : 'Not signed in', r.error));
     pw.select(); pw.focus();
   };
@@ -2026,6 +2056,8 @@ function showNoPassword(){
   const {body, foot} = signinSheet('Set a password to sign in', 'signin-no-password');
   body.append(el('p', null, 'This Haskap’s owner has no password. Sign-in uses the owner’s email address, a password and a code emailed to that address.'));
   if (nativeMac()) body.append(el('p', null, MAC_NO_RECOVERY));
+  else if (deskHost()) body.append(deskLine('recover', 'recover-desktop'),
+    el('p', 'dim', 'Owner recovery opens a page in the app that sets the password after a code emailed to the owner’s address.'));
   else body.append(el('p', null, 'On the computer that runs Haskap, in the Haskap folder, run:'),
     copyLine('./setup.sh recover-owner', 'recover-cmd'),
     el('p', 'dim', 'It opens a page there that sets the password after a code emailed to the owner’s address.'));
@@ -2051,7 +2083,7 @@ const SETUP = (() => {
 async function setupCall(path, body){
   if (body !== undefined) return authPost(path, body, {'X-Haskap-Setup': SETUP});
   try { const r = await fetch(path, {headers: {'X-Haskap-Setup': SETUP}}); const x = await r.json(); noteNativeMac(x); return {status: r.status, ...x}; }
-  catch (e) { return {status: 0, error: platformText('Haskap did not answer. On this computer, ./setup.sh status says whether it is running.')}; }
+  catch (e) { return {status: 0, error: (nativeMac() ? '' : deskSay('status', 'Haskap did not answer. To see whether it is running')) || platformText('Haskap did not answer. On this computer, ./setup.sh status says whether it is running.')}; }
 }
 // Whether this page was opened at a loopback address (127.0.0.1, localhost, [::1]).
 const isLoopback = () => ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
@@ -2133,6 +2165,8 @@ function showSetupRequired(){
   body.append(el('p', null, 'Haskap opens only after its owner signs in, on every device. No owner is set up yet, so nothing else is available here.'));
   if (nativeMac()) body.append(el('p', null, MAC_NEW_LINK),
     el('p', 'dim', 'There you enter your Gmail address, a Haskap password and a Gmail app password.'));
+  else if (deskHost()) body.append(deskLine('link', 'setup-desktop'),
+    el('p', 'dim', 'The setup link works for two hours. On it you enter your Gmail address, a Haskap password and a Gmail app password.'));
   else if (isLoopback()) body.append(el('p', null, 'On this computer, in the Haskap folder, run:'), copyLine('./setup.sh', 'setup-cmd'),
     el('p', 'dim', 'It opens this page with a setup link that works for two hours, where you enter your Gmail address, a Haskap password and a Gmail app password.'));
   else body.append(el('p', null, 'On the computer that runs Haskap, run ./setup.sh in the Haskap folder, then open the link it prints in a browser there, or through an SSH tunnel to it.'));
@@ -2148,6 +2182,7 @@ function showSetupClosed(st, r){
   const {body, foot} = signinSheet(remote ? 'Set up Haskap on its own computer' : r && r.reason === 'no_link' ? 'Open the setup link' : 'This setup link no longer works', 'setup-closed');
   body.append(el('p', null, (r && r.error) || 'This setup link no longer works.'));
   if (!remote && nativeMac()) { if (!(st && st.ready)) body.append(el('p', null, MAC_NEW_LINK)); }
+  else if (!remote && deskHost()) { if (!(r && r.error)) body.append(deskLine('link', 'setup-desktop')); }
   else if (!remote && isLoopback()) body.append(el('p', null, 'In the Haskap folder on this computer:'), copyLine('./setup.sh', 'setup-cmd'));
   const go = el('button', 'primary', st && st.ready ? 'Go to sign-in' : 'Check again'); go.id = 'setup-closed-go'; go.type = 'button';
   go.onclick = () => location.replace('/');
@@ -4047,6 +4082,7 @@ function routeWarnings(r){
     const n = el('div', 'warn-note'); n.id = 'runtime-' + r.id;
     if (meta.native_macos?.conversation_only === true) n.append('This workflow runtime is not yet available in the Mac app. Connected Mac accounts above can be used for conversations on the main page.');
     else if (meta.native_macos) n.append(rt.mac_reason || 'This native provider runtime is unavailable. Check this connection’s requirements in Help.');
+    else if (deskHost()) n.append(deskSay(rt.update ? 'rebuild' : 'install', rt.update ? 'Needs an update' : 'Needs setup'));
     else n.append((rt.update ? 'Needs an update on ' : 'Needs setup on ') + hostName() + '. Run ', el('code', null, rt.install_hint || './setup.sh'), ' in the Haskap folder there.');
     out.push(n);
   } else if (['rejected', 'expired', 'limited', 'other_method'].includes(r.state) && r.reason) {
@@ -6182,7 +6218,7 @@ function renderHelp(topic){
   for (const x of shown) {
     const sec = el('section', 'help-q' + (x.sub ? ' help-sub' : '')); sec.id = 'help-' + x.id; sec.setAttribute('aria-labelledby', 'help-h-' + x.id); sec.dataset.part = 'help-question';
     const hq = el('h3', null, x.q); hq.id = 'help-h-' + x.id; hq.tabIndex = -1; sec.append(hq);
-    for (const para of x.a) sec.append(md(platformText(para)));
+    for (const para of x.a) sec.append(md(nativeMac() ? platformText(para) : deskHelp(para)));
     if (x.more) x.more(sec);
     if (x.links.length) { const row = el('p', 'help-links');
       for (const [label, kind, id] of x.links) { const a = el('a', null, label); a.href = hashOf({kind, id, tab: ''});
@@ -6552,7 +6588,7 @@ function drawAccount(d, redraw){
   const facts = el('dl', 'facts-ro');
   fact(facts, 'Email address', o.email || 'not recorded');
   fact(facts, 'Password', o.has_password ? 'Set' : 'Not set');
-  fact(facts, 'Codes sent from', m.ready ? (m.sender + (m.service ? ' (' + m.service + ')' : '')) : platformText('No mail settings: run ./setup.sh recover-owner on ' + hostName()));
+  fact(facts, 'Codes sent from', m.ready ? (m.sender + (m.service ? ' (' + m.service + ')' : '')) : nativeMac() ? platformText('No mail settings: run ./setup.sh recover-owner on ' + hostName()) : (deskSay('recover', 'No mail settings') || 'No mail settings: run ./setup.sh recover-owner on ' + hostName()));
   sec.append(facts);
   const area = el('div', 'wz-form'); area.id = 'access-account-form';
   const buttons = el('div', 'row');
