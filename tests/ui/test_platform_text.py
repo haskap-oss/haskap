@@ -155,3 +155,68 @@ def test_linux_provider_cards_keep_setup_sh(monkeypatch):
     if not runtime.get("installed", True):
         assert runtime["install_hint"] == "./setup.sh install codex"
     assert "mac_reason" not in runtime
+
+
+def test_mac_claude_install_text_names_the_exact_required_version(monkeypatch):
+    from harness.subscription import native_claude
+
+    monkeypatch.setattr(platform_text, "native_mac", lambda: True)
+    for component in ("claude-code",):
+        said = platform_text.install_hint(component)["text"]
+        assert native_claude.SUPPORTED_VERSION in said and "setup.sh" not in said
+    # The GLM card installs the same Claude Code; Linux text stays version-free.
+    assert native_claude.SUPPORTED_VERSION in platform_text.mac_text("./setup.sh install claude-code")
+
+
+def test_mac_cards_for_claude_and_glm_name_the_version(monkeypatch):
+    from harness.providers import connections
+    from harness.subscription import native_claude
+
+    monkeypatch.setattr(platform_text, "native_mac", lambda: True)
+    routes = {r["id"]: r for c in connections.cards() for r in c["routes"]}
+    for rid in ("claude-code", "glm-coding"):
+        rt = routes[rid].get("runtime") or {}
+        if rt.get("installed") is False:
+            assert native_claude.SUPPORTED_VERSION in rt["mac_reason"], rid
+
+
+def test_compute_and_execution_computer_say_this_mac():
+    for text, want in [("This PC", "This Mac"),
+                       ("This PC already fits within the current per-run limits.",
+                        "This Mac already fits within the current per-run limits."),
+                       ("Raising limits cannot add a GPU to this PC.",
+                        "Raising limits cannot add a GPU to this Mac."),
+                       ("Only This PC has editable per-run limits.",
+                        "Only This Mac has editable per-run limits."),
+                       ("System checks are available on the execution computer only.",
+                        "System checks are available on this Mac only."),
+                       ("Installation checks verify the files, dependencies and sandbox on the "
+                        "execution computer.",
+                        "Installation checks verify the files, dependencies and sandbox on this Mac.")]:
+        assert platform_text.mac_text(text) == want
+    out = platform_text.localize({"name": "This PC", "label": "This PC", "id": "local"})
+    assert out == {"name": "This Mac", "label": "This Mac", "id": "local"}
+    assert platform_text.localize("no pc here, only PCs") == "no pc here, only PCs"
+
+
+def test_linux_and_container_pages_keep_their_text():
+    html = (ROOT / "harness/ui/index.html").read_text()
+    # Every Mac-only branch in the page is behind nativeMac(); the Linux text is still there.
+    assert "through the HTTPS gateway or through an SSH tunnel" in html
+    assert ".venv/bin/harness access sessions list and revoke" in html
+    assert "On the computer that runs Haskap, run ./setup.sh in the Haskap folder" in html
+    for source in ("harness/compute/resources.py", "harness/compute/routing.py"):
+        assert "This PC" in (ROOT / source).read_text()
+
+
+def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
+    html = (ROOT / "harness/ui/index.html").read_text()
+    intro = html[html.index("function accessIntro()"):html.index("function settingsSkeleton")]
+    assert intro.index("nativeMac()") < intro.index("HTTPS gateway")
+    assert "Haskap window" in intro.split("HTTPS gateway")[0]
+    at = html.index("A revoked browser is refused")
+    assert "nativeMac()" in html[at - 120:at]
+    assert "Revoke or sign out any of them here, on this page." in html
+    fallback = html[html.index("Quit Haskap and open it again"):][:300]
+    assert "new setup link" in fallback
+    assert html.index("nativeMac()\n    ? 'Quit Haskap") < html.index("On the computer that runs Haskap, run ./setup.sh in the Haskap folder")

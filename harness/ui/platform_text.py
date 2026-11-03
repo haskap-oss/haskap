@@ -180,6 +180,9 @@ WORDING: list[tuple[str, str]] = [
     (r"the execution computer", "this Mac"),
     (r"The execution computer", "This Mac"),
     (r"on this computer", "on this Mac"),
+    # Compute (harness.compute.resources, routing, ui.server): the Mac is "this Mac".
+    (r"\bThis PC\b", "This Mac"),
+    (r"\bthis PC\b", "this Mac"),
     # What enforces a restriction (harness.catalog.enforcement): the native port's
     # Seatbelt broker, or nothing at all where no macOS path exists.
     (r"bubblewrap --unshare-net and a fresh browser profile \(harness\.specialists\.browser\)",
@@ -210,7 +213,7 @@ def mac_text(text: str) -> str:
 def localize(value):
     """value (an API answer) with every string passed through ``mac_text``; keys unchanged."""
     if isinstance(value, str):
-        return mac_text(value) if ("setup.sh" in value or "computer" in value
+        return mac_text(value) if ("setup.sh" in value or "computer" in value or "PC" in value
                                    or "bubblewrap" in value or "Landlock" in value
                                    or "apt" in value or "app-scoped" in value) else value
     if isinstance(value, dict):

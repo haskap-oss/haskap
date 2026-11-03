@@ -64,7 +64,7 @@ async function drawComputeSettings(page, mine){
   const data = await api('/api/compute').catch(e => ({error: String(e)}));
   if (mine !== renderSeq) return;
   if (data.error) { page.append(el('div', 'problem', 'Could not load compute resources: ' + data.error)); return; }
-  page.append(el('p', 'pnote', 'This PC is the default. Limits apply to each measurement run. Saved machines execute in an isolated environment; agents see names and capabilities, never credentials.'));
+  page.append(el('p', 'pnote', platformText('This PC is the default. Limits apply to each measurement run. Saved machines execute in an isolated environment; agents see names and capabilities, never credentials.')));
   const list = el('div', 'compute-list'); list.id = 'compute-resources'; page.append(list);
   const redraw = () => { if (view.kind === 'settings' && view.id === 'running') render(); };
   for (const resource of data.resources || []) list.append(computeResourceCard(resource, redraw));

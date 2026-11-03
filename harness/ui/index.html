@@ -2170,7 +2170,9 @@ function showSetupRequired(){
     el('p', 'dim', 'The setup link works for two hours. On it you enter your Gmail address, a Haskap password and a Gmail app password.'));
   else if (isLoopback()) body.append(el('p', null, 'On this computer, in the Haskap folder, run:'), copyLine('./setup.sh', 'setup-cmd'),
     el('p', 'dim', 'It opens this page with a setup link that works for two hours, where you enter your Gmail address, a Haskap password and a Gmail app password.'));
-  else body.append(el('p', null, 'On the computer that runs Haskap, run ./setup.sh in the Haskap folder, then open the link it prints in a browser there, or through an SSH tunnel to it.'));
+  else body.append(el('p', null, nativeMac()
+    ? 'Quit Haskap and open it again: the Mac app starts its backend with a new setup link and opens this page with it. The link works for two hours.'
+    : 'On the computer that runs Haskap, run ./setup.sh in the Haskap folder, then open the link it prints in a browser there, or through an SSH tunnel to it.'));
   const again = el('button', 'primary', 'Check again'); again.id = 'signin-recheck'; again.type = 'button';
   again.onclick = () => location.reload();
   foot.append(again);
@@ -3902,8 +3904,11 @@ async function drawRunningSettings(page, mine, tab){
   await drawComputeSettings(compute, mine);
 }
 function accessIntro(){
-  const intro = el('p', 'dim', 'Every browser signs in with the owner’s email address, password and a code emailed to the owner: on '
-    + hostName() + ', through the HTTPS gateway or through an SSH tunnel. ');
+  // The Mac app has no gateway or tunnel: its one way in is its own window.
+  const intro = el('p', 'dim', nativeMac()
+    ? 'Sign-in uses the owner’s email address, password and a code emailed to the owner. It happens in this Mac’s Haskap window. '
+    : 'Every browser signs in with the owner’s email address, password and a code emailed to the owner: on '
+      + hostName() + ', through the HTTPS gateway or through an SSH tunnel. ');
   const how = el('a', null, 'How access works'); how.href = '#help/access'; intro.append(how); return intro;
 }
 function settingsSkeleton(section){
@@ -6513,8 +6518,10 @@ async function drawAccess(page, mine){
       if (r.ok) { announce(label + ' was signed out.'); redraw(); } else rv.disabled = false; };
     li.append(w, rv); ul.append(li);
   }
-  dev.append(ul, el('p', 'dim', 'A revoked browser is refused on its next request. In the Haskap folder on ' + hostName()
-    + ', .venv/bin/harness access sessions list and revoke do the same from a terminal.'));
+  dev.append(ul, el('p', 'dim', nativeMac()
+    ? 'A revoked browser is refused on its next request. Revoke or sign out any of them here, on this page.'
+    : 'A revoked browser is refused on its next request. In the Haskap folder on ' + hostName()
+      + ', .venv/bin/harness access sessions list and revoke do the same from a terminal.'));
   if (devices.length > 1) { const all = el('button', 'ghost', 'Sign out everywhere'); all.id = 'access-revoke-all'; all.type = 'button';
     all.onclick = async () => { all.disabled = true; const r = await post('/api/access/revoke', {device: 'all'}).catch(() => ({}));
       if (r.ok) signedOut(); else all.disabled = false; };
