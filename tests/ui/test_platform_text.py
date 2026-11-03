@@ -110,7 +110,7 @@ def test_native_mac_needs_both_darwin_and_the_launcher_flag(monkeypatch):
     assert platform_text.native_mac()
     hint = platform_text.install_hint("codex")
     assert hint["action"] == "install-official-cli" and "setup.sh" not in hint["text"]
-    assert platform_text.install_hint("kimi-code")["action"] == "unavailable"
+    assert platform_text.install_hint("kimi-code")["action"] == "app-install"
 
 
 def test_localize_rewrites_values_never_keys():

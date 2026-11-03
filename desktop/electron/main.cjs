@@ -33,7 +33,7 @@ async function runWorkspaceCommand(command){
   return false;
 }
 // Opens the person's own terminal on Claude Code's sign-in (signin.cjs: fixed command, verified binary; nothing from a page).
-async function claudeSignInInTerminal(){try{await signin.openTerminal({backend});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Could not open the Claude sign-in terminal',detail:policy.redact(String(error.message||error)),buttons:['OK']});}}
+async function claudeSignInInTerminal(){try{await signin.openTerminal({backend,dataHome});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Could not open the Claude sign-in terminal',detail:policy.redact(String(error.message||error)),buttons:['OK']});}}
 function updateApplicationMenu(){
   const workspaceItem=(id,label,command,accelerator)=>({id,label,enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
   const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');

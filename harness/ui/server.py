@@ -3373,6 +3373,15 @@ class UIState:
             self._allowances[mode] = value
         return value
 
+    # Tells whether a workflow run this backend started, or a conversation turn it runs, is
+    # under way (an in-app install is refused meanwhile: harness.runtime.app_install).
+    def work_under_way(self) -> bool:
+        with self._lock:
+            runs = list(self.started.values())
+            turns = list(self._turns.values())
+        return (any(r.process.poll() is None for r in runs)
+                or any(t is not None and t.is_alive() for t in turns))
+
     # Tells whether this process's thread for sid's turn is alive.
     def turn_running_here(self, sid: str) -> bool:
         with self._lock:
@@ -9251,8 +9260,23 @@ class Handler(BaseHTTPRequestHandler):
             from harness import install
 
             port = self.server.server_address[1]
-            return self._json(200, {"components": [c.view() for c in install.components()],
-                                    "steps": install.config_steps(port)})
+            answer = {"components": [c.view() for c in install.components()],
+                      "steps": install.config_steps(port)}
+            from harness.runtime import app_install
+
+            if app_install.available() and self._is_local():
+                # The native Mac app installs components from its page (POST /api/install).
+                answer["app_install"] = app_install.snapshot()
+            return self._json(200, answer)
+
+        if path == "/api/install/job":
+            from harness.runtime import app_install
+
+            if not app_install.available():
+                return self._json(404, {"error": "not found"})
+            if not self._is_local():
+                return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
+            return self._json(200, app_install.snapshot())
 
         if path == "/api/setup":
             # Returns the first value of a query parameter, or default.
@@ -9823,6 +9847,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*system_checks.start(body.get("kind", "")))
             except (ValueError, TypeError):
                 return self._json(400, {"error": "Choose installation checks or the full test suite."})
+        if path == "/api/install":
+            # The native Mac app's in-app install of one component (harness.runtime.app_install):
+            # a component id only, run by the backend, refused while runs or turns are under way.
+            if not self._is_local():
+                return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
+            body = self._body()
+            from harness.runtime import app_install
+            cid = body.get("component") if isinstance(body, dict) else None
+            return self._json(*app_install.start(cid if isinstance(cid, str) else "",
+                                                 busy=self.state.work_under_way()))
         if path == "/api/system/removal-helper":
             if not self._is_local():
                 return self._json(403, {"error": "Download removal instructions on the execution computer."})
@@ -10879,9 +10913,10 @@ class _UIServer(ThreadingHTTPServer):
 
     # Stops the continuation scheduler, then UIState.stop_turns and UIState.stop_control.
     def _stop_continuations(self) -> None:
-        from harness.runtime import system_checks
+        from harness.runtime import app_install, system_checks
 
         system_checks.cancel()
+        app_install.cancel()
         state = getattr(self.RequestHandlerClass, "state", None)
         sched = getattr(state, "continuations", None)
         if sched is not None:

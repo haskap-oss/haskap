@@ -17,6 +17,9 @@ const MAC_CANDIDATES=['.local/bin/claude','/opt/homebrew/bin/claude','/usr/local
 const PUBLISHED_SHA256={arm64:'64c327e92b2c5e0f78c0a980c5a518121e1f0d140ca771ca5dd4488d1a2dcb3f',x86_64:'203d22fbafdab9f6b0cda962ec573e32ab970894c63b1dfb0409378f28b9c344'};
 const MAC_ARGS='auth login --claudeai';
 const SUPPORTED_VERSION='2.1.316';  // native_claude.SUPPORTED_VERSION
+// Then the copy the app's own installer puts in its data folder (native_claude.app_binary):
+// <data>/toolchains/native-claude/<version>/claude, checked the same way.
+const APP_CANDIDATE=['toolchains','native-claude',SUPPORTED_VERSION,'claude'];
 
 function shellQuote(value){const text=String(value);if(/[\0\r\n]/.test(text))throw Error('Refusing a path with control characters.');return"'"+text.replace(/'/g,"'\\''")+"'";}
 async function sha256(file){const hash=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(file))hash.update(chunk);return hash.digest('hex');}
@@ -24,11 +27,13 @@ async function sha256(file){const hash=crypto.createHash('sha256');for await(con
 // The real path of the official Claude Code binary, or null. Candidates are the fixed list;
 // the binary must be an executable regular file that only its owner or root can write, in
 // a directory nobody else can write, and its bytes must be Anthropic's published build.
-async function macClaudeBinary({home=os.homedir(),machine=os.machine(),fsApi=fs,hash=sha256,uid=process.getuid?.()}={}){
+async function macClaudeBinary({home=os.homedir(),machine=os.machine(),fsApi=fs,hash=sha256,uid=process.getuid?.(),dataHome=null}={}){
   const expected=PUBLISHED_SHA256[machine];if(!expected)return null;
-  for(const candidate of MAC_CANDIDATES){
+  const candidates=MAC_CANDIDATES.map(c=>path.isAbsolute(c)?c:path.join(home,c));
+  if(dataHome)candidates.push(path.join(dataHome,...APP_CANDIDATE));
+  for(const candidate of candidates){
     try{
-      const real=fsApi.realpathSync(path.isAbsolute(candidate)?candidate:path.join(home,candidate));
+      const real=fsApi.realpathSync(candidate);
       const info=fsApi.statSync(real);if(!info.isFile())continue;fsApi.accessSync(real,fs.constants.X_OK);
       if(info.mode&0o022||(uid!==undefined&&info.uid!==uid&&info.uid!==0))continue;
       const parent=fsApi.statSync(path.dirname(real));if(parent.mode&0o002)continue;
@@ -57,10 +62,10 @@ function windowsScript(){
 }
 
 // What would be written for this host: {kind,file,content,mode} or null when this host has no such item.
-async function plan({platform=process.platform,backend,directory,macBinary=macClaudeBinary}={}){
+async function plan({platform=process.platform,backend,directory,dataHome=null,macBinary=()=>macClaudeBinary({dataHome})}={}){
   if(platform==='darwin'&&backend==='native-macos'){
     const binary=await macBinary();
-    if(!binary)throw Error('Haskap could not find the verified Claude Code '+SUPPORTED_VERSION+' on this Mac (checked ~/.local/bin, /opt/homebrew/bin and /usr/local/bin for its published build). A different version, such as an automatic update, is not used.');
+    if(!binary)throw Error('Haskap could not find the verified Claude Code '+SUPPORTED_VERSION+' on this Mac (checked ~/.local/bin, /opt/homebrew/bin, /usr/local/bin and Haskap\'s data folder for its published build). Install it in Settings > System & storage > Tools on this Mac. A different version, such as an automatic update, is not used.');
     return{kind:'mac',file:'Claude sign-in.command',content:macScript(binary,directory),mode:0o700};
   }
   if(platform==='win32'&&backend==='docker')return{kind:'windows',file:'Claude sign-in.cmd',content:windowsScript(),mode:0o700};
@@ -71,13 +76,13 @@ function available(platform,backend){return platform==='darwin'&&backend==='nati
 // Writes the script into a fresh private directory and opens it in the OS terminal.
 // macOS: `open -a Terminal file.command` (Launch Services; unlike Terminal's AppleScript
 // `do script` it needs no Automation permission). Windows: `start` a new console.
-async function openTerminal({platform=process.platform,backend,tmpdir=os.tmpdir(),macBinary,spawnFn=spawn,fsApi=fs}={}){
+async function openTerminal({platform=process.platform,backend,tmpdir=os.tmpdir(),dataHome=null,macBinary,spawnFn=spawn,fsApi=fs}={}){
   if(!available(platform,backend))throw Error('Claude sign-in in a terminal is not available for this backend.');
   const directory=fsApi.mkdtempSync(path.join(tmpdir,'haskap-signin-'));
   try{
     fsApi.chmodSync(directory,0o700);
     if(platform==='win32'&&WINDOWS_UNSAFE.test(directory))throw Error('The temporary folder name has characters a command script cannot carry safely.');
-    const spec=await plan({platform,backend,directory,macBinary});
+    const spec=await plan({platform,backend,directory,dataHome,...(macBinary?{macBinary}:{})});
     const file=path.join(directory,spec.file);
     fsApi.writeFileSync(file,spec.content,{mode:spec.mode,flag:'wx'});fsApi.chmodSync(file,spec.mode);
     const [command,args,options]=spec.kind==='mac'?['/usr/bin/open',['-a','Terminal',file],{}]:['cmd.exe',['/d','/s','/c','start "" "'+file+'"'],{windowsVerbatimArguments:true}];
@@ -87,4 +92,4 @@ async function openTerminal({platform=process.platform,backend,tmpdir=os.tmpdir(
     return{directory,file,kind:spec.kind};
   }catch(error){try{fsApi.rmSync(directory,{recursive:true,force:true});}catch(_){}throw error;}
 }
-module.exports={SUPPORTED_VERSION,DOCKER_COMMAND,MAC_CANDIDATES,MAC_ARGS,PUBLISHED_SHA256,shellQuote,macClaudeBinary,macScript,windowsScript,plan,available,openTerminal};
+module.exports={SUPPORTED_VERSION,DOCKER_COMMAND,MAC_CANDIDATES,APP_CANDIDATE,MAC_ARGS,PUBLISHED_SHA256,shellQuote,macClaudeBinary,macScript,windowsScript,plan,available,openTerminal};

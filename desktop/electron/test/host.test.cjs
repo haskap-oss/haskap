@@ -56,7 +56,7 @@ test('Account menu: Sign in to Claude in Terminal appears only on the Mac native
   const calls=[],host=await hostFixture(undefined,{platform,backend,signinOpen:async(options)=>{calls.push(options);return{};}});
   const account=host.menu.find(item=>item.label==='Account');assert.equal(Boolean(account),shown,platform+'/'+backend);if(!shown)continue;
   const item=account.submenu[0];assert.equal(item.label,'Sign in to Claude in Terminal…');assert.equal(item.accelerator,undefined);
-  await item.click();assert.equal(JSON.stringify(calls),JSON.stringify([{backend}]),'only the host backend is passed; no page-supplied text');
+  await item.click();assert.equal(calls.length,1);assert.deepEqual(Object.keys(calls[0]),['backend','dataHome'],'only the host backend and its own data folder are passed; no page-supplied text');assert.equal(calls[0].backend,backend);assert(calls[0].dataHome.endsWith('backend-data'),calls[0].dataHome);
  }
 });
 test('a failed sign-in terminal reports the problem instead of throwing',async()=>{

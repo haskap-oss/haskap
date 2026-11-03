@@ -32,6 +32,10 @@ NEW_SETUP_LINK = ("in the Haskap app, choose Backend > Stop backend, then Backen
 NO_RECOVERY = ("owner recovery is not available in the Mac app yet (your data and settings "
                "are kept)")
 CANNOT_INSTALL = "the Mac app cannot install or repair this yet"
+# Where the Mac app installs Haskap's pinned components itself (harness.runtime.app_install,
+# harness/ui/page/app_install.js), into its own data folder.
+TOOLS_PAGE = "Settings > System & storage > Tools on this Mac"
+IN_APP_INSTALL = f"install it in {TOOLS_PAGE}"
 
 
 def native_mac() -> bool:
@@ -40,19 +44,22 @@ def native_mac() -> bool:
 
 
 # What a runtime-backed connection needs on the Mac, by the setup.sh component it
-# names on Linux: (action id, text). ``action`` lets a page offer its own control;
-# today the Mac app has no in-app installer for these, so the text says what to do.
+# names on Linux: (action id, text). ``action`` lets a page offer its own control; the
+# text names the exact version the Mac app runs and where the app installs it.
+_CLAUDE_VERSION = "2.1.316"   # harness.subscription.native_claude.SUPPORTED_VERSION (a test keeps them equal)
+_CODEX_VERSION = "0.160.1"    # harness.subscription.native_codex.VERSION (a test keeps them equal)
 INSTALL = {
     "claude-code": ("install-official-cli",
-                    "Install the official Claude Code for macOS and sign in to it (claude auth login), then check "
-                    "again in Settings > Model providers."),
+                    f"Install Claude Code {_CLAUDE_VERSION} (Anthropic's published build) in "
+                    f"{TOOLS_PAGE}, or with Anthropic's own installer, and sign in to it (claude "
+                    "auth login), then check again in Settings > Model providers."),
     "codex": ("install-official-cli",
-              "Install the official Codex CLI for macOS and sign in to it (codex login), then check again in "
+              f"Install Codex {_CODEX_VERSION} in {TOOLS_PAGE} (Apple silicon), or the official "
+              "Codex CLI for macOS, and sign in to it (codex login), then check again in "
               "Settings > Model providers."),
-    "kimi-code": ("unavailable",
-                  "Kimi sign-in is not available in the Mac app until the pinned Kimi Code "
-                  "CLI is in Haskap's toolchains folder, and the Mac app cannot install it "
-                  "yet."),
+    "kimi-code": ("app-install",
+                  f"Install the pinned Kimi Code CLI in {TOOLS_PAGE} (Haskap's toolchains "
+                  "folder)."),
 }
 
 
@@ -107,14 +114,14 @@ WORDING: list[tuple[str, str]] = [
      "login` in Terminal), then choose Check connection under Mac accounts in Model "
      "providers. Haskap never sees your password, the code or the token."),
     (r"Run the `\./setup\.sh install …` command the card shows\.",
-     "Do what the card says; the Mac app cannot install runtimes itself yet."),
+     f"Do what the card says; the Mac app installs its runtimes in {TOOLS_PAGE}."),
     (r"The execution computer is off or off the network\.",
      "The Mac running Haskap is asleep, off or off the network."),
     # Whole sentences whose generic replacement below would read badly.
     (r"Not installed yet: \./setup\.sh installs it \(a run that failed is retried\)\.",
-     "Not installed: the Mac app cannot install this yet."),
+     f"Not installed: {IN_APP_INSTALL}."),
     (r" on this computer\. Run \./setup\.sh\.",
-     " in the Mac app, which cannot install it yet."),
+     f" in the Mac app: {IN_APP_INSTALL}."),
     (r"There is one owner: `\./setup\.sh` on the execution computer sets it up, and "
      r"`\./setup\.sh recover-owner` there resets a forgotten password\.",
      "There is one owner: the Haskap app's setup page sets it up the first time you choose "
@@ -132,18 +139,27 @@ WORDING: list[tuple[str, str]] = [
     (r"Run `?\./setup\.sh install codex`?(?: there| on this computer)?\.?", _CODEX),
     (r"run `?\./setup\.sh install codex`?(?: there| on this computer)?\.?",
      _CODEX[:1].lower() + _CODEX[1:]),
-    (r"[Rr]un `?\./setup\.sh install kimi-code`?(?: there| on this computer)?\.?", _KIMI),
+    (r"Run `?\./setup\.sh install kimi-code`?(?: there| on this computer)?\.?", _KIMI),
+    (r"run `?\./setup\.sh install kimi-code`?(?: there| on this computer)?\.?",
+     _KIMI[:1].lower() + _KIMI[1:]),
     (r"`?\./setup\.sh install claude-code`?", _CLAUDE),
     (r"`?\./setup\.sh install codex`?", _CODEX),
     (r"`?\./setup\.sh install kimi-code`?", _KIMI),
+    (r"(?:in the Haskap checkout, )?run `?\./setup\.sh install (?:cad|documents|writing|node)`? "
+     r"to repair (?:it|them)", f"install them again in {TOOLS_PAGE}"),
+    (r"In the Haskap checkout: `?\./setup\.sh install (?:cad|documents|writing|node)`?",
+     f"Install it in {TOOLS_PAGE}"),
     (r"`?\./setup\.sh install (?:cad|documents|writing|node)`? installs (?:it|them) again\.?",
-     _cap(CANNOT_INSTALL) + "."),
-    (r"`?\./setup\.sh install (?:cad|documents|writing|node)`?", CANNOT_INSTALL),
+     f"Install it again in {TOOLS_PAGE}."),
+    (r"`?\./setup\.sh install (?:cad|documents|writing|node)`?", f"Install in {TOOLS_PAGE}"),
+    (r"in the Haskap checkout, run `?\./setup\.sh`?(?: again)? to repair (?:it|them|the "
+     r"installation)", f"install it again in {TOOLS_PAGE}"),
+    (r"which `?\./setup\.sh`? installs\b", f"which the Mac app installs in {TOOLS_PAGE}"),
     (r"[Rr]un `?\./setup\.sh`?(?: again)? to repair (?:it|them|the installation)",
-     CANNOT_INSTALL),
+     f"install it again in {TOOLS_PAGE}"),
     (r"`?\./setup\.sh`? builds it", CANNOT_INSTALL),
-    (r"`?\./setup\.sh`? installs (?:it|them)", CANNOT_INSTALL),
-    (r"\(`?\./setup\.sh`? installs them\)", "(" + CANNOT_INSTALL + ")"),
+    (r"`?\./setup\.sh`? installs (?:it|them)", f"the Mac app installs it in {TOOLS_PAGE}"),
+    (r"\(`?\./setup\.sh`? installs them\)", f"(the Mac app installs them in {TOOLS_PAGE})"),
     # Owner recovery and setup links named anywhere else.
     (r"[Rr]un `?\./setup\.sh recover-owner`?(?: on [^.;]+)?", NO_RECOVERY),
     (r"`?\./setup\.sh recover-owner`?", "owner recovery (not available in the Mac app yet)"),

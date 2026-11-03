@@ -205,6 +205,10 @@ def _macos_confinement() -> Component:
 def _toolchain(cid: str) -> Component:
     from harness.runtime import toolchains
 
+    if cid == "claude-code" and native_mac():
+        return _native_claude()
+    if cid == "codex" and native_mac():
+        return _native_codex()
     decl = toolchains.declared()
     found, name, feature, key = {
         "node": (toolchains.node(), "Node", "Web application checks and the Kimi Code CLI",
@@ -230,6 +234,68 @@ def _toolchain(cid: str) -> Component:
     return Component(cid, f"{name} {version}".strip(), False, feature,
                      "ready" if found else "missing", detail, installable=True,
                      version=version, binary_sha256=digest)
+
+
+# Returns: True in the native Mac app (harness.desktop_host "native-macos"), whose
+#   workflows run the publisher-verified Claude Code and Codex of
+#   harness.subscription.native_claude / native_codex instead of the toolchains pins, and
+#   whose page installs components itself (harness.runtime.app_install).
+def native_mac() -> bool:
+    from harness import desktop_host
+
+    return desktop_host.kind() == desktop_host.NATIVE_MACOS
+
+
+# What the native Mac app's page says a missing component needs: its in-app install.
+_APP_INSTALL = "choose Install for it in Settings > System & storage > Tools on this Mac"
+
+
+# Returns: The Claude Code component of the native Mac app: native_claude's pinned version
+#   (SUPPORTED_VERSION), ready when native_claude.find() finds Anthropic's published build
+#   (sha256 and --version checked) in ~/.local/bin, Homebrew's prefixes or Haskap's data
+#   folder; installable from Anthropic's origin into the data folder (native_claude.install).
+def _native_claude() -> Component:
+    from harness.subscription import native_claude
+
+    version = native_claude.SUPPORTED_VERSION
+    name, feature = f"Claude Code {version}", "Using a Claude subscription or the GLM Coding Plan"
+    expected = native_claude.PUBLISHED_SHA256.get(platform.machine())
+    if not expected:
+        return Component("claude-code", name, False, feature, "unavailable",
+                         f"Not available on this Mac: Haskap has verified no Claude Code {version} "
+                         f"build for {platform.machine()}.", version=version)
+    found = native_claude.find()
+    if found is not None:
+        return Component("claude-code", name, False, feature, "ready", installable=True,
+                         version=version, binary_sha256=expected)
+    return Component("claude-code", name, False, feature, "missing",
+                     f"Not installed: Anthropic's published Claude Code {version} for macOS was not "
+                     "found in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin or Haskap's data "
+                     f"folder. To install it, {_APP_INSTALL}: Haskap downloads it from "
+                     "downloads.claude.ai and checks its size and sha256 (or install it with "
+                     "Anthropic's own installer). Then sign in to it in Terminal.",
+                     installable=True, version=version)
+
+
+# Returns: The Codex component of the native Mac app: native_codex's pinned version, ready
+#   when native_codex.find() finds the pinned executable (sha256 checked); installable from
+#   the npm registry into the data folder (native_codex.install) on Apple silicon only.
+def _native_codex() -> Component:
+    from harness.subscription import native_codex
+
+    version = native_codex.VERSION
+    name, feature = f"Codex {version}", "Using a ChatGPT plan"
+    if platform.machine() != "arm64":
+        return Component("codex", name, False, feature, "unavailable",
+                         f"Not available on this Mac: Haskap pins Codex {version} for Apple "
+                         "silicon only.", version=version)
+    if native_codex.find() is not None:
+        return Component("codex", name, False, feature, "ready", installable=True,
+                         version=version, binary_sha256=native_codex.BINARY_SHA256)
+    return Component("codex", name, False, feature, "missing",
+                     f"Not installed: to install it, {_APP_INSTALL}: Haskap downloads OpenAI's "
+                     f"npm package for Codex {version} and checks its SHA-512 and the "
+                     "executable's sha256.", installable=True, version=version)
 
 
 # Checks Claude Code beyond being installed.
@@ -364,6 +430,18 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
     fn = toolchain_install.INSTALLERS.get(cid)
     if fn is None:
         return False, f"{cid}: setup cannot install this"
+    if cid in ("claude-code", "codex") and native_mac():
+        # The native Mac app runs the publisher-verified CLIs of native_claude / native_codex.
+        from harness.subscription import native_claude, native_codex
+
+        fn = native_claude.install if cid == "claude-code" else native_codex.install
+        try:
+            return True, fn()
+        except toolchain_install.InstallError as exc:
+            return False, f"{cid}: {exc}"
+        except (OSError, urllib.error.URLError, subprocess.SubprocessError) as exc:
+            return False, (f"{cid}: the download or installation was interrupted "
+                           f"({type(exc).__name__}: {str(exc)[:200]}); try again")
     if cid == "claude-code":
         try:
             line = toolchain_install.install_claude_code(wait=wait)
@@ -374,12 +452,12 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
                            f"({type(exc).__name__}: {str(exc)[:200]}); run ./setup.sh again to "
                            "retry it")
         return _after_claude_code(line)
-    if cid in ("kimi-code", "pnpm", "cad"):
+    if cid in ("kimi-code", "pnpm", "cad", "writing"):
         from harness.runtime import toolchains
 
         if toolchains.node() is None:
             # The Kimi Code CLI and pnpm run on the pinned Node; the CAD tools'
-            # viewer is installed with its npm.
+            # viewer and Mermaid (writing) are installed with its npm.
             ok, line = install_component("node")
             if not ok:
                 return False, f"{cid}: needs Node first, which did not install ({line})"

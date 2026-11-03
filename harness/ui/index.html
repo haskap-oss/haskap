@@ -550,6 +550,7 @@ summary:hover{color:var(--ink)}
 .modal.signin a.button{display:inline-flex;align-items:center;text-decoration:none}
 .wz-parts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
 .wz-parts li{display:grid;grid-template-columns:16px auto 1fr;gap:6px;align-items:baseline}
+.wz-parts li .app-install{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
 /* The owner's setup and sign-in fields: a hint under the label's field, an
    error beside the field it is about, a Show/Hide beside a password. */
 .modal.signin .field .hint{font-size:13px;color:var(--dim);line-height:1.4}
@@ -2431,6 +2432,8 @@ async function showReady(){
       const ok = c.state === 'ready'; const li = el('li', ok ? 'ok' : c.required ? 'err' : 'opt');
       li.append(el('span', 'wz-mark', ok ? '✓' : '–'), el('b', null, c.name), el('span', 'dim',
         c.feature + (ok ? '' : c.detail ? '. ' + c.detail : '. Not installed')));
+      // The Mac app installs it from here (page/app_install.js); a Linux answer offers no control.
+      if (typeof appInstallable === 'function' && appInstallable(inst, c)) li.append(appInstallControl(c));
       ul.append(li);
     }
     s.body.append(el('h4', null, 'On this computer'), ul);

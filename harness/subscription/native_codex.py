@@ -108,21 +108,44 @@ def require_ready() -> None:
         raise RuntimeUnavailable(why)
 
 
-def installed() -> dict | None:
-    """Only exact publisher bytes; never execute a project/npm PATH wrapper."""
-    if not enabled() or platform.machine() != "arm64":
+# The in-app copy (``install``): <toolchains>/native-codex/<VERSION>/codex inside Haskap's
+# own data folder (``toolchains.install_root``), the last place ``find`` looks.
+def app_binary() -> Path:
+    from harness.runtime import toolchains
+
+    return toolchains.install_root() / "native-codex" / VERSION / "codex"
+
+
+# Returns: True when path and its folder are writable by their owner only and path's owner
+#   is this user; the in-app copy must pass this.
+def _private(path: Path) -> bool:
+    try:
+        info, parent = path.stat(), path.parent.stat()
+    except OSError:
+        return False
+    return (info.st_uid == os.getuid() and not info.st_mode & 0o022
+            and not parent.st_mode & 0o022)
+
+
+def find() -> dict | None:
+    """The publisher's exact bytes wherever installed, whether or not native workflows
+    are enabled here (the setup report shows it either way): the npm global installs
+    under Homebrew's two prefixes, then Haskap's in-app copy. Never a PATH wrapper."""
+    if sys.platform != "darwin" or platform.machine() != "arm64":
         return None
     from harness.runtime.toolchains import file_sha256
 
-    for prefix in (Path("/opt/homebrew"), Path("/usr/local")):
-        binary = (
-            prefix
-            / "lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"
-        )
+    app = app_binary()
+    for binary in [
+        prefix
+        / "lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"
+        for prefix in (Path("/opt/homebrew"), Path("/usr/local"))
+    ] + [app]:
         try:
             if (
                 binary.is_file()
                 and os.access(binary, os.X_OK)
+                and (binary != app or _private(binary))
                 and file_sha256(binary) == BINARY_SHA256
             ):
                 return {
@@ -135,6 +158,96 @@ def installed() -> dict | None:
         except OSError:
             continue
     return None
+
+
+def installed() -> dict | None:
+    """Only exact publisher bytes; never execute a project/npm PATH wrapper."""
+    if not enabled():
+        return None
+    return find()
+
+
+# Largest npm tarball and executable read (the 0.160.1 tarball is 134 MB, its codex
+# member 242 MB); anything larger is refused before it is hashed or kept.
+_PACKAGE_LIMIT = 400_000_000
+_MEMBER_LIMIT = 600_000_000
+
+
+def install() -> str:
+    """Install the pinned Codex VERSION for Apple silicon into Haskap's data folder.
+
+    For the native Mac app's in-app installer (harness.install.install_component).
+    The official npm platform tarball (PACKAGE_URL) is downloaded into a private
+    temporary folder beside the destination and its whole-file SHA-512 is compared
+    with PACKAGE_INTEGRITY before any member is read; then only PACKAGE_MEMBER, a
+    regular file, is copied out and must have BINARY_SHA256 before it is made
+    executable and renamed into place (``app_binary``). Nothing else from the
+    package is kept or run. No sudo, no sign-in, nothing outside the data folder.
+    Returns a line for the person. Raises toolchain_install.InstallError when
+    refused (not Apple silicon, digest or member mismatch); network and OSError
+    errors propagate.
+    """
+    import base64
+    import hashlib
+    import shutil
+    import tarfile
+    import tempfile
+    import urllib.request
+
+    from harness.runtime.toolchain_install import InstallError
+
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        raise InstallError(f"refused: Haskap pins Codex {VERSION} for Apple silicon Macs only "
+                           f"(this is {sys.platform} {platform.machine()}); nothing was downloaded")
+    found = find()
+    if found is not None:
+        return f"Codex {VERSION} is installed at {found['binary']}"
+    dest = app_binary()
+    dest.parent.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent.parent, prefix=".codex-") as tmp:
+        archive = Path(tmp) / Path(PACKAGE_URL).name
+        digest, got = hashlib.sha512(), 0
+        with urllib.request.urlopen(PACKAGE_URL, timeout=120) as resp, open(archive, "wb") as fh:
+            while chunk := resp.read(1 << 20):
+                got += len(chunk)
+                if got > _PACKAGE_LIMIT:
+                    raise InstallError("refused: the Codex package is larger than expected; "
+                                       "nothing was installed")
+                digest.update(chunk)
+                fh.write(chunk)
+        integrity = "sha512-" + base64.b64encode(digest.digest()).decode()
+        if integrity != PACKAGE_INTEGRITY:
+            raise InstallError(f"refused: {archive.name} has integrity {integrity}, not the "
+                               f"pinned {PACKAGE_INTEGRITY}; nothing was installed")
+        staged = Path(tmp) / VERSION
+        staged.mkdir(mode=0o700)
+        part = staged / "codex"
+        with tarfile.open(archive) as tar:
+            try:
+                member = tar.getmember(PACKAGE_MEMBER)
+            except KeyError:
+                member = None
+            if member is None or not member.isreg() or member.size > _MEMBER_LIMIT:
+                raise InstallError(f"refused: {archive.name} has no regular file "
+                                   f"{PACKAGE_MEMBER}; nothing was installed")
+            source = tar.extractfile(member)
+            binary_digest = hashlib.sha256()
+            with source, open(part, "wb") as fh:
+                while chunk := source.read(1 << 20):
+                    binary_digest.update(chunk)
+                    fh.write(chunk)
+        if binary_digest.hexdigest() != BINARY_SHA256:
+            raise InstallError(f"refused: {PACKAGE_MEMBER} has sha256 {binary_digest.hexdigest()}, "
+                               f"not the pinned {BINARY_SHA256}; nothing was installed")
+        part.chmod(0o755)
+        staged.chmod(0o755)
+        shutil.rmtree(dest.parent, ignore_errors=True)
+        staged.rename(dest.parent)
+    if find() is None:
+        shutil.rmtree(dest.parent, ignore_errors=True)
+        raise InstallError("refused: the installed Codex did not pass its checks; it was removed")
+    return (f"Codex {VERSION} installed at {dest} (npm package SHA-512 and the codex "
+            f"executable's sha256 {BINARY_SHA256} checked)")
 
 
 def command(

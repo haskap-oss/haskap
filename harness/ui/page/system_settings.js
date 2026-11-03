@@ -4,6 +4,7 @@
 // System & storage: the Library limit and summary, fixed offline checks and a confirmed removal helper.
 async function drawSystemSettings(page) {
   await drawStorageSettings(page);
+  if (typeof drawAppInstall === 'function') await drawAppInstall(page);   // the Mac app only (page/app_install.js)
   const checks = el('section', 'pcard'); checks.id = 'system-checks';
   checks.append(el('h3', null, 'Check your installation'),
     el('p', 'dim', 'Installation checks verify the files, dependencies and sandbox on the execution computer. They do not contact models or test your accounts.'));

@@ -13,8 +13,10 @@
 #     desktop/electron/main.cjs) starts, rebuilds, stops and recovers it.
 #   * "native-macos": the no-VM local Mac API (desktop/native-macos/runtime/launcher.py),
 #     which sets HASKAP_NATIVE_DESKTOP=1 and runs on darwin. HASKAP_NATIVE_WORKFLOWS is the
-#     launcher's verified capability decision (forced to "0" when its OS probe fails). It
-#     installs no Linux toolchains, has no rebuild and no owner recovery yet.
+#     launcher's verified capability decision (forced to "0" when its OS probe fails). Its
+#     page installs the pinned tools itself (Settings > System & storage > Tools on this Mac,
+#     harness.runtime.app_install, into the app's own data folder); it has no rebuild and no
+#     owner recovery yet.
 # Anything else (a checkout installed with ./setup.sh, the Linux Electron package's native
 # copy, tests) is no desktop host, and every caller keeps its Linux text unchanged. This
 # module only words messages; it never runs a command, decides access or relaxes a check.
@@ -33,7 +35,8 @@ _MENU = "the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"
 _ELECTRON_MENU = "the Haskap app’s Backend menu"
 
 # For each host, each action as a clause that follows "; " or starts a sentence (lower case
-# here). The native Mac runtime cannot install or recover yet: its clauses say so.
+# here). The native Mac runtime installs from its own page (harness.runtime.app_install) but
+# cannot rebuild or recover yet: its clauses say so.
 ACTIONS: dict[str, dict[str, str]] = {
     CONTAINER: {
         # Installs what is missing: a full (not Lightweight) rebuild runs the whole installer.
@@ -47,7 +50,7 @@ ACTIONS: dict[str, dict[str, str]] = {
         "stop": f"choose Stop backend… in {_MENU}",
     },
     NATIVE_MACOS: {
-        "install": "the no-VM Mac app cannot install it yet",
+        "install": "choose Install for it in Settings > System & storage > Tools on this Mac",
         "rebuild": "the no-VM Mac app cannot repair this yet; quit and reopen the Haskap app",
         "link": f"choose Start / reconnect in {_ELECTRON_MENU} for a fresh setup link",
         "recover": "owner recovery is not available in the no-VM Mac app yet",
@@ -68,7 +71,7 @@ NAMES: dict[str, dict[str, str]] = {
         "stop": "the app’s Stop backend… menu command",
     },
     NATIVE_MACOS: {
-        "install": "a later Haskap app update (the no-VM Mac app cannot install it yet)",
+        "install": "the Install button in Settings > System & storage > Tools on this Mac",
         "rebuild": "a later Haskap app update (the no-VM Mac app cannot repair it yet)",
         "link": "the app’s Start / reconnect menu command",
         "recover": "a later Haskap app update (owner recovery is not available in the no-VM "

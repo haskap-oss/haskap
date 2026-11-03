@@ -81,7 +81,7 @@ class NativeRouteTests(unittest.TestCase):
             handler._json(200, {'cards': [{'reason': linux}], 'error': 'run ./setup.sh link'})
             body = handler.response[1]
             self.assertNotIn('setup.sh', str(body), path)
-            self.assertIn('not available in the Mac app', body['cards'][0]['reason'])
+            self.assertIn('Tools on this Mac', body['cards'][0]['reason'])
 
     def test_conversation_and_run_records_are_never_rewritten(self):
         said = 'In my repo, run ./setup.sh install codex on this computer.'

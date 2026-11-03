@@ -36,6 +36,19 @@ test('Mac binary check: published bytes, safe ownership and mode, fixed candidat
   fs.chmodSync(claude,0o644);assert.equal(await ok(signin.PUBLISHED_SHA256.arm64),null,'not executable');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('the in-app installed copy in the data folder is the last candidate, with the same checks',async()=>{
+ const native=fs.readFileSync(path.join(root,'harness/subscription/native_claude.py'),'utf8');
+ assert(native.includes('toolchains.install_root() / "native-claude" / SUPPORTED_VERSION / "claude"'),'native_claude.app_binary matches');
+ assert.deepEqual(signin.APP_CANDIDATE,['toolchains','native-claude',signin.SUPPORTED_VERSION,'claude']);
+ const dir=scratch();try{
+  const data=path.join(dir,'backend-data'),bin=path.join(data,...signin.APP_CANDIDATE);fs.mkdirSync(path.dirname(bin),{recursive:true,mode:0o755});fs.writeFileSync(bin,'x',{mode:0o755});fs.chmodSync(bin,0o755);
+  const real=fs.realpathSync(bin),find=async(hash,extra={})=>signin.macClaudeBinary({home:path.join(dir,'home'),machine:'arm64',hash:async()=>hash,dataHome:data,...extra});
+  assert.equal(await find(signin.PUBLISHED_SHA256.arm64),real);
+  assert.equal(await signin.macClaudeBinary({home:path.join(dir,'home'),machine:'arm64',hash:async()=>signin.PUBLISHED_SHA256.arm64}),null,'not looked for without the data folder');
+  assert.equal(await find('0'.repeat(64)),null,'other bytes');
+  fs.chmodSync(bin,0o775);assert.equal(await find(signin.PUBLISHED_SHA256.arm64),null,'group-writable');
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('macOS opens Terminal.app with a private 0700 .command file and no AppleScript',async()=>{
  const tmp=scratch(),log=[];try{
   const result=await signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>"/Users/me/.local/bin/claude",spawnFn:fakeSpawn(log)});
