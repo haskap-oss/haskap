@@ -504,7 +504,8 @@ def on_path(env: dict[str, str]) -> dict[str, str]:
 # pnpm() (only with Node), uv: the pinned uv's whole folder, or else the uv found on PATH
 # as that one file, the CAD tools' folder when installed (harness.cad.runtime.bind), the
 # document readers' folder when installed (harness.documents.runtime.bind) and Haskap's own
-# git's folder when setup built one (harness.runtime.own_git).
+# git's folder when setup built one (harness.runtime.own_git), and on a Mac the verified
+# Google Chrome bundle (host_view.mac_chrome).
 # Codex, Claude Code and the Kimi Code CLI are never bound here.
 def bind(binds, pnpm_too: bool = False) -> None:
     n = node()
@@ -538,6 +539,15 @@ def bind(binds, pnpm_too: bool = False) -> None:
     git = own_git.binary()
     if git is not None:
         binds.add_ro(git.parent.parent)
+    # On a Mac, the signature-verified Google Chrome bundle, read-only (host_view.mac_chrome:
+    # the native sandbox's counterpart of Linux's /opt/google/chrome), so a tool started in the
+    # sandbox (Mermaid's Puppeteer, harness.writing.diagrams) can read and exec it. Linux shows
+    # Chrome through host_view.view instead; nothing changes there.
+    if is_darwin():
+        from harness.runtime import host_view
+
+        for app in host_view.mac_chrome():
+            binds.add_ro(app)
 
 
 # Returns declared against installed for node, codex, kimi_code, claude_code and pnpm

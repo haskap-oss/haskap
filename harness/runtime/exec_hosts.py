@@ -682,7 +682,8 @@ def describe(h: dict) -> dict:
 # ------------------------------------------------------------------ this computer
 
 # Returns the CAPABILITIES this computer has: bubblewrap when the sandbox is available,
-# git, python3 and docker on PATH, Google Chrome on PATH or at /opt/google/chrome/chrome,
+# git, python3 and docker on PATH, Google Chrome on PATH or at /opt/google/chrome/chrome
+# (on a Mac: only the signature-verified Chrome, toolchain_install.resolve_chrome_app),
 # the playwright package importable, Node from Haskap's toolchains, and the CAD tools and the
 # document readers when their preflights (harness.cad.runtime, harness.documents.runtime,
 # without starting them) say they are ready.
@@ -697,13 +698,20 @@ def local_capabilities() -> set[str]:
     for c in ("git", "python3", "docker"):
         if shutil.which(c):
             caps.add(c)
-    if any(shutil.which(p) or Path("/opt/google/chrome/chrome").exists()
-           for p in CAPABILITIES["chrome"]):
+    from harness.runtime import toolchains
+
+    if toolchains.is_darwin():
+        # A Mac: only a Chrome whose Developer ID signature, team, bundle id and notarization
+        # pass now (toolchain_install.resolve_chrome_app); never a google-chrome on PATH.
+        from harness.runtime import toolchain_install
+
+        if toolchain_install.resolve_chrome_executable() is not None:
+            caps.add("chrome")
+    elif any(shutil.which(p) or Path("/opt/google/chrome/chrome").exists()
+             for p in CAPABILITIES["chrome"]):
         caps.add("chrome")
     if importlib.util.find_spec("playwright") is not None:
         caps.add("playwright")
-    from harness.runtime import toolchains
-
     if toolchains.node():
         caps.add("node")
     from harness.cad import runtime as cad_runtime

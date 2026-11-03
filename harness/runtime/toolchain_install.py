@@ -373,7 +373,8 @@ def chrome_unavailable() -> str:
 
 
 # Returns the Chrome app folder installed under the toolchains on a Mac (verified at install,
-# marker equal to the declaration's digest), or None.
+# marker equal to the declaration's digest), or None. Not re-verified here: what runs Chrome
+# uses resolve_chrome_app, which checks the signature again.
 def chrome_app() -> Path | None:
     if not toolchains.is_darwin():
         return None
@@ -389,18 +390,86 @@ def chrome_app() -> Path | None:
     return app
 
 
-# Returns the Chrome executable inside chrome_app(), or None.
-def chrome_executable() -> Path | None:
-    app = chrome_app()
+# The system-wide Chrome a Mac may also use, only when it passes the same checks as the
+# toolchains' copy (the Mac counterpart of Linux accepting a system google-chrome).
+SYSTEM_CHROME_APP = Path("/Applications/Google Chrome.app")
+# Signature results of _verified_bundle, by bundle path: the identity of the files that change
+# with any update or re-signing (_bundle_key) plus the team and bundle id checked. Per process.
+_VERIFIED: dict[str, tuple] = {}
+
+
+# Returns what identifies an app bundle's current contents cheaply: (inode, size, mtime_ns,
+# ctime_ns) of its executable, Info.plist and CodeResources seal, or None when any is missing.
+def _bundle_key(app: Path, binary: str) -> tuple | None:
+    out = []
+    for rel in (binary, "Contents/Info.plist", "Contents/_CodeSignature/CodeResources"):
+        try:
+            st = os.stat(app / rel, follow_symlinks=False)
+        except OSError:
+            return None
+        out.append((st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return tuple(out)
+
+
+# Returns the real path of candidate when it is a Chrome bundle that passes
+# _check_mac_signature now (codesign --verify --strict --deep, the pinned team and bundle id,
+# spctl reporting a notarized Developer ID) and whose executable is a regular file inside it
+# (no link); else None. A pass is reused while _bundle_key and the pins are unchanged; a
+# failure is never cached.
+def _verified_bundle(candidate: Path, decl: dict) -> Path | None:
+    team, bundle, binary = decl.get("team_id"), decl.get("bundle_id"), decl.get("binary")
+    if not (team and bundle and binary):
+        return None
+    app = Path(os.path.realpath(candidate))
+    if app.suffix != ".app" or not app.is_dir():
+        return None
+    exe = app / binary
+    if (Path(os.path.realpath(exe)) != exe or not exe.is_file()
+            or not os.access(exe, os.X_OK)):
+        return None
+    key = _bundle_key(app, binary)
+    if key is None:
+        return None
+    if _VERIFIED.get(str(app)) == (key, team, bundle):
+        return app
+    _VERIFIED.pop(str(app), None)
+    try:
+        _check_mac_signature(app, team, bundle_id=bundle, is_app=True)
+    except (InstallError, OSError, subprocess.SubprocessError):
+        return None
+    if _bundle_key(app, binary) != key:      # changed while it was being checked
+        return None
+    _VERIFIED[str(app)] = (key, team, bundle)
+    return app
+
+
+# Returns the Google Chrome app bundle a Mac may run (its real path), or None: the toolchains'
+# copy (chrome_app: installed and marked from the pinned declaration), then SYSTEM_CHROME_APP,
+# each only when _verified_bundle accepts it against the declaration's team, bundle id and
+# executable. None off macOS and when no verifiable Chrome is declared for this Mac.
+def resolve_chrome_app() -> Path | None:
+    if not toolchains.is_darwin() or chrome_unavailable():
+        return None
+    decl = toolchains.declared().get("browser") or {}
+    for candidate in (chrome_app(), SYSTEM_CHROME_APP):
+        if candidate is not None and (app := _verified_bundle(candidate, decl)) is not None:
+            return app
+    return None
+
+
+# Returns the executable inside resolve_chrome_app(), or None.
+def resolve_chrome_executable() -> Path | None:
+    app = resolve_chrome_app()
     binary = (toolchains.declared().get("browser") or {}).get("binary")
     return app / binary if app and binary else None
 
 
-# Returns whether a verified Chrome is installed: on a Mac, the toolchains' copy; elsewhere
-# google-chrome or google-chrome-stable is on PATH or /opt/google/chrome/chrome exists.
+# Returns whether a usable verified Chrome is installed: on a Mac, one resolve_chrome_app
+# accepts (checked now, not only at install); elsewhere google-chrome or google-chrome-stable
+# is on PATH or /opt/google/chrome/chrome exists.
 def chrome_installed() -> bool:
     if toolchains.is_darwin():
-        return chrome_executable() is not None
+        return resolve_chrome_executable() is not None
     return bool(shutil.which("google-chrome") or shutil.which("google-chrome-stable")
                 or Path("/opt/google/chrome/chrome").exists())
 

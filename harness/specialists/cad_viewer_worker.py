@@ -50,11 +50,12 @@ def _say(obj: dict) -> None:
 # One viewer page: Chrome, the page and its configuration.
 class Viewer:
     # Inputs: cfg {"model": viewer data path, "tcv": three-cad-viewer dist folder, "out": scratch
-    #   folder for pictures, "size": [w, h]}.
+    #   folder for pictures, "size": [w, h], and on a Mac "chrome": the verified executable}.
     def __init__(self, cfg: dict):
         self.model, self.tcv = Path(cfg["model"]), Path(cfg["tcv"])
         self.out = Path(cfg["out"])
         self.size = [int(v) for v in cfg.get("size") or (960, 720)]
+        self.chrome = str(cfg.get("chrome") or "")
         self.refused: list[str] = []
         self.errors: list[str] = []
         self.n = 0
@@ -82,7 +83,10 @@ class Viewer:
         from playwright.sync_api import sync_playwright
 
         self.pw = sync_playwright().start()
-        self.browser = self.pw.chromium.launch(channel="chrome", headless=True, args=CHROME_ARGS,
+        # cfg["chrome"] (macOS only, cad_viewer._mac_chrome) is the signature-verified Chrome;
+        # elsewhere Playwright's "chrome" channel finds the installed Google Chrome.
+        where = ({"executable_path": self.chrome} if self.chrome else {"channel": "chrome"})
+        self.browser = self.pw.chromium.launch(**where, headless=True, args=CHROME_ARGS,
                                                timeout=60_000)
         w, h = self.size
         self.ctx = self.browser.new_context(viewport={"width": w, "height": h},

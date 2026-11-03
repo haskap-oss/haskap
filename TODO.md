@@ -4,6 +4,7 @@ The complete UI and desktop project is on `ui/glass-desktop`. Keep using this br
 
 ## Finish next
 
+- **Native macOS Chrome lookup (November 2, branch parity2/chrome, not pushed): lookup done; headless rendering inside Seatbelt does not work yet.** On a Mac, Chrome resolves only to a bundle that passes the installer's Developer ID checks at lookup time (codesign --strict --deep, team EQHXZ8M8AV, com.google.Chrome, spctl notarized): the toolchains copy first, then /Applications/Google Chrome.app; a google-chrome on PATH no longer counts. The capability check, Mermaid/Puppeteer, the CAD viewer (executable_path instead of Playwright's unverified channel lookup) and the run sandbox's single read-only bundle grant use it; Linux is unchanged. Verified here: a real Chrome 156 in /Applications and a scratch toolchains copy pass, a tampered copy is refused, and `--version` runs under the Seatbelt profile only with the grant. Not working yet: `--headless --dump-dom` with only that grant aborts (SIGABRT) inside the Seatbelt profile, so Puppeteer and the CAD viewer cannot render in the native sandbox until narrowly reviewed Mach-service grants are designed (none were added). Unverified: worker-UID routing's access to the bundle; the browser specialist stays refused on macOS.
 - **OpenRouter (October 29): shared connector implemented.** Settings has a
   separate OpenRouter card, authenticated key validation before public model
   discovery, 11 curated models and pinned conservative prices. The proxy

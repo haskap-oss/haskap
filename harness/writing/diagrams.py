@@ -72,7 +72,7 @@ def render(source: Path, *, out_dir: Path) -> dict:
     path = (str(node["home"] / "bin") + ":" if node is not None else "") + "/usr/local/bin:/usr/bin:/bin"
     from harness.runtime import toolchain_install
 
-    chrome = toolchain_install.chrome_executable() if toolchains.is_darwin() else None
+    chrome = toolchain_install.resolve_chrome_executable() if toolchains.is_darwin() else None
     environment = {"HOME": str(out_dir), "PATH": path,
                    "PUPPETEER_EXECUTABLE_PATH": str(chrome or "/usr/bin/google-chrome")}
     converter = shutil.which("ps2pdf", path=path) if kind == "dot" else None
