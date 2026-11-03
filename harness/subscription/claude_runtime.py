@@ -360,6 +360,9 @@ class ClaudeRuntime:
         self._credential = credential
         self.gate = None
         self.net: dict | None = None
+        # True when the GLM session runs under the Mac's Seatbelt Z.ai gate
+        # (``glm_macos``) instead of the Linux bubblewrap sandbox.
+        self.mac_glm = False
         self.instructions = instructions
         self.tools_socket, self.on_item = tools_socket, on_item
         # Called with each tool call as the model asks for it, before its result.
@@ -454,6 +457,9 @@ class ClaudeRuntime:
         if not bridge.is_file() or bridge.read_text() != BRIDGE.read_text():
             bridge.write_text(BRIDGE.read_text())
         self._bridge = bridge
+        if self.mac_glm:
+            from harness.subscription import glm_macos
+            glm_macos.prepare(self.profile)
         self.boundary = {"runtime": self.profile.route, "cli_version": found["version"],
                          "sandbox": "bwrap", "writable": str(cc.home(self.profile)),
                          "sockets": [str(self.tools_socket)] if self.tools_socket else [],
@@ -463,7 +469,13 @@ class ClaudeRuntime:
                          "subscription": self.auth.get("subscription", ""),
                          "mcp_command": ["python3", "-I", "mcp_bridge.py"] if self.tools_socket else []}
         from harness.subscription import native_claude
-        if native_claude.enabled():
+        if self.mac_glm:
+            # The GLM plan's key is Haskap's, granted to the one process; the CLI
+            # runs under a Seatbelt policy whose only network is the Z.ai gate.
+            self.boundary.update(sandbox="seatbelt", credential_owner="haskap-glm-key",
+                                 native_tools=False, gate=self.gate.url,
+                                 executable_sha256=cc.toolchains.file_sha256(Path(found["binary"])))
+        elif native_claude.enabled():
             self.boundary.update(sandbox="native-model-runtime", credential_owner="official-cli-keychain",
                                  native_tools=False, writable=None,
                                  executable_sha256=cc.toolchains.file_sha256(Path(found["binary"])))
@@ -493,18 +505,38 @@ class ClaudeRuntime:
 
     # What the GLM Coding Plan needs before a turn: the plan's key, and the sandbox's one
     # way out (an allow-list gate for Z.ai's host that admits only while the connection is
-    # on, or a local-only instance's stand-in). Nothing is sent.
+    # on, or a local-only instance's stand-in). On a Mac with native workflows the gate is
+    # ``macos_net.ZaiGate`` and the sandbox Seatbelt (``glm_macos``), started only when the
+    # native workflow sandbox is ready and the session's policy grants the gate alone.
+    # Nothing is sent.
     # Returns: The session's evidence (method, plan, key fingerprint).
-    # Errors: RuntimeUnavailable without a key.
+    # Errors: RuntimeUnavailable without a key, or on a Mac that is not ready or whose
+    #   policy would grant more than the gate.
     def _glm_start(self) -> dict:
         from harness.runtime import provider_keys
-        from harness.subscription import zai_gate
+        from harness.subscription import glm_macos, zai_gate
 
         if not self._credential:
             raise RuntimeUnavailable("no GLM Coding Plan key is saved: add it in Settings, Model "
                                      "providers")
         stand = cc.standin()
-        if stand is not None:
+        if glm_macos.applies():
+            from harness.subscription import native_claude
+
+            ok, why = glm_macos.readiness()
+            if not ok:
+                raise RuntimeUnavailable(why)
+            found = native_claude.verified()
+            gate = glm_macos.gate(self.profile)
+            sockets = [self.tools_socket] if self.tools_socket is not None else []
+            problems = glm_macos.problems(self.profile, gate, found, sockets)
+            if problems:
+                gate.close()
+                raise RuntimeUnavailable("the GLM Coding Plan's Seatbelt policy grants more than "
+                                         "the Z.ai gate, so it is not started: "
+                                         + "; ".join(problems))
+            self.gate, self.net, self.mac_glm = gate, None, True
+        elif stand is not None:
             self.net = stand
         else:
             from harness.runtime import switchgate
@@ -661,21 +693,12 @@ class ClaudeRuntime:
                      output_schema=output_schema, max_requests=max_requests, debug_file=debug,
                      # GLM models are not in Claude Code's effort table: their own default.
                      effort=None if self.glm else effort, search=self.search_tool)
-        sockets = [self.tools_socket] if self.tools_socket is not None else []
         try:
-            jailed = cc.jail_argv(argv, sockets=sockets, profile=self.profile, net=self.net,
-                                  workspace=self.workspace)
+            jailed, env = self._command(argv)
         except cc.Unavailable as exc:
             out.status, out.error = "failed", {"code": "haskapRuntimeUnavailable", "message": str(exc)}
             return out
         events: queue.Queue = queue.Queue()
-        # Z.ai documents the key as ANTHROPIC_AUTH_TOKEN. It is granted by name
-        # to this one process (whose sandbox has no tools and one way out), after
-        # the environment has been through the credential filter.
-        grant = {"ANTHROPIC_AUTH_TOKEN": self._credential} if self.glm else None
-        if grant is not None and self.search_tool:
-            # The same key, for the search server's header only (``glm_search_server``).
-            grant[GLM_SEARCH_KEY_ENV] = self._credential
         with self._plock:
             if self._cut:
                 out.status, out.error = "failed", {
@@ -683,15 +706,7 @@ class ClaudeRuntime:
                 return out
             self.proc = subprocess.Popen(
                 jailed, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                env=subprocess_env(cc.env(self.profile, net=self.net, **{
-                    **NO_FALLBACK, **output_env(), **self._search_env(),
-                    # The GLM Coding Plan's documented setup, its window as the
-                    # call's context strategy asks; on the Claude subscription
-                    # that strategy's documented settings (the 200K hold).
-                    **(glm_env(self.model, self.context) if self.glm else
-                       dict(self.context.settings) if self.context is not None else {})}),
-                                   harness_tools=False, grant=grant),
-                cwd=str(cc.work_dir(self.profile)), start_new_session=True)
+                env=env, cwd=str(cc.work_dir(self.profile)), start_new_session=True)
             proc = self.proc
         threading.Thread(target=self._read, args=(proc, events), daemon=True).start()
         threading.Thread(target=self._read_err, args=(proc,), daemon=True).start()
@@ -758,6 +773,40 @@ class ClaudeRuntime:
         finally:
             if debug is not None:
                 debug.unlink(missing_ok=True)
+
+    # One turn's command line and environment: Claude Code in its sandbox (bubblewrap on
+    # Linux, ``claude_code.jail_argv``; on a Mac's GLM session the Seatbelt policy whose
+    # only network is the Z.ai gate, ``glm_macos.command``), with the GLM key granted by
+    # name to that process alone.
+    # Returns: (argv, env).
+    # Errors: cc.Unavailable when the sandbox cannot be made or is refused.
+    def _command(self, argv: list[str]) -> tuple[list[str], dict[str, str]]:
+        sockets = [self.tools_socket] if self.tools_socket is not None else []
+        # Z.ai documents the key as ANTHROPIC_AUTH_TOKEN. It is granted by name
+        # to this one process (whose sandbox has no tools and one way out), after
+        # the environment has been through the credential filter.
+        grant = {"ANTHROPIC_AUTH_TOKEN": self._credential} if self.glm else None
+        if grant is not None and self.search_tool:
+            # The same key, for the search server's header only (``glm_search_server``).
+            grant[GLM_SEARCH_KEY_ENV] = self._credential
+        extra = {**NO_FALLBACK, **output_env(), **self._search_env(),
+                 # The GLM Coding Plan's documented setup, its window as the
+                 # call's context strategy asks; on the Claude subscription
+                 # that strategy's documented settings (the 200K hold).
+                 **(glm_env(self.model, self.context) if self.glm else
+                    dict(self.context.settings) if self.context is not None else {})}
+        if self.mac_glm:
+            from harness.subscription import glm_macos
+            # The gate as every proxy and the CLI's temp directory in its own.
+            extra.update(glm_macos.environment(self.profile, self.gate))
+        env = subprocess_env(cc.env(self.profile, net=self.net, **extra),
+                             harness_tools=False, grant=grant)
+        if self.mac_glm:
+            from harness.subscription import glm_macos
+            return glm_macos.command(argv, profile=self.profile, the_gate=self.gate,
+                                     sockets=sockets, env=env), env
+        return cc.jail_argv(argv, sockets=sockets, profile=self.profile, net=self.net,
+                            workspace=self.workspace), env
 
     # Queues each JSON line of the process's output; None at its end.
     def _read(self, proc: subprocess.Popen, events: queue.Queue) -> None:

@@ -16,6 +16,7 @@ import functools
 import ipaddress
 import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -279,9 +280,22 @@ def command(
     denied=(),
     trusted_outer=False,
     listeners=(),
+    carry=(),
 ):
+    """The supervised confined command line.
+
+    ``carry`` names variables of the supervisor's own environment that a child
+    (never a trusted outer worker, which keeps its whole environment) is given
+    beside the fixed untrusted set: an explicit grant by name, as on Linux, for
+    a launch that needs its configuration and credential (the GLM Coding Plan's
+    Claude Code). Only names are on the command line, never values; proxy
+    variables are never carried (they keep their loopback-only validation).
+    """
     if not argv:
         raise ValueError("no confined command")
+    names = carried_names(carry)
+    if names and trusted_outer:
+        raise ValueError("a trusted outer worker keeps its environment; nothing to carry")
     policy = profile(
         writable,
         readable=readable,
@@ -303,7 +317,7 @@ def command(
         str(HERE),
         "--supervise",
         str(parent),
-        "outer" if trusted_outer else "child",
+        "outer" if trusted_outer else ("child:" + ",".join(names) if names else "child"),
         policy,
         "--",
         *map(str, argv),
@@ -332,7 +346,22 @@ def sandbox_denies(pid, operation, path=None):
     )
 
 
-def supervise(parent, policy, argv, *, trusted_outer=False):
+_CARRY_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+_PROXY_NAMES = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY"}
+
+
+def carried_names(names):
+    """Validated, sorted, unique variable names a confined child may carry."""
+    out = []
+    for name in names:
+        name = str(name)
+        if not _CARRY_NAME.fullmatch(name) or name.upper() in _PROXY_NAMES:
+            raise ValueError("unsupported carried environment name: " + name)
+        out.append(name)
+    return sorted(set(out))
+
+
+def supervise(parent, policy, argv, *, trusted_outer=False, carry=()):
     # Before applying policy, start a separate group. Child policy denies
     # setsid/setpgid and outside signalling, so descendants cannot leave it.
     if parent and os.getppid() != parent:
@@ -347,6 +376,10 @@ def supervise(parent, policy, argv, *, trusted_outer=False):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     env = from_env if trusted_outer else module.untrusted_environment(from_env)
+    if not trusted_outer:
+        for name in carried_names(carry):
+            if name in from_env:
+                env[name] = from_env[name]
     if not trusted_outer:
         for name in module.PROXY_ENV:
             value = from_env.get(name)
@@ -604,12 +637,19 @@ def probe():
 
 if __name__ == "__main__":
     if len(sys.argv) > 6 and sys.argv[1] == "--supervise" and sys.argv[5] == "--":
+        mode = sys.argv[3]
+        carried = ()
+        if mode.startswith("child:"):
+            carried = tuple(mode[len("child:"):].split(","))
+        elif mode not in ("child", "outer"):
+            raise SystemExit(126)
         raise SystemExit(
             supervise(
                 int(sys.argv[2]),
                 sys.argv[4],
                 sys.argv[6:],
-                trusted_outer=sys.argv[3] == "outer",
+                trusted_outer=mode == "outer",
+                carry=carried,
             )
         )
     raise SystemExit(126)
