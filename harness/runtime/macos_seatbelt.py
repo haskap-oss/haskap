@@ -138,6 +138,54 @@ def _path(path):
     return "(subpath " + json.dumps(_real(path)) + ")"
 
 
+XCODE_SELECT_LINK = "/private/var/db/xcode_select_link"
+XCODE_LICENSE_PREFS = "/Library/Preferences/com.apple.dt.Xcode.plist"
+COMMAND_LINE_TOOLS = "/Library/Developer/CommandLineTools"
+
+
+def _developer_root(value):
+    """The readable root for one developer-directory setting, or None.
+
+    Only the two shapes Apple's tool selector accepts are granted: the
+    Command Line Tools folder, or an Xcode bundle (named as ``X.app`` or
+    ``X.app/Contents/Developer``), granted as the whole read-only bundle.
+    Anything else (a home folder, ``/``) is ignored rather than widened.
+    """
+    if not value or not os.path.isabs(value) or "\x00" in value:
+        return None
+    real = os.path.realpath(value)
+    if real == COMMAND_LINE_TOOLS:
+        return real
+    bundle = Path(real)
+    if bundle.parts[-2:] == ("Contents", "Developer"):
+        bundle = bundle.parents[1]
+    if bundle.suffix == ".app" and len(bundle.parts) > 2 and (bundle / "Contents" / "Developer").is_dir():
+        return str(bundle)
+    return None
+
+
+def developer_readable():
+    """The active Apple developer tools: what /usr/bin's xcrun shims load.
+
+    /usr/bin/git, clang, make and friends are shims: libxcrun (inside the
+    active developer directory) resolves DEVELOPER_DIR, else the
+    ``xcode-select -s`` link, else Command Line Tools, and dyld loads it from
+    there. On a Mac with Xcode selected (GitHub's runners, many developers)
+    that is /Applications/Xcode*.app, so Command Line Tools alone is not
+    enough. Xcode's shim also reads the system license-acceptance record.
+    """
+    settings = [os.environ.get("DEVELOPER_DIR", "")]
+    try:
+        settings.append(os.readlink(XCODE_SELECT_LINK))
+    except OSError:
+        pass
+    settings.append(COMMAND_LINE_TOOLS)
+    roots = [r for r in map(_developer_root, settings) if r]
+    if any(r != COMMAND_LINE_TOOLS for r in roots):
+        roots.append(XCODE_LICENSE_PREFS)
+    return list(dict.fromkeys(roots))
+
+
 def default_readable():
     """Fixed OS/toolchain places; never all of HOME, /tmp, or app data."""
     paths = [
@@ -146,7 +194,7 @@ def default_readable():
         "/bin",
         "/sbin",
         "/Library/Apple",
-        "/Library/Developer/CommandLineTools",
+        *developer_readable(),
         "/private/etc/ssl",
         "/private/etc/hosts",
         "/private/etc/resolv.conf",

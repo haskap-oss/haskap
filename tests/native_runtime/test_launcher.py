@@ -1,7 +1,9 @@
 """Native API runtime entry points: real prerequisites, no VM or safety bypass."""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -118,11 +120,15 @@ class NativeLauncherTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
 
     def test_existing_non_native_environment_is_refused(self):
+        # argparse reports the refusal on stderr; capture it so a passing run
+        # does not print a scary "error:" line into the CI log.
         with tempfile.TemporaryDirectory() as temp, patch.object(bootstrap.shutil, "which", return_value="/usr/bin/uv"), \
-                patch.object(bootstrap.subprocess, "run") as run:
+                patch.object(bootstrap.subprocess, "run") as run, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
             with self.assertRaises(SystemExit):
                 bootstrap.main(["--install", "--environment", temp])
             run.assert_not_called()
+        self.assertIn("refusing an existing environment without a Haskap Native marker", err.getvalue())
 
 
 if __name__ == "__main__":

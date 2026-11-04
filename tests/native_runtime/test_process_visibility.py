@@ -177,6 +177,56 @@ class ProcessVisibility(unittest.TestCase):
             self.assertTrue(done.stdout.strip(), argv)
 
 
+class DeveloperToolsGrant(unittest.TestCase):
+    """The /usr/bin xcrun shims can load the active developer directory, and nothing wider."""
+
+    def setUp(self):
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bundle = self.tmp / "Xcode_26.6.app"
+        (self.bundle / "Contents" / "Developer" / "usr" / "lib").mkdir(parents=True)
+        self.link = self.tmp / "xcode_select_link"
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+
+    def roots(self, developer_dir=None, selected=None):
+        if selected is not None:
+            self.link.symlink_to(selected)
+        env = {k: v for k, v in os.environ.items() if k != "DEVELOPER_DIR"}
+        if developer_dir is not None:
+            env["DEVELOPER_DIR"] = str(developer_dir)
+        with patch.object(macos_seatbelt, "XCODE_SELECT_LINK", str(self.link)), \
+                patch.dict(os.environ, env, clear=True):
+            return macos_seatbelt.developer_readable()
+
+    def test_selected_xcode_grants_its_bundle_and_license_record(self):
+        roots = self.roots(selected=self.bundle / "Contents" / "Developer")
+        self.assertEqual(roots, [str(self.bundle), macos_seatbelt.COMMAND_LINE_TOOLS,
+                                 macos_seatbelt.XCODE_LICENSE_PREFS])
+
+    def test_developer_dir_names_the_bundle_either_way(self):
+        for value in (self.bundle, self.bundle / "Contents" / "Developer"):
+            self.assertEqual(self.roots(developer_dir=value)[0], str(self.bundle))
+
+    def test_command_line_tools_only_by_default(self):
+        self.assertEqual(self.roots(), [macos_seatbelt.COMMAND_LINE_TOOLS])
+        self.assertEqual(self.roots(selected=macos_seatbelt.COMMAND_LINE_TOOLS),
+                         [macos_seatbelt.COMMAND_LINE_TOOLS])
+
+    def test_other_developer_dirs_are_ignored_not_widened(self):
+        fake = self.tmp / "Fake.app"
+        fake.mkdir()
+        for value in (self.home, "/", self.tmp, fake, "relative/Xcode.app", self.bundle / "Contents"):
+            self.assertEqual(self.roots(developer_dir=value), [macos_seatbelt.COMMAND_LINE_TOOLS], value)
+
+    def test_profile_reads_the_selected_bundle_but_not_home(self):
+        self.link.symlink_to(self.bundle / "Contents" / "Developer")
+        with patch.object(macos_seatbelt, "XCODE_SELECT_LINK", str(self.link)):
+            policy = macos_seatbelt.profile([self.tmp / "home" / "work"] if False else [self.home / "w"])
+        self.assertIn(f'(allow file-read* (subpath "{self.bundle}"))', policy.splitlines())
+        self.assertNotIn(f'(subpath "{self.home}")', policy)
+
+
 class WorkerLauncherPolicy(unittest.TestCase):
     """The optional helper's launcher refuses a child policy without the rules."""
 
