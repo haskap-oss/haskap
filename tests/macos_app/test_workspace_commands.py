@@ -78,3 +78,23 @@ class ClaudeSignInScriptTests(unittest.TestCase):
         body = source.split("@objc func claudeSignIn()")[1].split("@objc func copyInstall")[0]
         self.assertNotIn("evaluateJavaScript", body)
         self.assertNotIn("web.url", body)
+
+
+class ScriptNavigationPolicyTests(unittest.TestCase):
+    """Source-level pins: outside sites never load in the web view; script-started ones need a confirmation."""
+    def body(self):
+        source = (Path(__file__).resolve().parents[2] / "desktop/macos/HaskapApp.swift").read_text()
+        return source.split("decidePolicyFor action: WKNavigationAction")[1].split("func webView(_ webView: WKWebView, createWebViewWith")[0]
+
+    def test_script_navigation_asks_before_opening_and_is_always_cancelled(self):
+        body = self.body()
+        self.assertIn("isScriptExternalNavigation(url, mainFrame: action.targetFrame?.isMainFrame ?? false", body)
+        self.assertIn("askToOpenExternally(url)", body)
+        self.assertTrue(body.rstrip().endswith("decisionHandler(.cancel)\n    }") or "decisionHandler(.cancel)" in body.split("askToOpenExternally")[1])
+        # the non-click branch must not call NSWorkspace directly
+        self.assertNotIn("NSWorkspace", body.split("else if action.navigationType != .linkActivated")[1].split("\n")[0])
+
+    @unittest.skipUnless(os.environ.get("HASKAP_MAC_TEST_EXECUTABLE"), "requires a built Mac executable")
+    def test_compiled_self_test_covers_the_policy(self):
+        out = subprocess.check_output([str(Path(os.environ["HASKAP_MAC_TEST_EXECUTABLE"]).resolve()), "--self-test"], text=True)
+        self.assertIn("checks passed", out)

@@ -68,7 +68,7 @@ function executionState(line){
 // Stdout only: stderr may carry private diagnostics and is dropped.
 function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180000}={}){
   const command=python||pythonFor();
-  const args=[path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root',root];
+  const args=['-I',path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root',root];
   return new Promise((resolve,reject)=>{
     let output='',settled=false;
     const child=spawnProcess(command,args,{cwd:root,env:cleanEnvironment(),shell:false,stdio:['ignore','pipe','pipe']});
@@ -97,7 +97,7 @@ class LocalBackend {
     if(this.child&&!this.child.killed&&this.child.exitCode===null&&this.url)return Promise.resolve(this.url);
     if(this.child)return Promise.reject(Error('Local backend is already starting or stopping.'));
     const command=this.python||pythonFor();
-    const args=[path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
+    const args=['-I',path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
     return new Promise((resolve,reject)=>{
       const child=this.spawnProcess(command,args,{cwd:root,env:cleanEnvironment(),shell:false,stdio:['ignore','pipe','pipe']});
       this.child=child;let pending='',settled=false;

@@ -388,7 +388,25 @@ import WebKit
         if url.scheme == "blob" { decisionHandler(action.shouldPerformDownload ? .download : .allow); return }
         if let base = bootURL, url.scheme == "http", url.host == "127.0.0.1", url.port == base.port { decisionHandler(action.shouldPerformDownload ? .download : .allow); return }
         if action.navigationType == .linkActivated, ["https", "http"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+        else if action.navigationType != .linkActivated, HaskapApp.isScriptExternalNavigation(url, mainFrame: action.targetFrame?.isMainFrame ?? false) { askToOpenExternally(url) }
         decisionHandler(.cancel)
+    }
+    /// A top-level navigation that page script started (not a click) to an outside http(s) site. Never loaded in the web view.
+    static func isScriptExternalNavigation(_ url: URL, mainFrame: Bool) -> Bool {
+        mainFrame && ["https", "http"].contains(url.scheme ?? "") && url.host != nil
+    }
+    /// Script, not the user, started this navigation, so the browser opens only after the user confirms. Shows the host only (the URL may carry secrets).
+    var externalPromptOpen = false
+    func askToOpenExternally(_ url: URL) {
+        guard !externalPromptOpen else { return }
+        externalPromptOpen = true
+        let alert = NSAlert(); alert.messageText = "Open this site in your browser?"
+        alert.informativeText = "The page asked to open " + (url.host ?? "an outside site") + ". Haskap never shows outside sites inside its own window."
+        alert.addButton(withTitle: "Open in Browser"); alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] result in
+            self?.externalPromptOpen = false
+            if result == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+        }
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url {
@@ -481,6 +499,10 @@ import WebKit
             precondition(HaskapApp.workspaceScript("settings")?.contains("#nav-settings") == true)
             precondition(HaskapApp.workspaceScript("home")?.contains("#brand-home") == true)
             precondition(HaskapApp.workspaceScript("shell") == nil)
+            precondition(HaskapApp.isScriptExternalNavigation(URL(string: "https://evil.example/x")!, mainFrame: true))
+            precondition(!HaskapApp.isScriptExternalNavigation(URL(string: "https://evil.example/x")!, mainFrame: false))
+            precondition(!HaskapApp.isScriptExternalNavigation(URL(string: "file:///tmp/a")!, mainFrame: true))
+            precondition(!HaskapApp.isScriptExternalNavigation(URL(string: "javascript:alert(1)")!, mainFrame: true))
             let longLog = String(repeating: "old build output\n", count: 20_000) + "latest failure\n"
             let keptLog = HaskapApp.retainedLog(longLog)
             precondition(keptLog.utf16.count <= 200_000 && keptLog.hasSuffix("latest failure\n"))

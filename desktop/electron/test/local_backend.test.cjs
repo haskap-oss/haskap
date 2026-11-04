@@ -29,7 +29,7 @@ test('local process has no VM environment or inherited Python injection',()=>{
 });
 test('real launcher uses explicit data/source paths and readiness, never a shell',async()=>{
  const f=fixture(),ready=f.backend.start('/source','/native/data');
- assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],path.posix.join('/source','desktop','native-macos','runtime','launcher.py'));
+ assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],'-I');assert.equal(f.args[1],path.posix.join('/source','desktop','native-macos','runtime','launcher.py'));
  assert(f.args.includes('/native/data'));assert(f.args.includes('8765'));assert(!f.args.includes('lima'));
  f.child.stderr.emit('data',Buffer.from('private diagnostic token'));
  f.child.stdout.emit('data',Buffer.from(JSON.stringify(record).slice(0,25)));
@@ -60,7 +60,7 @@ test('doctor runs the real launcher probe report read-only, never a shell or a b
  const runs=[];const spawnProcess=(command,args,options)=>{const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.kill=()=>{child.killed=true;};runs.push({command,args,options,child});return child;};
  const out=[];const pending=doctor('/source',{spawnProcess,python:'/fixture/python',onOutput:t=>out.push(t)});
  const run=runs[0];assert.equal(run.command,'/fixture/python');assert.equal(run.options.shell,false);
- assert.deepEqual(run.args,[path.posix.join('/source','desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root','/source']);
+ assert.deepEqual(run.args,['-I',path.posix.join('/source','desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root','/source']);
  assert(!run.args.includes('--serve'));assert.equal(run.options.env.HASKAP_NATIVE_WORKFLOWS,undefined);
  run.child.stderr.emit('data',Buffer.from('private diagnostic'));run.child.stdout.emit('data',Buffer.from('READINESS\n  [--]  process arguments and environment  readable by any same-user process\nNOT READY: 2 blocking item(s), marked [--] above.\n'));run.child.emit('close',0);
  const text=await pending;assert.match(text,/NOT READY/);assert(!text.includes('private diagnostic'));assert.equal(out.join(''),text);
