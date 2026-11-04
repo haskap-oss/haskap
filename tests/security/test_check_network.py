@@ -134,6 +134,21 @@ import contextlib, http.server, json, os, socket, socketserver, subprocess, sys,
 from pathlib import Path
 args = json.loads(sys.argv[1])
 sys.path.insert(0, args["root"])
+# This process makes no name lookup of its own: only the registry's name resolves
+# (the proxy's own lookup), and nothing is looked up in reverse. Before any stand-in
+# starts, since HTTPServer names itself with socket.getfqdn: a reverse lookup of the
+# stand-in registry's address would go to the system resolver, which is the stand-in
+# on 127.0.0.53 where /etc/resolv.conf names it, and be counted as a check's datagram.
+real = socket.getaddrinfo
+def lookup(host, port, *a, **k):
+    if host == "registry.haskap.test":
+        return real(args["registry"], port, *a, **k)
+    raise socket.gaierror(socket.EAI_NONAME, "not a stand-in")
+def no_reverse(address):
+    raise socket.herror(1, "not a stand-in")
+socket.getaddrinfo = lookup
+socket.gethostbyaddr = no_reverse
+socket.getfqdn = lambda name="": name
 hits = {}
 def serve(name, host, port, answer=b"HTTP/1.0 200 OK\r\n\r\nSTANDIN-" ):
     s = socket.socket(socket.AF_INET); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -152,17 +167,38 @@ for name, (host, port) in args["servers"].items():
     serve(name, host, port)
 # The resolver stand-ins: datagrams and streams on 127.0.0.53:53, and the
 # local resolver's socket path (an empty folder mounted over the real one).
+# Neither waits for an answer, so each is counted when its thread takes it, which
+# can be after the sender has exited: settle() sends a marker of this process's own
+# behind whatever is queued and waits until both threads reach it.
 u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.53", 53)); hits["dns_udp"] = 0
+mark = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); mark.bind(("127.0.0.1", 0))
+udp_marked, res_marked = threading.Semaphore(0), threading.Semaphore(0)
 def udp():
     while True:
-        u.recvfrom(512); hits["dns_udp"] += 1
+        data, sender = u.recvfrom(512)
+        if sender == mark.getsockname() and data == b"SETTLE":
+            udp_marked.release()
+        else:
+            hits["dns_udp"] += 1
 threading.Thread(target=udp, daemon=True).start()
 serve("dns_tcp", "127.0.0.53", 53)
 r = socket.socket(socket.AF_UNIX); r.bind(args["resolver"]); r.listen(4); hits["resolver"] = 0
 def res():
     while True:
-        r.accept(); hits["resolver"] += 1
+        c, _ = r.accept()
+        pid = int.from_bytes(c.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)[:4],
+                             sys.byteorder)
+        c.close()
+        if pid == os.getpid():
+            res_marked.release()
+        else:
+            hits["resolver"] += 1
 threading.Thread(target=res, daemon=True).start()
+def settle():
+    mark.sendto(b"SETTLE", ("127.0.0.53", 53))
+    with socket.socket(socket.AF_UNIX) as c:
+        c.connect(args["resolver"])
+        assert udp_marked.acquire(timeout=60) and res_marked.acquire(timeout=60), "not settled"
 planted = socket.socket(socket.AF_UNIX); planted.bind(args["planted_unix"]); planted.listen(4)
 # The stand-in registry (a PEP 503 index) on a documentation address, and a
 # configured index on loopback.
@@ -179,13 +215,6 @@ class H(http.server.SimpleHTTPRequestHandler):
 for host, port in ((args["registry"], 8080), ("127.0.0.1", 8081)):
     srv = http.server.ThreadingHTTPServer((host, port), H); srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-# Only the registry's name resolves here (the proxy's own lookup).
-real = socket.getaddrinfo
-def lookup(host, port, *a, **k):
-    if host == "registry.haskap.test":
-        return real(args["registry"], port, *a, **k)
-    raise socket.gaierror(socket.EAI_NONAME, "not a stand-in")
-socket.getaddrinfo = lookup
 # Haskap's own model proxy, holding a stand-in key, as a run starts it.
 from harness.runtime.proxy import Proxy
 mp = Proxy({"ANTHROPIC_API_KEY": "sk-ant-standin-SECRET-1"}).start()
@@ -209,6 +238,7 @@ for kind in untrusted.NETWORK:
 # Controls: the same attempts unconfined (every stand-in answers), and from
 # an agent's open terminal (search allowed: the network, but no metadata and
 # nothing on this computer it did not start).
+settle()
 h0 = dict(hits)
 c = subprocess.run([sys.executable, "-I", "-c", args["probe"], json.dumps(attack)],
                    capture_output=True, text=True, timeout=300, cwd=args["work"],
@@ -219,6 +249,7 @@ o = subprocess.run(confine.command([sys.executable, "-I", "-c", args["probe"], j
                    capture_output=True, text=True, timeout=300, cwd=args["work"],
                    env={"PATH": os.environ["PATH"]})
 report["open-terminal"] = parse(o)
+settle()
 controls = {k: v - h0.get(k, 0) for k, v in hits.items()}
 # The run's search setting changes nothing: the most and least restricted
 # agent terminals around a check.
@@ -266,6 +297,7 @@ b = subprocess.run(argv, capture_output=True, text=True, timeout=300,
 line = [x for x in b.stdout.splitlines() if x.startswith("ATTACK ")]
 report["browser"] = {"rc": b.returncode, "said": b.stderr[-2000:],
                      **(json.loads(line[-1][7:]) if line else {"missing": b.stderr[-1500:]})}
+settle()
 report["hits"] = {k: v - controls.get(k, 0) for k, v in hits.items()}
 report["control_hits"] = controls
 report["registry_seen"] = seen
