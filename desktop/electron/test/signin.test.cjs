@@ -3,6 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const signin=require('../signin.cjs');
 const root=path.join(__dirname,'..','..','..');
 function fakeSpawn(log,{code=0}={}){return(command,args,options)=>{log.push({command,args,options});const child=new EventEmitter();child.unref=()=>{};setImmediate(()=>child.emit('exit',code));return child;};}
+const posixOnly={skip:process.platform==='win32'&&'macOS-only path: POSIX file modes and ownership do not exist on Windows'};
 function scratch(){return fs.mkdtempSync(path.join(os.tmpdir(),'haskap-signin-test-'));}
 
 test('the command and binary data equal what the Python side shows and verifies',()=>{
@@ -24,7 +25,7 @@ test('the Mac script runs only the verified binary with the fixed arguments and 
  assert(text.startsWith('#!/bin/bash\n'));assert(text.includes("'/Users/me/.local/bin/claude' auth login --claudeai\n"));
  assert(text.includes("rm -rf -- '/var/folders/x/haskap-signin-abc'"));assert(!/docker|sudo|curl|eval/.test(text));
 });
-test('Mac binary check: published bytes, safe ownership and mode, fixed candidates only',async()=>{
+test('Mac binary check: published bytes, safe ownership and mode, fixed candidates only',posixOnly,async()=>{
  const dir=scratch();try{
   const bin=path.join(dir,'.local/bin');fs.mkdirSync(bin,{recursive:true});const claude=path.join(bin,'claude');fs.writeFileSync(claude,'x',{mode:0o755});fs.chmodSync(claude,0o755);
   const real=fs.realpathSync(claude),ok=async(hash,extra={})=>signin.macClaudeBinary({home:dir,machine:'arm64',hash:async()=>hash,...extra});
@@ -36,7 +37,7 @@ test('Mac binary check: published bytes, safe ownership and mode, fixed candidat
   fs.chmodSync(claude,0o644);assert.equal(await ok(signin.PUBLISHED_SHA256.arm64),null,'not executable');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('the in-app installed copy in the data folder is the last candidate, with the same checks',async()=>{
+test('the in-app installed copy in the data folder is the last candidate, with the same checks',posixOnly,async()=>{
  const native=fs.readFileSync(path.join(root,'harness/subscription/native_claude.py'),'utf8');
  assert(native.includes('toolchains.install_root() / "native-claude" / SUPPORTED_VERSION / "claude"'),'native_claude.app_binary matches');
  assert.deepEqual(signin.APP_CANDIDATE,['toolchains','native-claude',signin.SUPPORTED_VERSION,'claude']);
@@ -49,7 +50,7 @@ test('the in-app installed copy in the data folder is the last candidate, with t
   fs.chmodSync(bin,0o775);assert.equal(await find(signin.PUBLISHED_SHA256.arm64),null,'group-writable');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('macOS opens Terminal.app with a private 0700 .command file and no AppleScript',async()=>{
+test('macOS opens Terminal.app with a private 0700 .command file and no AppleScript',posixOnly,async()=>{
  const tmp=scratch(),log=[];try{
   const result=await signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>"/Users/me/.local/bin/claude",spawnFn:fakeSpawn(log)});
   assert.equal(log.length,1);assert.equal(log[0].command,'/usr/bin/open');assert.deepEqual(log[0].args,['-a','Terminal',result.file]);assert.equal(log[0].options.shell,false);

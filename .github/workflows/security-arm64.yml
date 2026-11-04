@@ -59,7 +59,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Allow unprivileged user namespaces (the sandbox needs them)
         run: |
           uname -a
@@ -129,9 +129,13 @@ jobs:
             grep -E '^(FAILED|ERROR) |[0-9]+ (passed|failed)' "$RUNNER_TEMP/out/suite.log" | tail -60 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      # Test logs only, kept briefly; a full artifact quota must not turn a passing
+      # suite red (the suite step above still fails the job on its own).
+      - uses: actions/upload-artifact@v5
         if: always()
+        continue-on-error: true
         with:
+          retention-days: 3
           name: security-${{ matrix.place }}-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/out/*.xml
