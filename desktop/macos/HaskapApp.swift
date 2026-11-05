@@ -87,6 +87,7 @@ import WebKit
         let backend = addMenu("Runtime")
         for (title, action) in [("Start / Reconnect", #selector(start)), ("Startup Log", #selector(showLog)),
             ("Stop Backend and VM…", #selector(stopBackend)), ("Rebuild Backend…", #selector(rebuildBackend)),
+            ("Owner Recovery", #selector(recoverOwner)), ("Sign in to Claude in Terminal…", #selector(claudeSignIn)),
             ("Copy Prerequisite Command", #selector(copyInstall))] {
             command(backend, title, action, target: self)
         }
@@ -125,7 +126,7 @@ import WebKit
     @objc func openHome() { workspaceCommand("home") }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if [#selector(newConversation), #selector(openSettings), #selector(openHome)].contains(item.action) { return workspaceAvailable() }
-        if [#selector(start), #selector(stopBackend), #selector(rebuildBackend)].contains(item.action) { return process == nil }
+        if [#selector(start), #selector(stopBackend), #selector(rebuildBackend), #selector(recoverOwner)].contains(item.action) { return process == nil }
         return true
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -167,6 +168,48 @@ import WebKit
             ? "Ready to start. No account or model calls occur until you configure Haskap."
             : "Install the prerequisites once in Terminal, then return here:\n\n" + install + "\n\nMissing: " + missing.joined(separator: ", ")
     }
+    // Claude Code's own sign-in, in the person's Terminal, so the command need not be copied
+    // from the page. It is the command harness/subscription/claude_signin.py shows for the
+    // Lima VM (desktop_terminal_command); nothing is relayed through Haskap, and the person
+    // pastes Anthropic's code at Claude Code's own prompt. Fixed text only: nothing from
+    // the page, the VM or the environment is placed in the script. `open` with Terminal's
+    // URL needs no Automation permission, unlike Terminal's AppleScript `do script`.
+    static func claudeSignInScript(directory: String) -> String {
+        let quoted = "'" + directory.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return """
+        #!/bin/bash
+        export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        cleanup() { rm -rf -- \(quoted); }
+        trap cleanup EXIT
+        echo "Haskap: signing in to Claude with Claude Code's own sign-in, inside Haskap's VM."
+        echo "Paste the code Anthropic's page shows at Claude Code's prompt here, not into Haskap."
+        echo
+        LIMA_HOME="$HOME/Library/Application Support/Haskap/lima" limactl shell haskap -- sudo docker exec -it haskap-desktop /opt/haskap/.venv/bin/python /opt/haskap/desktop/entrypoint.py claude-signin
+        status=$?
+        echo; echo "Finished (exit $status). You can close this window and return to Haskap."
+        exit "$status"
+
+        """
+    }
+    @objc func claudeSignIn() {
+        do {
+            let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                appropriateFor: FileManager.default.temporaryDirectory, create: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            let file = directory.appendingPathComponent("Claude sign-in.command")
+            try Self.claudeSignInScript(directory: directory.path).write(to: file, atomically: false, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+            guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+                try? FileManager.default.removeItem(at: directory)
+                status.stringValue = "Terminal.app was not found."; return
+            }
+            NSWorkspace.shared.open([file], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+                guard let error = error else { return }
+                try? FileManager.default.removeItem(at: directory)
+                DispatchQueue.main.async { self?.status.stringValue = "Could not open Terminal: " + error.localizedDescription }
+            }
+        } catch { status.stringValue = "Could not prepare the Claude sign-in: " + error.localizedDescription }
+    }
     @objc func copyInstall() {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(install, forType: .string)
         status.stringValue = "Copied. Open Terminal, paste and run the command, then click Start Haskap. Homebrew is required; installation is not run automatically."
@@ -185,6 +228,14 @@ import WebKit
         alert.beginSheetModal(for: window) { result in
             if result == .alertFirstButtonReturn { self.run("stop-vm") }
         }
+    }
+    // The in-app replacement for `./setup.sh recover-owner`: the running backend prints a
+    // recovery link (#setup=...) that receive() picks up and the window opens. Nothing is
+    // started; a stopped backend reports that in the startup log.
+    @objc func recoverOwner() {
+        guard process == nil else { showLog(); return }
+        status.stringValue = "Opening an owner recovery link. It sets a new password after a code emailed to the owner's address. Start Haskap first if it is stopped."
+        run("recover-owner")
     }
     @objc func rebuildBackend() {
         guard process == nil else { showLog(); return }
@@ -337,7 +388,25 @@ import WebKit
         if url.scheme == "blob" { decisionHandler(action.shouldPerformDownload ? .download : .allow); return }
         if let base = bootURL, url.scheme == "http", url.host == "127.0.0.1", url.port == base.port { decisionHandler(action.shouldPerformDownload ? .download : .allow); return }
         if action.navigationType == .linkActivated, ["https", "http"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+        else if action.navigationType != .linkActivated, HaskapApp.isScriptExternalNavigation(url, mainFrame: action.targetFrame?.isMainFrame ?? false) { askToOpenExternally(url) }
         decisionHandler(.cancel)
+    }
+    /// A top-level navigation that page script started (not a click) to an outside http(s) site. Never loaded in the web view.
+    static func isScriptExternalNavigation(_ url: URL, mainFrame: Bool) -> Bool {
+        mainFrame && ["https", "http"].contains(url.scheme ?? "") && url.host != nil
+    }
+    /// Script, not the user, started this navigation, so the browser opens only after the user confirms. Shows the host only (the URL may carry secrets).
+    var externalPromptOpen = false
+    func askToOpenExternally(_ url: URL) {
+        guard !externalPromptOpen else { return }
+        externalPromptOpen = true
+        let alert = NSAlert(); alert.messageText = "Open this site in your browser?"
+        alert.informativeText = "The page asked to open " + (url.host ?? "an outside site") + ". Haskap never shows outside sites inside its own window."
+        alert.addButton(withTitle: "Open in Browser"); alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] result in
+            self?.externalPromptOpen = false
+            if result == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+        }
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url {
@@ -417,6 +486,9 @@ import WebKit
             guard let script = HaskapApp.workspaceScript(CommandLine.arguments[2]) else { exit(2) }
             print(script); return
         }
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--signin-script" {
+            print(HaskapApp.claudeSignInScript(directory: CommandLine.arguments[2])); return
+        }
         if CommandLine.arguments.contains("--self-test") {
             let accepted = ["http://127.0.0.1:8765/", "http://127.0.0.1:8765/#setup=private"]
             let rejected = ["https://evil.example/", "http://127.0.0.1:80/", "http://user@127.0.0.1:8765/", "http://127.0.0.1:8765/?token=x", "http://127.0.0.1:8765/path", "file:///tmp/index.html"]
@@ -427,6 +499,10 @@ import WebKit
             precondition(HaskapApp.workspaceScript("settings")?.contains("#nav-settings") == true)
             precondition(HaskapApp.workspaceScript("home")?.contains("#brand-home") == true)
             precondition(HaskapApp.workspaceScript("shell") == nil)
+            precondition(HaskapApp.isScriptExternalNavigation(URL(string: "https://evil.example/x")!, mainFrame: true))
+            precondition(!HaskapApp.isScriptExternalNavigation(URL(string: "https://evil.example/x")!, mainFrame: false))
+            precondition(!HaskapApp.isScriptExternalNavigation(URL(string: "file:///tmp/a")!, mainFrame: true))
+            precondition(!HaskapApp.isScriptExternalNavigation(URL(string: "javascript:alert(1)")!, mainFrame: true))
             let longLog = String(repeating: "old build output\n", count: 20_000) + "latest failure\n"
             let keptLog = HaskapApp.retainedLog(longLog)
             precondition(keptLog.utf16.count <= 200_000 && keptLog.hasSuffix("latest failure\n"))

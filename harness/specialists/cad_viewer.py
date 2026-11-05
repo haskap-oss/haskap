@@ -98,12 +98,45 @@ def _runtime_places() -> list[Path]:
     return list(dict.fromkeys([Path(rt.home), py.parent.parent, py.resolve().parent.parent, *base]))
 
 
+# Returns whether this computer has Google Chrome: on a Mac only a signature-verified one
+# (harness.runtime.toolchain_install.resolve_chrome_app), never a google-chrome on PATH;
+# elsewhere google-chrome or google-chrome-stable on PATH, as before.
+def _chrome_here() -> bool:
+    from harness.runtime import toolchains
+
+    if toolchains.is_darwin():
+        from harness.runtime import toolchain_install
+
+        return toolchain_install.resolve_chrome_executable() is not None
+    return any(shutil.which(c) for c in ("google-chrome", "google-chrome-stable"))
+
+
+# On a Mac, names the signature-verified Chrome in the viewer's cfg ("chrome": its executable,
+#   which the worker launches instead of Playwright's "chrome" channel, so the unverified
+#   /Applications lookup Playwright would make is never used).
+# Returns: The places the viewer's sandbox must read for it (the verified bundle only,
+#   host_view.mac_chrome); () off macOS, where cfg is left as it was.
+# Errors: ViewerError when no Chrome on this Mac passes the checks.
+def _mac_chrome(cfg: dict) -> tuple[Path, ...]:
+    from harness.runtime import host_view, toolchain_install, toolchains
+
+    if not toolchains.is_darwin():
+        return ()
+    exe = toolchain_install.resolve_chrome_executable()
+    places = host_view.mac_chrome()
+    if exe is None or not places:
+        raise ViewerError("Needs Google Chrome on this computer (one that passes its Developer "
+                          "ID signature and notarization checks)")
+    cfg["chrome"] = str(exe)
+    return places
+
+
 # Says what this computer lacks for a model review: [] when it has everything.
 def missing() -> list[str]:
     out = []
     if cad_python() is None or viewer_assets() is None:
         out.append(NEEDS_CAD)
-    if not any(shutil.which(c) for c in ("google-chrome", "google-chrome-stable")):
+    if not _chrome_here():
         out.append("Needs Google Chrome on this computer")
     with contextlib.suppress(ImportError):
         import playwright  # noqa: F401
@@ -130,22 +163,30 @@ def _environment(base: dict[str, str], scratch: Path, token: str,
 class Worker:
     # Starts argv confined (no network; writable: its scratch folder only; not readable: _hidden,
     #   except scratch and readable beneath them), with HOME and TMPDIR in its scratch folder, and
-    #   waits for its first line.
+    #   waits for its first line. chrome (macOS: the viewer, "webgl") gives its policy the Chrome tool
+    #   grants (macos_seatbelt.chrome_rules) once confine_check.chrome_problems is empty.
     # Errors: ViewerError when it cannot be confined, does not start, or says it is not ready.
     def __init__(self, name: str, argv: list[str], scratch: Path, base_env: dict | None = None,
-                 readable: list[Path] | tuple = (), tmpdir: Path | None = None):
+                 readable: list[Path] | tuple = (), tmpdir: Path | None = None,
+                 chrome: bool | str = False):
         from harness.runtime import confine_check, run_control
 
         self.name, self.scratch = name, scratch
         try:
             confine_check.require_confined("check")
+            # On a Mac, a worker that starts Chrome gets the Chrome tool policy
+            # (macos_seatbelt.chrome_rules), only after its controls pass.
+            found = (confine_check.chrome_problems(webgl=chrome == "webgl") if chrome
+                     else [])
+            if found:
+                raise confine_check.ConfinementRefused("check", found)
         except Exception as exc:  # nothing starts unconfined
             raise ViewerError(f"the {name} cannot be confined here: {exc}") from exc
         self.token = secrets.token_hex(12)
         with open(scratch / "stderr.txt", "w") as err:
             self.proc = subprocess.Popen(
                 confine.command(argv, [scratch], net=confine.NONE, parent=os.getpid(),
-                                hidden=_hidden(),
+                                hidden=_hidden(), chrome=chrome,
                                 # confine itself loads harness/runtime once it is confined.
                                 readable=[scratch, Path(confine.__file__).parent, *readable]),
                 cwd=str(scratch),
@@ -301,12 +342,15 @@ class Review:
             scratch = self.work / "viewer"
             scratch.mkdir(exist_ok=True)
             cfg = {"model": str(data), "tcv": str(tcv), "out": str(scratch), "size": list(self.size)}
+            chrome_places = _mac_chrome(cfg)
             self.viewer = Worker("model viewer", [sys.executable, "-I", str(VIEWER_WORKER),
                                                   json.dumps(cfg)], scratch,
                                  base_env={"PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1"},
                                  readable=[self.work, harness_root(), Path(sys.prefix),
-                                           Path(sys.base_prefix).resolve(), tcv],
-                                 tmpdir=self._short(scratch))
+                                           Path(sys.base_prefix).resolve(), tcv, *chrome_places],
+                                 tmpdir=self._short(scratch),
+                                 # WebGL (SwiftShader) needs IOSurface besides Chrome's grants.
+                                 chrome="webgl" if chrome_places else False)
         return self.viewer
 
     # Returns: a short name for folder (a link in the system's /tmp) when its path is too long for

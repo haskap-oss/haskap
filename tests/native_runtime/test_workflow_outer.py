@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -212,6 +213,8 @@ Path(output).write_text(json.dumps({'code':result.returncode,'out':result.stdout
         _, problems = macos_seatbelt.probe()
         if problems:
             self.skipTest("native workflow acceptance unavailable: " + "; ".join(problems))
+        if importlib.util.find_spec("openhands") is None:
+            self.skipTest("run with the project's Python environment (missing: openhands)")
         binds = sandbox.Binds()
         sandbox.add_interpreter(binds)
         binds.add_ro(Path(__file__).resolve().parents[2])

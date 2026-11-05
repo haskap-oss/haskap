@@ -15,9 +15,12 @@
 # run sandboxes), so the OAuth credential and the server token stay there. Its own
 # sandbox: bubblewrap with an empty home, host system files read-only and only that
 # directory read-write; it binds 127.0.0.1, never with ``--dangerous-bypass-auth``,
-# telemetry off. Its own token: rotated before each start (``kimi web rotate-token``),
+# telemetry off. On a Mac (harness.subscription.kimi_macos) a Seatbelt policy instead,
+# whose only network is the Kimi host allow-list gate, and the server binds nothing:
+# Haskap makes its 127.0.0.1 listener and hands it over. Its own token: rotated before each start (``kimi web rotate-token``),
 # read from the CLI's file per request and sent only when the connection's server side
-# belongs to the process Haskap started (``_owned_by``, through ``/proc``). One
+# belongs to the process Haskap started (``_owned_by``, through ``/proc``; on macOS
+# libproc's socket tables, harness.runtime.macos_sockets). One
 # instance: started on demand under a lock, recorded with its pid, start time, boot id
 # and port, reused by this user's Haskap processes, stopped when idle (``IDLE_SECONDS``)
 # or when its starting process exits; only the recorded process is ever signalled
@@ -93,7 +96,8 @@ def _dirs() -> tuple[Path, Path, Path]:
     root.mkdir(parents=True, exist_ok=True)
     os.chmod(root, 0o700)
     out = (cli_home(), root / "home", root / "work")
-    for d in out:
+    # On a Mac the CLI's temp directory is in here too (kimi_macos.tmp_dir).
+    for d in (*out, *([root / "tmp"] if sys.platform == "darwin" else [])):
         d.mkdir(parents=True, exist_ok=True)
         os.chmod(d, 0o700)
     return out
@@ -305,6 +309,11 @@ def _env(home: Path, **extra: str) -> dict[str, str]:
             env.update({k: v for k, v in os.environ.items() if k.startswith(STANDIN_PREFIX)})
         env.update(HTTP_PROXY="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9",
                    ALL_PROXY="http://127.0.0.1:9", NO_PROXY="127.0.0.1,localhost")
+    if sys.platform == "darwin":
+        # Its temp directory and the Kimi gate as its proxy (none in a local-only process).
+        from harness.subscription import kimi_macos
+
+        env.update(kimi_macos.environment())
     from harness.runtime.run_env import subprocess_env
 
     return subprocess_env({**env, **extra}, harness_tools=False)
@@ -326,11 +335,21 @@ def _refuse_outside_standins() -> None:
 # ``argv`` in a bubblewrap sandbox of its own: an empty home, host system places
 # read-only, ``ro`` paths read-only, only Haskap's Kimi directory and ``sockets``
 # read-write. It shares the network (it signs in and calls Kimi) and dies with its
-# parent thread.
-# Returns: The command, checked by ``confine_check.jailed``.
-# Errors: ServerError ``unavailable`` without bwrap; through ``jailed``.
+# parent thread. On macOS: kimi_macos.jail_argv's Seatbelt policy (the Kimi gate as the
+# only network, none without ``network``; ``listener`` is (descriptor, port) of the
+# server's inherited loopback listener). Linux ignores ``listener`` and ``network``.
+# Returns: The command, checked by ``confine_check.jailed`` (on macOS by
+#   ``macos_net.verify_profile``).
+# Errors: ServerError ``unavailable`` without bwrap, or on macOS while its sandbox is not
+#   ready; through ``jailed``.
 def jail_argv(argv: list[str], *, ro: list[Path], home: Path, workdir: Path,
-              sockets: list[Path] = ()) -> list[str]:
+              sockets: list[Path] = (), listener: tuple[int, int] | None = None,
+              network: bool = True) -> list[str]:
+    if sys.platform == "darwin":
+        from harness.subscription import kimi_macos
+
+        return kimi_macos.jail_argv(argv, ro=ro, home=home, workdir=workdir, sockets=sockets,
+                                    listener=listener, network=network)
     bwrap = shutil.which("bwrap")
     if not bwrap:
         raise ServerError("unavailable", "Bubblewrap (bwrap) is not installed, so the Kimi Code "
@@ -371,9 +390,11 @@ def cli_argv(found: dict, *args: str) -> tuple[list[str], list[Path]]:
             [Path(found["node_home"]), Path(found["home"])])
 
 
-# A process's start time (/proc/<pid>/stat field 22), so a reused pid is not taken for
-# ours; "" when gone.
+# A process's start time (/proc/<pid>/stat field 22; on macOS libproc's, through
+# run_control.proc_stat), so a reused pid is not taken for ours; "" when gone.
 def _start_time(pid: int) -> str:
+    if sys.platform == "darwin":
+        return str((run_control.proc_stat(pid) or {}).get("start") or "")
     try:
         raw = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
@@ -381,9 +402,16 @@ def _start_time(pid: int) -> str:
     return raw.rsplit(")", 1)[-1].split()[19] if ")" in raw else ""
 
 
-# Every process's children by parent pid, read from ``/proc``.
+# Every process's children by parent pid, read from ``/proc`` (on macOS from libproc's
+# process table, macos_process.table).
 def _children() -> dict[int, list[int]]:
     out: dict[int, list[int]] = {}
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+
+        for pid, row in macos_process.table().items():
+            out.setdefault(int(row["ppid"]), []).append(pid)
+        return out
     for d in os.listdir("/proc"):
         if not d.isdigit():
             continue
@@ -425,8 +453,13 @@ def _inodes(pids: set[int]) -> set[int]:
     return found
 
 
-# Loopback ports a process of ``pid``'s tree listens on.
+# Loopback ports a process of ``pid``'s tree listens on (on macOS from libproc's
+# socket tables, harness.runtime.macos_sockets, in place of /proc/net).
 def listening_ports(pid: int) -> list[int]:
+    if sys.platform == "darwin":
+        from harness.runtime import macos_sockets
+
+        return macos_sockets.listening_ports(tree(pid))
     from harness.providers.kimi_usage import _proc_address
 
     mine = _inodes(tree(pid))
@@ -450,9 +483,20 @@ def listening_ports(pid: int) -> list[int]:
 # started (or one below it), waiting up to 2 s for it to be accepted.
 # Returns: "" when it does; otherwise why the token is not sent.
 def _owned_by(sock, pid: int) -> str:
+    port = sock.getpeername()[1]
+    if sys.platform == "darwin":
+        # libproc's socket tables in place of /proc/net and /proc/<pid>/fd.
+        from harness.runtime import macos_sockets
+
+        found = macos_sockets.owner_problem(sock, lambda: tree(pid))
+        if found == "not_found":
+            return f"Haskap could not tell which program answered on port {port}, so nothing was sent."
+        if found:
+            return (f"Another program answered on port {port}, not the Kimi Code CLI Haskap "
+                    "started, so nothing was sent.")
+        return ""
     from harness.providers.kimi_usage import _accepted_inode
 
-    port = sock.getpeername()[1]
     deadline = time.monotonic() + 2.0
     inode = _accepted_inode(port, sock.getsockname()[1])
     while not inode and time.monotonic() < deadline:
@@ -504,8 +548,11 @@ def _save_record(rec: dict) -> None:
     _write_private(kimi_code_runtime_path(), rec)
 
 
-# A process's state letter from ``/proc/<pid>/stat``, or "" when gone.
+# A process's state letter from ``/proc/<pid>/stat`` (on macOS run_control.proc_stat's),
+# or "" when gone.
 def _state_of(pid: int) -> str:
+    if sys.platform == "darwin":
+        return str((run_control.proc_stat(pid) or {}).get("state") or "")
     try:
         raw = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
@@ -547,10 +594,11 @@ def _rotate(found: dict, home: Path, workdir: Path) -> None:
     argv, ro = cli_argv(found, "web", "rotate-token")
     from harness.runtime.run_env import subprocess_env
 
-    proc = subprocess.run(jail_argv(argv, ro=ro, home=home, workdir=workdir),
+    # No network: it only writes the token file.
+    proc = subprocess.run(jail_argv(argv, ro=ro, home=home, workdir=workdir, network=False),
                           env=subprocess_env(_env(home), harness_tools=False),
                           capture_output=True, text=True, timeout=60, check=False,
-                          stdin=subprocess.DEVNULL)
+                          stdin=subprocess.DEVNULL, cwd=workdir)
     # The token is printed; it is not read from here, and never logged.
     if proc.returncode != 0 or not (cli_home() / "server.token").is_file():
         raise ServerError("start_failed", "The Kimi Code CLI could not make a server token.",
@@ -572,16 +620,38 @@ def _start() -> dict:
     cli, home, workdir = _dirs()
     prepare_home()
     _rotate(found, home, workdir)
-    argv, ro = cli_argv(found, "web", "--no-open", "--port", str(_free_port()))
     del cli
-    log = (kimi_code_home() / "server.log").open("ab")
-    os.chmod(kimi_code_home() / "server.log", 0o600)
-    # Its output carries the token in its banner: it goes to Haskap's own
-    # private log file only, never to Haskap's output or records.
-    proc = _spawn(jail_argv(argv, ro=ro, home=home, workdir=workdir), env=_env(home),
-                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
-                  start_new_session=True)
-    log.close()
+    lsock, extra, spawn_kw = None, {}, {}
+    if sys.platform == "darwin":
+        # Haskap's own 127.0.0.1 listener, handed to the server (kimi_macos): its policy
+        # allows no bind, so the server cannot listen anywhere else.
+        from harness.subscription import kimi_macos
+
+        lsock = kimi_macos.listener()
+        argv, ro = cli_argv(found, "web", "--no-open", "--port", str(lsock.getsockname()[1]))
+        if not found.get("standin"):
+            argv = kimi_macos.with_preload(argv)
+        extra = kimi_macos.listener_env(lsock)
+        spawn_kw = {"pass_fds": (lsock.fileno(),)}
+    else:
+        argv, ro = cli_argv(found, "web", "--no-open", "--port", str(_free_port()))
+    log = None
+    try:
+        jailed = jail_argv(argv, ro=ro, home=home, workdir=workdir,
+                           listener=(lsock.fileno(), lsock.getsockname()[1]) if lsock else None)
+        log = (kimi_code_home() / "server.log").open("ab")
+        os.chmod(kimi_code_home() / "server.log", 0o600)
+        # Its output carries the token in its banner: it goes to Haskap's own
+        # private log file only, never to Haskap's output or records.
+        proc = _spawn(jailed, env=_env(home, **extra), stdin=subprocess.DEVNULL,
+                      stdout=subprocess.DEVNULL, stderr=log, start_new_session=True,
+                      cwd=str(workdir), **spawn_kw)
+    finally:
+        if log is not None:
+            log.close()
+        if lsock is not None:
+            # The server holds the listener now; Haskap keeps no copy.
+            lsock.close()
     # Its identity, read while it cannot have been reaped (nothing has waited for it).
     own = {"pid": proc.pid, "start_time": _start_time(proc.pid), "boot": run_control.boot_id()}
     _owned[str(proc.pid)] = proc

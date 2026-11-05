@@ -69,6 +69,22 @@ ETC = (
 ETC_NETWORK = (("resolv.conf", "the DNS resolver"),)
 RESOLVER = ("/run/systemd/resolve",)
 CHROME = ("/opt/google/chrome",)
+
+
+# Returns the macOS counterpart of CHROME for the native (Seatbelt) sandbox: the real path of
+# the Google Chrome app bundle that toolchain_install.resolve_chrome_app verifies now (Google's
+# Developer ID signature, team, bundle id, notarization), shown read-only as that one subtree;
+# () off macOS or when no Chrome passes, so an unverified Chrome is never shown. Nothing of
+# Linux's view (view, CHROME) changes.
+def mac_chrome() -> tuple[Path, ...]:
+    from harness.runtime import toolchain_install, toolchains
+
+    if not toolchains.is_darwin():
+        return ()
+    app = toolchain_install.resolve_chrome_app()
+    return (app,) if app is not None else ()
+
+
 # Written for the sandbox (``identity_files``), not the host's.
 IDENTITY = ("passwd", "group")
 

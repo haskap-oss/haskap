@@ -16,6 +16,13 @@
 # The destination is removed just before the rename, so an interruption at that moment
 # leaves nothing, and the next run installs it again. The URLs come from the YAML file;
 # this module does not require https.
+# macOS (Apple Silicon and Intel): Node, Codex and Claude Code install from their darwin-arm64
+# or darwin-x64 pins with the same checks; a toolchain with no pin for this Mac is refused
+# before any download, with the reason. Google Chrome installs on a Mac from Google's universal
+# disk image, taken only when the image and the copied app carry Google's Developer ID
+# signature (team EQHXZ8M8AV) and pass notarization (install_chrome); the writing tools install
+# Tectonic (release digest) and Mermaid (npm lockfile) there, and on Apple Silicon Graphviz,
+# built from its pinned source with Kitware's sha256- and signature-checked CMake.
 # Google Chrome (Debian or Ubuntu, x86_64 or aarch64): Google's signing key must have the pinned
 # fingerprint, gpgv must report a valid signature by that primary key on the repository's
 # InRelease, the package list must match the signed index's sha256, and the .deb must match
@@ -52,6 +59,17 @@ def _refuse(message: str):
     raise InstallError(message)
 
 
+# Refuses a declaration that cannot be installed on this machine (toolchains.unavailable: on
+# macOS, one with no darwin-arm64/darwin-x64 pin, or one whose block says why), before any
+# download, so a Linux artifact is never fetched for a Mac.
+# Errors: InstallError naming the toolchain and the reason.
+def _require_pin(name: str, decl: dict) -> None:
+    why = toolchains.unavailable(decl)
+    if why:
+        _refuse(f"refused: {name} cannot be installed on this {toolchains.platform_tag()} "
+                f"computer: {why}; nothing was downloaded")
+
+
 # Installs the pinned Node from its declared URL unless node() already reports it installed.
 # Returns: A line for the person (already installed, or installed with sha256 checked).
 # Errors: InstallError when the tarball's sha256 is not the pinned one (nothing unpacked);
@@ -64,6 +82,7 @@ def install_node() -> str:
     node_decl = toolchains.declared().get("node") or {}
     if toolchains.node():
         return f"Node {node_decl['version']} is installed at {toolchains.node_home(node_decl)}"
+    _require_pin("Node", node_decl)
     dest = toolchains.install_root() / toolchains.node_home(node_decl).name
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
@@ -86,6 +105,40 @@ def install_node() -> str:
     return f"Node {node_decl['version']} installed at {dest} (sha256 checked)"
 
 
+# Installs the pinned uv (on Linux ./setup.sh does this itself; the Mac has no setup.sh) unless
+# pinned_uv() already reports it.
+# Returns: A line for the person.
+# Errors: InstallError when no uv is pinned for this machine, the archive's sha256 is not the
+# pinned one (nothing unpacked) or it does not hold the declared binary; network, tarfile and
+# OSError errors propagate.
+# Side effects: Downloads into a temporary directory under install_root(), unpacks it with the
+# data filter, writes the marker with the pinned sha256 and renames it to uv_home_dir()'s name.
+def install_uv() -> str:
+    decl = toolchains.declared().get("uv") or {}
+    found = toolchains.pinned_uv()
+    if found is not None:
+        return f"uv {decl['version']} is installed at {found}"
+    _require_pin("uv", decl)
+    dest = toolchains.install_root() / toolchains.uv_home_dir(decl).name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / Path(decl["url"]).name
+        with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+        got = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if got != decl["sha256"]:
+            _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned {decl['sha256']}")
+        unpacked = Path(tmp) / "unpacked"
+        with tarfile.open(archive) as tar:
+            tar.extractall(unpacked, filter="data")
+        if not (unpacked / decl["binary"]).is_file():
+            _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        unpacked.rename(dest)
+    return f"uv {decl['version']} installed at {dest} (sha256 checked)"
+
+
 # Installs the pinned Codex package from its declared URL unless codex() already reports it.
 # Returns: A line for the person.
 # Errors: Through _install_package.
@@ -94,6 +147,7 @@ def install_codex() -> str:
     decl = toolchains.declared().get("codex") or {}
     if toolchains.codex():
         return f"Codex {decl['version']} is installed at {toolchains.codex_home_dir(decl)}"
+    _require_pin("Codex", decl)
     dest = toolchains.install_root() / toolchains.codex_home_dir(decl).name
     _install_package(decl, dest)
     return f"Codex {decl['version']} installed at {dest} (sha512 and sha256 checked)"
@@ -115,6 +169,7 @@ def install_claude_code(wait: float = 0) -> str:
     if found and (check is None or check["ok"] is not False):
         return (f"Claude Code {decl['version']} is installed at {found['home']}"
                 + (" (its binary matches the pinned sha256)" if check and check["ok"] else ""))
+    _require_pin("Claude Code", decl)
     dest = toolchains.install_root() / toolchains.claude_code_home_dir(decl).name
     _wait_for_claude_code(wait, only=dest if dest.exists() else None)
     _install_package(decl, dest)
@@ -308,10 +363,208 @@ def install_kimi_code() -> str:
 
 # ------------------------------------------------------------------ Google Chrome
 
-# Returns whether google-chrome or google-chrome-stable is on PATH or /opt/google/chrome/chrome exists.
+# Returns why setup installs no Chrome on this computer ("" where it can): on macOS, the
+# reason config/toolchains.yaml's browser darwin block gives when it declares none.
+def chrome_unavailable() -> str:
+    if not toolchains.is_darwin():
+        return ""
+    decl = toolchains.declared().get("browser") or {}
+    return toolchains.unavailable(decl) or ("" if decl.get("url") else
+                                            "no verifiable Chrome is pinned for macOS")
+
+
+# Returns the Chrome app folder installed under the toolchains on a Mac (verified at install,
+# marker equal to the declaration's digest), or None. Not re-verified here: what runs Chrome
+# uses resolve_chrome_app, which checks the signature again.
+def chrome_app() -> Path | None:
+    if not toolchains.is_darwin():
+        return None
+    decl = toolchains.declared().get("browser") or {}
+    home = toolchains.install_root() / f"chrome-{toolchains.platform_tag()}"
+    try:
+        marker = (home / toolchains.MARKER).read_text().strip()
+    except OSError:
+        return None
+    app = home / str(decl.get("app") or "Google Chrome.app")
+    if marker != _chrome_marker(decl) or not (app / str(decl.get("binary") or "")).is_file():
+        return None
+    return app
+
+
+# The system-wide Chrome a Mac may also use, only when it passes the same checks as the
+# toolchains' copy (the Mac counterpart of Linux accepting a system google-chrome).
+SYSTEM_CHROME_APP = Path("/Applications/Google Chrome.app")
+# Signature results of _verified_bundle, by bundle path: the identity of the files that change
+# with any update or re-signing (_bundle_key) plus the team and bundle id checked. Per process.
+_VERIFIED: dict[str, tuple] = {}
+
+
+# Returns what identifies an app bundle's current contents cheaply: (inode, size, mtime_ns,
+# ctime_ns) of its executable, Info.plist and CodeResources seal, or None when any is missing.
+def _bundle_key(app: Path, binary: str) -> tuple | None:
+    out = []
+    for rel in (binary, "Contents/Info.plist", "Contents/_CodeSignature/CodeResources"):
+        try:
+            st = os.stat(app / rel, follow_symlinks=False)
+        except OSError:
+            return None
+        out.append((st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return tuple(out)
+
+
+# Returns the real path of candidate when it is a Chrome bundle that passes
+# _check_mac_signature now (codesign --verify --strict --deep, the pinned team and bundle id,
+# spctl reporting a notarized Developer ID) and whose executable is a regular file inside it
+# (no link); else None. A pass is reused while _bundle_key and the pins are unchanged; a
+# failure is never cached.
+def _verified_bundle(candidate: Path, decl: dict) -> Path | None:
+    team, bundle, binary = decl.get("team_id"), decl.get("bundle_id"), decl.get("binary")
+    if not (team and bundle and binary):
+        return None
+    app = Path(os.path.realpath(candidate))
+    if app.suffix != ".app" or not app.is_dir():
+        return None
+    exe = app / binary
+    if (Path(os.path.realpath(exe)) != exe or not exe.is_file()
+            or not os.access(exe, os.X_OK)):
+        return None
+    key = _bundle_key(app, binary)
+    if key is None:
+        return None
+    if _VERIFIED.get(str(app)) == (key, team, bundle):
+        return app
+    _VERIFIED.pop(str(app), None)
+    try:
+        _check_mac_signature(app, team, bundle_id=bundle, is_app=True)
+    except (InstallError, OSError, subprocess.SubprocessError):
+        return None
+    if _bundle_key(app, binary) != key:      # changed while it was being checked
+        return None
+    _VERIFIED[str(app)] = (key, team, bundle)
+    return app
+
+
+# Returns the Google Chrome app bundle a Mac may run (its real path), or None: the toolchains'
+# copy (chrome_app: installed and marked from the pinned declaration), then SYSTEM_CHROME_APP,
+# each only when _verified_bundle accepts it against the declaration's team, bundle id and
+# executable. None off macOS and when no verifiable Chrome is declared for this Mac.
+def resolve_chrome_app() -> Path | None:
+    if not toolchains.is_darwin() or chrome_unavailable():
+        return None
+    decl = toolchains.declared().get("browser") or {}
+    for candidate in (chrome_app(), SYSTEM_CHROME_APP):
+        if candidate is not None and (app := _verified_bundle(candidate, decl)) is not None:
+            return app
+    return None
+
+
+# Returns the executable inside resolve_chrome_app(), or None.
+def resolve_chrome_executable() -> Path | None:
+    app = resolve_chrome_app()
+    binary = (toolchains.declared().get("browser") or {}).get("binary")
+    return app / binary if app and binary else None
+
+
+# Returns whether a usable verified Chrome is installed: on a Mac, one resolve_chrome_app
+# accepts (checked now, not only at install); elsewhere google-chrome or google-chrome-stable
+# is on PATH or /opt/google/chrome/chrome exists.
 def chrome_installed() -> bool:
+    if toolchains.is_darwin():
+        return resolve_chrome_executable() is not None
     return bool(shutil.which("google-chrome") or shutil.which("google-chrome-stable")
                 or Path("/opt/google/chrome/chrome").exists())
+
+
+def _chrome_marker(decl: dict) -> str:
+    keep = {k: decl.get(k) for k in ("url", "team_id", "bundle_id", "app", "binary")}
+    return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()
+
+
+# Runs a macOS tool, returning (exit status, stdout + stderr).
+def _mac_tool(argv: list[str], timeout: int = 600) -> tuple[int, str]:
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    return done.returncode, (done.stdout or "") + (done.stderr or "")
+
+
+# Checks that a disk image or app is signed by the pinned Developer ID team and accepted by
+# Gatekeeper as notarized: `codesign --verify --strict` (apps: --deep), the signature's
+# TeamIdentifier (and, for an app, its Identifier) equal to the pinned ones, and
+# `spctl --assess` accepting it with "Notarized Developer ID".
+# Errors: InstallError naming what failed.
+def _check_mac_signature(path: Path, team: str, *, bundle_id: str = "", is_app: bool) -> None:
+    deep = ["--deep"] if is_app else []
+    code, out = _mac_tool(["/usr/bin/codesign", "--verify", "--strict", *deep, str(path)])
+    if code != 0:
+        _refuse(f"refused: {path.name} fails codesign verification: {out.strip()[:300]}")
+    code, out = _mac_tool(["/usr/bin/codesign", "-dvv", str(path)])
+    fields = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    if fields.get("TeamIdentifier") != team:
+        _refuse(f"refused: {path.name} is signed by team {fields.get('TeamIdentifier')!r}, not "
+                f"the pinned {team}")
+    if bundle_id and fields.get("Identifier") != bundle_id:
+        _refuse(f"refused: {path.name} has identifier {fields.get('Identifier')!r}, not the "
+                f"pinned {bundle_id}")
+    argv = (["/usr/sbin/spctl", "--assess", "--type", "execute", "-vv", str(path)] if is_app else
+            ["/usr/sbin/spctl", "--assess", "--type", "open", "--context",
+             "context:primary-signature", "-vv", str(path)])
+    code, out = _mac_tool(argv)
+    if code != 0 or "Notarized Developer ID" not in out or f"({team})" not in out:
+        _refuse(f"refused: Gatekeeper does not accept {path.name} as notarized by {team}: "
+                f"{out.strip()[:300]}")
+
+
+# Installs Google Chrome on a Mac into the toolchains folder (no sudo): downloads the pinned
+# universal disk image, checks its Developer ID signature and notarization, mounts it read-only,
+# copies the app out without extended attributes, detaches, and checks the copy the same way
+# before marking it installed. The version is not pinned (Google serves only the current one).
+# Errors: InstallError when any check fails (nothing is installed), network and OSError propagate.
+def _install_chrome_mac() -> str:
+    decl = toolchains.declared().get("browser") or {}
+    _require_pin("Google Chrome", decl)
+    app = chrome_app()
+    if app:
+        return f"Google Chrome is installed at {app}"
+    dest = toolchains.install_root() / f"chrome-{toolchains.platform_tag()}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".chrome-") as tmp:
+        image = Path(tmp) / "chrome.dmg"
+        with urllib.request.urlopen(decl["url"], timeout=120) as resp, open(image, "wb") as fh:
+            size = 0
+            while chunk := resp.read(1 << 20):
+                size += len(chunk)
+                if size > 600_000_000:
+                    _refuse("refused: the Chrome disk image is larger than expected")
+                fh.write(chunk)
+        _check_mac_signature(image, decl["team_id"], is_app=False)
+        mount = Path(tmp) / "mnt"
+        mount.mkdir()
+        staged = Path(tmp) / "home"
+        staged.mkdir()
+        code, out = _mac_tool(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-noverify",
+                               "-noautoopen", "-mountpoint", str(mount), str(image)])
+        if code != 0:
+            _refuse(f"refused: could not open the Chrome disk image: {out.strip()[:300]}")
+        try:
+            source = mount / decl["app"]
+            if not source.is_dir():
+                _refuse("refused: the Chrome disk image does not contain " + decl["app"])
+            code, out = _mac_tool(["/usr/bin/ditto", "--norsrc", "--noextattr", "--noqtn",
+                                   str(source), str(staged / decl["app"])])
+            if code != 0:
+                _refuse(f"refused: could not copy Chrome out of its disk image: {out.strip()[:300]}")
+        finally:
+            _mac_tool(["/usr/bin/hdiutil", "detach", str(mount), "-force"])
+        copied = staged / decl["app"]
+        _check_mac_signature(copied, decl["team_id"], bundle_id=decl["bundle_id"], is_app=True)
+        executable = copied / decl["binary"]
+        code, version = _mac_tool([str(executable), "--version"], timeout=60)
+        if code != 0:
+            _refuse(f"refused: the copied Chrome does not run: {version.strip()[:300]}")
+        (staged / toolchains.MARKER).write_text(_chrome_marker(decl) + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        staged.rename(dest)
+    return (f"{version.strip()} installed at {dest} (Google's Developer ID signature, team "
+            f"{decl['team_id']}, and notarization checked)")
 
 
 # Downloads url's body, reading at most limit + 1 bytes.
@@ -464,7 +717,8 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
     return deb, found.get("Version", "")
 
 
-# Installs Google Chrome with sudo apt-get unless chrome_installed().
+# Installs Google Chrome unless chrome_installed(): on a Mac into the toolchains (_install_chrome_mac),
+# elsewhere with sudo apt-get.
 # Returns: A line for the person.
 # Errors: InstallError when the machine is not x86_64 or aarch64 Debian or Ubuntu with apt-get, sudo is
 # missing, apt fails or Chrome is still not found afterwards; and through download_chrome.
@@ -473,6 +727,8 @@ def download_chrome(dest_dir: Path) -> tuple[Path, str]:
 # this process's stdin, so sudo may ask for a password, after sudo apt-get update. Installs a
 # system package.
 def install_chrome() -> str:
+    if toolchains.is_darwin():
+        return _install_chrome_mac()
     if chrome_installed():
         return "Google Chrome is installed"
     if toolchains.machine() not in _DEB_ARCH or not (Path("/etc/debian_version").exists()
@@ -516,7 +772,10 @@ def install_documents() -> str:
     return put()
 
 
-# Installs the offline writing and diagram tools (harness.writing.install).
+# Installs the offline writing and diagram tools (harness.writing.install). On a Mac: Tectonic
+# (the release's Mac build, sha256 checked), Mermaid CLI (npm lockfile) and, on Apple Silicon,
+# Graphviz built from source (harness.writing.install._graphviz); an Intel Mac reports Graphviz
+# as unavailable.
 # Returns: A line for the person.
 # Errors: InstallError and the rest through harness.writing.install.install_writing.
 def install_writing() -> str:
@@ -534,7 +793,7 @@ def install_git() -> str:
     return own_git.install()
 
 
-INSTALLERS = {"node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
+INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
               "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
               "cad": install_cad, "documents": install_documents, "writing": install_writing,
               "git": install_git}

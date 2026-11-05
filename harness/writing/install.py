@@ -14,7 +14,7 @@ from pathlib import Path
 
 from harness.runtime import toolchains
 from harness.runtime.run_env import subprocess_env
-from harness.runtime.toolchain_install import InstallError, _fetch
+from harness.runtime.toolchain_install import InstallError, _fetch, _require_pin
 from harness.writing import runtime
 
 
@@ -99,12 +99,85 @@ def _tectonic(home: Path, decl: dict) -> None:
     _keep_text(home, home, "tectonic")
 
 
+# Prefixes a Mac Graphviz build must not find libraries in (Homebrew, MacPorts, XQuartz,
+# /usr/local): the build uses only the macOS SDK and Apple's frameworks, so the same pinned
+# sources give the same program on every Mac.
+MAC_IGNORED_PREFIXES = ("/opt/homebrew", "/usr/local", "/opt/local", "/usr/X11R6", "/opt/X11")
+# Optional Graphviz parts a Mac build leaves off: only the command-line tools and their
+# built-in plugins (core, dot and neato layouts, Quartz) are built.
+MAC_CMAKE_OPTIONS = ("-DENABLE_LTDL=OFF", "-DWITH_GVEDIT=OFF", "-DWITH_SMYRNA=OFF",
+                     "-DENABLE_TCL=OFF", "-DENABLE_SWIG=OFF", "-DENABLE_SHARP=OFF",
+                     "-DENABLE_D=OFF", "-DENABLE_GO=OFF", "-DENABLE_GUILE=OFF",
+                     "-DENABLE_JAVA=OFF", "-DENABLE_JAVASCRIPT=OFF", "-DENABLE_LUA=OFF",
+                     "-DENABLE_PERL=OFF", "-DENABLE_PHP=OFF", "-DENABLE_PYTHON=OFF",
+                     "-DENABLE_R=OFF", "-DENABLE_RUBY=OFF", "-DWITH_EXPAT=ON",
+                     "-DWITH_ZLIB=ON", "-DGRAPHVIZ_CLI=ON")
+
+
+# Unpacks Kitware's CMake (decl: the resolved cmake pin) into tmp after checking its sha256,
+# then requires CMake.app to pass the Developer ID checks (codesign --strict --deep, the
+# pinned team and identifier, Gatekeeper's notarization).
+# Returns: the folder holding its cmake executable.
+# Errors: InstallError when the digest or a signature check fails.
+def _mac_cmake(decl: dict, tmp: Path) -> Path:
+    from harness.runtime.toolchain_install import _check_mac_signature
+
+    _require_pin("CMake", decl)
+    data = _download(decl["url"], decl["sha256"], 150_000_000)
+    where = tmp / "cmake"
+    where.mkdir()
+    _unpack(data, where, "gz")
+    app = where / decl["app"]
+    if not (app / "Contents" / "bin" / "cmake").is_file():
+        raise InstallError("refused: the CMake archive has an unexpected layout")
+    _check_mac_signature(app, decl["team_id"], bundle_id=decl["bundle_id"], is_app=True)
+    return app / "Contents" / "bin"
+
+
+# Lists the libraries binary loads that are neither the system's (/usr/lib, /System) nor
+# Graphviz's own (@rpath): [] for a self-contained Mac build.
+def _foreign_libraries(binary: Path) -> list[str]:
+    done = subprocess.run(["/usr/bin/otool", "-L", str(binary)], capture_output=True, text=True,
+                          timeout=60, check=False)
+    if done.returncode != 0:
+        return [f"otool failed on {binary.name}"]
+    out = []
+    for line in done.stdout.splitlines()[1:]:
+        lib = line.strip().split(" (", 1)[0]
+        if lib and not lib.startswith(("/usr/lib/", "/System/Library/", "@rpath/")):
+            out.append(lib)
+    return out
+
+
+# Renders a two-node graph with home's dot_builtins as SVG and PDF (and on a Mac PNG) into
+# a temporary folder and checks each output's signature.
+# Errors: InstallError when a format is missing or wrong.
+def _smoke(home: Path, formats: tuple[str, ...]) -> None:
+    dot = home / "bin" / "dot_builtins"
+    magic = {"svg": b"<?xml", "pdf": b"%PDF-", "png": b"\x89PNG"}
+    with tempfile.TemporaryDirectory(prefix="graphviz-check-") as tmp:
+        source = Path(tmp) / "check.dot"
+        source.write_text('digraph g { a [label="Start"]; a -> b [label="edge"]; }\n')
+        for fmt in formats:
+            target = Path(tmp) / f"check.{fmt}"
+            done = subprocess.run([str(dot), f"-T{fmt}", str(source), "-o", str(target)],
+                                  capture_output=True, text=True, timeout=60, check=False,
+                                  env=subprocess_env({"PATH": "/usr/bin:/bin"},
+                                                     harness_tools=False))
+            if done.returncode != 0 or not target.is_file() \
+                    or not target.read_bytes().startswith(magic[fmt]):
+                raise InstallError(f"refused: the built Graphviz does not write {fmt.upper()}")
+
+
 def _graphviz(home: Path, decl: dict, build_tools: dict) -> None:
+    mac = toolchains.is_darwin()
     (home / "bin").mkdir(parents=True, exist_ok=True)
-    for name in ("m4", "bison", "flex"):
-        _autotools(home, build_tools[name], name)
-    data = _download(decl["url"], decl["sha256"], 60_000_000)
     with tempfile.TemporaryDirectory(dir=home.parent, prefix=".graphviz-build-") as tmp:
+        # On a Mac, Kitware's verified CMake first (nothing is built when it fails its checks).
+        cmake_bin = _mac_cmake(build_tools["cmake"], Path(tmp)) if mac else None
+        for name in ("m4", "bison", "flex"):
+            _autotools(home, build_tools[name], name)
+        data = _download(decl["url"], decl["sha256"], 60_000_000)
         source = Path(tmp) / "source"
         source.mkdir()
         _unpack(data, source, "gz")
@@ -113,16 +186,34 @@ def _graphviz(home: Path, decl: dict, build_tools: dict) -> None:
             raise InstallError("refused: the Graphviz archive has an unexpected layout")
         build = Path(tmp) / "build"
         build.mkdir()
-        env = subprocess_env({"PATH": f"{home}/bin:/usr/local/bin:/usr/bin:/bin",
+        tools = f"{home}/bin:" + (f"{cmake_bin}:" if cmake_bin else "")
+        env = subprocess_env({"PATH": tools + ("/usr/bin:/bin" if mac else "/usr/local/bin:/usr/bin:/bin"),
                               "M4": str(home / "bin" / "m4")}, harness_tools=False)
-        _command(["cmake", "-S", str(roots[0]), "-B", str(build),
-                  f"-DCMAKE_INSTALL_PREFIX={home}", "-DWITH_X=OFF"],
-                 cwd=build, env=env, step="Graphviz configuration", timeout=300)
+        options = [f"-DCMAKE_INSTALL_PREFIX={home}", "-DWITH_X=OFF"]
+        if mac:
+            options += [*MAC_CMAKE_OPTIONS,
+                        "-DCMAKE_IGNORE_PREFIX_PATH=" + ";".join(MAC_IGNORED_PREFIXES),
+                        "-DCMAKE_FIND_FRAMEWORK=LAST", "-DCMAKE_BUILD_TYPE=Release"]
+        _command(["cmake", "-S", str(roots[0]), "-B", str(build), *options],
+                 cwd=build, env=env, step="Graphviz configuration", timeout=600)
         _command(["cmake", "--build", str(build), "--target", "install", "-j2"],
-                 cwd=build, env=env, step="Graphviz build", timeout=1200)
+                 cwd=build, env=env, step="Graphviz build", timeout=1800)
         if not (home / "bin" / "dot_builtins").is_file():
             raise InstallError("refused: Graphviz did not install its built-in renderer")
-        if shutil.which("ps2pdf", path=env["PATH"]) is None:
+        if mac:
+            # Self-contained: only the system's and its own libraries, and it really draws.
+            foreign = _foreign_libraries(home / "bin" / "dot_builtins")
+            for lib in sorted((home / "lib").glob("lib*.dylib")):
+                if lib.name.startswith(("libcdt", "libcgraph", "libgvc", "libgvpr",
+                                        "libpathplan", "libxdot")):
+                    foreign += _foreign_libraries(lib)
+            for lib in sorted((home / "lib" / "graphviz").glob("*.dylib")):
+                foreign += _foreign_libraries(lib)
+            if foreign:
+                raise InstallError("refused: the Mac Graphviz build links libraries outside "
+                                   "macOS: " + ", ".join(sorted(set(foreign)))[:400])
+            _smoke(home, ("svg", "pdf", "png"))
+        elif shutil.which("ps2pdf", path=env["PATH"]) is None:
             raise InstallError("refused: Graphviz PDF rendering needs the offline ps2pdf converter")
         _keep_text(roots[0], home, "graphviz")
 
@@ -130,6 +221,8 @@ def _graphviz(home: Path, decl: dict, build_tools: dict) -> None:
 def _write_notices(home: Path, decl: dict) -> None:
     components = []
     for name in ("tectonic", "m4", "bison", "flex", "graphviz", "mermaid"):
+        if toolchains.unavailable(decl[name]):
+            continue
         folder = home / "licences" / name
         components.append({"name": name, "version": decl[name]["version"],
                            "licence": decl[name]["licence"],
@@ -195,10 +288,19 @@ def _warm(home: Path) -> dict:
     return {"sha256": _tree_digest(cache), "templates": [row["id"] for row in runtime.templates()]}
 
 
+# Returns: decl with each tool's declaration resolved for this machine (its "aarch64:",
+#   "darwin-arm64:" or "darwin-x64:" block applied; a Mac tool with blocks but none for this
+#   Mac, or whose block says why, gets "unavailable"), the other keys unchanged.
+def _resolved(decl: dict) -> dict:
+    tag = toolchains.platform_tag()
+    return {k: toolchains.resolve(v, tag) if isinstance(v, dict) else v for k, v in decl.items()}
+
+
 def install_writing() -> str:
-    decl = runtime.declared()
-    if not decl:
+    raw = runtime.declared()
+    if not raw:
         raise InstallError("refused: config/toolchains.yaml pins no writing tools")
+    decl = _resolved(raw)
     if runtime.installed() and all(runtime.preflight().values()):
         return f"Writing tools are installed at {runtime.home_dir()}"
     dest = runtime.home_dir()
@@ -206,9 +308,11 @@ def install_writing() -> str:
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".writing-") as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
+        _require_pin("Tectonic", decl["tectonic"])
         _tectonic(home, decl["tectonic"])
         graphviz_problem = ""
         try:
+            _require_pin("Graphviz", decl["graphviz"])
             _graphviz(home, decl["graphviz"], decl)
         except InstallError as exc:
             graphviz_problem = str(exc)
@@ -216,12 +320,12 @@ def install_writing() -> str:
         cache = _warm(home)
         _write_notices(home, decl)
         (home / runtime.MARKER_INFO).write_text(json.dumps(
-            {"format": 1, "digest": runtime.digest(decl), "cache": cache,
+            {"format": 1, "digest": runtime.digest(raw), "cache": cache,
              "graphviz_problem": graphviz_problem,
              "versions": {k: decl[k]["version"]
                           for k in ("tectonic", "m4", "bison", "flex", "graphviz", "mermaid")}},
             indent=1) + "\n")
-        (home / toolchains.MARKER).write_text(runtime.digest(decl) + "\n")
+        (home / toolchains.MARKER).write_text(runtime.digest(raw) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     detail = "; all five TeX templates compile offline with SyncTeX"

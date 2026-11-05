@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness import providers
+from harness import desktop_host, providers
 from harness.catalog import capabilities
 from harness.providers import Adapter, api_limits, route_policy
 
@@ -1386,6 +1386,27 @@ def _api_route(a: Adapter, rec: dict, offered: frozenset[str] | None) -> Route:
     return dataclasses.replace(route, model_limits=models) if models else route
 
 
+# Why the native Mac workflow runtime behind a subscription card (``native``:
+# native_codex or native_claude) cannot run now, or "": its readiness reason while
+# native workflows are on (the same gate the run itself passes at start,
+# cli._enter_sandbox), or the launcher's plain startup NOT READY reason when its
+# check turned them off. "" off the native Mac app (Linux and the container paths are
+# unchanged) and when the owner turned native workflows off (the card then says the
+# runtime is not enabled, as before). The run is refused at start either way.
+def _mac_not_ready(native) -> str:
+    from harness.ui import platform_text
+
+    if not platform_text.native_mac():
+        return ""
+    if native.enabled():
+        ok, why = native.readiness()
+        return "" if ok else why
+    from harness.runtime import macos_sandbox
+
+    startup = macos_sandbox.startup_refusal()
+    return f"{native.NOT_READY}: {startup}" if startup else ""
+
+
 # The ChatGPT plan: not connected, off, expired, or as its recorded limit shows.
 def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     from harness.subscription import policy, store
@@ -1403,9 +1424,23 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
                      "The ChatGPT sign-in ended; sign in again in Settings, Model providers.",
                      offered)
     from harness.subscription import native_codex
+    if why := _mac_not_ready(native_codex):
+        # This card governs ChatGPT workflows (agent runs); the Mac's text-only
+        # ChatGPT conversation is separate and needs no agent execution.
+        return Route(a, True, True, "unsupported",
+                     f"{why} ChatGPT conversations still work from Mac accounts in Settings, "
+                     "Model providers.", offered)
     if native_codex.enabled() and native_codex.installed() is None:
         return Route(a, True, True, "not_installed",
                      "This Mac needs the verified Codex 0.160.1 runtime for ChatGPT workflows.", offered)
+    from harness.ui import platform_text
+    if platform_text.native_mac() and not native_codex.enabled():
+        # Signed in (the OAuth callback listens on this Mac's own 127.0.0.1), but the
+        # workflow runtime that would use the sign-in is not enabled in the Mac app.
+        return Route(a, True, True, "not_installed",
+                     "ChatGPT workflows in the Mac app need Haskap's native workflow runtime, "
+                     "which is not enabled yet. ChatGPT conversations use Mac accounts in "
+                     "Settings, Model providers.", offered)
     return _limit_route(a, acc.limit, offered)
 
 
@@ -1434,10 +1469,22 @@ def _kimi_code_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> 
         return Route(a, True, True, "expired",
                      "The Kimi sign-in has ended; choose Continue with Kimi again in Settings, "
                      "Model providers.", offered)
+    from harness.ui import platform_text
+    if platform_text.native_mac():
+        # On a Mac the Kimi Code CLI runs only in its Seatbelt policy (kimi_macos: the
+        # Kimi host gate as its only network, a loopback listener Haskap makes and hands
+        # to the server, no bind of its own), and only while the native workflow sandbox
+        # is ready and that policy passed its controls on this Mac.
+        from harness.subscription import kimi_macos
+
+        ready, why = kimi_macos.readiness()
+        if not ready:
+            return Route(a, True, True, "unsupported", why, offered)
     if kimi_server.installed() is None:
         return Route(a, True, True, "not_installed",
-                     "Kimi sign-in needs the Kimi Code CLI on this computer; run ./setup.sh "
-                     "install kimi-code.", offered)
+                     desktop_host.say("Kimi sign-in needs the Kimi Code CLI on this computer; run "
+                                      "./setup.sh install kimi-code.", "install",
+                                      "Kimi sign-in needs the Kimi Code CLI"), offered)
     return _limit_route(a, acc.get("limit"), offered)
 
 
@@ -1462,13 +1509,27 @@ def _glm_coding_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) ->
         return Route(a, True, True, "expired",
                      "Z.ai says the GLM Coding Plan has expired; renew it, then save the key "
                      "again in Settings, Model providers.", None)
-    from harness.subscription import native_claude
-    if native_claude.enabled():
-        return Route(a, True, True, "unsupported", "The GLM Coding Plan runtime has not been ported to native Mac workflows.", None)
+    from harness.subscription import glm_macos, native_claude
+    from harness.ui import platform_text
+    if native_claude.enabled() or platform_text.native_mac():
+        # On a Mac Claude Code's GLM session runs under Seatbelt with the Z.ai
+        # allow-list gate as its only network (harness.subscription.glm_macos), and
+        # only while the native workflow sandbox (the same readiness native Claude
+        # workflows' tools run behind) is ready. Otherwise it stays refused; the key
+        # is kept.
+        ok, why = glm_macos.readiness()
+        if not ok:
+            return Route(a, True, True, "unsupported", f"{why} Your key is kept.", None)
+        if claude_code.installed() is None:
+            return Route(a, True, True, "not_installed",
+                         f"The GLM Coding Plan on this Mac needs the verified Claude Code "
+                         f"{claude_code.pinned_version()}. Your key is kept.", None)
+        return _limit_route(a, acc.get("limit"), None)
     if claude_code.installed() is None:
         return Route(a, True, True, "not_installed",
-                     "The GLM Coding Plan needs Claude Code on this computer; run ./setup.sh "
-                     "install claude-code.", None)
+                     desktop_host.say("The GLM Coding Plan needs Claude Code on this computer; run "
+                                      "./setup.sh install claude-code.", "install",
+                                      "The GLM Coding Plan needs Claude Code"), None)
     return _limit_route(a, acc.get("limit"), None)
 
 
@@ -1490,14 +1551,28 @@ def _claude_code_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     if acc.get("state") == "other_method":
         return Route(a, True, True, "other_method",
                      claude_signin._other_method_message(acc), None)
+    from harness.subscription import native_claude
+    if why := _mac_not_ready(native_claude):
+        # This card governs Claude workflows (agent runs); the Mac's text-only
+        # Claude conversation is separate and needs no agent execution.
+        return Route(a, True, True, "unsupported",
+                     f"{why} Claude conversations still work from Mac accounts in Settings, "
+                     "Model providers.", None)
     if claude_code.installed() is None:
         from harness.subscription import native_claude
+        from harness.ui import platform_text
         if native_claude.enabled():
             return Route(a, True, True, "not_installed",
                          f"This Mac needs the verified Claude Code {claude_code.pinned_version()} for native workflows.", None)
+        if platform_text.native_mac():
+            return Route(a, True, True, "not_installed",
+                         "Claude workflows in the Mac app need Haskap's native workflow runtime, "
+                         "which is not enabled yet. Claude conversations use Mac accounts in "
+                         "Settings, Model providers.", None)
         return Route(a, True, True, "not_installed",
-                     "The Claude subscription needs Claude Code on this computer; run ./setup.sh "
-                     "install claude-code.", None)
+                     desktop_host.say("The Claude subscription needs Claude Code on this computer; "
+                                      "run ./setup.sh install claude-code.", "install",
+                                      "The Claude subscription needs Claude Code"), None)
     return _limit_route(a, acc.get("limit"), None)
 
 

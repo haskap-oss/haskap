@@ -56,7 +56,13 @@ def _limit(limits) -> None:
     resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
     for which, value in ((resource.RLIMIT_AS, mem * 1024 * 1024),
                          (resource.RLIMIT_FSIZE, fsize * 1024 * 1024), (resource.RLIMIT_CORE, 0)):
-        resource.setrlimit(which, (value, value))
+        try:
+            resource.setrlimit(which, (value, value))
+        except (ValueError, OSError):
+            # macOS cannot lower RLIMIT_AS (the memory cap holds on Linux only); every other
+            # limit must still apply, and any failure elsewhere is raised as before.
+            if not (sys.platform == "darwin" and which == resource.RLIMIT_AS):
+                raise
 
 
 # Returns: The sha256 hex digest of a file.

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from harness import providers
+from harness import desktop_host, providers
 from harness.providers import accounts, availability
 
 # A connection's card asks about no role: a model on it is Available or
@@ -76,9 +76,32 @@ def plan_matters(route_id: str) -> bool:
 USAGE_PAGE_ONLY = {"chatgpt": ("ChatGPT's usage page", "https://chatgpt.com/settings/usage")}
 
 
-# What a runtime-backed route needs on this computer, as one command.
+# What a runtime-backed route needs on this computer, as one command (Linux), and the
+# setup.sh component that is: the native Mac app says its own thing for the same
+# component (harness.ui.platform_text.install_hint).
 INSTALL = {"claude-code": "./setup.sh install claude-code", "glm-coding": "./setup.sh install claude-code",
            "chatgpt": "./setup.sh install codex", "kimi-code": "./setup.sh install kimi-code"}
+COMPONENT = {"claude-code": "claude-code", "glm-coding": "claude-code", "chatgpt": "codex",
+             "kimi-code": "kimi-code"}
+
+# What the Claude card's sign-in says in the native Mac app, in place of the Linux
+# terminal command for Haskap's pinned Claude Code (which the Mac app does not have).
+MAC_CLAUDE_SIGNIN = ("In the Mac app, Claude connects through the official Claude Code "
+                     "sign-in on this Mac: see Mac accounts above. Workflows on this card "
+                     "need Haskap's native workflow runtime, which is not enabled yet.")
+
+
+# MAC_CLAUDE_SIGNIN, or, when the launcher's startup check left native workflows off
+# as NOT READY, the same sign-in sentence with that check's plain reason.
+def mac_claude_signin() -> str:
+    from harness.runtime import macos_sandbox
+
+    startup = macos_sandbox.startup_refusal()
+    if not startup:
+        return MAC_CLAUDE_SIGNIN
+    return ("In the Mac app, Claude connects through the official Claude Code sign-in on "
+            "this Mac: see Mac accounts above. Workflows on this card are not started: the "
+            f"Mac's native workflow sandbox is NOT READY. {startup}")
 
 
 # The card's main status, Available or Unavailable (``availability.connection_status``,
@@ -101,11 +124,9 @@ def _detail(r: accounts.Route) -> str:
 # that needs none.
 def _installed(route_id: str) -> bool | None:
     if route_id in ("claude-code", "glm-coding"):
-        from harness.subscription import claude_code, native_claude
+        from harness.subscription import claude_code
 
-        if native_claude.enabled() and route_id == "glm-coding":
-            return False
-
+        # On a Mac GLM runs the same verified official CLI (glm_macos).
         return claude_code.installed() is not None
     if route_id == "chatgpt":
         from harness.subscription import native_codex
@@ -130,10 +151,8 @@ def _installed(route_id: str) -> bool | None:
 def _cli(route_id: str) -> dict | None:
     try:
         if route_id in ("claude-code", "glm-coding"):
-            from harness.subscription import claude_code, native_claude
+            from harness.subscription import claude_code
 
-            if native_claude.enabled() and route_id == "glm-coding":
-                return None
             return {"tool": "Claude Code CLI",
                     "version": str((claude_code.installed() or {}).get("version") or "")}
         if route_id == "chatgpt":
@@ -259,7 +278,15 @@ def _signin(route_id: str) -> dict | None:
         if why := claude_signin.relay_refusal():
             # Claude Code's own sign-in, in a terminal on the execution
             # computer: the page shows the command, never a code field.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command())
+            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+                       terminal_where=claude_signin.terminal_where())
+        from harness.subscription import native_claude
+        from harness.ui import platform_text
+        if platform_text.native_mac() and not native_claude.enabled():
+            # The terminal command names Haskap's own Claude Code home for a
+            # pinned Linux build; the Mac app has neither. Its accounts section
+            # reads the official CLI's own sign-in instead.
+            out.update(relay=False, relay_reason=mac_claude_signin(), terminal="")
         return out
     if route_id == "kimi-code":
         from harness.providers import kimi_usage as ku
@@ -458,8 +485,19 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
             out["runtime"]["tool"] = cli["tool"]
             out["runtime"]["version"] = cli["version"]
         from harness.subscription import native_claude
+        from harness.ui import platform_text
         if native_claude.enabled():
             out["runtime"]["install_hint"] = ""
+        if platform_text.native_mac():
+            # No setup.sh on the Mac: what the Mac app offers instead, said as text
+            # (install_action names it for a page that can offer a control).
+            hint = platform_text.install_hint(COMPONENT.get(a.id, a.id))
+            out["runtime"].update(install_hint="", install_action=hint["action"],
+                                  mac_reason=hint["text"])
+        elif desktop_host.kind() is not None and not inst:
+            # Behind a desktop app there is no shell to run the command in: what to choose in
+            # the app instead (the command stays in install_hint for what it installs).
+            out["runtime"]["desktop_hint"] = desktop_host.say("", "install", "It is not installed")
         if not inst and a.id in ("claude-code", "glm-coding"):
             from harness.runtime import toolchains
 

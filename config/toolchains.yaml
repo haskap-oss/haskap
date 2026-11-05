@@ -11,7 +11,11 @@
 #
 # Each declaration's own keys are for x86_64 Linux. An "aarch64:" block inside one
 # replaces the keys it names on ARM64 Linux, the Mac app's Linux VM on Apple Silicon
-# (harness/runtime/toolchains.py, declared; setup.sh, pin).
+# (harness/runtime/toolchains.py, declared; setup.sh, pin). "darwin-arm64:" and
+# "darwin-x64:" blocks do the same on macOS (Apple Silicon, Intel). On macOS a declaration
+# that has per-machine blocks but none for this Mac is not installable there: it keeps only
+# its version and says why (toolchains.declared, "unavailable"), so a Linux download is never
+# taken for a Mac one. A block may itself set "unavailable" to refuse with its own reason.
 #
 # Kimi Code CLI is the runtime for Kimi Code sign-in (Continue with Kimi):
 # Haskap runs its local server, outside every sandbox, for the device-code
@@ -62,6 +66,16 @@ uv:
     sha256: 6524bd338177ed50d035d39354e12545e993bbeba2ecbddf0480c5b3a81d313f
     binary: uv-aarch64-unknown-linux-gnu/uv
     checked: "2026-10-26"        # against the release's uv-aarch64-unknown-linux-gnu.tar.gz.sha256
+  darwin-arm64:
+    url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-aarch64-apple-darwin.tar.gz
+    sha256: 50487ae565ccd96e499056b4674d438f4c53170202617b4c759defe0c6a1b544
+    binary: uv-aarch64-apple-darwin/uv
+    checked: "2026-11-02"        # against the release's uv-aarch64-apple-darwin.tar.gz.sha256
+  darwin-x64:
+    url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-apple-darwin.tar.gz
+    sha256: 960da44cb4b73685206ddd250b19e0a117fa41095710c1038f081f5cb613efb4
+    binary: uv-x86_64-apple-darwin/uv
+    checked: "2026-11-02"        # against the release's uv-x86_64-apple-darwin.tar.gz.sha256
 node:
   version: "24.21.0"            # LTS "Krypton", released 2026-09-07, npm 11.19.0
   npm: "11.19.0"
@@ -72,6 +86,14 @@ node:
     url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
     sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
     checked: "2026-10-26"        # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+  darwin-arm64:
+    url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+    sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+    checked: "2026-11-02"        # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+  darwin-x64:
+    url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+    sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+    checked: "2026-11-02"        # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
 codex:
   version: "0.160.0"
   url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-linux-x64.tgz
@@ -85,6 +107,18 @@ codex:
     sha256: 9286a7e01d500ab224c9e5b4b223b7adf5dd901fba23efd6a438316426798b17
     binary: package/vendor/aarch64-unknown-linux-musl/bin/codex
     checked: "2026-10-26"        # sha512 against the registry's dist.integrity
+  darwin-arm64:
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-darwin-arm64.tgz
+    sha512: "aefV6cqZA2REZgR//4McyXlp7zLcTti4CI2v3j9IVgNndPBv2kCeNEcz07qeelXcwOdSFPUKb6roA48vZmDgrQ=="
+    sha256: fc789bcd655d903f92e1a23c8dc5315ba38f43b3586eafb7bd3b195970b57466
+    binary: package/vendor/aarch64-apple-darwin/bin/codex
+    checked: "2026-11-02"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
+  darwin-x64:
+    url: https://registry.npmjs.org/@openai/codex/-/codex-0.160.0-darwin-x64.tgz
+    sha512: "ir7cdsPrb9VkqNqpTECoTiomv04xws/FQ968mHQzuL+2J5Da0Dkh2Qlxp7sguDDZJab4YpYmNjQvBVMXbTeQaQ=="
+    sha256: d90ef1be135b605c88af1b7595bac768a02c7ea410688240961899655ccb5d2e
+    binary: package/vendor/x86_64-apple-darwin/bin/codex
+    checked: "2026-11-02"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
 kimi_code:
   version: "2.1.1"              # released 2026-09-24
   package: "@moonshot-ai/kimi-code"
@@ -114,6 +148,20 @@ claude_code:
     sha256: 56abbe1cfc85e5b37afeef5ae8b4856ddc32bbe443b82689a3b5f99992045cd1
     binary_sha256: f1f6e96e0d8342b9dbf41d7e88255397a6a52ce3d8736ad6a4c6b59c9b62fefa
     checked: "2026-10-26"        # sha512 and shasum against the registry's dist; binary_sha256 against the manifest's linux-arm64
+  darwin-arm64:
+    package: "@anthropic-ai/claude-code-darwin-arm64"
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-arm64/-/claude-code-darwin-arm64-2.1.296.tgz
+    sha512: "vqtx3kS3r1hNLMk+N8JMG5J4kcLHIbI3t/NSIdcFQZrRVCFA6NtcxJyn/B+Sf3GxJaFJOCEfoBQXsFo10+Oj9A=="
+    sha256: 50fbf594d6526c9aae7d66b8b45a08d89ae6b863e2bc9777bfb277d6521a7458
+    binary_sha256: c9b5341637becbd423ddffc5b254afb645682a3868cb708bbc6cc0e7bb419937
+    checked: "2026-11-02"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-arm64 (signature checked)
+  darwin-x64:
+    package: "@anthropic-ai/claude-code-darwin-x64"
+    url: https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-x64/-/claude-code-darwin-x64-2.1.296.tgz
+    sha512: "yCJe1vp7juHg3xVyk0Ts8b+mcEylCo6aINg7yC7r1eI8BKfm1DT15htxl1riz3y+B1FV25emIK90d7rH+zFjLA=="
+    sha256: ec29d962f0f7c70cf8c44606ee7fbb3cd7936a33f4dc13d3c2e3664c5f0b3fc4
+    binary_sha256: a6bf4f30be241053a923f3820ad23c5991d2f5ac2935b3a8dd64da218d9cc603
+    checked: "2026-11-02"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-x64 (signature checked)
 # pnpm installs a pnpm project's dependencies in the application sandbox,
 # from exactly its lockfile (`pnpm install --frozen-lockfile`), as npm ci does
 # an npm project's: through the same registry relay, install scripts off,
@@ -145,6 +193,49 @@ browser:
   signing_key: https://dl.google.com/linux/linux_signing_key.pub
   signing_key_fingerprint: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
   checked: "2026-10-08"          # the key Google serves at signing_key, primary key since 2016
+  # macOS: Google Chrome (the universal build, Apple Silicon and Intel) from Google's download
+  # server. Google publishes no digest for it and does not pin versions (the URL is always the
+  # current stable), so, as the Linux apt route does with Google's signing key, the check is
+  # Google's own signature: the disk image must carry a Developer ID signature whose team is
+  # team_id and pass Gatekeeper's notarization assessment, and the copied app must pass
+  # `codesign --verify --strict --deep`, show the same team identifier and bundle identifier,
+  # and pass `spctl --assess --type execute` (harness/runtime/toolchain_install.py,
+  # install_chrome). It is copied into the toolchains folder (no sudo), never run from the
+  # image. Chrome for Testing is not used: it has no digest or signature and is ad-hoc signed.
+  # checked 2026-11-02 on 156.0.8078.80: image and app both "Developer ID Application:
+  # Google LLC (EQHXZ8M8AV)", notarized.
+  darwin-arm64:
+    url: https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg
+    team_id: EQHXZ8M8AV
+    bundle_id: com.google.Chrome
+    app: "Google Chrome.app"
+    binary: "Contents/MacOS/Google Chrome"
+    checked: "2026-11-02"        # signature, team and notarization verified with codesign and spctl
+  darwin-x64:
+    url: https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg
+    team_id: EQHXZ8M8AV
+    bundle_id: com.google.Chrome
+    app: "Google Chrome.app"
+    binary: "Contents/MacOS/Google Chrome"
+    checked: "2026-11-02"        # signature, team and notarization verified with codesign and spctl
+# The Python the Mac app runs its local API with: python-build-standalone's relocatable
+# CPython (install_only_stripped), checked against the sha256 in the release's SHA256SUMS,
+# bundled into the Electron Mac build by desktop/electron/stage_runtime.py together with
+# requirements.lock (pip --require-hashes, wheels only). Linux uses no bundled Python: no
+# Linux block, so on Linux this declaration has no url.
+python_runtime:
+  version: "3.12.16"
+  release: "20261026"
+  darwin-arm64:
+    url: https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-aarch64-apple-darwin-install_only_stripped.tar.gz
+    sha256: 353d5f1b4fd2715e7053f12f068435d5bbad16b91e057006b5d01e0925709a7e
+    binary: python/bin/python3.12
+    checked: "2026-11-02"        # against the release's SHA256SUMS
+  darwin-x64:
+    url: https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-x86_64-apple-darwin-install_only_stripped.tar.gz
+    sha256: 37c38fda76fec1fbf310adcbafb7f0d96af13b5511bf8ea954c3aa8eec185734
+    binary: python/bin/python3.12
+    checked: "2026-11-02"        # against the release's SHA256SUMS
 # The CAD tools: installed by every `./setup.sh` with the other toolchains (again: `./setup.sh
 # install cad`), into their own folder under the toolchains (never .venv), by
 # harness/cad/install.py. config/cad/requirements.txt is the complete transitive wheel lock:
@@ -180,8 +271,12 @@ documents:
   checked: "2026-11-01"          # wheels against PyPI's sha256; declared licence of every installed file
 # Author and Illustrator: offline TeX and diagram engines, each in its own toolchain folder.
 # M4, Bison and Flex are built in user space from pinned sources, then Graphviz is built
-# with the existing recipe. M4 carries a reviewed glibc-2.42 macro-compatibility patch.
-# M4/Bison are separate GPL build programs; Flex is BSD; Graphviz is EPL.
+# with the existing recipe. On macOS Tectonic and Mermaid are pinned (and Mermaid draws with the
+# Google Chrome that setup installs there, browser: above); on Apple Silicon Graphviz is built from
+# the same pinned sources with Kitware's notarized CMake (cmake: below) and renders SVG, PDF and PNG
+# through Apple's Quartz, so no Ghostscript is needed. M4 carries a reviewed glibc-2.42
+# macro-compatibility patch. M4/Bison are separate GPL build programs; Flex is BSD; Graphviz is
+# EPL; CMake (a build program only, removed after the build) is BSD-3-Clause.
 writing:
   templates: config/writing/templates/registry.yaml
   tectonic:
@@ -192,6 +287,17 @@ writing:
     aarch64:
       url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-unknown-linux-musl.tar.gz
       sha256: b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8
+    # macOS: the release's own Mac builds, checked against the sha256 GitHub records for each
+    # asset (the release API's "digest", the same value the Linux pins above carry); they link
+    # only system frameworks.
+    darwin-arm64:
+      url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-apple-darwin.tar.gz
+      sha256: a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667
+      checked: "2026-11-02"      # against the release asset's digest (gh api releases/tags/tectonic@0.17.0)
+    darwin-x64:
+      url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-apple-darwin.tar.gz
+      sha256: 7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80
+      checked: "2026-11-02"      # against the release asset's digest (gh api releases/tags/tectonic@0.17.0)
   m4:
     version: "1.4.20"
     url: https://ftp.gnu.org/gnu/m4/m4-1.4.20.tar.xz
@@ -213,6 +319,37 @@ writing:
     url: https://gitlab.com/graphviz/graphviz/-/archive/16.1.0/graphviz-16.1.0.tar.gz
     sha256: 1e028b2b3e84e946c1d3e8c47590f8f0741bba1041fe6eff36eee87e598ea249
     licence: EPL-2.0
+    # macOS (checked 2026-11-03): Graphviz ships no Mac binary, so it is built here from the same
+    # pinned source with the pinned M4, Bison and Flex above and Kitware's CMake (cmake: below),
+    # without Homebrew, MacPorts or XQuartz libraries. Its Quartz plugin (Apple frameworks only)
+    # writes SVG, PDF and PNG, so ps2pdf is not needed. Built and smoke-tested on Apple Silicon
+    # (macOS 27.0.1); an Intel Mac build was never run, so it stays refused there.
+    darwin-arm64:
+      pdf: quartz
+    darwin-x64:
+      unavailable: "Graphviz is built from source on a Mac, and that build has been run and checked only on Apple Silicon, never on an Intel Mac; Mermaid renders diagrams here instead"
+  # CMake, only to build Graphviz on a Mac (Linux uses the system cmake package): Kitware's
+  # universal release, sha256 from Kitware's cmake-4.4.4-SHA-256.txt (equal to GitHub's asset
+  # digest), then CMake.app must pass codesign --strict --deep, team W38PE5Y733 (Kitware Inc.),
+  # identifier org.cmake.cmake and Gatekeeper's notarized Developer ID check. It is unpacked in
+  # the build's temporary folder and removed with it.
+  cmake:
+    version: "4.4.4"
+    licence: BSD-3-Clause
+    darwin-arm64:
+      url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
+      sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
+      team_id: W38PE5Y733
+      bundle_id: org.cmake.cmake
+      app: cmake-4.4.4-macos-universal/CMake.app
+      checked: "2026-11-03"      # Kitware's SHA-256.txt and the GitHub asset digest agree
+    darwin-x64:
+      url: https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-macos-universal.tar.gz
+      sha256: 4b7b73704b1db9b374e5c9ab8e17ac6148b817b6396ee75cd94a852cbac9d305
+      team_id: W38PE5Y733
+      bundle_id: org.cmake.cmake
+      app: cmake-4.4.4-macos-universal/CMake.app
+      checked: "2026-11-03"
   mermaid:
     version: "12.0.0"
     url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.0.0.tgz
@@ -222,6 +359,9 @@ writing:
     lockfile_sha256: a0f48ab282fd5e8df49548969e50a37b13f622c5385696572b34bdf4837f5566
     puppeteer_version: "25.10.0"
     puppeteer_sha256: 43a6eee31582e2aecab646a7ea40de67843166c3bcc61176d7de6f26c5c82030
+    # macOS uses this same package and lockfile on every machine: the tarball is platform-neutral,
+    # npm ci checks every dependency against the lockfile's sha512 (checked 2026-11-02), and its
+    # install scripts (Puppeteer's browser download) are off; the browser is the verified Chrome.
   checked: "2026-11-01"          # official source/package digests; tool/template licences in THIRD_PARTY_NOTICES.md
 # git for Haskap's own git calls (harness/runtime/host_git.py), built only where this
 # computer's git is older than host_git.MIN_VERSION (Ubuntu 24.04's 2.43): ./setup.sh builds it

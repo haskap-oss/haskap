@@ -1,14 +1,38 @@
 #!/usr/bin/env python3
-"""Stage the canonical checkout and shared desktop adapter; never starts a backend."""
+"""Stage the canonical checkout and shared desktop adapter; never starts a backend.
+
+With --runtime TAG (darwin-arm64 or darwin-x64) it also stages the Mac app's own Python:
+python-build-standalone's relocatable CPython pinned in config/toolchains.yaml
+(python_runtime), checked against its pinned sha256, with Haskap's requirements.lock
+installed by the pinned uv (also checked by sha256) with --require-hashes, the vendored
+OpenHands SDK packages built offline from this checkout, and a RUNTIME-MANIFEST.json that
+records the sha256 of every file. --verify DIR re-checks a staged or packaged runtime
+against its manifest and the current pins. Only the Python standard library is used, so
+any Python 3.10+ can run it; downloads go through macOS's curl (system trust store).
+"""
+from __future__ import annotations
+
 from pathlib import Path
 import hashlib
 import importlib.util
 import json
+import os
+import platform
 import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT = Path(__file__).resolve().parent / 'staged' / 'Haskap'
+RUNTIME_DEFAULT = Path(__file__).resolve().parent / 'staged' / 'runtime'
+MANIFEST = 'RUNTIME-MANIFEST.json'
+TAGS = ('darwin-arm64', 'darwin-x64')
+VENDORED = ('openhands-sdk', 'openhands-tools', 'openhands-workspace', 'openhands-agent-server')
+# What the bundled Python must import before the runtime is accepted (the launcher's check
+# runs too, with this checkout as its source).
+IMPORTS = ('ssl', 'sqlite3', 'lzma', 'yaml', 'pydantic', 'litellm', 'openhands.sdk', 'certifi')
 
 
 def verify_frontend(destination: Path, source: Path = ROOT) -> dict:
@@ -56,5 +80,285 @@ def stage(destination: Path = DEFAULT) -> dict:
         raise
 
 
+# ------------------------------------------------------------------ the Mac Python runtime
+
+def host_tag() -> str:
+    """The platform tag of this Mac (the runtime is staged for the architecture it builds on)."""
+    if platform.system() != 'Darwin':
+        raise ValueError('The bundled Python runtime is staged on macOS only.')
+    machine = platform.machine()
+    tag = {'arm64': 'darwin-arm64', 'x86_64': 'darwin-x64'}.get(machine)
+    if tag is None:
+        raise ValueError('No pinned Python runtime for this Mac: ' + machine)
+    return tag
+
+
+def _scalar(text: str) -> str:
+    value = text.split(' #', 1)[0].strip()
+    if value[:1] in ('[', '{'):
+        return ''  # a list or map: not a pin this reader takes
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
+        value = value[1:-1]
+    return value
+
+
+def read_pin(section: str, tag: str, text: str | None = None) -> dict:
+    """One declaration of config/toolchains.yaml resolved for a darwin tag, without PyYAML.
+
+    Reads only scalar `key: value` lines at two indents (the declaration's own keys) and four
+    (its `tag:` block's keys), as harness.runtime.toolchains.resolve gives them: the block's
+    keys replace the base keys. A declaration with per-machine blocks but none for `tag` keeps
+    no download keys (tests/installation/test_runtime_staging.py holds this to resolve()).
+    """
+    if text is None:
+        text = (ROOT / 'config/toolchains.yaml').read_text(encoding='utf-8')
+    base: dict[str, str] = {}
+    own: dict[str, str] | None = None
+    blocks = False
+    here = block = None
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        indent = len(line) - len(line.lstrip(' '))
+        key, sep, rest = line.strip().partition(':')
+        if not sep:
+            continue
+        if indent == 0:
+            here = key == section
+            block = None
+            continue
+        if not here:
+            continue
+        if indent == 2:
+            block = None
+            if key in ('aarch64', 'darwin-arm64', 'darwin-x64') and not _scalar(rest):
+                blocks = True
+                block = key
+                if key == tag:
+                    own = {}
+            elif _scalar(rest):
+                base[key] = _scalar(rest)
+        elif indent == 4 and block == tag and own is not None and _scalar(rest):
+            own[key] = _scalar(rest)
+    if own is not None:
+        base.update(own)
+    elif blocks:
+        for key in ('url', 'sha256', 'sha512', 'shasum', 'binary', 'binary_sha256', 'package'):
+            base.pop(key, None)
+        base['unavailable'] = f'config/toolchains.yaml pins no {tag} build of this'
+    return base
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for block in iter(lambda: handle.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def fetch_verified(url: str, sha256: str, folder: Path) -> Path:
+    """Download url with curl into folder and refuse it unless its sha256 is the pinned one."""
+    if not (url.startswith('https://') and len(sha256) == 64):
+        raise ValueError('Refused: no pinned https URL and sha256 for ' + url)
+    name = url.rsplit('/', 1)[-1].replace('%2B', '+')
+    target = folder / name
+    subprocess.run(['/usr/bin/curl', '--fail', '--silent', '--show-error', '--location',
+                    '--proto', '=https', '--tlsv1.2', '--output', str(target), url], check=True,
+                   timeout=900)
+    got = _sha256(target)
+    if got != sha256:
+        target.unlink(missing_ok=True)
+        raise ValueError(f'Refused: {name} has sha256 {got}, not the pinned {sha256}; nothing was staged.')
+    return target
+
+
+def _build_env(work: Path) -> dict:
+    env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(work), 'LANG': 'C.UTF-8',
+           'UV_CACHE_DIR': str(work / 'uv-cache'), 'UV_PYTHON_DOWNLOADS': 'never',
+           'UV_NO_CONFIG': '1', 'PYTHONDONTWRITEBYTECODE': '1', 'TMPDIR': str(work)}
+    for name in ('HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy', 'SSL_CERT_FILE'):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    return env
+
+
+def _files(runtime: Path) -> tuple[dict, dict]:
+    files, links = {}, {}
+    for item in sorted(runtime.rglob('*')):
+        relative = item.relative_to(runtime).as_posix()
+        if relative == MANIFEST:
+            continue
+        if item.is_symlink():
+            links[relative] = os.readlink(item)
+        elif item.is_file():
+            files[relative] = _sha256(item)
+    return files, links
+
+
+def _tree_digest(files: dict, links: dict) -> str:
+    digest = hashlib.sha256()
+    for relative in sorted(files):
+        digest.update(b'F\0' + relative.encode() + b'\0' + files[relative].encode() + b'\n')
+    for relative in sorted(links):
+        digest.update(b'L\0' + relative.encode() + b'\0' + links[relative].encode() + b'\n')
+    return digest.hexdigest()
+
+
+def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, source: Path = ROOT) -> dict:
+    """Stage the pinned relocatable Python and Haskap's locked dependencies into destination."""
+    tag = tag or host_tag()
+    if tag not in TAGS:
+        raise ValueError('Unknown runtime platform: ' + tag)
+    destination = destination.resolve()
+    if destination.exists():
+        raise ValueError('Runtime staging directory exists; remove generated desktop/electron/staged first.')
+    text = (source / 'config/toolchains.yaml').read_text(encoding='utf-8')
+    python_pin, uv_pin = read_pin('python_runtime', tag, text), read_pin('uv', tag, text)
+    for name, pin in (('python_runtime', python_pin), ('uv', uv_pin)):
+        if pin.get('unavailable') or not (pin.get('url') and pin.get('sha256') and pin.get('binary')):
+            raise ValueError(f'Refused: config/toolchains.yaml pins no {tag} {name}.')
+    lock = source / 'requirements.lock'
+    destination.mkdir(parents=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix='haskap-runtime-') as temporary:
+            work = Path(temporary)
+            archive = fetch_verified(python_pin['url'], python_pin['sha256'], work)
+            uv_archive = fetch_verified(uv_pin['url'], uv_pin['sha256'], work)
+            with tarfile.open(archive) as tar:
+                tar.extractall(destination, filter='data')
+            with tarfile.open(uv_archive) as tar:
+                tar.extractall(work / 'uv', filter='data')
+            uv = work / 'uv' / uv_pin['binary']
+            python = destination / python_pin['binary']
+            if not python.is_file() or not uv.is_file():
+                raise ValueError('Refused: the pinned archives do not hold the declared Python and uv.')
+            bin_before = {p.name for p in (destination / 'python' / 'bin').iterdir()}
+            env = _build_env(work)
+            # As setup.sh does on Linux: every package against its hash in requirements.lock,
+            # then the vendored SDK from this checkout, offline. --no-deps installs exactly the
+            # locked set (the lock is resolved for Linux; a dependency's macOS-only extras, such
+            # as screeninfo's Cython and PyObjC, are not in it and are not fetched unpinned),
+            # as desktop/native-macos/runtime/bootstrap.py's `uv pip sync` does.
+            common = ['--python', str(python), '--link-mode', 'copy', '--no-config',
+                      '--break-system-packages']
+            # uv reads these by name from the work folder (a checkout path with spaces, such
+            # as one under "Application Support", is not split anywhere).
+            shutil.copyfile(lock, work / 'requirements.lock')
+            shutil.copyfile(source / 'config/lock-excludes.txt', work / 'lock-excludes.txt')
+            for name in VENDORED:
+                shutil.copytree(source / 'vendor/openhands-sdk' / name, work / 'vendored' / name,
+                                ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'build',
+                                                              '*.egg-info'))
+            subprocess.run([str(uv), 'pip', 'install', '--quiet', *common, '--require-hashes',
+                            '--no-deps', '-r', 'requirements.lock', '--excludes', 'lock-excludes.txt'],
+                           check=True, env=env, cwd=work, timeout=3600)
+            subprocess.run([str(uv), 'pip', 'install', '--quiet', *common, '--no-deps',
+                            '--no-build-isolation', '--offline',
+                            *(f'./vendored/{name}' for name in VENDORED)],
+                           check=True, env=env, cwd=work, timeout=1800)
+            # Console scripts uv wrote carry this build's absolute path; the app runs the
+            # interpreter itself, so only the interpreter's own bin entries are kept.
+            for item in (destination / 'python' / 'bin').iterdir():
+                if item.name not in bin_before:
+                    item.unlink()
+            for cache in list(destination.rglob('__pycache__')):
+                shutil.rmtree(cache, ignore_errors=True)
+            # Bytecode checked by source hash, not mtime: copying the app keeps it valid, and
+            # nothing is written inside the application at run time.
+            # (-qq: a package's deliberately invalid test fixtures are skipped quietly.)
+            subprocess.run([str(python), '-I', '-m', 'compileall', '-qq', '-j', '0',
+                            '--invalidation-mode', 'unchecked-hash',
+                            str(destination / 'python' / 'lib')], env=env, cwd=work,
+                           timeout=1800, check=False)
+            probe = subprocess.run([str(python), '-I', '-c',
+                                    'import importlib,json,sys\n'
+                                    f'for m in {IMPORTS!r}: importlib.import_module(m)\n'
+                                    'print(json.dumps(list(sys.version_info[:3])))'],
+                                   env=env, cwd=work, capture_output=True, text=True, timeout=300)
+            if probe.returncode != 0:
+                detail = (probe.stderr.strip().splitlines() or ['no detail'])[-1]
+                raise ValueError('Refused: the staged Python cannot import its packages: ' + detail)
+            version = '.'.join(str(n) for n in json.loads(probe.stdout.strip().splitlines()[-1]))
+            if version != python_pin.get('version'):
+                raise ValueError(f'Refused: the staged Python is {version}, not the pinned {python_pin.get("version")}.')
+            check = subprocess.run([str(python), str(source / 'desktop/native-macos/runtime/launcher.py'),
+                                    '--check', '--source-root', str(source), '--data-root',
+                                    str(work / 'data')], env=env, cwd=work, capture_output=True,
+                                   text=True, timeout=300)
+            report = json.loads((check.stdout.strip().splitlines() or ['{}'])[-1])
+            if check.returncode != 0 or report.get('missing_packages') or not report.get('python_supported'):
+                raise ValueError('Refused: the launcher check failed on the staged Python: '
+                                 + json.dumps({k: report.get(k) for k in ('missing_packages', 'python_supported', 'source_valid')}))
+        files, links = _files(destination)
+        manifest = {
+            'format': 1, 'platform': tag,
+            'python': {'version': python_pin['version'], 'release': python_pin.get('release', ''),
+                       'url': python_pin['url'], 'sha256': python_pin['sha256'],
+                       'binary': python_pin['binary']},
+            'uv': {'version': uv_pin.get('version', ''), 'url': uv_pin['url'], 'sha256': uv_pin['sha256']},
+            'requirements_lock_sha256': _sha256(lock),
+            'vendored': list(VENDORED),
+            'files': files, 'symlinks': links, 'digest': _tree_digest(files, links),
+        }
+        (destination / MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True) + '\n')
+        return {k: v for k, v in manifest.items() if k not in ('files', 'symlinks')} | {
+            'fileCount': len(files), 'symlinkCount': len(links)}
+    except BaseException:
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
+
+
+def verify_runtime(runtime: Path, source: Path | None = ROOT) -> dict:
+    """Re-hash a staged or packaged runtime against its manifest (and the current pins).
+
+    Every file must have its recorded sha256 and no file or link may be missing or added.
+    With source, the manifest's Python archive digest and requirements.lock digest must also
+    be the ones pinned in that checkout. Raises ValueError naming the first difference.
+    """
+    manifest = json.loads((runtime / MANIFEST).read_text())
+    if manifest.get('format') != 1:
+        raise ValueError('Unknown runtime manifest format')
+    files, links = _files(runtime)
+    for relative in sorted(set(manifest['files']) | set(files)):
+        if manifest['files'].get(relative) != files.get(relative):
+            raise ValueError('Bundled runtime file differs from its manifest: ' + relative)
+    if links != manifest.get('symlinks', {}):
+        raise ValueError('Bundled runtime links differ from the manifest')
+    if _tree_digest(files, links) != manifest['digest']:
+        raise ValueError('Bundled runtime digest differs from its manifest')
+    if source is not None:
+        pin = read_pin('python_runtime', manifest['platform'],
+                       (source / 'config/toolchains.yaml').read_text(encoding='utf-8'))
+        if pin.get('sha256') != manifest['python']['sha256'] or pin.get('url') != manifest['python']['url']:
+            raise ValueError('Bundled Python is not the one config/toolchains.yaml pins for ' + manifest['platform'])
+        if _sha256(source / 'requirements.lock') != manifest['requirements_lock_sha256']:
+            raise ValueError('Bundled packages were installed from another requirements.lock')
+    return {'platform': manifest['platform'], 'files': len(files), 'symlinks': len(links),
+            'digest': manifest['digest'], 'python': manifest['python']['version']}
+
+
+def main(argv: list[str]) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('destination', nargs='?', type=Path, default=DEFAULT)
+    parser.add_argument('--runtime', metavar='TAG', choices=TAGS,
+                        help='also stage the pinned Python runtime for this Mac platform')
+    parser.add_argument('--runtime-destination', type=Path, default=RUNTIME_DEFAULT)
+    parser.add_argument('--verify', type=Path, metavar='RUNTIME',
+                        help='only verify a staged or packaged runtime folder')
+    args = parser.parse_args(argv)
+    if args.verify:
+        print(json.dumps(verify_runtime(args.verify), indent=2))
+        return 0
+    result = {'source': stage(args.destination)}
+    if args.runtime:
+        result['runtime'] = stage_python(args.runtime_destination, args.runtime)
+        result['runtimeVerified'] = verify_runtime(args.runtime_destination)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 if __name__ == '__main__':
-    print(json.dumps(stage(Path(sys.argv[1]) if len(sys.argv) == 2 else DEFAULT), indent=2))
+    raise SystemExit(main(sys.argv[1:]))

@@ -143,6 +143,14 @@ def version_problem(path: str | None = None) -> str:
     if have >= MIN_VERSION:
         return ""
     missing = "; ".join(why for v, why in MECHANISMS if have < v)
+    from harness import desktop_host
+
+    if desktop_host.kind() is not None:
+        # The desktop image builds its own git; a rebuild repairs it (harness.desktop_host).
+        return desktop_host.say("", "rebuild",
+                                f"git {'.'.join(map(str, have))} ({path}) is older than {need}, "
+                                f"which Haskap needs so that nothing a repository says can run a "
+                                f"command: it lacks {missing}")
     return (f"git {'.'.join(map(str, have))} ({path}) is older than {need}, which Haskap needs "
             f"so that nothing a repository says can run a command: it lacks {missing}. "
             "Run ./setup.sh, which builds Haskap's own git where this one is too old, or "

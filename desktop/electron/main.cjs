@@ -1,7 +1,7 @@
 'use strict';
 const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
-const policy=require('./policy.cjs'),runtime=require('./runtime.cjs');
+const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'haskap',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let startup=null,workspace=null,busy=false,allowedOrigin=null,logTail='',currentStatus='Ready to start Haskap.';
 const docs={python:'https://www.python.org/downloads/',support:'https://github.com/haskap-oss/Haskap'};
@@ -9,7 +9,7 @@ const source=app.isPackaged?path.join(process.resourcesPath,'Haskap'):path.join(
 let nativeRoot=null,backendStarted=false;
 const backend=runtime.backendFor(process.platform,process.env.HASKAP_DESKTOP_BACKEND||'');
 const dataHome=path.join(app.getPath('userData'),'backend-data');
-const requirements=process.platform==='darwin'?'The exact Linux workspace in Electron, with a local Python 3.12+ API and no VM. Install the pinned native runtime first. Agent execution is not yet available: its existing Linux isolation checks remain enforced. Nothing starts until you choose Start Haskap.':process.platform==='win32'?'Native Windows desktop window; agents run in your local Docker Linux engine. Requires x86-64 Windows, Python 3.10+ and an already-running local Linux engine. Haskap tests the real Landlock/seccomp/bubblewrap kernel capabilities; stock WSL kernels may fail. Docker VM resource limits belong to Docker/WSL settings; this app never overwrites them.':'Native x86-64 Linux backend by default. Requires Landlock ABI 6+, seccomp user notification and bubblewrap. Existing setup checks are preserved. System dependencies must be installed; this app does not open a terminal for sudo prompts.';
+const requirements=process.platform==='darwin'?'The exact Linux workspace in Electron, with a local API on the app’s own bundled, pinned Python 3.12 and no VM (no Homebrew needed). Agent execution turns on only when every same-user macOS isolation check passes at startup (files, secrets, signals, network and other processes’ arguments, environment and process information); otherwise agent commands stay off and chat remains available. Nothing privileged is installed, and nothing starts until you choose Start Haskap.':process.platform==='win32'?'Native Windows desktop window; agents run in your local Docker Linux engine. Requires x86-64 or ARM64 Windows (install the matching package), Python 3.10+ and an already-running local Linux engine. Haskap tests the real Landlock/seccomp/bubblewrap kernel capabilities; stock WSL kernels may fail. Docker VM resource limits belong to Docker/WSL settings; this app never overwrites them.':'Native x86-64 or ARM64 Linux backend by default; install the package for your machine. Requires Landlock ABI 6+, seccomp user notification and bubblewrap. Existing setup checks are preserved. System dependencies must be installed; this app does not open a terminal for sudo prompts.';
 function status(message,{log='',isBusy=busy}={}){currentStatus=policy.redact(message);if(log)logTail=(logTail+policy.redact(log)).slice(-100000);if(startup&&!startup.isDestroyed())startup.webContents.send('haskap:status',{message:currentStatus,busy:isBusy,log:policy.redact(log),requirements});}
 function verifySender(event){if(!startup||event.sender!==startup.webContents||!event.senderFrame||event.senderFrame!==startup.webContents.mainFrame||event.senderFrame.url!==policy.STARTUP)throw Error('This action is available only from the bundled startup view.');}
 async function openExternal(raw){const url=policy.externalURL(raw);if(!url)return;const owner=workspace&&!workspace.isDestroyed()?workspace:startup;const choice=await dialog.showMessageBox(owner,{type:'question',buttons:['Cancel','Open link'],defaultId:0,cancelId:0,message:'Open this external link?',detail:url.href});if(choice.response===1)await shell.openExternal(url.href);}
@@ -32,6 +32,8 @@ async function runWorkspaceCommand(command){
   try{const changed=await workspace.webContents.executeJavaScript(script,false);if(changed===true){workspace.show();workspace.focus();return true;}}catch(_){}
   return false;
 }
+// Opens the person's own terminal on Claude Code's sign-in (signin.cjs: fixed command, verified binary; nothing from a page).
+async function claudeSignInInTerminal(){try{await signin.openTerminal({backend,dataHome});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Could not open the Claude sign-in terminal',detail:policy.redact(String(error.message||error)),buttons:['OK']});}}
 function updateApplicationMenu(){
   const workspaceItem=(id,label,command,accelerator)=>({id,label,enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
   const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');
@@ -39,7 +41,8 @@ function updateApplicationMenu(){
   const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
   const macApp={label:'Haskap',submenu:[{role:'about'},{type:'separator'},settings(),{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]};
   const view={label:'View',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'}]};
-  Menu.setApplicationMenu(Menu.buildFromTemplate([...(process.platform==='darwin'?[macApp]:[]),file,{role:'editMenu'},view,backendMenu,{role:'windowMenu'}]));
+  const account={label:'Account',submenu:[{id:'claude-signin-terminal',label:'Sign in to Claude in Terminal…',click:()=>void claudeSignInInTerminal()}]};
+  Menu.setApplicationMenu(Menu.buildFromTemplate([...(process.platform==='darwin'?[macApp]:[]),file,{role:'editMenu'},view,...(signin.available(process.platform,backend)?[account]:[]),backendMenu,{role:'windowMenu'}]));
 }
 function createStartup(){if(startup&&!startup.isDestroyed()){startup.show();return;}startup=new BrowserWindow({title:'Haskap',width:980,height:760,minWidth:620,minHeight:520,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,preload:path.join(__dirname,'startup','preload.cjs')}});guardWindow(startup,startup.webContents.session);startup.webContents.on('did-finish-load',()=>startup.webContents.send('haskap:status',{message:currentStatus,busy,log:logTail,requirements}));void startup.loadURL(policy.STARTUP);startup.on('closed',()=>{startup=null;updateApplicationMenu();});}
 function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)throw Error('The managed backend returned an invalid workspace address.');allowedOrigin=parsed.origin;

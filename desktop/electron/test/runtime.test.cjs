@@ -1,0 +1,61 @@
+'use strict';
+// The Mac app's bundled Python runtime: its manifest check, the packing hook, the Python the
+// local API is started with, and (with HASKAP_PACKAGED_APP set to a built Haskap.app) the
+// runtime inside a real package, file for file.
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const manifest=require('../runtime_manifest.cjs'),afterPack=require('../after_pack.cjs'),{pythonFor,cleanEnvironment}=require('../local_backend.cjs'),{macRuntimeTag,builderFlags}=require('../build.cjs');
+
+function fakeRuntime(){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-runtime-test-'));
+ const put=(rel,data,mode=0o644)=>{fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});fs.writeFileSync(path.join(root,rel),data,{mode});};
+ put('python/bin/python3.12','#!/bin/sh\necho fixture\n',0o755);put('python/lib/libpython3.12.dylib','lib');put('python/lib/python3.12/site-packages/yaml/__init__.py','x=1\n');
+ fs.symlinkSync('python3.12',path.join(root,'python/bin/python3'));
+ const {files,symlinks}=manifest.walk(root);
+ fs.writeFileSync(path.join(root,manifest.MANIFEST),JSON.stringify({format:1,platform:'darwin-arm64',python:{version:'3.12.16'},files,symlinks,digest:manifest.treeDigest(files,symlinks)}));
+ return root;
+}
+test('an intact bundled runtime verifies file for file',()=>{
+ const root=fakeRuntime();const result=manifest.verifyRuntime(root);
+ assert.equal(result.files,3);assert.equal(result.symlinks,1);assert.equal(result.python,'3.12.16');
+ assert.equal(manifest.verifyInterpreter(root),path.join(root,'python/bin/python3.12'));
+});
+test('a changed, added, removed or relinked runtime file is refused',()=>{
+ const cases=[root=>fs.appendFileSync(path.join(root,'python/lib/python3.12/site-packages/yaml/__init__.py'),'#'),
+  root=>fs.writeFileSync(path.join(root,'python/lib/python3.12/site-packages/injected.pth'),'import os'),
+  root=>fs.rmSync(path.join(root,'python/lib/python3.12/site-packages/yaml/__init__.py')),
+  root=>{fs.rmSync(path.join(root,'python/bin/python3'));fs.symlinkSync('/usr/bin/python3',path.join(root,'python/bin/python3'));}];
+ for(const change of cases){const root=fakeRuntime();change(root);assert.throws(()=>manifest.verifyRuntime(root),/differs/);}
+});
+test('the local API starts only on an unchanged bundled interpreter, never a Homebrew Python',()=>{
+ const root=fakeRuntime();const home=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-home-'));
+ assert.equal(pythonFor({},home,[root]),path.join(root,'python/bin/python3.12'));
+ fs.appendFileSync(path.join(root,'python/bin/python3.12'),'tampered');
+ assert.throws(()=>pythonFor({},home,[root]),/differs from its manifest/);
+ assert.throws(()=>pythonFor({},home,[path.join(home,'none')]),/no bundled Python runtime/);
+ const env=cleanEnvironment({PATH:'/opt/homebrew/bin:/usr/bin'});
+ assert(!env.PATH.includes('homebrew')&&!env.PATH.includes('/usr/local'));assert.equal(env.PYTHONDONTWRITEBYTECODE,'1');
+});
+test('the packing hook refuses a Mac package without a verified runtime',async()=>{
+ const out=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-pack-'));const resources=path.join(out,'Haskap.app','Contents','Resources');fs.mkdirSync(resources,{recursive:true});
+ await assert.rejects(afterPack({electronPlatformName:'darwin',appOutDir:out}),/no bundled Python runtime/);
+ fs.cpSync(fakeRuntime(),path.join(resources,'runtime'),{recursive:true,verbatimSymlinks:true});
+ await afterPack({electronPlatformName:'darwin',appOutDir:out});
+ fs.writeFileSync(path.join(resources,'runtime','python','extra.py'),'');
+ await assert.rejects(afterPack({electronPlatformName:'darwin',appOutDir:out}),/differs/);
+ await afterPack({electronPlatformName:'linux',appOutDir:out});
+});
+test('the Mac build stages and packages the runtime for its own architecture only',()=>{
+ assert.equal(macRuntimeTag('darwin','arm64'),'darwin-arm64');assert.equal(macRuntimeTag('darwin','x64'),'darwin-x64');assert.equal(macRuntimeTag('linux','x64'),null);
+ assert.throws(()=>macRuntimeTag('darwin','ia32'));
+ assert.deepEqual(builderFlags('macos','darwin','arm64'),['--mac','--arm64']);assert.deepEqual(builderFlags('pack','darwin','arm64'),['--dir','--mac','--arm64']);
+ assert.deepEqual(builderFlags('pack','linux','x64'),['--dir']);assert.deepEqual(builderFlags('windows','win32','x64'),['--win','--x64']);
+ const build=require('../package.json').build;
+ assert.equal(build.afterPack,'./after_pack.cjs');assert(build.files.includes('runtime_manifest.cjs'));
+ assert.deepEqual(build.mac.extraResources.map(r=>[r.from,r.to]),[['staged/runtime','runtime']]);
+});
+test('a built Mac package carries the runtime its manifest describes',{skip:!process.env.HASKAP_PACKAGED_APP&&'set HASKAP_PACKAGED_APP to a built Haskap.app'},()=>{
+ const runtime=path.join(process.env.HASKAP_PACKAGED_APP,'Contents','Resources','runtime');const result=manifest.verifyRuntime(runtime);
+ assert.match(result.platform,/^darwin-(arm64|x64)$/);assert.equal(result.python,'3.12.16');assert(result.files>1000);
+ const recorded=manifest.readManifest(runtime);const pins=fs.readFileSync(path.join(__dirname,'..','..','..','config','toolchains.yaml'),'utf8');
+ assert(pins.includes(recorded.python.sha256)&&pins.includes(recorded.python.url),'the bundled Python archive is the pinned one');
+});

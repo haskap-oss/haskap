@@ -161,8 +161,11 @@ def _conversation(state, objective, rid, answer=ANSWER):
         v = settled(sid) or {}
         turn = v.get("turn") or {}
         if turn.get("state") == "failed":
-            raise SystemExit(f"demo preparation stopped: the turn of {objective!r} failed: "
-                             f"{str(turn.get('detail') or turn.get('error'))[:600]}")
+            # A traceback's cause is its last lines; keep both ends of a long one.
+            why = str(turn.get("detail") or turn.get("error"))
+            if len(why) > 900:
+                why = why[:300] + " [...] " + why[-600:]
+            raise SystemExit(f"demo preparation stopped: the turn of {objective!r} failed: {why}")
         return v.get("status") == "ready"
 
     _, s = state.open_conversation(objective, "trial", rid + "-open")

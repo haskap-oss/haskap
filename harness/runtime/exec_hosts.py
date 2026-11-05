@@ -209,8 +209,17 @@ class _ToolMissing(HostError):
 # so the page says what is missing instead of failing the request.
 def _cannot_run(program: str, exc: OSError) -> HostError:
     if isinstance(exc, FileNotFoundError):
-        return _ToolMissing(f"{program} is not installed on the execution computer. Install the "
-                            "OpenSSH client (Ubuntu: sudo apt install openssh-client).")
+        from harness import desktop_host
+
+        if desktop_host.kind() == desktop_host.NATIVE_MACOS:
+            # OpenSSH is part of macOS: nothing to install, so no "choose Install".
+            return _ToolMissing(f"{program} was not found on this Mac. OpenSSH ships with "
+                                f"macOS (/usr/bin/{program}), so check that it has not been "
+                                "removed or blocked.")
+        return _ToolMissing(desktop_host.say(
+            f"{program} is not installed on the execution computer. Install the "
+            "OpenSSH client (Ubuntu: sudo apt install openssh-client).", "install",
+            f"{program} is not installed in the backend"))
     return _ToolMissing(f"{program} could not run: {exc.strerror or exc}")
 
 
@@ -682,7 +691,8 @@ def describe(h: dict) -> dict:
 # ------------------------------------------------------------------ this computer
 
 # Returns the CAPABILITIES this computer has: bubblewrap when the sandbox is available,
-# git, python3 and docker on PATH, Google Chrome on PATH or at /opt/google/chrome/chrome,
+# git, python3 and docker on PATH, Google Chrome on PATH or at /opt/google/chrome/chrome
+# (on a Mac: only the signature-verified Chrome, toolchain_install.resolve_chrome_app),
 # the playwright package importable, Node from Haskap's toolchains, and the CAD tools and the
 # document readers when their preflights (harness.cad.runtime, harness.documents.runtime,
 # without starting them) say they are ready.
@@ -697,13 +707,20 @@ def local_capabilities() -> set[str]:
     for c in ("git", "python3", "docker"):
         if shutil.which(c):
             caps.add(c)
-    if any(shutil.which(p) or Path("/opt/google/chrome/chrome").exists()
-           for p in CAPABILITIES["chrome"]):
+    from harness.runtime import toolchains
+
+    if toolchains.is_darwin():
+        # A Mac: only a Chrome whose Developer ID signature, team, bundle id and notarization
+        # pass now (toolchain_install.resolve_chrome_app); never a google-chrome on PATH.
+        from harness.runtime import toolchain_install
+
+        if toolchain_install.resolve_chrome_executable() is not None:
+            caps.add("chrome")
+    elif any(shutil.which(p) or Path("/opt/google/chrome/chrome").exists()
+             for p in CAPABILITIES["chrome"]):
         caps.add("chrome")
     if importlib.util.find_spec("playwright") is not None:
         caps.add("playwright")
-    from harness.runtime import toolchains
-
     if toolchains.node():
         caps.add("node")
     from harness.cad import runtime as cad_runtime
@@ -747,4 +764,27 @@ def local(needs: list[str] = (), *, busy: bool = False) -> dict:
                       + ("Missing: " + ", ".join(missing) + "." if missing else "Ready."),
             "at": time.time(), "last_seen": time.time(), "capabilities": sorted(caps),
             "missing": missing, "os": " ".join(os.uname()[0:3:2]), "runs_here": True,
-            "setup": {m: SETUP.get(m, "") for m in missing}}
+            "setup": {m: _setup_hint(m) for m in missing}}
+
+
+# Returns SETUP's hint for capability m ("" when none). Behind a desktop app
+# (harness.desktop_host), whose user has no checkout or apt to run, a hint that names
+# ./setup.sh or sudo apt says which app menu action installs m instead.
+def _setup_hint(m: str) -> str:
+    from harness import desktop_host
+
+    text = SETUP.get(m, "")
+    if desktop_host.kind() is None or not desktop_host.names_command(text):
+        return text
+    if desktop_host.kind() == desktop_host.NATIVE_MACOS:
+        # "Choose Install" only where the Tools page has an Install for it
+        # (app_install.APP_COMPONENTS); git comes from Apple's command-line tools.
+        from harness.runtime import app_install
+
+        if m == "git":
+            return ("git is missing from this Mac: install Apple's command-line tools by "
+                    "running xcode-select --install in Terminal (it needs no administrator "
+                    "password), then check again.")
+        if m not in app_install.APP_COMPONENTS:
+            return f"{m} is missing from this Mac, and the Mac app cannot install it yet."
+    return desktop_host.say(text, "install", f"{m} is missing from the backend")

@@ -79,7 +79,6 @@ def _is_loopback_host(host: str) -> bool:
 #   only in a local-only process with Gmail settings and a loopback host; else
 #   None.
 def _gmail_standin(mail: config.MailSettings) -> tuple[str, int] | None:
-    import os
 
     raw = os.environ.get(GMAIL_STANDIN_ENV) or ""
     if not (local_only() and raw and mail_presets.is_gmail(mail)):
@@ -102,12 +101,24 @@ def transport_in_use(mail: config.MailSettings) -> str:
     return "smtp" if mail.transport == "smtp" else ""
 
 
-# Only the native runtime sets this process context; a renderer header never
-# changes it. Keep remote-browser origins visible even when its server is on a
-# Mac. This affects wording alone, never the login's actual origin or binding.
-def _native_desktop_mail(origin: str) -> bool:
-    if os.environ.get(NATIVE_DESKTOP_ENV) != "1":
-        return False
+# Returns: "native" (the Mac app's local process) or "container" (the desktop app's private
+#   Linux container) when the code was asked for from that app's own window, else "".
+# Only the desktop runtimes set this process context (harness.runtime.desktop_host); a
+# renderer header never changes it. Keep remote-browser origins visible even when its
+# server is behind a desktop app. This affects wording alone, never the login's actual
+# origin or binding.
+def _desktop_mail(origin: str) -> str:
+    from harness.runtime import desktop_host
+
+    which = desktop_host.kind()
+    if not which:
+        return ""
+    return which if _loopback_origin(origin) else ""
+
+
+# Returns: True for "" (no origin was recorded) or a plain http(s) origin on a loopback host
+#   without user info; False for anything else, malformed included.
+def _loopback_origin(origin: str) -> bool:
     if not origin:
         return True
     try:
@@ -122,8 +133,12 @@ def _native_desktop_mail(origin: str) -> bool:
 # Returns: The message text: the code, what it was asked for (PURPOSES), where
 #   to enter it, its expiry, and what to do about a code nobody asked for.
 def body(code: str, *, minutes: int = 10, origin: str = "", purpose: str = "sign_in") -> str:
-    if _native_desktop_mail(origin):
+    desktop = _desktop_mail(origin)
+    if desktop == "native":
         instruction = "Enter it only in the Haskap app on the Mac where you requested it."
+    elif desktop == "container":
+        # The same window on Windows, Linux or a Mac: the app, not a browser address.
+        instruction = "Enter it only in the Haskap app on the computer where you requested it."
     else:
         where = f"the Haskap page at {origin}" if origin else "the Haskap page"
         instruction = f"Enter it only on {where}."

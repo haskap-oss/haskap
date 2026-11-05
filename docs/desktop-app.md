@@ -7,11 +7,11 @@ Haskap has one canonical frontend and backend source tree. The native Swift macO
 | Package | Desktop window | Agent execution |
 | --- | --- | --- |
 | macOS native Swift | AppKit + WebKit, built by `scripts/build_macos_app.py` | Private Lima VM running Linux at the Mac's architecture (Virtualization.framework); Linux confinement remains intact |
-| Windows shared host | Electron NSIS installer, Start Menu and desktop shortcuts | Existing local Docker Linux engine; its real kernel must pass Haskap's checks |
-| Linux shared host | Electron AppImage or Debian package, application icon/launcher | Native x86-64 Linux by default; compatible Landlock, seccomp and bubblewrap required |
+| Windows shared host | Electron NSIS installer (x64 or arm64), Start Menu and desktop shortcuts | Existing local Docker Linux engine at the host's own architecture; its real kernel must pass Haskap's checks |
+| Linux shared host | Electron AppImage or Debian package (x64 or arm64), application icon/launcher | Native x86-64 or ARM64 Linux by default; compatible Landlock, seccomp and bubblewrap required |
 | macOS shared host (optional) | Electron DMG/ZIP | Same managed Lima adapter as the Swift app |
 
-macOS and Windows do **not** implement native replacements for Linux Landlock, seccomp or bubblewrap. The explicitly authorized Linux-engine fallback supplies those capabilities. A userspace image of a different architecture than its kernel is insufficient. Windows ARM is not supported by this execution path. Docker Desktop/WSL compatibility is established by the actual sandbox probe, not assumed from a version number. A failed probe is an actionable prerequisite error; the app does not launch unsandboxed agents.
+macOS and Windows do **not** implement native replacements for Linux Landlock, seccomp or bubblewrap. The explicitly authorized Linux-engine fallback supplies those capabilities. A userspace image of a different architecture than its kernel is insufficient: the Docker image is built with `--platform` set to the engine's own machine, an existing image for another architecture is refused until **Rebuild backend…**, and a Linux package running under emulation (an x64 package on an aarch64 kernel, or the reverse) refuses to start. Windows on ARM uses the arm64 package and its Docker engine's native arm64 Linux kernel; this path is built in CI but has not been run end to end on an ARM64 Windows machine. Docker Desktop/WSL compatibility is established by the actual sandbox probe, not assumed from a version number. A failed probe is an actionable prerequisite error; the app does not launch unsandboxed agents.
 
 The current Electron host/build configuration and pure policy tests can be checked on this computer. Windows/Linux installers must be built and runtime-tested on their respective OSes. CI packaging success alone does not verify owner enrollment, provider sign-in, VM/kernel confinement, attachments, downloads or complete agent runs on another OS. No foreign-OS runtime validation is claimed here.
 
@@ -25,7 +25,7 @@ Leave the app installed and the runtime stopped when it is not needed. Do not de
 
 **macOS.** The shared source overlay in `desktop/macos/runtime` is also used by the native Swift builder. The managed new-VM defaults are 4 virtual CPUs, 4 GiB RAM and a 32 GiB sparse disk. Sparse capacity is a maximum allocation, not 32 GiB committed at installation; image/source downloads still consume actual disk. Existing VMs are not silently resized. The runtime requires the supported Lima and Python installation (`brew install lima python`) described by the Mac setup view. The VM uses Lima's `vz` type (Apple's Virtualization.framework) at the Mac's own architecture, aarch64 on Apple Silicon and x86-64 on Intel, with no CPU emulation. ARM64 Linux support is new and has not been verified end to end. An older x86-64 QEMU VM is refused with instructions to move it aside or delete it; it cannot be converted.
 
-**Windows.** Install Python 3.10+ and a local Docker engine configured for Linux containers; start that engine yourself before using Haskap. The host ignores Windows Store Python execution aliases. The Python adapter refuses remote Docker contexts/endpoints, checks the daemon's native x86-64 Linux architecture, and probes the sandbox. The app never overwrites a global `.wslconfig` or another application's Docker settings.
+**Windows.** Install Python 3.10+ and a local Docker engine configured for Linux containers; start that engine yourself before using Haskap. The host ignores Windows Store Python execution aliases. The Python adapter refuses remote Docker contexts/endpoints, checks that the daemon runs a native x86-64 or ARM64 Linux kernel, builds the image for that architecture from the digest-pinned `ubuntu:26.04` base, and probes the sandbox. The app never overwrites a global `.wslconfig` or another application's Docker settings.
 
 For a small machine, configure Docker Desktop's own resource controls, or manually merge suitable settings into your existing user `.wslconfig` if your engine uses WSL2:
 
@@ -38,7 +38,7 @@ swap=1GB
 
 These are **user-managed shared-VM limits**, not per-Haskap guarantees. Review existing settings first. Applying WSL resource changes may require stopping other WSL work; the app does not run `wsl --shutdown` on your behalf. Containers, image builds and optional toolchains may need more memory than this small default. Increase limits deliberately when work requires it. Low caps can slow or fail builds; they do not justify weakening isolation.
 
-**Linux.** Use a compatible native x86-64 Linux kernel, installed system dependencies and Haskap's normal setup/preflight checks. The packaged canonical source is copied to the application's writable user-data directory before native installation; persistent backend data uses a separate `backend-data` directory. If system dependencies require an interactive `sudo` prompt, install them through the normal documented installer first; the GUI does not collect the system password. `HASKAP_DESKTOP_BACKEND=docker` explicitly selects a checked local Docker backend instead; this is optional, not the default.
+**Linux.** Install the package for your machine (x64 or arm64) and use a compatible native Linux kernel, installed system dependencies and Haskap's normal setup/preflight checks. The packaged canonical source is copied to the application's writable user-data directory before native installation; persistent backend data uses a separate `backend-data` directory. If system dependencies require an interactive `sudo` prompt, install them through the normal documented installer first; the GUI does not collect the system password. `HASKAP_DESKTOP_BACKEND=docker` explicitly selects a checked local Docker backend instead; this is optional, not the default.
 
 The shared host uses the full installer by default, including available optional toolchains. This can take extra time and storage, and heavy browser/CAD/document workflows may need a larger explicit memory budget. The native Mac app offers a clearly labeled Lightweight setup choice; it skips optional tools until a later full rebuild. Workflows remain subject to their real tool availability. Model/provider configurations, review gates, owner sign-in and Git approval retain the canonical backend's behavior.
 
@@ -51,15 +51,15 @@ cd desktop/electron
 npm ci
 npm test
 npm run stage
-# Choose the matching target OS:
-npm run dist:windows
-npm run dist:linux
+# Choose the matching target OS; Windows/Linux take x64 or arm64 (default: this machine's):
+npm run dist:windows -- arm64
+npm run dist:linux -- x64
 npm run dist:macos
 ```
 
 `build.cjs` refuses a foreign-OS installer target. It stages current canonical source through the same source-only collector and desktop overlay as the Mac app, with credentials, data directories, Git history, dependencies and generated outputs excluded. It creates a source fingerprint and never starts an engine or app. Rebuilding replaces only generated `desktop/electron/staged/`; it never deletes user data.
 
-Outputs are in `desktop/electron/dist/`. Windows builds produce an NSIS `.exe` with an icon and shortcuts; Linux builds produce `.AppImage`/`.deb`; optional Mac builds produce `.dmg`/`.zip`. Icons derive from Haskap's existing `harness/ui/assets/icon-512.png`, not a replacement logo. Linux package installation installs its desktop entry. An AppImage must be marked executable and launched by the user; desktop integration depends on the user's environment.
+Outputs are in `desktop/electron/dist/`. Windows builds produce an NSIS `.exe` with an icon and shortcuts; Linux builds produce `.AppImage`/`.deb`; Windows/Linux artifacts carry their architecture in the file name, one architecture per build, and CI builds each on a native x64 and arm64 runner; optional Mac builds produce `.dmg`/`.zip`. Icons derive from Haskap's existing `harness/ui/assets/icon-512.png`, not a replacement logo. Linux package installation installs its desktop entry. An AppImage must be marked executable and launched by the user; desktop integration depends on the user's environment.
 
 Developer-ID signing/notarization and Windows code signing require their respective release credentials. Without them, these are unsigned development packages; packaging does not imply OS trust or production release readiness. Build scripts never publish automatically. The GitHub Actions workflow builds each platform package on relevant pushes to `ui/glass-desktop`, or by manual dispatch when available, but does not start a VM or backend, nor does it claim end-to-end execution validation.
 
@@ -77,6 +77,10 @@ python3 -m unittest discover -s tests/ui_refresh -v
 ```
 
 The desktop tests cover origin/scheme refusal, bootstrap-grant redaction, renderer isolation preferences, native/fallback platform selection, argument-array launch behavior, architecture refusal and package/icon configuration. Platform installers and real Linux isolation must still be exercised on the target computers before a release is called supported end to end.
+
+## Setup commands in the app
+
+Behind a desktop app the person has no shell where `./setup.sh` or `sudo apt` could run. The backend detects that (`HASKAP_DESKTOP_CONTAINER=1` in the desktop image; `HASKAP_NATIVE_DESKTOP=1` for the no-VM Mac API, see `harness/desktop_host.py`) and its setup, sign-in and repair messages name the app's menu action instead: **Rebuild backend…** to install or repair (turn Lightweight setup off first to install optional tools), **Start / Reconnect** for a fresh setup link, **Owner recovery** for a recovery link, the startup log, and **Stop backend…**. The Mac app's **Runtime** menu and the shared host's **Backend** menu provide these. A Linux installation keeps its command-line wording.
 
 ## Desktop navigation
 

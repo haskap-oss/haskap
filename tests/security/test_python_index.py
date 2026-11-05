@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -114,6 +115,7 @@ scratch.mkdir(parents=True, exist_ok=True)
 cmd = ("pip install extrapkg > pip.txt 2>&1; uv pip install tinypkg > uv.txt 2>&1; "
        "python -c 'import tinypkg, extrapkg; print(tinypkg.VALUE, extrapkg.VALUE)' > seen.txt 2>&1; "
        "env | grep -E '^(PIP|UV)_' | sort > env.txt; "
+       "/usr/bin/python3 -m pip --version > syspip.txt 2>&1 || echo absent > syspip.txt; "
        "/usr/bin/python3 -m pip download --no-deps -d dl extrapkg2 >/dev/null 2>&1; ls dl > dl.txt; "
        "/usr/bin/python3 -m pip config list > pipconf.txt 2>&1; "
        "test -e /etc/pip.conf && echo shown > etc.txt || echo absent > etc.txt")
@@ -122,10 +124,20 @@ subprocess.run([str(CONFINED_SHELL), "-c", cmd], env=env, cwd=work, timeout=300,
 tree = rp.place / "tree"
 tree.mkdir(exist_ok=True)
 (tree / "requirements.txt").write_text("extrapkg2\n")
-out = {k: (work / f"{k}.txt").read_text() for k in ("seen", "env", "dl", "pipconf", "etc", "pip", "uv")}
+out = {k: (work / f"{k}.txt").read_text() for k in ("seen", "env", "dl", "pipconf", "etc", "pip", "uv",
+                                                    "syspip")}
 out["install"] = run_python.install_declared(tree, audit, tree_kind="candidate", candidate_id="c1")
 Path(args["report"]).write_text(json.dumps(out))
 """
+
+
+# Whether /usr/bin/python3 has no pip module, seen from outside the sandbox: the probe
+# may skip the system pip's checks only where the system has none.
+def _no_system_pip() -> bool:
+    if not os.path.exists("/usr/bin/python3"):
+        return True
+    return subprocess.run(["/usr/bin/python3", "-I", "-c", "import pip"], capture_output=True,
+                          timeout=60, check=False).returncode != 0
 
 
 # Boundary: the run's package index settings. The PROBE program in a supervised
@@ -154,9 +166,13 @@ def test_inside_a_run_both_installers_use_the_indexes_named_to_haskap(world):
         records.close()
     assert code == 0
     out = json.loads(report.read_text())
-    # uv's pip took one from each index; the system's pip downloaded from the extra one.
+    # uv's pip took one from each index; the system's pip, where the system has one (the
+    # desktop app's backend image has none), downloaded from the extra one.
     assert out["seen"].split() == ["tinypkg-ok", "extrapkg-ok"], (out["seen"], out["pip"], out["uv"])
-    assert out["dl"].split() == ["extrapkg2-1.0-py3-none-any.whl"], out
+    system_pip = out["syspip"].strip() != "absent"
+    assert system_pip or _no_system_pip(), out
+    if system_pip:
+        assert out["dl"].split() == ["extrapkg2-1.0-py3-none-any.whl"], out
     assert out["install"] == {"outcome": "installed", "detail": ""}, out["install"]
     env = dict(line.split("=", 1) for line in out["env"].splitlines())
     assert env["PIP_INDEX_URL"] == env["UV_DEFAULT_INDEX"] == world["main"].url
@@ -164,8 +180,9 @@ def test_inside_a_run_both_installers_use_the_indexes_named_to_haskap(world):
     assert env["PIP_TRUSTED_HOST"] == "127.0.0.1" and env["PIP_CONFIG_FILE"] == "/dev/null"
     # No configuration file of the host's or anyone's: what pip knows is what Haskap named.
     assert out["etc"].strip() == "absent"
-    assert all(line.startswith(":env:") for line in out["pipconf"].splitlines() if "=" in line), \
-        out["pipconf"]
+    if system_pip:
+        assert all(line.startswith(":env:") for line in out["pipconf"].splitlines()
+                   if "=" in line), out["pipconf"]
     # Each stand-in was asked for its own packages: returns the package names
     # requested under /simple/ from an index stand-in.
     def asked(idx):

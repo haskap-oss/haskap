@@ -61,7 +61,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlparse
 
 from harness.config import PipelineConfig
 from harness.record import events
@@ -963,18 +963,22 @@ class UIState:
         return out
 
     # Handles a subscription action: "openai/connect" (a new sign-in attempt; any pending
-    # one is closed as replaced) or "openai/disconnect" (accounts.disconnect).
+    # one is closed as replaced) or "openai/disconnect" (accounts.disconnect). In the
+    # desktop app's container (openai_signin.app_callback) the attempt returns to
+    # ``port``, this server's own, the one port the person's browser reaches there.
     # Returns: {"ok", ...}; {"ok": False, "error"} for an unknown action.
-    def subscription_action(self, action: str, body: dict) -> dict:
+    def subscription_action(self, action: str, body: dict, *, port: int | None = None) -> dict:
         from harness.subscription import openai_signin, store
 
         if action == "openai/connect":
+            app_port = port if openai_signin.app_callback() else None
             with self._lock:
                 for a in self._attempts.values():
                     if a.status == "pending":
                         a.close()
                         a.status, a.message = "failed", "Replaced by a newer sign-in."
-                attempt = openai_signin.Attempt(another_account=bool(body.get("another_account")))
+                attempt = openai_signin.Attempt(another_account=bool(body.get("another_account")),
+                                                app_port=app_port)
                 self._attempts[attempt.id] = attempt
             return {"ok": True, "attempt": attempt.id, "authorize_url": attempt.authorize_url}
         if action == "openai/disconnect":
@@ -982,6 +986,16 @@ class UIState:
 
             return {"ok": True, **accounts.disconnect("chatgpt"), "account": store.public("openai")}
         return {"ok": False, "error": "no such action"}
+
+    # Hands OpenAI's callback, arrived at this server's own port, to the attempt it
+    # belongs to (openai_signin.callback; only attempts that return here).
+    # Returns: (HTTP status, page).
+    def openai_callback(self, query: dict) -> tuple[int, bytes]:
+        from harness.subscription import openai_signin
+
+        with self._lock:
+            attempts = list(self._attempts.values())
+        return openai_signin.callback(attempts, query)
 
     # Applies a paused run's choice (body["action"]): set the continuation mode
     # (automatic/manual; waiting only where a reset time is known), end it and keep the
@@ -3027,11 +3041,16 @@ class UIState:
 
         from harness.access import owner as access_owner
         from harness.access import web as access_web
-        from harness.runtime import remote_access
+        from harness.runtime import desktop_host, remote_access
 
         r = self.remote
         port = self.port if hasattr(self, "port") else 8765
-        origin = r.origin or (remote_access.suggestions()
+        # Behind a desktop app another device cannot reach this server, and this host's
+        # names and addresses (a container's id, a Docker bridge address) are not ones
+        # another device could use: no suggestions, and enabling is refused.
+        unavailable = desktop_host.remote_access_unavailable()
+        suggestions = [] if unavailable else remote_access.suggestions()
+        origin = r.origin or (suggestions
                               or [f"https://{socket.gethostname()}.local:8443"])[0]
         own = access_owner.load()
         me = access_web.authorize(current)
@@ -3042,7 +3061,8 @@ class UIState:
         mail = access_config.load().mail
         preset = mail_presets.by_id(mail.preset or mail_presets.guess(mail.host))
         return {"enabled": r.enabled, "origin": r.origin, "local": local,
-                "suggestions": remote_access.suggestions(), "upstream_port": port,
+                "unavailable": unavailable,
+                "suggestions": suggestions, "upstream_port": port,
                 "caddyfile": remote_access.caddyfile(origin, port),
                 "gateway_file": remote_access.deployed(origin, port),
                 "docker": remote_access.docker_command(str(remote_access.gateway_dir())),
@@ -3352,6 +3372,15 @@ class UIState:
         with self._lock:
             self._allowances[mode] = value
         return value
+
+    # Tells whether a workflow run this backend started, or a conversation turn it runs, is
+    # under way (an in-app install is refused meanwhile: harness.runtime.app_install).
+    def work_under_way(self) -> bool:
+        with self._lock:
+            runs = list(self.started.values())
+            turns = list(self._turns.values())
+        return (any(r.process.poll() is None for r in runs)
+                or any(t is not None and t.is_alive() for t in turns))
 
     # Tells whether this process's thread for sid's turn is alive.
     def turn_running_here(self, sid: str) -> bool:
@@ -6777,7 +6806,8 @@ class UIState:
             # Sign-in is Claude Code's own, in a terminal on the execution
             # computer (docs/providers-policy.md#claude-sign-in-relayed-through-haskaps-page):
             # the page shows the command.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command())
+            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+                       terminal_where=claude_signin.terminal_where())
         return out
 
     # Handles Sign in with Claude (harness.subscription.claude_signin): "signin/start" starts
@@ -8889,11 +8919,19 @@ class Handler(BaseHTTPRequestHandler):
                                          user_agent=self.headers.get("User-Agent") or ""))
         return self._json(404, {"error": "no such endpoint"})
 
-    # Returns the address the browser is on: the remote-access origin through the gateway,
-    # else "http://<Host header>".
+    # Returns the address the browser is on: the remote-access origin through the gateway;
+    # behind a desktop app, the address its window opens (harness.runtime.desktop_host:
+    # http://127.0.0.1:<published port>, which the backend's own Host header can differ
+    # from, e.g. localhost); else "http://<Host header>". Only names the address in setup
+    # status and code emails; no check uses it.
     def _origin(self) -> str:
         if self._via_gateway():
             return self.state.remote.origin
+        from harness.runtime import desktop_host
+
+        desktop = desktop_host.client_origin(self.server.server_address[1])
+        if desktop and self._is_local():
+            return desktop
         return f"http://{self.headers.get('Host') or ''}"
 
     # Answers GET /api/auth/status without a session (which screen a signed-out page shows,
@@ -8905,9 +8943,15 @@ class Handler(BaseHTTPRequestHandler):
         del query
         if path == "/api/auth/status":
             # Which screen a signed-out page shows. Not who the owner is.
-            self._json(200, {**access_web.public_status(),
-                             "signed_in": self.state.authorised(
-                                 self._session_header(), client=self._client())})
+            from harness import desktop_host
+
+            answer = {**access_web.public_status(),
+                      "signed_in": self.state.authorised(self._session_header(), client=self._client())}
+            # Behind a desktop app, how its menus replace ./setup.sh on the sign-in and setup
+            # screens (harness.desktop_host); absent on a Linux installation.
+            if (desktop := desktop_host.describe()) is not None:
+                answer["desktop"] = desktop
+            self._json(200, answer)
             return True
         return False
 
@@ -8935,6 +8979,22 @@ class Handler(BaseHTTPRequestHandler):
         else:
             res = access_web.Result(404, {"error": "no such endpoint"})
         self._json(res.status, res.body)
+        return True
+
+    # Answers OpenAI's sign-in callback at this server's own port, in the desktop app's
+    # container only (openai_signin.app_callback): there the browser that signed in (the
+    # system browser, without the owner's session) cannot reach any other port. The
+    # attempt's state, PKCE verifier and ID-token checks authorise it, as they do at the
+    # attempt's own listener elsewhere; the query (it carries a code) is never logged.
+    # Returns: True when answered; False elsewhere (the path is then like any other).
+    def _openai_callback(self, raw_query: str) -> bool:
+        from harness.subscription import openai_signin
+
+        if not openai_signin.app_callback():
+            return False
+        status, page = self.state.openai_callback(dict(parse_qsl(raw_query)))
+        self._send(status, page, "text/html; charset=utf-8",
+                   policy="default-src 'none'; style-src 'unsafe-inline'")
         return True
 
     # Answers every read. Checks the Host first (403 "loopback only"), then answers without a
@@ -9027,6 +9087,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(found[0])
             return None
 
+        if path == "/auth/callback" and self._openai_callback(url.query):
+            return None
+
         # Everything else needs the owner's session, including a path that
         # does not exist: a signed-out browser learns nothing from the answer.
         if self._locked():
@@ -9050,7 +9113,9 @@ class Handler(BaseHTTPRequestHandler):
             import socket
 
             from harness import VERSION_LABEL
+            from harness import desktop_host as desktop_wording
             from harness.catalog.enforcement import known_models, model_info
+            from harness.runtime import desktop_host
 
             return self._json(200, {
                 "version": VERSION_LABEL,
@@ -9060,7 +9125,12 @@ class Handler(BaseHTTPRequestHandler):
                 "model_names": {m: model_info(m).get("name") or m for m in known_models()},
                 # The execution computer, by name: a browser on another
                 # device must not read "this computer" as itself.
-                "host_name": socket.gethostname(),
+                # Behind the desktop app's container the host name is the container's
+                # id; the page then says "the execution computer" (desktop_host).
+                "host_name": desktop_host.display_host_name(socket.gethostname()),
+                # "container", "native" or "": whether a desktop app's window, not a
+                # browser, shows this page (harness.runtime.desktop_host.kind).
+                "desktop_host": desktop_host.kind(),
                 "repo_chosen": self.state.target_chosen(),
                 # The repository chosen last that this start could not choose
                 # again, and why (``restore_target``); None otherwise.
@@ -9085,6 +9155,9 @@ class Handler(BaseHTTPRequestHandler):
                 "profile_names": reader.profile_name_table(),
                 # Milestone and operation states on the run page (harness.ui.story).
                 "step_states": story.STATE_TABLE,
+                # Behind a desktop app, the menu actions that replace ./setup.sh and its
+                # subcommands (harness.desktop_host); None on a Linux installation.
+                "desktop": desktop_wording.describe(),
             })
 
         if path == "/api/runs":
@@ -9187,8 +9260,23 @@ class Handler(BaseHTTPRequestHandler):
             from harness import install
 
             port = self.server.server_address[1]
-            return self._json(200, {"components": [c.view() for c in install.components()],
-                                    "steps": install.config_steps(port)})
+            answer = {"components": [c.view() for c in install.components()],
+                      "steps": install.config_steps(port)}
+            from harness.runtime import app_install
+
+            if app_install.available() and self._is_local():
+                # The native Mac app installs components from its page (POST /api/install).
+                answer["app_install"] = app_install.snapshot()
+            return self._json(200, answer)
+
+        if path == "/api/install/job":
+            from harness.runtime import app_install
+
+            if not app_install.available():
+                return self._json(404, {"error": "not found"})
+            if not self._is_local():
+                return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
+            return self._json(200, app_install.snapshot())
 
         if path == "/api/setup":
             # Returns the first value of a query parameter, or default.
@@ -9759,6 +9847,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(*system_checks.start(body.get("kind", "")))
             except (ValueError, TypeError):
                 return self._json(400, {"error": "Choose installation checks or the full test suite."})
+        if path == "/api/install":
+            # The native Mac app's in-app install of one component (harness.runtime.app_install):
+            # a component id only, run by the backend, refused while runs or turns are under way.
+            if not self._is_local():
+                return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
+            body = self._body()
+            from harness.runtime import app_install
+            cid = body.get("component") if isinstance(body, dict) else None
+            return self._json(*app_install.start(cid if isinstance(cid, str) else "",
+                                                 busy=self.state.work_under_way()))
         if path == "/api/system/removal-helper":
             if not self._is_local():
                 return self._json(403, {"error": "Download removal instructions on the execution computer."})
@@ -9980,6 +10078,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": "only a browser on the execution computer, "
                                                  "connected directly, can change remote access"})
             if action == "enable":
+                from harness.runtime import desktop_host
+
+                unavailable = desktop_host.remote_access_unavailable()
+                if unavailable:
+                    return self._json(200, {"ok": False, "error": unavailable})
                 try:
                     r = remote_access.enable(str(body.get("origin") or ""))
                 except ValueError as exc:
@@ -10099,7 +10202,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": "connect from a browser on the execution "
                                                  "computer: OpenAI returns to this computer's "
                                                  "own address after sign-in"})
-            return self._json(200, self.state.subscription_action(action, body))
+            return self._json(200, self.state.subscription_action(
+                action, body, port=self.server.server_address[1]))
 
         if path.startswith("/api/run/") and path.endswith("/model/pick"):
             from harness.ui import cad_model
@@ -10809,9 +10913,10 @@ class _UIServer(ThreadingHTTPServer):
 
     # Stops the continuation scheduler, then UIState.stop_turns and UIState.stop_control.
     def _stop_continuations(self) -> None:
-        from harness.runtime import system_checks
+        from harness.runtime import app_install, system_checks
 
         system_checks.cancel()
+        app_install.cancel()
         state = getattr(self.RequestHandlerClass, "state", None)
         sched = getattr(state, "continuations", None)
         if sched is not None:

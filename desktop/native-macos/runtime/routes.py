@@ -2,11 +2,41 @@
 
 These endpoints do not launch Haskap's Linux agent engine or grant access to
 repository tools. Native conversation execution is a separate, tool-free path.
+
+The same extension makes the shared API speak for the Mac: answers from the
+setup, sign-in, provider, installation and capability routes have their
+Linux-only instructions (``./setup.sh ...``, "the execution computer",
+Landlock/bubblewrap) replaced through ``harness.ui.platform_text``, and the
+page gets the same wording table, so the byte-identical frontend can say the
+Mac thing. Conversation and run records are never rewritten.
 """
 from __future__ import annotations
 
 import hashlib
 from urllib.parse import urlparse
+
+# API answers whose messages are Haskap's own setup/sign-in/capability text.
+# Conversation, run-record, library and file answers are deliberately absent:
+# what a person or an agent wrote is never rewritten.
+LOCALIZED_PREFIXES = (
+    "/api/auth/", "/api/setup", "/api/providers", "/api/subscriptions/", "/api/install",
+    "/api/system/checks", "/api/hosts", "/api/agent-profiles", "/api/agent-settings",
+    "/api/custom/", "/api/attachments", "/api/stack/check", "/api/workflow/check",
+    "/api/profile-defaults", "/api/planner", "/api/github", "/api/compute",
+    "/api/web-search", "/api/catalog/refresh", "/api/team", "/api/run-suggestions",
+)
+# /api/run is the Start answer only (/api/run/<id>/... are records and are not listed).
+LOCALIZED_EXACT = ("/api/run", "/api/meta")
+# Public answers that also say the page runs in the Mac app (before sign-in,
+# where /api/meta is locked): only the platform and the wording table.
+PUBLIC_PLATFORM = ("/api/auth/status", "/api/setup/status")
+
+
+def localized(path: str) -> bool:
+    # A run's CAD model answers (/api/run/<id>/model...) carry the 3D viewer's
+    # availability reason (harness.ui.cad_model), not run records.
+    cad = path.startswith("/api/run/") and "/model" in path[len("/api/run/"):]
+    return cad or path in LOCALIZED_EXACT or path.startswith(LOCALIZED_PREFIXES)
 
 
 def attach(server, accounts, chat, *, capabilities=None):
@@ -19,9 +49,13 @@ def attach(server, accounts, chat, *, capabilities=None):
     workflows = (declared.get("agent_execution") is True
                  and declared.get("confinement_verified") is True
                  and declared.get("conversation_only") is False)
+    from harness.ui import platform_text
+
+    wording = platform_text.client_wording()
     native = {"agent_execution": workflows, "conversation_only": not workflows,
               "confinement_verified": workflows,
-              "unsupported": ["browser", "open-terminal-network"]}
+              "unsupported": ["browser", "open-terminal-network"],
+              "platform": "macos", "wording": wording}
 
     class NativeHandler(base):
         def _native_guard(self, *, write=False):
@@ -44,8 +78,13 @@ def attach(server, accounts, chat, *, capabilities=None):
             return hashlib.sha256((self._session_header() or "").encode()).hexdigest()
 
         def _json(self, status, body):
-            if urlparse(self.path).path == "/api/meta" and status == 200 and isinstance(body, dict):
+            path = urlparse(self.path).path
+            if localized(path) and isinstance(body, (dict, list)):
+                body = platform_text.localize(body)
+            if path == "/api/meta" and status == 200 and isinstance(body, dict):
                 body = {**body, "native_macos": dict(native)}
+            elif path in PUBLIC_PLATFORM and isinstance(body, dict):
+                body = {**body, "native_macos": {"platform": "macos", "wording": wording}}
             return super()._json(status, body)
 
         def do_GET(self):
