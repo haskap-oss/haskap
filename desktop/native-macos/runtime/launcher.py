@@ -156,7 +156,10 @@ def serve(source: Path, data: Path, port: int, output) -> int:
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, stop)
         try:
-            server.serve_forever(poll_interval=0.25)
+            # The poll interval only bounds how soon a shutdown() from another thread is
+            # seen (none is used here: SIGTERM interrupts the wait at once). A longer
+            # interval keeps the idle process from waking several times a second.
+            server.serve_forever(poll_interval=2.0)
         except KeyboardInterrupt:
             pass
     finally:

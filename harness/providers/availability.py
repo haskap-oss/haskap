@@ -772,6 +772,16 @@ def route_models(route_id: str) -> list[str]:
 # for the pickers, in ``pick_order``. Restricted and unsupported connections are left
 # out. Not a recommendation: nothing is preselected.
 def options(profile_id: str, rts=None) -> list[dict]:
+    from harness.catalog import pinned
+
+    # One catalogue read for the whole listing (harness.catalog.pinned): each of() below
+    # would otherwise read the profile files and the custom-agent store again.
+    with pinned():
+        return _options(profile_id, rts)
+
+
+# options() under the catalogue pin.
+def _options(profile_id: str, rts=None) -> list[dict]:
     from harness.catalog.enforcement import model_info
     from harness.runtime.agent_profiles import BY_ID
 

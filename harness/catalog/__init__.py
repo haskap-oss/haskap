@@ -36,10 +36,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -703,4 +705,38 @@ def library() -> Catalog:
 def catalog() -> Catalog:
     from harness.catalog import custom
 
-    return custom.overlay(library())
+    memo = getattr(_PINNED, "memo", None)
+    if memo is None:
+        return custom.overlay(library())
+    # Inside pinned(): the catalogue read first in this block, while the custom-agent
+    # snapshot in force (custom.using / custom.install) is still the same object.
+    snap = (custom._SNAPSHOT.get(), custom._INSTALLED)
+    hit = memo.get("hit")
+    if hit is not None and hit[0][0] is snap[0] and hit[0][1] is snap[1]:
+        return hit[1]
+    cat = custom.overlay(library())
+    memo["hit"] = (snap, cat)
+    return cat
+
+
+# This thread's pinned() block: {"hit": ((snapshot, installed), Catalog)} or {} once
+# entered; no attribute outside one.
+_PINNED = threading.local()
+
+
+# Within the block, catalog() on this thread reads the profile files and the
+# custom-agent store once and returns that same catalogue for the rest of the block
+# (one consistent view for a computation that asks for it many times, such as every
+# model on every connection for the pickers), instead of statting them on each call.
+# A change to the custom-agent snapshot in force inside the block is still followed.
+# Blocks nest; the outermost one ends the pin.
+@contextlib.contextmanager
+def pinned():
+    if getattr(_PINNED, "memo", None) is not None:
+        yield
+        return
+    _PINNED.memo = {}
+    try:
+        yield
+    finally:
+        _PINNED.memo = None

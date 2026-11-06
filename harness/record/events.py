@@ -81,7 +81,7 @@ def _utcnow() -> datetime:
 class AuditEvent(BaseModel):
     """Base of every event. ``EVENT`` is the name on disk."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", defer_build=True)
 
     EVENT: ClassVar[str]
 

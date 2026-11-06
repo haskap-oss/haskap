@@ -3831,6 +3831,17 @@ class UIState:
     #   "connections" (per connection, whether a model that can do the work is available),
     #   "why" (what would let the person start), "allowance_usd"}.
     def planner_options(self) -> dict:
+        from harness.catalog import pinned
+
+        # One catalogue read for the whole answer (harness.catalog.pinned): it is polled
+        # while the start page is open, and each availability check would read the
+        # profile files and the custom-agent store again.
+        with pinned():
+            # Called through the class: the method is also used on a stand-in state.
+            return UIState._planner_options(self)
+
+    # planner_options() under the catalogue pin.
+    def _planner_options(self) -> dict:
         from harness import providers
         from harness.agents import spec as spec_mod
         from harness.providers import accounts, availability

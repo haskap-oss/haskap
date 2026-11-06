@@ -200,6 +200,11 @@ def _locked(path: Path | None = None):
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
+# Returns: {env: key} for every key saved, read from the file now (one read for all of them).
+def saved_keys() -> dict[str, str]:
+    return {k: v["value"] for k, v in _saved().items()}
+
+
 # Returns: The key saved under env, read from the file now, or None.
 def saved_key(env: str) -> str | None:
     entry = _saved().get(env)
