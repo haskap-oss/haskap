@@ -2453,14 +2453,28 @@ function timeEl(iso, cls){
 // asked; it is arithmetic on a recorded time. Returns the span.
 function ticker(since, prefix){
   const e = el('span', 'tick'); e.dataset.since = since || ''; e.dataset.prefix = prefix || '';
-  tickOne(e); return e;
+  tickOne(e); wakeTicks(); return e;
 }
 // Sets e's text to its prefix and the time since its data-since; leaves it when the time cannot be read.
 function tickOne(e){
   const t = Date.parse(e.dataset.since); if (isNaN(t)) return;
   e.textContent = (e.dataset.prefix || '') + fmtS(Math.max(0, Date.now() - t) / 1000);
 }
-setInterval(() => document.querySelectorAll('[data-since]').forEach(tickOne), 1000);
+// The one-second clock runs only while the window is visible and something on the page shows a
+// clock: an idle page has no timer waking it every second. ticker() starts it, the poll and the
+// window coming back into view start it again (catching up at once); it stops by itself when the
+// window hides or the last clock is gone.
+let tickTimer = 0;
+function tickAll(){
+  tickTimer = 0;
+  if (document.hidden) return;
+  const all = document.querySelectorAll('[data-since]'); if (!all.length) return;
+  all.forEach(tickOne); tickTimer = setTimeout(tickAll, 1000);
+}
+function wakeTicks(){ if (!tickTimer && !document.hidden) tickTimer = setTimeout(tickAll, 1000); }
+function ticksOnShow(){ clearTimeout(tickTimer); tickTimer = 0; if (!document.hidden) tickAll(); }
+document.addEventListener('visibilitychange', ticksOnShow);
+wakeTicks();
 // Said once to a screen reader through the #announce live region (cleared first, so a repeat is
 // said again), without a timer announcing itself every second.
 function announce(text){ const a = $('#announce'); a.textContent = ''; setTimeout(() => { a.textContent = text; }, 60); }
@@ -7375,6 +7389,8 @@ function drawSession(s, fresh){
   const rowOf = x => JSON.stringify(x ? [x.in_flight, x.status, x.turn, x.needs_agent, x.updated, (x.designer || {}).state] : null);
   const rowStale = rowOf(sessionData.get(s.session_id)) !== rowOf(s);
   sessionData.set(s.session_id, s);
+  // A turn running here: its streamed reply is read every 300 ms from now (kickStream).
+  if (s.in_flight && typeof kickStream === 'function') kickStream();
   // An answer drawn here has been seen: no toast says it later (noticeCompletions).
   if (!s.in_flight) finishSeen('session', s.session_id);
   if (rowStale) paintSidebar(false);
@@ -13718,8 +13734,66 @@ async function startApp(){
   }
   Promise.all([loadMeta(), loadGithub()]).then(render); loadSidebar().catch(() => {}); loadPlanner();
   if (keptSignin(WELCOME_KEY)) { keepSignin(WELCOME_KEY, null); showReady(); }
-  setInterval(pollStream, 300);
-  setInterval(poll, 2000);
+  pacePolls();
+}
+// ------------------------------------------------------------- pacing
+// How often the two polls run, so an idle window costs next to nothing (no request and no
+// wakeup it does not need) while live work looks exactly as before:
+// - poll: every 2 s while work is live (a turn or run in flight, a send or publish under way) or
+//   the person used the page in the last minute; every 10 s otherwise. Any input, or the
+//   window coming back, brings the 2 s pace back at once (a poll right away when one is due).
+// - pollStream: every 300 ms only while the open conversation's turn runs (kickStream starts it
+//   from drawSession and after each poll); no timer at all otherwise.
+// - a hidden window runs neither: the visibilitychange handler above catches up on return.
+const POLL_LIVE = 2000, POLL_IDLE = 10000, STREAM_MS = 300, INPUT_GRACE = 60000;
+let pollTimer = 0, pollDue = 0, lastPoll = 0, lastInput = Date.now(), streamTimer = 0;
+// Whether anything the page shows is changing now (a reason to keep the 2 s pace).
+function workLive(){
+  if (sending || publishingNow.size) return true;
+  if (view.kind === 'session' && (sessionData.get(view.id) || {}).in_flight) return true;
+  const {runs, sessions} = sidebarData || {}, now = Date.now();
+  return (sessions || []).some(s => s && (s.in_flight || s.running))
+    || (runs || []).some(r => r && (r.live || r.running || (r.phase || {}).phase === 'working'
+      || (Number(r.waits_until) > 0 && Number(r.waits_until) * 1000 - now < 2 * 60000)));
+}
+const pollEvery = () => workLive() || Date.now() - lastInput < INPUT_GRACE ? POLL_LIVE : POLL_IDLE;
+// (Re)arms the poll timer for `wait` ms (default: the current pace after the last poll).
+function schedulePoll(wait){
+  clearTimeout(pollTimer); pollTimer = 0; if (document.hidden) return;
+  if (wait == null) wait = Math.max(0, lastPoll + pollEvery() - Date.now());
+  pollDue = Date.now() + wait; pollTimer = setTimeout(pollTick, wait);
+}
+function pollTick(){
+  pollTimer = 0; if (document.hidden) return;
+  lastPoll = Date.now(); schedulePoll();
+  Promise.resolve(poll()).catch(() => {}).finally(() => {
+    kickStream(); wakeTicks();
+    // The poll found work live: the next one comes at the fast pace, not after the idle wait.
+    if (pollTimer && pollDue > lastPoll + pollEvery()) schedulePoll();
+  });
+}
+const streamDue = () => !document.hidden && view.kind === 'session'
+  && !!(sessionData.get(view.id) || {}).in_flight;
+function streamTick(){
+  streamTimer = 0; if (!streamDue()) return;
+  streamTimer = setTimeout(streamTick, STREAM_MS); pollStream();
+}
+function kickStream(){ if (!streamTimer && streamDue()) streamTimer = setTimeout(streamTick, 0); }
+// The person did something: the 2 s pace for the next minute, and a poll now if one is due.
+function pacedInput(){
+  lastInput = Date.now();
+  if (!document.hidden && (!pollTimer || pollDue - lastInput > POLL_LIVE)) schedulePoll();
+}
+function pacePolls(){
+  for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
+    document.addEventListener(e, pacedInput, {capture: true, passive: true});
+  window.addEventListener('focus', pacedInput); window.addEventListener('hashchange', pacedInput);
+  document.addEventListener('visibilitychange', function pacedVisibility(){
+    clearTimeout(pollTimer); pollTimer = 0; clearTimeout(streamTimer); streamTimer = 0;
+    // The handler above polls at once on return; the next poll is a full interval after it.
+    if (!document.hidden) { lastInput = lastPoll = Date.now(); schedulePoll(); kickStream(); }
+  });
+  lastPoll = Date.now(); schedulePoll(POLL_LIVE); kickStream();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startApp, {once: true});
 else startApp();

@@ -81,15 +81,19 @@ vec3 col=mix(uA,uB,smoothstep(-1.,1.,fold));col=mix(col,uC,smoothstep(.1,.95,sil
     const canvas=document.createElement('canvas');canvas.setAttribute('aria-hidden','true');layer.append(lights,canvas);container.prepend(layer);
     const media=query=>typeof window.matchMedia==='function'?window.matchMedia(query):{matches:false};
     const reduced=media('(prefers-reduced-motion: reduce)'),transparency=media('(prefers-reduced-transparency: reduce)'),forced=media('(forced-colors: active)');
-    let renderer=null,failed=false,failureReason='',raf=0,last=0,phase=0,lastDraw=-Infinity,inView=true,destroyed=false,observer=null,state;
-    const stop=()=>{if(raf)window.cancelAnimationFrame(raf);raf=0;last=0;};
+    let renderer=null,failed=false,failureReason='',raf=0,wait=0,last=0,phase=0,lastDraw=-Infinity,inView=true,destroyed=false,observer=null,state;
+    const stop=()=>{if(raf)window.cancelAnimationFrame(raf);raf=0;if(wait)clearTimeout(wait);wait=0;last=0;};
     const release=()=>{if(renderer)renderer.dispose();renderer=null;};
     function size(){const w=Math.max(1,window.innerWidth||1),h=Math.max(1,window.innerHeight||1);
       const ratio=Math.min(window.devicePixelRatio||1,1.5,960/w,640/h);canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));}
     function draw(){if(renderer)renderer.draw(phase,prefs.colors);}
     function frame(now){raf=0;if(destroyed||!state.animate||state.renderer!=='silk')return;
       if(last)phase=(phase+Math.min((now-last)/1000,.1)/prefs.speed*Math.PI*2)%(Math.PI*2);last=now;
-      if(now-lastDraw>=33){draw();lastDraw=now;}raf=window.requestAnimationFrame(frame);}
+      // ~30 fps: the next frame is asked for only ~31 ms after this draw (it lands on the following
+      // vsync), so the compositor is not woken at the display's full rate (60-120 Hz) for frames
+      // that would draw nothing. The wall clock decides, as some hosts pass a stale frame time.
+      const real=performance.now();if(real-lastDraw>=30){draw();lastDraw=real;}
+      wait=setTimeout(()=>{wait=0;if(!destroyed&&state.animate&&state.renderer==='silk')raf=window.requestAnimationFrame(frame);},Math.max(0,lastDraw+31-performance.now()));}
     function refresh(){if(destroyed)return;stop();
       state=rendererState(prefs,{hidden:document.hidden,inView,reducedMotion:reduced.matches,reducedTransparency:transparency.matches,forcedColors:forced.matches,webgl:!failed});
       layer.hidden=!state.visible;layer.dataset.animate=String(state.animate);
