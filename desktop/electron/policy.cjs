@@ -24,5 +24,6 @@ const WORKSPACE_COMMAND_SCRIPTS=Object.freeze({
   home:'('+clickWorkspaceControl.toString()+')('+JSON.stringify('#brand-home')+')'
 });
 function workspaceCommandScript(command){return Object.hasOwn(WORKSPACE_COMMAND_SCRIPTS,command)?WORKSPACE_COMMAND_SCRIPTS[command]:null;}
-const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false});
+// backgroundThrottling is Electron's default, stated so a hidden or minimised window keeps Chromium's timer throttling.
+const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false,backgroundThrottling:true});
 module.exports={STARTUP,backendURL,startupURL,backendNavigation,backendResource,externalURL,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};

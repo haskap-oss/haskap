@@ -32,9 +32,11 @@ ENV HASKAP_HOME=/home/haskap/haskap-data \
     OPENHANDS_SUPPRESS_BANNER=1 \
     PYTHONUNBUFFERED=1
 USER haskap
+# Health is informational only (nothing waits on it), so check once a minute:
+# each check starts a Python interpreter inside the VM.
 # Publish only on host loopback. The launcher maps the same port number on
 # both sides so the UI's existing same-origin checks require no rewrite.
-HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=3 \
+HEALTHCHECK --interval=60s --timeout=3s --start-period=30s --retries=3 \
     CMD ["python3", "/opt/haskap/desktop/entrypoint.py", "health"]
 ENTRYPOINT ["python3", "/opt/haskap/desktop/entrypoint.py"]
 CMD ["run"]

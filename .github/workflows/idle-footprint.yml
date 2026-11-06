@@ -1,0 +1,106 @@
+name: Desktop idle footprint (measure only)
+# Measures idle CPU and memory of every Electron process of the desktop host
+# (dev/tools/idle_footprint). It never fails the build on a number; it fails
+# only if the measurement itself cannot run.
+on:
+  workflow_dispatch:
+    inputs:
+      visible:
+        description: 'Seconds to measure the visible workspace'
+        default: '60'
+  push:
+    branches: [ui/glass-desktop, making-it-lightweight]
+    paths:
+      - 'desktop/electron/**'
+      - 'harness/ui/**'
+      - 'dev/tools/idle_footprint/**'
+      - '.github/workflows/idle-footprint.yml'
+permissions:
+  contents: read
+concurrency:
+  group: idle-footprint-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  idle:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      VISIBLE: ${{ github.event.inputs.visible || '60' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/electron/package-lock.json
+      - run: npm ci
+        working-directory: desktop/electron
+      - name: Allow Chromium's sandbox and a virtual display (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          which xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+      # Static capture: the exact page the UI server sends for "/" (signed-out
+      # view, no API) behind a loopback stub. Same on every OS, so it compares
+      # the Electron host itself across Windows, macOS and Linux.
+      - name: Measure host with static UI capture
+        shell: bash
+        run: |
+          python dev/tools/idle_footprint/capture_ui.py "$RUNNER_TEMP/page.html"
+          node dev/tools/idle_footprint/run.cjs --static-page "$RUNNER_TEMP/page.html" --visible "$VISIBLE" --out "$RUNNER_TEMP/idle-static.json"
+      # Live: the real UI signed in against the demo backend (scripted agents,
+      # local stand-ins). Python backend runs natively on macOS and Linux only;
+      # on Windows the product's backend is a Docker Linux container, which
+      # GitHub's Windows runners cannot host, so Windows has static numbers only.
+      - uses: astral-sh/setup-uv@v6
+        if: runner.os != 'Windows'
+      - name: Install demo backend (best effort)
+        id: backend
+        if: runner.os != 'Windows'
+        continue-on-error: true
+        shell: bash
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip sync --python .venv/bin/python --require-hashes requirements.lock
+          uv pip install --python .venv/bin/python --no-deps --no-build-isolation \
+            -e vendor/openhands-sdk/openhands-sdk -e vendor/openhands-sdk/openhands-tools \
+            -e vendor/openhands-sdk/openhands-workspace -e vendor/openhands-sdk/openhands-agent-server -e .
+      - name: Start demo backend
+        id: demo
+        if: steps.backend.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          .venv/bin/python scripts/demo_ui.py --port 8773 > "$RUNNER_TEMP/demo.log" 2>&1 &
+          for i in $(seq 1 180); do
+            mailbox=$(grep -o 'mailbox: http://127.0.0.1:[0-9]*' "$RUNNER_TEMP/demo.log" | cut -d' ' -f2 || true)
+            if [ -n "$mailbox" ] && curl -fs http://127.0.0.1:8773/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/demo.log" | grep -v 'token' | tail -20
+          test -n "$mailbox"
+          echo "mailbox=$mailbox" >> "$GITHUB_OUTPUT"
+      - name: Measure host with live signed-in UI
+        if: steps.demo.outcome == 'success'
+        shell: bash
+        run: node dev/tools/idle_footprint/run.cjs --backend-url http://127.0.0.1:8773/ --mailbox-url "${{ steps.demo.outputs.mailbox }}" --visible "$VISIBLE" --out "$RUNNER_TEMP/idle-live.json"
+      - name: Note missing live measurement
+        if: steps.demo.outcome != 'success'
+        shell: bash
+        run: echo "Live signed-in measurement not available on ${{ runner.os }} (Windows has no native backend; elsewhere the demo backend did not start). Static capture numbers above cover the Electron host and signed-out page only." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Stop demo backend
+        if: always() && runner.os != 'Windows'
+        run: pkill -f 'scripts/demo_ui.py' || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idle-footprint-${{ runner.os }}
+          path: ${{ runner.temp }}/idle-*.json
+          if-no-files-found: warn
