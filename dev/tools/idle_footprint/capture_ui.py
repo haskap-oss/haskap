@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# dev/tools/idle_footprint/capture_ui.py
+# Purpose: Writes the page HTML the UI server sends for "/" to a file, for idle measurements without a backend.
+# Used by: dev/tools/idle_footprint/run.cjs --static-page and .github/workflows/idle-footprint.yml.
 """Write the page HTML the Haskap UI server sends for "/" to a file.
 
 Used by run.cjs --static-page where no Python backend runs (Windows CI). It

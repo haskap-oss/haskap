@@ -276,6 +276,13 @@ def api_key_for(env_name: str, model: str) -> str:
     return key
 
 
+# Lists every credential variable the configuration's model specs name (api_key_env),
+# sorted. Derived from the config so a newly added provider is covered. Kept here, not
+# only in harness.agents.roles (which re-exports it), so `harness ui` and the native
+# launcher can harden the environment without importing the agent SDK.
+def credential_env_names(config) -> tuple[str, ...]:
+    return tuple(sorted({spec.api_key_env for spec in config.all_specs()}))
+
 # Moves named credentials out of os.environ into the private store.
 # Returns: The names whose value was moved into the store.
 # Side effects: Registers every name as a credential (present or not); pops each from

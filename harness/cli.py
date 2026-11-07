@@ -21,11 +21,6 @@ import sys
 from pathlib import Path
 from typing import NamedTuple, NoReturn
 
-from harness.agents.roles import (
-    credential_env_names,
-    env_is_ready,
-    unsupported_params,
-)
 from harness.config import load_config
 from harness.decide import (
     archive,
@@ -77,12 +72,28 @@ from harness.runtime.claims import TicketClaimed, claim_ticket, identity_of
 from harness.runtime.credentials import (
     _SECRETS,
     apply_saved_provider_keys,
+    credential_env_names,
     credential_names,
     harden_environment,
     moved_note,
 )
 from harness.runtime.faults import find_context_overflow
 from harness.workflow import definition as workflow_def
+
+
+# harness.agents.roles.env_is_ready, imported when called: roles loads the agent SDK
+# (openhands, litellm, mcp; about 230 MB resident), which `harness ui` never needs.
+def env_is_ready(config, billing=None) -> list[str]:
+    from harness.agents.roles import env_is_ready as ready
+
+    return ready(config, billing)
+
+
+# harness.agents.roles.unsupported_params, imported when called (as env_is_ready).
+def unsupported_params(spec) -> list[str]:
+    from harness.agents.roles import unsupported_params as unsupported
+
+    return unsupported(spec)
 
 
 # Returns: A synthetic BuildResult for a builder, used only to exercise
@@ -4987,7 +4998,6 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
                else ["-m", "harness.cli", *argv])
     # The run's own provider keys, which hardening moved out of os.environ;
     # never a publishing credential (the sandbox unsets those regardless).
-    from harness.agents.roles import credential_env_names
     from harness.runtime.credentials import secret_for
     on_plans = func is cmd_spec_turn and _planner_runs_on_plans(args)
     # A turn whose Task Planner may search has the broker too: its own plan's

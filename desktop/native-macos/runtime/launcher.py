@@ -173,8 +173,9 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     credentials.apply_saved_provider_keys()
     config_path = source / "config" / "pipeline.yaml"
     config = load_config(config_path)
-    from harness.agents.roles import credential_env_names
-    credentials.harden_environment(credential_env_names(config))
+    # From credentials, not harness.agents.roles: roles loads the agent SDK (openhands,
+    # litellm, mcp; about 230 MB resident) that serving the page never needs.
+    credentials.harden_environment(credentials.credential_env_names(config))
     owner_off = os.environ.get("HASKAP_NATIVE_WORKFLOWS", "1") != "1"
     capabilities = workflow_capabilities()
     # The provider adapters (native Claude/Codex, the plan broker) and every

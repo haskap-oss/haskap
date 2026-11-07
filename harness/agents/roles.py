@@ -481,9 +481,8 @@ def writable_for(role: Role, workspace: Path | None,
 
 
 # Lists every credential variable the configuration's model specs name (api_key_env),
-# sorted. Derived from the config so a newly added provider is covered.
-def credential_env_names(config: PipelineConfig) -> tuple[str, ...]:
-    return tuple(sorted({spec.api_key_env for spec in config.all_specs()}))
+# sorted: harness.runtime.credentials.credential_env_names, re-exported.
+credential_env_names = credentials.credential_env_names
 
 
 # Lists the variable names blanked in an agent's terminal environment, sorted: the
