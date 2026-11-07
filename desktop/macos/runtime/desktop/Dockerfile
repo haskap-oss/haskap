@@ -12,10 +12,12 @@
 FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 
 ARG DEBIAN_FRONTEND=noninteractive
+# libgl1: the CAD kernel (OCP) loads libGL.so.1 at import even without a display;
+# without it CAD preflight fails and setup reinstalls the CAD tools on every start.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        bubblewrap ca-certificates coreutils curl gcc g++ git gpgv iproute2 \
-       libcurl4-gnutls-dev make procps python3 python3-dev python3-venv \
+       libcurl4-gnutls-dev libgl1 make procps python3 python3-dev python3-venv \
        sudo tar xz-utils zlib1g-dev \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 --shell /bin/bash haskap \

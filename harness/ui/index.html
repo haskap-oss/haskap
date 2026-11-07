@@ -13787,7 +13787,9 @@ function workLive(){
     || (runs || []).some(r => r && (r.live || r.running || (r.phase || {}).phase === 'working'
       || (Number(r.waits_until) > 0 && Number(r.waits_until) * 1000 - now < 2 * 60000)));
 }
-const pollEvery = () => workLive() || Date.now() - lastInput < INPUT_GRACE ? POLL_LIVE : POLL_IDLE;
+// A fault in that check keeps the old 2 s pace rather than stopping the poll.
+const liveNow = () => { try { return workLive(); } catch (_) { return true; } };
+const pollEvery = () => liveNow() || Date.now() - lastInput < INPUT_GRACE ? POLL_LIVE : POLL_IDLE;
 // (Re)arms the poll timer for `wait` ms (default: the current pace after the last poll).
 function schedulePoll(wait){
   clearTimeout(pollTimer); pollTimer = 0; if (document.hidden) return;
