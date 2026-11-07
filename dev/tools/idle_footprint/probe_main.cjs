@@ -26,6 +26,23 @@ require(path.join(host,'main.cjs'));
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const round=(value,digits=2)=>Number(value.toFixed(digits));
 function snapshot(){return app.getAppMetrics().map(m=>({pid:m.pid,type:m.type,name:m.name||m.serviceName||'',cpu:typeof m.cpu.cumulativeCPUUsage==='number'?m.cpu.cumulativeCPUUsage:null,percent:m.cpu.percentUsage,wakeups:m.cpu.idleWakeupsPerSecond,ws:m.memory.workingSetSize,peak:m.memory.peakWorkingSetSize,priv:m.memory.privateBytes}));}
+// Linux only: proportional set size (PSS) and unique set size (USS) per process type, from
+// /proc/<pid>/smaps_rollup for the host and every descendant (zygotes and crashpad
+// included, which app.getAppMetrics() omits). Working set double counts shared pages;
+// PSS splits them, so the PSS total is what the app really costs.
+function descendants(root){const children={};for(const entry of fs.readdirSync('/proc')){if(!/^\d+$/.test(entry))continue;try{const stat=fs.readFileSync('/proc/'+entry+'/stat','utf8');const ppid=Number(stat.slice(stat.lastIndexOf(')')+2).split(' ')[1]);(children[ppid]||(children[ppid]=[])).push(Number(entry));}catch{}}const out=[root];for(let i=0;i<out.length;i++)out.push(...(children[out[i]]||[]));return out;}
+function pss(){
+  if(process.platform!=='linux')return null;
+  const types=Object.fromEntries(app.getAppMetrics().map(m=>[m.pid,m.type]));const byType={};let total=0,uss=0;
+  for(const pid of descendants(process.pid)){
+    let rollup,cmdline;try{rollup=fs.readFileSync('/proc/'+pid+'/smaps_rollup','utf8');cmdline=fs.readFileSync('/proc/'+pid+'/cmdline','utf8');}catch{continue;}
+    const field=name=>Number((rollup.match(new RegExp('^'+name+':\\s+(\\d+)','m'))||[])[1]||0)/1024;
+    const flag=(cmdline.match(/--type=([^\0\s]+)/)||[])[1];const type=types[pid]||(flag?(flag==='zygote'?'Zygote':flag):(/crashpad/.test(cmdline)?'crashpad':'other'));
+    const entry=byType[type]||(byType[type]={count:0,pss_mb:0,uss_mb:0});const p=field('Pss'),u=field('Private_Clean')+field('Private_Dirty');
+    entry.count++;entry.pss_mb=round(entry.pss_mb+p,1);entry.uss_mb=round(entry.uss_mb+u,1);total+=p;uss+=u;
+  }
+  return{pss_mb:round(total,1),uss_mb:round(uss,1),by_type:byType};
+}
 async function pageRequests(contents){try{return await contents.executeJavaScript('performance.setResourceTimingBufferSize(1e6),performance.getEntriesByType("resource").length',false);}catch{return null;}}
 async function measure(label,duration,contents){
   const first=snapshot(),started=Date.now(),samples=[];const firstRequests=contents?await pageRequests(contents):null;
@@ -43,11 +60,12 @@ async function measure(label,duration,contents){
   const totals=samples.map(sample=>sample.reduce((sum,item)=>sum+item.ws,0)/1024);
   const privates=last.filter(item=>typeof item.priv==='number');
   const lastRequests=contents?await pageRequests(contents):null;
+  const proportional=pss();
   return{phase:label,seconds:round(elapsed,1),processes:last.length,cpu_pct_of_one_core:round(100*cpuSeconds/elapsed),cpu_source:cumulative?'cumulativeCPUUsage':'percentUsage average',
     working_set_mb_avg:round(totals.reduce((a,b)=>a+b,0)/Math.max(1,totals.length),1),working_set_mb_max:round(Math.max(...totals),1),
     ...(privates.length?{private_mb:round(privates.reduce((sum,item)=>sum+item.priv,0)/1024,1)}:{}),
     idle_wakeups_per_s:round(last.reduce((sum,item)=>sum+(item.wakeups||0),0),1),
-    ...(firstRequests!==null&&lastRequests!==null?{page_requests_per_min:round((lastRequests-firstRequests)*60/elapsed,1)}:{}),by_type:byType};
+    ...(firstRequests!==null&&lastRequests!==null?{page_requests_per_min:round((lastRequests-firstRequests)*60/elapsed,1)}:{}),by_type:byType,...(proportional?{pss:proportional}:{})};
 }
 function until(check,timeout,what){return new Promise((resolve,reject)=>{const started=Date.now();const tick=()=>{const value=check();if(value)return resolve(value);if(Date.now()-started>timeout)return reject(Error('Timed out waiting for '+what));setTimeout(tick,200);};tick();});}
 async function run(){
@@ -72,6 +90,13 @@ async function run(){
   workspace.minimize();await sleep(3000);
   result.hidden_visibility_state=await workspace.webContents.executeJavaScript('document.visibilityState',false).catch(()=>'unknown');
   result.phases.push(await measure('workspace_minimized_idle',plan.hidden,workspace.webContents));
+  // Without a window manager (xvfb) minimize() is a no-op and the page stays visible;
+  // hide() still makes it hidden, so the hidden-window behaviour is measured anyway.
+  if(result.hidden_visibility_state==='visible'){
+    workspace.hide();await sleep(3000);
+    result.hide_visibility_state=await workspace.webContents.executeJavaScript('document.visibilityState',false).catch(()=>'unknown');
+    result.phases.push(await measure('workspace_hidden_idle',plan.hidden,workspace.webContents));
+  }
   fs.writeFileSync(out,JSON.stringify(result,null,2));
 }
 run().then(()=>app.exit(0),error=>{try{fs.writeFileSync(out,JSON.stringify({tool:'idle_footprint',error:String(error.stack||error)}));}catch{}app.exit(1);});

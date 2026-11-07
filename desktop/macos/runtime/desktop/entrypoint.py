@@ -94,6 +94,50 @@ def healthy(port: int) -> bool:
         return False
 
 
+# What setup wrote or read and the server does not use while idle: the uv cache (its
+# downloaded and unpacked wheels), uv's own data and the downloaded toolchains. On
+# first setup this is ~4 GB of the VM's page cache. Docker Desktop's WSL2 VM (and
+# Lima's) keeps page cache until the VM is short of memory, so Windows shows it as
+# vmmem memory long after setup finished. The server, started next, reads back only
+# the few MB of interpreter and modules it imports.
+_RELEASED_AFTER_SETUP = (Path.home() / ".cache", Path.home() / ".local" / "share" / "uv")
+
+
+def release_setup_page_cache(roots=None) -> int:
+    """Ask the kernel to drop clean cached pages of setup's files; return how many files.
+
+    POSIX_FADV_DONTNEED only drops page cache (never file contents or memory a running
+    process maps): a later read comes from disk again. Unprivileged, and best effort.
+    """
+    if roots is None:
+        roots = (*_RELEASED_AFTER_SETUP,
+                 Path(os.environ.get("HASKAP_HOME", Path.home() / "haskap-data")) / "toolchains")
+    advise = getattr(os, "posix_fadvise", None)
+    if advise is None:
+        return 0
+    try:
+        os.sync()  # written pages must be clean before the kernel can drop them
+    except OSError:
+        pass
+    count = 0
+    for root in roots:
+        for current, _directories, files in os.walk(root, followlinks=False):
+            for name in files:
+                try:
+                    descriptor = os.open(os.path.join(current, name),
+                                         os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                except OSError:
+                    continue
+                try:
+                    advise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
+                    count += 1
+                except OSError:
+                    pass
+                finally:
+                    os.close(descriptor)
+    return count
+
+
 def _run(args: argparse.Namespace) -> int:
     report = kernel_report()
     if not report["ok"]:
@@ -110,6 +154,7 @@ def _run(args: argparse.Namespace) -> int:
     result = subprocess.run(command, cwd=ROOT, check=False)
     if result.returncode:
         return result.returncode
+    release_setup_page_cache()
     # The CLI must run under the environment setup.sh just created. exec
     # preserves signals and does not put any owner token into container logs.
     os.execv(str(PYTHON), [str(PYTHON), str(Path(__file__).resolve()), "serve",
