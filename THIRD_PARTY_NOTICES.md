@@ -1,6 +1,6 @@
 # Third-party notices
 
-Haskap itself is under the MIT License ([`LICENSE`](LICENSE)). The
+Haskap itself is under the Apache License 2.0 ([`LICENSE`](LICENSE)). The
 components below are under their own licences.
 
 ## Included in this repository

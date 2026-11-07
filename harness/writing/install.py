@@ -58,6 +58,13 @@ def _command(argv: list[str], *, cwd: Path, env: dict, step: str, timeout: int) 
         raise InstallError(f"refused: {step} failed: " + (lines[-1][:500] if lines else "no output"))
 
 
+# The autoconf-cache answers for every printf-family "%n directive" probe a gnulib configure may
+# run; applied to the build of M4, Bison and Flex on Linux in _autotools (see there why).
+NO_N_DIRECTIVE = {f"gl_cv_func_{fn}_directive_n": "no"
+                  for fn in ("fprintf", "printf", "snprintf", "sprintf", "vfprintf",
+                             "vprintf", "vsnprintf", "vsprintf")}
+
+
 def _autotools(home: Path, decl: dict, name: str) -> None:
     suffix = "xz" if decl["url"].endswith(".xz") else "gz"
     data = _download(decl["url"], decl["sha256"], 20_000_000)
@@ -79,6 +86,12 @@ def _autotools(home: Path, decl: dict, name: str) -> None:
         build.mkdir()
         env = subprocess_env({"PATH": f"{home}/bin:/usr/local/bin:/usr/bin:/bin",
                               "M4": str(home / "bin" / "m4")}, harness_tools=False)
+        # glibc 2.37+ fortifies printf and kills (SIGABRT, a coredump each) the configure probes
+        # that run %n in a writable format string, while configure itself just records "no".
+        # Seeding that same answer skips the runs, so the built tools stay exactly as before.
+        # Linux only: macOS never fortifies by default, so its configure probes run as always.
+        if not toolchains.is_darwin():
+            env.update(NO_N_DIRECTIVE)
         _command([str(roots[0] / "configure"), f"--prefix={home}"], cwd=build, env=env,
                  step=f"{name} configuration", timeout=300)
         _command(["make", "-j2"], cwd=build, env=env, step=f"{name} build", timeout=1200)

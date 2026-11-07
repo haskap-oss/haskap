@@ -211,7 +211,7 @@ def test_linux_and_container_pages_keep_their_text():
 
 def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
     html = (ROOT / "harness/ui/index.html").read_text()
-    intro = html[html.index("function accessIntro()"):html.index("function settingsSkeleton")]
+    intro = html[html.index("function accessIntro()"):html.index("function settingsLoader")]
     assert intro.index("nativeMac()") < intro.index("HTTPS gateway")
     assert "Haskap window" in intro.split("HTTPS gateway")[0]
     at = html.index("A revoked browser is refused")

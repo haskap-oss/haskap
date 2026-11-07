@@ -1,7 +1,7 @@
 # tests/infra/test_source_headers.py
 # Purpose: Checks that every maintained source file opens with the three-line header: its
-#   own repository-relative path, a "Purpose:" line and a "Used by:" line (CONTRIBUTING.md,
-#   "Source annotations").
+#   own repository-relative path, a "Purpose:" line and a "Used by:" line (the source
+#   annotations standard).
 # Used by: pytest (scripts/run_tests.py collects it).
 # The path line must name the file itself, so a moved or copied file cannot keep a header
 #   that points elsewhere. The checked files are setup.sh, harness/ui/index.html,

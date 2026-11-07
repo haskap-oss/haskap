@@ -124,31 +124,9 @@ async function libraryDelete(){
   libraryState.selected.clear(); announce(`Deleted. Freed ${libraryBytes(out.freed)}.`); await renderLibrary();
 }
 
-function librarySkeleton(){
-  const box = el('div', 'lib-content'); box.dataset.part = 'loading-skeleton'; box.setAttribute('aria-label', 'Loading');
-  const storage = libraryStorage({}); for (const span of storage.querySelectorAll('span')) { span.textContent = ''; span.append(uiSkeletonLines(1)); }
-  box.append(storage);
-  const count = Math.max(1, libraryState.items.length || 6);
-  if (libraryState.view === 'grid') {
-    const grid = el('div', 'lib-grid');
-    for (let i = 0; i < count; i++) {
-      const card = libraryCard({id: 'loading-' + i, name: '', size: 0, date: '', uses: []}); card.setAttribute('aria-hidden', 'true');
-      for (const part of card.querySelectorAll('.lib-thumb,h3,.lib-meta,.lib-links')) { part.textContent = ''; part.append(uiSkeletonLines(part.classList.contains('lib-thumb') ? 1 : 2)); }
-      grid.append(card);
-    }
-    box.append(grid);
-  } else {
-    const table = el('table', 'lib-list'), head = el('thead'), headRow = el('tr'), body = el('tbody');
-    for (const label of ['', 'Name', 'Type', 'Size', 'Date', 'Source']) headRow.append(el('th', null, label));
-    head.append(headRow);
-    for (let i = 0; i < count; i++) {
-      const row = libraryRow({id: 'loading-' + i, name: '', size: 0, date: '', uses: []});
-      for (const cell of row.querySelectorAll('td:not(.lib-select)')) { cell.textContent = ''; cell.append(uiSkeletonLines(1)); }
-      body.append(row);
-    }
-    table.append(head, body); box.append(table);
-  }
-  return box;
+// The Library page's loading placeholder: the shared logo loader (index.html).
+function libraryLoader(){
+  return uiLogoLoader();
 }
 
 async function renderLibrary(){
@@ -179,7 +157,7 @@ async function renderLibrary(){
   const clear = el('button', 'link small lib-clear', 'Clear'); clear.type = 'button';
   clear.onclick = () => { libraryState.selected.clear(); renderLibrary(); };
   selection.append(selectedText, del, clear); libraryState.selection = {bar: selection, text: selectedText};
-  const content = el('div', 'lib-content'), loading = uiLoading(content, librarySkeleton());
+  const content = el('div', 'lib-content'), loading = uiLoading(content, libraryLoader());
   page.append(back, head, selection, content); $('#thread').append(page);
   let data;
   try {

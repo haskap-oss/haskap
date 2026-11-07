@@ -271,7 +271,8 @@ documents:
   checked: "2026-11-01"          # wheels against PyPI's sha256; declared licence of every installed file
 # Author and Illustrator: offline TeX and diagram engines, each in its own toolchain folder.
 # M4, Bison and Flex are built in user space from pinned sources, then Graphviz is built
-# with the existing recipe. On macOS Tectonic and Mermaid are pinned (and Mermaid draws with the
+# with the existing recipe. On Linux their configure's gnulib "%n directive" probes are answered
+# from the cache (glibc 2.37+ fortify aborts the probe programs). On macOS Tectonic and Mermaid are pinned (and Mermaid draws with the
 # Google Chrome that setup installs there, browser: above); on Apple Silicon Graphviz is built from
 # the same pinned sources with Kitware's notarized CMake (cmake: below) and renders SVG, PDF and PNG
 # through Apple's Quartz, so no Ghostscript is needed. M4 carries a reviewed glibc-2.42

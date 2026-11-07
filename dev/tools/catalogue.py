@@ -1,6 +1,6 @@
 # dev/tools/catalogue.py
 # Purpose: Generates docs/catalogue.md from the agent catalog and workflow blueprints, or checks it is current.
-# Used by: run directly (CONTRIBUTING.md); no importer or Makefile target.
+# Used by: run directly; no importer or Makefile target.
 #
 #     .venv/bin/python scripts/catalogue.py           # rewrite the file
 #     .venv/bin/python scripts/catalogue.py --check   # exit 1 if it is out of date

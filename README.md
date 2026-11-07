@@ -211,7 +211,7 @@ and `node tests/ui_refresh/check_backdrop.js`.
 - [Projects and conversations](docs/workflows.md#projects-and-the-conversation-list)
 - [Security](docs/security.md)
 - [Troubleshooting](docs/troubleshooting.md)
-- [All documentation](docs/README.md) and [Contributing](CONTRIBUTING.md)
+- [All documentation](docs/README.md)
 
 ## Alpha limitations
 
@@ -223,4 +223,4 @@ and `node tests/ui_refresh/check_backdrop.js`.
   [Provider rules](docs/providers-policy.md) before you use a subscription.
 - The security model has limits ([Security](docs/security.md#limitations)).
 
-Licence: MIT ([LICENSE](LICENSE)); [third-party notices](THIRD_PARTY_NOTICES.md)
+Licence: Apache-2.0 ([LICENSE](LICENSE)); [third-party notices](THIRD_PARTY_NOTICES.md)

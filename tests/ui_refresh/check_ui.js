@@ -275,6 +275,28 @@ function drawerFixture() {
   checks++;
 }
 
+{
+  // The shared loading placeholder: the theme's own logo (brandLogoUrl) hopping above its shadow,
+  // with the loading marker and caption; no skeleton placeholder remains in the page's sources.
+  const {context} = fixture();
+  context.document.body.dataset.brandLogo = 'halloween';
+  vm.runInContext(actualFunction('brandLogoUrl') + '\n' + actualFunction('uiLogoLoader'), context);
+  const box = context.uiLogoLoader();
+  assert.equal(box.className, 'ui-logo-loader');
+  assert.equal(box.dataset.part, 'loading');
+  assert.equal(box.getAttribute('aria-label'), 'Loading');
+  const img = descendants(box, x => x.className === 'ui-logo-mark')[0];
+  assert.equal(img.src, '/assets/logo-halloween.png'); assert.equal(img.alt, '');
+  assert.equal(descendants(box, x => x.className === 'ui-logo-shadow').length, 1);
+  assert.equal(descendants(box, x => x.className === 'ui-logo-cap')[0].textContent, 'Loading…');
+  assert(html.includes('@keyframes ui-logo-hop'));
+  assert(html.includes('@media(prefers-reduced-motion:reduce){.ui-logo-mark'));
+  for (const source of [html, fs.readFileSync(path.join(root, 'harness/ui/page/library.js'), 'utf8')]) {
+    assert(!source.includes('ui-skeleton') && !source.includes('uiSkeletonLines'), 'a skeleton placeholder remains');
+  }
+  checks++;
+}
+
 (async () => {
   const {context, nodes} = fixture();
   vm.runInContext(actualFunction('drawLocked'), context);

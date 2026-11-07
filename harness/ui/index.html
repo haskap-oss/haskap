@@ -3817,15 +3817,23 @@ async function render(){
 }
 
 // Shared loading transitions, defined with the main page so direct first navigation can use them.
+// The placeholder is the theme's own logo hopping above its shadow: brandLogoUrl follows the
+// appearance choice (the default, Christmas and Halloween logos), and reduced motion stills it.
 const UI_LOADING_CSS = `
-.ui-skeleton-line{display:block;height:10px;max-width:100%;border-radius:5px;background:var(--panel);animation:ui-skeleton-pulse 1.4s ease-in-out infinite}.ui-skeleton-line:first-child{width:42%;height:13px}.ui-skeleton-line:last-child{width:72%}.ui-skeleton-rows{display:grid;gap:9px}.ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-skeleton-pulse{50%{opacity:.45}}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-skeleton-line,.ui-loaded>*,.ui-crossfade-old{animation:none}}
+.ui-logo-loader{display:grid;place-items:center;gap:12px;padding:56px 20px;width:100%}.ui-logo-hop{display:grid;place-items:center;justify-items:center}.ui-logo-mark{width:64px;height:64px;object-fit:contain;display:block;animation:ui-logo-hop 1.15s cubic-bezier(.3,.7,.4,1) infinite;transform-origin:50% 100%}.ui-logo-shadow{display:block;width:52px;height:9px;border-radius:50%;background:var(--line-soft);margin-top:4px;animation:ui-logo-shadow 1.15s cubic-bezier(.3,.7,.4,1) infinite}.ui-logo-cap{margin:0;color:var(--dim);font-size:13px;letter-spacing:.05em}.ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-logo-hop{0%,100%{transform:translateY(0) scale(1,1)}28%{transform:translateY(0) scale(1.12,.84)}50%{transform:translateY(-38px) scale(.95,1.07)}72%{transform:translateY(0) scale(1.08,.9)}82%{transform:translateY(-9px) scale(1,1)}92%{transform:translateY(0) scale(1.04,.96)}}@keyframes ui-logo-shadow{0%,28%,72%,92%,100%{transform:scaleX(1);opacity:.9}50%{transform:scaleX(.5);opacity:.35}}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-logo-mark,.ui-logo-shadow,.ui-loaded>*,.ui-crossfade-old{animation:none}}
 .ui-load-error{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}.ui-load-error p{margin:0;color:var(--dim)}
 `;
 (() => { const s = document.createElement('style'); s.id = 'ui-loading-css'; s.textContent = UI_LOADING_CSS; document.head.append(s); })();
-function uiSkeletonLines(count = 3){
-  const frag = document.createDocumentFragment();
-  for (let i = 0; i < count; i++) frag.append(el('span', 'ui-skeleton-line'));
-  return frag;
+// The loading placeholder every slow page shares: the theme's logo (brandLogoUrl, retargeted with
+// the other brand-logo images through data-brand-logo) hopping above its shadow, with a caption.
+function uiLogoLoader(){
+  const box = el('div', 'ui-logo-loader'); box.dataset.part = 'loading'; box.setAttribute('aria-label', 'Loading');
+  const hop = el('div', 'ui-logo-hop');
+  const mark = el('img', 'ui-logo-mark'); mark.alt = ''; mark.width = 64; mark.height = 64;
+  mark.dataset.brandLogo = ''; mark.src = brandLogoUrl();
+  hop.append(mark, el('span', 'ui-logo-shadow'));
+  box.append(hop, el('p', 'ui-logo-cap', 'Loading…'));
+  return box;
 }
 function uiLoading(parent, skeleton){
   let shown = false, shownAt = 0, settled = false;
@@ -3911,29 +3919,11 @@ function accessIntro(){
       + hostName() + ', through the HTTPS gateway or through an SSH tunnel. ');
   const how = el('a', null, 'How access works'); how.href = '#help/access'; intro.append(how); return intro;
 }
-function settingsSkeleton(section){
-  const box = el('div', 'ui-skeleton-settings'); box.dataset.part = 'loading-skeleton'; box.setAttribute('aria-label', 'Loading');
-  if (section === 'appearance' && window.HaskapAppearance) {
-    window.HaskapAppearance.mount(box);
-    for (const preview of box.querySelectorAll('.as-theme-preview')) { preview.textContent = ''; preview.append(uiSkeletonLines(2)); }
-    const history = el('fieldset', 'pcard'); history.append(el('legend', null, 'History'), uiSkeletonLines(2)); box.append(history);
-    return box;
-  }
+// The Settings section's loading placeholder: the shared logo loader, plus the access page's
+// sign-in explanation, which needs no data and is shown at once.
+function settingsLoader(section){
+  const box = uiLogoLoader();
   if (section === 'access') box.append(accessIntro());
-  const groups = {models: [['providers', 'Model providers'], ['search', 'Web search'], ['usage', 'Usage limits'], ['checker', 'Safety checks']],
-    running: [['ssh', 'SSH connections'], ['compute', 'Compute']],
-    access: [['signin', 'Signed in'], ['account', 'Owner account'], ['devices', 'Signed-in browsers'], ['address', 'Browser access from another device']],
-    appearance: [['themes', 'Themes'], ['create', 'Create a theme']],
-    system: [['storage', 'Library storage'], ['checks', 'Check your installation'], ['removal', 'Remove Haskap']]}[section] || [];
-  for (const [id, title] of groups) {
-    let body;
-    if (section === 'models' || section === 'running') {
-      const [fold, content] = settingsFold(id, title); body = content; box.append(fold);
-    } else {
-      const card = el('section', 'pcard'); card.append(el('h3', null, title)); body = card; box.append(card);
-    }
-    const content = el('div', 'pcard'); content.append(uiSkeletonLines(3)); body.append(content);
-  }
   return box;
 }
 // Draws Settings: the section list and the chosen section (an unknown one shows Models & usage).
@@ -3961,7 +3951,7 @@ async function renderSettings(section, tab){
   plannerAt = 0;       // a profile or a connection may change here: the composer asks again
   const draw = {models: drawModelsSettings, running: drawRunningSettings, access: drawAccess, appearance: drawAppearance,
     system: typeof drawSystemSettings === 'function' ? drawSystemSettings : () => {}}[section];
-  const loading = uiLoading(body, settingsSkeleton(section)), loaded = el('div', 'ui-loaded');
+  const loading = uiLoading(body, settingsLoader(section)), loaded = el('div', 'ui-loaded');
   try { await draw(loaded, mine, tab); }
   catch (e) { await loading.error('Could not load this Settings section. ' + e, () => render()); return; }
   for (const problem of loaded.querySelectorAll('.problem')) {
@@ -5387,22 +5377,9 @@ function profileRow(p, settingChoices){
   const li = el('li'); li.append(a);
   return li;
 }
-let profileSkeletonGroups = ['Planning'], profileSkeletonCount = 6;
-function profilesSkeleton(){
-  const profiles = [];
-  for (const group of profileSkeletonGroups) {
-    const count = Math.max(1, Math.ceil(profileSkeletonCount / profileSkeletonGroups.length));
-    for (let i = 0; i < count; i++) profiles.push({id: 'loading-' + group + i, name: '', description: '', group, chain: []});
-  }
-  const box = el('div'); box.dataset.part = 'loading-skeleton'; box.setAttribute('aria-label', 'Loading');
-  drawProfilesOverview(box, {profiles, connections: [], setting_choices: {}}, renderSeq);
-  for (const row of box.querySelectorAll('.aprow')) {
-    row.setAttribute('aria-hidden', 'true');
-    for (const part of row.querySelectorAll('.ar-name,.ar-purpose,.ar-route,.ar-end')) {
-      part.textContent = ''; part.append(uiSkeletonLines(part.classList.contains('ar-route') ? 3 : 1));
-    }
-  }
-  return box;
+// The Agent profiles page's loading placeholder: the shared logo loader (uiLogoLoader above).
+function profilesLoader(){
+  return uiLogoLoader();
 }
 // Draws Agent profiles from GET /api/agent-profiles: the overview, or the editor of profile item
 // with its options (GET /api/agent-profiles/<id>/options, read before the editor is drawn). Stops
@@ -5419,7 +5396,7 @@ async function renderProfilesPage(item){
   $('#thread').append(page);
   plannerAt = 0;       // a profile may change here: the composer asks again
   let d;
-  const loading = uiLoading(page, profilesSkeleton());
+  const loading = uiLoading(page, profilesLoader());
   // Your agents' store is read with the listing (page/myagents.js): the overview is drawn once.
   // (And the recommended setup's notice, page/defaults.js, on the overview.)
   try { [d] = await Promise.all([api('/api/agent-profiles'), typeof customAgents === 'function' ? customAgents(true) : null,
@@ -5427,9 +5404,6 @@ async function renderProfilesPage(item){
   if (mine !== renderSeq) return;
   if (d.error || !Array.isArray(d.profiles)) {
     await loading.error('Could not load the agent profiles. ' + (d.error || 'No answer.'), () => render()); return; }
-  profileSkeletonCount = Math.max(1, d.profiles.length);
-  const groups = [...new Set(d.profiles.map(p => p.group).filter(Boolean))];
-  profileSkeletonGroups = groups.length ? groups : ['Planning'];
   const p = item && d.profiles.find(x => x.id === item);
   if (p) {
     // The choices (and a custom agent's details, page/myagents.js) are read before the editor is
@@ -5709,20 +5683,9 @@ async function taskWorkflows(sid){
   if (st) return st.join(',');
   return s && s.ok && s.stack ? s.stack.join(',') : '';
 }
-let workflowSkeletonShape = [{id: 'research', title: 'Research', count: 3}, {id: 'build', title: 'Build', count: 3}];
-function workflowsSkeleton(){
-  const items = [], categories = workflowSkeletonShape.map(group => ({...group, ids: []}));
-  for (const group of categories) for (let i = 0; i < group.count; i++) {
-    const item = {id: 'loading-' + group.id + i, name: '', summary: '', best_for: '', purpose: '', options: []};
-    group.ids.push(item.id); items.push(item);
-  }
-  const box = el('div'); box.dataset.part = 'loading-skeleton'; box.setAttribute('aria-label', 'Loading');
-  drawWorkflows(box, {workflows: items, steps_workflows: [], categories}, '', {task: '', current: ''});
-  for (const card of box.querySelectorAll('[data-part=workflow-card]')) {
-    card.setAttribute('aria-hidden', 'true');
-    for (const part of card.querySelectorAll('h4,.tsum,.best-for')) { part.textContent = ''; part.append(uiSkeletonLines(2)); }
-  }
-  return box;
+// The Workflows page's loading placeholder: the shared logo loader (uiLogoLoader above).
+function workflowsLoader(){
+  return uiLogoLoader();
 }
 // Draws the Workflows page (GET /api/library): every workflow by category, or workflow item. Opened
 // for a task (view.task), it shows which workflows that task's stack holds and may add one.
@@ -5740,14 +5703,10 @@ async function renderWorkflows(item){
   if (!item) page.append(el('p', 'lead', WORKFLOWS_PAGE.lead));
   $('#thread').append(page);
   let d, current = '';
-  const loading = uiLoading(page, workflowsSkeleton());
+  const loading = uiLoading(page, workflowsLoader());
   try { [d, current] = await Promise.all([libraryData(), task ? taskWorkflows(task) : '']); } catch (e) { d = {error: String(e)}; }
   if (mine !== renderSeq) return;
   if (d.error) { await loading.error('Could not load the workflows. ' + d.error, () => render()); return; }
-  const shown = [...(d.workflows || []), ...(d.steps_workflows || [])], byId = new Map(shown.map(x => [x.id, x]));
-  workflowSkeletonShape = (d.categories || []).map(c => ({id: c.id, title: c.title,
-    count: (c.ids || []).filter(id => byId.has(id)).length})).filter(c => c.count);
-  if (!workflowSkeletonShape.length) workflowSkeletonShape = [{id: 'workflows', title: 'Workflows', count: Math.max(1, shown.length)}];
   const ctx = {task: current === null ? '' : task, current: current || ''};
   if (task && current === null) page.append(el('div', 'problem', 'That task’s setup could not be read, so this page only describes.'));
   else if (task) { const n = el('p', 'task-note'); n.id = 'workflows-task-note';
