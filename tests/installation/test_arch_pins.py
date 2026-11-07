@@ -1,11 +1,14 @@
 # tests/installation/test_arch_pins.py
-# Purpose: Checks that the pinned toolchains resolve per machine (x86_64 and aarch64 Linux): the
-#   same answer from harness.runtime.toolchains.declared() and from ./setup.sh's pin function.
+# Purpose: Checks that the pinned toolchains resolve per machine (x86_64 and aarch64 Linux, and
+#   macOS on Apple silicon and Intel): the same answer from harness.runtime.toolchains.declared()
+#   and, on Linux, from ./setup.sh's pin function; and that macOS never resolves to a Linux
+#   artifact.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# config/toolchains.yaml gives each declaration's own keys for x86_64 and an "aarch64:" mapping
-# inside it for the keys that differ on ARM64. These cases read the real file: no download or
-# install runs, and the machine is faked by patching os.uname or toolchains.machine.
+# config/toolchains.yaml gives each declaration's own keys for x86_64 Linux, an "aarch64:" mapping
+# inside it for the keys that differ on ARM64 Linux, and "darwin-arm64:"/"darwin-x64:" mappings
+# for macOS. These cases read the real file: no download or install runs, and the system and
+# machine are faked by patching os.uname.
 
 from __future__ import annotations
 
@@ -17,41 +20,55 @@ from pathlib import Path
 import pytest
 import yaml
 
-from harness.runtime import toolchains
+from harness.runtime import toolchain_install, toolchains
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = yaml.safe_load((ROOT / "config/toolchains.yaml").read_text())
 ARM_SECTIONS = sorted(k for k, v in RAW.items() if isinstance(v, dict) and "aarch64" in v)
+MAC_TAGS = ("darwin-arm64", "darwin-x64")
+MAC_SECTIONS = sorted(k for k, v in RAW.items() if isinstance(v, dict) and set(MAC_TAGS) & set(v))
+# The toolchains a Mac installs from a darwin pin of its own.
+MAC_TOOLCHAINS = ("uv", "node", "codex", "claude_code")
+MACHINES = [("Linux", "x86_64"), ("Linux", "aarch64"), ("Darwin", "arm64"), ("Darwin", "x86_64")]
 
 
-# Makes this process report `name` as its machine (what toolchains.machine normalises).
-def _as(monkeypatch, name: str) -> None:
+# Makes this process report `name` as its machine and `system` as its kernel's name.
+def _as(monkeypatch, name: str, system: str = "Linux") -> None:
     real = os.uname()
-    fake = os.uname_result((real.sysname, real.nodename, real.release, real.version, name))
+    fake = os.uname_result((system, real.nodename, real.release, real.version, name))
     monkeypatch.setattr(os, "uname", lambda: fake)
 
 
-# Returns declared() as it reads on the machine `name`.
-def _declared(monkeypatch, name: str) -> dict:
-    _as(monkeypatch, name)
+# Returns declared() as it reads on the machine `name` of `system`.
+def _declared(monkeypatch, name: str, system: str = "Linux") -> dict:
+    _as(monkeypatch, name, system)
     return toolchains.declared()
 
 
 # Checks that the machine names other systems use are given as x86_64 and aarch64, and that the
-#   platform tag follows (an unknown machine gets the x86_64 tag).
-@pytest.mark.parametrize("raw,name,tag", [
-    ("x86_64", "x86_64", "linux-x64"), ("AMD64", "x86_64", "linux-x64"),
-    ("amd64", "x86_64", "linux-x64"), ("aarch64", "aarch64", "linux-arm64"),
-    ("arm64", "aarch64", "linux-arm64"), ("riscv64", "riscv64", "linux-x64")])
-def test_machine_names_are_normalised(monkeypatch, raw, name, tag):
-    _as(monkeypatch, raw)
+#   platform tag follows the system and machine (an unknown pair gets the x86_64 Linux tag).
+@pytest.mark.parametrize("system,raw,name,tag", [
+    ("Linux", "x86_64", "x86_64", "linux-x64"), ("Linux", "AMD64", "x86_64", "linux-x64"),
+    ("Linux", "amd64", "x86_64", "linux-x64"), ("Linux", "aarch64", "aarch64", "linux-arm64"),
+    ("Linux", "arm64", "aarch64", "linux-arm64"), ("Linux", "riscv64", "riscv64", "linux-x64"),
+    ("Darwin", "arm64", "aarch64", "darwin-arm64"), ("Darwin", "x86_64", "x86_64", "darwin-x64"),
+    ("FreeBSD", "amd64", "x86_64", "linux-x64")])
+def test_machine_names_are_normalised(monkeypatch, system, raw, name, tag):
+    _as(monkeypatch, raw, system)
     assert toolchains.machine() == name
+    assert toolchains.system() == system
     assert toolchains.platform_tag() == tag
+    assert toolchains.is_darwin() is (system == "Darwin")
 
 
-# Checks the PLATFORMS table the directory names are built from.
-def test_platforms_cover_both_linux_machines():
-    assert toolchains.PLATFORMS == {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
+# Checks the PLATFORMS table the directory names are built from, and the block each reads.
+def test_platforms_cover_linux_and_macos():
+    assert toolchains.PLATFORMS == {("Linux", "x86_64"): "linux-x64",
+                                    ("Linux", "aarch64"): "linux-arm64",
+                                    ("Darwin", "aarch64"): "darwin-arm64",
+                                    ("Darwin", "x86_64"): "darwin-x64"}
+    assert toolchains.BLOCKS == {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64",
+                                 "darwin-x64": "darwin-x64"}
 
 
 # Checks that on aarch64 the sections with an aarch64 block resolve to its url, digests, binary
@@ -63,7 +80,7 @@ def test_declared_resolves_per_machine(monkeypatch):
         for key, value in RAW[section]["aarch64"].items():
             assert arm[section][key] == value, (section, key)
         for key, value in RAW[section].items():
-            if key not in toolchains.PLATFORMS:
+            if key not in toolchains.BLOCK_KEYS:
                 assert x86[section][key] == value, (section, key)
     assert "arm64" in arm["node"]["url"] and "x64" in x86["node"]["url"]
     assert arm["uv"]["binary"] == "uv-aarch64-unknown-linux-gnu/uv"
@@ -78,21 +95,87 @@ def test_declared_resolves_per_machine(monkeypatch):
     assert arm["claude_code"]["version"] == x86["claude_code"]["version"]
 
 
-# Checks that no resolved declaration keeps a machine mapping, on either machine.
-@pytest.mark.parametrize("name", ["x86_64", "aarch64"])
-def test_resolved_declarations_hold_no_machine_keys(monkeypatch, name):
-    for section, decl in _declared(monkeypatch, name).items():
+# Checks that on each Mac the toolchains resolve to that Mac's own artifacts: its block's url,
+#   digests and binary, with the base declaration's version, and no Linux URL anywhere.
+@pytest.mark.parametrize("raw,tag,triple", [("arm64", "darwin-arm64", "aarch64-apple-darwin"),
+                                            ("x86_64", "darwin-x64", "x86_64-apple-darwin")])
+def test_declared_resolves_on_macos(monkeypatch, raw, tag, triple):
+    mac, linux = _declared(monkeypatch, raw, "Darwin"), _declared(monkeypatch, "x86_64")
+    for section in MAC_TOOLCHAINS:
+        block = RAW[section][tag]
+        for key, value in block.items():
+            assert mac[section][key] == value, (section, key)
+        assert mac[section]["version"] == linux[section]["version"]
+        assert "linux" not in mac[section]["url"], section
+        assert mac[section]["sha256"] != linux[section]["sha256"], section
+        assert not toolchains.unavailable(mac[section]), section
+    assert mac["uv"]["binary"] == f"uv-{triple}/uv" and triple in mac["uv"]["url"]
+    assert mac["node"]["url"].endswith(f"node-v{mac['node']['version']}-{tag}.tar.xz")
+    assert mac["codex"]["binary"] == f"package/vendor/{triple}/bin/codex"
+    assert mac["codex"]["url"].endswith(f"codex-{mac['codex']['version']}-{tag}.tgz")
+    assert mac["claude_code"]["package"] == f"@anthropic-ai/claude-code-{tag}"
+    assert mac["claude_code"]["binary"] == "package/claude"
+    assert mac["claude_code"]["binary_sha256"] != linux["claude_code"]["binary_sha256"]
+    assert mac["python_runtime"]["sha256"] and triple in mac["python_runtime"]["url"]
+    # Platform-neutral packages are the same everywhere.
+    for section in ("pnpm", "kimi_code", "git", "cad", "documents"):
+        assert mac[section] == linux[section] == RAW[section], section
+
+
+# Checks that a Mac never falls back to a Linux artifact: Chrome resolves to Google's signed Mac
+#   disk image (team-pinned, no Linux repository), a
+#   declaration with only Linux blocks loses every download key on macOS, and the Linux-only
+#   bundled-Python declaration has no download on Linux.
+def test_macos_refuses_what_has_no_mac_pin(monkeypatch):
+    mac = _declared(monkeypatch, "arm64", "Darwin")
+    assert not toolchains.unavailable(mac["browser"])
+    assert mac["browser"]["url"].startswith("https://dl.google.com/chrome/mac/")
+    assert mac["browser"]["team_id"] == "EQHXZ8M8AV"
+    linux_only = {"version": "1", "url": "https://x/linux-x64.tgz", "sha256": "a" * 64,
+                  "binary": "b", "aarch64": {"url": "https://x/linux-arm64.tgz", "sha256": "c" * 64}}
+    for tag in MAC_TAGS:
+        got = toolchains.resolve(linux_only, tag)
+        assert got["version"] == "1" and not {"url", "sha256", "binary"} & set(got)
+        assert tag in toolchains.unavailable(got)
+    assert toolchains.resolve(linux_only, "linux-arm64")["url"].endswith("linux-arm64.tgz")
+    assert toolchains.resolve(linux_only, "linux-x64")["url"].endswith("linux-x64.tgz")
+    for raw in ("x86_64", "aarch64"):
+        linux = _declared(monkeypatch, raw)
+        assert "url" not in linux["python_runtime"] and not toolchains.unavailable(linux["browser"])
+
+
+# Checks that the installers refuse a toolchain this Mac has no pin for before any download.
+def test_installers_refuse_unpinned_toolchains_on_macos(monkeypatch):
+    _as(monkeypatch, "arm64", "Darwin")
+    monkeypatch.setattr(toolchain_install.urllib.request, "urlopen",
+                        lambda *a, **k: pytest.fail("nothing may be downloaded"))
+    # Graphviz's Mac source build was run only on Apple Silicon: an Intel Mac is refused with
+    # its reason, before any download.
+    gv = toolchains.resolve(RAW["writing"]["graphviz"], "darwin-x64")
+    with pytest.raises(toolchain_install.InstallError, match="never on an Intel Mac"):
+        toolchain_install._require_pin("Graphviz", gv)
+    with pytest.raises(toolchain_install.InstallError, match="pins no darwin-arm64 build"):
+        toolchain_install._require_pin("Example", toolchains.resolve(
+            {"version": "1", "url": "u", "aarch64": {"url": "v"}}, "darwin-arm64"))
+    assert toolchain_install._require_pin("Node", toolchains.declared()["node"]) is None
+
+
+# Checks that no resolved declaration keeps a machine mapping, on any machine.
+@pytest.mark.parametrize("system,name", MACHINES)
+def test_resolved_declarations_hold_no_machine_keys(monkeypatch, system, name):
+    for section, decl in _declared(monkeypatch, name, system).items():
         if isinstance(decl, dict):
-            assert not set(decl) & set(toolchains.PLATFORMS), section
+            assert not set(decl) & toolchains.BLOCK_KEYS, section
 
 
-# Checks that sections without an aarch64 block (pnpm, kimi_code, the rest) are the same on both machines.
+# Checks that sections without any machine block (pnpm, kimi_code, the rest) are the same on
+#   every machine.
 def test_platform_neutral_sections_are_identical(monkeypatch):
-    x86, arm = _declared(monkeypatch, "x86_64"), _declared(monkeypatch, "aarch64")
-    neutral = [k for k in RAW if k not in ARM_SECTIONS]
+    seen = [_declared(monkeypatch, name, system) for system, name in MACHINES]
+    neutral = [k for k in RAW if not (isinstance(RAW[k], dict) and toolchains.BLOCK_KEYS & set(RAW[k]))]
     assert {"pnpm", "kimi_code", "git"} <= set(neutral)
     for section in neutral:
-        assert x86[section] == arm[section] == RAW[section], section
+        assert all(d[section] == RAW[section] for d in seen), section
 
 
 # Checks that every aarch64 block names only keys its base declaration has (a typo would add a
@@ -109,15 +192,63 @@ def test_aarch64_blocks_override_only_declared_keys(section):
         assert arm[key] != base[key], key
 
 
+# Checks every darwin block: either a refusal with its reason, or a complete pin of its own (an
+#   https url and every digest kind its Linux declaration pins, all different from Linux's),
+#   with no key the declaration does not otherwise know.
+@pytest.mark.parametrize("section", MAC_SECTIONS)
+@pytest.mark.parametrize("tag", MAC_TAGS)
+def test_darwin_blocks_are_complete_pins_or_refusals(section, tag):
+    base, block = RAW[section], RAW[section].get(tag)
+    assert isinstance(block, dict) and block, (section, tag)
+    if "unavailable" in block:
+        assert set(block) == {"unavailable"} and len(block["unavailable"]) > 40
+        return
+    assert "checked" in block
+    if "team_id" in block:
+        # Google Chrome for Mac has no publisher digest: it is pinned by Developer ID team.
+        assert block["url"].startswith("https://") and len(block["team_id"]) == 10
+        assert block["bundle_id"] and block["app"] and block["binary"]
+        return
+    assert block["url"].startswith("https://") and len(block["sha256"]) == 64
+    if "url" in base:
+        assert set(block) <= set(base), sorted(set(block) - set(base))
+        for key in {"sha256", "sha512", "binary_sha256"} & set(base):
+            assert block.get(key) and block[key] != base[key], (section, key)
+        assert block["url"] != base["url"]
+
+
 # Checks that the directory names follow the platform tag.
 def test_directory_names_use_the_platform_tag(monkeypatch):
     _as(monkeypatch, "aarch64")
     assert toolchains._node_name({"version": "1"}) == "node-v1-linux-arm64"
     assert toolchains._codex_name({"version": "2"}) == "codex-2-linux-arm64"
     assert toolchains._claude_name({"version": "3"}) == "claude-code-3-linux-arm64"
+    assert toolchains.uv_home_dir({"version": "4"}).name == "uv-4-aarch64-linux"
     _as(monkeypatch, "x86_64")
     assert toolchains._node_name({"version": "1"}) == "node-v1-linux-x64"
     assert toolchains._claude_name({"version": "3"}) == "claude-code-3-linux-x64"
+    assert toolchains.uv_home_dir({"version": "4"}).name == "uv-4-x86_64-linux"
+    _as(monkeypatch, "arm64", "Darwin")
+    assert toolchains._node_name({"version": "1"}) == "node-v1-darwin-arm64"
+    assert toolchains._codex_name({"version": "2"}) == "codex-2-darwin-arm64"
+    assert toolchains._claude_name({"version": "3"}) == "claude-code-3-darwin-arm64"
+    assert toolchains.uv_home_dir({"version": "4"}).name == "uv-4-aarch64-darwin"
+    _as(monkeypatch, "x86_64", "Darwin")
+    assert toolchains._node_name({"version": "1"}) == "node-v1-darwin-x64"
+    assert toolchains.uv_home_dir({"version": "4"}).name == "uv-4-x86_64-darwin"
+
+
+# Checks that Claude Code processes are found where there is no /proc (macOS), from ps.
+def test_running_claude_code_without_proc(monkeypatch, tmp_path):
+    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path))
+    _as(monkeypatch, "arm64", "Darwin")
+    real_is_dir = Path.is_dir
+    monkeypatch.setattr(Path, "is_dir", lambda self: False if str(self) == "/proc" else real_is_dir(self))
+    listing = (f"  101 {tmp_path}/claude-code-2.1.290-darwin-arm64/package/claude --print\n"
+               f"  102 /opt/homebrew/bin/claude-code-2.1.290-darwin-arm64/claude\n"
+               f"  {os.getpid()} {tmp_path}/claude-code-2.1.291-darwin-arm64/package/claude\n")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))
+    assert toolchains.running_claude_code() == [{"pid": 101, "version": "2.1.290"}]
 
 
 # Returns what setup.sh's pin function prints for `section key` with MACHINE set to `machine`.
@@ -130,8 +261,8 @@ def _pin(machine: str, section: str, key: str) -> str:
     return out.stdout.strip()
 
 
-# Checks that setup.sh's pin function answers as declared() does: the machine's own block first,
-#   the section's own key otherwise.
+# Checks that setup.sh's pin function answers as declared() does on Linux: the machine's own
+#   block first, the section's own key otherwise; the darwin blocks never leak into it.
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is needed")
 @pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
 def test_setup_pin_matches_declared(monkeypatch, machine):
@@ -140,6 +271,7 @@ def test_setup_pin_matches_declared(monkeypatch, machine):
                          ("git", "version"), ("git", "sha256")]:
         assert _pin(machine, section, key) == str(want[section][key]), (machine, section, key)
     assert "aarch64" in _pin("aarch64", "uv", "url") and "x86_64" in _pin("x86_64", "uv", "url")
+    assert "darwin" not in _pin(machine, "uv", "url")
 
 
 # Checks that pin prints nothing for a key a section lacks, and that a quoted value loses its quotes.

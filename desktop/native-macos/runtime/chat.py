@@ -2,9 +2,16 @@
 
 This is not the planner or an agent-runtime escape hatch. Claude is launched
 with an empty tool list, no MCP servers or customizations, in an empty private
-directory. Existing Linux workflow/isolation checks are never changed. Codex
-accounts can be connected, but chat stays disabled until an equivalent complete
-tool-disable boundary is available and verified.
+directory. Existing Linux workflow/isolation checks are never changed.
+
+ChatGPT runs through the person's signed-in Codex CLI (``codex exec``) with the
+same boundary: the user's Codex configuration and rules are not loaded, the MCP
+table is emptied, every tool feature is off and the model list is rewritten so
+no model carries a patch, code-mode or search tool
+(``harness.subscription.native_codex.chat_arguments``). The request then offers
+the model no tools at all (verified against the pinned CLI with a local fixture
+server in tests/native_runtime/test_chat_codex.py). Only the verified Codex
+version is used, and a reply that came with any non-message event is discarded.
 """
 from __future__ import annotations
 
@@ -43,10 +50,23 @@ class ChatError(Exception):
         super().__init__(message)
 
 
-def arguments(route: str) -> list[str]:
+ROUTES = ("claude-code", "chatgpt")
+NAMES = {"claude-code": "Claude", "chatgpt": "ChatGPT"}
+
+
+def arguments(route: str, *, catalog: Path | None = None) -> list[str]:
+    """The fixed, tools-off CLI arguments for one text reply on route.
+
+    ChatGPT needs ``catalog``: the rewritten model list (``native_codex.chat_catalog``).
+    """
+    if route == "chatgpt":
+        if catalog is None:
+            raise ChatError(409, "Native ChatGPT conversation needs its tools-off model list.")
+        from harness.subscription import native_codex
+
+        return native_codex.chat_arguments(SYSTEM, catalog)
     if route != "claude-code":
-        raise ChatError(409, "ChatGPT is connected separately; native ChatGPT chat is not enabled "
-                            "until its complete tool-disable boundary is verified. Use Claude for text-only chat.")
+        raise ChatError(400, "Choose a supported native conversation connection.")
     return ["--print", "--safe-mode", "--restricted", "--tools", "",
             "--strict-mcp-config", "--permission-mode", "plan",
             "--permission-prompts", "none", "--no-session-persistence",
@@ -85,7 +105,6 @@ def normalize(body: object) -> dict:
         raise ChatError(400, "Use valid Unicode text in conversation history.") from exc
     if request_size > MAX_INPUT:
         raise ChatError(400, "The native conversation exceeds 64 KiB; start a new conversation.")
-    arguments(route)  # Refuse unsupported runtime capabilities before creating a job.
     return result
 
 
@@ -111,20 +130,38 @@ def _stop_process(process) -> None:
 def run_text(route: str, text: str, history: list[dict], *, stop: threading.Event | None = None,
              timeout: float = 90, executable_path: Path | None = None,
              environment: dict[str, str] | None = None) -> str:
-    from accounts import account_environment, executable
+    from accounts import account_environment, codex_chat_refusal, executable
 
-    argv = arguments(route)
+    if route not in ROUTES:
+        raise ChatError(400, "Choose a supported native conversation connection.")
+    name = NAMES[route]
     command = executable_path or executable(route)
     if command is None:
-        raise ChatError(409, "Claude Code is not installed on this Mac.")
+        raise ChatError(409, ("Claude Code" if route == "claude-code" else "The Codex CLI")
+                        + " is not installed on this Mac.")
+    env = environment if environment is not None else account_environment()
     prompt = json.dumps({"conversation": history + [{"role": "user", "text": text}]},
                         ensure_ascii=False).encode("utf-8")
     if len(prompt) > MAX_INPUT:
         raise ChatError(400, "The native conversation is too long.")
-    with tempfile.TemporaryDirectory(prefix="haskap-native-conversation-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="haskap-native-conversation-") as temporary, \
+            tempfile.TemporaryDirectory(prefix="haskap-native-models-") as models:
         os.chmod(temporary, 0o700)
-        process = subprocess.Popen([str(command), *argv], cwd=temporary,
-                                   env=environment if environment is not None else account_environment(),
+        os.chmod(models, 0o700)
+        catalog = None
+        if route == "chatgpt":
+            from harness.subscription import native_codex
+
+            # The installed CLI is checked again for every message (an update or a
+            # managed setting can appear after the account check).
+            if executable_path is None and (refusal := codex_chat_refusal(command)):
+                raise ChatError(409, refusal)
+            try:
+                catalog = native_codex.chat_catalog(command, Path(models), env)
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                raise ChatError(502, "Codex could not list its models; nothing was sent.") from exc
+        argv = arguments(route, catalog=catalog)
+        process = subprocess.Popen([str(command), *argv], cwd=temporary, env=env,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, shell=False, start_new_session=True)
         selector = selectors.DefaultSelector()
@@ -140,7 +177,7 @@ def run_text(route: str, text: str, history: list[dict], *, stop: threading.Even
                 if stop is not None and stop.is_set():
                     raise ChatError(409, "Native conversation stopped. No repository tools were enabled.")
                 if time.monotonic() >= deadline:
-                    raise ChatError(504, "Claude did not answer within 90 seconds. Check its connection or usage limits.")
+                    raise ChatError(504, f"{name} did not answer within 90 seconds. Check its connection or usage limits.")
                 for key, _ in selector.select(timeout=0.1):
                     file = key.fileobj
                     if key.data == "input":
@@ -159,19 +196,32 @@ def run_text(route: str, text: str, history: list[dict], *, stop: threading.Even
                             continue
                         count += len(data)
                         if count > MAX_OUTPUT:
-                            raise ChatError(502, "Claude returned too much output; the reply was discarded.")
+                            raise ChatError(502, f"{name} returned too much output; the reply was discarded.")
                         if key.data == "output":
                             output.extend(data)
                         # Provider diagnostics can contain private data. Drain but
                         # never log, persist, return or render them.
             if process.returncode != 0:
-                raise ChatError(502, "Claude could not complete this message. Check sign-in and subscription usage.")
+                raise ChatError(502, f"{name} could not complete this message. Check sign-in and subscription usage.")
         finally:
             selector.close()
             _stop_process(process)
             for file in (process.stdin, process.stdout, process.stderr):
                 if not file.closed:
                     file.close()
+    if route == "chatgpt":
+        from harness.subscription import native_codex
+
+        try:
+            reply = native_codex.chat_reply(bytes(output))
+        except (ValueError, UnicodeError) as exc:
+            # A tool, MCP, command, file or search event, a warning about an
+            # ignored setting, or a failed turn: the reply is never shown.
+            raise ChatError(502, "ChatGPT did not complete a tools-disabled conversation reply; "
+                                 "it was discarded.") from exc
+        if not reply.strip() or len(reply.encode("utf-8")) > MAX_REPLY:
+            raise ChatError(502, "ChatGPT returned an empty or oversized reply.")
+        return reply
     try:
         result = json.loads(output)
     except (UnicodeError, json.JSONDecodeError) as exc:
@@ -245,7 +295,7 @@ class ChatService:
         try:
             reply = self._runner(request["route"], request["text"], request["history"], stop=self._stop)
             if not isinstance(reply, str) or not reply.strip() or len(reply.encode("utf-8")) > MAX_REPLY:
-                raise ChatError(502, "Claude returned an empty or oversized reply.")
+                raise ChatError(502, "The provider returned an empty or oversized reply.")
             result = {"status": "done", "text": reply}
         except ChatError as exc:
             result = {"status": "error", "error": str(exc)}

@@ -2,7 +2,8 @@
 # Purpose: Copies this checkout's working tree so a test can run Haskap from it as from a separate clone.
 # Used by: tests/security/test_checkout_data_hidden_under_another_root.py.
 # The copy can live under any directory name and gets its own `haskap-data`, never this
-# checkout's. It holds every tracked and untracked (not ignored) file as it is now, so it runs
+# checkout's. It holds every tracked and untracked (not ignored) file as it is now (a
+# checkout without .git, as in the desktop app's backend image: every source file), so it runs
 # exactly the tree under test. The vendored SDK is imported from the copy (PYTHONPATH), as the
 # editable install would from a clone of its own, so a sandbox that binds only the copy still
 # finds it.
@@ -19,13 +20,42 @@ VENDORED = ("vendor/openhands-sdk/openhands-sdk", "vendor/openhands-sdk/openhand
             "vendor/openhands-sdk/openhands-workspace", "vendor/openhands-sdk/openhands-agent-server")
 
 
-# Copies the working tree (git tracked and untracked, not ignored) to `dest`, which must not exist.
+# What a checkout that is not a git work tree (the desktop app's backend image, built from
+# a source-only context without .git) holds that is not part of its tree: made by setup,
+# by a run or by tools. Mirrors the image context's own exclusions
+# (desktop/macos/runtime/scripts/desktop.py, EXCLUDED_PARTS).
+UNTRACKED_PARTS = frozenset({
+    ".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache",
+    ".mypy_cache", "haskap-data", "dist", ".DS_Store"})
+
+
+# Lists the working tree's files relative to ROOT: git's tracked and untracked (not
+# ignored) files, or, where ROOT is not a git work tree, every file outside
+# UNTRACKED_PARTS (symlinks not followed).
+# Errors: subprocess.CalledProcessError when git fails in a work tree.
+def _listed() -> list[str]:
+    if not (ROOT / ".git").exists():
+        out = []
+        for here, dirs, files in os.walk(ROOT):
+            dirs[:] = sorted(d for d in dirs if d not in UNTRACKED_PARTS
+                             and not os.path.islink(os.path.join(here, d)))
+            rel = os.path.relpath(here, ROOT)
+            out += [n if rel == "." else f"{rel}/{n}" for n in sorted(files)
+                    if n not in UNTRACKED_PARTS]
+            out += [d if rel == "." else f"{rel}/{d}" for d in os.listdir(here)
+                    if os.path.islink(os.path.join(here, d))
+                    and os.path.isdir(os.path.join(here, d))]
+        return out
+    return subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "-z"],
+                          capture_output=True, check=True).stdout.decode().split("\0")
+
+
+# Copies the working tree (_listed) to `dest`, which must not exist.
 # Returns: dest. Symlinks are copied as symlinks; anything under haskap-data/ is skipped.
 # Errors: subprocess.CalledProcessError from git; FileExistsError when dest exists;
 #   AssertionError when setup.sh or pyproject.toml is missing from the copy.
 def copy_tree(dest: Path) -> Path:
-    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "-z"],
-                            capture_output=True, check=True).stdout.decode().split("\0")
+    listed = _listed()
     dest.mkdir(parents=True)
     for rel in filter(None, listed):
         src = ROOT / rel

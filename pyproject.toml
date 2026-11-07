@@ -3,7 +3,7 @@ name = "haskap"
 version = "0.2.0a1"
 description = "Haskap: reviewed, single-ticket code changes by agents, built on the OpenHands SDK"
 requires-python = ">=3.12"
-license = "MIT"
+license = "Apache-2.0"
 license-files = ["LICENSE"]
 # The release is a source archive (scripts/release_archive.py), not a package
 # index upload: "Private :: Do Not Upload" makes an accidental `twine upload`

@@ -1,7 +1,9 @@
 """Native API runtime entry points: real prerequisites, no VM or safety bypass."""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -29,7 +31,13 @@ class NativeLauncherTests(unittest.TestCase):
         self.assertEqual(launcher.default_source(), ROOT)
 
     def test_report_never_claims_agents_or_a_vm(self):
-        with patch.object(launcher.importlib.metadata, "version", return_value="1"):
+        # The verdict is the probe's; here a refusing one (this Mac's real
+        # verdict is covered by test_process_visibility).
+        refused = {"agent_execution": False, "conversation_only": True,
+                   "confinement_verified": False, "execution_reason": launcher.EXECUTION_REASON,
+                   "unsupported": ["browser", "open-terminal-network"]}
+        with patch.object(launcher.importlib.metadata, "version", return_value="1"), \
+             patch.object(launcher, "workflow_capabilities", return_value=refused):
             result = launcher.report(ROOT, Path("/tmp/native-store"))
         self.assertTrue(result["source_valid"])
         self.assertFalse(result["agent_execution"])
@@ -46,6 +54,40 @@ class NativeLauncherTests(unittest.TestCase):
             self.assertFalse(data.exists())
             self.assertNotIn("setup_grant", result)
             self.assertEqual(proc.returncode, 0 if result["ok"] else 2)
+
+    def test_serve_starts_under_isolated_python_without_cwd_or_pythonpath(self):
+        # `python -I` drops the script folder, cwd and PYTHONPATH from sys.path;
+        # the launcher must still find its own accounts/chat/routes modules.
+        with tempfile.TemporaryDirectory() as temp:
+            data, neutral = Path(temp) / "data", Path(temp) / "cwd"
+            neutral.mkdir()
+            env = {"HOME": temp, "PATH": "/usr/bin:/bin"}
+            probe = subprocess.run([sys.executable, "-I", str(Path(launcher.__file__)), "--check",
+                                    "--source-root", str(ROOT), "--data-root", str(data)],
+                                   capture_output=True, text=True, check=False, env=env, cwd=neutral)
+            try:
+                ready = json.loads(probe.stdout)["ok"]
+            except ValueError:
+                ready = False
+            if not ready:
+                self.skipTest("this Python lacks the runtime packages --serve needs")
+            proc = subprocess.Popen([sys.executable, "-I", str(Path(launcher.__file__)), "--serve",
+                                     "--source-root", str(ROOT), "--data-root", str(data), "--port", "0"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                    env=env, cwd=neutral)
+            try:
+                line = proc.stdout.readline()
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            self.assertTrue(line, "no startup line from --serve under -I")
+            result = json.loads(line)
+            self.assertNotIn("error_type", result, result)
+            self.assertTrue(result["ok"])
 
     def test_native_environment_separates_vm_stores_without_marking_sandboxed(self):
         original = {"HASKAP_HOME": "/old", "HASKAP_LAYOUT": "xdg", "HASKAP_DATA_HOME": "/old/data",
@@ -78,11 +120,15 @@ class NativeLauncherTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
 
     def test_existing_non_native_environment_is_refused(self):
+        # argparse reports the refusal on stderr; capture it so a passing run
+        # does not print a scary "error:" line into the CI log.
         with tempfile.TemporaryDirectory() as temp, patch.object(bootstrap.shutil, "which", return_value="/usr/bin/uv"), \
-                patch.object(bootstrap.subprocess, "run") as run:
+                patch.object(bootstrap.subprocess, "run") as run, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
             with self.assertRaises(SystemExit):
                 bootstrap.main(["--install", "--environment", temp])
             run.assert_not_called()
+        self.assertIn("refusing an existing environment without a Haskap Native marker", err.getvalue())
 
 
 if __name__ == "__main__":

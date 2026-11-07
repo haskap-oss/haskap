@@ -21,15 +21,23 @@ import sys
 import time
 from pathlib import Path
 
-SUPPORTED_VERSION = "2.1.311"
-# Anthropic's manifest, read 2026-10-28 over its official HTTPS origin:
-# https://downloads.claude.ai/claude-code-releases/2.1.311/manifest.json
+SUPPORTED_VERSION = "2.1.316"
+# Anthropic's manifest, read 2026-11-03 over its official HTTPS origin:
+# https://downloads.claude.ai/claude-code-releases/2.1.316/manifest.json
+# (darwin-arm64 also checked against the published binary downloaded from that
+# origin; its OpenPGP signature was not checked: no gpg on the Mac that pinned it).
 # The Mac executable's embedded signature currently fails codesign verification
 # despite matching the publisher's release bytes, so verify those exact bytes.
 PUBLISHED_SHA256 = {
-    "arm64": "85d8c08707fcfd1e78ffa0204eefbc6ec9e4fe22f375fb2767ef85d957ed3161",
-    "x86_64": "d34e1cb82015b050471a97574aa6ea6f698ecf3a97a61c980961f43ad9f838f5",
+    "arm64": "64c327e92b2c5e0f78c0a980c5a518121e1f0d140ca771ca5dd4488d1a2dcb3f",
+    "x86_64": "203d22fbafdab9f6b0cda962ec573e32ab970894c63b1dfb0409378f28b9c344",
 }
+# The published file sizes from the same manifest: the in-app install (``install``) reads no
+# more than this many bytes and refuses any other length before the sha256 is compared.
+PUBLISHED_SIZE = {"arm64": 310114176, "x86_64": 324381312}
+# Anthropic's own download origin (the manifest above lives beside these files).
+DOWNLOAD_URL = "https://downloads.claude.ai/claude-code-releases/{version}/{platform}/claude"
+_DOWNLOAD_PLATFORM = {"arm64": "darwin-arm64", "x86_64": "darwin-x64"}
 _installed: tuple[float, dict | None] = (0, None)
 
 
@@ -39,6 +47,35 @@ def enabled() -> bool:
         and os.environ.get("HASKAP_NATIVE_DESKTOP") == "1"
         and os.environ.get("HASKAP_NATIVE_WORKFLOWS") == "1"
     )
+
+
+NOT_READY = ("The Mac's native workflow sandbox is NOT READY, so native Claude workflows "
+             "are not started")
+
+
+# Returns: (True, "") when native Claude workflow runs may start: the same gate as
+#   native Codex's (``native_codex.readiness``) and as the run itself
+#   (``cli._enter_sandbox`` -> ``macos_sandbox.available``, whose supervisor also
+#   refuses unless the same-user boundary passes every control or worker slots are
+#   routed); else (False, why) with the readiness reason. For the Claude card: the
+#   run is still refused at start whatever this says.
+def readiness() -> tuple[bool, str]:
+    if sys.platform != "darwin":
+        return False, "native Claude workflows require macOS"
+    if not enabled():
+        return False, "native Claude workflows are not enabled in this process"
+    from harness.runtime import macos_sandbox, macos_worker
+
+    try:
+        ok, why = macos_sandbox.available()
+        routed = ok and (macos_sandbox.same_user_ready() or macos_worker.routing_enabled())
+    except Exception as exc:  # a probe that cannot run is not a ready sandbox
+        ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
+    if not ok:
+        return False, f"{NOT_READY}: {why or 'no reason given'}."
+    if not routed:
+        return False, f"{NOT_READY}: agent tools would not run in leased worker slots."
+    return True, ""
 
 
 def environment(**extra: str) -> dict[str, str]:
@@ -78,52 +115,156 @@ def environment(**extra: str) -> dict[str, str]:
     return result
 
 
-def installed() -> dict | None:
-    global _installed
-    if not enabled():
+# The in-app copy (``install``): <toolchains>/native-claude/<version>/claude inside Haskap's
+# own data folder (``toolchains.install_root``), the last place ``find`` looks.
+def app_binary() -> Path:
+    from harness.runtime import toolchains
+
+    return toolchains.install_root() / "native-claude" / SUPPORTED_VERSION / "claude"
+
+
+# Returns: True when path's mode lets only its owner write it and its owner is this user;
+#   the in-app copy must pass this (the official locations keep their earlier checks).
+def _private(path: Path) -> bool:
+    try:
+        info = path.stat()
+        parent = path.parent.stat()
+    except OSError:
+        return False
+    return (info.st_uid == os.getuid() and not info.st_mode & 0o022
+            and not parent.st_mode & 0o022)
+
+
+# Returns: {"version", "binary", "home", "native_macos", "expected_sha256"} when path is
+#   an executable file with Anthropic's published bytes for this Mac that reports
+#   SUPPORTED_VERSION (the in-app copy must also be private to this user), else None.
+def _check(path: Path) -> dict | None:
+    if not path.is_file() or not os.access(path, os.X_OK):
         return None
-    if time.monotonic() - _installed[0] < 15:
+    if path == app_binary() and not _private(path):
+        return None
+    try:
+        from harness.runtime.toolchains import file_sha256
+
+        expected = PUBLISHED_SHA256.get(platform.machine())
+        if not expected or file_sha256(path.resolve()) != expected:
+            return None
+        proc = subprocess.run(
+            [str(path), "--version"],
+            env=environment(),
+            cwd="/private/tmp",
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or proc.stdout.strip() != SUPPORTED_VERSION + " (Claude Code)":
+        return None
+    return {
+        "version": SUPPORTED_VERSION,
+        "binary": path.resolve(),
+        "home": path.resolve().parent,
+        "native_macos": True,
+        "expected_sha256": expected,
+    }
+
+
+# The verified official CLI wherever it is installed, whether or not native workflows are
+# enabled in this process (the setup report and the ready dialog show it either way):
+# Anthropic's install (~/.local/bin), Homebrew's two prefixes, then Haskap's in-app copy
+# (``_check`` for each). Returns: the first found, or None. Cached for 15 seconds
+# (``fresh`` reads again).
+def find(*, fresh: bool = False) -> dict | None:
+    global _installed
+    if sys.platform != "darwin":
+        return None
+    if not fresh and time.monotonic() - _installed[0] < 15:
         return _installed[1]
     found = None
     for path in (
         Path.home() / ".local/bin/claude",
         Path("/opt/homebrew/bin/claude"),
         Path("/usr/local/bin/claude"),
+        app_binary(),
     ):
-        if not path.is_file() or not os.access(path, os.X_OK):
-            continue
-        try:
-            from harness.runtime.toolchains import file_sha256
-
-            expected = PUBLISHED_SHA256.get(platform.machine())
-            if not expected or file_sha256(path.resolve()) != expected:
-                continue
-            proc = subprocess.run(
-                [str(path), "--version"],
-                env=environment(),
-                cwd="/private/tmp",
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            if (
-                proc.returncode == 0
-                and proc.stdout.strip() == SUPPORTED_VERSION + " (Claude Code)"
-            ):
-                found = {
-                    "version": SUPPORTED_VERSION,
-                    "binary": path.resolve(),
-                    "home": path.resolve().parent,
-                    "native_macos": True,
-                    "expected_sha256": expected,
-                }
-                break
-        except (OSError, subprocess.SubprocessError):
-            continue
+        found = _check(path)
+        if found is not None:
+            break
     _installed = (time.monotonic(), found)
     return found
+
+
+# The verified official CLI for this process's native workflows, or None while they are
+# not enabled (``enabled``). The same places and checks as ``find``.
+def installed() -> dict | None:
+    if not enabled():
+        return None
+    return find()
+
+
+# Installs Anthropic's published Claude Code SUPPORTED_VERSION for this Mac into Haskap's
+# data folder (``app_binary``), for the native Mac app's in-app installer
+# (harness.install.install_component). Nothing is installed when ``find`` already finds the
+# verified CLI. The download comes from Anthropic's origin (DOWNLOAD_URL); at most
+# PUBLISHED_SIZE bytes are read, and the file must have exactly that size and the
+# PUBLISHED_SHA256 digest before it is made executable and renamed into place. Afterwards
+# ``find`` must accept it (its own sha256 and ``--version`` checks), or it is removed again.
+# No sudo, no sign-in, nothing outside the data folder; the official locations are not touched.
+# Returns: A line for the person.
+# Errors: toolchain_install.InstallError (refused: not a Mac, no published build for this Mac,
+#   wrong size or digest, or the installed file does not report the version); network and
+#   OSError errors propagate.
+def install() -> str:
+    import hashlib
+    import shutil
+    import tempfile
+    import urllib.request
+
+    from harness.runtime.toolchain_install import InstallError
+
+    machine = platform.machine()
+    expected, size = PUBLISHED_SHA256.get(machine), PUBLISHED_SIZE.get(machine)
+    if sys.platform != "darwin" or not expected or not size:
+        raise InstallError(f"refused: Anthropic publishes no Claude Code {SUPPORTED_VERSION} build "
+                           f"Haskap has verified for this computer ({sys.platform} {machine}); "
+                           "nothing was downloaded")
+    found = find(fresh=True)
+    if found is not None:
+        return f"Claude Code {SUPPORTED_VERSION} is installed at {found['binary']}"
+    dest = app_binary()
+    dest.parent.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    url = DOWNLOAD_URL.format(version=SUPPORTED_VERSION, platform=_DOWNLOAD_PLATFORM[machine])
+    with tempfile.TemporaryDirectory(dir=dest.parent.parent, prefix=".claude-") as tmp:
+        staged = Path(tmp) / SUPPORTED_VERSION
+        staged.mkdir(mode=0o700)
+        part = staged / "claude"
+        digest, got = hashlib.sha256(), 0
+        with urllib.request.urlopen(url, timeout=120) as resp, open(part, "wb") as fh:
+            while chunk := resp.read(1 << 20):
+                got += len(chunk)
+                if got > size:
+                    raise InstallError(f"refused: the download is larger than Anthropic's "
+                                       f"published {size} bytes; nothing was installed")
+                digest.update(chunk)
+                fh.write(chunk)
+        if got != size or digest.hexdigest() != expected:
+            raise InstallError(f"refused: the download has {got} bytes and sha256 "
+                               f"{digest.hexdigest()}, not Anthropic's published {size} bytes "
+                               f"and {expected}; nothing was installed")
+        part.chmod(0o755)
+        staged.chmod(0o755)
+        shutil.rmtree(dest.parent, ignore_errors=True)
+        staged.rename(dest.parent)
+    if _check(dest) is None:
+        shutil.rmtree(dest.parent, ignore_errors=True)
+        raise InstallError(f"refused: the downloaded file has Anthropic's published bytes but did "
+                           f"not report Claude Code {SUPPORTED_VERSION}; it was removed")
+    find(fresh=True)
+    return (f"Claude Code {SUPPORTED_VERSION} installed at {dest} (Anthropic's published build: "
+            f"size and sha256 {expected} checked, reports {SUPPORTED_VERSION})")
 
 
 def binary_refusal(found: dict) -> str:
@@ -145,6 +286,15 @@ def command(argv: list[str], *, profile, sockets=(), net=None) -> list[str]:
         raise cc.Unavailable(
             "This native adapter supports the Claude subscription only; GLM/network proxy execution is not ported."
         )
+    found = verified()
+    return [str(found["binary"]), *checked_args(argv, profile=profile, sockets=sockets)]
+
+
+# The verified official CLI ({"binary", "home", ...}).
+# Errors: claude_code.Unavailable when it is missing or not the publisher's bytes.
+def verified() -> dict:
+    from harness.subscription import claude_code as cc
+
     found = installed()
     if found is None:
         raise cc.Unavailable(
@@ -152,6 +302,17 @@ def command(argv: list[str], *, profile, sockets=(), net=None) -> list[str]:
         )
     if refusal := binary_refusal(found):
         raise cc.Unavailable(refusal)
+    return found
+
+
+# ``argv`` (the CLI's arguments) checked as a Haskap workflow or control command
+# and returned with the native restrictions added. Shared by the Claude
+# subscription and the GLM Coding Plan's Seatbelt launch (glm_macos), whose
+# bridge path is its own profile's.
+# Errors: claude_code.Unavailable for anything else.
+def checked_args(argv: list[str], *, profile, sockets=()) -> list[str]:
+    from harness.subscription import claude_code as cc
+
     # Only commands constructed by Haskap use this entry point. The CLI itself
     # is trusted; agent-controlled commands execute solely behind ToolServer.
     if argv[:1] == ["-p"]:
@@ -209,9 +370,9 @@ def command(argv: list[str], *, profile, sockets=(), net=None) -> list[str]:
                     "The native MCP bridge is not Haskap's fixed scoped bridge."
                 )
         # safe-mode suppresses explicitly configured MCP too (verified against
-        # 2.1.311), so use restricted + empty sources + disabled slash commands,
+        # 2.1.311; these flags are still in 2.1.316's --help), so use restricted + empty sources + disabled slash commands,
         # with initialization/tool-pool checks in ClaudeRuntime._event.
         argv = [*argv, "--restricted", "--permission-prompts", "none"]
     elif argv not in (["--version"], ["auth", "status", "--json"], ["auth", "logout"]):
         raise cc.Unavailable("Unsupported native Claude control command.")
-    return [str(found["binary"]), *argv]
+    return list(argv)

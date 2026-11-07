@@ -61,6 +61,7 @@ class NativeCodexWorkflowTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as temp,
             patch.object(native, "installed", return_value=found),
+            patch.object(native, "readiness", return_value=(True, "")),
             patch.object(
                 macos_seatbelt, "profile", return_value="deny-default-policy"
             ) as policy,
@@ -161,6 +162,7 @@ class NativeCodexWorkflowTests(unittest.TestCase):
             )
             with (
                 patch.object(native, "enabled", return_value=True),
+                patch.object(native, "readiness", return_value=(True, "")),
                 patch.object(cr, "model_catalog", return_value=catalog),
                 patch.object(cr, "binary", return_value=Path("/verified/codex")),
                 patch.object(cr, "version", return_value=native.VERSION),

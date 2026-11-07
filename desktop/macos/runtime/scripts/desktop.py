@@ -126,6 +126,12 @@ def build_context(root: Path, destination: Path) -> None:
 
 
 
+# The engine's reported machine and the image platform built for it. The image is
+# always built and run at the engine's own architecture (never an emulated one).
+ENGINE_PLATFORMS = {"x86_64": "linux/amd64", "amd64": "linux/amd64",
+                    "aarch64": "linux/arm64", "arm64": "linux/arm64"}
+
+
 class DockerBackend:
     """A local Docker Desktop engine or Docker inside Haskap's isolated Lima VM."""
 
@@ -135,6 +141,7 @@ class DockerBackend:
         if kind not in {"docker", "lima", "windows-vm"}:
             raise DesktopError(f"Unknown backend: {kind}")
         self.kind = kind
+        self.platform: str | None = None
         self.prefix = (["limactl", "shell", "haskap", "--", "sudo", "docker"]
                        if kind == "lima" else ["docker"])
         self.env = os.environ.copy()
@@ -200,12 +207,13 @@ class DockerBackend:
             raise DesktopError("Switch Docker Desktop to Linux containers, then try again.")
         # The image is built for the engine's own architecture, so its kernel
         # runs the backend natively; only the pinned machines are accepted.
-        if info.get("Architecture") not in {"x86_64", "amd64", "aarch64", "arm64"}:
+        if info.get("Architecture") not in ENGINE_PLATFORMS:
             raise DesktopError(
                 "The backend must be a real x86-64 or ARM64 Linux kernel. Container emulation "
                 "cannot provide Haskap's syscall sandbox. On a Mac use ./setup-macos.sh to create "
                 "its native Linux VM."
             )
+        self.platform = ENGINE_PLATFORMS[info["Architecture"]]
         return info
 
     def inspect_container(self) -> dict | None:
@@ -237,7 +245,10 @@ class DockerBackend:
                 *security_args(),
                 "--publish", f"127.0.0.1:{port}:{port}",
                 "--mount", f"type=volume,source={VOLUME},target={DATA_PATH}",
-                "--env", f"HASKAP_DESKTOP_PORT={port}", IMAGE, "run"]
+                "--env", f"HASKAP_DESKTOP_PORT={port}",
+                # Which engine the person's computer reaches the container through,
+                # so the backend can show sign-in commands that work from there.
+                "--env", f"HASKAP_DESKTOP_ENGINE={self.kind}", IMAGE, "run"]
         if required_only:
             args.append("--required-only")
         return args
@@ -247,12 +258,14 @@ class DockerBackend:
                             check=False, timeout=30).returncode == 0
 
     def build(self) -> None:
+        if self.platform is None:
+            raise DesktopError("Check the Docker engine's architecture before building the image.")
         print("Building Haskap's Linux image from the project source...", flush=True)
         with tempfile.TemporaryDirectory(prefix="haskap-build-") as temporary:
             context = Path(temporary) / "context.tar.gz"
             build_context(ROOT, context)
             with context.open("rb") as source:
-                self.execute(["build", "--tag", IMAGE, "--file", "desktop/Dockerfile", "-"],
+                self.execute(["build", "--platform", self.platform, "--tag", IMAGE, "--file", "desktop/Dockerfile", "-"],
                              stdin=source)
 
     def sandbox_probe(self) -> dict:
@@ -274,6 +287,27 @@ class DockerBackend:
                 "Desktop kernels may lack Landlock. Changing container permissions cannot add a kernel feature."
             )
         return report
+
+    def claude_signin(self) -> int:
+        """Run Claude Code's own sign-in at the person's terminal, inside the container.
+
+        Anthropic's rules leave the sign-in to Claude Code itself in a terminal,
+        so nothing is relayed: the terminal is attached (``-it``) and the person
+        pastes the code Anthropic's page shows at Claude Code's own prompt.
+        """
+        if not sys.stdin.isatty():
+            raise DesktopError("Claude Code's sign-in needs a terminal. Run this command in one.")
+        args = ["exec", "-it", CONTAINER, GUEST_PYTHON, ENTRYPOINT, "claude-signin"]
+        if self.kind == "windows-vm":
+            # -T in the usual prefix would refuse the terminal the sign-in needs.
+            prefix = ["-t" if part == "-T" else part for part in self.prefix[:-2]]
+            command = prefix + [shlex.join(self.prefix[-2:] + args)]
+        else:
+            command = self.prefix + args
+        try:
+            return subprocess.run(command, env=self.env, check=False).returncode
+        except FileNotFoundError as exc:
+            raise DesktopError("The Linux backend's engine is not installed or not on PATH.") from exc
 
     def control(self, command: str, port: int) -> str:
         result = self.execute(["exec", CONTAINER, GUEST_PYTHON, ENTRYPOINT,
@@ -455,7 +489,8 @@ def open_local_browser(url: str) -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", nargs="?", default="run",
-                        choices=["run", "build", "doctor", "status", "stop", "logs", "link", "recover-owner"])
+                        choices=["run", "build", "doctor", "status", "stop", "logs", "link", "recover-owner",
+                                 "claude-signin"])
     parser.add_argument("--backend", choices=["auto", "docker", "lima", "windows-vm"], default="auto")
     parser.add_argument("--port", type=validate_port, default=None,
                         help="local port (default 8765; existing containers retain their saved port)")
@@ -482,12 +517,27 @@ def verify_packaged_image(backend: DockerBackend) -> None:
                            "That confirmed action rebuilds the bundled UI and preserves VM data.")
 
 
+def verify_image_architecture(backend: DockerBackend) -> None:
+    """Refuse an existing image built for another architecture than the engine's."""
+    if not backend.image_exists():
+        return
+    result = backend.execute(["image", "inspect", IMAGE, "--format", "{{.Os}}/{{.Architecture}}"],
+                             capture=True, check=False, timeout=30)
+    actual = (result.stdout or "").strip()
+    if result.returncode or actual != backend.platform:
+        raise DesktopError(f"Haskap's backend image is for {actual or 'an unknown platform'}, but this "
+                           f"Docker engine runs {backend.platform}. It was not started or replaced. "
+                           "Finish any active runs, then choose the app’s Rebuild Backend action.")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     backend = DockerBackend(args.backend)
     try:
         info = backend.check_daemon()
         command = args.command
+        if command == "run" or (command == "doctor" and not args.rebuild):
+            verify_image_architecture(backend)
         if command == "run":
             verify_packaged_image(backend)
         if command in {"build", "doctor"}:
@@ -515,9 +565,13 @@ def main(argv: list[str] | None = None) -> int:
                 backend.execute(["rm", CONTAINER])
             print("Haskap stopped. Its data volume was preserved.")
             return 0
-        if command in {"logs", "link", "recover-owner"}:
+        if command in {"logs", "link", "recover-owner", "claude-signin"}:
             if record is None:
                 raise DesktopError("Haskap has not been created. Run the launcher first.")
+            if command == "claude-signin":
+                if not _running(record):
+                    raise DesktopError("Haskap is stopped. Run the launcher first.")
+                return backend.claude_signin()
             port = published_port(record)
             if command == "logs":
                 backend.execute(["logs", "--tail", "120", *(["--follow"] if args.follow else []), CONTAINER])

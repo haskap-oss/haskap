@@ -121,9 +121,13 @@ def install() -> str:
         return f"Haskap's git {version} is installed at {dest}"
     missing = missing_build_needs()
     if missing:
-        raise InstallError(f"git {version} is built here and needs {', '.join(missing)}, which "
-                           "this computer lacks: run ./setup.sh, which installs them with apt "
-                           f"(or: {packages_hint()})")
+        from harness import desktop_host
+
+        raise InstallError(desktop_host.say(
+            f"git {version} is built here and needs {', '.join(missing)}, which "
+            "this computer lacks: run ./setup.sh, which installs them with apt "
+            f"(or: {packages_hint()})", "rebuild",
+            f"git {version} is built here and needs {', '.join(missing)}, which the backend lacks"))
     started = time.monotonic()
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".git-") as tmp:

@@ -33,8 +33,10 @@
     "files": [
       "main.cjs",
       "policy.cjs",
+      "signin.cjs",
       "runtime.cjs",
       "local_backend.cjs",
+      "runtime_manifest.cjs",
       "startup/**/*",
       "package.json",
       "build/icon.png"
@@ -48,15 +50,11 @@
         ]
       }
     ],
+    "afterPack": "./after_pack.cjs",
     "artifactName": "Haskap-${version}-${os}-${arch}.${ext}",
     "win": {
       "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
+        "nsis"
       ],
       "icon": "build/icon.ico"
     },
@@ -91,6 +89,15 @@
         "zip"
       ],
       "icon": "build/icon.icns",
+      "extraResources": [
+        {
+          "from": "staged/runtime",
+          "to": "runtime",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
       "category": "public.app-category.developer-tools",
       "minimumSystemVersion": "13.0",
       "hardenedRuntime": true,

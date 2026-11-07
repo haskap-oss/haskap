@@ -40,19 +40,20 @@ def _pinned() -> set[str]:
     return {m.group(1).lower() for m in pins}
 
 
-# Checks the MIT licence in pyproject.toml (PEP 639 expression, no licence
+# Checks the Apache-2.0 licence in pyproject.toml (PEP 639 expression, no licence
 # classifier), LICENSE, THIRD_PARTY_NOTICES.md and README.md.
-def test_the_licence_is_mit_everywhere_it_is_stated():
+def test_the_licence_is_apache_2_0_everywhere_it_is_stated():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert project["license"] == "MIT" and project["license-files"] == ["LICENSE"]
+    assert project["license"] == "Apache-2.0" and project["license-files"] == ["LICENSE"]
     # PEP 639: a licence expression and a licence classifier must not both be set.
     assert not [c for c in project["classifiers"] if c.startswith("License ::")]
     assert "Development Status :: 3 - Alpha" in project["classifiers"]
     licence = (ROOT / "LICENSE").read_text()
-    assert licence.startswith("MIT License\n\nCopyright (c) 2026 ")
-    assert "Permission is hereby granted, free of charge" in licence
-    assert "MIT License ([`LICENSE`](LICENSE))" in (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
-    assert "Licence: MIT ([LICENSE](LICENSE))" in (ROOT / "README.md").read_text()
+    assert licence.splitlines()[0].strip() == "Apache License"
+    assert "Version 2.0, January 2004" in licence and "http://www.apache.org/licenses/" in licence
+    assert "Copyright 2026 Haskap OSS" in licence
+    assert "Apache License 2.0 ([`LICENSE`](LICENSE))" in (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
+    assert "Licence: Apache-2.0 ([LICENSE](LICENSE))" in (ROOT / "README.md").read_text()
 
 
 # Checks that no excluded package is pinned (lmnr itself is), and that both the

@@ -99,6 +99,34 @@ class NativeAccountsTests(unittest.TestCase):
         code, _ = accounts.connect_account("shell")
         self.assertEqual(code, 400)
 
+    def test_chatgpt_chat_only_after_the_verified_cli_check_passes(self):
+        signed = "Logged in using ChatGPT\n"
+        ready = accounts.parse_status("chatgpt", 0, signed, chat_refusal="")
+        self.assertTrue(ready["chatAvailable"])
+        self.assertIn("tools disabled", ready["reason"])
+        refused = accounts.parse_status("chatgpt", 0, signed, chat_refusal="needs Codex CLI 0.160.1")
+        self.assertFalse(refused["chatAvailable"])
+        self.assertEqual(refused["reason"], "needs Codex CLI 0.160.1")
+        # Signed out: the CLI check never makes chat available.
+        self.assertFalse(accounts.parse_status("chatgpt", 1, "", chat_refusal="")["chatAvailable"])
+        self.assertFalse(accounts.parse_status("chatgpt", 0, "Logged in using an API key",
+                                               chat_refusal="")["chatAvailable"])
+
+    def test_chatgpt_status_runs_only_login_status_then_version(self):
+        seen = []
+        def run(argv, **kwargs):
+            seen.append(argv[1:])
+            self.assertFalse(kwargs["shell"])
+            self.assertEqual(list(Path(kwargs["cwd"]).iterdir()), [])
+            out = "Logged in using ChatGPT\n" if argv[1:] == ["login", "status"] else "codex-cli 0.160.1\n"
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        with patch.object(accounts, "executable", return_value=Path("/fixture/codex")), \
+                patch.object(accounts.subprocess, "run", side_effect=run), \
+                patch.object(accounts.Path, "exists", return_value=False):
+            status = accounts.account_status("chatgpt")
+        self.assertEqual(seen, [["login", "status"], ["--version"]])
+        self.assertTrue(status["chatAvailable"])
+
 
 if __name__ == "__main__":
     unittest.main()

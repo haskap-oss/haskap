@@ -1,6 +1,6 @@
 # Third-party notices
 
-Haskap itself is under the MIT License ([`LICENSE`](LICENSE)). The
+Haskap itself is under the Apache License 2.0 ([`LICENSE`](LICENSE)). The
 components below are under their own licences.
 
 ## Included in this repository
@@ -36,7 +36,7 @@ package declares.
 | Node.js | `config/toolchains.yaml` | nodejs.org | MIT, with the licences of its bundled components (`LICENSE` in its folder) |
 | Codex | `config/toolchains.yaml` | npm, `@openai/codex` | Apache-2.0 |
 | Kimi Code CLI | `config/toolchains.yaml` | npm, `@moonshot-ai/kimi-code` and the dependencies in `config/kimi-code/package-lock.json` | MIT; its dependencies, each its own |
-| Claude Code | `config/toolchains.yaml` | npm, `@anthropic-ai/claude-code-linux-x64` (x86-64) or `@anthropic-ai/claude-code-linux-arm64` (ARM64) | Anthropic's own licence (`LICENSE.md` in the package); not open source |
+| Claude Code | `config/toolchains.yaml` | npm, `@anthropic-ai/claude-code-linux-x64` (x86-64) or `@anthropic-ai/claude-code-linux-arm64` (ARM64); on a Mac `@anthropic-ai/claude-code-darwin-arm64` or `-darwin-x64` | Anthropic's own licence (`LICENSE.md` in the package); not open source |
 | pnpm | `config/toolchains.yaml` | npm, `pnpm` | MIT |
 | Google Chrome | current stable | Google's apt repository | Google's terms of service |
 | Caddy (only when the HTTPS gateway is turned on) | `caddy:2` image | Docker Hub | Apache-2.0 |
@@ -66,6 +66,36 @@ Terms of Service). `lmnr`, an OpenHands SDK dependency, requires it, but uses
 it only for its Claude Agent SDK instrumentation, which Haskap does not
 install. It is listed in [`config/lock-excludes.txt`](config/lock-excludes.txt),
 so `requirements.lock` and `./setup.sh` leave it out.
+
+On a Mac, the Haskap app installs uv, Node.js, Codex and Claude Code from
+their macOS builds (`darwin-arm64` or `darwin-x64` in `config/toolchains.yaml`),
+under the same licences as above. Codex's macOS package also carries its own
+voice-runtime libraries (GStreamer, GLib, libffi, Opus, PCRE2, zlib and
+proxy-libintl) with their licence texts in
+`package/vendor/<target>/codex-resources/voice/licenses/` (LGPL-2.1 for the
+GStreamer and GLib libraries, which are separate dynamically loaded files).
+On a Mac, Google Chrome is installed from Google's signed, notarized disk image
+(see `browser:` in `config/toolchains.yaml`; Google's terms of service apply);
+Tectonic and Mermaid CLI install as on Linux from their Mac pins, and Graphviz is
+not installed.
+
+## Bundled in the Haskap Mac app
+
+The Electron Mac app (`desktop/electron`, built on macOS) carries its own
+Python, so it needs no Homebrew or system Python. These are inside
+`Haskap.app/Contents/Resources/runtime/`, listed with every file's sha256 in
+`RUNTIME-MANIFEST.json` there. Nothing in them is modified.
+
+| Component | Version | Source | Licence |
+|---|---|---|---|
+| CPython, as python-build-standalone's relocatable `install_only_stripped` build | `python_runtime` in `config/toolchains.yaml` (3.12.16, release 20261026) | github.com/astral-sh/python-build-standalone releases, checked against the release's `SHA256SUMS` | Python Software Foundation License 2.0 (`python/lib/python3.12/LICENSE.txt`). The build statically links third-party libraries (OpenSSL, SQLite, XZ, zlib, bzip2, libffi, Tcl/Tk and others), each under its own licence; python-build-standalone lists them in the `PYTHON.json` of its full release archives (not in the `install_only` archive). A release build should copy those texts into the app; this development build does not yet |
+| Python packages in `requirements.lock` (194, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
+| OpenHands Software Agent SDK packages | `vendor/openhands-sdk` | built from this repository | MIT |
+
+The uv that installs the packages is used at build time only and is not in the
+app. Electron and its Chromium are under their own licences, which
+electron-builder places in the app's `Contents/Resources` (`LICENSE.electron.txt`,
+`LICENSES.chromium.html`).
 
 ## The CAD tools
 

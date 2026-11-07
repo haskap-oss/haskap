@@ -1,6 +1,6 @@
 # dev/tools/brand/build_assets.py
 # Purpose: Writes the UI's logo copy, icons and (given a font file) its font subset from assets/logo.png.
-# Used by: run directly (see CONTRIBUTING.md, the logo); no importer or Makefile target.
+# Used by: run directly; no importer or Makefile target.
 #
 #     .venv/bin/python scripts/brand/build_assets.py            # icons
 #     uv run --with fonttools --with brotli python scripts/brand/build_assets.py FONT.ttf

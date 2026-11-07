@@ -118,13 +118,56 @@ def org_hash(org_id: str) -> str:
     return salted_fingerprint("claude-org", org_id)
 
 
+# The desktop app's container (desktop/macos/runtime/desktop/entrypoint.py), as its
+# engine reaches it, and the command there that runs ``terminal_command``'s sign-in.
+DESKTOP_CONTAINER = "haskap-desktop"
+DESKTOP_SIGNIN = ("/opt/haskap/.venv/bin/python /opt/haskap/desktop/entrypoint.py "
+                  "claude-signin")
+
+
 # The sign-in command for a person at a terminal on the execution computer: the
-# pinned Claude Code with Haskap's ``CLAUDE_CONFIG_DIR``.
+# pinned Claude Code with Haskap's ``CLAUDE_CONFIG_DIR``. On the Mac's native runtime
+# (``native_claude``) it is the official CLI with no ``CLAUDE_CONFIG_DIR``, because
+# that runtime reads the CLI's own default sign-in and Claude Code keeps the sign-in
+# of another configuration directory apart. In the desktop app's container, which the
+# person has no terminal in, it is the command on their own computer that attaches a
+# terminal to the same sign-in in the container (``desktop_terminal_command``).
 def terminal_command() -> str:
+    from harness.subscription import native_claude
+
+    if os.environ.get("HASKAP_DESKTOP_CONTAINER") == "1":
+        return desktop_terminal_command()
     found = cc.installed()
     binary = str(found["binary"]) if found else "claude"
+    if native_claude.enabled():
+        return f"{shlex.quote(binary)} auth login --claudeai"
     return (f"CLAUDE_CONFIG_DIR={shlex.quote(str(cc.config_dir()))} "
             f"{shlex.quote(binary)} auth login --claudeai")
+
+
+# The command, run in a terminal on the person's computer, that opens Claude Code's own
+# sign-in in the desktop app's container: through Docker (Windows, Docker Desktop), the
+# Mac's Lima VM, or the Windows VM, by the engine the launcher recorded
+# (``HASKAP_DESKTOP_ENGINE``; Docker when it recorded none).
+def desktop_terminal_command() -> str:
+    inner = f"docker exec -it {DESKTOP_CONTAINER} {DESKTOP_SIGNIN}"
+    engine = os.environ.get("HASKAP_DESKTOP_ENGINE", "")
+    if engine == "lima":
+        return ('LIMA_HOME="$HOME/Library/Application Support/Haskap/lima" '
+                f"limactl shell haskap -- sudo {inner}")
+    if engine == "windows-vm":
+        return ('ssh -t -F "$env:LOCALAPPDATA\\Haskap\\vm\\ssh_config" '
+                f"haskap-desktop sudo {inner}")
+    return inner
+
+
+# Where the page says to run ``terminal_command``, when that is not the execution
+# computer it names: in the desktop app's container, the person's own computer (the
+# container's host name means nothing to them). "" elsewhere.
+def terminal_where() -> str:
+    if os.environ.get("HASKAP_DESKTOP_CONTAINER") == "1":
+        return "On this computer, outside the Haskap app"
+    return ""
 
 
 # The sign-in address to show: Anthropic's as Claude Code printed it, or in a
@@ -241,7 +284,7 @@ def relay_refusal() -> str:
 def start() -> dict:
     if why := relay_refusal():
         return {"status": "terminal", "error": why, "message": why,
-                "terminal": terminal_command()}
+                "terminal": terminal_command(), "terminal_where": terminal_where()}
     with _lock:
         joined = _attempt.get("status") in ("starting", "waiting", "exchanging") and \
             _proc is not None and _proc.poll() is None and \

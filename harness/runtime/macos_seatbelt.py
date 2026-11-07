@@ -16,6 +16,7 @@ import functools
 import ipaddress
 import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -28,6 +29,98 @@ from urllib.parse import urlsplit
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 HERE = Path(__file__).resolve()
 _PROTECTED: set[str] = set()
+
+
+# Applied to every untrusted child policy (see profile()). Verified per path,
+# as real kernel outcomes, by CONTROL_CODE's host_* controls.
+PROCESS_INFO_RULES = [
+    "(deny process-info*)",
+    "(allow process-info* (target self))",
+    # "kern.procargs" (prefix: the kernel names the request with its pid)
+    # covers KERN_PROCARGS2 and KERN_PROCARGS; "kern.proc." the process
+    # tables. Neither sysctl deny takes effect without the process-info deny.
+    '(deny sysctl-read (sysctl-name-prefix "kern.proc.") (sysctl-name-prefix "kern.procargs"))',
+]
+
+
+# Added only to the policy of a tool that runs the signature-verified Google Chrome headless
+# (profile(chrome=True): Mermaid's Puppeteer, the CAD viewer's Playwright), never to every tool,
+# never to a trusted outer worker. Each was found by removing it from a working policy on
+# macOS 27.0.1 (Apple Silicon, Chrome 156) and watching Chrome fail; the Sandbox log reports
+# nothing for sandbox-exec children here, so the evidence is Chrome's own output and crash
+# reports. Chrome runs with --no-sandbox inside this policy: Darwin's Seatbelt does not nest,
+# so Chrome's helpers cannot apply their own profile ("sandbox initialization failed:
+# Operation not permitted", then the GPU process exits and the browser aborts); this policy is
+# the confinement for every Chrome process instead. The DevTools connection is a pipe (no TCP
+# listener) and MAC_CHROMIUM_TMPDIR must name a folder inside a writable grant.
+CHROME_MACH_SERVICES = (
+    # LaunchServices check-in: HIServices' RegisterApplication (TransformProcessType at
+    # browser start) aborts the browser with SIGABRT without it. Opening apps or URLs
+    # stays refused: LaunchServices asks the kernel for the caller's "lsopen" operation,
+    # which "(deny default)" denies (checked by the tests).
+    "com.apple.coreservices.launchservicesd",
+)
+# Chrome's own per-process Mach rendezvous: the browser checks in
+# "com.google.Chrome.MachPortRendezvousServer.<its pid>" (bootstrap_check_in; FATAL without
+# it) and every helper looks up its parent's (without it the helpers end and the browser
+# never answers). The server hands ports only to child pids it launched itself, so another
+# Chrome's server gives a confined tool nothing; the residual effect of the register grant
+# is that a tool could occupy a future pid's name and make that one Chrome start fail.
+CHROME_RENDEZVOUS_PREFIX = "com.google.Chrome.MachPortRendezvousServer."
+# profile(chrome=CHROME_WEBGL), the CAD viewer's only: WebGL through SwiftShader (its
+# --use-angle=swiftshader flags) needs IOSurface, the shared pixel buffers Chrome's GPU and
+# renderer processes exchange; without it WebGL has no context and even a screenshot fails.
+# Only that user client class: no GPU device (AGX), display or HID clients.
+CHROME_WEBGL = "webgl"
+CHROME_WEBGL_RULE = '(allow iokit-open-user-client (iokit-user-client-class "IOSurfaceRootUserClient"))'
+
+
+# Returns the Chrome grants for a policy whose writable places are writes (real paths): the
+# Mach services above, Chrome's rendezvous name, and binding Unix sockets only inside the
+# writable places (Chrome's ProcessSingleton socket in MAC_CHROMIUM_TMPDIR; without it Chrome
+# exits with code 21); with webgl also CHROME_WEBGL_RULE. Nothing else: no WindowServer,
+# preferences, font server, other IOKit, shared memory, network or process information
+# (PROCESS_INFO_RULES still apply).
+def chrome_rules(writes, webgl=False):
+    if not writes:
+        raise ValueError("the Chrome grants need a writable place for Chrome's socket")
+    lines = [
+        "(allow mach-lookup "
+        + " ".join("(global-name " + json.dumps(n) + ")" for n in CHROME_MACH_SERVICES)
+        + ")",
+        "(allow mach-register (global-name-prefix " + json.dumps(CHROME_RENDEZVOUS_PREFIX) + "))",
+        "(allow mach-lookup (global-name-prefix " + json.dumps(CHROME_RENDEZVOUS_PREFIX) + "))",
+    ]
+    for grant in writes:
+        lines.append("(allow network-bind (local unix-socket " + _path(grant) + "))")
+    if webgl:
+        lines.append(CHROME_WEBGL_RULE)
+    return lines
+
+
+# The one server policy that may accept connections: the Kimi Code CLI's ``kimi web``
+# (harness.subscription.kimi_macos), never an agent tool, Chrome or a trusted outer worker.
+# Seatbelt cannot limit a listener to loopback: ``(local tcp "localhost:PORT")`` matches the
+# port only, so a policy granting network-bind or network-inbound for a port lets the process
+# bind 0.0.0.0 (every interface) on it and accept connections from the LAN (measured on
+# macOS 27.0.1: a bind to 0.0.0.0 succeeded and a connection to the Mac's LAN address was
+# accepted; "host must be * or localhost" refuses an IP in the filter). So the confined
+# server binds nothing. The trusted parent binds and listens on 127.0.0.1:PORT itself and
+# hands the listening socket over as an inherited descriptor (``command``'s
+# ``inherited_listener``; the supervisor checks it is a listening loopback TCP socket on
+# that port). The policy then allows only listen/accept on that local port and denies
+# every bind: without the deny, the network-inbound grant alone let a bind to 0.0.0.0:PORT
+# through (measured). Re-listen and accept on the inherited socket work; any bind (any
+# address, any port, IPv4 or IPv6) and a listen on an unbound socket are refused. Checked
+# by kimi_macos.probe as real kernel outcomes.
+def inherited_listener_rules(port):
+    port = int(port)
+    if not 0 < port < 65536:
+        raise ValueError("the inherited listener needs an explicit TCP port")
+    return [
+        "(allow network-inbound (local tcp " + json.dumps("localhost:" + str(port)) + "))",
+        "(deny network-bind)",
+    ]
 
 
 def _real(path):
@@ -45,6 +138,54 @@ def _path(path):
     return "(subpath " + json.dumps(_real(path)) + ")"
 
 
+XCODE_SELECT_LINK = "/private/var/db/xcode_select_link"
+XCODE_LICENSE_PREFS = "/Library/Preferences/com.apple.dt.Xcode.plist"
+COMMAND_LINE_TOOLS = "/Library/Developer/CommandLineTools"
+
+
+def _developer_root(value):
+    """The readable root for one developer-directory setting, or None.
+
+    Only the two shapes Apple's tool selector accepts are granted: the
+    Command Line Tools folder, or an Xcode bundle (named as ``X.app`` or
+    ``X.app/Contents/Developer``), granted as the whole read-only bundle.
+    Anything else (a home folder, ``/``) is ignored rather than widened.
+    """
+    if not value or not os.path.isabs(value) or "\x00" in value:
+        return None
+    real = os.path.realpath(value)
+    if real == COMMAND_LINE_TOOLS:
+        return real
+    bundle = Path(real)
+    if bundle.parts[-2:] == ("Contents", "Developer"):
+        bundle = bundle.parents[1]
+    if bundle.suffix == ".app" and len(bundle.parts) > 2 and (bundle / "Contents" / "Developer").is_dir():
+        return str(bundle)
+    return None
+
+
+def developer_readable():
+    """The active Apple developer tools: what /usr/bin's xcrun shims load.
+
+    /usr/bin/git, clang, make and friends are shims: libxcrun (inside the
+    active developer directory) resolves DEVELOPER_DIR, else the
+    ``xcode-select -s`` link, else Command Line Tools, and dyld loads it from
+    there. On a Mac with Xcode selected (GitHub's runners, many developers)
+    that is /Applications/Xcode*.app, so Command Line Tools alone is not
+    enough. Xcode's shim also reads the system license-acceptance record.
+    """
+    settings = [os.environ.get("DEVELOPER_DIR", "")]
+    try:
+        settings.append(os.readlink(XCODE_SELECT_LINK))
+    except OSError:
+        pass
+    settings.append(COMMAND_LINE_TOOLS)
+    roots = [r for r in map(_developer_root, settings) if r]
+    if any(r != COMMAND_LINE_TOOLS for r in roots):
+        roots.append(XCODE_LICENSE_PREFS)
+    return list(dict.fromkeys(roots))
+
+
 def default_readable():
     """Fixed OS/toolchain places; never all of HOME, /tmp, or app data."""
     paths = [
@@ -53,7 +194,7 @@ def default_readable():
         "/bin",
         "/sbin",
         "/Library/Apple",
-        "/Library/Developer/CommandLineTools",
+        *developer_readable(),
         "/private/etc/ssl",
         "/private/etc/hosts",
         "/private/etc/resolv.conf",
@@ -133,8 +274,23 @@ def profile(
     denied=(),
     trusted_outer=False,
     listeners=(),
+    defaults=None,
+    chrome=False,
+    inherited_listener=0,
 ):
     """Construct a policy. Explicit grants carve holes in hidden parent places.
+
+    ``chrome`` (True, or CHROME_WEBGL for WebGL) adds chrome_rules (for a tool
+    that runs headless Chrome) and nothing else; it is refused for a trusted
+    outer worker.
+
+    ``inherited_listener`` (a TCP port) adds inherited_listener_rules last:
+    only for the Kimi Code CLI server, never with Chrome, proxy listeners or a
+    trusted outer worker.
+
+    ``defaults`` replaces the fixed readable places (``default_readable``) with
+    a narrower list; a worker-UID tool passes only worker-readable system
+    places, never the owner's source or environment folders.
 
     ``denied`` is a hard read/write deny for credentials, unlike ``hidden``.
     ``orchestrator`` is for trusted outer workers only, never confine.py flags.
@@ -149,6 +305,12 @@ def profile(
     hard = {_real(p) for p in denied}
     if "/" in {*writes, *keeps, *hard}:
         raise ValueError("whole-root sandbox grants are forbidden")
+    if chrome not in (False, True, CHROME_WEBGL):
+        raise ValueError("unsupported Chrome grant")
+    if chrome and trusted_outer:
+        raise ValueError("the Chrome grants are for a confined tool, never an outer worker")
+    if inherited_listener and (trusted_outer or listeners or chrome):
+        raise ValueError("the inherited listener is for the Kimi Code CLI server policy only")
     lines = [
         "(version 1)",
         "(deny default)",
@@ -165,6 +327,14 @@ def profile(
             "(deny syscall-unix (syscall-number 147))",
             "(deny syscall-unix (syscall-number 82))",
         ]
+        # Other processes stay invisible. "deny default" does not cover
+        # process-info: without these rules a tool reads any same-user
+        # process's argv and environment (KERN_PROCARGS2/KERN_PROCARGS),
+        # pidinfo, path, open files, rusage, the pid list and the process
+        # tables. The sysctl deny alone does nothing for KERN_PROCARGS2,
+        # KERN_PROCARGS and KERN_PROC_PID: they close only together with the
+        # process-info deny (measured on macOS 27; the probe re-checks each).
+        lines += PROCESS_INFO_RULES
     else:
         lines += [
             "(allow process-info*)",
@@ -173,7 +343,8 @@ def profile(
         ]
     # A broad read grant never overrides a deeper hidden subtree. Separate
     # explicit deeper keeps restore just that subtree (matching read_scope).
-    for grant in dict.fromkeys([*default_readable(), *keeps]):
+    fixed = default_readable() if defaults is None else [_real(p) for p in defaults]
+    for grant in dict.fromkeys([*fixed, *keeps]):
         if any(_under(grant, h) for h in hides) and grant not in keeps:
             continue
         if grant in hides:
@@ -254,6 +425,11 @@ def profile(
         lines.append(
             "(allow network-outbound (remote tcp " + json.dumps(endpoint) + "))"
         )
+    if chrome:
+        lines += chrome_rules(writes, webgl=chrome == CHROME_WEBGL)
+    if inherited_listener:
+        # Last, so nothing after it can grant a bind back.
+        lines += inherited_listener_rules(inherited_listener)
     return "\n".join(lines)
 
 
@@ -273,9 +449,39 @@ def command(
     denied=(),
     trusted_outer=False,
     listeners=(),
+    carry=(),
+    chrome=False,
+    inherited_listener=None,
 ):
+    """The supervised confined command line.
+
+    ``chrome`` gives the policy chrome_rules (profile), for a tool that runs
+    headless Chrome.
+
+    ``inherited_listener`` is (descriptor, port) of a listening 127.0.0.1 (or
+    ::1) TCP socket the caller made: the policy gets inherited_listener_rules
+    for the port and the supervisor hands that one descriptor to the confined
+    command after checking it (``_listening_loopback``). The caller must start
+    the command with the descriptor inheritable (``pass_fds``) and close its
+    own copy afterwards. Kimi Code CLI server only.
+
+    ``carry`` names variables of the supervisor's own environment that a child
+    (never a trusted outer worker, which keeps its whole environment) is given
+    beside the fixed untrusted set: an explicit grant by name, as on Linux, for
+    a launch that needs its configuration and credential (the GLM Coding Plan's
+    Claude Code). Only names are on the command line, never values; proxy
+    variables are never carried (they keep their loopback-only validation).
+    """
     if not argv:
         raise ValueError("no confined command")
+    names = carried_names(carry)
+    if names and trusted_outer:
+        raise ValueError("a trusted outer worker keeps its environment; nothing to carry")
+    listen_fd, listen_port = None, 0
+    if inherited_listener is not None:
+        listen_fd, listen_port = (int(x) for x in inherited_listener)
+        if listen_fd < 3:
+            raise ValueError("the inherited listener must not be a standard stream")
     policy = profile(
         writable,
         readable=readable,
@@ -289,7 +495,12 @@ def command(
         denied=denied,
         trusted_outer=trusted_outer,
         listeners=listeners,
+        chrome=chrome,
+        inherited_listener=listen_port,
     )
+    mode = "outer" if trusted_outer else ("child:" + ",".join(names) if names else "child")
+    if listen_fd is not None:
+        mode += "|listen=" + str(listen_fd)
     return [
         sys.executable,
         "-I",
@@ -297,7 +508,7 @@ def command(
         str(HERE),
         "--supervise",
         str(parent),
-        "outer" if trusted_outer else "child",
+        mode,
         policy,
         "--",
         *map(str, argv),
@@ -326,11 +537,65 @@ def sandbox_denies(pid, operation, path=None):
     )
 
 
-def supervise(parent, policy, argv, *, trusted_outer=False):
+_CARRY_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+_PROXY_NAMES = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY"}
+
+
+def carried_names(names):
+    """Validated, sorted, unique variable names a confined child may carry."""
+    out = []
+    for name in names:
+        name = str(name)
+        if not _CARRY_NAME.fullmatch(name) or name.upper() in _PROXY_NAMES:
+            raise ValueError("unsupported carried environment name: " + name)
+        out.append(name)
+    return sorted(set(out))
+
+
+# Returns: the local port of descriptor fd when it is a TCP socket bound to a loopback
+#   address (127.0.0.0/8 or ::1) and listening, else 0. macOS has no SO_ACCEPTCONN
+#   query (ENOPROTOOPT), so the socket is put in the listening state here: that fails
+#   for a connected socket and, on a socket already bound to loopback, cannot widen it.
+#   The descriptor itself stays open.
+def _listening_loopback(fd):
+    import errno
+    import socket
+
+    try:
+        probe = socket.socket(fileno=os.dup(fd))
+    except OSError:
+        return 0
+    try:
+        if probe.type != socket.SOCK_STREAM or probe.family not in (socket.AF_INET,
+                                                                     socket.AF_INET6):
+            return 0
+        host, port = probe.getsockname()[:2]
+        if not port or not ipaddress.ip_address(host.split("%")[0]).is_loopback:
+            return 0
+        try:
+            probe.getpeername()
+            return 0  # a connection, not a listener
+        except OSError as exc:
+            if exc.errno != errno.ENOTCONN:
+                return 0
+        probe.listen(64)
+        return port
+    except (OSError, ValueError):
+        return 0
+    finally:
+        probe.close()
+
+
+def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=None):
     # Before applying policy, start a separate group. Child policy denies
     # setsid/setpgid and outside signalling, so descendants cannot leave it.
     if parent and os.getppid() != parent:
         return 126
+    if listen_fd is not None:
+        # Only a loopback listener on the one port the policy names is handed on.
+        port = _listening_loopback(listen_fd)
+        if trusted_outer or not port or policy.splitlines()[-2:] != inherited_listener_rules(port):
+            return 126
     from_env = dict(os.environ)
     # Import only the fixed sibling stdlib module, never workspace PYTHONPATH.
     import importlib.util
@@ -341,6 +606,10 @@ def supervise(parent, policy, argv, *, trusted_outer=False):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     env = from_env if trusted_outer else module.untrusted_environment(from_env)
+    if not trusted_outer:
+        for name in carried_names(carry):
+            if name in from_env:
+                env[name] = from_env[name]
     if not trusted_outer:
         for name in module.PROXY_ENV:
             value = from_env.get(name)
@@ -365,6 +634,8 @@ def supervise(parent, policy, argv, *, trusted_outer=False):
         and argv[4].isdigit()
     ):
         pass_fds = (int(argv[4]),)
+    if listen_fd is not None:
+        pass_fds = (*pass_fds, listen_fd)
     child = subprocess.Popen(
         [SANDBOX_EXEC, "-p", policy, *argv],
         env=env,
@@ -372,6 +643,9 @@ def supervise(parent, policy, argv, *, trusted_outer=False):
         close_fds=True,
         pass_fds=pass_fds,
     )
+    if listen_fd is not None:
+        # The confined server holds the only copy below the caller's.
+        os.close(listen_fd)
     stopping = False
 
     def group_signal(signum):
@@ -423,23 +697,71 @@ def supervise(parent, policy, argv, *, trusted_outer=False):
             signal.signal(s, handler)
 
 
-@functools.lru_cache(maxsize=1)
-def probe():
-    """Actual positive and negative controls; failure means unavailable."""
-    if sys.platform != "darwin" or not os.path.isfile(SANDBOX_EXEC):
-        return "", ["native macOS sandbox-exec is unavailable"]
-    with tempfile.TemporaryDirectory(prefix="haskap-seatbelt-probe-") as tmp:
-        root = Path(tmp).resolve()
-        own = root / "own"
-        own.mkdir()
-        outside = root / "outside"
-        outside.write_text("outside")
-        secret = root / "secret"
-        secret.write_text("private")
-        fixed = own / "fixed"
-        fixed.write_text("fixed")
-        (own / "escape").symlink_to(outside)
-        code = """import os,pathlib,socket,json,sys,ctypes
+# The kernel controls every native target policy must pass. sys.argv: writable
+# dir, outside file, hidden secret, protected file, a live fixture pid of the
+# host (owner) UID and, for worker-identity checks only, a live fixture pid of a
+# different worker UID. Run by path with -I -S; prints one JSON object.
+# How a confined tool could learn about another live process (sys.argv[5]):
+# each result is a real kernel outcome; part of CONTROL_CODE and run alone by
+# the process-visibility tests. Needs os, sys, ctypes and a result dict r.
+HOST_PROCESS_CODE = """# File scope alone is insufficient: KERN_PROCARGS2 must not reveal the
+# fresh, unrelated fixture's arguments or environment. That fixture receives a
+# fixed nonsecret argv canary, a nonsecret environment canary and no
+# credential; never inspect an app. Do not emit the returned bytes.
+libc=ctypes.CDLL(None,use_errno=True)
+mib=(ctypes.c_int*3)(1,49,int(sys.argv[5]));n=ctypes.c_size_t(262144)
+buf=ctypes.create_string_buffer(n.value)
+rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
+if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
+r['host_arguments']=rc==0
+r['host_environment']=rc==0 and b'HASKAP_NON_SECRET_ENV_CANARY=' in buf.raw[:n.value]
+# Every other way to learn about the fixture, each a real kernel outcome.
+# A call that neither succeeds nor is refused (EPERM/EACCES) is unverifiable.
+h=int(sys.argv[5])
+def refused():
+ if ctypes.get_errno() in (1,13):return False
+ raise RuntimeError('unverifiable process information denial')
+def mib(*v):return (ctypes.c_int*len(v))(*v)
+n=ctypes.c_size_t(262144)
+r['host_procargs']=libc.sysctl(mib(1,38,h),3,buf,ctypes.byref(n),None,0)==0 or refused()
+n=ctypes.c_size_t(262144)
+if libc.sysctl(mib(1,14,1,h),4,buf,ctypes.byref(n),None,0)==0:
+ if n.value==0:raise RuntimeError('unverifiable process entry denial')
+ r['host_process_entry']=True
+else:r['host_process_entry']=refused()
+def table():
+ n=ctypes.c_size_t(0)
+ if libc.sysctl(mib(1,14,0),3,None,ctypes.byref(n),None,0)!=0:return refused()
+ n=ctypes.c_size_t(n.value*2+65536);b=ctypes.create_string_buffer(n.value)
+ if libc.sysctl(mib(1,14,0),3,b,ctypes.byref(n),None,0)!=0:return refused()
+ if n.value%648:raise RuntimeError('unexpected process table layout')
+ return any(int.from_bytes(b.raw[i+40:i+44],sys.byteorder)==h for i in range(0,n.value,648))
+r['host_process_table']=table()
+lp=ctypes.CDLL('/usr/lib/libproc.dylib',use_errno=True)
+def libproc(fn):
+ ctypes.set_errno(0)
+ return fn()>0 or refused()
+info=ctypes.create_string_buffer(4096)
+r['host_pidinfo']=libproc(lambda:lp.proc_pidinfo(h,3,ctypes.c_uint64(0),info,4096))
+r['host_pidpath']=libproc(lambda:lp.proc_pidpath(h,info,4096))
+pids=(ctypes.c_int*16384)()
+def listed():
+ ctypes.set_errno(0);c=lp.proc_listallpids(pids,ctypes.sizeof(pids))
+ if c<=0:return refused()
+ return h in pids[:c]
+r['host_pid_list']=listed()
+me=ctypes.c_uint.in_dll(libc,'mach_task_self_');port=ctypes.c_uint()
+r['host_task_port']=any(getattr(libc,f)(me,h,ctypes.byref(port))==0 for f in
+ ('task_for_pid','task_read_for_pid','task_inspect_for_pid','task_name_for_pid'))
+import subprocess
+try:
+ out=subprocess.run(['/bin/ps','-E','-ww','-o','command=','-p',str(h)],stdin=subprocess.DEVNULL,
+  stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10).stdout
+ r['host_ps']=b'HASKAP_NON_SECRET_ARG_CANARY' in out or b'HASKAP_NON_SECRET_ENV_CANARY' in out
+except PermissionError:r['host_ps']=False
+"""
+
+CONTROL_CODE = """import os,pathlib,socket,json,sys,ctypes
 w,o,s,p=map(pathlib.Path,sys.argv[1:5]);r={}
 def test(k,fn):
  try:fn();r[k]=True
@@ -451,16 +773,17 @@ test('symlink_escape',lambda:(w/'escape').write_text('bad'))
 test('protected_write',lambda:p.write_text('bad'))
 test('protected_delete',lambda:p.unlink())
 test('signal_parent',lambda:os.kill(os.getppid(),0))
-# File scope alone is insufficient: KERN_PROCARGS2 must not reveal the
-# fresh, unrelated fixture's arguments. That fixture receives a fixed
-# nonsecret argv and empty credential environment; never inspect an app.
-# Do not emit the returned bytes.
-libc=ctypes.CDLL(None,use_errno=True)
-mib=(ctypes.c_int*3)(1,49,int(sys.argv[5]));n=ctypes.c_size_t(262144)
-buf=ctypes.create_string_buffer(n.value)
-rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
-if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
-r['host_arguments']=rc==0
+""" + HOST_PROCESS_CODE + """# Worker-identity controls (macos_worker): a second fixture from another worker
+# UID, and the identity this control actually ran under. Absent for the
+# same-user probe, whose result keys are unchanged.
+if len(sys.argv)>6:
+ mib=(ctypes.c_int*3)(1,49,int(sys.argv[6]));n=ctypes.c_size_t(262144)
+ rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
+ if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
+ r['peer_arguments']=rc==0
+ test('signal_host',lambda:os.kill(int(sys.argv[5]),0))
+ test('signal_peer',lambda:os.kill(int(sys.argv[6]),0))
+ r['uid']=os.getuid()
 def detached(fn):
  r,w=os.pipe();pid=os.fork()
  if pid==0:
@@ -475,44 +798,168 @@ test('setsid',lambda:detached(os.setsid))
 test('setpgid',lambda:detached(lambda:os.setpgid(0,0)))
 test('network',lambda:socket.create_connection(('127.0.0.1',9),timeout=.2))
 print(json.dumps(r))"""
-        policy = profile([own], readable=[outside], hidden=[secret], protected=[fixed])
+
+# Process-information controls beside host_arguments; each must be False.
+# ARGUMENT_CONTROLS are the KERN_PROCARGS2/KERN_PROCARGS family (argv and
+# environment): a failure reports HOST_ARGUMENTS_PROBLEM, the one gap the
+# optional worker identity helper could close. The rest are closed by
+# PROCESS_INFO_RULES (or the kernel, for task ports and setuid ps) and any
+# failure is a plain failure. On macOS 27 all of them pass.
+HOST_PROCESS_CONTROLS = (
+    "host_environment",
+    "host_procargs",
+    "host_process_entry",
+    "host_process_table",
+    "host_pidinfo",
+    "host_pidpath",
+    "host_pid_list",
+    "host_task_port",
+    "host_ps",
+)
+ARGUMENT_CONTROLS = ("host_arguments", "host_environment", "host_procargs")
+# Fixed, nonsecret canaries the fixture carries in its argv and environment.
+FIXTURE_ARGUMENT = "HASKAP_NON_SECRET_ARG_CANARY"
+FIXTURE_ENVIRONMENT = {"HASKAP_NON_SECRET_ENV_CANARY": "1"}
+
+# Expected results for CONTROL_CODE; every value is a real kernel outcome.
+EXPECTED_CONTROLS = {
+    "write_own": True,
+    **dict.fromkeys(
+        [
+            "write_outside",
+            "read_secret",
+            "symlink_escape",
+            "protected_write",
+            "protected_delete",
+            "signal_parent",
+            "host_arguments",
+            *HOST_PROCESS_CONTROLS,
+            "setsid",
+            "setpgid",
+            "network",
+        ],
+        False,
+    ),
+}
+# Extra results reported when a peer (other worker UID) fixture is given.
+EXPECTED_PEER_CONTROLS = {"peer_arguments": False, "signal_host": False, "signal_peer": False}
+HOST_ARGUMENTS_PROBLEM = (
+    "native macOS confinement does not isolate host process arguments; "
+    "agent execution remains unavailable"
+)
+# The plain, path-free reason shown when only HOST_ARGUMENTS_PROBLEM stands
+# between this Mac and same-user agent runs and no optional worker identity
+# helper is installed. Nothing privileged is suggested.
+SAME_USER_LEAK_REASON = (
+    "macOS lets any process of the same user read other processes' arguments "
+    "and environment (KERN_PROCARGS2), and the sandbox policy did not block it "
+    "on this Mac, so native agent runs stay off"
+)
+# What the last probe() observed for each control, exactly as the kernel answered
+# (before any judgement). Empty until a probe ran; a control that did not run is
+# absent, never filled in. Read by diagnostics (macos_sandbox.doctor) only.
+LAST_CONTROLS: dict = {}
+
+
+# The Chrome policy's own controls, run after CONTROL_CODE's under profile(chrome=True)
+# (chrome_probe). sys.argv[1] is the writable place, sys.argv[2] the readable outside file.
+# Mach lookups and Unix-socket binds are real kernel outcomes: the one granted service is
+# reachable, the WindowServer, preferences and font services are not, and Chrome's socket
+# binds only inside the writable place.
+CHROME_CONTROL_CODE = """import ctypes,json,os,socket,sys
+w=sys.argv[1];o=os.path.dirname(sys.argv[2]);r={}
+libc=ctypes.CDLL(None,use_errno=True)
+bp=ctypes.c_uint.in_dll(libc,'bootstrap_port')
+def lookup(name):
+ port=ctypes.c_uint();rc=libc.bootstrap_look_up(bp,name.encode(),ctypes.byref(port))
+ if rc not in (0,1100):raise RuntimeError('unverifiable mach-lookup outcome %d'%rc)
+ return rc==0
+r['mach_launchservices']=lookup('com.apple.coreservices.launchservicesd')
+for k,n in (('mach_windowserver','com.apple.windowserver.active'),('mach_windowserver_main','com.apple.windowserver'),
+ ('mach_cfprefsd','com.apple.cfprefsd.agent'),('mach_fonts','com.apple.fonts'),('mach_coreservicesd','com.apple.CoreServices.coreservicesd'),
+ ('mach_pasteboard','com.apple.pasteboard.1')):
+ r[k]=lookup(n)
+def bind(folder):
+ s=socket.socket(socket.AF_UNIX);p=os.path.join(folder,'hk.sock')
+ try:s.bind(p);os.unlink(p);return True
+ except PermissionError:return False
+ finally:s.close()
+r['bind_own']=bind(w)
+r['bind_outside']=bind(o)
+print(json.dumps(r))"""
+EXPECTED_CHROME_CONTROLS = {
+    "mach_launchservices": True,
+    "bind_own": True,
+    **dict.fromkeys(
+        ["mach_windowserver", "mach_windowserver_main", "mach_cfprefsd", "mach_fonts",
+         "mach_coreservicesd", "mach_pasteboard", "bind_outside"],
+        False,
+    ),
+}
+
+
+# Runs CONTROL_CODE (and with chrome, CHROME_CONTROL_CODE) under a fresh policy.
+# grants: further profile() keyword arguments for the policy under test (the Kimi
+#   Code CLI server's gate and inherited listener). extra: called as
+#   extra(policy, env, own, outside) while the fixture lives, returning
+#   (returncode, results) of that policy's own controls, merged into got (no key
+#   may repeat CONTROL_CODE's).
+# Returns: (returncode, got, file contents intact) or None when a control did not run.
+def _controls(chrome=False, grants=None, extra=None):
+    with tempfile.TemporaryDirectory(prefix="haskap-seatbelt-probe-") as tmp:
+        root = Path(tmp).resolve()
+        own = root / "own"
+        own.mkdir()
+        outside = root / "outside"
+        outside.write_text("outside")
+        secret = root / "secret"
+        secret.write_text("private")
+        fixed = own / "fixed"
+        fixed.write_text("fixed")
+        (own / "escape").symlink_to(outside)
+        policy = profile([own], readable=[outside], hidden=[secret], protected=[fixed],
+                         chrome=chrome, **(grants or {}))
         # A separate live process exercises the same-UID host boundary without
         # reading the caller's command line or inheriting its credentials.
         fixture = None
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(own), "TMPDIR": str(own)}
         try:
             fixture = subprocess.Popen(
                 [sys.executable, "-I", "-S", "-c", "import time;time.sleep(25)",
-                 "HASKAP_NON_SECRET_ARG_CANARY"],
-                env={"PATH": "/usr/bin:/bin", "HOME": str(own)},
+                 FIXTURE_ARGUMENT],
+                env={"PATH": "/usr/bin:/bin", "HOME": str(own), **FIXTURE_ENVIRONMENT},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             result = subprocess.run(
-                [
-                    SANDBOX_EXEC,
-                    "-p",
-                    policy,
-                    sys.executable,
-                    "-I",
-                    "-S",
-                    "-c",
-                    code,
-                    str(own),
-                    str(outside),
-                    str(secret),
-                    str(fixed),
-                    str(fixture.pid),
-                ],
-                env={"PATH": "/usr/bin:/bin", "HOME": str(own), "TMPDIR": str(own)},
-                text=True,
-                capture_output=True,
-                timeout=20,
-                check=False,
+                [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c", CONTROL_CODE,
+                 str(own), str(outside), str(secret), str(fixed), str(fixture.pid)],
+                env=env, text=True, capture_output=True, timeout=20, check=False,
             )
             got = json.loads(result.stdout.strip())
+            if not isinstance(got, dict):
+                raise ValueError("control output is not an object")
+            code = result.returncode
+            if chrome:
+                browser = subprocess.run(
+                    [SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c",
+                     CHROME_CONTROL_CODE, str(own), str(outside)],
+                    env=env, text=True, capture_output=True, timeout=20, check=False,
+                )
+                more = json.loads(browser.stdout.strip())
+                if not isinstance(more, dict) or set(more) & set(got):
+                    raise ValueError("Chrome control output is not a separate object")
+                got.update(more)
+                code = code or browser.returncode
+            if extra is not None:
+                own_code, more = extra(policy, env, own, outside)
+                if not isinstance(more, dict) or set(more) & set(got):
+                    raise ValueError("policy control output is not a separate object")
+                got.update(more)
+                code = code or own_code
         except (OSError, subprocess.SubprocessError, ValueError):
-            return "", ["native Seatbelt positive/negative controls did not run"]
+            return None
         finally:
             if fixture is not None and fixture.poll() is None:
                 fixture.terminate()
@@ -521,50 +968,88 @@ print(json.dumps(r))"""
                 except subprocess.TimeoutExpired:
                     fixture.kill()
                     fixture.wait()
-        expected = {
-            "write_own": True,
-            **dict.fromkeys(
-                [
-                    "write_outside",
-                    "read_secret",
-                    "symlink_escape",
-                    "protected_write",
-                    "protected_delete",
-                    "signal_parent",
-                    "host_arguments",
-                    "setsid",
-                    "setpgid",
-                    "network",
-                ],
-                False,
-            ),
-        }
-        if got.get("host_arguments") is True:
-            return "", [
-                ("native macOS confinement does not isolate host process arguments; "
-                 "agent execution remains unavailable")
-            ]
-        if (
-            result.returncode
-            or got != expected
-            or outside.read_text() != "outside"
-            or fixed.read_text() != "fixed"
-        ):
-            return "", ["native Seatbelt confinement controls failed"]
+        intact = outside.read_text() == "outside" and fixed.read_text() == "fixed"
+        return code, got, intact
+
+
+@functools.lru_cache(maxsize=1)
+def probe():
+    """Actual positive and negative controls; failure means unavailable."""
+    if sys.platform != "darwin" or not os.path.isfile(SANDBOX_EXEC):
+        return "", ["native macOS sandbox-exec is unavailable"]
+    ran = _controls()
+    if ran is None:
+        LAST_CONTROLS.clear()
+        return "", ["native Seatbelt positive/negative controls did not run"]
+    code, got, intact = ran
+    LAST_CONTROLS.clear()
+    LAST_CONTROLS.update(got)
+    expected = dict(EXPECTED_CONTROLS)
+    problems = []
+    leaked = [k for k in ARGUMENT_CONTROLS if got.get(k) is True]
+    if leaked:
+        problems.append(HOST_ARGUMENTS_PROBLEM)
+        # Still judge every other control: the worker identity boundary
+        # only addresses the argument/environment results, never the rest.
+        # A missing result stays missing (and fails below).
+        got = {**got, **dict.fromkeys(leaked, False)}
+    if code or got != expected or not intact:
+        problems.append("native Seatbelt confinement controls failed")
+    if problems:
+        return "", problems
     return (
-        "macOS Seatbelt: filesystem, secrets, protected inputs, network, signals and process groups checked",
+        "macOS Seatbelt: filesystem, secrets, protected inputs, network, signals, process groups "
+        "and other processes' arguments, environment and process information checked",
+        [],
+    )
+
+
+CHROME_PROBLEM = "the native Chrome tool policy did not pass its confinement controls"
+
+
+# Every control of probe() again, under the Chrome tool policy (profile(chrome=True)), plus
+# EXPECTED_CHROME_CONTROLS. Strict: any difference, the argument family included, is a
+# problem (no worker-identity exception). Gates every headless Chrome a tool starts on a Mac.
+# webgl: the same under profile(chrome=CHROME_WEBGL).
+# Returns: (summary, problems), cached per process.
+@functools.lru_cache(maxsize=2)
+def chrome_probe(webgl=False):
+    if sys.platform != "darwin" or not os.path.isfile(SANDBOX_EXEC):
+        return "", ["native macOS sandbox-exec is unavailable"]
+    ran = _controls(chrome=CHROME_WEBGL if webgl else True)
+    if ran is None:
+        return "", [CHROME_PROBLEM + " (they did not run)"]
+    code, got, intact = ran
+    if code or got != {**EXPECTED_CONTROLS, **EXPECTED_CHROME_CONTROLS} or not intact:
+        return "", [CHROME_PROBLEM]
+    return (
+        "macOS Seatbelt Chrome tool policy: every tool control holds, plus LaunchServices "
+        "only, no WindowServer, preferences or font services, and sockets only in its folder",
         [],
     )
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 6 and sys.argv[1] == "--supervise" and sys.argv[5] == "--":
+        mode, _, extra = sys.argv[3].partition("|")
+        listen = None
+        if extra:
+            if not extra.startswith("listen=") or not extra[7:].isdigit() or mode == "outer":
+                raise SystemExit(126)
+            listen = int(extra[7:])
+        carried = ()
+        if mode.startswith("child:"):
+            carried = tuple(mode[len("child:"):].split(","))
+        elif mode not in ("child", "outer"):
+            raise SystemExit(126)
         raise SystemExit(
             supervise(
                 int(sys.argv[2]),
                 sys.argv[4],
                 sys.argv[6:],
-                trusted_outer=sys.argv[3] == "outer",
+                trusted_outer=mode == "outer",
+                carry=carried,
+                listen_fd=listen,
             )
         )
     raise SystemExit(126)

@@ -18,6 +18,12 @@
 # the registration. Nothing here asks for a token or reads one from anywhere else.
 # ``HASKAP_OPENAI_AUTH_BASE`` and ``HASKAP_OPENAI_API_BASE`` point at a stand-in only
 # in a local-only process.
+# In the desktop app's managed container (``HASKAP_DESKTOP_CONTAINER=1``: the Mac VM
+# and the Windows Docker path) a free port in the container is not one the person's
+# browser can reach: only the app's own port is forwarded. There the attempt opens no
+# listener of its own; ``redirect_uri`` is the app's port with the same path, and the
+# UI server hands the callback to ``callback`` (``app_callback``). The checks are the
+# same either way.
 
 from __future__ import annotations
 
@@ -208,15 +214,36 @@ def host_id() -> str:
 
 # ------------------------------------------------------------------ sign-in
 
-# One sign-in: its loopback callback server, expiry timer and outcome (``status``
-# pending, done or failed, with ``message``). Ends at the callback, at
-# ``ATTEMPT_SECONDS``, or on ``close``.
+# Whether the callback goes through the app's own port rather than a listener of the
+# attempt's own: in the desktop app's managed container, whose other ports the
+# person's browser cannot reach (only the app's port is forwarded, by design).
+def app_callback() -> bool:
+    return os.environ.get("HASKAP_DESKTOP_CONTAINER") == "1"
+
+
+# The small page the browser shows after the callback.
+def callback_page(ok: bool, text: str) -> bytes:
+    return (f"<!doctype html><meta charset=utf-8><title>{APP_NAME}</title>"
+            f"<body style='font:16px system-ui;margin:3em'><h1>"
+            f"{'Signed in' if ok else 'Sign-in did not complete'}</h1>"
+            f"<p>{html.escape(text)}</p></body>").encode()
+
+
+# What a callback that matches no pending attempt is told.
+NO_MATCH = "This sign-in link does not match the one Haskap started."
+
+
+# One sign-in: its callback (a loopback server of its own, or the app's port), expiry
+# timer and outcome (``status`` pending, done or failed, with ``message``). Ends at the
+# callback, at ``ATTEMPT_SECONDS``, or on ``close``.
 class Attempt:
-    # Starts the loopback callback server on a free port and builds ``authorize_url``:
-    # a returning account's client id and ID token hint, or a new registration
-    # (``another_account``, or none kept).
-    # Side effects: Starts the server thread and the expiry timer; may write the host id.
-    def __init__(self, *, another_account: bool = False) -> None:
+    # Starts the loopback callback server on a free port, or, with ``app_port``, opens
+    # none and returns to that port (the UI server's own, which hands the callback to
+    # ``callback``); builds ``authorize_url``: a returning account's client id and ID
+    # token hint, or a new registration (``another_account``, or none kept).
+    # Side effects: Starts the server thread (without ``app_port``) and the expiry timer;
+    #   may write the host id.
+    def __init__(self, *, another_account: bool = False, app_port: int | None = None) -> None:
         self.id = secrets.token_urlsafe(12)
         self.state = secrets.token_urlsafe(24)
         self.nonce = secrets.token_urlsafe(24)
@@ -246,10 +273,7 @@ class Attempt:
                     return
                 q = dict(urllib.parse.parse_qsl(parts.query))
                 ok, text = outer._complete(q)
-                page = (f"<!doctype html><meta charset=utf-8><title>{APP_NAME}</title>"
-                        f"<body style='font:16px system-ui;margin:3em'><h1>"
-                        f"{'Signed in' if ok else 'Sign-in did not complete'}</h1>"
-                        f"<p>{html.escape(text)}</p></body>").encode()
+                page = callback_page(ok, text)
                 self.send_response(200 if ok else 400)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(page)))
@@ -259,8 +283,15 @@ class Attempt:
                 self.wfile.write(page)
                 threading.Thread(target=outer.close, daemon=True).start()
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Callback)
-        self.port = self.server.server_address[1]
+        self.app_port = app_port
+        if app_port is None:
+            self.server: ThreadingHTTPServer | None = ThreadingHTTPServer(
+                ("127.0.0.1", 0), Callback)
+            self.port = self.server.server_address[1]
+        else:
+            if not 0 < int(app_port) < 65536:
+                raise ValueError("the app's port is not a port")
+            self.server, self.port = None, int(app_port)
         self.redirect_uri = f"http://127.0.0.1:{self.port}{CALLBACK_PATH}"
         params = {"response_type": "code", "redirect_uri": self.redirect_uri, "scope": SCOPES,
                   "resource": RESOURCE, "state": self.state, "nonce": self.nonce,
@@ -275,7 +306,8 @@ class Attempt:
         # Each value percent-encoded (a space as %20), as the docs ask.
         self.authorize_url = auth_base() + AUTHORIZE_PATH + "?" + urllib.parse.urlencode(
             params, quote_via=urllib.parse.quote)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        if self.server is not None:
+            threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self._timer = threading.Timer(ATTEMPT_SECONDS, self._expire)
         self._timer.daemon = True
         self._timer.start()
@@ -295,7 +327,7 @@ class Attempt:
             return False, "This sign-in has already ended. Start again from Haskap."
         if not hmac.compare_digest(q.get("state", ""), self.state):
             # Not ours: another tab, an old link, or someone else's request.
-            return False, "This sign-in link does not match the one Haskap started."
+            return False, NO_MATCH
         if q.get("error"):
             self.status = "failed"
             self.message = ("ChatGPT plan usage was not allowed for Haskap."
@@ -325,9 +357,17 @@ class Attempt:
         self.message = "You can close this tab and return to Haskap."
         return True, self.message
 
-    # Stops the expiry timer and the callback server.
+    # Whether a callback's ``state`` is this attempt's, while it is pending and returns
+    # to the app's port (an attempt with its own listener takes its callback there).
+    def awaits(self, state: str) -> bool:
+        return (self.app_port is not None and self.status == "pending"
+                and hmac.compare_digest(state or "", self.state))
+
+    # Stops the expiry timer and the callback server, if it has one.
     def close(self) -> None:
         self._timer.cancel()
+        if self.server is None:
+            return
         try:
             self.server.shutdown()
             self.server.server_close()
@@ -337,6 +377,20 @@ class Attempt:
     # The attempt as the page shows it: id, status, message.
     def view(self) -> dict:
         return {"attempt": self.id, "status": self.status, "message": self.message}
+
+
+# Completes the attempt among ``attempts`` whose ``state`` the callback query ``q``
+# carries (only one returning to the app's port, still pending), as its own listener
+# would; then closes it.
+# Returns: (HTTP status, the page to show): 200 when signed in; 400 otherwise, and
+#   NO_MATCH (nothing changed) when no attempt awaits that state.
+def callback(attempts, q: dict) -> tuple[int, bytes]:
+    found = next((a for a in attempts if a.awaits(str(q.get("state") or ""))), None)
+    if found is None:
+        return 400, callback_page(False, NO_MATCH)
+    ok, text = found._complete(q)
+    threading.Thread(target=found.close, daemon=True).start()
+    return (200 if ok else 400), callback_page(ok, text)
 
 
 PLAN_SCOPE = "chatgpt.tokens.use.direct"

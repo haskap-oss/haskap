@@ -70,3 +70,37 @@ class NativeRouteTests(unittest.TestCase):
         handler._json(200, {'repo_chosen': True})
         self.assertTrue(handler.response[1]['native_macos']['conversation_only'])
         self.assertFalse(handler.response[1]['native_macos']['agent_execution'])
+        self.assertEqual(handler.response[1]['native_macos']['platform'], 'macos')
+        self.assertTrue(handler.response[1]['native_macos']['wording'])
+
+    def test_setup_and_provider_answers_get_mac_wording(self):
+        linux = 'Kimi sign-in needs the Kimi Code CLI on this computer; run ./setup.sh install kimi-code.'
+        for path in ('/api/providers', '/api/setup/status', '/api/auth/sign-in', '/api/install',
+                     '/api/system/checks', '/api/agent-profiles', '/api/run', '/api/run/r1/model'):
+            handler, _ = self.handler(path)
+            handler._json(200, {'cards': [{'reason': linux}], 'error': 'run ./setup.sh link'})
+            body = handler.response[1]
+            self.assertNotIn('setup.sh', str(body), path)
+            self.assertIn('Tools on this Mac', body['cards'][0]['reason'])
+
+    def test_conversation_and_run_records_are_never_rewritten(self):
+        said = 'In my repo, run ./setup.sh install codex on this computer.'
+        for path in ('/api/conversation/c1', '/api/runs', '/api/run/r1', '/api/run/r1/activity',
+                     '/api/library/items', '/api/native-macos/chat/x'):
+            handler, _ = self.handler(path)
+            handler._json(200, {'text': said})
+            self.assertEqual(handler.response[1], {'text': said}, path)
+
+    def test_signed_out_pages_learn_the_platform_and_wording_only(self):
+        for path in ('/api/auth/status', '/api/setup/status'):
+            handler, _ = self.handler(path)
+            handler._json(200, {'ready': False})
+            native = handler.response[1]['native_macos']
+            self.assertEqual(set(native), {'platform', 'wording'})
+            self.assertEqual(native['platform'], 'macos')
+        handler, _ = self.handler('/api/auth/status')
+        handler._json(401, {'locked': True})
+        self.assertIn('native_macos', handler.response[1])
+        handler, _ = self.handler('/api/github')
+        handler._json(200, {'connected': False})
+        self.assertNotIn('native_macos', handler.response[1])

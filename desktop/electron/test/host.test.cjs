@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{EventEmitter}=require('node:events');
-async function hostFixture(launch=async()=> 'http://127.0.0.1:8765/#setup=private',{platform=process.platform,backend='docker'}={}){
+async function hostFixture(launch=async()=> 'http://127.0.0.1:8765/#setup=private',{platform=process.platform,backend='docker',signinOpen=async()=>({})}={}){
  const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],ui={authenticated:true,modal:false,loaded:true};let menu,stopCalls=0,quits=0;
  const controls=Object.fromEntries(['#newchat','#nav-settings','#brand-home'].map(selector=>[selector,{disabled:false,getAttribute:()=>null,closest:()=>null,click:()=>clicks.push(selector)}]));
  const document={querySelector:selector=>selector==='.app'?(ui.loaded?{inert:!ui.authenticated,hasAttribute:()=>false}:null):selector==='.modal'?(ui.modal?{}:null):controls[selector]||null};
@@ -8,7 +8,7 @@ async function hostFixture(launch=async()=> 'http://127.0.0.1:8765/#setup=privat
  const app=new EventEmitter();Object.assign(app,{isPackaged:false,getPath:()=>'/tmp/haskap-policy-test',requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){quits++;}});
  const electron={app,BrowserWindow:Window,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{throw Error('No external link should open');}}};
  const runtime={backendFor:()=>backend,stopLocal:async()=>{stopCalls++;},prepareRoot:()=>'/packaged/source',launch:async(root,action,options)=>{launches.push({root,action});return launch(root,action,options);}};
- const main=path.join(__dirname,'../main.cjs');const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?require('../policy.cjs'):require(name),__dirname:path.dirname(main),process:{platform,env:process.env,resourcesPath:process.resourcesPath},URL,Response,console};vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await Promise.resolve();await Promise.resolve();
+ const main=path.join(__dirname,'../main.cjs');const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?require('../policy.cjs'):name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:signinOpen}:require(name),__dirname:path.dirname(main),process:{platform,env:process.env,resourcesPath:process.resourcesPath},URL,Response,console};vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await Promise.resolve();await Promise.resolve();
  return{windows,handlers,launches,messages,scripts,clicks,ui,app,get stopCalls(){return stopCalls;},get quits(){return quits;},get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
 }
 test('opening app creates startup only; explicit trusted Start creates isolated workspace',async()=>{
@@ -55,4 +55,17 @@ test('idle footprint: startup window is released once the workspace shows; no po
  assert.equal(startup.options.webPreferences.spellcheck,false);assert.equal(workspace.options.webPreferences.backgroundThrottling,true);assert(!Object.hasOwn(workspace.options.webPreferences,'offscreen'));
  let closed=false;startup.on('closed',()=>{closed=true;});workspace.emit('ready-to-show');assert.equal(closed,true);
  for(const file of ['main.cjs','runtime.cjs','local_backend.cjs','policy.cjs']){const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');assert(!/setInterval\(/.test(source),file+' polls');assert(!/backgroundThrottling:\s*false|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows/.test(source),file+' disables background throttling');}
+});
+
+test('Account menu: Sign in to Claude in Terminal appears only on the Mac native and Windows Docker hosts and opens only the fixed terminal',async()=>{
+ for(const [platform,backend,shown] of [['darwin','native-macos',true],['win32','docker',true],['linux','native',false],['linux','docker',false],['darwin','docker',false]]){
+  const calls=[],host=await hostFixture(undefined,{platform,backend,signinOpen:async(options)=>{calls.push(options);return{};}});
+  const account=host.menu.find(item=>item.label==='Account');assert.equal(Boolean(account),shown,platform+'/'+backend);if(!shown)continue;
+  const item=account.submenu[0];assert.equal(item.label,'Sign in to Claude in Terminal…');assert.equal(item.accelerator,undefined);
+  await item.click();assert.equal(calls.length,1);assert.deepEqual(Object.keys(calls[0]),['backend','dataHome'],'only the host backend and its own data folder are passed; no page-supplied text');assert.equal(calls[0].backend,backend);assert(calls[0].dataHome.endsWith('backend-data'),calls[0].dataHome);
+ }
+});
+test('a failed sign-in terminal reports the problem instead of throwing',async()=>{
+ const host=await hostFixture(undefined,{platform:'darwin',backend:'native-macos',signinOpen:async()=>{throw Error('no Claude Code');}});
+ await assert.doesNotReject(async()=>host.menu.find(item=>item.label==='Account').submenu[0].click());
 });

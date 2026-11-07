@@ -1,7 +1,7 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict');
+const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
 const {EventEmitter}=require('node:events');
-const {LocalBackend,cleanEnvironment,handshake}=require('../local_backend.cjs');
+const {LocalBackend,cleanEnvironment,handshake,executionState,doctor}=require('../local_backend.cjs');
 const record={protocol:1,ok:true,runtime:'native-process',virtual_machine:false,agent_execution:false,url:'http://127.0.0.1:8765',setup_grant:'fixture-grant'};
 function fixture(){
  const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.exitCode=null;child.kill=signal=>{child.killed=true;child.exitCode=0;process.nextTick(()=>child.emit('close',0));};
@@ -29,7 +29,7 @@ test('local process has no VM environment or inherited Python injection',()=>{
 });
 test('real launcher uses explicit data/source paths and readiness, never a shell',async()=>{
  const f=fixture(),ready=f.backend.start('/source','/native/data');
- assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],'/source/desktop/native-macos/runtime/launcher.py');
+ assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],'-I');assert.equal(f.args[1],path.posix.join('/source','desktop','native-macos','runtime','launcher.py'));
  assert(f.args.includes('/native/data'));assert(f.args.includes('8765'));assert(!f.args.includes('lima'));
  f.child.stderr.emit('data',Buffer.from('private diagnostic token'));
  f.child.stdout.emit('data',Buffer.from(JSON.stringify(record).slice(0,25)));
@@ -43,4 +43,26 @@ test('failed and oversized startup are refused and only the owned child is stopp
   const f=fixture(),ready=f.backend.start('/source','/native/data');f.child.stdout.emit('data',Buffer.from(output));
   await assert.rejects(ready,error=>!error.message.includes('sensitive'));assert.equal(f.child.killed,true);
  }
+});
+test('status shows agent execution enabled only from an accepted, verified handshake',async()=>{
+ const f=fixture();assert.match(f.backend.status(),/backend: not running/);assert.match(f.backend.status(),/agent execution: unknown/);
+ const blocked={...record,execution_reason:'Native agent runs are off on this Mac: macOS lets any process of the same user read other processes\' arguments and environment, and the sandbox policy did not block it.'};
+ const ready=f.backend.start('/source','/native/data');f.child.stdout.emit('data',Buffer.from(JSON.stringify(blocked)+'\n'));await ready;
+ assert.match(f.backend.status(),/backend: running/);assert.match(f.backend.status(),/agent execution: blocked \(Native agent runs are off on this Mac/);
+ await f.backend.stop();assert.match(f.backend.status(),/agent execution: unknown/);
+ const verified={agent_execution:true,conversation_only:false,confinement_verified:true};
+ const g=fixture(),started=g.backend.start('/source','/native/data');g.child.stdout.emit('data',Buffer.from(JSON.stringify({...record,agent_execution:true,native_capabilities:verified})+'\n'));await started;
+ assert.match(g.backend.status(),/agent execution: enabled/);
+ assert.deepEqual(executionState(JSON.stringify({...record,agent_execution:true,native_capabilities:{...verified,confinement_verified:false}})).agent_execution,false);
+ assert.equal(executionState('not json').agent_execution,false);
+});
+test('doctor runs the real launcher probe report read-only, never a shell or a backend',async()=>{
+ const runs=[];const spawnProcess=(command,args,options)=>{const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.kill=()=>{child.killed=true;};runs.push({command,args,options,child});return child;};
+ const out=[];const pending=doctor('/source',{spawnProcess,python:'/fixture/python',onOutput:t=>out.push(t)});
+ const run=runs[0];assert.equal(run.command,'/fixture/python');assert.equal(run.options.shell,false);
+ assert.deepEqual(run.args,['-I',path.posix.join('/source','desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root','/source']);
+ assert(!run.args.includes('--serve'));assert.equal(run.options.env.HASKAP_NATIVE_WORKFLOWS,undefined);
+ run.child.stderr.emit('data',Buffer.from('private diagnostic'));run.child.stdout.emit('data',Buffer.from('READINESS\n  [--]  process arguments and environment  readable by any same-user process\nNOT READY: 2 blocking item(s), marked [--] above.\n'));run.child.emit('close',0);
+ const text=await pending;assert.match(text,/NOT READY/);assert(!text.includes('private diagnostic'));assert.equal(out.join(''),text);
+ const failing=doctor('/source',{spawnProcess,python:'/fixture/python'});runs[1].child.emit('close',2);await assert.rejects(failing,/could not run \(exit 2\).*stays blocked/);
 });

@@ -7,6 +7,7 @@ and host-side confined execution broker, without any Linux VM.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
@@ -32,6 +33,12 @@ class NativeEngineWorkflows(unittest.TestCase):
         _, problems = macos_seatbelt.probe()
         if problems:
             self.skipTest("native workflow acceptance unavailable: " + "; ".join(problems))
+        # The fixtures run the engine with this interpreter: it needs the
+        # project's environment (the OpenHands SDK and pytest), not a bare one.
+        missing = [m for m in ("openhands", "pytest") if importlib.util.find_spec(m) is None]
+        if missing:
+            self.skipTest("run with the project's Python environment (missing: "
+                          + ", ".join(missing) + ")")
         source = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory(
             prefix="haskap-native-engine-", dir="/private/tmp"

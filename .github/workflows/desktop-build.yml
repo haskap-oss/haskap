@@ -15,6 +15,21 @@ on:
       - 'pyproject.toml'
       - 'requirements.lock'
       - '.github/workflows/desktop-build.yml'
+  # Pull requests into the desktop branch get the same package builds before merge.
+  pull_request:
+    branches: [ui/glass-desktop]
+    paths:
+      - 'desktop/**'
+      - 'harness/**'
+      - 'config/**'
+      - 'vendor/**'
+      - 'scripts/**'
+      - 'dev/**'
+      - 'tests/**'
+      - 'setup.sh'
+      - 'pyproject.toml'
+      - 'requirements.lock'
+      - '.github/workflows/desktop-build.yml'
 permissions:
   contents: read
 jobs:
@@ -22,20 +37,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Windows and Linux packages are built per architecture on a runner of that
+        # architecture, so npm test and the packaging tools run natively too.
         include:
           - runner: windows-latest
             target: windows
+            arch: x64
+          - runner: windows-11-arm
+            target: windows
+            arch: arm64
           - runner: ubuntu-latest
             target: linux
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            target: linux
+            arch: arm64
           - runner: macos-latest
             target: macos
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: npm
@@ -44,16 +69,59 @@ jobs:
         working-directory: desktop/electron
       - run: npm test
         working-directory: desktop/electron
-      - run: npm run dist:${{ matrix.target }}
+      - run: npm run dist:${{ matrix.target }} -- ${{ matrix.arch }}
         working-directory: desktop/electron
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Check packages match the requested architecture
+        if: matrix.target != 'macos'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(desktop/electron/dist/*.exe desktop/electron/dist/*.AppImage desktop/electron/dist/*.deb)
+          test ${#files[@]} -gt 0
+          # electron-builder names x64 as x86_64 (AppImage) or amd64 (deb).
+          names=$([ "${{ matrix.arch }}" = arm64 ] && echo 'arm64|aarch64' || echo 'x64|x86_64|amd64')
+          for file in "${files[@]}"; do
+            [[ "$file" =~ -($names)\.[A-Za-z]+$ ]] || { echo "unexpected architecture: $file"; exit 1; }
+          done
+          if [ "${{ matrix.target }}" = linux ]; then
+            expected=$([ "${{ matrix.arch }}" = arm64 ] && echo arm64 || echo amd64)
+            for deb in desktop/electron/dist/*.deb; do test "$(dpkg-deb --field "$deb" Architecture)" = "$expected"; done
+          fi
+      # The Python tests import PyYAML and pydantic; install those hash-pinned wheels
+      # (and pydantic's own dependencies) from the project lock.
+      - name: Install test packages from requirements.lock
+        if: matrix.target != 'windows'
+        run: |
+          for name in pyyaml pydantic pydantic-core typing-extensions annotated-types typing-inspection; do
+            awk -v start="^$name==" '$0 ~ start {p=1} p {print} p && !/\\$/ {exit}' requirements.lock
+          done > "$RUNNER_TEMP/test-packages.txt"
+          test "$(grep -c '==' "$RUNNER_TEMP/test-packages.txt")" -eq 6
+          python3 -m pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/test-packages.txt"
+      - name: Test the Docker backend image architecture checks
+        if: matrix.target == 'linux'
+        run: python3 -m unittest tests/macos_app/test_backend_image_arch.py tests/macos_app/test_bundle.py
+      - name: Build the Docker backend image at the engine's architecture (no container started)
+        if: matrix.target == 'linux'
+        working-directory: desktop/electron/staged/Haskap
+        run: python3 -I scripts/desktop.py build --backend docker
       - name: Test no-VM Mac API launcher without starting a VM
         if: matrix.target == 'macos'
-        run: python3 -m unittest discover -s tests/native_runtime -q
-      - uses: actions/upload-artifact@v4
+        # The native tests import Haskap itself (PyYAML, pydantic and the rest):
+        # install exactly the locked, hash-checked set, as the Mac runtime staging does.
+        run: |
+          python3 -m pip install -q --require-hashes --no-deps -r requirements.lock
+          python3 -m unittest discover -s tests/native_runtime -q
+      # Packages are 130-250 MB each and the repository's artifact storage is capped:
+      # keep them only briefly, and let a full quota warn instead of failing a job
+      # whose build and tests already passed. Packages are already compressed.
+      - uses: actions/upload-artifact@v5
+        continue-on-error: true
         with:
-          name: Haskap-${{ matrix.target }}
+          retention-days: 2
+          compression-level: 0
+          name: Haskap-${{ matrix.target }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
           path: |
             desktop/electron/dist/*.exe
             desktop/electron/dist/*.AppImage
@@ -64,14 +132,16 @@ jobs:
   developer-tools:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Build optional developer archive
         run: python dev/build_package.py --out /tmp/haskap-developer-package
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
+        continue-on-error: true
         with:
+          retention-days: 2
           name: Haskap-DeveloperTools
           path: /tmp/haskap-developer-package/*
           if-no-files-found: error

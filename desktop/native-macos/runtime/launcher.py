@@ -36,14 +36,18 @@ def default_data() -> Path:
 def workflow_capabilities() -> dict:
     """One startup decision for the app and API; never an environment-only proof.
 
-    The normal app does not set the experimental flag. Even an explicit opt-in
-    must pass the real OS controls. A missing or failing probe keeps chat mode.
-    Provider-specific readiness and Start's capability gates still apply later.
+    As on Linux, the real OS controls decide: macos_sandbox.available() runs
+    the same-user Seatbelt controls (no privileged install is needed or
+    suggested) and, only if the optional worker identity helper is installed,
+    every control again as a worker UID. HASKAP_NATIVE_WORKFLOWS=0 is
+    only an owner off-switch; no value of it can enable execution. A missing or
+    failing probe keeps chat mode. Provider-specific readiness and Start's
+    capability gates still apply later.
     """
     result = {"agent_execution": False, "conversation_only": True,
               "confinement_verified": False, "execution_reason": EXECUTION_REASON,
               "unsupported": ["browser", "open-terminal-network"]}
-    if sys.platform != "darwin" or os.environ.get("HASKAP_NATIVE_WORKFLOWS") != "1":
+    if sys.platform != "darwin" or os.environ.get("HASKAP_NATIVE_WORKFLOWS", "1") != "1":
         return result
     try:
         from harness.runtime import macos_sandbox
@@ -57,8 +61,57 @@ def workflow_capabilities() -> dict:
         result.update(agent_execution=True, conversation_only=False,
                       confinement_verified=True, execution_reason="")
     elif reason:
-        result["execution_reason"] = "Native isolation validation failed; agent commands remain blocked."
+        result["execution_reason"] = refusal_reason(str(reason))
     return result
+
+
+# Fixed, path-free explanations keyed by stable reason prefixes (macos_seatbelt
+# and the optional worker identity helper in macos_worker). Probe text itself
+# never reaches the handshake (it can name private paths). No reason suggests a
+# privileged install: the helper is optional and never required.
+WORKER_REASONS = (
+    ("macOS lets any process of the same user read other processes' arguments",
+     "Native agent runs are off on this Mac: macOS lets any process of the same user "
+     "read other processes' arguments and environment, and the sandbox policy did not block it. "
+     "Agent commands remain blocked; chat remains available."),
+    ("the native worker identity helper is not installed",
+     "Native agent runs are off on this Mac: the same-user isolation checks did not "
+     "all pass. Agent commands remain blocked; chat remains available."),
+    ("the native worker identity helper installation is not valid",
+     "The optional native worker identity helper is installed but failed verification, "
+     "and the same-user isolation checks did not all pass. Agent commands remain blocked."),
+    ("the native worker identity controls failed",
+     "The optional native worker identity controls failed. Agent commands remain blocked."),
+    ("the native worker slots are busy",
+     "Native worker slots were busy during validation. Agent commands remain blocked."),
+    ("the native worker identity boundary passed its controls",
+     "The native worker identity boundary passed its controls, but workflow "
+     "workspaces are not yet staged into worker run roots. Agent commands remain blocked."),
+)
+
+
+def refusal_reason(reason: str) -> str:
+    for marker, text in WORKER_REASONS:
+        if marker in reason:
+            return text
+    return "Native isolation validation failed; agent commands remain blocked."
+
+
+STARTUP_REASON_ENV = "HASKAP_NATIVE_NOT_READY_REASON"   # macos_sandbox.STARTUP_REASON_ENV
+
+
+def export_startup_reason(capabilities: dict, owner_off: bool,
+                          environ: dict | None = None) -> None:
+    """Hands the provider cards the startup check's plain NOT READY reason.
+
+    Only the fixed, path-free ``execution_reason`` of a check that failed, never
+    an inherited value and never when the owner turned workflows off. It is text
+    for macos_sandbox.startup_refusal and enables nothing.
+    """
+    env = os.environ if environ is None else environ
+    env.pop(STARTUP_REASON_ENV, None)
+    if not capabilities.get("agent_execution") and not owner_off:
+        env[STARTUP_REASON_ENV] = str(capabilities.get("execution_reason") or EXECUTION_REASON)
 
 
 def report(source: Path, data: Path, *, capabilities: dict | None = None) -> dict:
@@ -101,6 +154,10 @@ def native_environment(data: Path, base: dict[str, str]) -> dict[str, str]:
 def serve(source: Path, data: Path, port: int, output) -> int:
     os.environ.clear()
     os.environ.update(native_environment(data, _START_ENV))
+    # Two fixed import roots, never cwd or PYTHONPATH: the harness source root and
+    # this launcher's own folder (accounts/chat/routes). Under `python -I` the
+    # script folder is not on sys.path, so name it explicitly.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.path.insert(0, str(source))
     os.chdir(source)
     data.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -118,11 +175,14 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     config = load_config(config_path)
     from harness.agents.roles import credential_env_names
     credentials.harden_environment(credential_env_names(config))
+    owner_off = os.environ.get("HASKAP_NATIVE_WORKFLOWS", "1") != "1"
     capabilities = workflow_capabilities()
-    if not capabilities["agent_execution"]:
-        # No provider adapter or resumed continuation may interpret a requested
-        # flag as permission when the OS controls refused it.
-        os.environ["HASKAP_NATIVE_WORKFLOWS"] = "0"
+    # The provider adapters (native Claude/Codex, the plan broker) and every
+    # child command read this one startup decision: "1" only after the real
+    # controls passed, otherwise "0" so no continuation can treat an inherited
+    # value as permission.
+    os.environ["HASKAP_NATIVE_WORKFLOWS"] = "1" if capabilities["agent_execution"] else "0"
+    export_startup_reason(capabilities, owner_off)
     server = backend_serve(config=config, config_path=config_path,
                            tickets_root=resolve("tickets"), port=port)
     # Load the native-only extension from this launcher's fixed source folder.
@@ -168,11 +228,51 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     return 0
 
 
+MARKS = {"ok": "[ok]  ", "warn": "[!!]  ", "missing": "[--]  "}
+
+
+def doctor(source: Path, output) -> int:
+    """Run the real native isolation probes and print a READINESS report.
+
+    Read-only: no backend, VM, install or agent command starts. The
+    verdict is macos_sandbox.available() itself; exit 0 means the report ran
+    (READY or NOT READY), 2 means it could not run.
+    """
+    if str(source) not in sys.path:
+        sys.path.insert(0, str(source))
+    print("runtime: native macOS process; no virtual machine", file=output)
+    try:
+        from harness.runtime import macos_sandbox
+
+        ready, checks = macos_sandbox.doctor()
+    except Exception as exc:  # noqa: BLE001 - report the failure type only, never private text
+        print(f"NATIVE ISOLATION CHECK FAILED ({type(exc).__name__}); agent execution stays blocked",
+              file=output)
+        return 2
+    print("READINESS", file=output)
+    for status, name, detail, *action in checks:
+        print(f"  {MARKS[status]}{name:<34} {detail}", file=output)
+        if action and action[0] and status != "ok":
+            print(f"        -> {action[0]}", file=output)
+    print(file=output)
+    if ready:
+        print("READY: agent execution is enabled behind the verified native isolation.",
+              file=output)
+    else:
+        blocking = sum(1 for c in checks if c[0] == "missing")
+        print(f"NOT READY: {blocking} blocking item(s), marked [--] above. "
+              "Agent commands stay blocked; chat remains available.", file=output)
+    output.flush()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true", help="read-only prerequisite report")
     action.add_argument("--serve", action="store_true", help="start the actual local API")
+    action.add_argument("--doctor", action="store_true",
+                        help="run the real native isolation probes and print a readiness report")
     parser.add_argument("--source-root", type=Path, default=default_source())
     parser.add_argument("--data-root", type=Path, default=default_data())
     parser.add_argument("--port", type=int, default=0, help="loopback port; 0 chooses a free port")
@@ -180,6 +280,11 @@ def main(argv: list[str] | None = None) -> int:
     if not 0 <= args.port <= 65535:
         parser.error("port must be between 0 and 65535")
     source, data = args.source_root.expanduser().resolve(), args.data_root.expanduser().resolve()
+    if args.doctor:
+        return doctor(source, sys.stdout)
+    # The readiness probe in report() imports the harness from this source.
+    if str(source) not in sys.path:
+        sys.path.insert(0, str(source))
     status = report(source, data)
     if args.check or not status["ok"]:
         print(json.dumps(status), flush=True)

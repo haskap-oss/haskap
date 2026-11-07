@@ -92,7 +92,9 @@ def template(tid: str) -> dict | None:
 
 
 def preflight() -> dict:
-    graphviz = tool("dot") is not None and shutil.which("ps2pdf") is not None
+    # Linux makes PDF through Ghostscript's ps2pdf; a Mac build writes PDF itself (Quartz).
+    graphviz = tool("dot") is not None and (toolchains.is_darwin()
+                                             or shutil.which("ps2pdf") is not None)
     return {"tectonic": tool("tectonic") is not None and len(templates()) >= 5,
             "diagrams": graphviz or tool("mmdc") is not None}
 

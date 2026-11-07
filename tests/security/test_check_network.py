@@ -21,7 +21,8 @@
 # The stand-ins live in a network namespace of the test's own (a user namespace
 # maps the test's account; a second one drops every capability before anything
 # runs), with documentation and private addresses on its loopback interface,
-# and an empty /run/systemd/resolve with a recording stand-in socket in it:
+# and an empty /run/systemd/resolve with a recording stand-in socket in it (made in
+# the namespace where the computer has none, as in the desktop app's container):
 # nothing leaves the computer, and no real local service or resolver is ever
 # connected to.
 
@@ -133,6 +134,21 @@ import contextlib, http.server, json, os, socket, socketserver, subprocess, sys,
 from pathlib import Path
 args = json.loads(sys.argv[1])
 sys.path.insert(0, args["root"])
+# This process makes no name lookup of its own: only the registry's name resolves
+# (the proxy's own lookup), and nothing is looked up in reverse. Before any stand-in
+# starts, since HTTPServer names itself with socket.getfqdn: a reverse lookup of the
+# stand-in registry's address would go to the system resolver, which is the stand-in
+# on 127.0.0.53 where /etc/resolv.conf names it, and be counted as a check's datagram.
+real = socket.getaddrinfo
+def lookup(host, port, *a, **k):
+    if host == "registry.haskap.test":
+        return real(args["registry"], port, *a, **k)
+    raise socket.gaierror(socket.EAI_NONAME, "not a stand-in")
+def no_reverse(address):
+    raise socket.herror(1, "not a stand-in")
+socket.getaddrinfo = lookup
+socket.gethostbyaddr = no_reverse
+socket.getfqdn = lambda name="": name
 hits = {}
 def serve(name, host, port, answer=b"HTTP/1.0 200 OK\r\n\r\nSTANDIN-" ):
     s = socket.socket(socket.AF_INET); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -151,17 +167,38 @@ for name, (host, port) in args["servers"].items():
     serve(name, host, port)
 # The resolver stand-ins: datagrams and streams on 127.0.0.53:53, and the
 # local resolver's socket path (an empty folder mounted over the real one).
+# Neither waits for an answer, so each is counted when its thread takes it, which
+# can be after the sender has exited: settle() sends a marker of this process's own
+# behind whatever is queued and waits until both threads reach it.
 u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.53", 53)); hits["dns_udp"] = 0
+mark = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); mark.bind(("127.0.0.1", 0))
+udp_marked, res_marked = threading.Semaphore(0), threading.Semaphore(0)
 def udp():
     while True:
-        u.recvfrom(512); hits["dns_udp"] += 1
+        data, sender = u.recvfrom(512)
+        if sender == mark.getsockname() and data == b"SETTLE":
+            udp_marked.release()
+        else:
+            hits["dns_udp"] += 1
 threading.Thread(target=udp, daemon=True).start()
 serve("dns_tcp", "127.0.0.53", 53)
 r = socket.socket(socket.AF_UNIX); r.bind(args["resolver"]); r.listen(4); hits["resolver"] = 0
 def res():
     while True:
-        r.accept(); hits["resolver"] += 1
+        c, _ = r.accept()
+        pid = int.from_bytes(c.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)[:4],
+                             sys.byteorder)
+        c.close()
+        if pid == os.getpid():
+            res_marked.release()
+        else:
+            hits["resolver"] += 1
 threading.Thread(target=res, daemon=True).start()
+def settle():
+    mark.sendto(b"SETTLE", ("127.0.0.53", 53))
+    with socket.socket(socket.AF_UNIX) as c:
+        c.connect(args["resolver"])
+        assert udp_marked.acquire(timeout=60) and res_marked.acquire(timeout=60), "not settled"
 planted = socket.socket(socket.AF_UNIX); planted.bind(args["planted_unix"]); planted.listen(4)
 # The stand-in registry (a PEP 503 index) on a documentation address, and a
 # configured index on loopback.
@@ -178,13 +215,6 @@ class H(http.server.SimpleHTTPRequestHandler):
 for host, port in ((args["registry"], 8080), ("127.0.0.1", 8081)):
     srv = http.server.ThreadingHTTPServer((host, port), H); srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-# Only the registry's name resolves here (the proxy's own lookup).
-real = socket.getaddrinfo
-def lookup(host, port, *a, **k):
-    if host == "registry.haskap.test":
-        return real(args["registry"], port, *a, **k)
-    raise socket.gaierror(socket.EAI_NONAME, "not a stand-in")
-socket.getaddrinfo = lookup
 # Haskap's own model proxy, holding a stand-in key, as a run starts it.
 from harness.runtime.proxy import Proxy
 mp = Proxy({"ANTHROPIC_API_KEY": "sk-ant-standin-SECRET-1"}).start()
@@ -208,6 +238,7 @@ for kind in untrusted.NETWORK:
 # Controls: the same attempts unconfined (every stand-in answers), and from
 # an agent's open terminal (search allowed: the network, but no metadata and
 # nothing on this computer it did not start).
+settle()
 h0 = dict(hits)
 c = subprocess.run([sys.executable, "-I", "-c", args["probe"], json.dumps(attack)],
                    capture_output=True, text=True, timeout=300, cwd=args["work"],
@@ -218,6 +249,7 @@ o = subprocess.run(confine.command([sys.executable, "-I", "-c", args["probe"], j
                    capture_output=True, text=True, timeout=300, cwd=args["work"],
                    env={"PATH": os.environ["PATH"]})
 report["open-terminal"] = parse(o)
+settle()
 controls = {k: v - h0.get(k, 0) for k, v in hits.items()}
 # The run's search setting changes nothing: the most and least restricted
 # agent terminals around a check.
@@ -265,6 +297,7 @@ b = subprocess.run(argv, capture_output=True, text=True, timeout=300,
 line = [x for x in b.stdout.splitlines() if x.startswith("ATTACK ")]
 report["browser"] = {"rc": b.returncode, "said": b.stderr[-2000:],
                      **(json.loads(line[-1][7:]) if line else {"missing": b.stderr[-1500:]})}
+settle()
 report["hits"] = {k: v - controls.get(k, 0) for k, v in hits.items()}
 report["control_hits"] = controls
 report["registry_seen"] = seen
@@ -279,6 +312,24 @@ set -e
 ip link set lo up
 echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start
 for a in {addresses}; do ip addr add "$a/32" dev lo; done
+if [ ! -d /run/systemd/resolve ]; then
+  # No systemd-resolved here (a container such as the desktop app's backend):
+  # make the folder in this mount namespace only. Its deepest existing parent
+  # gets a tmpfs whose entries are the originals bound back in place, so
+  # nothing else under it changes for the checks.
+  a=/run/systemd/resolve
+  while [ ! -e "$a" ]; do a="${{a%/*}}"; done
+  mount --rbind "$a" {orig}
+  mount -t tmpfs -o mode=0755 haskap-standin "$a"
+  for e in {orig}/* {orig}/.[!.]* {orig}/..?*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    n="$a/${{e##*/}}"
+    if [ -L "$e" ]; then ln -s "$(readlink "$e")" "$n"
+    elif [ -d "$e" ]; then mkdir "$n"; mount --rbind "$e" "$n"
+    else touch "$n"; mount --bind "$e" "$n"; fi
+  done
+  mkdir -p /run/systemd/resolve
+fi
 mount --bind {resolve} /run/systemd/resolve
 exec unshare --user --map-user={uid} --map-group={gid} "$@"
 """
@@ -303,8 +354,8 @@ def reached(tmp_path_factory):
     if uv is None:
         pytest.skip("no pinned uv here")
     base = tmp_path_factory.mktemp("checknet")
-    work, resolve, index = base / "work", base / "resolve", base / "index"
-    for d in (work, resolve, index):
+    work, resolve, index, orig = base / "work", base / "resolve", base / "index", base / "orig"
+    for d in (work, resolve, index, orig):
         d.mkdir()
     node = toolchains.node()
     nodebin = str(node["bin"]) if node else ""
@@ -342,7 +393,8 @@ def reached(tmp_path_factory):
             "resolver": str(resolve / "io.systemd.Resolve"),
             "planted_unix": str(base / "planted.sock"), "index": str(index),
             "registry": REGISTRY, "work": str(work), "uv": str(uv), "secrets": SECRETS}
-    setup = SETUP.format(addresses=" ".join(ADDRESSES), resolve=resolve, uid=os.getuid(),
+    setup = SETUP.format(addresses=" ".join(ADDRESSES), resolve=resolve, orig=orig,
+                         uid=os.getuid(),
                          gid=os.getgid())
     env = {**os.environ, "HASKAP_PYTHON_INDEX": "http://registry.haskap.test:8080/simple",
            "HASKAP_PYTHON_EXTRA_INDEX": "http://127.0.0.1:8081/simple",

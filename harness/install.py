@@ -7,7 +7,9 @@
 # (GET /api/install, harness.ui.server):
 #   * Components: each thing Haskap uses on this computer, required or
 #     optional, whether it is ready, why not, and whether setup can install it.
-#     Required: Linux on x86-64 or ARM64, git (host_git.MIN_VERSION or later: where the
+#     Required: Linux on x86-64 or ARM64 (or macOS on Apple silicon or Intel, where the
+#     bubblewrap and Landlock rows are the native Seatbelt checks instead), git
+#     (host_git.MIN_VERSION or later: where the
 #     computer's is older, setup builds Haskap's own, harness.runtime.own_git, before
 #     anything else), bubblewrap able to make a sandbox, and
 #     Landlock ABI MIN_CONFINEMENT or later. Installed by setup, not needed to
@@ -70,24 +72,38 @@ class Component:
     # file itself (config/toolchains.yaml ``binary_sha256``), when one is.
     binary_sha256: str = ""
 
-    # Returns: The component as a plain dict.
+    # Returns: The component as a plain dict. Behind a desktop app (harness.desktop_host)
+    #   its detail names the app's menu action instead of a ./setup.sh or sudo apt command.
     def view(self) -> dict:
-        return asdict(self)
+        from harness import desktop_host
+
+        out = asdict(self)
+        out["detail"] = desktop_host.replace(self.detail, "install", f"{self.name} is not ready")
+        return out
 
 
 # ------------------------------------------------------------------ components
 
-# Returns: The required platform component: ready on Linux on x86-64 or ARM64
-# (toolchains.PLATFORMS, the machines config/toolchains.yaml pins tools for) only.
+# Returns: The required platform component: ready on the machines config/toolchains.yaml pins
+# tools for (toolchains.PLATFORMS): Linux on x86-64 or ARM64, and macOS on Apple silicon or
+# Intel (the Mac app's native runtime).
 def _platform() -> Component:
     from harness.runtime import toolchains
 
     system, machine = platform.system(), platform.machine()
-    ok = system == "Linux" and toolchains.machine() in toolchains.PLATFORMS
+    ok = (toolchains.system(), toolchains.machine()) in toolchains.PLATFORMS
+    if toolchains.is_darwin():
+        name = {"aarch64": "macOS on Apple silicon", "x86_64": "macOS on Intel"}.get(
+            toolchains.machine(), "macOS")
+        return Component("platform", name, True, "Where Haskap runs",
+                         "ready" if ok else "unavailable", "" if ok else
+                         f"This is macOS on {machine}. Haskap's Mac app supports Apple silicon "
+                         "and Intel Macs only.", version=f"macOS {platform.mac_ver()[0]}".strip())
     return Component("platform", "Linux on x86-64 or ARM64", True, "Where Haskap runs",
                      "ready" if ok else "unavailable", "" if ok else
                      f"This is {system} on {machine}. Haskap is supported on Linux on "
-                     "x86-64 and ARM64 only.", version=f"{system} {platform.release()}")
+                     "x86-64 and ARM64, and on macOS with its Mac app.",
+                     version=f"{system} {platform.release()}")
 
 
 # Returns: The required git component, for the git Haskap runs (host_git): ready when it is
@@ -113,6 +129,8 @@ def _git() -> Component:
         return Component("git", name, True, feature, "ready", version=pinned)
     if not system:
         return Component("git", "git", True, feature, "missing",
+                         "Install Apple's command-line developer tools, which include git "
+                         "(xcode-select --install)." if platform.system() == "Darwin" else
                          "Install git (Ubuntu or Debian: sudo apt install git).")
     if not old:
         return Component("git", "git", True, feature, "ready", version=have)
@@ -128,6 +146,13 @@ def _sandbox() -> Component:
     from harness.runtime import sandbox
 
     ok, why = sandbox.available()
+    if platform.system() == "Darwin":
+        # sandbox.available() is the native Seatbelt backend's own check on macOS
+        # (harness.runtime.macos_sandbox); no apt or AppArmor advice applies.
+        return Component("bubblewrap", "macOS Seatbelt sandbox", True, "Every agent runs in it",
+                         "ready" if ok else "unavailable", "" if ok else
+                         "The macOS sandbox is not ready: " + (why or "its check did not pass")
+                         + ". Agent runs stay off until it is.")
     detail = ""
     if not ok:
         detail = (why[:1].upper() + why[1:] + ". On Ubuntu or Debian: sudo apt install "
@@ -143,6 +168,8 @@ def _landlock() -> Component:
     from harness.record.events import MIN_CONFINEMENT
     from harness.runtime import confine
 
+    if platform.system() == "Darwin":
+        return _macos_confinement()
     have = confine.abi()
     ok = have >= MIN_CONFINEMENT
     return Component("landlock", f"Landlock ABI {have}", True,
@@ -154,12 +181,34 @@ def _landlock() -> Component:
                      version=str(have), needs=f"{MIN_CONFINEMENT} or later")
 
 
+# Returns: The required tool-confinement component on macOS, in place of Landlock (a Linux
+#   kernel feature): ready only when the native confinement probe that runs check
+#   (harness.runtime.confine_check.problems("terminal"), the Seatbelt denials actually tested)
+#   reports no problem; unavailable with its problems otherwise, or when the probe fails.
+def _macos_confinement() -> Component:
+    from harness.runtime import confine_check
+
+    feature = "Confines what agent tools may write"
+    try:
+        found = confine_check.problems("terminal")
+    except Exception as exc:  # noqa: BLE001 - a failed probe is not readiness
+        found = [f"the macOS confinement check could not run ({type(exc).__name__})"]
+    return Component("landlock", "macOS tool confinement (Seatbelt)", True, feature,
+                     "ready" if not found else "unavailable",
+                     "" if not found else "Not verified on this Mac: " + "; ".join(found)[:600]
+                     + ". Agent runs stay off until it is.")
+
+
 # Returns: One pinned toolchain's component (an id in TOOLCHAINS): installed or
 #   not and its pinned version; for Claude Code also its binary checked against
 #   the pinned sha256 (_claude_code_detail()).
 def _toolchain(cid: str) -> Component:
     from harness.runtime import toolchains
 
+    if cid == "claude-code" and native_mac():
+        return _native_claude()
+    if cid == "codex" and native_mac():
+        return _native_codex()
     decl = toolchains.declared()
     found, name, feature, key = {
         "node": (toolchains.node(), "Node", "Web application checks and the Kimi Code CLI",
@@ -172,6 +221,11 @@ def _toolchain(cid: str) -> Component:
         "pnpm": (toolchains.pnpm(), "pnpm", "Checking pnpm projects in the browser", "pnpm"),
     }[cid]
     version = str((decl.get(key) or {}).get("version") or "")
+    why = toolchains.unavailable(decl.get(key) or {})
+    if why and not found:
+        # No pin for this machine (macOS without a darwin block): nothing can be installed.
+        return Component(cid, f"{name} {version}".strip(), False, feature, "unavailable",
+                         f"Not available on this computer: {why}.", version=version)
     detail = "" if found else ("Not installed yet: ./setup.sh installs it (a run that failed is "
                                "retried).")
     digest = ""
@@ -180,6 +234,68 @@ def _toolchain(cid: str) -> Component:
     return Component(cid, f"{name} {version}".strip(), False, feature,
                      "ready" if found else "missing", detail, installable=True,
                      version=version, binary_sha256=digest)
+
+
+# Returns: True in the native Mac app (harness.desktop_host "native-macos"), whose
+#   workflows run the publisher-verified Claude Code and Codex of
+#   harness.subscription.native_claude / native_codex instead of the toolchains pins, and
+#   whose page installs components itself (harness.runtime.app_install).
+def native_mac() -> bool:
+    from harness import desktop_host
+
+    return desktop_host.kind() == desktop_host.NATIVE_MACOS
+
+
+# What the native Mac app's page says a missing component needs: its in-app install.
+_APP_INSTALL = "choose Install for it in Settings > System & storage > Tools on this Mac"
+
+
+# Returns: The Claude Code component of the native Mac app: native_claude's pinned version
+#   (SUPPORTED_VERSION), ready when native_claude.find() finds Anthropic's published build
+#   (sha256 and --version checked) in ~/.local/bin, Homebrew's prefixes or Haskap's data
+#   folder; installable from Anthropic's origin into the data folder (native_claude.install).
+def _native_claude() -> Component:
+    from harness.subscription import native_claude
+
+    version = native_claude.SUPPORTED_VERSION
+    name, feature = f"Claude Code {version}", "Using a Claude subscription or the GLM Coding Plan"
+    expected = native_claude.PUBLISHED_SHA256.get(platform.machine())
+    if not expected:
+        return Component("claude-code", name, False, feature, "unavailable",
+                         f"Not available on this Mac: Haskap has verified no Claude Code {version} "
+                         f"build for {platform.machine()}.", version=version)
+    found = native_claude.find()
+    if found is not None:
+        return Component("claude-code", name, False, feature, "ready", installable=True,
+                         version=version, binary_sha256=expected)
+    return Component("claude-code", name, False, feature, "missing",
+                     f"Not installed: Anthropic's published Claude Code {version} for macOS was not "
+                     "found in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin or Haskap's data "
+                     f"folder. To install it, {_APP_INSTALL}: Haskap downloads it from "
+                     "downloads.claude.ai and checks its size and sha256 (or install it with "
+                     "Anthropic's own installer). Then sign in to it in Terminal.",
+                     installable=True, version=version)
+
+
+# Returns: The Codex component of the native Mac app: native_codex's pinned version, ready
+#   when native_codex.find() finds the pinned executable (sha256 checked); installable from
+#   the npm registry into the data folder (native_codex.install) on Apple silicon only.
+def _native_codex() -> Component:
+    from harness.subscription import native_codex
+
+    version = native_codex.VERSION
+    name, feature = f"Codex {version}", "Using a ChatGPT plan"
+    if platform.machine() != "arm64":
+        return Component("codex", name, False, feature, "unavailable",
+                         f"Not available on this Mac: Haskap pins Codex {version} for Apple "
+                         "silicon only.", version=version)
+    if native_codex.find() is not None:
+        return Component("codex", name, False, feature, "ready", installable=True,
+                         version=version, binary_sha256=native_codex.BINARY_SHA256)
+    return Component("codex", name, False, feature, "missing",
+                     f"Not installed: to install it, {_APP_INSTALL}: Haskap downloads OpenAI's "
+                     f"npm package for Codex {version} and checks its SHA-512 and the "
+                     "executable's sha256.", installable=True, version=version)
 
 
 # Checks Claude Code beyond being installed.
@@ -211,7 +327,19 @@ def _claude_code_detail(version: str, detail: str, found) -> tuple[str, str, obj
 def _chrome() -> Component:
     from harness.runtime import toolchain_install
 
+    refused = toolchain_install.chrome_unavailable()
+    if refused:
+        # macOS with no verifiable Chrome declared: none is downloaded and browser roles stay off.
+        return Component("chrome", "Google Chrome", False, "Browser roles", "unavailable",
+                         f"Browser roles are off on this Mac: {refused}.")
     ok = toolchain_install.chrome_installed()
+    if platform.system() == "Darwin":
+        # Installed into the toolchains from Google's signed, notarized disk image (no sudo).
+        return Component("chrome", "Google Chrome", False, "Browser roles",
+                         "ready" if ok else "missing",
+                         "" if ok else "Not installed yet: setup installs Google Chrome from "
+                                       "Google's signed disk image after checking its signature.",
+                         installable=True)
     here = Path("/etc/debian_version").exists() and shutil.which("apt-get") is not None
     return Component("chrome", "Google Chrome", False, "Browser roles",
                      "ready" if ok else "missing" if here else "unavailable",
@@ -302,6 +430,18 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
     fn = toolchain_install.INSTALLERS.get(cid)
     if fn is None:
         return False, f"{cid}: setup cannot install this"
+    if cid in ("claude-code", "codex") and native_mac():
+        # The native Mac app runs the publisher-verified CLIs of native_claude / native_codex.
+        from harness.subscription import native_claude, native_codex
+
+        fn = native_claude.install if cid == "claude-code" else native_codex.install
+        try:
+            return True, fn()
+        except toolchain_install.InstallError as exc:
+            return False, f"{cid}: {exc}"
+        except (OSError, urllib.error.URLError, subprocess.SubprocessError) as exc:
+            return False, (f"{cid}: the download or installation was interrupted "
+                           f"({type(exc).__name__}: {str(exc)[:200]}); try again")
     if cid == "claude-code":
         try:
             line = toolchain_install.install_claude_code(wait=wait)
@@ -312,15 +452,24 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
                            f"({type(exc).__name__}: {str(exc)[:200]}); run ./setup.sh again to "
                            "retry it")
         return _after_claude_code(line)
-    if cid in ("kimi-code", "pnpm", "cad"):
+    if cid in ("kimi-code", "pnpm", "cad", "writing"):
         from harness.runtime import toolchains
 
         if toolchains.node() is None:
             # The Kimi Code CLI and pnpm run on the pinned Node; the CAD tools'
-            # viewer is installed with its npm.
+            # viewer and Mermaid (writing) are installed with its npm.
             ok, line = install_component("node")
             if not ok:
                 return False, f"{cid}: needs Node first, which did not install ({line})"
+    if cid in ("cad", "documents") and platform.system() == "Darwin":
+        from harness.runtime import toolchains
+
+        if toolchains.pinned_uv() is None:
+            # The Mac has no setup.sh to install the pinned uv these are installed with; an
+            # unpinned uv on PATH (Homebrew's) is not used for them there.
+            ok, line = install_component("uv")
+            if not ok:
+                return False, f"{cid}: needs the pinned uv first, which did not install ({line})"
     try:
         return True, fn()
     except toolchain_install.InstallError as exc:

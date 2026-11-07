@@ -1,6 +1,15 @@
 # The Linux execution backend runs at the engine's own architecture: x86-64,
-# or ARM64 in the Mac's native Lima VM. Never an emulated container.
-FROM ubuntu:26.04
+# or ARM64 (the Mac's native Lima VM, or Docker on an ARM64 Windows/Linux host).
+# Never an emulated container: the launcher builds with --platform set to the
+# engine's own machine.
+#
+# Base image pinned to the official ubuntu:26.04 multi-architecture index.
+# checked: 2026-11-02 against docker-library/repo-info repos/ubuntu/remote/26.04.md
+# (the publisher's record) and the registry's Docker-Content-Digest. Its per-arch
+# manifests, the ones the --platform build selects:
+#   linux/amd64     sha256:157dc3d6e4a3e4f2c68d12df9df9ed6e808b59af6d4c3757b432b4f519916725
+#   linux/arm64/v8  sha256:86eb1bc1059720a19a777ba5a109e9ee3690d5dfe3e319871a6d6beb86fb7f85
+FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
