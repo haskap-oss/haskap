@@ -6,11 +6,11 @@
 #   harness.setup_cli, harness.providers (accounts, connections), harness.runtime
 #   (confine_check, exec_hosts, host_git, own_git).
 # Two desktop hosts, read from the environment the desktop launchers set:
-#   * "container": the backend runs in the desktop image (desktop/macos/runtime/desktop),
-#     inside the Mac app's private Lima VM or Windows' Docker engine. Its Dockerfile sets
-#     HASKAP_DESKTOP_CONTAINER=1. The person has no shell there; the app's Runtime menu
-#     (Mac, desktop/macos/HaskapApp.swift) or Backend menu (the shared Electron host,
-#     desktop/electron/main.cjs) starts, rebuilds, stops and recovers it.
+#   * "container": the backend runs in the desktop image (desktop/windows/backend),
+#     inside Windows' local Docker engine (or its managed Windows VM). Its Dockerfile
+#     sets HASKAP_DESKTOP_CONTAINER=1. The person has no shell there; the app's
+#     Backend menu (the shared Electron host, desktop/electron/main.cjs) starts,
+#     rebuilds, stops and recovers it.
 #   * "native-macos": the no-VM local Mac API (desktop/native-macos/runtime/launcher.py),
 #     which sets HASKAP_NATIVE_DESKTOP=1 and runs on darwin. HASKAP_NATIVE_WORKFLOWS is the
 #     launcher's verified capability decision (forced to "0" when its OS probe fails). Its

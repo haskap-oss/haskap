@@ -1,7 +1,7 @@
 # The Linux execution backend runs at the engine's own architecture: x86-64,
-# or ARM64 (the Mac's native Lima VM, or Docker on an ARM64 Windows/Linux host).
-# Never an emulated container: the launcher builds with --platform set to the
-# engine's own machine.
+# or ARM64 (Docker on an ARM64 Windows/Linux host). Never an emulated
+# container: the launcher builds with --platform set to the engine's own
+# machine.
 #
 # Base image pinned to the official ubuntu:26.04 multi-architecture index.
 # checked: 2026-11-02 against docker-library/repo-info repos/ubuntu/remote/26.04.md

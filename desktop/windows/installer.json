@@ -1,0 +1,17 @@
+{
+  "win": {
+    "target": [
+      "nsis"
+    ],
+    "icon": "icon.ico"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Haskap",
+    "deleteAppDataOnUninstall": false
+  }
+}

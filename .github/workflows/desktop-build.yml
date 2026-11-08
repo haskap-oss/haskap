@@ -101,7 +101,7 @@ jobs:
           python3 -m pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/test-packages.txt"
       - name: Test the Docker backend image architecture checks
         if: matrix.target == 'linux'
-        run: python3 -m unittest tests/macos_app/test_backend_image_arch.py tests/macos_app/test_bundle.py
+        run: python3 -m unittest discover -s tests/windows_backend
       - name: Build the Docker backend image at the engine's architecture (no container started)
         if: matrix.target == 'linux'
         working-directory: desktop/electron/staged/Haskap

@@ -21,9 +21,9 @@ complete planner/build/review pipeline without a macOS isolation port. An
 Electron package or successful model connection test does not prove that port
 is complete. It never silently falls back to a VM or unconfined agent commands.
 
-The existing stopped Haskap VM and its data are separate and untouched. The
-older AppKit/WebKit application remains a legacy build; the new Electron app
-does not use its VM launcher. Windows/Linux packaging keeps its existing
+A Linux VM left by an earlier Haskap build and its data are separate and
+untouched; the removal helper can delete a leftover, verifiably stopped VM on
+request. Windows/Linux packaging keeps its existing
 platform backend and also uses the canonical frontend.
 
 ## Native workflow port status

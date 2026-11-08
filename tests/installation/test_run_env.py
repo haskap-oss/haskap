@@ -328,13 +328,36 @@ REVIEWED = {
     ("harness/runtime/macos_keeper.py", "main"),
     # validate() returns the request's env passed through confine.untrusted_environment.
     ("harness/runtime/macos_exec.py", "handle"),
+    # _launch_owner() spawns validate()'s argv/env/cwd unchanged behind the probe
+    # wrapper; that env already passed through confine.untrusted_environment.
+    ("harness/runtime/macos_exec.py", "_launch_owner"),
+    # _controls() runs the Seatbelt probe children with a literal three-key env
+    # (PATH/HOME/TMPDIR into its own temporary folder) plus FIXTURE_ENVIRONMENT;
+    # nothing from os.environ is inherited.
+    ("harness/runtime/macos_seatbelt.py", "_controls"),
+    # _mac_tool() runs Apple's own system tools (codesign, spctl, hdiutil) with the
+    # installer's environment; argv is fixed commands plus a pinned download path.
+    ("harness/runtime/toolchain_install.py", "_mac_tool"),
+    # _foreign_libraries() runs /usr/bin/otool -L on a verified binary: a system
+    # tool, fixed path, no untrusted input and no environment the tool reads.
+    ("harness/writing/install.py", "_foreign_libraries"),
+    # run_turn() starts the Seatbelt-jailed Claude CLI with the command and env
+    # self._command() built (its own minimal policy env; no inherited credentials).
+    ("harness/subscription/claude_runtime.py", "run_turn"),
+    # kimi_controls() receives the literal probe env from macos_seatbelt._controls
+    # and passes it on unchanged; nothing from os.environ is inherited.
+    ("harness/subscription/kimi_macos.py", "kimi_controls"),
+    # _check() runs the verified CLI's --version with native_claude.environment(),
+    # the same allowlist (USER, LOGNAME, LANG, LC_ALL, TMPDIR, fixed switches).
+    ("harness/subscription/native_claude.py", "_check"),
+    # chat_catalog() reads the pinned Codex CLI's bundled model list with the
+    # caller's fixed allowlist env; nothing is inherited.
+    ("harness/subscription/native_codex.py", "chat_catalog"),
+    # _render_mac() renders diagrams under confine with confine.environment()'s
+    # literal PATH/LANG allowlist for the sandboxed child.
+    ("harness/writing/diagrams.py", "_render_mac"),
     # environment() is an allowlist (USER, LOGNAME, LANG, LC_ALL, TMPDIR and fixed switches).
     ("harness/subscription/native_claude.py", "installed"),
-    # A packaging tool run by hand on a Mac build machine, with plain python3 and no
-    # Haskap credentials loaded; it starts git, swift, codesign and ditto.
-    ("scripts/build_macos_app.py", "source_files"),
-    ("scripts/build_macos_app.py", "run"),
-    ("scripts/build_macos_app.py", "build"),
 }
 
 

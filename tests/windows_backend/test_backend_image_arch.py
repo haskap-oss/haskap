@@ -1,6 +1,6 @@
 """The Docker backend image is pinned by digest and built at the engine's own architecture.
 
-Shared by the Mac Lima VM and the Windows/Linux Docker path, on x86-64 and ARM64.
+Used by the Windows Docker backend (and Linux's Docker opt-in), on x86-64 and ARM64.
 """
 import importlib.util
 import json
@@ -12,12 +12,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNTIME = ROOT / 'desktop/macos/runtime'
+BACKEND = ROOT / 'desktop/windows/backend'
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 
 
 def load_runtime():
-    spec = importlib.util.spec_from_file_location('haskap_backend_image_arch_test', RUNTIME / 'scripts/desktop.py')
+    spec = importlib.util.spec_from_file_location('haskap_backend_image_arch_test', BACKEND / 'desktop.py')
     runtime = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runtime)
     return runtime
@@ -44,7 +44,7 @@ class FakeEngine:
 
 class BaseImagePinTests(unittest.TestCase):
     def test_base_image_is_a_digest_pinned_multi_arch_index(self):
-        text = (RUNTIME / 'desktop/Dockerfile').read_text()
+        text = (BACKEND / 'Dockerfile').read_text()
         bases = [line for line in text.splitlines() if line.startswith('FROM ')]
         self.assertEqual(len(bases), 1)
         self.assertRegex(bases[0], r'^FROM ubuntu:26\.04@sha256:[0-9a-f]{64}$')
@@ -91,6 +91,7 @@ class EngineArchitectureTests(unittest.TestCase):
                 with self.assertRaisesRegex(runtime.DesktopError, 'x86-64 or ARM64'):
                     backend.check_daemon()
 
+
     def test_image_for_another_architecture_is_refused_without_changes(self):
         runtime = load_runtime()
         engine = FakeEngine('aarch64', image_platform='linux/amd64')
@@ -113,9 +114,27 @@ class EngineArchitectureTests(unittest.TestCase):
         engine = FakeEngine('aarch64', image_platform='linux/amd64')
         environment = {k: v for k, v in os.environ.items() if k != 'DOCKER_HOST'}
         with patch.object(runtime.DockerBackend, 'execute', lambda self, args, **kwargs: engine(args, **kwargs)), \
-                patch.dict('os.environ', environment, clear=True):
+                patch.dict('os.environ', environment, clear=True), \
+                patch.object(runtime, 'ROOT', ROOT):
             self.assertEqual(runtime.main(['run', '--backend', 'docker', '--no-browser']), 1)
         self.assertFalse([c for c in engine.calls if c[0] in {'build', 'run', 'start'}])
+
+    def test_run_refuses_a_root_that_is_not_the_haskap_package(self):
+        runtime = load_runtime()
+        engine = FakeEngine('aarch64')
+        environment = {k: v for k, v in os.environ.items() if k != 'DOCKER_HOST'}
+        with patch.object(runtime.DockerBackend, 'execute', lambda self, args, **kwargs: engine(args, **kwargs)), \
+                patch.dict('os.environ', environment, clear=True):
+            # main() reports the refusal and exits 1; nothing is started or built.
+            self.assertEqual(runtime.main(['run', '--backend', 'docker', '--no-browser']), 1)
+        self.assertFalse([c for c in engine.calls if c[0] in {'build', 'run', 'start'}])
+
+    def test_retired_engine_kinds_are_refused(self):
+        runtime = load_runtime()
+        for kind in ('lima', 'vz', 'qemu'):
+            with self.subTest(kind=kind):
+                with self.assertRaisesRegex(runtime.DesktopError, 'Unknown backend'):
+                    runtime.DockerBackend(kind)
 
 
 if __name__ == '__main__':

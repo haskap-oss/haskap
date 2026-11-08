@@ -118,8 +118,9 @@ def org_hash(org_id: str) -> str:
     return salted_fingerprint("claude-org", org_id)
 
 
-# The desktop app's container (desktop/macos/runtime/desktop/entrypoint.py), as its
-# engine reaches it, and the command there that runs ``terminal_command``'s sign-in.
+# The desktop app's container (desktop/windows/backend/entrypoint.py, staged in
+# the package at desktop/entrypoint.py), as its engine reaches it, and the
+# command there that runs ``terminal_command``'s sign-in.
 DESKTOP_CONTAINER = "haskap-desktop"
 DESKTOP_SIGNIN = ("/opt/haskap/.venv/bin/python /opt/haskap/desktop/entrypoint.py "
                   "claude-signin")
@@ -146,15 +147,12 @@ def terminal_command() -> str:
 
 
 # The command, run in a terminal on the person's computer, that opens Claude Code's own
-# sign-in in the desktop app's container: through Docker (Windows, Docker Desktop), the
-# Mac's Lima VM, or the Windows VM, by the engine the launcher recorded
+# sign-in in the desktop app's container: through Docker (Windows, Docker Desktop)
+# or the managed Windows VM, by the engine the launcher recorded
 # (``HASKAP_DESKTOP_ENGINE``; Docker when it recorded none).
 def desktop_terminal_command() -> str:
     inner = f"docker exec -it {DESKTOP_CONTAINER} {DESKTOP_SIGNIN}"
     engine = os.environ.get("HASKAP_DESKTOP_ENGINE", "")
-    if engine == "lima":
-        return ('LIMA_HOME="$HOME/Library/Application Support/Haskap/lima" '
-                f"limactl shell haskap -- sudo {inner}")
     if engine == "windows-vm":
         return ('ssh -t -F "$env:LOCALAPPDATA\\Haskap\\vm\\ssh_config" '
                 f"haskap-desktop sudo {inner}")

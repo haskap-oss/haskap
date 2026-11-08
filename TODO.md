@@ -1,6 +1,11 @@
-# Desktop handoff TODO
+# Desktop handoff journal (historical)
 
-The complete UI and desktop project is on `ui/glass-desktop`. Keep using this branch. The former three remote UI branches were deleted at the user’s request. Never merge or push this work to `main`. Every new commit needs a descriptive subject and body describing behavior and validation.
+This file is the chronological journal of the desktop and UI work, kept for its
+validation records. The work it describes now lives on `main` (merged from the
+former `ui/glass-desktop` branch); its old "never merge or push to main" rule is
+obsolete. Current status and what remains live in [ROADMAP.md](ROADMAP.md).
+Every new commit still needs a descriptive subject and body describing behavior
+and validation.
 
 ## Finish next
 

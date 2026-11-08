@@ -11,12 +11,28 @@ function options(argv=process.argv.slice(2),platform=process.platform,hostArch=p
 function macRuntimeTag(platform=process.platform,arch=process.arch){if(platform!=='darwin')return null;const tag={arm64:'darwin-arm64',x64:'darwin-x64'}[arch];if(!tag)throw Error('No pinned Python runtime for this Mac architecture: '+arch);return tag;}
 function builderFlags(target,platform=process.platform,arch=process.arch){const macArch=platform==='darwin'?['--'+arch]:[];if(target==='pack')return['--dir',...(platform==='darwin'?['--mac',...macArch]:[])];if(target==='macos')return['--mac',...macArch];if(target==='windows')return['--win','--'+arch];return['--linux','--'+arch];}
 function run(command,args){const result=spawnSync(command,args,{cwd:__dirname,stdio:'inherit',shell:false});if(result.error)throw result.error;if(result.status!==0)process.exit(result.status||1);}
+// Windows installer configuration is owned by desktop/windows/installer.json (the
+// Windows folder keeps its packaging). The complete builder configuration is written
+// to windows-builder.json here at build time and passed with --config: that file is
+// the whole configuration, so no merge semantics between it and package.json are
+// relied on. Icon paths resolve against desktop/windows.
+function windowsBuildConfig(projectDir=__dirname){
+  const base=JSON.parse(fs.readFileSync(path.join(projectDir,'package.json'),'utf8')).build;
+  const installerDir=path.resolve(projectDir,'..','windows');
+  const installer=JSON.parse(fs.readFileSync(path.join(installerDir,'installer.json'),'utf8'));
+  const config={...base};
+  for(const[section,values]of Object.entries(installer)){
+    config[section]={...(base[section]||{})};
+    for(const[key,value]of Object.entries(values))config[section][key]=key==='icon'?path.join(installerDir,value):value;
+  }
+  return config;
+}
 function main(){
  const {target,arch}=options();
  const py=findPython();const staged=path.join(__dirname,'staged');if(fs.existsSync(staged))fs.rmSync(staged,{recursive:true,force:true});
  const tag=['stage','pack','macos'].includes(target)?macRuntimeTag():null;
  run(py.command,[...py.prefix,'-I',path.join(__dirname,'stage_runtime.py'),...(tag?['--runtime',tag]:[])]);
- if(target!=='stage'){const packageFile=require.resolve('electron-builder/package.json');const metadata=JSON.parse(fs.readFileSync(packageFile,'utf8'));const binary=path.resolve(path.dirname(packageFile),typeof metadata.bin==='string'?metadata.bin:metadata.bin['electron-builder']);const output=process.env.HASKAP_ELECTRON_OUTPUT?['--config.directories.output='+path.resolve(process.env.HASKAP_ELECTRON_OUTPUT)]:[];run(process.execPath,[binary,...builderFlags(target,process.platform,arch),...output,'--publish','never']);}
+ if(target!=='stage'){const packageFile=require.resolve('electron-builder/package.json');const metadata=JSON.parse(fs.readFileSync(packageFile,'utf8'));const binary=path.resolve(path.dirname(packageFile),typeof metadata.bin==='string'?metadata.bin:metadata.bin['electron-builder']);const output=process.env.HASKAP_ELECTRON_OUTPUT?['--config.directories.output='+path.resolve(process.env.HASKAP_ELECTRON_OUTPUT)]:[];const config=[];if(target==='windows'){fs.writeFileSync(path.join(__dirname,'windows-builder.json'),JSON.stringify(windowsBuildConfig(),null,1)+'\n');config.push('--config','windows-builder.json');}run(process.execPath,[binary,...builderFlags(target,process.platform,arch),...config,...output,'--publish','never']);}
 }
 if(require.main===module)main();
-module.exports={options,macRuntimeTag,builderFlags};
+module.exports={options,macRuntimeTag,builderFlags,windowsBuildConfig};

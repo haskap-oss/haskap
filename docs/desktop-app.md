@@ -1,29 +1,28 @@
 # Desktop applications
 
-Haskap has one canonical frontend and backend source tree. The native Swift macOS app and shared Electron host embed that same workspace inside an application window. Users do not need to keep a browser tab or enter an IP address. Internal transport stays on the backend's checked loopback origin; account-provider links may open the system browser after confirmation.
+Haskap has one canonical frontend and backend source tree. The shared Electron host embeds that same workspace inside an application window on macOS, Windows and Linux. Users do not need to keep a browser tab or enter an IP address. Internal transport stays on the backend's checked loopback origin; account-provider links may open the system browser after confirmation.
 
 ## Platform capability, rather than a native-backend claim
 
 | Package | Desktop window | Agent execution |
 | --- | --- | --- |
-| macOS native Swift | AppKit + WebKit, built by `scripts/build_macos_app.py` | Private Lima VM running Linux at the Mac's architecture (Virtualization.framework); Linux confinement remains intact |
-| Windows shared host | Electron NSIS installer (x64 or arm64), Start Menu and desktop shortcuts | Existing local Docker Linux engine at the host's own architecture; its real kernel must pass Haskap's checks |
-| Linux shared host | Electron AppImage or Debian package (x64 or arm64), application icon/launcher | Native x86-64 or ARM64 Linux by default; compatible Landlock, seccomp and bubblewrap required |
-| macOS shared host (optional) | Electron DMG/ZIP | Same managed Lima adapter as the Swift app |
+| macOS | Electron DMG/ZIP (`Haskap.app`) with a Dock icon | Local Python API, no VM; native agent execution only when every same-user macOS isolation check passes at startup |
+| Windows | Electron NSIS installer (x64 or arm64), Start Menu and desktop shortcuts | Existing local Docker Linux engine at the host's own architecture; its real kernel must pass Haskap's checks |
+| Linux | Electron AppImage or Debian package (x64 or arm64), application icon/launcher | Native x86-64 or ARM64 Linux by default; compatible Landlock, seccomp and bubblewrap required |
 
-macOS and Windows do **not** implement native replacements for Linux Landlock, seccomp or bubblewrap. The explicitly authorized Linux-engine fallback supplies those capabilities. A userspace image of a different architecture than its kernel is insufficient: the Docker image is built with `--platform` set to the engine's own machine, an existing image for another architecture is refused until **Rebuild backend…**, and a Linux package running under emulation (an x64 package on an aarch64 kernel, or the reverse) refuses to start. Windows on ARM uses the arm64 package and its Docker engine's native arm64 Linux kernel; this path is built in CI but has not been run end to end on an ARM64 Windows machine. Docker Desktop/WSL compatibility is established by the actual sandbox probe, not assumed from a version number. A failed probe is an actionable prerequisite error; the app does not launch unsandboxed agents.
+Windows implements no native replacement for Linux Landlock, seccomp or bubblewrap: the explicitly authorized local Docker Linux engine supplies those capabilities. macOS replaces them with its own Seatbelt-based isolation, verified by a startup probe; the Mac app has no VM fallback. A userspace image of a different architecture than its kernel is insufficient: the Docker image is built with `--platform` set to the engine's own machine, an existing image for another architecture is refused until **Rebuild backend…**, and a Linux package running under emulation (an x64 package on an aarch64 kernel, or the reverse) refuses to start. Windows on ARM uses the arm64 package and its Docker engine's native arm64 Linux kernel; this path is built in CI but has not been run end to end on an ARM64 Windows machine. Docker Desktop/WSL compatibility is established by the actual sandbox probe, not assumed from a version number. A failed probe is an actionable prerequisite error; the app does not launch unsandboxed agents.
 
 The current Electron host/build configuration and pure policy tests can be checked on this computer. Windows/Linux installers must be built and runtime-tested on their respective OSes. CI packaging success alone does not verify owner enrollment, provider sign-in, VM/kernel confinement, attachments, downloads or complete agent runs on another OS. No foreign-OS runtime validation is claimed here.
 
 ## Start and stop deliberately
 
-Installation, packaging and opening the shared startup window do not start a backend. Choose **Start Haskap** to initialize/start it; first setup can download dependencies. There is no login item or scheduled auto-start. Existing data is preserved. When a source fingerprint reports an older container image, finish active work and choose **Backend → Rebuild backend…**. The app asks before stop/build/restart and preserves the data volume; normal startup never silently rebuilds a running backend. Closing the shared workspace window leaves existing backend work available; choose **Backend → Stop backend…** after finishing active work to release its resources. The Mac adapter also stops its private VM. Windows' shared Docker/WSL engine may remain active for other applications and must be stopped through its own controls when appropriate.
+Installation, packaging and opening the shared startup window do not start a backend. Choose **Start Haskap** to initialize/start it; first setup can download dependencies. There is no login item or scheduled auto-start. Existing data is preserved. When a source fingerprint reports an older container image, finish active work and choose **Backend → Rebuild backend…**. The app asks before stop/build/restart and preserves the data volume; normal startup never silently rebuilds a running backend. Closing the shared workspace window leaves existing backend work available; choose **Backend → Stop backend…** after finishing active work to release its resources. On the Mac the app stops the local API process it started; a Linux VM left by an earlier Haskap build is untouched. Windows' shared Docker/WSL engine may remain active for other applications and must be stopped through its own controls when appropriate.
 
 Leave the app installed and the runtime stopped when it is not needed. Do not delete a VM or Docker volume merely to stop it.
 
 ## Prerequisites and small-machine settings
 
-**macOS.** The shared source overlay in `desktop/macos/runtime` is also used by the native Swift builder. The managed new-VM defaults are 4 virtual CPUs, 4 GiB RAM and a 32 GiB sparse disk. Sparse capacity is a maximum allocation, not 32 GiB committed at installation; image/source downloads still consume actual disk. Existing VMs are not silently resized. The runtime requires the supported Lima and Python installation (`brew install lima python`) described by the Mac setup view. The VM uses Lima's `vz` type (Apple's Virtualization.framework) at the Mac's own architecture, aarch64 on Apple Silicon and x86-64 on Intel, with no CPU emulation. ARM64 Linux support is new and has not been verified end to end. An older x86-64 QEMU VM is refused with instructions to move it aside or delete it; it cannot be converted.
+**macOS.** No Homebrew, VM or container engine is needed: the app carries its own pinned Python 3.12 runtime with hash-locked packages (see [macos-electron.md](macos-electron.md)). macOS 13 or newer is required.
 
 **Windows.** Install Python 3.10+ and a local Docker engine configured for Linux containers; start that engine yourself before using Haskap. The host ignores Windows Store Python execution aliases. The Python adapter refuses remote Docker contexts/endpoints, checks that the daemon runs a native x86-64 or ARM64 Linux kernel, builds the image for that architecture from the digest-pinned `ubuntu:26.04` base, and probes the sandbox. The app never overwrites a global `.wslconfig` or another application's Docker settings.
 
@@ -44,7 +43,7 @@ The shared host uses the full installer by default, including available optional
 
 ## Build the shared host
 
-Use Node.js 22.18+ and Python 3.10+ on the target build OS, plus Git and that platform's packaging dependencies. The build pins Electron and electron-builder in `desktop/electron/package-lock.json`. The optional Electron Mac host requires macOS 13+; the native Swift app has its own source-declared minimum.
+Use Node.js 22.18+ and Python 3.10+ on the target build OS, plus Git and that platform's packaging dependencies. The build pins Electron and electron-builder in `desktop/electron/package-lock.json`. The Electron Mac host requires macOS 13+.
 
 ```sh
 cd desktop/electron

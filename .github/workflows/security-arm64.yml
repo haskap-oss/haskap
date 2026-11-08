@@ -3,10 +3,10 @@ name: Security suite on ARM64 and x86-64
 # network supervisor), at both architectures and in both places Haskap runs on Linux:
 # - native: a fresh ./setup.sh install on a GitHub Ubuntu runner (x86-64, and ARM64 on
 #   ubuntu-24.04-arm);
-# - desktop: inside the desktop app's backend image (desktop/macos/runtime/desktop/
+# - desktop: inside the desktop app's backend image (desktop/windows/backend/
 #   Dockerfile), built from the same source-only context and started with the same
-#   container options as the app (desktop/macos/runtime/scripts/desktop.py), as in the
-#   Mac app's native-architecture VM.
+#   container options as the app (desktop/windows/backend/desktop.py), as on the
+#   Windows Docker backend.
 # The x86-64 jobs are the control: a failure on ARM64 only is architecture-specific.
 # Nothing here weakens Haskap's own checks. The runner's Ubuntu restricts unprivileged
 # user namespaces through AppArmor; the sandbox needs them (as on any Linux install,
@@ -21,7 +21,7 @@ on:
       - 'tests/security/**'
       - 'tests/support/**'
       - 'scripts/run_tests.py'
-      - 'desktop/macos/runtime/**'
+      - 'desktop/windows/backend/**'
       - 'config/toolchains.yaml'
       - 'setup.sh'
       - 'requirements.lock'
@@ -33,7 +33,7 @@ on:
       - 'tests/security/**'
       - 'tests/support/**'
       - 'scripts/run_tests.py'
-      - 'desktop/macos/runtime/**'
+      - 'desktop/windows/backend/**'
       - 'config/toolchains.yaml'
       - 'setup.sh'
       - 'requirements.lock'
@@ -90,12 +90,12 @@ jobs:
           python3 - <<'EOF'
           import sys
           from pathlib import Path
-          sys.path.insert(0, "desktop/macos/runtime/scripts")
+          sys.path.insert(0, "desktop/windows/backend")
           import desktop
           desktop.build_context(Path("."), Path("/tmp/haskap-context.tar.gz"))
           EOF
           docker build --tag haskap-desktop-test \
-            --file desktop/macos/runtime/desktop/Dockerfile - < /tmp/haskap-context.tar.gz
+            --file desktop/windows/backend/Dockerfile - < /tmp/haskap-context.tar.gz
       - name: Security suite (desktop backend container)
         if: matrix.place == 'desktop'
         shell: bash

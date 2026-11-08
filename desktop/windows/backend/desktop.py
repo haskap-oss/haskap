@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run Haskap's Linux backend from macOS or Windows without exposing host files.
+"""Run Haskap's Linux backend on Windows without exposing host files.
 
 Only the Python standard library is needed on the host. The original Linux
-installer and sandbox run in a Linux VM at the host's own architecture; no native
-sandbox is bypassed.
+installer and sandbox run in the local Docker Linux engine (or Haskap's managed
+Windows VM) at the host's own architecture; no native sandbox is bypassed.
 """
 from __future__ import annotations
 
@@ -31,6 +31,10 @@ VOLUME = "haskap-desktop-data"
 DATA_PATH = "/home/haskap/haskap-data"
 MANAGED_LABEL = "org.haskap.desktop.managed"
 DEFAULT_PORT = 8765
+# The packaged app stages this file at <package-root>/scripts/desktop.py, so its
+# parent is the staged Haskap source the image is built from. The repository's
+# source of truth is desktop/windows/backend/desktop.py; main() refuses a root
+# that is not a Haskap source tree.
 ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINT = "/opt/haskap/desktop/entrypoint.py"
 GUEST_PYTHON = "/opt/haskap/.venv/bin/python"
@@ -133,17 +137,16 @@ ENGINE_PLATFORMS = {"x86_64": "linux/amd64", "amd64": "linux/amd64",
 
 
 class DockerBackend:
-    """A local Docker Desktop engine or Docker inside Haskap's isolated Lima VM."""
+    """The local Docker Desktop engine, or Docker inside Haskap's managed Windows VM."""
 
     def __init__(self, kind: str = "auto") -> None:
         if kind == "auto":
-            kind = "lima" if sys.platform == "darwin" else "docker"
-        if kind not in {"docker", "lima", "windows-vm"}:
+            kind = "docker"
+        if kind not in {"docker", "windows-vm"}:
             raise DesktopError(f"Unknown backend: {kind}")
         self.kind = kind
         self.platform: str | None = None
-        self.prefix = (["limactl", "shell", "haskap", "--", "sudo", "docker"]
-                       if kind == "lima" else ["docker"])
+        self.prefix = ["docker"]
         self.env = os.environ.copy()
         if kind == "windows-vm":
             config = self.env.get("HASKAP_WINDOWS_VM_SSH_CONFIG")
@@ -152,9 +155,6 @@ class DockerBackend:
                              "Haskap" / "vm" / "ssh_config")
             self.prefix = ["ssh", "-T", "-oBatchMode=yes", "-F", config,
                            "haskap-desktop", "sudo", "docker"]
-        if kind == "lima":
-            self.env.setdefault("LIMA_HOME", str(Path.home() / "Library" /
-                                               "Application Support" / "Haskap" / "lima"))
 
     def execute(self, args: list[str], *, capture: bool = False, check: bool = True,
                 timeout: float | None = None, stdin=None) -> subprocess.CompletedProcess:
@@ -168,8 +168,7 @@ class DockerBackend:
                                     capture_output=capture, text=True, timeout=timeout,
                                     check=False)
         except FileNotFoundError as exc:
-            tool = {"lima": "Lima (run ./setup-macos.sh)",
-                    "windows-vm": "the Haskap Windows VM (run setup-windows.ps1)",
+            tool = {"windows-vm": "the Haskap Windows VM (run setup-windows.ps1)",
                     "docker": "Docker Desktop"}[self.kind]
             raise DesktopError(f"Install and start {tool}, then try again.") from exc
         except subprocess.TimeoutExpired as exc:
@@ -210,8 +209,8 @@ class DockerBackend:
         if info.get("Architecture") not in ENGINE_PLATFORMS:
             raise DesktopError(
                 "The backend must be a real x86-64 or ARM64 Linux kernel. Container emulation "
-                "cannot provide Haskap's syscall sandbox. On a Mac use ./setup-macos.sh to create "
-                "its native Linux VM."
+                "cannot provide Haskap's syscall sandbox. Use the local Docker Linux engine "
+                "running at this computer's own architecture."
             )
         self.platform = ENGINE_PLATFORMS[info["Architecture"]]
         return info
@@ -282,8 +281,7 @@ class DockerBackend:
                 "The Linux VM cannot run Haskap's sandbox. It needs Landlock ABI 6+, seccomp "
                 "user notification and working bubblewrap. No agent execution was started.\n"
                 + json.dumps(report, indent=2)
-                + "\nmacOS: update/recreate the Haskap VM using the documented procedure. "
-                "Windows: use setup-windows.ps1's managed Ubuntu VM; stock WSL and Docker "
+                + "\nWindows: use setup-windows.ps1's managed Ubuntu VM; stock WSL and Docker "
                 "Desktop kernels may lack Landlock. Changing container permissions cannot add a kernel feature."
             )
         return report
@@ -491,7 +489,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("command", nargs="?", default="run",
                         choices=["run", "build", "doctor", "status", "stop", "logs", "link", "recover-owner",
                                  "claude-signin"])
-    parser.add_argument("--backend", choices=["auto", "docker", "lima", "windows-vm"], default="auto")
+    parser.add_argument("--backend", choices=["auto", "docker", "windows-vm"], default="auto")
     parser.add_argument("--port", type=validate_port, default=None,
                         help="local port (default 8765; existing containers retain their saved port)")
     parser.add_argument("--no-browser", action="store_true", help="print the address without opening a browser")
@@ -534,6 +532,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     backend = DockerBackend(args.backend)
     try:
+        if not (ROOT / "pyproject.toml").is_file() or not (ROOT / "harness").is_dir():
+            raise DesktopError("Run scripts/desktop.py from the Haskap package root (the staged "
+                               "source tree the app ships), not from the repository checkout.")
         info = backend.check_daemon()
         command = args.command
         if command == "run" or (command == "doctor" and not args.rebuild):

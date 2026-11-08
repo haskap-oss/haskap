@@ -37,6 +37,7 @@
       "runtime.cjs",
       "local_backend.cjs",
       "runtime_manifest.cjs",
+      "backends/*.cjs",
       "startup/**/*",
       "package.json",
       "build/icon.png"
@@ -52,21 +53,6 @@
     ],
     "afterPack": "./after_pack.cjs",
     "artifactName": "Haskap-${version}-${os}-${arch}.${ext}",
-    "win": {
-      "target": [
-        "nsis"
-      ],
-      "icon": "build/icon.ico"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Haskap",
-      "deleteAppDataOnUninstall": false
-    },
     "linux": {
       "target": [
         "AppImage",

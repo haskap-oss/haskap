@@ -9,8 +9,11 @@
 // or a path this module verified itself; nothing the renderer sends ever reaches it.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),{spawn}=require('node:child_process');
 
-// The container's sign-in on the Docker path (Windows): claude_signin.DESKTOP_CONTAINER and DESKTOP_SIGNIN.
-const DOCKER_COMMAND='docker exec -it haskap-desktop /opt/haskap/.venv/bin/python /opt/haskap/desktop/entrypoint.py claude-signin';
+// The Windows pieces (Docker sign-in command, console script, unsafe-path check) live in
+// backends/windows.cjs and are re-exported here so callers and tests keep one surface.
+const windowsBackend=require('./backends/windows.cjs');
+// The container's sign-in on the Docker path: claude_signin.DESKTOP_CONTAINER and DESKTOP_SIGNIN.
+const DOCKER_COMMAND=windowsBackend.DOCKER_COMMAND;
 // The no-VM Mac path: the official CLI, as native_claude.py finds and verifies it (these
 // candidate paths, in this order, and these published sha256 values; tests keep them equal).
 const MAC_CANDIDATES=['.local/bin/claude','/opt/homebrew/bin/claude','/usr/local/bin/claude'];
@@ -52,14 +55,10 @@ function macScript(binary,directory){
     `${shellQuote(binary)} ${MAC_ARGS}`,'status=$?',
     'echo; echo "Finished (exit $status). You can close this window and return to Haskap."','exit "$status"',''].join('\n');
 }
-const WINDOWS_UNSAFE=/["%^&|<>!\r\n\0]/;
-function windowsScript(){
-  return['@echo off','title Haskap: sign in to Claude',
-    'echo Haskap: signing in to Claude with Claude Code'+"'s own sign-in, inside Haskap's container.",
-    "echo Paste the code Anthropic's page shows at Claude Code's prompt here, not into Haskap.",'echo.',
-    DOCKER_COMMAND,'echo.','echo Finished. You can close this window and return to Haskap.','pause',
-    '(goto) 2>nul & rmdir /s /q "%~dp0."',''].join('\r\n');
-}
+// The Windows console script is fixed text from backends/windows.cjs; this module
+// only refuses paths a command script cannot carry safely.
+const WINDOWS_UNSAFE=windowsBackend.WINDOWS_UNSAFE;
+const windowsScript=windowsBackend.windowsSignInScript;
 
 // What would be written for this host: {kind,file,content,mode} or null when this host has no such item.
 async function plan({platform=process.platform,backend,directory,dataHome=null,macBinary=()=>macClaudeBinary({dataHome})}={}){

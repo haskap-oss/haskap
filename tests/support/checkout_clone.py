@@ -23,7 +23,7 @@ VENDORED = ("vendor/openhands-sdk/openhands-sdk", "vendor/openhands-sdk/openhand
 # What a checkout that is not a git work tree (the desktop app's backend image, built from
 # a source-only context without .git) holds that is not part of its tree: made by setup,
 # by a run or by tools. Mirrors the image context's own exclusions
-# (desktop/macos/runtime/scripts/desktop.py, EXCLUDED_PARTS).
+# (desktop/windows/backend/desktop.py, EXCLUDED_PARTS).
 UNTRACKED_PARTS = frozenset({
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache",
     ".mypy_cache", "haskap-data", "dist", ".DS_Store"})

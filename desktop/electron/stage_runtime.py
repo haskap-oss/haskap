@@ -13,8 +13,8 @@ any Python 3.10+ can run it; downloads go through macOS's curl (system trust sto
 from __future__ import annotations
 
 from pathlib import Path
+import fnmatch
 import hashlib
-import importlib.util
 import json
 import os
 import platform
@@ -51,18 +51,89 @@ def verify_frontend(destination: Path, source: Path = ROOT) -> dict:
     return {'files': len(files), 'sha256': digest.hexdigest(), 'canonicalLinuxBytes': True}
 
 
+# Source staging for every desktop package: tracked, nonignored files only;
+# credential-like files are refused, generated trees and the separately shipped
+# developer implementations are excluded. (Previously scripts/build_macos_app.py,
+# the retired Swift bundle builder.)
+SKIP_PARTS = {'.git', '.venv', 'venv', 'node_modules', '__pycache__', '.pytest_cache',
+              '.ruff_cache', '.mypy_cache', '.DS_Store', 'dist', 'outputs', 'haskap-data',
+              '.dev-state', '.demo', '.scratch', '.ssh', '.aws', '.azure', '.kube', '.gnupg'}
+PRIVATE = ('.env', '.env.*', '*.key', '*.pem', '*.p12', '*.pfx', '*id_rsa*', '*id_ed25519*',
+           '.netrc', '.npmrc', '.pypirc', '.git-credentials', 'credentials.json', 'secrets.yaml')
+
+
+def source_files(root: Path = ROOT) -> list[Path]:
+    """Collect tracked and nonignored source only; refuse credential-like files."""
+    names = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z', '--cached',
+                                     '--others', '--exclude-standard']).decode().split('\0')
+    result = []
+    for name in sorted(set(names)):
+        if not name:
+            continue
+        relative = Path(name)
+        # Developer implementations ship separately; tests and their isolated runner stay.
+        if relative.parts and relative.parts[0] == 'dev':
+            continue
+        if relative.is_absolute() or '..' in relative.parts:
+            raise ValueError('Source path leaves checkout: ' + name)
+        if set(relative.parts) & SKIP_PARTS or relative.suffix in {'.pyc', '.pyo', '.zip', '.dmg', '.log'}:
+            continue
+        if relative.name not in {'.env.example', '.env.sample'} and any(fnmatch.fnmatch(relative.name, pattern) for pattern in PRIVATE):
+            raise ValueError('Refusing credential-like source file: ' + name)
+        source = root / relative
+        if source.is_symlink():
+            raise ValueError('Desktop source may not contain symlinks: ' + name)
+        if source.is_file():
+            result.append(relative)
+    return result
+
+
+# The Windows execution backend's source of truth is desktop/windows/backend;
+# the package layout the backend expects is unchanged: scripts/desktop.py and
+# desktop/{Dockerfile,entrypoint.py} (the container bakes entrypoint.py at
+# /opt/haskap/desktop/entrypoint.py). The staged copy is what runs and builds,
+# so the repository folder can follow the desktop/windows organization.
+BACKEND_STAGING = (('desktop/windows/backend/desktop.py', 'scripts/desktop.py'),
+                   ('desktop/windows/backend/Dockerfile', 'desktop/Dockerfile'),
+                   ('desktop/windows/backend/entrypoint.py', 'desktop/entrypoint.py'))
+
+
+def stage_source(destination: Path, root: Path = ROOT) -> int:
+    """Stage the canonical checkout plus the backend files; record a revision digest."""
+    files = source_files(root)
+    for relative in files:
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / relative, target)
+        shutil.copymode(root / relative, target)
+    for source_name, target_name in BACKEND_STAGING:
+        source = root / source_name
+        if not source.is_file():
+            raise ValueError('Missing the Windows backend file: ' + source_name)
+        target = destination / target_name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        shutil.copymode(source, target)
+    fingerprint = hashlib.sha256()
+    for item in sorted(destination.rglob('*')):
+        if item.is_file():
+            fingerprint.update(item.relative_to(destination).as_posix().encode() + b'\0')
+            fingerprint.update(hashlib.sha256(item.read_bytes()).digest())
+    digest = fingerprint.hexdigest()
+    (destination / 'desktop/package-revision.txt').write_text(digest + '\n')
+    dockerfile = destination / 'desktop/Dockerfile'
+    dockerfile.write_text(dockerfile.read_text() + '\nLABEL org.haskap.desktop.source="' + digest + '"\n')
+    return len(files)
+
+
 def stage(destination: Path = DEFAULT) -> dict:
     destination = destination.resolve()
     if destination.exists():
         raise ValueError('Staging directory exists; remove only generated desktop/electron/staged before rebuilding.')
-    spec = importlib.util.spec_from_file_location('haskap_mac_builder', ROOT / 'scripts/build_macos_app.py')
-    builder = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(builder)
     destination.mkdir(parents=True)
     try:
-        count = builder.stage_source(destination)
-        # stage_source packages the same current frontend/backend and the
-        # reviewed source-only Mac compatibility overlay; no compiled host.
+        count = stage_source(destination)
+        # stage_source packages the same current frontend/backend; no compiled host.
         fingerprint = hashlib.sha256()
         for source in sorted(destination.rglob('*')):
             if source.is_file():

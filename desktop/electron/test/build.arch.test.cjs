@@ -1,10 +1,11 @@
 'use strict';
 // Windows/Linux packages ship for x64 and arm64 with the same targets; macOS is unchanged.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {options,builderFlags}=require('../build.cjs');const pkg=require('../package.json');
+const {options,builderFlags,windowsBuildConfig}=require('../build.cjs');const pkg=require('../package.json');
 test('Windows/Linux targets leave the architecture to the per-runner flag; macOS keeps its targets',()=>{
   // A config arch list would make every runner build every architecture (cross-built).
-  assert.deepEqual(pkg.build.win.target,['nsis']);
+  // Windows packaging lives in desktop/windows/installer.json; the merged config carries it.
+  assert.deepEqual(windowsBuildConfig().win.target,['nsis']);
   assert.deepEqual(pkg.build.linux.target,['AppImage','deb']);
   assert.deepEqual(pkg.build.mac.target,['dmg','zip']);
   assert(pkg.build.artifactName.includes('${arch}'),'artifact names must differ per architecture');

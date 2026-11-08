@@ -172,13 +172,11 @@ def test_the_app_port_is_checked(auth):
 # ---------------------------------------------------------------- Claude
 
 # In the desktop container the command is one for the person's own computer: Docker by
-# default, the Mac's Lima VM or the Windows VM by the engine the launcher recorded; each runs
+# default, or the managed Windows VM by the engine the launcher recorded; each runs
 # the container's claude-signin command with an attached terminal, and the page says where.
 @pytest.mark.parametrize("engine, starts", [
     ("", "docker exec -it haskap-desktop "),
     ("docker", "docker exec -it haskap-desktop "),
-    ("lima", ('LIMA_HOME="$HOME/Library/Application Support/Haskap/lima" limactl shell haskap -- '
-              "sudo docker exec -it haskap-desktop ")),
     ("windows-vm", ('ssh -t -F "$env:LOCALAPPDATA\\Haskap\\vm\\ssh_config" haskap-desktop '
                     "sudo docker exec -it haskap-desktop ")),
 ])
@@ -228,7 +226,7 @@ def test_claude_terminal_command_on_the_native_mac_runtime_uses_the_default_sign
 
 def _runtime():
     spec = importlib.util.spec_from_file_location(
-        "haskap_desktop_runtime_signin", ROOT / "desktop/macos/runtime/scripts/desktop.py")
+        "haskap_desktop_runtime_signin", ROOT / "desktop/windows/backend/desktop.py")
     runtime = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runtime)
     return runtime
@@ -236,7 +234,7 @@ def _runtime():
 
 def _entrypoint():
     spec = importlib.util.spec_from_file_location(
-        "haskap_desktop_entrypoint_signin", ROOT / "desktop/macos/runtime/desktop/entrypoint.py")
+        "haskap_desktop_entrypoint_signin", ROOT / "desktop/windows/backend/entrypoint.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -244,7 +242,7 @@ def _entrypoint():
 
 # The container records which engine reaches it, so the backend can show a command that
 # works from the person's computer; nothing else about the container changes.
-@pytest.mark.parametrize("kind", ["docker", "lima", "windows-vm"])
+@pytest.mark.parametrize("kind", ["docker", "windows-vm"])
 def test_the_container_records_its_engine(kind):
     runtime = _runtime()
     args = runtime.DockerBackend(kind).run_arguments(8765)
@@ -259,7 +257,6 @@ def test_the_container_records_its_engine(kind):
 # Without a terminal it refuses and starts nothing.
 @pytest.mark.parametrize("kind, head", [
     ("docker", ["docker"]),
-    ("lima", ["limactl", "shell", "haskap", "--", "sudo", "docker"]),
     ("windows-vm", ["ssh", "-t"]),
 ])
 def test_the_launchers_claude_signin_attaches_a_terminal(monkeypatch, kind, head):

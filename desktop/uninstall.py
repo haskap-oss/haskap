@@ -107,7 +107,7 @@ def make_plan(*, mode: str, platform: str | None = None, home: Path | None = Non
                 _existing(plan, home / relative)
         if include_vm and (lima / 'haskap').exists():
             plan.vm = safe_path(lima / 'haskap')
-        plan.warnings.append('Lima VMs, moved-aside VMs and VM caches are retained unless an owned VM is explicitly selected and confirmed.')
+        plan.warnings.append('A Linux VM left by an earlier Haskap build is retained unless an owned, verifiably stopped VM is explicitly selected and confirmed.')
     elif platform.startswith('linux'):
         if app is not None:
             app = safe_path(app)
@@ -182,7 +182,7 @@ def verify_vm(plan: Plan, *, run=subprocess.run) -> None:
     try:
         marker = json.loads(safe_path(plan.vm / VM_MARKER).read_text())
     except (OSError, ValueError) as exc:
-        raise UninstallError('The VM has no Haskap ownership marker. It is retained; review it in Lima separately.') from exc
+        raise UninstallError('The VM has no Haskap ownership marker. It is retained; review it with Lima separately.') from exc
     if marker != {'app_id': APP_ID, 'instance': 'haskap'}:
         raise UninstallError('The VM ownership marker does not identify Haskap; it is retained.')
     env = {**os.environ, 'LIMA_HOME': str(plan.vm.parent)}
