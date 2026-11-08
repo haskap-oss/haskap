@@ -98,8 +98,11 @@ login or merely because the app opens. Builds are development packages without r
 Windows/Linux packages still require their own OS validation.
 
 Desktop controls include New Conversation (⌘N / Ctrl+N) and Settings (⌘, / Ctrl+,)
-through native application menus. The Mac Electron app closes its owned local
-API process on Quit, without touching the retained VM. Its renderer uses the
+through native application menus. **Backend → Open workspace in browser** opens the
+same workspace in the default browser (its own sign-in); **Copy workspace address**
+is beside it, and Settings → System offers the same opening behind a desktop app.
+The Mac Electron app closes its owned local
+API process on Quit, without touching a retained leftover VM from an earlier build. Its renderer uses the
 canonical Haskap interface and all its existing appearance and layout controls.
 
 ## Install

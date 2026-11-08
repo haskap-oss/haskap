@@ -8,6 +8,19 @@ function startupURL(raw){try{const url=new URL(raw);return url.protocol==='haska
 function backendNavigation(raw,origin){const url=backendURL(raw);return Boolean(url&&url.origin===origin);}
 function backendResource(raw,origin){if(backendNavigation(raw,origin))return true;if(typeof raw==='string'&&raw.startsWith('blob:'))return backendNavigation(raw.slice(5),origin);return typeof raw==='string'&&raw.startsWith('data:');}
 function externalURL(raw){try{const url=new URL(raw);return url.protocol==='https:'&&!url.username&&!url.password?url:null;}catch{return null;}}
+// Application actions the workspace page may request: exactly these URLs and nothing
+// else (haskap://app/open-browser now; removal joins in its own change). The action
+// runs in the host process, never the renderer; the page controls nothing but the
+// fixed action name. Direct navigation to these addresses is refused by the haskap
+// protocol handler, so only a deliberate window.open from the page reaches them.
+function appAction(raw){
+  try{
+    const url=new URL(raw);
+    if(url.protocol!=='haskap:'||url.hostname!=='app'||url.username||url.password||url.hash)return null;
+    if(url.pathname==='/open-browser'&&!url.search)return{name:'open-browser'};
+  }catch{}
+  return null;
+}
 function redact(text){return String(text).replace(/(#(?:setup|token|grant)=)[^\s]+/gi,'$1[private]').replace(/([?&](?:token|access_token|code|password)=)[^\s&]+/gi,'$1[private]');}
 function bootLink(text){const candidates=String(text).match(/http:\/\/127\.0\.0\.1:\d+(?:\/[^\s<>"']*)?/g)||[];for(const raw of candidates.reverse()){const value=/^http:\/\/127\.0\.0\.1:\d+$/.test(raw)?raw+'/':raw;const url=backendURL(value);if(url&&url.pathname==='/'&&!url.search)return url.href;}return null;}
 // Fixed scripts use existing UI controls, never a renderer bridge or backend command.
@@ -26,4 +39,4 @@ const WORKSPACE_COMMAND_SCRIPTS=Object.freeze({
 function workspaceCommandScript(command){return Object.hasOwn(WORKSPACE_COMMAND_SCRIPTS,command)?WORKSPACE_COMMAND_SCRIPTS[command]:null;}
 // backgroundThrottling is Electron's default, stated so a hidden or minimised window keeps Chromium's timer throttling.
 const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false,backgroundThrottling:true});
-module.exports={STARTUP,backendURL,startupURL,backendNavigation,backendResource,externalURL,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};
+module.exports={STARTUP,backendURL,startupURL,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};

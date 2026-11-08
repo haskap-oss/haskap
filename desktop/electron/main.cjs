@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell}=require('electron');
+const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell,clipboard}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
 const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'haskap',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
@@ -18,7 +18,7 @@ function guardWindow(window,session,origin=null){
   window.webContents.on('will-navigate',(event,url)=>{if(!allowed(event.url||url)){event.preventDefault();void openExternal(event.url||url);}});
   window.webContents.on('will-frame-navigate',(event,details)=>{const url=typeof details==='string'?details:(details?.url||event.url);if(!allowed(url))event.preventDefault();});
   window.webContents.on('will-redirect',(event,url)=>{if(!allowed(event.url||url))event.preventDefault();});
-  window.webContents.setWindowOpenHandler(({url})=>{if(origin&&policy.backendNavigation(url,origin)){void window.loadURL(url);}else void openExternal(url);return{action:'deny'};});
+  window.webContents.setWindowOpenHandler(({url})=>{const action=policy.appAction(url);if(action){void runAppAction(action);return{action:'deny'};}if(origin&&policy.backendNavigation(url,origin)){void window.loadURL(url);}else void openExternal(url);return{action:'deny'};});
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
   session.setPermissionRequestHandler((contents,permission,callback,details)=>callback(Boolean(origin&&permission==='clipboard-sanitized-write'&&policy.backendNavigation(details.requestingUrl||contents.getURL(),origin))));
   session.setPermissionCheckHandler((contents,permission,requestingOrigin)=>Boolean(origin&&permission==='clipboard-sanitized-write'&&policy.backendNavigation(requestingOrigin+'/',origin)));
@@ -34,18 +34,33 @@ async function runWorkspaceCommand(command){
 }
 // Opens the person's own terminal on Claude Code's sign-in (signin.cjs: fixed command, verified binary; nothing from a page).
 async function claudeSignInInTerminal(){try{await signin.openTerminal({backend,dataHome});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Could not open the Claude sign-in terminal',detail:policy.redact(String(error.message||error)),buttons:['OK']});}}
+// The workspace's own loopback origin is trusted (policy.backendURL already refuses
+// anything but 127.0.0.1), so it opens in the system browser without the external-link
+// confirmation. The browser keeps its own session and signs in as the owner.
+async function openWorkspaceInBrowser(){
+  if(!allowedOrigin){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'info',message:'Start Haskap first',detail:'The workspace address exists once the backend has started.',buttons:['OK']});return;}
+  await shell.openExternal(allowedOrigin);
+}
+// A fixed application action requested by the page through a policy-validated
+// haskap://app address (never renderer data beyond the fixed action name).
+async function runAppAction(action){
+  try{
+    if(action.name==='open-browser')return await openWorkspaceInBrowser();
+  }catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Haskap could not perform this action',detail:policy.redact(String(error.message||error)),buttons:['OK']});}
+}
+function copyWorkspaceAddress(){if(allowedOrigin&&clipboard)clipboard.writeText(allowedOrigin);}
 function updateApplicationMenu(){
   const workspaceItem=(id,label,command,accelerator)=>({id,label,enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
   const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');
   const file={label:'File',submenu:[workspaceItem('workspace-new','New conversation','newConversation','CmdOrCtrl+N'),workspaceItem('workspace-home','Home','home'),...(process.platform==='darwin'?[]:[{type:'separator'},settings()]),{type:'separator'},{role:'close'},...(process.platform==='darwin'?[]:[{role:'quit'}])]};
-  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
+  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Open workspace in browser',enabled:Boolean(allowedOrigin)&&!busy,click:()=>void runAppAction({name:'open-browser'})},{label:'Copy workspace address',enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
   const macApp={label:'Haskap',submenu:[{role:'about'},{type:'separator'},settings(),{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]};
   const view={label:'View',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'}]};
   const account={label:'Account',submenu:[{id:'claude-signin-terminal',label:'Sign in to Claude in Terminal…',click:()=>void claudeSignInInTerminal()}]};
   Menu.setApplicationMenu(Menu.buildFromTemplate([...(process.platform==='darwin'?[macApp]:[]),file,{role:'editMenu'},view,...(signin.available(process.platform,backend)?[account]:[]),backendMenu,{role:'windowMenu'}]));
 }
 function createStartup(){if(startup&&!startup.isDestroyed()){startup.show();return;}startup=new BrowserWindow({title:'Haskap',width:980,height:760,minWidth:620,minHeight:520,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,spellcheck:false,preload:path.join(__dirname,'startup','preload.cjs')}});guardWindow(startup,startup.webContents.session);startup.webContents.on('did-finish-load',()=>startup.webContents.send('haskap:status',{message:currentStatus,busy,log:logTail,requirements}));void startup.loadURL(policy.STARTUP);startup.on('closed',()=>{startup=null;updateApplicationMenu();});}
-function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)throw Error('The managed backend returned an invalid workspace address.');allowedOrigin=parsed.origin;
+function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)throw Error('The managed backend returned an invalid workspace address.');allowedOrigin=parsed.origin;updateApplicationMenu();
   if(workspace&&!workspace.isDestroyed()){void workspace.loadURL(url);workspace.show();return;}
   workspace=new BrowserWindow({title:'Haskap',width:1320,height:900,minWidth:720,minHeight:540,show:false,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,partition:'persist:haskap-workspace'}});
   guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',updateApplicationMenu);workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('The local workspace stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);

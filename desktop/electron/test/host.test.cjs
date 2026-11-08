@@ -1,15 +1,15 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{EventEmitter}=require('node:events');
 async function hostFixture(launch=async()=> 'http://127.0.0.1:8765/#setup=private',{platform=process.platform,backend='docker',signinOpen=async()=>({})}={}){
- const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],ui={authenticated:true,modal:false,loaded:true};let menu,stopCalls=0,quits=0;
+ const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],openedExternally=[],ui={authenticated:true,modal:false,loaded:true};let menu,stopCalls=0,quits=0;
  const controls=Object.fromEntries(['#newchat','#nav-settings','#brand-home'].map(selector=>[selector,{disabled:false,getAttribute:()=>null,closest:()=>null,click:()=>clicks.push(selector)}]));
  const document={querySelector:selector=>selector==='.app'?(ui.loaded?{inert:!ui.authenticated,hasAttribute:()=>false}:null):selector==='.modal'?(ui.modal?{}:null):controls[selector]||null};
- class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},on(){}};this.webContents.send=(channel,value)=>messages.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.executeJavaScript=async script=>{scripts.push(script);return vm.runInNewContext(script,{document});};this.webContents.setWindowOpenHandler=()=>{};windows.push(this);}isDestroyed(){return false;}loadURL(url){this.url=url;return Promise.resolve();}show(){}focus(){}close(){this.emit('closed');}}
+ class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},on(){}};this.webContents.send=(channel,value)=>messages.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.executeJavaScript=async script=>{scripts.push(script);return vm.runInNewContext(script,{document});};this.webContents.setWindowOpenHandler=fn=>{this._openHandler=fn;};windows.push(this);}isDestroyed(){return false;}loadURL(url){this.url=url;return Promise.resolve();}show(){}focus(){}close(){this.emit('closed');}}
  const app=new EventEmitter();Object.assign(app,{isPackaged:false,getPath:()=>'/tmp/haskap-policy-test',requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){quits++;}});
- const electron={app,BrowserWindow:Window,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{throw Error('No external link should open');}}};
+ const electron={app,BrowserWindow:Window,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async url=>{openedExternally.push(url);throw Error('No external link should open');}}};
  const runtime={backendFor:()=>backend,stopLocal:async()=>{stopCalls++;},prepareRoot:()=>'/packaged/source',launch:async(root,action,options)=>{launches.push({root,action});return launch(root,action,options);}};
  const main=path.join(__dirname,'../main.cjs');const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?require('../policy.cjs'):name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:signinOpen}:require(name),__dirname:path.dirname(main),process:{platform,env:process.env,resourcesPath:process.resourcesPath},URL,Response,console};vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await Promise.resolve();await Promise.resolve();
- return{windows,handlers,launches,messages,scripts,clicks,ui,app,get stopCalls(){return stopCalls;},get quits(){return quits;},get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
+ return{windows,handlers,launches,messages,scripts,clicks,ui,app,openedExternally,get stopCalls(){return stopCalls;},get quits(){return quits;},get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
 }
 test('opening app creates startup only; explicit trusted Start creates isolated workspace',async()=>{
  const host=await hostFixture(),{windows,launches,handlers}=host;
@@ -31,6 +31,7 @@ test('completed diagnostic keeps its result rather than the generic startup mess
 });
 
 function findMenuItem(menu,id){for(const item of menu){if(item.id===id)return item;const child=item.submenu&&findMenuItem(item.submenu,id);if(child)return child;}return null;}
+
 test('Mac no-VM quit stops only its owned local process and never launches a backend',async()=>{
  const host=await hostFixture(undefined,{platform:'darwin',backend:'native-macos'});let prevented=0;
  host.app.emit('before-quit',{preventDefault(){prevented++;}});await new Promise(resolve=>setImmediate(resolve));
@@ -55,6 +56,32 @@ test('idle footprint: startup window is released once the workspace shows; no po
  assert.equal(startup.options.webPreferences.spellcheck,false);assert.equal(workspace.options.webPreferences.backgroundThrottling,true);assert(!Object.hasOwn(workspace.options.webPreferences,'offscreen'));
  let closed=false;startup.on('closed',()=>{closed=true;});workspace.emit('ready-to-show');assert.equal(closed,true);
  for(const file of ['main.cjs','runtime.cjs','local_backend.cjs','policy.cjs']){const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');assert(!/setInterval\(/.test(source),file+' polls');assert(!/backgroundThrottling:\s*false|disable-renderer-backgrounding|disable-background-timer-throttling|disable-backgrounding-occluded-windows/.test(source),file+' disables background throttling');}
+});
+
+test('Open in browser: disabled before start, enabled after, and page actions dispatch in the host',async()=>{
+  const host=await hostFixture();
+  const before=host.menu.find(item=>item.label==='Backend').submenu.find(item=>item.label==='Open workspace in browser');
+  assert.equal(before.enabled,false,'no workspace address before the backend starts');
+  await host.start();
+  const backend=host.menu.find(item=>item.label==='Backend');
+  const open=backend.submenu.find(item=>item.label==='Open workspace in browser');
+  const copy=backend.submenu.find(item=>item.label==='Copy workspace address');
+  assert.equal(open.enabled,true);assert.equal(copy.enabled,true);
+  // The workspace window's open handler turns the fixed page action into a host
+  // action: denied as a window, and the trusted loopback origin is what opens.
+  // The workspace window's open handler turns the fixed page action into a host
+  // action: denied as a window, and the trusted loopback origin is what opens.
+  const handler=host.windows[1]._openHandler;
+  assert.equal(handler({url:'haskap://app/open-browser'}).action,'deny');
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(host.openedExternally,['http://127.0.0.1:8765']);
+  // An unknown haskap:// address is still never a window and never external https.
+  assert.equal(handler({url:'haskap://app/unknown'}).action,'deny');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(host.openedExternally.length,1);
+  // The menu item opens the same trusted origin.
+  await open.click();await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(host.openedExternally,['http://127.0.0.1:8765','http://127.0.0.1:8765']);
 });
 
 test('Account menu: Sign in to Claude in Terminal appears only on the Mac native and Windows Docker hosts and opens only the fixed terminal',async()=>{

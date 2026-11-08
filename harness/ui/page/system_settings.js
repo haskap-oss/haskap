@@ -39,6 +39,19 @@ async function drawSystemSettings(page) {
   quick.onclick = () => start('quick');
   full.onclick = () => { if (confirm('Run the complete offline test suite with one worker? Finish agent work first. It can use significant memory and disk space for up to 30 minutes.')) start('full'); };
   await read();
+  // The desktop app's own "open as a link": the same workspace at its local address
+  // in the default browser (Backend > Open workspace in browser does the same).
+  try {
+    const meta = await api('/api/meta');
+    if (meta && meta.desktop_host) {
+      const open = el('section', 'pcard'); open.id = 'system-open-browser';
+      open.append(el('h3', null, 'Open in your browser'),
+        el('p', 'dim', 'Open this same workspace at its local address in your default browser. The browser keeps its own sign-in: use your owner email address there.'));
+      const button = el('button', null, 'Open workspace in browser'); button.type = 'button'; button.id = 'system-open-browser-button';
+      button.onclick = () => window.open('haskap://app/open-browser', '_blank');
+      open.append(button); page.append(open);
+    }
+  } catch (_) { /* not behind a desktop app, or meta unavailable: no card */ }
   const removal = el('section', 'pcard'); removal.id = 'system-removal';
   removal.append(el('h3', null, 'Remove Haskap'), el('p', 'dim', 'Download the removal helper, quit Haskap and stop its backend, then run it on your computer. It asks for confirmation before removing anything. Source checkouts, custom data folders and shared tools are kept.'));
   const actions = el('div', 'row'), instructions = el('div'); instructions.hidden = true;
