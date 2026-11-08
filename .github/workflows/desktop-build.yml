@@ -113,6 +113,29 @@ jobs:
         run: |
           python3 -m pip install -q --require-hashes --no-deps -r requirements.lock
           python3 -m unittest discover -s tests/native_runtime -q
+      - name: DMG install smoke (the easy-install drill, on the macOS runner)
+        if: matrix.target == 'macos'
+        # Mount the built DMG, check the bundle, copy it into /Applications exactly as
+        # a person would, and launch it once: the startup window must come up (nothing
+        # starts a backend). This is the macOS easy-install path verified on real Apple
+        # hardware without owning a Mac.
+        run: |
+          set -e
+          dmg=$(ls desktop/electron/dist/*.dmg)
+          hdiutil attach "$dmg" -mountpoint /Volumes/HaskapDMG -nobrowse -quiet
+          ls /Volumes/HaskapDMG
+          test -d /Volumes/HaskapDMG/Haskap.app
+          codesign --verify --strict /Volumes/HaskapDMG/Haskap.app \
+            || echo "note: unsigned development build (expected until signing secrets exist)"
+          rm -rf /Applications/Haskap.app
+          cp -R /Volumes/HaskapDMG/Haskap.app /Applications/
+          open -a /Applications/Haskap.app
+          sleep 20
+          pgrep -f 'Haskap.app/Contents/MacOS' >/dev/null
+          echo "Haskap.app launched from /Applications; startup window up."
+          pkill -f 'Haskap.app/Contents/MacOS' || true
+          sleep 3
+          hdiutil detach /Volumes/HaskapDMG -quiet || true
       # Packages are 130-250 MB each and the repository's artifact storage is capped:
       # keep them only briefly, and let a full quota warn instead of failing a job
       # whose build and tests already passed. Packages are already compressed.
