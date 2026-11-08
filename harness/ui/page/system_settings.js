@@ -39,41 +39,58 @@ async function drawSystemSettings(page) {
   quick.onclick = () => start('quick');
   full.onclick = () => { if (confirm('Run the complete offline test suite with one worker? Finish agent work first. It can use significant memory and disk space for up to 30 minutes.')) start('full'); };
   await read();
+  // Which desktop host serves this page, if any ("" on a source checkout).
+  let desktopHost = '';
+  try { const meta = await api('/api/meta'); desktopHost = String((meta && meta.desktop_host) || ''); } catch (_) { }
   // The desktop app's own "open as a link": the same workspace at its local address
   // in the default browser (Backend > Open workspace in browser does the same).
-  try {
-    const meta = await api('/api/meta');
-    if (meta && meta.desktop_host) {
-      const open = el('section', 'pcard'); open.id = 'system-open-browser';
-      open.append(el('h3', null, 'Open in your browser'),
-        el('p', 'dim', 'Open this same workspace at its local address in your default browser. The browser keeps its own sign-in: use your owner email address there.'));
-      const button = el('button', null, 'Open workspace in browser'); button.type = 'button'; button.id = 'system-open-browser-button';
-      button.onclick = () => window.open('haskap://app/open-browser', '_blank');
-      open.append(button); page.append(open);
-    }
-  } catch (_) { /* not behind a desktop app, or meta unavailable: no card */ }
-  const removal = el('section', 'pcard'); removal.id = 'system-removal';
-  removal.append(el('h3', null, 'Remove Haskap'), el('p', 'dim', 'Download the removal helper, quit Haskap and stop its backend, then run it on your computer. It asks for confirmation before removing anything. Source checkouts, custom data folders and shared tools are kept.'));
-  const actions = el('div', 'row'), instructions = el('div'); instructions.hidden = true;
-  for (const [mode, label] of [['app','Remove app · keep data'], ['all','Remove app and local data']]) {
-    const button = el('button', 'ghost', label); button.type = 'button'; button.id = 'system-remove-' + mode;
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        const data = await post('/api/system/removal-helper', {});
-        if (!data.source) throw Error(data.error || 'Could not download the removal helper.');
-        const blob = new Blob([data.source], {type:'text/x-python;charset=utf-8'});
-        const url = URL.createObjectURL(blob), link = el('a'); link.href = url; link.download = 'haskap-uninstall.py';
-        document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-        instructions.replaceChildren(el('p', null, 'After quitting Haskap and stopping its backend, run the downloaded helper in Terminal or PowerShell:'));
-        instructions.append(el('pre', null, 'python3 ~/Downloads/haskap-uninstall.py --mode ' + mode + '\n# Windows: py "$HOME/Downloads/haskap-uninstall.py" --mode ' + mode));
-        instructions.append(el('p', 'dim', 'The first command only previews the removal plan. Add --execute to proceed after reviewing it. The stopped VM is kept unless you separately opt into VM deletion.'));
-        instructions.append(el('p', 'dim', mode === 'all' ? 'Local data removal also needs the exact confirmation requested by the helper. Back up conversations and credentials you want to keep first.' : 'Your conversations, settings and stopped VM are preserved.'));
-        instructions.hidden = false;
-      } catch (error) {instructions.textContent = error.message || 'Could not download the helper. Try again.'; instructions.hidden = false;}
-      finally {button.disabled = false;}
-    };
-    actions.append(button);
+  if (desktopHost) {
+    const open = el('section', 'pcard'); open.id = 'system-open-browser';
+    open.append(el('h3', null, 'Open in your browser'),
+      el('p', 'dim', 'Open this same workspace at its local address in your default browser. The browser keeps its own sign-in: use your owner email address there.'));
+    const button = el('button', null, 'Open workspace in browser'); button.type = 'button'; button.id = 'system-open-browser-button';
+    button.onclick = () => window.open('haskap://app/open-browser', '_blank');
+    open.append(button); page.append(open);
   }
-  removal.append(actions, instructions); page.append(removal);
+  const removal = el('section', 'pcard'); removal.id = 'system-removal';
+  const actions = el('div', 'row'), instructions = el('div'); instructions.hidden = true;
+  if (desktopHost === 'native-macos' || desktopHost === 'native-linux') {
+    // Direct removal, entirely inside the app: no helper to download, no terminal.
+    removal.append(el('h3', null, 'Remove Haskap'),
+      el('p', 'dim', 'Removal runs directly from this app: confirm on the screen that opens, and Haskap stops its backend, quits and removes itself. A receipt is written to your home folder. Source repositories, custom data locations and shared tools are kept.'));
+    for (const [mode, label] of [['app','Remove app · keep data'], ['all','Remove app and local data']]) {
+      const button = el('button', 'ghost', label); button.type = 'button'; button.id = 'system-remove-' + mode;
+      button.onclick = () => window.open('haskap://app/remove?mode=' + mode, '_blank');
+      actions.append(button);
+    }
+    removal.append(actions);
+  } else if (desktopHost === 'container') {
+    // Windows: the registered native uninstaller owns removal; nothing is downloaded.
+    removal.append(el('h3', null, 'Remove Haskap'),
+      el('p', 'dim', 'Open Windows Settings → Apps → Installed apps → Haskap → Uninstall. It uses the registered native uninstaller and preserves your data; Haskap\'s Docker data is separate and retained.'));
+  } else {
+    removal.append(el('h3', null, 'Remove Haskap'), el('p', 'dim', 'Download the removal helper, quit Haskap and stop its backend, then run it on your computer. It asks for confirmation before removing anything. Source checkouts, custom data folders and shared tools are kept.'));
+    for (const [mode, label] of [['app','Remove app · keep data'], ['all','Remove app and local data']]) {
+      const button = el('button', 'ghost', label); button.type = 'button'; button.id = 'system-remove-' + mode;
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const data = await post('/api/system/removal-helper', {});
+          if (!data.source) throw Error(data.error || 'Could not download the removal helper.');
+          const blob = new Blob([data.source], {type:'text/x-python;charset=utf-8'});
+          const url = URL.createObjectURL(blob), link = el('a'); link.href = url; link.download = 'haskap-uninstall.py';
+          document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+          instructions.replaceChildren(el('p', null, 'After quitting Haskap and stopping its backend, run the downloaded helper in Terminal or PowerShell:'));
+          instructions.append(el('pre', null, 'python3 ~/Downloads/haskap-uninstall.py --mode ' + mode + '\n# Windows: py "$HOME/Downloads/haskap-uninstall.py" --mode ' + mode));
+          instructions.append(el('p', 'dim', 'The first command only previews the removal plan. Add --execute to proceed after reviewing it. A leftover VM from an earlier build is kept unless you separately opt into VM deletion.'));
+          instructions.append(el('p', 'dim', mode === 'all' ? 'Local data removal also needs the exact confirmation requested by the helper. Back up conversations and credentials you want to keep first.' : 'Your conversations, settings and any leftover VM are preserved.'));
+          instructions.hidden = false;
+        } catch (error) {instructions.textContent = error.message || 'Could not download the helper. Try again.'; instructions.hidden = false;}
+        finally {button.disabled = false;}
+      };
+      actions.append(button);
+    }
+    removal.append(actions, instructions);
+  }
+  page.append(removal);
 }

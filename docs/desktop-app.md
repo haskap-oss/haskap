@@ -83,4 +83,13 @@ Behind a desktop app the person has no shell where `./setup.sh` or `sudo apt` co
 
 ## Desktop navigation
 
+**Removal.** On the macOS and Linux packages, **Settings → System → Remove Haskap**
+and **Backend → Remove Haskap…** remove the app entirely inside it: the bundled
+helper runs as a detached process from a private copy after the app's own typed
+confirmation (the local-data mode requires typing the shown phrase), its backend is
+stopped first, and the app quits while the helper waits for its exit, re-applies
+its own path checks and writes a receipt to the home folder. Nothing is downloaded.
+On Windows the registered NSIS uninstaller owns removal; a source checkout keeps the
+interactive helper (`desktop/uninstall.py --help`).
+
 Native File menus provide New Conversation (**⌘N / Ctrl+N**). Settings uses **⌘, / Ctrl+,**, in the Mac application menu or the Windows/Linux File menu. Home uses the existing workspace home control. **Backend → Open workspace in browser** opens the same workspace at its local loopback address in the default browser (the browser keeps its own owner sign-in), and **Copy workspace address** puts that address on the clipboard; Settings → System offers the same opening behind a desktop app. Edit and Window menus follow platform conventions; backend start/stop/rebuild actions remain separate and have no keyboard accelerators. Browser reload/developer-tool entries are omitted from the shared View menu. Commands remain unavailable outside the current loaded workspace and follow its sign-in, modal and disabled-control guards. The visual design and backend approval flow are unchanged.

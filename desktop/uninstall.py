@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Review or remove a stopped Haskap desktop installation; never run from the UI.
+"""Review or remove a stopped Haskap desktop installation.
 
-A plan is the default. --execute still requires interactive confirmation. Source
-checkouts, custom data paths, shared prerequisites and Docker resources are retained.
+Run by the person in their own terminal, or by the desktop app host after its own
+typed confirmation (--from-app). The backend UI process itself never runs it.
+A plan is the default for terminal use. --execute still requires interactive
+confirmation. Source checkouts, custom data paths, shared prerequisites and
+Docker resources are retained.
 """
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -213,6 +217,17 @@ def execute(plan: Plan, *, ask=input, run=subprocess.run,
     # Recheck after the user has had time to answer; never race an intentionally started app.
     assert_stopped(plan, run=run, connect=connect)
     verify_vm(plan, run=run)
+    _remove_paths(plan, run=run, remove_tree=remove_tree, unlink=unlink)
+    return True
+
+
+def _remove_paths(plan: Plan, *, run=subprocess.run, remove_tree=shutil.rmtree, unlink=Path.unlink) -> None:
+    """Remove exactly the planned paths, after re-checking each identity."""
+    if plan.vm is not None:
+        result = run(['limactl', 'delete', '--force', 'haskap'], check=False, timeout=120,
+                     env={**os.environ, 'LIMA_HOME': str(plan.vm.parent)})
+        if result.returncode:
+            raise UninstallError('Lima did not remove the VM. App and host data were retained.')
     for path in plan.paths:
         safe_path(path)
         try:
@@ -221,29 +236,151 @@ def execute(plan: Plan, *, ask=input, run=subprocess.run,
             raise UninstallError('A selected path changed after the plan was made. Review a new plan.') from exc
         if plan.identities.get(path) != (info.st_dev, info.st_ino):
             raise UninstallError('A selected path changed after the plan was made. Review a new plan.')
-    if plan.vm is not None:
-        result = run(['limactl', 'delete', '--force', 'haskap'], check=False, timeout=120,
-                     env={**os.environ, 'LIMA_HOME': str(plan.vm.parent)})
-        if result.returncode:
-            raise UninstallError('Lima did not remove the VM. App and host data were retained.')
     for path in plan.paths:
         if path.is_dir():
             remove_tree(path)
         elif path.exists():
             unlink(path)
-    return True
+
+
+# ------------------------------------------------------------------ driven by the desktop app
+# The desktop app's confirmed removal (Settings > System > Remove Haskap): the host
+# stops its backend, takes the typed confirmation in its own window, then runs this
+# helper as a detached process from a private copy with --from-app. The spec file is
+# written by the host; nothing in it comes from a page. The person's own terminal
+# keeps the interactive mode above.
+
+SPEC_KEYS = frozenset({'mode', 'app', 'home', 'include_vm', 'wait_pid', 'receipt', 'extra_paths_app'})
+
+
+def load_spec(path: Path) -> dict:
+    """Read and type-check the host's removal request; refuse anything unexpected."""
+    try:
+        spec = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        raise UninstallError('The removal request could not be read.') from exc
+    if not isinstance(spec, dict) or set(spec) - SPEC_KEYS:
+        raise UninstallError('The removal request has unexpected content.')
+    if spec.get('mode') not in ('app', 'all'):
+        raise UninstallError('The removal request names no valid mode.')
+    home = spec.get('home')
+    if not isinstance(home, str) or not Path(home).is_absolute():
+        raise UninstallError('The removal request names no absolute home folder.')
+    for key in ('app', 'receipt'):
+        value = spec.get(key)
+        if value is not None and (not isinstance(value, str) or not Path(value).is_absolute()):
+            raise UninstallError(f'The removal request has an invalid {key} path.')
+    pid = spec.get('wait_pid')
+    if pid is not None and (not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0):
+        raise UninstallError('The removal request has an invalid process id.')
+    extras = spec.get('extra_paths_app') or []
+    if not isinstance(extras, list) or any(not isinstance(p, str) or not Path(p).is_absolute() for p in extras):
+        raise UninstallError('The removal request has invalid extra paths.')
+    if not isinstance(spec.get('include_vm'), bool):
+        raise UninstallError('The removal request has an invalid VM choice.')
+    return spec
+
+
+def wait_for_exit(pid: int, *, timeout: float = 30.0, sleep=time.sleep,
+                  monotonic=time.monotonic, alive=None) -> None:
+    """Wait until the app's own process has exited before checking anything."""
+    if alive is None:
+        def alive(value: int) -> bool:
+            try:
+                os.kill(value, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            except OSError as exc:
+                raise UninstallError('Could not check that the app has quit.') from exc
+            return True
+    deadline = monotonic() + timeout
+    while alive(pid):
+        if monotonic() >= deadline:
+            raise UninstallError('The Haskap app did not quit in time; nothing was removed.')
+        sleep(0.2)
+
+
+def from_app_plan(spec: dict, *, platform: str | None = None) -> Plan:
+    """The plan for a host-driven removal: the standard plan plus the app's own
+    staged source copies (removed in app mode too; they are the app, not data)."""
+    app = Path(spec['app']) if spec.get('app') else None
+    plan = make_plan(mode=spec['mode'], platform=platform or sys.platform,
+                     home=Path(spec['home']), app=app, include_vm=spec['include_vm'])
+    home = Path(spec['home']).resolve()
+    for name in spec.get('extra_paths_app') or []:
+        resolved = Path(name).resolve()
+        if not resolved.exists():
+            continue
+        # Defense in depth: only an existing folder inside the person's home that is
+        # not the home itself; the host stages its own copies there.
+        if resolved == home or home not in resolved.parents:
+            raise UninstallError('An extra removal path is outside the home folder: ' + name)
+        _existing(plan, safe_path(resolved))
+    return plan
+
+
+def _receipt_lines(plan: Plan, outcome: str) -> list[str]:
+    lines = ['Haskap removal (confirmed in the Haskap app) - ' + outcome,
+             'mode: ' + plan.mode]
+    lines += ['remove: ' + str(path) for path in plan.paths]
+    if plan.vm is not None:
+        lines.append('vm selected: ' + str(plan.vm))
+    lines += ['instruction: ' + text for text in plan.instructions]
+    lines += ['retained/limits: ' + text for text in plan.warnings]
+    lines.append('time: ' + time.strftime('%Y-%m-%d %H:%M:%S'))
+    return lines
+
+
+def run_from_app(spec: dict, *, platform: str | None = None, run=subprocess.run,
+                 connect=socket.create_connection,
+                 remove_tree=shutil.rmtree, unlink=Path.unlink, sleep=time.sleep,
+                 monotonic=time.monotonic, alive=None) -> str:
+    """Execute the host-confirmed plan: wait for the app, verify stopped, remove.
+
+    Returns the outcome line. The receipt is written before and after the removal,
+    so an interrupted run still shows exactly what was planned.
+    """
+    plan = from_app_plan(spec, platform=platform)
+    receipt = Path(spec.get('receipt') or (plan.home / 'haskap-removal-receipt.txt'))
+
+    def write(outcome: str) -> None:
+        receipt.write_text('\n'.join(_receipt_lines(plan, outcome)) + '\n', encoding='utf-8')
+
+    if spec.get('wait_pid'):
+        wait_for_exit(spec['wait_pid'], sleep=sleep, monotonic=monotonic, alive=alive)
+    write('planned')
+    assert_stopped(plan, run=run, connect=connect)
+    verify_vm(plan, run=run)
+    write('verified')
+    _remove_paths(plan, run=run, remove_tree=remove_tree, unlink=unlink)
+    write('completed')
+    return 'completed' if plan.paths or plan.vm else 'nothing to remove'
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', choices=('app', 'all'), required=True,
-                        help='app preserves data; all also lists known local data for removal')
+    parser.add_argument('--mode', choices=('app', 'all'),
+                        help='app preserves data; all also lists known local data for removal (not used with --from-app)')
     parser.add_argument('--app', type=Path, help='Haskap.app or an explicitly selected Linux AppImage')
     parser.add_argument('--include-vm', action='store_true', help='also select a stopped, ownership-marked Mac VM; never selected by default')
     parser.add_argument('--execute', action='store_true', help='request removal after reviewing and confirming the plan')
+    parser.add_argument('--from-app', type=Path, metavar='SPEC',
+                        help='run the desktop app host\'s already-confirmed removal request (written by the app; mode, paths and confirmations come from it)')
     args = parser.parse_args(argv)
     try:
-        plan = make_plan(mode=args.mode, app=args.app, include_vm=args.include_vm)
+        if args.from_app is not None:
+            if args.mode is not None or args.execute or args.app is not None or args.include_vm:
+                raise UninstallError('--from-app takes its mode and paths from the request; do not pass --mode, --app, --include-vm or --execute.')
+            spec = load_spec(args.from_app)
+            outcome = run_from_app(spec)
+            print('Haskap removal ' + outcome + '. The receipt is beside your home folder\'s usual places: '
+                  + str(Path(spec.get('receipt') or (Path(spec['home']) / 'haskap-removal-receipt.txt'))))
+            return 0
+        plan = make_plan(mode=args.mode, app=args.app, include_vm=args.include_vm) if args.mode else None
+        if plan is None:
+            raise UninstallError('Choose a mode: --mode app or --mode all.')
         print('Haskap removal plan — ' + ('app only; data preserved' if args.mode == 'app' else 'app and listed local data'))
         for path in plan.paths:
             print('Remove:', path)

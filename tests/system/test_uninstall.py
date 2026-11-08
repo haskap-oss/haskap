@@ -198,5 +198,106 @@ class UninstallTests(unittest.TestCase):
             u.make_plan(mode='all', platform='win32', home=self.home, include_vm=True)
 
 
+class FromAppTests(unittest.TestCase):
+    """The desktop app host's --from-app contract: spec validation, the app's staged
+    copies, the app-exit wait, the receipt, and execution without a terminal."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name).resolve()
+        self.app = self.home / 'Applications/Haskap.app'
+        info = self.app / 'Contents/Info.plist'
+        info.parent.mkdir(parents=True)
+        info.write_bytes(plistlib.dumps({'CFBundleIdentifier': u.APP_ID}))
+        self.support = self.home / 'Library/Application Support/Haskap'
+        self.support.mkdir(parents=True, exist_ok=True)
+        self.data = self.support / 'workspace-preferences.json'
+        self.data.write_text('{}')
+        # The app's own staged source copy inside its user-data folder.
+        self.staged = self.support / 'native-abc123'
+        self.staged.mkdir()
+        (self.staged / 'setup.sh').write_text('#!/bin/sh\n')
+        self.run = Mock(return_value=subprocess.CompletedProcess([], 0, '', ''))
+        self.connect = Mock(side_effect=ConnectionRefusedError)
+
+    def spec(self, **overrides):
+        base = {'mode': 'app', 'app': str(self.app), 'home': str(self.home),
+                'include_vm': False, 'wait_pid': None,
+                'receipt': str(self.home / 'receipt.txt'),
+                'extra_paths_app': [str(self.staged)]}
+        base.update(overrides)
+        return base
+
+    def test_the_plan_carries_the_app_and_its_staged_copies_but_not_data(self):
+        plan = u.from_app_plan(self.spec(), platform='darwin')
+        self.assertIn(self.app, plan.paths)
+        self.assertIn(self.staged, plan.paths)
+        self.assertNotIn(self.data, plan.paths)
+        allplan = u.from_app_plan(self.spec(mode='all'), platform='darwin')
+        self.assertIn(self.data, allplan.paths)
+        self.assertIn(self.staged, allplan.paths)
+
+    def test_extra_paths_outside_the_home_are_refused(self):
+        with tempfile.TemporaryDirectory() as outside:
+            evil = Path(outside) / 'elsewhere'
+            evil.mkdir()
+            with self.assertRaisesRegex(u.UninstallError, 'outside the home'):
+                u.from_app_plan(self.spec(extra_paths_app=[str(evil)]), platform='darwin')
+            with self.assertRaisesRegex(u.UninstallError, 'outside the home'):
+                u.from_app_plan(self.spec(extra_paths_app=[str(self.home)]), platform='darwin')
+
+    def test_a_deb_installation_removes_only_the_staged_copies_and_keeps_the_instruction(self):
+        plan = u.from_app_plan(self.spec(app=None, extra_paths_app=[str(self.staged)]),
+                               platform='linux')
+        self.assertEqual(plan.paths, [self.staged])
+        self.assertTrue(any('package manager' in text for text in plan.instructions))
+
+    def test_run_removes_after_the_app_exits_and_writes_the_receipt(self):
+        outcome = u.run_from_app(self.spec(wait_pid=4242), platform='darwin', run=self.run,
+                                 connect=self.connect, alive=lambda pid: False)
+        self.assertEqual(outcome, 'completed')
+        self.assertFalse(self.app.exists())
+        self.assertFalse(self.staged.exists())
+        self.assertTrue(self.data.exists())
+        receipt = (self.home / 'receipt.txt').read_text()
+        self.assertIn('confirmed in the Haskap app) - completed', receipt)
+        self.assertIn('remove: ' + str(self.app), receipt)
+        self.assertIn('mode: app', receipt)
+
+    def test_run_refuses_while_the_app_is_still_alive(self):
+        clock = iter([0.0, 1.0, 2.0, 31.0, 32.0])
+        with self.assertRaisesRegex(u.UninstallError, 'did not quit'):
+            u.run_from_app(self.spec(wait_pid=4242), platform='darwin', run=self.run,
+                           connect=self.connect, alive=lambda pid: True,
+                           monotonic=lambda: next(clock), sleep=lambda _: None)
+        self.assertTrue(self.app.exists(), 'nothing was removed')
+
+    def test_load_spec_refuses_unexpected_or_mistyped_content(self):
+        good = self.spec()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'spec.json'
+            for bad in [{**good, 'surprise': 1}, {**good, 'mode': 'everything'},
+                        {**good, 'home': 'relative'}, {**good, 'wait_pid': 0},
+                        {**good, 'wait_pid': True}, {**good, 'app': 'relative'},
+                        {**good, 'extra_paths_app': ['relative']},
+                        {**good, 'include_vm': 'yes'}, {'mode': 'app'}]:
+                path.write_text(json.dumps(bad))
+                with self.assertRaises(u.UninstallError):
+                    u.load_spec(path)
+            path.write_text('not json')
+            with self.assertRaises(u.UninstallError):
+                u.load_spec(path)
+            path.write_text(json.dumps(good))
+            self.assertEqual(u.load_spec(path)['mode'], 'app')
+
+    def test_the_cli_rejects_mixing_from_app_with_manual_choices(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'spec.json'
+            path.write_text(json.dumps(self.spec()))
+            self.assertEqual(u.main(['--from-app', str(path), '--mode', 'app']), 1)
+            self.assertEqual(u.main(['--from-app', str(path), '--execute']), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

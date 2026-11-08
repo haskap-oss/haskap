@@ -1,23 +1,29 @@
 'use strict';
 const STARTUP='haskap://startup/index.html';
+const REMOVE='haskap://startup/remove.html';
 function backendURL(raw){
   if(typeof raw!=='string'||!/^http:\/\/127\.0\.0\.1:\d+\//.test(raw))return null;
   try{const url=new URL(raw);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password||Number(url.port)<1024||Number(url.port)>65535)return null;return url;}catch{return null;}
 }
-function startupURL(raw){try{const url=new URL(raw);return url.protocol==='haskap:'&&url.hostname==='startup'&&['/index.html','/startup.css','/startup.js'].includes(url.pathname)&&!url.username&&!url.password&&!url.search&&!url.hash;}catch{return false;}}
+function startupURL(raw){try{const url=new URL(raw);return url.protocol==='haskap:'&&url.hostname==='startup'&&['/index.html','/startup.css','/startup.js','/remove.html','/remove.js'].includes(url.pathname)&&!url.username&&!url.password&&!url.search&&!url.hash;}catch{return false;}}
 function backendNavigation(raw,origin){const url=backendURL(raw);return Boolean(url&&url.origin===origin);}
 function backendResource(raw,origin){if(backendNavigation(raw,origin))return true;if(typeof raw==='string'&&raw.startsWith('blob:'))return backendNavigation(raw.slice(5),origin);return typeof raw==='string'&&raw.startsWith('data:');}
 function externalURL(raw){try{const url=new URL(raw);return url.protocol==='https:'&&!url.username&&!url.password?url:null;}catch{return null;}}
 // Application actions the workspace page may request: exactly these URLs and nothing
-// else (haskap://app/open-browser now; removal joins in its own change). The action
-// runs in the host process, never the renderer; the page controls nothing but the
-// fixed action name. Direct navigation to these addresses is refused by the haskap
-// protocol handler, so only a deliberate window.open from the page reaches them.
+// else (open-browser, and the removal request whose mode is one of two fixed words).
+// The action runs in the host process, never the renderer; the page controls nothing
+// but the fixed action name. Direct navigation to these addresses is refused by the
+// haskap protocol handler, so only a deliberate window.open from the page reaches them.
 function appAction(raw){
   try{
     const url=new URL(raw);
     if(url.protocol!=='haskap:'||url.hostname!=='app'||url.username||url.password||url.hash)return null;
     if(url.pathname==='/open-browser'&&!url.search)return{name:'open-browser'};
+    if(url.pathname==='/remove'){
+      const params=[...url.searchParams];
+      if(params.length===1&&params[0][0]==='mode'&&(params[0][1]==='app'||params[0][1]==='all'))
+        return{name:'remove',mode:params[0][1]};
+    }
   }catch{}
   return null;
 }
@@ -39,4 +45,4 @@ const WORKSPACE_COMMAND_SCRIPTS=Object.freeze({
 function workspaceCommandScript(command){return Object.hasOwn(WORKSPACE_COMMAND_SCRIPTS,command)?WORKSPACE_COMMAND_SCRIPTS[command]:null;}
 // backgroundThrottling is Electron's default, stated so a hidden or minimised window keeps Chromium's timer throttling.
 const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false,backgroundThrottling:true});
-module.exports={STARTUP,backendURL,startupURL,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};
+module.exports={STARTUP,REMOVE,backendURL,startupURL,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};

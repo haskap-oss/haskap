@@ -1,15 +1,16 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{EventEmitter}=require('node:events');
 async function hostFixture(launch=async()=> 'http://127.0.0.1:8765/#setup=private',{platform=process.platform,backend='docker',signinOpen=async()=>({})}={}){
- const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],openedExternally=[],ui={authenticated:true,modal:false,loaded:true};let menu,stopCalls=0,quits=0;
+ const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],openedExternally=[],removalCalls=[],ui={authenticated:true,modal:false,loaded:true};let menu,stopCalls=0,quits=0;
+ const removalStub={CONFIRM_ALL:'REMOVE HASKAP DATA',request:options=>({mode:options.mode,requested:true}),prepare:()=>({directory:'/tmp/haskap-remove-x',specPath:'/tmp/haskap-remove-x/request.json',argv:['python3','-I','/tmp/haskap-remove-x/uninstall.py','--from-app','/tmp/haskap-remove-x/request.json']}),launch:prepared=>{removalCalls.push(prepared);return{unref(){}};}};
  const controls=Object.fromEntries(['#newchat','#nav-settings','#brand-home'].map(selector=>[selector,{disabled:false,getAttribute:()=>null,closest:()=>null,click:()=>clicks.push(selector)}]));
  const document={querySelector:selector=>selector==='.app'?(ui.loaded?{inert:!ui.authenticated,hasAttribute:()=>false}:null):selector==='.modal'?(ui.modal?{}:null):controls[selector]||null};
  class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},on(){}};this.webContents.send=(channel,value)=>messages.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.executeJavaScript=async script=>{scripts.push(script);return vm.runInNewContext(script,{document});};this.webContents.setWindowOpenHandler=fn=>{this._openHandler=fn;};windows.push(this);}isDestroyed(){return false;}loadURL(url){this.url=url;return Promise.resolve();}show(){}focus(){}close(){this.emit('closed');}}
  const app=new EventEmitter();Object.assign(app,{isPackaged:false,getPath:()=>'/tmp/haskap-policy-test',requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){quits++;}});
  const electron={app,BrowserWindow:Window,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async url=>{openedExternally.push(url);throw Error('No external link should open');}}};
  const runtime={backendFor:()=>backend,stopLocal:async()=>{stopCalls++;},prepareRoot:()=>'/packaged/source',launch:async(root,action,options)=>{launches.push({root,action});return launch(root,action,options);}};
- const main=path.join(__dirname,'../main.cjs');const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?require('../policy.cjs'):name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:signinOpen}:require(name),__dirname:path.dirname(main),process:{platform,env:process.env,resourcesPath:process.resourcesPath},URL,Response,console};vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await Promise.resolve();await Promise.resolve();
- return{windows,handlers,launches,messages,scripts,clicks,ui,app,openedExternally,get stopCalls(){return stopCalls;},get quits(){return quits;},get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
+ const main=path.join(__dirname,'../main.cjs');const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?removalStub:name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:signinOpen}:require(name),__dirname:path.dirname(main),process:{platform,env:process.env,resourcesPath:process.resourcesPath,execPath:process.execPath,pid:1234},setTimeout,URL,Response,console};vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await Promise.resolve();await Promise.resolve();
+ return{windows,handlers,launches,messages,scripts,clicks,ui,app,openedExternally,removalCalls,get stopCalls(){return stopCalls;},get quits(){return quits;},get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
 }
 test('opening app creates startup only; explicit trusted Start creates isolated workspace',async()=>{
  const host=await hostFixture(),{windows,launches,handlers}=host;
@@ -82,6 +83,37 @@ test('Open in browser: disabled before start, enabled after, and page actions di
   // The menu item opens the same trusted origin.
   await open.click();await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(host.openedExternally,['http://127.0.0.1:8765','http://127.0.0.1:8765']);
+});
+
+test('Remove Haskap: macOS/Linux menu item, in-app confirmation page, and the detached bundled helper',async()=>{
+  // The menu item exists only where removal is direct (macOS and Linux packages).
+  for(const [platform,shown] of [['darwin',true],['linux',true],['win32',false]]){
+    const host=await hostFixture(undefined,{platform});
+    const item=host.menu.find(i=>i.label==='Backend').submenu.find(i=>i.label==='Remove Haskap…');
+    assert.equal(Boolean(item),shown,platform);
+  }
+  const host=await hostFixture();
+  // The page's fixed remove action opens the bundled confirmation page with the mode.
+  const handler=host.windows[0]._openHandler;
+  assert.equal(handler({url:'haskap://app/remove?mode=all'}).action,'deny');
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(host.windows[0].url,'haskap://startup/remove.html');
+  assert.deepEqual(host.messages.filter(m=>m.channel==='haskap:remove-request').map(m=>m.mode),['all']);
+  // Only the bundled confirmation page may confirm, and only with a fixed mode.
+  const remove=host.handlers.get('haskap:remove');
+  assert.throws(()=>remove({sender:host.windows[0].webContents,senderFrame:{url:'haskap://startup/remove.html'}},'all'),/bundled startup views/);
+  host.windows[0].webContents.mainFrame.url='haskap://startup/remove.html';
+  assert.throws(()=>remove({sender:host.windows[0].webContents,senderFrame:host.windows[0].webContents.mainFrame},'everything'),/removal mode/);
+  // A confirmed removal stops the backend and launches the bundled helper detached.
+  await remove({sender:host.windows[0].webContents,senderFrame:host.windows[0].webContents.mainFrame},'app');
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(host.launches.map(entry=>entry.action),['stop']);
+  assert.equal(host.removalCalls.length,1);
+  assert.deepEqual(host.removalCalls[0].argv.slice(-2),['--from-app','/tmp/haskap-remove-x/request.json']);
+  assert.equal(host.removalCalls[0].argv.includes('-I'),true);
+  assert.match(host.messages.at(-1).message,/Removing Haskap/);
+  // A foreign frame cannot cancel or confirm either.
+  assert.throws(()=>host.handlers.get('haskap:remove-cancel')({sender:host.windows[0].webContents,senderFrame:{url:'haskap://startup/remove.html'}}));
 });
 
 test('Account menu: Sign in to Claude in Terminal appears only on the Mac native and Windows Docker hosts and opens only the fixed terminal',async()=>{

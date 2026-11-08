@@ -171,18 +171,23 @@ tests also require the developer tools they exercise. Legacy `scripts/` commands
 continue to work in a source checkout. Do not modify a signed app bundle to add
 developer tools.
 
-There are two ways to access removal: the **Remove Haskap** controls in
-**Settings → System** download a helper, or run the included helper directly:
+**Removal is direct inside the app on macOS and Linux**: **Settings → System →
+Remove Haskap** (or **Backend → Remove Haskap…**) opens an in-app confirmation —
+choose *Remove app · keep data*, or type the shown phrase for *Remove app and local
+data*. The app stops its backend, quits and removes itself; no helper is downloaded
+and no terminal is needed. A receipt with exactly what was removed is written to
+your home folder. On Windows, use Windows Settings → Apps → Installed apps (the
+registered native uninstaller). A source checkout keeps the included helper:
 
 ```sh
 python3 desktop/uninstall.py --mode app  # preview app-only removal; keep data
 python3 desktop/uninstall.py --mode all  # preview app and standard local data removal
 ```
 
-Quit Haskap and stop its backend before removal. Both commands preview their
-scope; add `--execute` to proceed with interactive confirmation. Data removal
-requires an additional typed confirmation. The VM is kept by default; removing a
-verified stopped Haskap VM is a separate opt-in. Source repositories, custom data
+Both commands preview their scope; add `--execute` to proceed with interactive
+confirmation. Data removal requires an additional typed confirmation. A Linux VM
+left by an earlier Haskap build is kept by default; removing a verified stopped VM
+is a separate opt-in. Source repositories, custom data
 locations, shared Docker data and installed prerequisites are not silently removed.
 On Windows use `py` instead of `python3`; the helper guides native Installed Apps
 removal. On Linux, supply `--app /path/to/Haskap.AppImage`, or use your package

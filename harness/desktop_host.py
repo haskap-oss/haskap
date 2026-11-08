@@ -17,8 +17,13 @@
 #     page installs the pinned tools itself (Settings > System & storage > Tools on this Mac,
 #     harness.runtime.app_install, into the app's own data folder); it has no rebuild and no
 #     owner recovery yet.
-# Anything else (a checkout installed with ./setup.sh, the Linux Electron package's native
-# copy, tests) is no desktop host, and every caller keeps its Linux text unchanged. This
+#   * "native-linux": the Linux desktop package's native backend. The shared host
+#     copies the packaged source into its user-data folder and runs the existing
+#     installer there (desktop/electron/runtime.cjs), setting HASKAP_LINUX_DESKTOP=1.
+#     Its page keeps Linux wording for everything except where a shell command
+#     cannot be run (the person has none inside the app window).
+# Anything else (a checkout installed with ./setup.sh, tests) is no desktop host,
+# and every caller keeps its Linux text unchanged. This
 # module only words messages; it never runs a command, decides access or relaxes a check.
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ from collections.abc import Mapping
 
 CONTAINER = "container"
 NATIVE_MACOS = "native-macos"
+NATIVE_LINUX = "native-linux"
 
 # The Mac app names its menu Runtime; the shared Electron host names it Backend.
 _MENU = "the Haskap app’s Runtime menu (Backend menu on Windows and Linux)"
@@ -57,6 +63,15 @@ ACTIONS: dict[str, dict[str, str]] = {
         "status": "open the Haskap app’s Startup and requirements window",
         "stop": f"choose Stop backend… in {_ELECTRON_MENU}",
     },
+    NATIVE_LINUX: {
+        # The app runs the existing installer on Start; a second run repairs it.
+        "install": f"choose Start / reconnect in {_ELECTRON_MENU} (the app runs the installer; a later run repairs it)",
+        "rebuild": f"choose Start / reconnect in {_ELECTRON_MENU}; it repairs the installed copy and keeps its data",
+        "link": f"choose Start / reconnect in {_ELECTRON_MENU} for a fresh setup link",
+        "recover": f"choose Owner recovery in {_ELECTRON_MENU}",
+        "status": "open the Haskap app’s startup log",
+        "stop": f"choose Stop backend… in {_ELECTRON_MENU}",
+    },
 }
 
 # The same actions as things that do the job (noun phrases), for documentation such as
@@ -79,10 +94,18 @@ NAMES: dict[str, dict[str, str]] = {
         "status": "the app’s Startup and requirements window",
         "stop": "the app’s Stop backend… menu command",
     },
+    NATIVE_LINUX: {
+        "install": "the app’s Start / reconnect menu command (it runs the installer)",
+        "rebuild": "the app’s Start / reconnect menu command (a later run repairs it)",
+        "link": "the app’s Start / reconnect menu command",
+        "recover": "the app’s Owner recovery menu command",
+        "status": "the app’s startup log",
+        "stop": "the app’s Stop backend… menu command",
+    },
 }
 
 
-# Returns: "container", "native-macos" or None (no desktop host: Linux wording).
+# Returns: "container", "native-macos", "native-linux" or None (no desktop host: Linux wording).
 # Inputs: env (default os.environ) and platform (default sys.platform), for tests.
 def kind(env: Mapping[str, str] | None = None, platform: str | None = None) -> str | None:
     env = os.environ if env is None else env
@@ -91,6 +114,8 @@ def kind(env: Mapping[str, str] | None = None, platform: str | None = None) -> s
         return NATIVE_MACOS
     if env.get("HASKAP_DESKTOP_CONTAINER") == "1":
         return CONTAINER
+    if env.get("HASKAP_LINUX_DESKTOP") == "1" and platform.startswith("linux"):
+        return NATIVE_LINUX
     return None
 
 

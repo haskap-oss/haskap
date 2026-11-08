@@ -1,7 +1,7 @@
 'use strict';
 const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell,clipboard}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
-const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs');
+const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs'),removal=require('./removal.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'haskap',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let startup=null,workspace=null,busy=false,allowedOrigin=null,logTail='',currentStatus='Ready to start Haskap.';
 const docs={python:'https://www.python.org/downloads/',support:'https://github.com/haskap-oss/Haskap'};
@@ -11,7 +11,7 @@ const backend=runtime.backendFor(process.platform,process.env.HASKAP_DESKTOP_BAC
 const dataHome=path.join(app.getPath('userData'),'backend-data');
 const requirements=process.platform==='darwin'?'The exact Linux workspace in Electron, with a local API on the app’s own bundled, pinned Python 3.12 and no VM (no Homebrew needed). Agent execution turns on only when every same-user macOS isolation check passes at startup (files, secrets, signals, network and other processes’ arguments, environment and process information); otherwise agent commands stay off and chat remains available. Nothing privileged is installed, and nothing starts until you choose Start Haskap.':process.platform==='win32'?'Native Windows desktop window; agents run in your local Docker Linux engine. Requires x86-64 or ARM64 Windows (install the matching package), Python 3.10+ and an already-running local Linux engine. Haskap tests the real Landlock/seccomp/bubblewrap kernel capabilities; stock WSL kernels may fail. Docker VM resource limits belong to Docker/WSL settings; this app never overwrites them.':'Native x86-64 or ARM64 Linux backend by default; install the package for your machine. Requires Landlock ABI 6+, seccomp user notification and bubblewrap. Existing setup checks are preserved. System dependencies must be installed; this app does not open a terminal for sudo prompts.';
 function status(message,{log='',isBusy=busy}={}){currentStatus=policy.redact(message);if(log)logTail=(logTail+policy.redact(log)).slice(-100000);if(startup&&!startup.isDestroyed())startup.webContents.send('haskap:status',{message:currentStatus,busy:isBusy,log:policy.redact(log),requirements});}
-function verifySender(event){if(!startup||event.sender!==startup.webContents||!event.senderFrame||event.senderFrame!==startup.webContents.mainFrame||event.senderFrame.url!==policy.STARTUP)throw Error('This action is available only from the bundled startup view.');}
+function verifySender(event){if(!startup||event.sender!==startup.webContents||!event.senderFrame||event.senderFrame!==startup.webContents.mainFrame||!(event.senderFrame.url===policy.STARTUP||event.senderFrame.url===policy.REMOVE))throw Error('This action is available only from the bundled startup views.');}
 async function openExternal(raw){const url=policy.externalURL(raw);if(!url)return;const owner=workspace&&!workspace.isDestroyed()?workspace:startup;const choice=await dialog.showMessageBox(owner,{type:'question',buttons:['Cancel','Open link'],defaultId:0,cancelId:0,message:'Open this external link?',detail:url.href});if(choice.response===1)await shell.openExternal(url.href);}
 function guardWindow(window,session,origin=null){
   const allowed=raw=>origin?policy.backendNavigation(raw,origin):policy.startupURL(raw);
@@ -46,14 +46,36 @@ async function openWorkspaceInBrowser(){
 async function runAppAction(action){
   try{
     if(action.name==='open-browser')return await openWorkspaceInBrowser();
+    if(action.name==='remove')return void await beginRemoval(action.mode);
   }catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Haskap could not perform this action',detail:policy.redact(String(error.message||error)),buttons:['OK']});}
 }
 function copyWorkspaceAddress(){if(allowedOrigin&&clipboard)clipboard.writeText(allowedOrigin);}
+// Removal, fully inside the app (macOS and Linux packages): the bundled helper runs
+// detached after this app's own typed confirmation; no download, no terminal.
+async function beginRemoval(mode){
+  if(busy){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'info',message:'Haskap is busy',detail:'Finish the current backend action before removing Haskap.',buttons:['OK']});return;}
+  if(!startup||startup.isDestroyed())createStartup();
+  await startup.loadURL(policy.REMOVE);
+  startup.webContents.send('haskap:remove-request',{mode});
+}
+async function performRemoval(mode){
+  busy=true;updateApplicationMenu();
+  status('Stopping Haskap’s backend for removal…');
+  try{
+    if(backend==='native-macos')await runtime.stopLocal();
+    else await runtime.launch(nativeRoot||source,'stop',{backend,dataHome});
+    const root=nativeRoot||source;
+    const spec=removal.request({mode,userData:dataHome,source:root});
+    removal.launch(removal.prepare(spec,root));
+    status('Removing Haskap. This window closes now; the receipt appears in your home folder afterwards.');
+    setTimeout(()=>app.quit(),1500);
+  }catch(error){busy=false;updateApplicationMenu();status('Removal could not start: '+String(error.message||error));}
+}
 function updateApplicationMenu(){
   const workspaceItem=(id,label,command,accelerator)=>({id,label,enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
   const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');
   const file={label:'File',submenu:[workspaceItem('workspace-new','New conversation','newConversation','CmdOrCtrl+N'),workspaceItem('workspace-home','Home','home'),...(process.platform==='darwin'?[]:[{type:'separator'},settings()]),{type:'separator'},{role:'close'},...(process.platform==='darwin'?[]:[{role:'quit'}])]};
-  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Open workspace in browser',enabled:Boolean(allowedOrigin)&&!busy,click:()=>void runAppAction({name:'open-browser'})},{label:'Copy workspace address',enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
+  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Open workspace in browser',enabled:Boolean(allowedOrigin)&&!busy,click:()=>void runAppAction({name:'open-browser'})},{label:'Copy workspace address',enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},...(process.platform!=='win32'?[{label:'Remove Haskap…',enabled:!busy,click:()=>void beginRemoval('app')}]:[]),...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
   const macApp={label:'Haskap',submenu:[{role:'about'},{type:'separator'},settings(),{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]};
   const view={label:'View',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'}]};
   const account={label:'Account',submenu:[{id:'claude-signin-terminal',label:'Sign in to Claude in Terminal…',click:()=>void claudeSignInInTerminal()}]};
@@ -86,6 +108,8 @@ if(!app.requestSingleInstanceLock())app.quit();else{
   app.whenReady().then(()=>{
     protocol.handle('haskap',request=>{if(!policy.startupURL(request.url))return new Response('Not found',{status:404});const filename=new URL(request.url).pathname.slice(1);const body=fs.readFileSync(path.join(__dirname,'startup',filename));return new Response(body,{headers:{'Content-Type':filename.endsWith('.css')?'text/css':filename.endsWith('.js')?'text/javascript':'text/html'}});});
     ipcMain.handle('haskap:start',event=>{verifySender(event);return startBackend();});ipcMain.handle('haskap:documentation',(event,name)=>{verifySender(event);if(!Object.hasOwn(docs,name))throw Error('Unknown documentation link.');return openExternal(docs[name]);});
+  ipcMain.handle('haskap:remove',(event,mode)=>{verifySender(event);if(mode!=='app'&&mode!=='all')throw Error('Unknown removal mode.');return performRemoval(mode);});
+  ipcMain.handle('haskap:remove-cancel',event=>{verifySender(event);void startup.loadURL(policy.STARTUP);});
     updateApplicationMenu();createStartup();
   });let localQuitPending=false;app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
 }
