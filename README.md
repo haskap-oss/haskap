@@ -105,7 +105,26 @@ The Mac Electron app closes its owned local
 API process on Quit, without touching a retained leftover VM from an earlier build. Its renderer uses the
 canonical Haskap interface and all its existing appearance and layout controls.
 
-## Install
+## Install the desktop app
+
+No clone, no `setup.sh`, no terminal: download the package for your computer from
+the repository's **Releases** page (a draft is prepared automatically for every
+`v*` tag by `desktop-release.yml`, with per-file sha256 checksums) and open it.
+
+- **macOS**: the `.dmg` — drag Haskap into Applications and double-click it. The
+  app carries its own pinned, hash-verified Python 3.12 runtime; first launch asks
+  you to become the owner, entirely inside the app. Until release signing
+  credentials are configured, macOS Gatekeeper asks for a one-time
+  right-click → Open confirmation on the first launch.
+- **Windows**: the NSIS `.exe` (x64 or arm64) — Start Menu and desktop shortcuts
+  are created for you. Agents run in your local Docker Linux engine.
+- **Linux**: the `.deb` (installs the application-menu entry and icon) or the
+  `.AppImage` (mark it executable once, then launch).
+
+Build them yourself on each target OS with
+`npm ci --prefix desktop/electron && npm run dist:<macos|windows|linux> -- <x64|arm64>`.
+
+## Install (source checkout)
 
 You need Linux on x86_64 or ARM64 (aarch64) with kernel 6.12 or later,
 bubblewrap, and a user account with sudo. ARM64 support is new and has not

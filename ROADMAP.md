@@ -30,12 +30,21 @@ can still clean up a leftover VM from an earlier build.
 
 ## In progress
 
-1. Desktop polish: distribution-ready macOS install (signed/notarized DMG, GitHub
-   Release pipeline), "Open workspace in browser" from the app, direct in-app
-   removal from Settings on macOS and Linux.
-2. macOS native completion: the remaining isolation capabilities above, an
-   end-to-end app-level test, then the documentation status flip.
+1. ~~Desktop polish: "Open workspace in browser" and direct in-app removal~~ — done;
+   the macOS install story is now a downloadable DMG via the release pipeline
+   (`desktop-release.yml`), signed/notarized automatically once Apple Developer
+   secrets (`CSC_LINK`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`)
+   are added to the repository.
+2. macOS native completion: browser isolation and open-command networking ports,
+   ChatGPT (Codex) enablement validation, an app-level end-to-end test, other macOS
+   versions and Intel Macs — then the documentation status flip. These need runs on
+   a real Mac; the probe-gated enablement path and the readiness gates are already
+   in place.
 3. Consistency sweep: README/docs/platform tables kept in step with reality.
+
+Done in this pass: platform reorganization with legacy deletion (desktop/windows,
+desktop/electron/backends, desktop/linux), the open-as-link option, direct
+in-app removal on macOS and Linux, and the release pipeline.
 
 See `docs/capabilities.md` for the verified support status of every feature and
 `TODO.md` for the detailed historical validation journal.

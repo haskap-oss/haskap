@@ -1,0 +1,111 @@
+name: Release desktop packages (draft, no backend startup)
+# Builds every platform package on its native runner and attaches the artifacts, with
+# sha256 checksums, to a draft GitHub Release for the pushed tag. Publishing remains a
+# human action: nothing is made public until the draft is edited and published by hand.
+# Signing/notarization happen only when the repository has the matching secrets
+# (CSC_LINK/CSC_KEYCHAIN_PASSWORD and APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID);
+# without them the packages are the same unsigned development builds as desktop-build.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (empty: build only)'
+        required: false
+        default: ''
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: windows
+            arch: x64
+          - runner: windows-11-arm
+            target: windows
+            arch: arm64
+          - runner: ubuntu-latest
+            target: linux
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            target: linux
+            arch: arm64
+          - runner: macos-latest
+            target: macos
+    runs-on: ${{ matrix.runner }}
+    env:
+      # Present only when the repository owner has stored release credentials.
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEYCHAIN_PASSWORD: ${{ secrets.CSC_KEYCHAIN_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      HASKAP_NOTARIZE: ${{ secrets.APPLE_ID && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/electron/package-lock.json
+      - run: npm ci
+        working-directory: desktop/electron
+      - run: npm test
+        working-directory: desktop/electron
+      - run: npm run dist:${{ matrix.target }} -- ${{ matrix.arch }}
+        working-directory: desktop/electron
+        env:
+          # With credentials the Mac build signs and notarizes; otherwise the identity
+          # autodiscovery stays off exactly as in desktop-build.yml.
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK && 'true' || 'false' }}
+      - name: Check packages match the requested architecture
+        if: matrix.target != 'macos'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(desktop/electron/dist/*.exe desktop/electron/dist/*.AppImage desktop/electron/dist/*.deb)
+          test ${#files[@]} -gt 0
+          names=$([ "${{ matrix.arch }}" = arm64 ] && echo 'arm64|aarch64' || echo 'x64|x86_64|amd64')
+          for file in "${files[@]}"; do
+            [[ "$file" =~ -($names)\.[A-Za-z]+$ ]] || { echo "unexpected architecture: $file"; exit 1; }
+          done
+          if [ "${{ matrix.target }}" = linux ]; then
+            expected=$([ "${{ matrix.arch }}" = arm64 ] && echo arm64 || echo amd64)
+            for deb in desktop/electron/dist/*.deb; do test "$(dpkg-deb --field "$deb" Architecture)" = "$expected"; done
+          fi
+      - name: Checksums
+        shell: bash
+        run: |
+          cd desktop/electron/dist
+          shopt -s nullglob
+          files=(*.exe *.AppImage *.deb *.dmg *.zip)
+          test ${#files[@]} -gt 0
+          sha256sum "${files[@]}" > "SHA256SUMS-${{ matrix.target }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}.txt"
+          cat SHA256SUMS-*.txt
+      - name: Attach artifacts to the draft release
+        if: github.event_name == 'push' || inputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then tag="${{ inputs.tag }}"; fi
+          test -n "$tag"
+          cd desktop/electron/dist
+          for attempt in 1 2 3; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
+            gh release create --draft --generate-notes --title "Haskap $tag" "$tag" --repo "$GITHUB_REPOSITORY" && break
+            sleep $((attempt * 5))
+          done
+          gh release upload "$tag" --clobber --repo "$GITHUB_REPOSITORY" \
+            *.exe *.AppImage *.deb *.dmg *.zip SHA256SUMS-*.txt

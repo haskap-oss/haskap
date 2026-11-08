@@ -1,7 +1,14 @@
 'use strict';
 // Windows/Linux packages ship for x64 and arm64 with the same targets; macOS is unchanged.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {options,builderFlags,windowsBuildConfig}=require('../build.cjs');const pkg=require('../package.json');
+const {options,builderFlags,windowsBuildConfig,releaseFlags}=require('../build.cjs');const pkg=require('../package.json');
+test('notarization is requested only for a macOS release build with the flag set',()=>{
+  assert.deepEqual(releaseFlags('macos',{}),[]);
+  assert.deepEqual(releaseFlags('macos',{HASKAP_NOTARIZE:'0'}),[]);
+  assert.deepEqual(releaseFlags('linux',{HASKAP_NOTARIZE:'1'}),[]);
+  assert.deepEqual(releaseFlags('windows',{HASKAP_NOTARIZE:'1'}),[]);
+  assert.deepEqual(releaseFlags('macos',{HASKAP_NOTARIZE:'1'}),['--config.mac.notarize=true']);
+});
 test('Windows/Linux targets leave the architecture to the per-runner flag; macOS keeps its targets',()=>{
   // A config arch list would make every runner build every architecture (cross-built).
   // Windows packaging lives in desktop/windows/installer.json; the merged config carries it.
