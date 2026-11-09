@@ -298,6 +298,71 @@ class FromAppTests(unittest.TestCase):
             self.assertEqual(u.main(['--from-app', str(path), '--mode', 'app']), 1)
             self.assertEqual(u.main(['--from-app', str(path), '--execute']), 1)
 
+    def test_win_uninstaller_parses_the_registered_string(self):
+        quoted = '"C:\\Users\\me\\AppData\\Local\\Programs\\Haskap\\Uninstall Haskap.exe" /currentuser'
+        self.assertEqual(u.win_uninstaller(query=lambda: quoted),
+                         Path('C:\\Users\\me\\AppData\\Local\\Programs\\Haskap\\Uninstall Haskap.exe'))
+        bare = r'C:\Programs\Haskap\Uninstall Haskap.exe /currentuser /S'
+        self.assertEqual(u.win_uninstaller(query=lambda: bare),
+                         Path(r'C:\Programs\Haskap\Uninstall Haskap.exe'))
+        self.assertIsNone(u.win_uninstaller(query=lambda: ''))
+        self.assertIsNone(u.win_uninstaller(query=lambda: None))
+
+    def test_windows_from_app_plan_uses_the_registered_uninstaller(self):
+        program = self.home / 'AppData/Local/Programs/Haskap'
+        uninstaller = program / 'Uninstall Haskap.exe'
+        uninstaller.parent.mkdir(parents=True)
+        uninstaller.write_bytes(b'nsis')
+        data = self.home / 'AppData/Roaming/Haskap'
+        data.mkdir(parents=True)
+        local_data = self.home / 'AppData/Local/Haskap'
+        local_data.mkdir(parents=True)
+        spec = self.spec(app=None, extra_paths_app=[])
+        spec['app'] = None
+        plan = u.from_app_plan(spec, platform='win32',
+                               uninstaller_query=lambda: f'"{uninstaller}" /currentuser')
+        self.assertEqual(plan.uninstaller, uninstaller)
+        self.assertEqual(plan.paths, [], 'app mode keeps data on Windows; the uninstaller owns the app')
+        self.assertIn('registered uninstaller', plan.instructions[0])
+        allplan = u.from_app_plan(self.spec(mode='all', app=None, extra_paths_app=[]),
+                                  platform='win32',
+                                  uninstaller_query=lambda: f'"{uninstaller}" /currentuser')
+        self.assertIn(data, allplan.paths)
+        self.assertIn(self.home / 'AppData/Local/Haskap', allplan.paths)
+        missing = u.from_app_plan(spec, platform='win32', uninstaller_query=lambda: '')
+        self.assertIsNone(missing.uninstaller)
+        self.assertIn('No registered Haskap uninstaller', missing.instructions[0])
+
+    def test_windows_removal_runs_the_uninstaller_in_place_then_clears_the_folder(self):
+        program = self.home / 'AppData/Local/Programs/Haskap'
+        uninstaller = program / 'Uninstall Haskap.exe'
+        uninstaller.parent.mkdir(parents=True)
+        uninstaller.write_bytes(b'nsis')
+        (program / 'Haskap.exe').write_bytes(b'app')
+        spec = self.spec(mode='app', app=None, extra_paths_app=[])
+        spec['app'] = None
+        ran, removed = [], []
+
+        def fake_run(argv, **kwargs):
+            if argv and argv[0].endswith('Uninstall Haskap.exe'):
+                ran.append(argv)
+            return subprocess.CompletedProcess(argv, 0, '', '')
+
+        outcome = u.run_from_app(spec, platform='win32', run=fake_run,
+                                 connect=self.connect, alive=lambda pid: False,
+                                 remove_tree=lambda path: removed.append(path),
+                                 uninstaller_query=lambda: f'"{uninstaller}" /currentuser')
+        self.assertEqual(outcome, 'completed')
+        self.assertEqual(ran, [[str(uninstaller), '/currentuser', '/S', '_?=' + str(program)]])
+        self.assertEqual(removed, [program], 'the folder the uninstaller cannot self-delete is cleared')
+
+    def test_windows_refuses_while_haskap_still_runs(self):
+        running = subprocess.CompletedProcess([], 0, '"Haskap.exe","8072","Console"', '')
+        stopped = subprocess.CompletedProcess([], 0, 'INFO: No tasks', '')
+        with self.assertRaisesRegex(u.UninstallError, 'still running'):
+            u.assert_no_haskap_windows(run=lambda argv, **kw: running)
+        u.assert_no_haskap_windows(run=lambda argv, **kw: stopped)
+
 
 if __name__ == '__main__':
     unittest.main()

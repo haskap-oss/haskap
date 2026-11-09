@@ -86,11 +86,11 @@ test('Open in browser: disabled before start, enabled after, and page actions di
 });
 
 test('Remove Haskap: macOS/Linux menu item, in-app confirmation page, and the detached bundled helper',async()=>{
-  // The menu item exists only where removal is direct (macOS and Linux packages).
-  for(const [platform,shown] of [['darwin',true],['linux',true],['win32',false]]){
+  // The menu item exists on every platform: direct removal everywhere.
+  for(const platform of ['darwin','linux','win32']){
     const host=await hostFixture(undefined,{platform});
     const item=host.menu.find(i=>i.label==='Backend').submenu.find(i=>i.label==='Remove Haskap…');
-    assert.equal(Boolean(item),shown,platform);
+    assert.equal(Boolean(item),true,platform);
   }
   const host=await hostFixture();
   // The page's fixed remove action opens the bundled confirmation page with the mode.

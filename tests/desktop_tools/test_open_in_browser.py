@@ -41,10 +41,10 @@ def test_the_page_never_opens_wider_addresses():
     assert "[['app','Remove app · keep data'], ['all','Remove app and local data']]" in page
     for mode in ("app", "all"):
         assert f"params[0][1]==='{mode}'" in policy, mode
-    # Direct removal buttons appear only for the macOS/Linux desktop hosts; the
-    # Windows container gets native-uninstaller guidance and no download.
-    assert "desktopHost === 'native-macos' || desktopHost === 'native-linux'" in page
-    assert "desktopHost === 'container'" in page
+    # Direct removal buttons appear for every desktop host (macOS, Linux and the
+    # Windows container, whose app drives its registered uninstaller); only a
+    # source checkout keeps the downloadable-helper flow.
+    assert "if (desktopHost) {" in page
     assert "removal-helper" in page, "a source checkout keeps the helper flow"
 
 

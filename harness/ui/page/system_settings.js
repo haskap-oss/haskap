@@ -54,8 +54,10 @@ async function drawSystemSettings(page) {
   }
   const removal = el('section', 'pcard'); removal.id = 'system-removal';
   const actions = el('div', 'row'), instructions = el('div'); instructions.hidden = true;
-  if (desktopHost === 'native-macos' || desktopHost === 'native-linux') {
+  if (desktopHost) {
     // Direct removal, entirely inside the app: no helper to download, no terminal.
+    // macOS/Linux remove the app themselves; Windows drives its registered
+    // uninstaller through the same confirmation and receipt.
     removal.append(el('h3', null, 'Remove Haskap'),
       el('p', 'dim', 'Removal runs directly from this app: confirm on the screen that opens, and Haskap stops its backend, quits and removes itself. A receipt is written to your home folder. Source repositories, custom data locations and shared tools are kept.'));
     for (const [mode, label] of [['app','Remove app · keep data'], ['all','Remove app and local data']]) {
@@ -64,10 +66,6 @@ async function drawSystemSettings(page) {
       actions.append(button);
     }
     removal.append(actions);
-  } else if (desktopHost === 'container') {
-    // Windows: the registered native uninstaller owns removal; nothing is downloaded.
-    removal.append(el('h3', null, 'Remove Haskap'),
-      el('p', 'dim', 'Open Windows Settings → Apps → Installed apps → Haskap → Uninstall. It uses the registered native uninstaller and preserves your data; Haskap\'s Docker data is separate and retained.'));
   } else {
     removal.append(el('h3', null, 'Remove Haskap'), el('p', 'dim', 'Download the removal helper, quit Haskap and stop its backend, then run it on your computer. It asks for confirmation before removing anything. Source checkouts, custom data folders and shared tools are kept.'));
     for (const [mode, label] of [['app','Remove app · keep data'], ['all','Remove app and local data']]) {

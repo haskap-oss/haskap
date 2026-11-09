@@ -53,7 +53,11 @@ test('prepare copies the bundled helper and writes the 0600 request beside it; l
     const prepared=removal.prepare(spec,source,{tmpdir:tmp,platform:'linux',resources:null});
     assert.equal(fs.readFileSync(path.join(prepared.directory,'uninstall.py'),'utf8'),'#!/usr/bin/env python3\n');
     const written=JSON.parse(fs.readFileSync(prepared.specPath,'utf8'));
-    assert.equal(written.mode,'app');assert.equal(fs.statSync(prepared.specPath).mode&0o777,0o600);
+    assert.equal(written.mode,'app');
+    // POSIX systems get a private 0600 request file; Windows has no POSIX mode bits
+    // (Node reports 0666 whatever was asked), so privacy there is the per-user temp
+    // folder's own ACLs, which os.tmpdir() already guarantees.
+    if(process.platform!=='win32')assert.equal(fs.statSync(prepared.specPath).mode&0o777,0o600);
     assert.deepEqual(prepared.argv.slice(-2),['--from-app',prepared.specPath]);
     assert.equal(prepared.argv[0],'python3');assert(prepared.argv.includes('-I'));
     const spawned=[];let unrefed=0;

@@ -10,6 +10,7 @@ Docker resources are retained.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import plistlib
@@ -40,6 +41,8 @@ class Plan:
     instructions: list[str] = field(default_factory=list)
     vm: Path | None = None
     identities: dict[Path, tuple[int, int]] = field(default_factory=dict)
+    # Windows only: the registered NSIS uninstaller the app-driven removal runs.
+    uninstaller: Path | None = None
 
 
 def safe_path(path: Path, *, protected: tuple[Path, ...] = ()) -> Path:
@@ -223,6 +226,19 @@ def execute(plan: Plan, *, ask=input, run=subprocess.run,
 
 def _remove_paths(plan: Plan, *, run=subprocess.run, remove_tree=shutil.rmtree, unlink=Path.unlink) -> None:
     """Remove exactly the planned paths, after re-checking each identity."""
+    if plan.uninstaller is not None:
+        # The registered NSIS uninstaller, run silently and in place (_?= makes it
+        # synchronous; it cannot then delete itself, so the directory is removed
+        # right after). Shortcuts, the Installed Apps entry and the program folder
+        # are its to remove; user data is not (deleteAppDataOnUninstall stays off).
+        directory = plan.uninstaller.parent
+        result = run([str(plan.uninstaller), '/currentuser', '/S', '_?=' + str(directory)],
+                     check=False, timeout=300)
+        if result.returncode != 0:
+            raise UninstallError('The registered uninstaller failed (exit '
+                                 + str(result.returncode) + '). Nothing else was removed.')
+        if directory.exists():
+            remove_tree(directory)
     if plan.vm is not None:
         result = run(['limactl', 'delete', '--force', 'haskap'], check=False, timeout=120,
                      env={**os.environ, 'LIMA_HOME': str(plan.vm.parent)})
@@ -251,6 +267,63 @@ def _remove_paths(plan: Plan, *, run=subprocess.run, remove_tree=shutil.rmtree, 
 # keeps the interactive mode above.
 
 SPEC_KEYS = frozenset({'mode', 'app', 'home', 'include_vm', 'wait_pid', 'receipt', 'extra_paths_app'})
+
+
+def win_uninstaller(*, query=None) -> Path | None:
+    """Haskap's registered NSIS uninstaller, read from the standard Uninstall keys.
+
+    ``query`` replaces the winreg lookup for tests and returns the recorded
+    UninstallString (or None). The first Haskap entry wins; on this per-user
+    installer that is the current user's.
+    """
+    if query is not None:
+        text = (query() or '').strip()
+        if not text:
+            return None
+        if text.startswith('"'):
+            return Path(text[1:text.index('"', 1)])
+        return Path(text.split(' /', 1)[0].strip())
+    try:
+        import winreg
+    except ImportError:
+        return None
+    found = []
+    roots = ((winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Uninstall'),
+             (winreg.HKEY_LOCAL_MACHINE, r'Software\Microsoft\Windows\CurrentVersion\Uninstall'),
+             (winreg.HKEY_LOCAL_MACHINE, r'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'))
+    for root, subkey in roots:
+        try:
+            key = winreg.OpenKey(root, subkey)
+        except OSError:
+            continue
+        with key:
+            for index in itertools.count():
+                try:
+                    entry = winreg.OpenKey(key, winreg.EnumKey(key, index))
+                except OSError:
+                    break
+                with entry:
+                    try:
+                        name = winreg.QueryValueEx(entry, 'DisplayName')[0]
+                        command = winreg.QueryValueEx(entry, 'UninstallString')[0]
+                    except OSError:
+                        continue
+                    if isinstance(name, str) and name.startswith('Haskap') and isinstance(command, str):
+                        found.append(command)
+    if not found:
+        return None
+    text = found[0].strip()
+    if text.startswith('"'):
+        return Path(text[1:text.index('"', 1)])
+    return Path(text.split(' /', 1)[0].strip())
+
+
+def assert_no_haskap_windows(*, run=subprocess.run) -> None:
+    """On Windows the process list is the stopped check: refuse while Haskap runs."""
+    result = run(['tasklist', '/fi', 'IMAGENAME eq Haskap.exe', '/fo', 'csv', '/nh'],
+                 capture_output=True, text=True, check=False, timeout=15)
+    if result.returncode == 0 and 'Haskap.exe' in (result.stdout or ''):
+        raise UninstallError('Haskap is still running. Close the app, then retry.')
 
 
 def load_spec(path: Path) -> dict:
@@ -302,12 +375,23 @@ def wait_for_exit(pid: int, *, timeout: float = 30.0, sleep=time.sleep,
         sleep(0.2)
 
 
-def from_app_plan(spec: dict, *, platform: str | None = None) -> Plan:
+def from_app_plan(spec: dict, *, platform: str | None = None, uninstaller_query=None) -> Plan:
     """The plan for a host-driven removal: the standard plan plus the app's own
     staged source copies (removed in app mode too; they are the app, not data)."""
     app = Path(spec['app']) if spec.get('app') else None
     plan = make_plan(mode=spec['mode'], platform=platform or sys.platform,
                      home=Path(spec['home']), app=app, include_vm=spec['include_vm'])
+    if plan.platform == 'win32':
+        found = win_uninstaller(query=uninstaller_query)
+        if found is not None and found.is_file():
+            plan.uninstaller = found
+            plan.instructions.insert(0, 'The registered uninstaller removes the application, its shortcuts and its Installed Apps entry.')
+        else:
+            plan.instructions.insert(0, 'No registered Haskap uninstaller was found; remove the application from Windows Settings, then let this helper finish.')
+        if spec['mode'] == 'all':
+            for relative in ('AppData/Roaming/Haskap', 'AppData/Local/Haskap'):
+                _existing(plan, Path(spec['home']) / relative)
+        return plan
     home = Path(spec['home']).resolve()
     for name in spec.get('extra_paths_app') or []:
         resolved = Path(name).resolve()
@@ -327,6 +411,8 @@ def _receipt_lines(plan: Plan, outcome: str) -> list[str]:
     lines += ['remove: ' + str(path) for path in plan.paths]
     if plan.vm is not None:
         lines.append('vm selected: ' + str(plan.vm))
+    if plan.uninstaller is not None:
+        lines.append('uninstaller: ' + str(plan.uninstaller))
     lines += ['instruction: ' + text for text in plan.instructions]
     lines += ['retained/limits: ' + text for text in plan.warnings]
     lines.append('time: ' + time.strftime('%Y-%m-%d %H:%M:%S'))
@@ -336,13 +422,13 @@ def _receipt_lines(plan: Plan, outcome: str) -> list[str]:
 def run_from_app(spec: dict, *, platform: str | None = None, run=subprocess.run,
                  connect=socket.create_connection,
                  remove_tree=shutil.rmtree, unlink=Path.unlink, sleep=time.sleep,
-                 monotonic=time.monotonic, alive=None) -> str:
+                 monotonic=time.monotonic, alive=None, uninstaller_query=None) -> str:
     """Execute the host-confirmed plan: wait for the app, verify stopped, remove.
 
     Returns the outcome line. The receipt is written before and after the removal,
     so an interrupted run still shows exactly what was planned.
     """
-    plan = from_app_plan(spec, platform=platform)
+    plan = from_app_plan(spec, platform=platform, uninstaller_query=uninstaller_query)
     receipt = Path(spec.get('receipt') or (plan.home / 'haskap-removal-receipt.txt'))
 
     def write(outcome: str) -> None:
@@ -352,11 +438,13 @@ def run_from_app(spec: dict, *, platform: str | None = None, run=subprocess.run,
         wait_for_exit(spec['wait_pid'], sleep=sleep, monotonic=monotonic, alive=alive)
     write('planned')
     assert_stopped(plan, run=run, connect=connect)
+    if plan.platform == 'win32':
+        assert_no_haskap_windows(run=run)
     verify_vm(plan, run=run)
     write('verified')
     _remove_paths(plan, run=run, remove_tree=remove_tree, unlink=unlink)
     write('completed')
-    return 'completed' if plan.paths or plan.vm else 'nothing to remove'
+    return 'completed' if plan.paths or plan.vm or plan.uninstaller else 'nothing to remove'
 
 
 def main(argv=None) -> int:
