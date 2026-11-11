@@ -346,6 +346,7 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             for item in (destination / 'python' / 'bin').iterdir():
                 if item.name not in bin_before:
                     item.unlink()
+            _prune_unused(destination / 'python' / 'lib')
             # The checks below run with -B so they leave no bytecode of their own behind.
             probe = subprocess.run([str(python), '-I', '-B', '-c',
                                     'import importlib,json,sys\n'
@@ -384,6 +385,22 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
     except BaseException:
         shutil.rmtree(destination, ignore_errors=True)
         raise
+
+
+# Google API discovery documents for every Google service (~100 MB). Only browser-use's
+# Gmail integration builds a client from them, so only Gmail's documents are kept.
+DISCOVERY_KEEP = ('gmail.',)
+
+
+def _prune_unused(lib: Path) -> int:
+    """Remove package data the app never loads; returns the number of files removed."""
+    removed = 0
+    for documents in lib.glob('python3.*/site-packages/googleapiclient/discovery_cache/documents'):
+        for item in documents.iterdir():
+            if item.is_file() and item.suffix == '.json' and not item.name.startswith(DISCOVERY_KEEP):
+                item.unlink()
+                removed += 1
+    return removed
 
 
 SITECUSTOMIZE = (
