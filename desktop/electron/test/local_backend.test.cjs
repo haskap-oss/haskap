@@ -28,6 +28,7 @@ test('startup refusal names a fixable cause without echoing backend text',()=>{
  assert.match(message({ok:false,missing_packages:[],python_supported:false}),/older than 3\.12/);
  assert.match(message({ok:false,missing_packages:[],source_valid:false}),/app files are missing/);
  assert.match(message({ok:false,error_type:'PermissionError',error:'/Users/me/token'}),/cannot write to its data folder/);
+ assert.match(message({ok:false,error_type:'OSError'}),/older Haskap is still open/);
  assert.match(message({ok:false,error_type:'ModuleNotFoundError'}),/\(ModuleNotFoundError\)/);
  assert.doesNotMatch(message({ok:false,error_type:'Bad Type: /Users/me'}),/Users/);
  for(const record of [{ok:false},{ok:false,error_type:'ValueError'},{ok:false,missing_packages:['x']}])assert.doesNotMatch(refusalMessage(record),/pinned Python dependencies/);

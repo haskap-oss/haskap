@@ -27,6 +27,21 @@ bootstrap = module("bootstrap")
 
 
 class NativeLauncherTests(unittest.TestCase):
+    def test_port_in_use_falls_back_to_a_free_port(self):
+        import socket
+        holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        try:
+            busy = holder.getsockname()[1]
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(launcher.available_port(busy), 0)
+            self.assertIn(str(busy), err.getvalue())
+        finally:
+            holder.close()
+        self.assertEqual(launcher.available_port(busy), busy)
+        self.assertEqual(launcher.available_port(0), 0)
+
     def test_default_source_is_canonical_checkout(self):
         self.assertEqual(launcher.default_source(), ROOT)
 
