@@ -170,7 +170,7 @@ What Haskap does:
   `auth.json` and never calls ChatGPT's `backend-api`.
 * Runs the pinned Codex as `codex app-server` over stdio, with OpenAI's
   documented provider settings and the access token only as `ACCESS_TOKEN` in
-  its environment. `clientInfo` is `haskap` / "Haskap"; no originator
+  its environment. `clientInfo` is `haskap` / "Haskap OSS"; no originator
   override is set.
 * Turns Codex's own tools and features off (approval `never`, sandbox
   read-only, multi-agent off; web search only for a session granted search),
@@ -279,7 +279,7 @@ its own client.
 
 With a membership key and no sign-in, Haskap's own client would send the key to
 `https://api.kimi.ai/coding/v1` with its honest identity,
-`User-Agent: Haskap/0.2.0-alpha.1`. That makes Haskap itself the model
+`User-Agent: Haskap/0.5.0-alpha.1`. That makes Haskap itself the model
 client. Kimi permits a key in "third-party development tools and platforms",
 and sends calls "in your own product" to the Kimi Platform. Kimi does not say
 which of the two Haskap's own client is, so the terms do not settle it. Users

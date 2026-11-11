@@ -17,7 +17,8 @@ from harness.access import mailer
 from harness.access import setup as access_setup
 from harness.runtime import desktop_host, remote_access
 
-DESKTOP_ENVS = (desktop_host.CONTAINER_ENV, desktop_host.PORT_ENV, desktop_host.NATIVE_ENV)
+DESKTOP_ENVS = (desktop_host.CONTAINER_ENV, desktop_host.PORT_ENV, desktop_host.NATIVE_ENV,
+                desktop_host.LINUX_ENV)
 
 
 # Clears every desktop variable, so a test sets exactly the ones it means.
@@ -177,6 +178,22 @@ def test_meta_names_the_desktop_host_and_hides_a_container_id(journey, monkeypat
     _container(monkeypatch, _port(journey))
     status, meta = _req(journey, "GET", "/api/meta", headers={"X-Haskap-Session": sid})
     assert status == 200 and meta["desktop_host"] == "container" and meta["host_name"] == ""
+
+
+def test_linux_desktop_meta_exposes_native_actions_without_relaxing_access(journey, monkeypatch):
+    monkeypatch.setattr(desktop_host.sys, "platform", "linux")
+    monkeypatch.setenv(desktop_host.LINUX_ENV, "1")
+    port, sid = _port(journey), journey["session"]
+    status, meta = _req(journey, "GET", "/api/meta", headers={"X-Haskap-Session": sid})
+    assert status == 200 and meta["desktop_host"] == "native-linux" and meta["host_name"]
+    status, locked = _req(journey, "GET", "/api/meta")
+    assert status == 401 and locked["locked"]
+    status, _ = _req(journey, "GET", "/api/meta",
+                     headers={"X-Haskap-Session": sid, "Host": f"other.invalid:{port}"})
+    assert status == 403
+    status, denied = _req(journey, "POST", "/api/access/disable",
+                          headers={"X-Haskap-Session": sid, "Origin": f"http://127.0.0.1:{port + 1}"})
+    assert status == 403 and "cross-site" in denied["error"]
 
 
 # Proves Access & devices behind the desktop container offers no remote address (no

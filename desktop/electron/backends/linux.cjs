@@ -6,6 +6,6 @@ const path=require('node:path');
 function nativeCommand(root,action){
   if(action==='build')throw Error('Native Linux uses its existing installer, not a container build.');
   if(action==='doctor')return{command:path.posix.join(root,'.venv','bin','harness'),args:['preflight']};
-  return{command:'/bin/bash',args:[path.posix.join(root,'setup.sh'),action,'--no-browser']};
+  return{command:'/bin/bash',args:[path.posix.join(root,'setup.sh'),action,...(action==='run'?['--no-browser']:[])]};
 }
 module.exports={nativeCommand};

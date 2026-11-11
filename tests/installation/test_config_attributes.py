@@ -37,6 +37,14 @@ _ALLOWED = {
 def _not_a_config(value) -> bool:
     if isinstance(value, (ast.Dict, ast.Subscript)):
         return True
+    # json.loads returns decoded data, never a pydantic config instance. Path
+    # composition with / is likewise a local filename, not PipelineConfig.
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div):
+        return True
+    if (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
+            and isinstance(value.func.value, ast.Name) and value.func.value.id == "json"
+            and value.func.attr == "loads"):
+        return True
     if isinstance(value, ast.IfExp):
         return _not_a_config(value.body) or _not_a_config(value.orelse)
     return isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in (
@@ -106,5 +114,9 @@ def test_the_check_would_catch_a_removed_field(tmp_path):
     (tmp_path / "loaded.py").write_text(
         "import importlib.util\nspec = importlib.util.spec_from_file_location('m', 'm.py')\nspec.loader\n")
     (tmp_path / "answer.py").write_text("def f(r):\n    config = r.get('config')\n    return config.get('x')\n")
+    (tmp_path / "json_data.py").write_text(
+        "import json\nconfig = json.loads('{}')\nconfig.get('slots')\n")
+    (tmp_path / "filename.py").write_text(
+        "def f(work):\n    config = work / 'puppeteer.json'\n    config.write_text('{}')\n")
     assert _offenders(tmp_path) == ["pkg/bad.py: config.{max_budget_per_agent}",
                                     "pkg/bad.py: spec.{no_such_field}"]

@@ -42,7 +42,7 @@ def _chrome():
 
 class RuleShape(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="hkcr-", dir="/private/tmp")).resolve()
+        self.tmp = Path(tempfile.mkdtemp(prefix="hkcr-")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.work = self.tmp / "work"
         self.work.mkdir()

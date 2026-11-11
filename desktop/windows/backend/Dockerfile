@@ -16,8 +16,8 @@ ARG DEBIAN_FRONTEND=noninteractive
 # without it CAD preflight fails and setup reinstalls the CAD tools on every start.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       bubblewrap ca-certificates coreutils curl gcc g++ git gpgv iproute2 \
-       libcurl4-gnutls-dev libgl1 make procps python3 python3-dev python3-venv \
+       bubblewrap ca-certificates cmake coreutils curl gcc g++ ghostscript git gpgv iproute2 \
+       libcurl4-gnutls-dev libgl1 make patch procps python3 python3-dev python3-venv \
        sudo tar xz-utils zlib1g-dev \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 --shell /bin/bash haskap \

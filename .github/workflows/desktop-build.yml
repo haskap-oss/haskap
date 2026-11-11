@@ -2,7 +2,7 @@ name: Build desktop packages (no backend startup)
 on:
   workflow_dispatch:
   push:
-    branches: [ui/glass-desktop, making-it-lightweight]
+    branches: [ui/glass-desktop, making-it-lightweight, haskap/desktop-validation]
     paths:
       - 'desktop/**'
       - 'harness/**'
@@ -69,6 +69,16 @@ jobs:
         working-directory: desktop/electron
       - run: npm test
         working-directory: desktop/electron
+      - name: Test staged Windows payload and fail-closed uninstall identity
+        run: python -m unittest discover -s tests/system -p test_windows_install_inventory.py -v
+      - name: Test Windows uninstall authorization
+        run: python -m unittest discover -s tests/system -p test_windows_uninstall_identity.py -v
+      - name: Test private Windows removal coordinator
+        run: python -m unittest discover -s tests/system -p test_windows_removal_helper.py -v
+      - name: Test Linux package removal authorization and coordinator
+        run: python -m unittest discover -s tests/system -p "test_linux*removal*.py" -v
+      - name: Test staged source line endings
+        run: python -m unittest discover -s tests/system -p test_desktop_source_newlines.py -v
       - run: npm run dist:${{ matrix.target }} -- ${{ matrix.arch }}
         working-directory: desktop/electron
         env:
@@ -124,18 +134,57 @@ jobs:
           dmg=$(ls desktop/electron/dist/*.dmg)
           hdiutil attach "$dmg" -mountpoint /Volumes/HaskapDMG -nobrowse -quiet
           ls /Volumes/HaskapDMG
-          test -d /Volumes/HaskapDMG/Haskap.app
-          codesign --verify --strict /Volumes/HaskapDMG/Haskap.app \
+          test -d "/Volumes/HaskapDMG/Haskap OSS.app"
+          codesign --verify --strict "/Volumes/HaskapDMG/Haskap OSS.app" \
             || echo "note: unsigned development build (expected until signing secrets exist)"
-          rm -rf /Applications/Haskap.app
-          cp -R /Volumes/HaskapDMG/Haskap.app /Applications/
-          open -a /Applications/Haskap.app
-          sleep 20
-          pgrep -f 'Haskap.app/Contents/MacOS' >/dev/null
-          echo "Haskap.app launched from /Applications; startup window up."
-          pkill -f 'Haskap.app/Contents/MacOS' || true
-          sleep 3
+          rm -rf "/Applications/Haskap OSS.app"
+          cp -R "/Volumes/HaskapDMG/Haskap OSS.app" /Applications/
+          open -a "/Applications/Haskap OSS.app" --args --remote-debugging-address=127.0.0.1 --remote-debugging-port=19489
+          node desktop/electron/verify_startup.cjs http://127.0.0.1:19489 "$RUNNER_TEMP/macos-installed-startup.json"
+          echo "Installed startup renderer, logo, fonts, controls and isolation verified."
+          osascript -e 'tell application "Haskap OSS" to quit'
+          # Electron helpers can outlive an abruptly terminated main process.
+          # Wait for the entire installed bundle, not just its main executable.
+          for i in $(seq 1 30); do
+            if ! pgrep -f '^/Applications/Haskap OSS[.]app/Contents/' >/dev/null; then break; fi
+            sleep 1
+          done
+          if pgrep -f '^/Applications/Haskap OSS[.]app/Contents/' >/dev/null; then
+            echo 'Installed app did not finish quitting; refusing the removal drill.'
+            exit 1
+          fi
           hdiutil detach /Volumes/HaskapDMG -quiet || true
+      - name: Install and inspect Windows startup with a disposable profile
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = @(Get-ChildItem desktop/electron/dist/*.exe | Where-Object { $_.Name -notmatch '__uninstaller' })
+          if ($installer.Count -ne 1) { throw 'Expected one NSIS installer' }
+          $destination = Join-Path $env:RUNNER_TEMP 'Haskap-installed-validation'
+          $installed = Start-Process $installer[0].FullName -ArgumentList @('/S', ('/D=' + $destination)) -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw 'NSIS installation failed' }
+          node desktop/electron/smoke_installed.cjs (Join-Path $destination 'Haskap.exe') (Join-Path $env:RUNNER_TEMP 'windows-installed-startup.json') 19491
+          if ($LASTEXITCODE -ne 0) { throw 'Installed renderer or clean shutdown failed' }
+      - name: Inspect Linux packaged startup and require normal exit
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          set -e
+          # A runner may need a virtual display, but Chromium's sandbox stays on.
+          which xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+          executable=$(find desktop/electron/dist -maxdepth 2 -type f -name haskap-desktop -print -quit)
+          test -n "$executable"
+          xvfb-run -a node desktop/electron/smoke_installed.cjs "$PWD/$executable" "$RUNNER_TEMP/linux-packaged-startup.json" 19491
+      - name: Verify the built Mac runtime manifest
+        if: matrix.target == 'macos'
+        working-directory: desktop/electron
+        run: HASKAP_PACKAGED_APP="/Applications/Haskap OSS.app" node --test test/runtime.test.cjs
+      - name: Test disposable Mac bundle removal and data preservation
+        if: matrix.target == 'macos'
+        env:
+          HASKAP_PACKAGED_APP: "/Applications/Haskap OSS.app"
+        run: python3 -m unittest discover -s tests/system -p test_packaged_macos_removal.py -v
       # Packages are 130-250 MB each and the repository's artifact storage is capped:
       # keep them only briefly, and let a full quota warn instead of failing a job
       # whose build and tests already passed. Packages are already compressed.

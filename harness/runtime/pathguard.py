@@ -889,7 +889,7 @@ def _placed_operands(command: str, placed: list[tuple[list[str], list[str], Path
 # a word or not (`echo hi>/tmp/x`).
 def _escapes(tool_input: dict, working_dir: str | None, sandbox: Path) -> list[str]:
     try:
-        sandbox = sandbox.resolve()
+        sandbox = sandbox.resolve(strict=True)
     except (OSError, RuntimeError) as exc:
         # An empty list is read by the caller as "no escapes", so returning it
         # here would disable containment for the whole tool call (a symlink

@@ -162,6 +162,10 @@ for (let which = 0; which < 3; which++) {
   vm.runInContext(actualFunction('sheet'), context);
   const opener = document.activeElement, modal = context.sheet('Preview dialog');
   const first = new Element('button'), last = new Element('button'); modal.foot.append(first, last);
+  assert.equal(document.activeElement.getAttribute('role'), 'dialog');
+  modal.wrap.events.keydown({key: 'Tab', shiftKey: true, preventDefault() {}});
+  assert.equal(document.activeElement, last, 'keyboard input stays in the modal before timers run');
+  document.activeElement.parentElement.parentElement.focus();
   timers.splice(0).forEach(f => f()); assert.equal(document.activeElement, first);
   last.focus(); let prevented = false;
   modal.wrap.events.keydown({key: 'Tab', shiftKey: false, preventDefault() {prevented = true;}});

@@ -204,6 +204,14 @@ def test_a_sandbox_that_cannot_be_resolved_denies(tmp_path):
     assert "could not be resolved" in escapes[0]
 
 
+def test_a_missing_sandbox_root_denies_even_an_inside_operand(tmp_path):
+    from harness.runtime.pathguard import _escapes
+
+    missing = tmp_path / "missing"
+    escapes = _escapes({"command": "cat ./inside.py"}, str(missing), missing)
+    assert escapes and "could not be resolved" in escapes[0]
+
+
 # With a resolvable sandbox root, a path outside is an escape and one inside is
 # not.
 def test_a_resolvable_sandbox_still_distinguishes_inside_from_outside(tmp_path):

@@ -2665,6 +2665,9 @@ function sheet(title, cls){
   const body = el('div', 'body'); const foot = el('div', 'foot2'); foot.dataset.part = 'dialog-actions'; body.dataset.part = 'dialog-body';
   sh.append(body, foot); wrap.append(sh); document.body.append(wrap);
   const before = document.activeElement;
+  // Own keyboard input immediately, before the caller adds the controls and the
+  // deferred focus callback runs (timers may be throttled in a background window).
+  sh.tabIndex = -1; sh.focus();
   // Removes the sheet and gives focus back to where it was.
   const close = () => { wrap.remove(); if (before && document.contains(before) && before.focus) before.focus(); };
   wrap.onclick = e => { if (e.target === wrap && !wrap.classList.contains('locked')) close(); };
@@ -2674,10 +2677,11 @@ function sheet(title, cls){
     const f = [...sh.querySelectorAll('button,input,select,textarea,a[href]')]
       .filter(x => !x.disabled && x.getClientRects().length);
     if (!f.length) return;
-    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    if (document.activeElement === sh) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+    else if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
     else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   });
-  setTimeout(() => { if (!sh.contains(document.activeElement)) {
+  setTimeout(() => { if (document.activeElement === sh || !sh.contains(document.activeElement)) {
     const f = sh.querySelector('input,textarea,select,button'); if (f) f.focus(); } }, 0);
   return {wrap, body, foot, close};
 }
@@ -3802,7 +3806,15 @@ let sessionDrawn = '';
 // profiles, Help or the empty page), marks it in the sidebar and updates the composer. Each call is
 // numbered (renderSeq) so the drawers can stop when a later render overtakes them.
 async function render(){
-  renderSeq++;
+  const mine = ++renderSeq;
+  // Mark navigation before awaiting page data or a loading transition. Content
+  // may already be attached while its transition is still finishing.
+  const here = {'nav-settings': view.kind === 'settings', 'nav-help': view.kind === 'help',
+    'nav-workflows': view.kind === 'workflows',
+    'nav-profiles': view.kind === 'profiles', 'nav-library': view.kind === 'library'};
+  for (const [id, on] of Object.entries(here)) {
+    const a = document.getElementById(id); if (!a) continue;
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   // The thread is emptied below, so a run page must be drawn again whatever it
   // last drew: a render that finds its own key unchanged would leave it blank
   // (the first render of a page already navigated away from would).
@@ -3820,13 +3832,7 @@ async function render(){
   else if (view.kind === 'help') renderHelp(view.id);
   else if (view.kind === 'notfound') renderNotFound(view.id);
   else renderWelcome();
-  // The page on screen is the one marked in the sidebar.
-  const here = {'nav-settings': view.kind === 'settings', 'nav-help': view.kind === 'help',
-    'nav-workflows': view.kind === 'workflows',
-    'nav-profiles': view.kind === 'profiles', 'nav-library': view.kind === 'library'};
-  for (const [id, on] of Object.entries(here)) {
-    const a = document.getElementById(id); if (!a) continue;
-    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  if (mine !== renderSeq) return;
   updateComposer();
 }
 
@@ -3852,17 +3858,18 @@ function uiLogoLoader(){
 function uiLoading(parent, skeleton){
   let shown = false, shownAt = 0, settled = false;
   const timer = setTimeout(() => { parent.append(skeleton); shown = true; shownAt = performance.now(); }, 150);
-  const swap = async content => {
+  const swap = async (content, attached = () => {}) => {
     if (settled) return; settled = true; clearTimeout(timer);
-    if (!shown) { if (content) parent.append(content); return; }
+    if (!shown) { if (content) { parent.append(content); attached(); } return; }
     await new Promise(resolve => setTimeout(resolve, Math.max(0, 300 - (performance.now() - shownAt))));
     if (!content) { skeleton.remove(); return; }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { skeleton.replaceWith(content); return; }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { skeleton.replaceWith(content); attached(); return; }
     parent.style.position = 'relative';
     const top = skeleton.offsetTop, left = skeleton.offsetLeft, width = skeleton.offsetWidth;
     skeleton.classList.add('ui-crossfade-old');
     Object.assign(skeleton.style, {position: 'absolute', top: top + 'px', left: left + 'px', width: width + 'px'});
     parent.append(content);
+    attached();
     await new Promise(resolve => setTimeout(resolve, 120)); skeleton.remove();
   };
   return {swap, error: (message, retry) => swap(uiLoadError(message, retry))};
@@ -3971,7 +3978,9 @@ async function renderSettings(section, tab){
   for (const problem of loaded.querySelectorAll('.problem')) {
     if (!problem.querySelector('button')) problem.append(' ', uiLoadError('', () => render()));
   }
-  await loading.swap(loaded);
+  await loading.swap(loaded, () => {
+    if (mine === renderSeq && loaded.isConnected && section === 'models') focusProvider(loaded, tab);
+  });
 }
 // Settings, Appearance: the theme choice and the hide-unreadable-runs choice, both kept in this
 // browser's localStorage only; the conversation settings (deleting, automatic cleanup, Trash:
@@ -4053,18 +4062,22 @@ async function drawProviders(page, mine, focusId){
     for (const r of card.routes) { c.append(routeCard(r)); provSeen[r.id] = JSON.stringify(r); }
     list.append(c);
   }
-  const target = focusId && (document.getElementById('route-' + focusId) || document.getElementById('provider-' + focusId));
+}
+// A provider deep link can focus only after Settings attaches its cards.
+function focusProvider(page, focusId){
+  const find = id => page.querySelector('#' + CSS.escape(id));
+  const target = focusId && (find('route-' + focusId) || find('provider-' + focusId));
   if (target) {
     const sc = $('#chat');
     sc.scrollTop += target.getBoundingClientRect().top - sc.getBoundingClientRect().top - 16;
     target.classList.add('focus'); setTimeout(() => target.classList.remove('focus'), 2400);
     // Opened for this route (a refused key's Manage API key): its key field, ready.
     // Opened for a connection that is turned off: its switch.
-    const sw = document.getElementById('use-' + focusId);
+    const sw = find('use-' + focusId);
     if (sw && sw.getAttribute('aria-checked') === 'false') { sw.focus({preventScroll: true}); return; }
-    const form = document.getElementById('keyform-' + focusId), rep = document.getElementById('replace-' + focusId);
+    const form = find('keyform-' + focusId), rep = find('replace-' + focusId);
     if (form && form.hidden) { form.hidden = false; if (rep) rep.setAttribute('aria-expanded', 'true'); }
-    const inp = document.getElementById('key-' + focusId); if (inp) inp.focus({preventScroll: true}); }
+    const inp = find('key-' + focusId); if (inp) inp.focus({preventScroll: true}); }
 }
 // Whose connection it is: the signed-in account (with its plan when no tier line says it), or the
 // masked end of the saved key with a non-default region or ids. Returns the line, or null.
@@ -5428,7 +5441,15 @@ async function renderProfilesPage(item){
       own ? customAgents(true) : null, own && typeof myWorkflows === 'function' ? myWorkflows(true).catch(() => null) : null]);
     if (mine !== renderSeq) return;
     const loaded = el('div', 'ui-loaded'); drawProfileEditor(loaded, p, opts, d.setting_choices);
-    await loading.swap(loaded); $('#chat').scrollTop = 0; return;
+    await loading.swap(loaded, () => {
+      // The editor was built off-document. Focus only once attached, and never
+      // steal it back from a newer navigation during the loading transition.
+      if (mine !== renderSeq || !loaded.isConnected) return;
+      const first = loaded.querySelector('#pick-' + p.id + '-0');
+      if (first) first.focus({preventScroll: true});
+    });
+    if (mine === renderSeq) $('#chat').scrollTop = 0;
+    return;
   }
   if (item) { const pr = el('div', 'problem', 'No agent profile is named ' + item + '.'); pr.id = 'profiles-missing'; page.append(pr); }
   const loaded = el('div', 'ui-loaded'); drawProfilesOverview(loaded, d, mine); await loading.swap(loaded);
@@ -5639,7 +5660,6 @@ function drawProfileEditor(page, p, opts, settingChoices){
   if (!det) c.append(el('p', 'aprof-note dim', 'Saving never authorizes spending: a run that includes a paid API connection needs its API spending limit, set before it starts.'));
   page.append(all, c);
   refresh();
-  const first = document.getElementById('pick-' + p.id + '-0'); if (first) first.focus({preventScroll: true});
 }
 // ---------------------------------------------------------------- workflows
 // Workflows (#workflows, one workflow at #workflows/<id>) is a page of its

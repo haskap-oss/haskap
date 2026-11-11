@@ -1,5 +1,6 @@
 {
   "win": {
+    "executableName": "Haskap",
     "target": [
       "nsis"
     ],
@@ -8,10 +9,12 @@
   "nsis": {
     "oneClick": false,
     "perMachine": false,
+    "packElevateHelper": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Haskap",
+    "shortcutName": "Haskap OSS",
+    "uninstallDisplayName": "Haskap ${version}",
     "deleteAppDataOnUninstall": false
   }
 }

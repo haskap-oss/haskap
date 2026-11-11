@@ -2,6 +2,13 @@
 // Purpose: Expose Library storage, offline checks and confirmed removal-helper downloads in Settings.
 // Used by: renderSettings in index.html; production page assembly.
 // System & storage: the Library limit and summary, fixed offline checks and a confirmed removal helper.
+function requestDesktopAction(address) {
+  // The workspace's historical global `open(kind, id)` shadows window.open.
+  // A native anchor requests a new window without calling that router function.
+  const link = document.createElement('a');
+  link.href = address; link.target = '_blank'; link.rel = 'noopener';
+  document.body.append(link); link.click(); link.remove();
+}
 async function drawSystemSettings(page) {
   await drawStorageSettings(page);
   if (typeof drawAppInstall === 'function') await drawAppInstall(page);   // the Mac app only (page/app_install.js)
@@ -49,7 +56,7 @@ async function drawSystemSettings(page) {
     open.append(el('h3', null, 'Open in your browser'),
       el('p', 'dim', 'Open this same workspace at its local address in your default browser. The browser keeps its own sign-in: use your owner email address there.'));
     const button = el('button', null, 'Open workspace in browser'); button.type = 'button'; button.id = 'system-open-browser-button';
-    button.onclick = () => window.open('haskap://app/open-browser', '_blank');
+    button.onclick = () => requestDesktopAction('haskap://app/open-browser');
     open.append(button); page.append(open);
   }
   const removal = el('section', 'pcard'); removal.id = 'system-removal';
@@ -62,7 +69,7 @@ async function drawSystemSettings(page) {
       el('p', 'dim', 'Removal runs directly from this app: confirm on the screen that opens, and Haskap stops its backend, quits and removes itself. A receipt is written to your home folder. Source repositories, custom data locations and shared tools are kept.'));
     for (const [mode, label] of [['app','Remove app · keep data'], ['all','Remove app and local data']]) {
       const button = el('button', 'ghost', label); button.type = 'button'; button.id = 'system-remove-' + mode;
-      button.onclick = () => window.open('haskap://app/remove?mode=' + mode, '_blank');
+      button.onclick = () => requestDesktopAction('haskap://app/remove?mode=' + mode);
       actions.append(button);
     }
     removal.append(actions);

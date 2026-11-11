@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -63,11 +62,56 @@ def test_missing_backend_files_are_refused(tmp_path):
         stage_runtime.stage_source(tmp_path / "stage", root=tmp_path)
 
 
+@pytest.mark.parametrize("name", [
+    "setup.sh", "harness/runtime/confined_shell", "config/writing/template.tex",
+    "config/writing/compatibility.patch", "tests/fixtures/change.diff",
+    "harness/ui/assets/site.webmanifest", "Makefile", ".gitignore", ".upstream-sha",
+    "vendor/build.spec", "vendor/prompt.j2", "desktop/Dockerfile",
+])
+def test_windows_text_is_staged_with_canonical_lf(tmp_path, name):
+    source = tmp_path / name
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_bytes(b"first\r\nsecond\r\n")
+    assert stage_runtime.source_bytes(source) == b"first\nsecond\n"
+    assert source.read_bytes() == b"first\r\nsecond\r\n"
+
+
+@pytest.mark.parametrize("name", ["image.png", "archive.gz", "font.woff2", "unknown.bin"])
+def test_staging_does_not_normalize_binary_bytes(tmp_path, name):
+    source = tmp_path / name
+    data = b"\x00\xff\r\n\x89binary\r\n"
+    source.write_bytes(data)
+    assert stage_runtime.source_bytes(source) == data
+
+
+def test_lf_and_legacy_windows_checkouts_have_the_same_package_revision(tmp_path):
+    names = [source for source, _ in stage_runtime.BACKEND_STAGING]
+    names += ["harness/runtime/confined_shell", "config/writing/template.tex",
+              "config/writing/compatibility.patch", "Makefile"]
+    revisions = []
+    for label, newline in [("linux", b"\n"), ("windows", b"\r\n")]:
+        root = tmp_path / label
+        repository(root, names)
+        for name in names:
+            (root / name).write_bytes(newline.join([b"first", b"second", b""]))
+        (root / "image.png").write_bytes(b"\x89PNG\x00\r\n")
+        destination = tmp_path / (label + "-staged")
+        stage_runtime.stage_source(destination, root=root)
+        assert (destination / "harness/runtime/confined_shell").read_bytes() == b"first\nsecond\n"
+        assert (destination / "image.png").read_bytes() == b"\x89PNG\x00\r\n"
+        revisions.append((destination / "desktop/package-revision.txt").read_bytes())
+    assert revisions[0] == revisions[1]
+
+
 def test_snapshot_preserves_canonical_source_and_stages_the_backend(tmp_path):
     destination = tmp_path / "source"
     stage_runtime.stage_source(destination, root=ROOT)
     assert (ROOT / "harness/ui/server.py").read_bytes() == (destination / "harness/ui/server.py").read_bytes()
     assert (ROOT / "harness/ui/index.html").read_bytes() == (destination / "harness/ui/index.html").read_bytes()
+    # Linux's Account menu starts this helper from the installed source, not
+    # from the developer checkout. A package without it cannot sign in.
+    helper = Path("desktop/linux/claude_signin.py")
+    assert (destination / helper).read_bytes() == stage_runtime.source_bytes(ROOT / helper)
     # The backend files are staged at the package paths its launcher and image expect.
     assert (destination / "scripts/desktop.py").is_file()
     assert (destination / "desktop/Dockerfile").is_file()

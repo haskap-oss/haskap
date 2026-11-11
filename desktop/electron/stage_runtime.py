@@ -29,6 +29,19 @@ DEFAULT = Path(__file__).resolve().parent / 'staged' / 'Haskap'
 RUNTIME_DEFAULT = Path(__file__).resolve().parent / 'staged' / 'runtime'
 MANIFEST = 'RUNTIME-MANIFEST.json'
 TAGS = ('darwin-arm64', 'darwin-x64')
+TEXT_SUFFIXES = {'.sh', '.py', '.js', '.cjs', '.mjs', '.html', '.css', '.json',
+                 '.yaml', '.yml', '.toml', '.md', '.txt', '.lock', '.svg', '.ps1',
+                 '.tex', '.patch', '.diff', '.webmanifest', '.spec', '.j2'}
+TEXT_NAMES = {'Dockerfile', 'LICENSE', '.dockerignore', '.gitignore', 'Makefile',
+              '.upstream-sha', 'confined_shell'}
+
+
+def source_bytes(path: Path) -> bytes:
+    """Canonical LF text, including Windows checkouts made before .gitattributes."""
+    data = path.read_bytes()
+    if path.suffix in TEXT_SUFFIXES or path.name in TEXT_NAMES:
+        return data.replace(b'\r\n', b'\n')
+    return data
 VENDORED = ('openhands-sdk', 'openhands-tools', 'openhands-workspace', 'openhands-agent-server')
 # What the bundled Python must import before the runtime is accepted (the launcher's check
 # runs too, with this checkout as its source).
@@ -44,7 +57,7 @@ def verify_frontend(destination: Path, source: Path = ROOT) -> dict:
     digest = hashlib.sha256()
     for file in files:
         relative = file.relative_to(source)
-        data = file.read_bytes()
+        data = source_bytes(file)
         if (destination / relative).read_bytes() != data:
             raise ValueError('Desktop frontend differs from canonical Linux source: ' + str(relative))
         digest.update(relative.as_posix().encode() + b'\0' + hashlib.sha256(data).digest())
@@ -104,7 +117,7 @@ def stage_source(destination: Path, root: Path = ROOT) -> int:
     for relative in files:
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(root / relative, target)
+        target.write_bytes(source_bytes(root / relative))
         shutil.copymode(root / relative, target)
     for source_name, target_name in BACKEND_STAGING:
         source = root / source_name
@@ -112,7 +125,7 @@ def stage_source(destination: Path, root: Path = ROOT) -> int:
             raise ValueError('Missing the Windows backend file: ' + source_name)
         target = destination / target_name
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+        target.write_bytes(source_bytes(source))
         shutil.copymode(source, target)
     fingerprint = hashlib.sha256()
     for item in sorted(destination.rglob('*')):
@@ -120,9 +133,9 @@ def stage_source(destination: Path, root: Path = ROOT) -> int:
             fingerprint.update(item.relative_to(destination).as_posix().encode() + b'\0')
             fingerprint.update(hashlib.sha256(item.read_bytes()).digest())
     digest = fingerprint.hexdigest()
-    (destination / 'desktop/package-revision.txt').write_text(digest + '\n')
+    (destination / 'desktop/package-revision.txt').write_bytes((digest + '\n').encode())
     dockerfile = destination / 'desktop/Dockerfile'
-    dockerfile.write_text(dockerfile.read_text() + '\nLABEL org.haskap.desktop.source="' + digest + '"\n')
+    dockerfile.write_bytes(dockerfile.read_bytes() + ('\nLABEL org.haskap.desktop.source="' + digest + '"\n').encode())
     return len(files)
 
 

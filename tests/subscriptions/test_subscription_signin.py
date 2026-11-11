@@ -68,7 +68,7 @@ def _sign_in(auth, **kw) -> openai_signin.Attempt:
 def test_first_sign_in_registers_and_keeps_the_issued_client(auth):
     a = openai_signin.Attempt()
     q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(a.authorize_url).query))
-    assert q["client_id"] == "dynamic_agent_client" and q["agent_name_hint"] == "Haskap"
+    assert q["client_id"] == "dynamic_agent_client" and q["agent_name_hint"] == "Haskap OSS"
     assert re.fullmatch(r"http://127\.0\.0\.1:\d+/auth/callback", q["redirect_uri"])
     assert re.fullmatch(r"urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
                         q["ext_agent_host_id"])
@@ -232,7 +232,7 @@ def _authorize(auth, **params) -> tuple[int, dict | str]:
          "scope": openai_signin.SCOPES, "resource": openai_signin.RESOURCE,
          "state": "s", "nonce": "n", "code_challenge": "c" * 43,
          "code_challenge_method": "S256", "client_id": "dynamic_agent_client",
-         "agent_name_hint": "Haskap", **params}
+         "agent_name_hint": "Haskap OSS", **params}
     req = urllib.request.Request(auth.base + "/api/accounts/authorize?" + urllib.parse.urlencode(q))
     opener = urllib.request.build_opener(type("NoRedirect", (urllib.request.HTTPRedirectHandler,),
                                               {"redirect_request": lambda *a: None}))
@@ -287,7 +287,7 @@ def test_a_returning_sign_in_keeps_the_registered_path_and_sends_no_name_hint(au
                       agent_name_hint="", **common)[0] == 302
     for bad, param in (({"redirect_uri": "http://127.0.0.1:54321/callback", "agent_name_hint": ""},
                         "redirect_uri"),
-                       ({"agent_name_hint": "Haskap"}, "agent_name_hint")):
+                       ({"agent_name_hint": "Haskap OSS"}, "agent_name_hint")):
         code, body = _authorize(auth, **{**common, **bad})
         assert code == 400 and body["error"]["param"] == param
 
@@ -343,7 +343,7 @@ def test_another_account_registers_anew_on_the_same_host(auth):
     auth.client_id = "oaiapp_" + secrets.token_hex(6)
     a = openai_signin.Attempt(another_account=True)
     q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(a.authorize_url).query))
-    assert q["client_id"] == "dynamic_agent_client" and q["agent_name_hint"] == "Haskap"
+    assert q["client_id"] == "dynamic_agent_client" and q["agent_name_hint"] == "Haskap OSS"
     assert q["ext_agent_host_id"] == first.host and "id_token_hint" not in q
     _follow(a.authorize_url)
     assert a.status == "done", a.message

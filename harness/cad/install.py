@@ -48,7 +48,8 @@ def _fetch(url: str, sha256: str, downloads: Path) -> Path:
     part = dest.with_suffix(dest.suffix + ".part")
     with urllib.request.urlopen(url, timeout=300) as resp, open(part, "wb") as fh:
         shutil.copyfileobj(resp, fh)
-    got = hashlib.sha256(part.read_bytes()).hexdigest()
+    with part.open("rb") as source:
+        got = hashlib.file_digest(source, "sha256").hexdigest()
     if got != sha256:
         part.unlink(missing_ok=True)
         raise InstallError(f"refused: {Path(url).name} has sha256 {got}, not the pinned {sha256}")

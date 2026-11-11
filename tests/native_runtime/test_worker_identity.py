@@ -578,10 +578,14 @@ class ReadinessLogic(unittest.TestCase):
     def test_routing_refuses_a_run_when_readiness_does_not_pass(self):
         from harness.runtime import confine_check
 
-        with tempfile.TemporaryDirectory(dir="/private/tmp") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             binds = SimpleNamespace(views=[], read_only=[], writable=[Path(tmp)], hidden=[],
                                     masked=[])
-            with patch.object(macos_worker, "routing_enabled", return_value=True), \
+            # Keep the macOS-only short-path allocation inside this fixture
+            # on other hosts; readiness and refusal logic remain real.
+            with patch.object(macos_sandbox, "tempfile", SimpleNamespace(
+                    mkdtemp=lambda **kw: tempfile.mkdtemp(prefix=kw["prefix"], dir=tmp))), \
+                 patch.object(macos_worker, "routing_enabled", return_value=True), \
                  patch.object(macos_worker, "readiness",
                               return_value=(False, macos_worker.REASON_INVALID)), \
                  patch.object(macos_sandbox, "same_user_ready", return_value=False), \

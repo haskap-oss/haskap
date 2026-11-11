@@ -5,7 +5,9 @@ function backendURL(raw){
   if(typeof raw!=='string'||!/^http:\/\/127\.0\.0\.1:\d+\//.test(raw))return null;
   try{const url=new URL(raw);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password||Number(url.port)<1024||Number(url.port)>65535)return null;return url;}catch{return null;}
 }
-function startupURL(raw){try{const url=new URL(raw);return url.protocol==='haskap:'&&url.hostname==='startup'&&['/index.html','/startup.css','/startup.js','/remove.html','/remove.js'].includes(url.pathname)&&!url.username&&!url.password&&!url.search&&!url.hash;}catch{return false;}}
+const STARTUP_TYPES=Object.freeze({'/index.html':'text/html','/startup.css':'text/css','/startup.js':'text/javascript','/remove.html':'text/html','/remove.js':'text/javascript','/assets/logo.png':'image/png','/assets/fonts/Geist-Variable.woff2':'font/woff2','/assets/fonts/InstrumentSerif-Italic.woff2':'font/woff2'});
+function startupContentType(raw){try{const url=new URL(raw);return url.protocol==='haskap:'&&url.host==='startup'&&!url.username&&!url.password&&!url.search&&!url.hash&&Object.hasOwn(STARTUP_TYPES,url.pathname)?STARTUP_TYPES[url.pathname]:null;}catch{return null;}}
+function startupURL(raw){return startupContentType(raw)!==null;}
 function backendNavigation(raw,origin){const url=backendURL(raw);return Boolean(url&&url.origin===origin);}
 function backendResource(raw,origin){if(backendNavigation(raw,origin))return true;if(typeof raw==='string'&&raw.startsWith('blob:'))return backendNavigation(raw.slice(5),origin);return typeof raw==='string'&&raw.startsWith('data:');}
 function externalURL(raw){try{const url=new URL(raw);return url.protocol==='https:'&&!url.username&&!url.password?url:null;}catch{return null;}}
@@ -45,4 +47,4 @@ const WORKSPACE_COMMAND_SCRIPTS=Object.freeze({
 function workspaceCommandScript(command){return Object.hasOwn(WORKSPACE_COMMAND_SCRIPTS,command)?WORKSPACE_COMMAND_SCRIPTS[command]:null;}
 // backgroundThrottling is Electron's default, stated so a hidden or minimised window keeps Chromium's timer throttling.
 const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false,backgroundThrottling:true});
-module.exports={STARTUP,REMOVE,backendURL,startupURL,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};
+module.exports={STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};

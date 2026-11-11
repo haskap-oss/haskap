@@ -16,7 +16,8 @@ def test_the_settings_card_opens_exactly_the_hosts_allowed_action():
     main = (ROOT / "desktop/electron/main.cjs").read_text(encoding="utf-8")
     # The card appears only behind a desktop host and opens the fixed action address.
     assert "meta.desktop_host" in page
-    assert "window.open('haskap://app/open-browser', '_blank')" in page
+    assert "requestDesktopAction('haskap://app/open-browser')" in page
+    assert "link.target = '_blank'" in page
     # The host policy allows exactly that address: host 'app', path '/open-browser',
     # no query, no fragment, and nothing else.
     assert "hostname!=='app'" in policy
@@ -34,7 +35,7 @@ def test_the_page_never_opens_wider_addresses():
     # Only the fixed action addresses are opened, and the host policy allows exactly
     # the same set: open-browser plus the two removal modes behind the direct hosts.
     import re
-    opened = re.findall(r"window\.open\('([^']+)'", page)
+    opened = re.findall(r"requestDesktopAction\('([^']+)'", page)
     # The open-browser address is literal; the removal address is one fixed template
     # over the two looped modes ('app', 'all').
     assert opened == ["haskap://app/open-browser", "haskap://app/remove?mode="]
@@ -49,7 +50,6 @@ def test_the_page_never_opens_wider_addresses():
 
 
 def test_the_native_linux_desktop_is_a_desktop_host():
-    import os
     from harness import desktop_host
 
     assert desktop_host.describe({}, "linux") is None, "a plain checkout keeps Linux text"
@@ -62,3 +62,21 @@ def test_the_native_linux_desktop_is_a_desktop_host():
     assert desktop_host.kind({"HASKAP_LINUX_DESKTOP": "1"}, "win32") is None
     assert desktop_host.kind(
         {"HASKAP_LINUX_DESKTOP": "1", "HASKAP_DESKTOP_CONTAINER": "1"}, "linux") == "container"
+
+
+def test_linux_ui_metadata_recognizes_the_launchers_desktop_flag(monkeypatch):
+    from harness.runtime import desktop_host
+
+    monkeypatch.setattr(desktop_host.sys, "platform", "linux")
+    monkeypatch.delenv(desktop_host.NATIVE_ENV, raising=False)
+    monkeypatch.delenv(desktop_host.CONTAINER_ENV, raising=False)
+    monkeypatch.setenv(desktop_host.LINUX_ENV, "1")
+    assert desktop_host.kind() == "native-linux"
+    assert desktop_host.client_origin(18774) == "http://127.0.0.1:18774"
+    assert desktop_host.client_origin(0) == ""
+    assert desktop_host.remote_access_unavailable() == "", "Linux keeps native gateway support"
+    monkeypatch.setenv(desktop_host.CONTAINER_ENV, "1")
+    assert desktop_host.kind() == "container"
+    monkeypatch.delenv(desktop_host.CONTAINER_ENV)
+    monkeypatch.setattr(desktop_host.sys, "platform", "darwin")
+    assert desktop_host.kind() == ""

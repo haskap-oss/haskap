@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 from harness import desktop_host, install
 
@@ -254,8 +255,10 @@ def _run(args: argparse.Namespace) -> int:
     first = [c for c in install.missing_required(found) if c.installable]
     for c in first:
         _say(f"  {c.name} ({c.feature}): {c.detail}")
+        started = time.monotonic()
         ok, line = install.install_component(c.id)
         _say(("    " if ok else "    !! ") + line)
+        _say(f"    {c.name}: {'completed' if ok else 'failed'} in {time.monotonic() - started:.1f}s")
     if first:
         found = install.components()
     missing = install.missing_required(found)
@@ -271,8 +274,10 @@ def _run(args: argparse.Namespace) -> int:
                  "or signature):")
         for c in todo:
             _say(f"  {c.name} ({c.feature}) ...")
+            started = time.monotonic()
             ok, line = install.install_component(c.id)
             _say(("    " if ok else "    !! ") + line)
+            _say(f"    {c.name}: {'completed' if ok else 'failed'} in {time.monotonic() - started:.1f}s")
             if not ok:
                 failed.append((c.name, line))
         found = install.components()

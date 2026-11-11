@@ -62,6 +62,16 @@ jobs:
         working-directory: desktop/electron
       - run: npm test
         working-directory: desktop/electron
+      - name: Test staged Windows payload and fail-closed uninstall identity
+        run: python -m unittest discover -s tests/system -p test_windows_install_inventory.py -v
+      - name: Test Windows uninstall authorization
+        run: python -m unittest discover -s tests/system -p test_windows_uninstall_identity.py -v
+      - name: Test private Windows removal coordinator
+        run: python -m unittest discover -s tests/system -p test_windows_removal_helper.py -v
+      - name: Test Linux package removal authorization and coordinator
+        run: python -m unittest discover -s tests/system -p "test_linux*removal*.py" -v
+      - name: Test staged source line endings
+        run: python -m unittest discover -s tests/system -p test_desktop_source_newlines.py -v
       - run: npm run dist:${{ matrix.target }} -- ${{ matrix.arch }}
         working-directory: desktop/electron
         env:

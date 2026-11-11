@@ -1,6 +1,9 @@
 'use strict';
 const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell,clipboard}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
+// Keep existing profiles, sessions and backend data when the OS display name changes.
+const profile=app.getPath('userData');
+if(path.basename(profile)==='Haskap OSS')app.setPath('userData',path.join(path.dirname(profile),'Haskap'));
 const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs'),removal=require('./removal.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'haskap',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let startup=null,workspace=null,busy=false,allowedOrigin=null,logTail='',currentStatus='Ready to start Haskap.';
@@ -9,7 +12,11 @@ const source=app.isPackaged?path.join(process.resourcesPath,'Haskap'):path.join(
 let nativeRoot=null,backendStarted=false;
 const backend=runtime.backendFor(process.platform,process.env.HASKAP_DESKTOP_BACKEND||'');
 const dataHome=path.join(app.getPath('userData'),'backend-data');
-const requirements=process.platform==='darwin'?'The exact Linux workspace in Electron, with a local API on the app’s own bundled, pinned Python 3.12 and no VM (no Homebrew needed). Agent execution turns on only when every same-user macOS isolation check passes at startup (files, secrets, signals, network and other processes’ arguments, environment and process information); otherwise agent commands stay off and chat remains available. Nothing privileged is installed, and nothing starts until you choose Start Haskap.':process.platform==='win32'?'Native Windows desktop window; agents run in your local Docker Linux engine. Requires x86-64 or ARM64 Windows (install the matching package), Python 3.10+ and an already-running local Linux engine. Haskap tests the real Landlock/seccomp/bubblewrap kernel capabilities; stock WSL kernels may fail. Docker VM resource limits belong to Docker/WSL settings; this app never overwrites them.':'Native x86-64 or ARM64 Linux backend by default; install the package for your machine. Requires Landlock ABI 6+, seccomp user notification and bubblewrap. Existing setup checks are preserved. System dependencies must be installed; this app does not open a terminal for sudo prompts.';
+const requirements={
+  darwin:{platform:'macOS',items:[['Operating system','macOS 13 or later.'],['Runtime','Python 3.12 is bundled. No separate Python, Homebrew or virtual machine is required.'],['Agent isolation','Agent commands require all native isolation checks to pass at startup. If a check fails, agent commands are disabled; chat remains available.']]},
+  win32:{platform:'Windows',items:[['Architecture','x86-64 or ARM64. Install the matching Haskap package.'],['Python','Python 3.10 or later, installed separately. Windows Store execution aliases are not supported.'],['Container engine','A running local Docker Linux engine using its native architecture.'],['Agent isolation','The engine must support Landlock ABI 6 or later, seccomp user notification and bubblewrap. Kernel capabilities are checked at startup; WSL alone does not establish compatibility.'],['Resource limits','CPU and memory limits are configured in Docker or WSL settings. Haskap does not change them.']]},
+  linux:{platform:'Linux',items:[['Architecture','x86-64 or ARM64. Install the matching Haskap package; architecture emulation is not supported.'],['Agent isolation','Landlock ABI 6 or later, seccomp user notification and bubblewrap.'],['System packages','Required system packages must be installed before startup. The desktop app cannot request sudo authorization.']]}
+}[process.platform];
 function status(message,{log='',isBusy=busy}={}){currentStatus=policy.redact(message);if(log)logTail=(logTail+policy.redact(log)).slice(-100000);if(startup&&!startup.isDestroyed())startup.webContents.send('haskap:status',{message:currentStatus,busy:isBusy,log:policy.redact(log),requirements});}
 function verifySender(event){if(!startup||event.sender!==startup.webContents||!event.senderFrame||event.senderFrame!==startup.webContents.mainFrame||!(event.senderFrame.url===policy.STARTUP||event.senderFrame.url===policy.REMOVE))throw Error('This action is available only from the bundled startup views.');}
 async function openExternal(raw){const url=policy.externalURL(raw);if(!url)return;const owner=workspace&&!workspace.isDestroyed()?workspace:startup;const choice=await dialog.showMessageBox(owner,{type:'question',buttons:['Cancel','Open link'],defaultId:0,cancelId:0,message:'Open this external link?',detail:url.href});if(choice.response===1)await shell.openExternal(url.href);}
@@ -33,7 +40,7 @@ async function runWorkspaceCommand(command){
   return false;
 }
 // Opens the person's own terminal on Claude Code's sign-in (signin.cjs: fixed command, verified binary; nothing from a page).
-async function claudeSignInInTerminal(){try{await signin.openTerminal({backend,dataHome});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Could not open the Claude sign-in terminal',detail:policy.redact(String(error.message||error)),buttons:['OK']});}}
+async function claudeSignInInTerminal(){try{await signin.openTerminal({backend,dataHome,root:nativeRoot});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Could not open the Claude sign-in terminal',detail:policy.redact(String(error.message||error)),buttons:['OK']});}}
 // The workspace's own loopback origin is trusted (policy.backendURL already refuses
 // anything but 127.0.0.1), so it opens in the system browser without the external-link
 // confirmation. The browser keeps its own session and signs in as the owner.
@@ -59,39 +66,43 @@ async function beginRemoval(mode){
   startup.webContents.send('haskap:remove-request',{mode});
 }
 async function performRemoval(mode){
+  if(busy)throw Error('Finish the current Haskap action before removing the app.');
   busy=true;updateApplicationMenu();
-  status('Stopping Haskap’s backend for removal…');
+  status('Checking the removal request…');
   try{
+    const root=nativeRoot||(backend==='native'?runtime.prepareRoot(source,app.getPath('userData'),{backend}):source);
+    const spec=removal.request({mode,userData:app.getPath('userData'),source:root});
+    const prepared=removal.prepare(spec,root);
+    await removal.preflight(prepared);
+    status('Stopping Haskap’s backend for removal…');
     if(backend==='native-macos')await runtime.stopLocal();
-    else await runtime.launch(nativeRoot||source,'stop',{backend,dataHome});
-    const root=nativeRoot||source;
-    const spec=removal.request({mode,userData:dataHome,source:root});
-    removal.launch(removal.prepare(spec,root));
+    else if(backend!=='native'||fs.existsSync(path.join(root,'.venv','bin','python')))await runtime.launch(root,'stop',{backend,dataHome});
+    await removal.launch(prepared);
     status('Removing Haskap. This window closes now; the receipt appears in your home folder afterwards.');
     setTimeout(()=>app.quit(),1500);
-  }catch(error){busy=false;updateApplicationMenu();status('Removal could not start: '+String(error.message||error));}
+  }catch(error){busy=false;updateApplicationMenu();status('Removal could not start: '+String(error.message||error));throw error;}
 }
 function updateApplicationMenu(){
   const workspaceItem=(id,label,command,accelerator)=>({id,label,enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
   const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');
   const file={label:'File',submenu:[workspaceItem('workspace-new','New conversation','newConversation','CmdOrCtrl+N'),workspaceItem('workspace-home','Home','home'),...(process.platform==='darwin'?[]:[{type:'separator'},settings()]),{type:'separator'},{role:'close'},...(process.platform==='darwin'?[]:[{role:'quit'}])]};
   const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Open workspace in browser',enabled:Boolean(allowedOrigin)&&!busy,click:()=>void runAppAction({name:'open-browser'})},{label:'Copy workspace address',enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},{label:'Remove Haskap…',enabled:!busy,click:()=>void beginRemoval('app')},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
-  const macApp={label:'Haskap',submenu:[{role:'about'},{type:'separator'},settings(),{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]};
+  const macApp={label:'Haskap OSS',submenu:[{role:'about'},{type:'separator'},settings(),{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]};
   const view={label:'View',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'}]};
   const account={label:'Account',submenu:[{id:'claude-signin-terminal',label:'Sign in to Claude in Terminal…',click:()=>void claudeSignInInTerminal()}]};
   Menu.setApplicationMenu(Menu.buildFromTemplate([...(process.platform==='darwin'?[macApp]:[]),file,{role:'editMenu'},view,...(signin.available(process.platform,backend)?[account]:[]),backendMenu,{role:'windowMenu'}]));
 }
-function createStartup(){if(startup&&!startup.isDestroyed()){startup.show();return;}startup=new BrowserWindow({title:'Haskap',width:980,height:760,minWidth:620,minHeight:520,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,spellcheck:false,preload:path.join(__dirname,'startup','preload.cjs')}});guardWindow(startup,startup.webContents.session);startup.webContents.on('did-finish-load',()=>startup.webContents.send('haskap:status',{message:currentStatus,busy,log:logTail,requirements}));void startup.loadURL(policy.STARTUP);startup.on('closed',()=>{startup=null;updateApplicationMenu();});}
+function createStartup(){if(startup&&!startup.isDestroyed()){startup.show();return;}startup=new BrowserWindow({title:'Haskap OSS',width:980,height:760,minWidth:620,minHeight:520,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,spellcheck:false,preload:path.join(__dirname,'startup','preload.cjs')}});guardWindow(startup,startup.webContents.session);startup.webContents.on('did-finish-load',()=>startup.webContents.send('haskap:status',{message:currentStatus,busy,log:logTail,requirements}));void startup.loadURL(policy.STARTUP);startup.on('closed',()=>{startup=null;updateApplicationMenu();});}
 function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)throw Error('The managed backend returned an invalid workspace address.');allowedOrigin=parsed.origin;updateApplicationMenu();
   if(workspace&&!workspace.isDestroyed()){void workspace.loadURL(url);workspace.show();return;}
-  workspace=new BrowserWindow({title:'Haskap',width:1320,height:900,minWidth:720,minHeight:540,show:false,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,partition:'persist:haskap-workspace'}});
+  workspace=new BrowserWindow({title:'Haskap OSS',width:1320,height:900,minWidth:720,minHeight:540,show:false,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,partition:'persist:haskap-workspace'}});
   guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',updateApplicationMenu);workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('The local workspace stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
 }
 async function startBackend(action='run'){
   if(busy)return;busy=true;updateApplicationMenu();createStartup();status(backend==='native-macos'?'Starting the local Mac API. No VM is used.':'Starting Haskap’s isolated backend. First setup can take several minutes.');
   let resultMessage='Backend action completed.',resultLog='';
   try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});const output=await runtime.launch(nativeRoot,action,{backend,dataHome,onOutput:text=>status(backend==='native-macos'?'Starting the local Mac API…':'Starting Haskap’s isolated backend…',{log:text})});if(action==='run'||action==='link'||action==='recover-owner'){const url=policy.bootLink(output);if(!url)throw Error('Startup finished without a valid local workspace link. Inspect the startup log.');backendStarted=true;createWorkspace(url);resultMessage='Haskap’s workspace is ready.';}else{if(action==='stop')backendStarted=false;}}
-  catch(error){resultMessage='Haskap could not start. Check prerequisites and the startup log.';resultLog='\n'+String(error.message||error)+'\n';}
+  catch(error){resultMessage=action==='run'||action==='link'||action==='recover-owner'?'Haskap could not start. Check prerequisites and the startup log.':'The backend action could not complete. Check the startup log; your saved data is preserved.';resultLog='\n'+String(error.message||error)+'\n';}
   finally{busy=false;updateApplicationMenu();status(resultMessage,{log:resultLog,isBusy:false});}
 }
 async function confirmedStop(){if(busy)return;const result=await dialog.showMessageBox(workspace||startup,{type:'warning',message:'Stop Haskap’s backend?',detail:'Finish active agent work first. This stops Haskap; its data is preserved. The Mac local runtime stops only the process this app started; retained VMs are untouched. On Windows a shared Docker/WSL VM belongs to Docker and may remain running.',buttons:['Cancel','Stop backend'],defaultId:0,cancelId:0});if(result.response===1)await startBackend('stop');}
@@ -106,10 +117,10 @@ async function confirmedRebuild(){
 if(!app.requestSingleInstanceLock())app.quit();else{
   app.on('second-instance',()=>{const window=workspace||startup;if(window){window.show();window.focus();}});
   app.whenReady().then(()=>{
-    protocol.handle('haskap',request=>{if(!policy.startupURL(request.url))return new Response('Not found',{status:404});const filename=new URL(request.url).pathname.slice(1);const body=fs.readFileSync(path.join(__dirname,'startup',filename));return new Response(body,{headers:{'Content-Type':filename.endsWith('.css')?'text/css':filename.endsWith('.js')?'text/javascript':'text/html'}});});
+    protocol.handle('haskap',request=>{const type=policy.startupContentType(request.url);if(!type)return new Response('Not found',{status:404});const filename=new URL(request.url).pathname.slice(1);const body=fs.readFileSync(path.join(__dirname,'startup',filename));return new Response(body,{headers:{'Content-Type':type}});});
     ipcMain.handle('haskap:start',event=>{verifySender(event);return startBackend();});ipcMain.handle('haskap:documentation',(event,name)=>{verifySender(event);if(!Object.hasOwn(docs,name))throw Error('Unknown documentation link.');return openExternal(docs[name]);});
-  ipcMain.handle('haskap:remove',(event,mode)=>{verifySender(event);if(mode!=='app'&&mode!=='all')throw Error('Unknown removal mode.');return performRemoval(mode);});
-  ipcMain.handle('haskap:remove-cancel',event=>{verifySender(event);void startup.loadURL(policy.STARTUP);});
+  ipcMain.handle('haskap:remove',(event,mode,phrase)=>{verifySender(event);if(event.senderFrame.url!==policy.REMOVE)throw Error('Removal requires the confirmation page.');if(mode!=='app'&&mode!=='all')throw Error('Unknown removal mode.');if(mode==='all'&&phrase!==removal.CONFIRM_ALL)throw Error('Type REMOVE HASKAP DATA to confirm.');return performRemoval(mode);});
+   ipcMain.handle('haskap:remove-cancel',event=>{verifySender(event);if(busy)throw Error('Removal is already in progress.');void startup.loadURL(policy.STARTUP);});
     updateApplicationMenu();createStartup();
   });let localQuitPending=false;app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
 }

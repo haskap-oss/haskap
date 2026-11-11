@@ -1,0 +1,11 @@
+# Linux container payloads and canonical UI must not depend on core.autocrlf.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.jpeg binary
+*.woff2 binary
+*.pdf binary
+*.zip binary
+*.gz binary

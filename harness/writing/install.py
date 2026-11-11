@@ -10,12 +10,27 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from harness.runtime import toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import InstallError, _fetch, _require_pin
 from harness.writing import runtime
+
+
+@contextmanager
+def _stage(name: str):
+    """Report setup's critical path, including failed/interrupted stages."""
+    started = time.monotonic()
+    print(f"    Writing: {name} ...", flush=True)
+    state = "failed or interrupted"
+    try:
+        yield
+        state = "completed"
+    finally:
+        print(f"    Writing: {name}: {state} in {time.monotonic() - started:.1f}s", flush=True)
 
 
 def _download(url: str, expected: str, limit: int) -> bytes:
@@ -37,7 +52,11 @@ def _tree_digest(root: Path) -> str:
     h = hashlib.sha256()
     for path in sorted(p for p in root.rglob("*") if p.is_file()):
         h.update(str(path.relative_to(root)).encode())
-        h.update(path.read_bytes())
+        # TeX cache files can be large: preserve the exact digest without a
+        # whole-file allocation on memory-constrained desktop hosts/VMs.
+        with path.open("rb") as source:
+            while block := source.read(1024 * 1024):
+                h.update(block)
     return h.hexdigest()
 
 
@@ -189,7 +208,8 @@ def _graphviz(home: Path, decl: dict, build_tools: dict) -> None:
         # On a Mac, Kitware's verified CMake first (nothing is built when it fails its checks).
         cmake_bin = _mac_cmake(build_tools["cmake"], Path(tmp)) if mac else None
         for name in ("m4", "bison", "flex"):
-            _autotools(home, build_tools[name], name)
+            with _stage(f"{name} source build"):
+                _autotools(home, build_tools[name], name)
         data = _download(decl["url"], decl["sha256"], 60_000_000)
         source = Path(tmp) / "source"
         source.mkdir()
@@ -322,15 +342,19 @@ def install_writing() -> str:
         home = Path(tmp) / "home"
         home.mkdir()
         _require_pin("Tectonic", decl["tectonic"])
-        _tectonic(home, decl["tectonic"])
+        with _stage("Tectonic download and verification"):
+            _tectonic(home, decl["tectonic"])
         graphviz_problem = ""
         try:
             _require_pin("Graphviz", decl["graphviz"])
-            _graphviz(home, decl["graphviz"], decl)
+            with _stage("Graphviz source build and verification"):
+                _graphviz(home, decl["graphviz"], decl)
         except InstallError as exc:
             graphviz_problem = str(exc)
-        _mermaid(home, decl["mermaid"])
-        cache = _warm(home)
+        with _stage("Mermaid verified dependency installation"):
+            _mermaid(home, decl["mermaid"])
+        with _stage("TeX cache warming and offline verification"):
+            cache = _warm(home)
         _write_notices(home, decl)
         (home / runtime.MARKER_INFO).write_text(json.dumps(
             {"format": 1, "digest": runtime.digest(raw), "cache": cache,

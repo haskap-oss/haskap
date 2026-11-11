@@ -1,1 +1,36 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Haskap</title><link rel="stylesheet" href="startup.css"><main><h1>Haskap</h1><p>The same Haskap workspace you use on Linux opens inside this app.</p><p>Start checks the runtime configured for this operating system. See the requirements below before the first start.</p><p id="status" role="status">Start Haskap to check this computer's prerequisites.</p><div class="actions"><button id="start">Start Haskap</button><button id="requirements">Requirements</button></div><section id="requirements-panel" hidden><h2>Before the first start</h2><p id="platform-requirements"></p><p>The platform requirements above describe execution support for this build. Haskap refuses unsupported agent isolation instead of weakening it. Nothing starts until you choose Start Haskap.</p><div class="actions"><button data-doc="python">Python installation</button><button data-doc="support">Desktop support</button></div></section><details><summary>Startup log</summary><pre id="log" aria-live="off"></pre></details><p class="note">The workspace stays inside this application. Closing the window leaves active backend work running; use the application menu to stop it explicitly.</p></main><script src="startup.js"></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Haskap OSS</title>
+  <link rel="stylesheet" href="startup.css">
+</head>
+<body class="startup-view">
+  <main class="welcome">
+    <header class="brand"><img class="brand-mark" src="assets/logo.png" alt="" width="40" height="40"><span>Haskap</span></header>
+    <section class="welcome-card" aria-labelledby="welcome-title">
+      <h1 id="welcome-title">Your local workspace</h1>
+      <div id="startup-state" class="startup-state" data-state="idle" aria-busy="false">
+        <p id="status" role="status" aria-live="polite" hidden></p>
+        <button id="start" class="start-button">Start Haskap OSS</button>
+      </div>
+      <button id="requirements" class="requirements-toggle" aria-expanded="false" aria-controls="requirements-panel"><span>System requirements</span><span class="disclosure" aria-hidden="true">⌄</span></button>
+      <section id="requirements-panel" class="support-panel" hidden aria-labelledby="requirements-title">
+        <h2 id="requirements-title">System requirements</h2>
+        <dl id="platform-requirements" class="requirements-list"></dl>
+        <p class="setup-note">First start may download runtime dependencies and tools. An internet connection is required for those downloads.</p>
+        <div class="documentation-actions"><button data-doc="support">Desktop documentation ↗</button><button id="python-doc" data-doc="python" hidden>Python downloads ↗</button></div>
+      </section>
+      <details id="startup-details" class="startup-details">
+        <summary>Startup details</summary>
+        <p id="log-empty" class="log-empty">No startup output yet. Output and errors will appear here when Haskap starts.</p>
+        <pre id="log" aria-label="Startup output" aria-live="off" hidden></pre>
+      </details>
+    </section>
+    <footer class="welcome-footer">Start Haskap OSS opens the desktop workspace.<br>To use your browser instead, start Haskap, then choose Backend → Open workspace in browser.</footer>
+  </main>
+  <script src="startup.js"></script>
+</body>
+</html>

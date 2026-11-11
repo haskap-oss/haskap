@@ -217,6 +217,8 @@ def test_the_library_is_its_own_pages_reached_from_the_sidebar_and_a_task_setup(
         link = page.js("const a = document.getElementById('browse-workflows');"
                        " return {text: a.innerText, inTeam: !!a.closest('#team')}")
         page.js("document.getElementById('browse-workflows').click();"
+                " if (document.getElementById('nav-workflows').getAttribute('aria-current') !== 'page')"
+                " throw Error('Navigation must be marked before asynchronous page loading');"
                 f" await until(() => location.hash === '#workflows?task={s.session_id}'"
                 " && document.getElementById('workflows-task-note') && document.getElementById('workflow-cards')); return 1")
         lib = page.js("""return {title: document.getElementById('title').innerText,

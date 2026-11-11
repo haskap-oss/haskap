@@ -208,8 +208,12 @@ def test_required_search_with_no_eligible_route_is_refused_before_start(monkeypa
 @pytest.mark.usefixtures("web_search_on")
 def test_required_search_is_a_start_problem_on_the_team_and_a_refusal_at_launch(monkeypatch):
     from harness.research import refusals
+    from harness.runtime import toolchains
     from harness.subscription import broker
     from harness.workflow import agents as wa
+
+    # This is a supervision-policy test, not a real Codex installation drill.
+    monkeypatch.setattr(toolchains, 'codex', lambda: {'version': 'standin'})
 
     # ChatGPT connected (the builder runs on it) but its search refused, and no
     # other subscription: nothing can search for the researcher.

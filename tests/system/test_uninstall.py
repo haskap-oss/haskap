@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 SOURCE = Path(__file__).resolve().parents[2] / 'desktop/uninstall.py'
 spec = importlib.util.spec_from_file_location('haskap_uninstall', SOURCE)
@@ -51,6 +51,15 @@ class UninstallTests(unittest.TestCase):
         self.assertIsNone(plan.vm)
         self.assertTrue(self.execute(plan, 'y'))
         self.assertFalse(self.app.exists())
+        self.assertTrue(self.data.exists())
+        self.assertTrue(self.vm.exists())
+
+    def test_oss_bundle_is_discovered_and_preserves_existing_data(self):
+        renamed = self.app.with_name('Haskap OSS.app')
+        self.app.rename(renamed)
+        plan = u.make_plan(mode='app', platform='darwin', home=self.home)
+        self.assertEqual(plan.paths, [renamed])
+        self.assertTrue(self.execute(plan, 'y'))
         self.assertTrue(self.data.exists())
         self.assertTrue(self.vm.exists())
 
@@ -140,6 +149,13 @@ class UninstallTests(unittest.TestCase):
             self.execute(self.plan(), 'y')
         self.assertTrue(self.app.exists())
 
+    def test_checkout_path_in_an_unrelated_process_is_not_an_app_process(self):
+        self.run.return_value.stdout = '123 git -C /home/me/Haskap diff --stat\n'
+        u.assert_stopped(self.plan(), run=self.run, connect=self.connect)
+        self.run.return_value.stdout = '123 "/Applications/Haskap.app/Contents/MacOS/Haskap"\n'
+        with self.assertRaisesRegex(u.UninstallError, 'running'):
+            u.assert_stopped(self.plan(), run=self.run, connect=self.connect)
+
     def test_existing_unmarked_vm_is_never_removed(self):
         plan = self.plan('all', include_vm=True)
         with self.assertRaisesRegex(u.UninstallError, 'ownership marker'):
@@ -215,9 +231,10 @@ class FromAppTests(unittest.TestCase):
         self.data = self.support / 'workspace-preferences.json'
         self.data.write_text('{}')
         # The app's own staged source copy inside its user-data folder.
-        self.staged = self.support / 'native-abc123'
+        self.staged = self.support / ('native-' + 'a' * 16)
         self.staged.mkdir()
         (self.staged / 'setup.sh').write_text('#!/bin/sh\n')
+        (self.staged / 'SOURCE-REVISION.json').write_text(json.dumps({'digest': 'a' * 64}))
         self.run = Mock(return_value=subprocess.CompletedProcess([], 0, '', ''))
         self.connect = Mock(side_effect=ConnectionRefusedError)
 
@@ -247,11 +264,52 @@ class FromAppTests(unittest.TestCase):
             with self.assertRaisesRegex(u.UninstallError, 'outside the home'):
                 u.from_app_plan(self.spec(extra_paths_app=[str(self.home)]), platform='darwin')
 
-    def test_a_deb_installation_removes_only_the_staged_copies_and_keeps_the_instruction(self):
-        plan = u.from_app_plan(self.spec(app=None, extra_paths_app=[str(self.staged)]),
-                               platform='linux')
-        self.assertEqual(plan.paths, [self.staged])
-        self.assertTrue(any('package manager' in text for text in plan.instructions))
+    def test_extra_path_symlink_to_home_data_is_refused(self):
+        target = self.home / 'personal-data'
+        target.mkdir()
+        sentinel = target / 'keep.txt'
+        sentinel.write_text('important')
+        link = self.home / 'native-link'
+        link.symlink_to(target, target_is_directory=True)
+        with self.assertRaisesRegex(u.UninstallError, 'symlink'):
+            u.from_app_plan(self.spec(extra_paths_app=[str(link)]), platform='darwin')
+        self.assertEqual(sentinel.read_text(), 'important')
+
+    def test_unrelated_paths_inside_home_are_refused(self):
+        personal = self.home / 'Documents'
+        personal.mkdir()
+        with self.assertRaisesRegex(u.UninstallError, 'not a Haskap staged'):
+            u.from_app_plan(self.spec(extra_paths_app=[str(personal)]), platform='darwin')
+        self.assertTrue(personal.exists())
+
+    def test_staged_copy_revision_must_match_its_directory(self):
+        (self.staged / 'SOURCE-REVISION.json').write_text(json.dumps({'digest': 'b' * 64}))
+        with self.assertRaisesRegex(u.UninstallError, 'revision does not identify'):
+            u.from_app_plan(self.spec(), platform='darwin')
+        self.assertTrue(self.app.exists())
+
+    def test_receipt_symlink_cannot_overwrite_unrelated_data(self):
+        target = self.home / 'personal-notes.txt'
+        target.write_text('keep me')
+        receipt = self.home / 'receipt.txt'
+        receipt.symlink_to(target)
+        with self.assertRaisesRegex(u.UninstallError, 'symlink'):
+            u.run_from_app(self.spec(), platform='darwin', run=self.run, connect=self.connect)
+        self.assertEqual(target.read_text(), 'keep me')
+        self.assertTrue(self.app.exists())
+
+    def test_preflight_refuses_receipt_inside_selected_app_or_data(self):
+        for receipt in (self.staged / 'receipt.txt', self.support / 'receipt.txt', self.home):
+            with self.subTest(receipt=receipt), self.assertRaises(u.UninstallError):
+                u.from_app_plan(self.spec(receipt=str(receipt)), platform='darwin')
+        self.assertTrue(self.app.exists())
+
+    def test_a_deb_installation_refuses_before_removing_anything(self):
+        with self.assertRaisesRegex(u.UninstallError, 'nothing was removed'):
+            u.from_app_plan(self.spec(app=None, extra_paths_app=[str(self.staged)]),
+                            platform='linux')
+        self.assertTrue(self.staged.exists())
+        self.assertTrue(self.data.exists())
 
     def test_run_removes_after_the_app_exits_and_writes_the_receipt(self):
         outcome = u.run_from_app(self.spec(wait_pid=4242), platform='darwin', run=self.run,
@@ -272,6 +330,21 @@ class FromAppTests(unittest.TestCase):
                            connect=self.connect, alive=lambda pid: True,
                            monotonic=lambda: next(clock), sleep=lambda _: None)
         self.assertTrue(self.app.exists(), 'nothing was removed')
+        self.assertIn('stopped; removal may be incomplete',
+                      (self.home / 'receipt.txt').read_text())
+
+    def test_failed_removal_receipt_does_not_claim_completion(self):
+        def fail(_path):
+            raise PermissionError('fixture access denied')
+        with self.assertRaises(PermissionError):
+            u.run_from_app(self.spec(), platform='darwin', run=self.run,
+                           connect=self.connect, remove_tree=fail)
+        receipt = (self.home / 'receipt.txt').read_text()
+        self.assertIn('stopped; removal may be incomplete', receipt)
+        self.assertIn('fixture access denied', receipt)
+        self.assertNotIn(' - completed', receipt)
+        self.assertTrue(self.app.exists())
+        self.assertTrue(self.data.exists())
 
     def test_load_spec_refuses_unexpected_or_mistyped_content(self):
         good = self.spec()
@@ -298,6 +371,27 @@ class FromAppTests(unittest.TestCase):
             self.assertEqual(u.main(['--from-app', str(path), '--mode', 'app']), 1)
             self.assertEqual(u.main(['--from-app', str(path), '--execute']), 1)
 
+    def test_cli_preflight_validates_without_running_or_removing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'spec.json'
+            path.write_text(json.dumps(self.spec()))
+            with (patch.object(u, 'run_from_app', side_effect=AssertionError('must not execute')),
+                  patch.object(u.sys, 'platform', 'darwin')):
+                self.assertEqual(u.main(['--from-app', str(path), '--check-only']), 0)
+            self.assertTrue(self.app.exists())
+            self.assertTrue(self.data.exists())
+            self.assertFalse((self.home / 'receipt.txt').exists())
+
+    def test_cli_preflight_refuses_invalid_request_without_running(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'spec.json'
+            path.write_text(json.dumps(self.spec(app=str(self.home / 'wrong.app'))))
+            with (patch.object(u, 'run_from_app', side_effect=AssertionError('must not execute')),
+                  patch.object(u.sys, 'platform', 'linux')):
+                self.assertEqual(u.main(['--from-app', str(path), '--check-only']), 1)
+            self.assertTrue(self.app.exists())
+            self.assertTrue(self.data.exists())
+
     def test_win_uninstaller_parses_the_registered_string(self):
         quoted = '"C:\\Users\\me\\AppData\\Local\\Programs\\Haskap\\Uninstall Haskap.exe" /currentuser'
         self.assertEqual(u.win_uninstaller(query=lambda: quoted),
@@ -308,53 +402,12 @@ class FromAppTests(unittest.TestCase):
         self.assertIsNone(u.win_uninstaller(query=lambda: ''))
         self.assertIsNone(u.win_uninstaller(query=lambda: None))
 
-    def test_windows_from_app_plan_uses_the_registered_uninstaller(self):
-        program = self.home / 'AppData/Local/Programs/Haskap'
-        uninstaller = program / 'Uninstall Haskap.exe'
-        uninstaller.parent.mkdir(parents=True)
-        uninstaller.write_bytes(b'nsis')
-        data = self.home / 'AppData/Roaming/Haskap'
-        data.mkdir(parents=True)
-        local_data = self.home / 'AppData/Local/Haskap'
-        local_data.mkdir(parents=True)
+    def test_windows_automatic_removal_fails_closed(self):
         spec = self.spec(app=None, extra_paths_app=[])
-        spec['app'] = None
-        plan = u.from_app_plan(spec, platform='win32',
-                               uninstaller_query=lambda: f'"{uninstaller}" /currentuser')
-        self.assertEqual(plan.uninstaller, uninstaller)
-        self.assertEqual(plan.paths, [], 'app mode keeps data on Windows; the uninstaller owns the app')
-        self.assertIn('registered uninstaller', plan.instructions[0])
-        allplan = u.from_app_plan(self.spec(mode='all', app=None, extra_paths_app=[]),
-                                  platform='win32',
-                                  uninstaller_query=lambda: f'"{uninstaller}" /currentuser')
-        self.assertIn(data, allplan.paths)
-        self.assertIn(self.home / 'AppData/Local/Haskap', allplan.paths)
-        missing = u.from_app_plan(spec, platform='win32', uninstaller_query=lambda: '')
-        self.assertIsNone(missing.uninstaller)
-        self.assertIn('No registered Haskap uninstaller', missing.instructions[0])
-
-    def test_windows_removal_runs_the_uninstaller_in_place_then_clears_the_folder(self):
-        program = self.home / 'AppData/Local/Programs/Haskap'
-        uninstaller = program / 'Uninstall Haskap.exe'
-        uninstaller.parent.mkdir(parents=True)
-        uninstaller.write_bytes(b'nsis')
-        (program / 'Haskap.exe').write_bytes(b'app')
-        spec = self.spec(mode='app', app=None, extra_paths_app=[])
-        spec['app'] = None
-        ran, removed = [], []
-
-        def fake_run(argv, **kwargs):
-            if argv and argv[0].endswith('Uninstall Haskap.exe'):
-                ran.append(argv)
-            return subprocess.CompletedProcess(argv, 0, '', '')
-
-        outcome = u.run_from_app(spec, platform='win32', run=fake_run,
-                                 connect=self.connect, alive=lambda pid: False,
-                                 remove_tree=lambda path: removed.append(path),
-                                 uninstaller_query=lambda: f'"{uninstaller}" /currentuser')
-        self.assertEqual(outcome, 'completed')
-        self.assertEqual(ran, [[str(uninstaller), '/currentuser', '/S', '_?=' + str(program)]])
-        self.assertEqual(removed, [program], 'the folder the uninstaller cannot self-delete is cleared')
+        with self.assertRaisesRegex(u.UninstallError, 'temporarily unavailable'):
+            u.from_app_plan(spec, platform='win32')
+        self.assertTrue(self.app.exists())
+        self.assertTrue(self.data.exists())
 
     def test_windows_refuses_while_haskap_still_runs(self):
         running = subprocess.CompletedProcess([], 0, '"Haskap.exe","8072","Console"', '')
@@ -362,6 +415,47 @@ class FromAppTests(unittest.TestCase):
         with self.assertRaisesRegex(u.UninstallError, 'still running'):
             u.assert_no_haskap_windows(run=lambda argv, **kw: running)
         u.assert_no_haskap_windows(run=lambda argv, **kw: stopped)
+
+    def test_windows_wait_uses_read_only_process_handle(self):
+        kernel = Mock()
+        kernel.OpenProcess.return_value = 123
+        for result, expected in ((258, True), (0, False)):
+            kernel.WaitForSingleObject.return_value = result
+            self.assertEqual(u.windows_process_alive(4242, kernel=kernel), expected)
+        kernel.OpenProcess.assert_called_with(0x00100000, False, 4242)
+        self.assertEqual(kernel.CloseHandle.call_count, 2)
+        kernel.WaitForSingleObject.return_value = 0xffffffff
+        with self.assertRaises(u.UninstallError):
+            u.windows_process_alive(4242, kernel=kernel)
+        self.assertEqual(kernel.CloseHandle.call_count, 3)
+
+    def test_windows_wait_fails_closed_on_access_denied(self):
+        kernel = Mock()
+        kernel.OpenProcess.return_value = 0
+        self.assertFalse(u.windows_process_alive(4242, kernel=kernel, last_error=lambda: 87))
+        with self.assertRaises(u.UninstallError):
+            u.windows_process_alive(4242, kernel=kernel, last_error=lambda: 5)
+
+    def test_windows_process_inspection_failure_refuses_removal(self):
+        failed = subprocess.CompletedProcess([], 1, '', 'Access denied')
+        with self.assertRaisesRegex(u.UninstallError, 'Could not inspect'):
+            u.assert_no_haskap_windows(run=lambda argv, **kw: failed)
+        running = subprocess.CompletedProcess([], 0, '"HASKAP.EXE","8072"', '')
+        with self.assertRaisesRegex(u.UninstallError, 'still running'):
+            u.assert_no_haskap_windows(run=lambda argv, **kw: running)
+
+    def test_windows_junction_attributes_are_refused_even_without_symlink_flag(self):
+        original = Path.lstat
+        target = self.home / 'junction'
+        target.mkdir()
+        def lstat(path, *args, **kwargs):
+            if path == target:
+                return Mock(st_mode=0o40755, st_file_attributes=0x400)
+            return original(path, *args, **kwargs)
+        with (patch.object(Path, 'lstat', lstat),
+              self.assertRaisesRegex(u.UninstallError, 'reparse-point')):
+            u.safe_path(target / 'child')
+        self.assertTrue(self.data.exists())
 
 
 if __name__ == '__main__':

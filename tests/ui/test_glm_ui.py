@@ -429,6 +429,7 @@ def test_the_card_is_usable_from_the_keyboard_alone_with_labels_and_visible_focu
         _focus(page, "#disconnect-glm-coding")
         _space(page)
         opened = page.js("return !!(await until(() => document.querySelector('[role=dialog]'), 30000))")
+        assert page.js("return !!document.activeElement.closest('[role=dialog]')"), "dialog must own focus immediately"
         for _ in range(8):
             page.press("Tab")
         inside = page.js("return !!document.activeElement.closest('[role=dialog]')")

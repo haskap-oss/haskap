@@ -42,7 +42,7 @@ from harness.runtime.run_env import subprocess_env
 
 PROVIDER_ID = "haskap_chatgpt_plan"
 CLIENT_NAME = "haskap"          # the registration's agent name, as Codex reports it
-CLIENT_TITLE = "Haskap"
+CLIENT_TITLE = "Haskap OSS"
 
 # Every feature of the pinned version that is on by default and gives the
 # model a tool, a remote surface or a background service. Checked against

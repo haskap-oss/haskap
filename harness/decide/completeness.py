@@ -41,7 +41,7 @@
 # test naming no criterion that failed or has no result) fail the gate's acceptance check
 # (harness.decide.acceptance_gate). Criteria otherwise not all shown met leave the run
 # waiting for the person, who may accept it as incomplete. No model calls; `assess` reads
-# only its inputs, and `evaluate_run` also runs the tests with pytest on a copy of the
+# only its inputs, and `evaluate_run` also runs the tests on a confined copy of the
 # candidate and reads the run's records.
 
 from __future__ import annotations
@@ -270,6 +270,10 @@ def collected_classes(tree: ast.Module) -> set[str]:
 #   test's span and its name; the text is what term linking reads. {} for a file that does
 #   not parse.
 def parse_tests(path: str, source: str) -> dict[str, tuple[set[str], str]]:
+    if PurePosixPath(path).suffix != ".py":
+        # Non-Python acceptance is a required file-level check. Never silently
+        # discard an unsupported language or guess individual JavaScript test ids.
+        return {f"{path}::__haskap_file__": (_ids_in(source), source)}
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
@@ -445,10 +449,12 @@ def suite_criteria(criteria: Sequence[Criterion],
     return [c.id for c in criteria if suite_rule(c, (kinds or {}).get(c.id))]
 
 
-# Returns: True for a Python file named test_*.py or *_test.py.
+# Returns: True for conventionally named Python or JavaScript test files.
 def is_test_file(path: str) -> bool:
     name = PurePosixPath(path).name
-    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
+    return (name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
+            or any(name.endswith(f".{kind}.{ext}") for kind in ("test", "spec")
+                   for ext in ("js", "cjs", "mjs")))
 
 
 # ---------------------------------------------------------------- results
@@ -1021,9 +1027,11 @@ def quoted_criterion(criteria: Sequence[Criterion], text: str) -> list[str]:
 
 # ---------------------------------------------------------------- running the tests
 
-# Returns: the argv run_marked_tests runs pytest with, in the copy `copy`, writing its JUnit
-#   report into the folder `report`.
+# Returns: the pytest or mixed-runner argv, writing JUnit into `report`.
 def marked_argv(python: str, copy: str, report: str, files: Sequence[str]) -> list[str]:
+    if any(PurePosixPath(rel).suffix != ".py" for rel in files):
+        return [python, str(Path(__file__).with_name("marked_runner.py")),
+                python, copy, report, *files]
     return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", copy,
             "-o", "junit_family=xunit1", f"--junitxml={report}/junit.xml", *files]
 
@@ -1040,7 +1048,9 @@ def marked_provenance(ran: Mapping, report, *, check: str, candidate: Mapping,
         return {}
     counts = check_provenance.counts_from_junit(report)
     state = ("interrupted" if report is None else
-             "failed" if counts.get("failed") or counts.get("errors") else "passed")
+             "failed" if counts.get("failed") or counts.get("errors")
+             or ran.get("exit_code") not in (None, 0) else
+             "skipped" if not report.cases or counts.get("skipped") else "passed")
     return check_provenance.build(
         check=check, state=state, started_at=str(ran.get("started_at") or ""),
         ended_at=str(ran.get("ended_at") or ""), command=list(ran["argv"]),
@@ -1048,7 +1058,8 @@ def marked_provenance(ran: Mapping, report, *, check: str, candidate: Mapping,
         counts_from="junit", evidence_path=kept_at if report is not None else "")
 
 
-# Runs test files with pytest on a copy of the candidate's tree and reads the JUnit report.
+# Runs Python with pytest and JavaScript with Node on a confined candidate copy.
+# JavaScript results are required file-level checks, not guessed individual test ids.
 # Inputs: tree is the candidate's committed tree; overlay maps paths to text written into the
 #   copy (the acceptance tests, and renamed colliding candidate files); files are the test
 #   files to run; keep receives the report; timeout is in seconds; python is the
@@ -1058,7 +1069,7 @@ def marked_provenance(ran: Mapping, report, *, check: str, candidate: Mapping,
 #   to run, the tree is missing, the run raised (any exception) or no readable report was
 #   written. Failing tests are results, not an error.
 # Side effects: Copies the tree (without .git and bytecode) into a temporary directory and
-#   runs pytest there as an untrusted process (harness.runtime.untrusted, kind TESTS) with
+#   runs tests there as an untrusted process (harness.runtime.untrusted, kind TESTS) with
 #   only the copy and the report folder writable (reads are not confined beyond what the
 #   calling process may read); copies the report to keep/junit.xml. With ran, fills it with
 #   what was executed: {"argv" (marked_argv's, the temporary folders named <copy> and
@@ -1107,7 +1118,9 @@ def run_marked_tests(tree: Path, *, overlay: Mapping[str, str], files: Sequence[
         except junit.MalformedReport:
             return None, "the test run wrote no readable report"
         keep.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(out / "junit.xml", keep / "junit.xml")
+        for artifact in out.iterdir():
+            if artifact.is_file() and not artifact.is_symlink():
+                shutil.copyfile(artifact, keep / artifact.name)
         return report, ""
 
 
@@ -1221,7 +1234,7 @@ def evaluate_run(*, ticket, build, outcome, specialists, run_dir: Path,
     # Every acceptance test file, named or not: each acceptance test is a
     # required check, so its result on this candidate is read too.
     files = sorted({tid.split("::", 1)[0] for tid in (*markers, *links)}
-                   | {rel for rel in acceptance if is_test_file(rel)}
+                   | set(acceptance)
                    | {rel for cl in claims.values() for rel in criterion_checks.test_files(cl)
                       if rel in sources or rel in named_files})
     keep = Path(run_dir) / "completeness" / (

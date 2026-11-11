@@ -1,6 +1,18 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');const {windowsBuildConfig}=require('../build.cjs');
 test('package configuration validates against pinned electron-builder schema',async()=>{const {validateConfiguration}=require('app-builder-lib/out/util/config/config.js');await validateConfiguration(require('../package.json').build,{isEnabled:false});});
+test('all OS display names use OSS while release and persistent identities remain Haskap',()=>{
+  const pkg=require('../package.json');
+  assert.equal(pkg.version,'0.5.0-alpha.1');
+  assert.equal(pkg.productName,'Haskap OSS');
+  assert.equal(pkg.build.productName,'Haskap OSS');
+  assert.equal(pkg.build.linux.desktop.entry.Name,'Haskap OSS');
+  assert.equal(pkg.build.linux.executableName,'haskap-desktop');
+  assert.equal(pkg.build.mac.executableName,undefined,'Mac bundle inherits Haskap OSS');
+  assert.equal(pkg.build.appId,'org.haskap.desktop');
+  assert.equal(pkg.build.artifactName,'Haskap-${version}-${os}-${arch}.${ext}');
+  assert.equal(require('../package-lock.json').version,pkg.version);
+});
 test('the Windows installer configuration is owned by desktop/windows and validates complete',async()=>{const {validateConfiguration}=require('app-builder-lib/out/util/config/config.js');
   const base=require('../package.json').build;
   // The shared package.json no longer carries Windows packaging; desktop/windows/installer.json owns it.
@@ -9,7 +21,9 @@ test('the Windows installer configuration is owned by desktop/windows and valida
   assert.deepEqual(config.win.target,['nsis']);
   assert.equal(config.win.icon,path.resolve(__dirname,'..','..','windows','icon.ico'));
   assert.equal(config.nsis.oneClick,false);assert.equal(config.nsis.deleteAppDataOnUninstall,false);
-  assert.equal(config.nsis.shortcutName,'Haskap');
+  assert.equal(config.nsis.shortcutName,'Haskap OSS');
+  assert.equal(config.nsis.uninstallDisplayName,'Haskap ${version}');
+  assert.equal(config.win.executableName,'Haskap');
   assert(fs.existsSync(config.win.icon),'the Windows icon exists where the installer config points');
   await validateConfiguration(config,{isEnabled:false});
 });

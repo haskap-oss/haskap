@@ -74,7 +74,7 @@ def run_request(service, cand, script, **extra):
 
 class StagingFixture(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="haskap-stage-", dir="/private/tmp")).resolve()
+        self.tmp = Path(tempfile.mkdtemp(prefix="haskap-stage-")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.owner = self.tmp / "owner"
         self.cand = self.owner / "candidate"
@@ -428,9 +428,13 @@ class EmbeddedArguments(StagingFixture):
 class WorkerPolicy(unittest.TestCase):
     def test_split_defaults_keeps_owner_places_out_of_worker_grants(self):
         home = os.path.realpath(os.path.expanduser("~"))
+        # Use existing system places: /System is macOS-only and split_defaults
+        # deliberately omits nonexistent paths rather than granting them.
+        places = [os.path.realpath(p) for p in ("/usr", "/bin")]
+        places = list(dict.fromkeys(places))
         system, owner = macos_staging.split_defaults(
-            ["/usr", "/System", home + "/project", home], home=home)
-        self.assertEqual(system, ["/usr", "/System"])
+            [*places, home + "/project", home], home=home)
+        self.assertEqual(system, places)
         self.assertEqual(owner, [home + "/project", home])
         with tempfile.TemporaryDirectory() as tmp:
             os.chmod(tmp, 0o700)

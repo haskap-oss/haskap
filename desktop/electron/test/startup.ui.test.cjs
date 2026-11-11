@@ -1,0 +1,116 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+test('startup preserves the approved logo byte for byte and bundles canonical UI fonts',()=>{
+  const root=path.resolve(__dirname,'../../..'),startup=path.join(__dirname,'../startup');
+  const logo=fs.readFileSync(path.join(startup,'assets/logo.png'));
+  assert.deepEqual(logo,fs.readFileSync(path.join(root,'assets/logo.png')));
+  assert.equal(require('node:crypto').createHash('sha256').update(logo).digest('hex'),'c3bb622d0bdb2b892fc19252370de809c47c69afc7bc4386d5b699ae85c9173f');
+  for(const name of ['Geist-Variable.woff2','InstrumentSerif-Italic.woff2'])assert.deepEqual(fs.readFileSync(path.join(startup,'assets/fonts',name)),fs.readFileSync(path.join(root,'harness/ui/assets/fonts',name)));
+  const html=fs.readFileSync(path.join(startup,'index.html'),'utf8'),css=fs.readFileSync(path.join(startup,'startup.css'),'utf8');
+  assert.match(html,/<img class="brand-mark" src="assets\/logo.png"/);
+  assert.match(html,/font-src 'self'/);
+  assert.doesNotMatch(css,/brand-mark::|filter:|mask:|radial-gradient/);
+  assert.match(css,/font:14px\/1\.5 Geist/);
+  assert.match(css,/font-family:"Instrument Serif"/);
+});
+test('startup palette stays aligned with the canonical light and dark UI',()=>{
+  const css=fs.readFileSync(path.join(__dirname,'../startup/startup.css'),'utf8');
+  const canonical=fs.readFileSync(path.resolve(__dirname,'../../../harness/ui/index.html'),'utf8');
+  for(const name of ['bg','panel','raised','ink','dim','faint','line','line-soft','link','accent-fill','accent-hover','on-accent']){
+    const values=Array.from(css.matchAll(new RegExp('--'+name+':([^;}]+)','g')),match=>match[1]);
+    assert.equal(values.length,2,name);
+    for(const value of values)assert.ok(canonical.includes('--'+name+':'+value),name+':'+value);
+  }
+});
+test('startup keeps Haskap branding, removes the subtitle and pins every button state to logo blue',()=>{
+  const folder=path.join(__dirname,'../startup');
+  const html=fs.readFileSync(path.join(folder,'index.html'),'utf8'),css=fs.readFileSync(path.join(folder,'startup.css'),'utf8');
+  assert.match(html,/<span>Haskap<\/span>/);
+  assert.match(html,/>Start Haskap OSS<\/button>/);
+  assert.doesNotMatch(html,/class="intro"|Start Haskap to open your workspace/);
+  assert.match(css,/\.start-button,\.start-button:hover:not\(:disabled\)\{[^}]*background:#4D6797;color:#FFF;border-color:#4D6797/);
+  assert.match(css,/\.start-button:disabled\{opacity:1;cursor:wait\}/);
+  assert.match(css,/\.start-button:focus-visible\{outline-color:#4D6797\}/);
+});
+function fixture(start=async()=>{}){
+  const node=()=>({disabled:false,hidden:true,textContent:'',dataset:{},attributes:{},children:[],append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},setAttribute(name,value){this.attributes[name]=value;}});
+  const elements=Object.fromEntries(['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details'].map(id=>[id,node()]));
+  const details=elements['startup-details'];details.open=false;let onStatus;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../startup/startup.js'),'utf8'),{document:{createElement:node,getElementById:id=>elements[id],querySelector:()=>details,querySelectorAll:()=>[]},window:{haskapDesktop:{start,onStatus:fn=>{onStatus=fn;}}}});
+  return{elements,details,status:value=>onStatus(value)};
+}
+test('requirements stay collapsed while status updates and logs stream',()=>{
+  const requirements={platform:'Linux',items:[['Architecture','x86-64 or ARM64.']]};
+  const ui=fixture();ui.status({busy:true,message:'Installing tools',requirements,log:'checked download\n'});
+  assert.equal(ui.elements['requirements-panel'].hidden,true);
+  assert.equal(ui.elements['platform-requirements'].children[0].children[1].textContent,'x86-64 or ARM64.');
+  ui.elements.requirements.onclick();assert.equal(ui.elements['requirements-panel'].hidden,false);
+  const row=ui.elements['platform-requirements'].children[0];
+  ui.status({busy:true,message:'Installing tools',requirements});
+  assert.equal(ui.elements['platform-requirements'].children[0],row);
+  assert.equal(ui.elements['requirements-panel'].hidden,false);
+});
+test('status copy is objective and preserves actual startup progress',()=>{
+  const ui=fixture();ui.status({message:'Ready to start Haskap.',busy:false});
+  assert.equal(ui.elements.status.textContent,'');
+  assert.equal(ui.elements.status.hidden,true);
+  ui.status({message:'Installing tools',busy:true});assert.equal(ui.elements.status.textContent,'Installing tools');
+  assert.equal(ui.elements.status.hidden,false);
+  ui.status({message:'Startup failed',busy:false});assert.equal(ui.elements.status.hidden,false);
+  ui.status({message:'Ready to start Haskap.',busy:false});assert.equal(ui.elements.status.hidden,true);
+});
+test('startup details show an empty state until non-whitespace output arrives',()=>{
+  const ui=fixture();assert.equal(ui.elements.log.hidden,true);assert.equal(ui.elements['log-empty'].hidden,false);
+  ui.status({busy:true,log:' \n'});assert.equal(ui.elements.log.hidden,true);
+  ui.status({busy:true,log:'Checking runtime\n'});assert.equal(ui.elements.log.hidden,false);assert.equal(ui.elements['log-empty'].hidden,true);
+  assert.equal(ui.details.open,false);
+  ui.status({busy:false,message:'Startup failed',log:'Missing dependency'});assert.equal(ui.details.open,true);assert.equal(ui.elements.log.hidden,false);
+});
+test('requirements use plain text and show Python downloads only on Windows',()=>{
+  const ui=fixture();ui.status({requirements:{platform:'Windows',items:[['Python','<b>Python 3.10+</b>']]}});
+  assert.equal(ui.elements['python-doc'].hidden,false);
+  assert.equal(ui.elements['requirements-title'].textContent,'Windows requirements');
+  assert.equal(ui.elements['platform-requirements'].children[0].children[1].textContent,'<b>Python 3.10+</b>');
+  ui.status({requirements:{platform:'macOS',items:[]}});assert.equal(ui.elements['python-doc'].hidden,true);
+});
+test('startup failure reveals the log and enables retry',async()=>{
+  const ui=fixture(async()=>{throw Error('Missing prerequisite');});
+  await ui.elements.start.onclick();assert.equal(ui.details.open,true);assert.equal(ui.elements.start.disabled,false);
+  assert.match(ui.elements.log.textContent,/Missing prerequisite/);
+  assert.equal(ui.elements.start.textContent,'Try again');
+  assert.equal(ui.elements['startup-state'].dataset.state,'error');
+});
+test('busy state prevents repeated starts and restores the primary action afterwards',()=>{
+  const ui=fixture();ui.status({busy:true,message:'Starting the isolated backend'});
+  assert.equal(ui.elements.start.disabled,true);
+  assert.equal(ui.elements.start.textContent,'Starting…');
+  assert.equal(ui.elements['startup-state'].attributes['aria-busy'],'true');
+  assert.equal(ui.details.open,false);
+  ui.status({busy:false,message:'Haskap’s workspace is ready.'});
+  assert.equal(ui.elements.start.disabled,false);
+  assert.equal(ui.elements.start.textContent,'Start Haskap OSS');
+  assert.equal(ui.elements['startup-state'].attributes['aria-busy'],'false');
+});
+test('requirements toggle exposes its expanded state without changing startup',()=>{
+  const ui=fixture();ui.elements.requirements.onclick();
+  assert.equal(ui.elements.requirements.attributes['aria-expanded'],'true');
+  ui.elements.requirements.onclick();
+  assert.equal(ui.elements.requirements.attributes['aria-expanded'],'false');
+  assert.equal(ui.elements['requirements-panel'].hidden,true);
+});
+test('diagnostics remain bounded and untrusted output is plain text',()=>{
+  const ui=fixture();ui.status({busy:true,log:'x'.repeat(100001)});
+  assert.equal(ui.elements.log.textContent.length,100000);
+  ui.status({busy:false,message:'failed',log:'<script>untrusted</script>'});
+  assert.ok(ui.elements.log.textContent.endsWith('<script>untrusted</script>'));
+  assert.equal(ui.details.open,true);
+});
+test('backend failure status automatically reveals the diagnostic log',()=>{
+  const ui=fixture();ui.status({busy:false,message:'Haskap could not start.',log:'Access denied'});
+  assert.equal(ui.details.open,true);assert.equal(ui.elements.log.textContent,'Access denied');
+});
+test('failure messages are preserved even when the backend sends no log',()=>{
+  const ui=fixture();ui.status({busy:false,message:'The local workspace stopped responding.'});
+  assert.match(ui.elements.log.textContent,/stopped responding/);
+  assert.equal(ui.details.open,true);
+});

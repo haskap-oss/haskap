@@ -307,6 +307,33 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
     assert in_settings
 
 
+# Loading hands focus to attached content in each transition mode.
+@pytest.mark.parametrize('transition', ['immediate', 'animated', 'reduced-motion'])
+def test_loading_hands_focus_to_content_only_after_attachment(journey, tmp_path, transition):
+    page = open_page(journey, tmp_path)
+    try:
+        page.call('Emulation.setEmulatedMedia', features=[{
+            'name': 'prefers-reduced-motion',
+            'value': 'reduce' if transition == 'reduced-motion' else 'no-preference',
+        }])
+        result = page.js("""const parent = document.createElement('div');
+            document.getElementById('thread').append(parent);
+            const loading = uiLoading(parent, uiLogoLoader());
+            const input = document.createElement('input');
+            let calls = 0, connected = false;
+            """ + ("await new Promise(resolve => setTimeout(resolve, 180));" if transition != 'immediate' else '') + """
+            await loading.swap(input, () => {
+                calls++; connected = input.isConnected; input.focus();
+            });
+            const result = {calls, connected, focused: document.activeElement === input,
+                loaders: parent.querySelectorAll('[data-part=loading]').length};
+            parent.remove(); return result;""")
+        assert result == {'calls': 1, 'connected': True, 'focused': True, 'loaders': 0}
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
 # A deep link opens the agent's editor focused on its empty primary, with Save disabled, no model
 # facts, and one Context management control whose disclosure shows only for a chosen model.
 def test_a_deep_link_opens_the_agents_editor_with_focus_on_its_primary(journey, tmp_path):
@@ -672,7 +699,8 @@ def test_an_agent_is_configured_and_saved_from_the_keyboard_alone(journey, tmp_p
         enter(page)
         page.js("await until(() => document.getElementById('agent-profile-lead-builder').dataset.state === 'saved'); return 1")
         unlabelled = page.js("""return [...document.querySelectorAll('#profiles-page button, #profiles-page input, #profiles-page a')]
-            .filter(e => !e.innerText.trim() && !e.getAttribute('aria-label') && !e.getAttribute('aria-labelledby')).map(e => e.id)""")
+            .filter(e => !e.innerText.trim() && !e.getAttribute('aria-label') && !e.getAttribute('aria-labelledby')
+                && ![...(e.labels || [])].some(label => label.innerText.trim())).map(e => e.id)""")
         assert not page.errors, page.errors
     finally:
         page.close()

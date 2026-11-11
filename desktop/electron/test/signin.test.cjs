@@ -86,7 +86,35 @@ test('Windows refuses a temporary folder whose name a command script cannot carr
  }finally{fs.rmSync(path.dirname(tmp),{recursive:true,force:true});}
 });
 test('other hosts are unchanged: no item, and opening is refused',async()=>{
- for(const [platform,backend] of [['linux','native'],['linux','docker'],['darwin','docker'],['win32','native']]){
+ for(const [platform,backend] of [['linux','docker'],['darwin','docker'],['win32','native']]){
   assert.equal(signin.available(platform,backend),false);await assert.rejects(signin.openTerminal({platform,backend,spawnFn:fakeSpawn([])}),/not available/);
  }
+});
+
+test('Linux native sign-in uses the installed venv and the same backend account folder',posixOnly,async()=>{
+ const tmp=scratch(),log=[];try{
+  const fsApi={...fs,accessSync(file,mode){if(file==='/usr/bin/x-terminal-emulator')return;throw Error('not installed');}};
+  const result=await signin.openTerminal({platform:'linux',backend:'native',root:"/home/me/Haskap copy's",dataHome:'/home/me/backend data',tmpdir:tmp,spawnFn:fakeSpawn(log),fsApi});
+  assert.equal(result.kind,'linux');assert.equal(log[0].command,'/usr/bin/x-terminal-emulator');
+  assert.deepEqual(log[0].args,['-e','/bin/bash',result.file]);assert.equal(log[0].options.shell,false);
+  const text=fs.readFileSync(result.file,'utf8');
+  assert(text.includes("HASKAP_HOME='/home/me/backend data'"));
+  assert(text.includes(signin.shellQuote("/home/me/Haskap copy's/.venv/bin/python")+' -I '));
+  assert(text.includes(signin.shellQuote("/home/me/Haskap copy's/desktop/linux/claude_signin.py")));
+  assert.equal(fs.statSync(result.file).mode&0o777,0o700);
+  assert(!/curl|sudo|docker|eval/.test(text));
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+test('Linux sign-in refuses missing runtime identity and missing terminals without leaving scripts',async()=>{
+ const tmp=scratch();try{
+  await assert.rejects(signin.openTerminal({platform:'linux',backend:'native',tmpdir:tmp,spawnFn:fakeSpawn([])}),/Start Haskap first/);
+  assert.deepEqual(fs.readdirSync(tmp),[]);
+  const fsApi={...fs,accessSync(){throw Error('missing');}};
+  await assert.rejects(signin.openTerminal({platform:'linux',backend:'native',root:'/installed',dataHome:'/data',tmpdir:tmp,spawnFn:fakeSpawn([]),fsApi}),/No supported terminal/);
+  assert.deepEqual(fs.readdirSync(tmp),[]);
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+test('Linux terminal selection uses only fixed executables and argument arrays',()=>{
+ const fsApi={accessSync(file){if(file!=='/usr/bin/gnome-terminal')throw Error('missing');}};
+ assert.deepEqual(signin.linuxTerminal('/private/script.sh',fsApi),['/usr/bin/gnome-terminal',['--wait','--','/bin/bash','/private/script.sh'],{}]);
 });

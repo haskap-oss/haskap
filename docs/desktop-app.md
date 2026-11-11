@@ -77,11 +77,34 @@ python3 -m unittest discover -s tests/ui_refresh -v
 
 The desktop tests cover origin/scheme refusal, bootstrap-grant redaction, renderer isolation preferences, native/fallback platform selection, argument-array launch behavior, architecture refusal and package/icon configuration. Platform installers and real Linux isolation must still be exercised on the target computers before a release is called supported end to end.
 
+The installed startup smoke check (`desktop/electron/verify_startup.cjs`) connects
+only to a temporary loopback debugger and checks the actual bundled renderer:
+decoded logo, loaded fonts, enabled Start action, initially collapsed requirements,
+empty diagnostics, no Node globals and no horizontal overflow. Native macOS CI runs
+this after copying the app from its DMG into `/Applications`; merely finding a
+process is not treated as evidence that the startup page rendered. The check never
+starts a backend or signs into an account. The debugger ends when the test app quits.
+
+Linux installed-package validation also exercised an owner-connected provider task
+through planning, building, repair, browser testing, independent reviews and GitHub
+draft publication. This evidence does not establish corresponding native Windows or
+macOS account flows. See `progress/goals.md` for the remaining platform checks and
+the distinction between a sample task and delivery of Haskap itself.
+
 ## Setup commands in the app
 
 Behind a desktop app the person has no shell where `./setup.sh` or `sudo apt` could run. The backend detects that (`HASKAP_DESKTOP_CONTAINER=1` in the desktop image; `HASKAP_NATIVE_DESKTOP=1` for the no-VM Mac API, see `harness/desktop_host.py`) and its setup, sign-in and repair messages name the app's menu action instead: **Rebuild backend…** to install or repair (turn Lightweight setup off first to install optional tools), **Start / Reconnect** for a fresh setup link, **Owner recovery** for a recovery link, the startup log, and **Stop backend…**. The Mac app's **Runtime** menu and the shared host's **Backend** menu provide these. A Linux installation keeps its command-line wording.
 
 ## Desktop navigation
+
+**Claude sign-in.** The Account menu offers **Sign in to Claude in Terminal…**
+on Windows and native Linux as well as macOS. Linux starts the installed backend's
+own venv and verifies its pinned Claude binary before login, using the backend's
+same account directory and excluding API credential overrides. Start Haskap first.
+It requires a supported terminal: `x-terminal-emulator`, GNOME Terminal, Konsole
+or xterm. The person completes Claude Code's own login; the app does not relay
+credentials. This Linux action has automated coverage; a packaged interactive
+provider login still needs acceptance. See [feature audit](windows-linux-features.md).
 
 **Removal.** On the macOS and Linux packages, **Settings → System → Remove Haskap**
 and **Backend → Remove Haskap…** remove the app entirely inside it: the bundled
@@ -91,5 +114,17 @@ stopped first, and the app quits while the helper waits for its exit, re-applies
 its own path checks and writes a receipt to the home folder. Nothing is downloaded.
 On Windows the registered NSIS uninstaller owns removal; a source checkout keeps the
 interactive helper (`desktop/uninstall.py --help`).
+
+Windows removal uses a private copy of the bundled standard-library coordinator.
+Before stopping the backend, it pins the full payload inventory, the exact
+current-user registry identity, the fixed uninstaller hash and the selected data
+directories. It rechecks these after the app exits, runs only the fixed native
+uninstaller arguments, and waits for both payload and registration cleanup before
+removing selected local data. Docker images and volumes remain intact. Debian
+packages similarly verify exact package ownership and ask the system authorization
+agent to run the fixed system package-manager command; privileged recursive file
+deletion is never used. Missing authorization tools, cancellation or failed
+completion checks preserve data and produce a failure receipt rather than claiming
+success.
 
 Native File menus provide New Conversation (**⌘N / Ctrl+N**). Settings uses **⌘, / Ctrl+,**, in the Mac application menu or the Windows/Linux File menu. Home uses the existing workspace home control. **Backend → Open workspace in browser** opens the same workspace at its local loopback address in the default browser (the browser keeps its own owner sign-in), and **Copy workspace address** puts that address on the clipboard; Settings → System offers the same opening behind a desktop app. Edit and Window menus follow platform conventions; backend start/stop/rebuild actions remain separate and have no keyboard accelerators. Browser reload/developer-tool entries are omitted from the shared View menu. Commands remain unavailable outside the current loaded workspace and follow its sign-in, modal and disabled-control guards. The visual design and backend approval flow are unchanged.

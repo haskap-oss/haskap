@@ -1,0 +1,33 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {verify,inspect}=require('../verify_startup.cjs');
+const ready=()=>({origin:'haskap://startup',title:'Haskap OSS',start:'Start Haskap OSS',disabled:false,
+  buttonColor:'rgb(77, 103, 151)',brand:'Haskap',subtitleAbsent:true,
+  logo:true,fonts:true,requirementsCollapsed:true,emptyLogs:true,nodeExposed:false,overflow:false});
+test('installed startup evidence requires decoded assets, controls and isolated renderer',()=>{
+  assert.deepEqual(verify(ready()),ready());
+  for(const [key,value] of Object.entries(ready())){
+    const broken={...ready(),[key]:typeof value==='boolean'?!value:'wrong'};
+    assert.throws(()=>verify(broken),undefined,key);
+  }
+});
+test('installed startup inspection refuses non-loopback debugger endpoints',async()=>{
+  await assert.rejects(inspect('http://example.com:9222'),/127\.0\.0\.1/);
+  await assert.rejects(inspect('https://127.0.0.1:9222'),/http:/);
+});
+test('macOS install smoke quits and waits for the whole app before removal',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const workflow=fs.readFileSync(path.resolve(__dirname,'../../../.github/workflows/desktop-build.yml'),'utf8');
+  assert.match(workflow,/osascript -e 'tell application "Haskap OSS" to quit'/);
+  assert.match(workflow,/pgrep -f '\^\/Applications\/Haskap OSS\[\.\]app\/Contents\/'/);
+  assert.doesNotMatch(workflow,/pkill -f 'Haskap\.app\/Contents\/MacOS'/);
+});
+test('Windows and Linux native jobs inspect real packages and require clean shutdown',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const workflow=fs.readFileSync(path.resolve(__dirname,'../../../.github/workflows/desktop-build.yml'),'utf8');
+  assert.match(workflow,/Start-Process \$installer\[0\]\.FullName/);
+  assert.match(workflow,/windows-installed-startup\.json/);
+  assert.match(workflow,/xvfb-run -a node desktop\/electron\/smoke_installed\.cjs/);
+  assert.match(workflow,/linux-packaged-startup\.json/);
+  assert.doesNotMatch(workflow,/--no-sandbox/);
+});

@@ -323,6 +323,10 @@ SANITIZERS = ("subprocess_env", "untrusted_environment")
 # Spawns reviewed one by one whose env= no syntactic rule can prove clean, by
 # (file, enclosing function), each with why it inherits nothing it should not.
 REVIEWED = {
+    # Standalone standard-library mixed runner is itself inside untrusted.run's
+    # confinement. runner_environment passes only fixed runtime/locale names;
+    # no provider credentials or arbitrary ambient variables reach test children.
+    ("harness/decide/marked_runner.py", "run"),
     # A stdlib-only (-I -S) group keeper: it relays the environment its parent
     # (harness.runtime.run_control, harness.ui.server) already built with subprocess_env.
     ("harness/runtime/macos_keeper.py", "main"),

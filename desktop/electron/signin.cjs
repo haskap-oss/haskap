@@ -61,34 +61,50 @@ const WINDOWS_UNSAFE=windowsBackend.WINDOWS_UNSAFE;
 const windowsScript=windowsBackend.windowsSignInScript;
 
 // What would be written for this host: {kind,file,content,mode} or null when this host has no such item.
-async function plan({platform=process.platform,backend,directory,dataHome=null,macBinary=()=>macClaudeBinary({dataHome})}={}){
+async function plan({platform=process.platform,backend,directory,dataHome=null,root=null,macBinary=()=>macClaudeBinary({dataHome})}={}){
   if(platform==='darwin'&&backend==='native-macos'){
     const binary=await macBinary();
     if(!binary)throw Error('Haskap could not find the verified Claude Code '+SUPPORTED_VERSION+' on this Mac (checked ~/.local/bin, /opt/homebrew/bin, /usr/local/bin and Haskap\'s data folder for its published build). Install it in Settings > System & storage > Tools on this Mac. A different version, such as an automatic update, is not used.');
     return{kind:'mac',file:'Claude sign-in.command',content:macScript(binary,directory),mode:0o700};
   }
   if(platform==='win32'&&backend==='docker')return{kind:'windows',file:'Claude sign-in.cmd',content:windowsScript(),mode:0o700};
+  if(platform==='linux'&&backend==='native'){
+    if(!root||!dataHome||!path.isAbsolute(root)||!path.isAbsolute(dataHome))throw Error('Start Haskap first so sign-in uses its installed runtime and account folder.');
+    const content=['#!/bin/bash',`cleanup(){ rm -rf -- ${shellQuote(directory)}; }`,'trap cleanup EXIT',
+      'echo "Haskap: signing in to Claude with Claude Code\'s own sign-in."',
+      'echo "Paste the code Anthropic\'s page shows at Claude Code\'s prompt here, not into Haskap."',
+      `HASKAP_HOME=${shellQuote(dataHome)} ${shellQuote(path.join(root,'.venv','bin','python'))} -I ${shellQuote(path.join(root,'desktop','linux','claude_signin.py'))}`,
+      'status=$?','echo; echo "Finished (exit $status). Press Enter to close."','read -r _','exit "$status"',''].join('\n');
+    return{kind:'linux',file:'Claude sign-in.sh',content,mode:0o700};
+  }
   return null;
 }
-function available(platform,backend){return platform==='darwin'&&backend==='native-macos'||platform==='win32'&&backend==='docker';}
+function available(platform,backend){return platform==='darwin'&&backend==='native-macos'||platform==='win32'&&backend==='docker'||platform==='linux'&&backend==='native';}
+
+function linuxTerminal(file,fsApi=fs){
+  for(const [command,args] of [['/usr/bin/x-terminal-emulator',['-e']],['/usr/bin/gnome-terminal',['--wait','--']],['/usr/bin/konsole',['--nofork','-e']],['/usr/bin/xterm',['-e']]]){
+    try{fsApi.accessSync(command,fs.constants.X_OK);return[command,[...args,'/bin/bash',file],{}];}catch(_){}
+  }
+  throw Error('No supported terminal was found. Install x-terminal-emulator, GNOME Terminal, Konsole or xterm, or use the sign-in command shown on the Claude account card.');
+}
 
 // Writes the script into a fresh private directory and opens it in the OS terminal.
 // macOS: `open -a Terminal file.command` (Launch Services; unlike Terminal's AppleScript
 // `do script` it needs no Automation permission). Windows: `start` a new console.
-async function openTerminal({platform=process.platform,backend,tmpdir=os.tmpdir(),dataHome=null,macBinary,spawnFn=spawn,fsApi=fs}={}){
+async function openTerminal({platform=process.platform,backend,tmpdir=os.tmpdir(),dataHome=null,root=null,macBinary,spawnFn=spawn,fsApi=fs}={}){
   if(!available(platform,backend))throw Error('Claude sign-in in a terminal is not available for this backend.');
   const directory=fsApi.mkdtempSync(path.join(tmpdir,'haskap-signin-'));
   try{
     fsApi.chmodSync(directory,0o700);
     if(platform==='win32'&&WINDOWS_UNSAFE.test(directory))throw Error('The temporary folder name has characters a command script cannot carry safely.');
-    const spec=await plan({platform,backend,directory,dataHome,...(macBinary?{macBinary}:{})});
+    const spec=await plan({platform,backend,directory,dataHome,root,...(macBinary?{macBinary}:{})});
     const file=path.join(directory,spec.file);
     fsApi.writeFileSync(file,spec.content,{mode:spec.mode,flag:'wx'});fsApi.chmodSync(file,spec.mode);
-    const [command,args,options]=spec.kind==='mac'?['/usr/bin/open',['-a','Terminal',file],{}]:['cmd.exe',['/d','/s','/c','start "" "'+file+'"'],{windowsVerbatimArguments:true}];
+    const [command,args,options]=spec.kind==='mac'?['/usr/bin/open',['-a','Terminal',file],{}]:spec.kind==='linux'?linuxTerminal(file,fsApi):['cmd.exe',['/d','/s','/c','start "" "'+file+'"'],{windowsVerbatimArguments:true}];
     const child=spawnFn(command,args,{stdio:'ignore',detached:true,shell:false,...options});
     await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>code?reject(Error('The terminal could not be opened (exit '+code+').')):resolve());});
     child.unref?.();
     return{directory,file,kind:spec.kind};
   }catch(error){try{fsApi.rmSync(directory,{recursive:true,force:true});}catch(_){}throw error;}
 }
-module.exports={SUPPORTED_VERSION,DOCKER_COMMAND,MAC_CANDIDATES,APP_CANDIDATE,MAC_ARGS,PUBLISHED_SHA256,shellQuote,macClaudeBinary,macScript,windowsScript,plan,available,openTerminal};
+module.exports={SUPPORTED_VERSION,DOCKER_COMMAND,MAC_CANDIDATES,APP_CANDIDATE,MAC_ARGS,PUBLISHED_SHA256,shellQuote,macClaudeBinary,macScript,windowsScript,plan,available,linuxTerminal,openTerminal};

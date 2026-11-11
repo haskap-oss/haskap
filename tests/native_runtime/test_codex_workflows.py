@@ -35,6 +35,7 @@ class NativeCodexWorkflowTests(unittest.TestCase):
 
         with (
             patch.object(native, "enabled", return_value=True),
+            patch.object(native.sys, "platform", "darwin"),
             patch.object(native.platform, "machine", return_value="arm64"),
             patch.object(Path, "is_file", return_value=True),
             patch.object(native.os, "access", return_value=True),

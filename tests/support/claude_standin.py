@@ -84,6 +84,8 @@ class _Authority:
                      .public_key(self.key.public_key()).serial_number(x509.random_serial_number())
                      .not_valid_before(now - datetime.timedelta(days=1))
                      .not_valid_after(now + datetime.timedelta(days=30))
+                     .add_extension(x509.SubjectKeyIdentifier.from_public_key(self.key.public_key()),
+                                    critical=False)
                      .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
                      .add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=True,
                                                   crl_sign=True, content_commitment=False,
@@ -111,6 +113,8 @@ class _Authority:
                     .serial_number(x509.random_serial_number())
                     .not_valid_before(now - datetime.timedelta(days=1))
                     .not_valid_after(now + datetime.timedelta(days=7))
+                    .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(
+                        self.key.public_key()), critical=False)
                     .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
                     .add_extension(x509.ExtendedKeyUsage([EKU.SERVER_AUTH]), critical=False)
                     .sign(self.key, hashes.SHA256()))

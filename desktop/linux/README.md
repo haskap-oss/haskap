@@ -17,5 +17,12 @@ runner of the matching architecture).
 - Agent workflows require Landlock ABI 6+, seccomp user notification and
   bubblewrap, exactly as the source installation does.
 
-A leftover `.desktop` entry or icon after removal is cleaned by the package
-manager (`.deb`) or by deleting the AppImage file; see `desktop/uninstall.py`.
+Settings → System → Remove Haskap uses the app's own confirmation screen. An
+AppImage removes its own file. A Debian installation verifies the running
+executable's exact `haskap-desktop` package ownership, then requests removal through
+the system authorization prompt (`pkexec` → the fixed system `dpkg --remove`
+command). No privileged Python helper or terminal is launched. Cancellation,
+changed identity, missing authorization tools or unconfirmed removal retain local
+data. App-only preserves known data; app-plus-data removes selected standard data
+folders only after package removal succeeds. Custom locations, unrelated files and
+shared tools are retained. A receipt is written to the home folder.

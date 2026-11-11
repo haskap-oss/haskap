@@ -61,7 +61,7 @@ REGISTER_CLIENT = "dynamic_agent_client"
 # it was given; OpenAI documents no way to rename one. The identifiers are
 # separate and opaque: ``dynamic_agent_client``, the issued ``oaiapp_…``
 # client id, and the host's ``ext_agent_host_id``.
-APP_NAME = "Haskap"
+APP_NAME = "Haskap OSS"
 USAGE_URL = "https://chatgpt.com/settings/usage"
 ATTEMPT_SECONDS = 600
 # The loopback callback, as OpenAI documents it ("http://127.0.0.1:1455/auth/callback");

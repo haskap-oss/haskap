@@ -143,6 +143,7 @@ def test_a_call_to_the_placeholder_is_refused_by_claude_code_and_recorded(
 
 # Checks that no GLM Coding Plan request carries the placeholder or any foreign tool.
 @pytest.mark.toolchain
+@needs_claude_code()
 def test_on_the_glm_coding_plan_no_request_carries_it(glm):
     glm.world.queue({"structured": {"ok": True}})
     _, _, out = glm.turn(schema=glm_coding_fixture.SCHEMA)

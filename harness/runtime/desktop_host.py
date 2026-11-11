@@ -4,16 +4,18 @@
 # Used by: harness.ui.server (the address the setup page and sign-in emails name, Access &
 #   devices, /api/meta), harness.access.mailer (the code email's wording).
 #
-# The desktop apps reach the backend in two ways:
-#   - "container": the backend runs in the desktop's private Linux container (the Mac's Lima
-#     VM, or a local Docker engine on Windows/Linux). Its Dockerfile sets
+# The desktop apps reach the backend in three ways:
+#   - "container": the backend runs in the desktop's private Linux container in
+#     Windows' local Docker engine. Its Dockerfile sets
 #     HASKAP_DESKTOP_CONTAINER=1 and HASKAP_DESKTOP_PORT; scripts/desktop.py publishes that
 #     port on the host's 127.0.0.1 only, and refuses a container whose published and
 #     configured ports differ. The window opens http://127.0.0.1:<that port>/.
 #   - "native": the Electron Mac host starts desktop/native-macos/runtime/launcher.py as a
 #     local process, which sets HASKAP_NATIVE_DESKTOP=1; it serves on the Mac's own
 #     127.0.0.1, and the window opens the URL the launcher's handshake names.
-# Either way the window is the Electron host, which accepts only http://127.0.0.1:<port>
+#   - "native-linux": the packaged Linux source runs with HASKAP_LINUX_DESKTOP=1
+#     and names its own server port. Native Linux gateway support stays available.
+# In each case the Electron host accepts only http://127.0.0.1:<port>
 # (desktop/electron/policy.cjs backendURL); it refuses localhost and [::1].
 #
 # What this module decides changes wording and turns features off; it never lets a request
@@ -23,20 +25,24 @@
 from __future__ import annotations
 
 import os
+import sys
 
 CONTAINER_ENV = "HASKAP_DESKTOP_CONTAINER"
 PORT_ENV = "HASKAP_DESKTOP_PORT"
 NATIVE_ENV = "HASKAP_NATIVE_DESKTOP"
+LINUX_ENV = "HASKAP_LINUX_DESKTOP"
 
 
-# Returns: "native" for the Electron Mac host's local process, "container" for the
-#   desktop's private Linux container, "" for an ordinary install (a browser on the
+# Returns: "native" for the Electron Mac host, "native-linux" for packaged Linux,
+#   "container" for the private Linux container, "" for an ordinary install (a browser on the
 #   computer that runs Haskap, or through the HTTPS gateway).
 def kind() -> str:
     if os.environ.get(NATIVE_ENV) == "1":
         return "native"
     if os.environ.get(CONTAINER_ENV) == "1":
         return "container"
+    if sys.platform == "linux" and os.environ.get(LINUX_ENV) == "1":
+        return "native-linux"
     return ""
 
 
@@ -47,7 +53,7 @@ def kind() -> str:
 #   misconfigured container whose address cannot be told from here).
 def client_port(server_port: int) -> int:
     which = kind()
-    if which == "native":
+    if which in ("native", "native-linux"):
         return server_port if 1 <= server_port <= 65535 else 0
     if which == "container":
         raw = os.environ.get(PORT_ENV, "")

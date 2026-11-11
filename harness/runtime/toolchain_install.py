@@ -34,6 +34,7 @@ from __future__ import annotations
 import base64
 import gzip
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -89,7 +90,8 @@ def install_node() -> str:
         archive = Path(tmp) / Path(node_decl["url"]).name
         with urllib.request.urlopen(node_decl["url"], timeout=120) as resp, open(archive, "wb") as fh:
             shutil.copyfileobj(resp, fh)
-        got = hashlib.sha256(archive.read_bytes()).hexdigest()
+        with archive.open("rb") as source:
+            got = hashlib.file_digest(source, "sha256").hexdigest()
         if got != node_decl["sha256"]:
             _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
                              f"{node_decl['sha256']}")
@@ -125,7 +127,8 @@ def install_uv() -> str:
         archive = Path(tmp) / Path(decl["url"]).name
         with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
             shutil.copyfileobj(resp, fh)
-        got = hashlib.sha256(archive.read_bytes()).hexdigest()
+        with archive.open("rb") as source:
+            got = hashlib.file_digest(source, "sha256").hexdigest()
         if got != decl["sha256"]:
             _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned {decl['sha256']}")
         unpacked = Path(tmp) / "unpacked"
@@ -234,10 +237,7 @@ def _install_package(decl: dict, dest: Path) -> str:
         archive = Path(tmp) / Path(decl["url"]).name
         with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
             shutil.copyfileobj(resp, fh)
-        data = archive.read_bytes()
-        sha512 = base64.b64encode(hashlib.sha512(data).digest()).decode()
-        sha256 = hashlib.sha256(data).hexdigest()
-        sha1 = hashlib.sha1(data).hexdigest()
+        sha512, sha256, sha1 = _package_digests(archive)
         if (not decl.get("sha512") or sha512 != decl["sha512"]
                 or not (decl.get("sha256") or decl.get("shasum"))
                 or decl.get("sha256", sha256) != sha256 or decl.get("shasum", sha1) != sha1):
@@ -266,6 +266,17 @@ def _install_package(decl: dict, dest: Path) -> str:
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return sha256
+
+
+def _package_digests(archive: Path) -> tuple[str, str, str]:
+    """Check all package pins in one bounded-memory pass, before extraction."""
+    sha512, sha256, sha1 = hashlib.sha512(), hashlib.sha256(), hashlib.sha1()
+    with archive.open("rb") as source:
+        while block := source.read(1024 * 1024):
+            sha512.update(block)
+            sha256.update(block)
+            sha1.update(block)
+    return (base64.b64encode(sha512.digest()).decode(), sha256.hexdigest(), sha1.hexdigest())
 
 
 # Installs the pinned pnpm package (run on the pinned Node, for a pnpm project's
@@ -569,13 +580,21 @@ def _install_chrome_mac() -> str:
 
 # Downloads url's body, reading at most limit + 1 bytes.
 # Returns: The body.
-# Errors: InstallError when the body is larger than limit; network errors propagate.
+# Retry only interrupted transfers, from byte zero, at most three times. Partial
+# bytes never reach digest verification or extraction. HTTP/TLS refusals and
+# size violations are not retried; the enclosing setup deadline is unchanged.
+# Errors: InstallError when the body is larger than limit; final network error propagates.
 def _fetch(url: str, *, limit: int) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as resp:
-        data = resp.read(limit + 1)
-    if len(data) > limit:
-        _refuse(f"refused: {url} is larger than expected")
-    return data
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as resp:
+                data = resp.read(limit + 1)
+            if len(data) > limit:
+                _refuse(f"refused: {url} is larger than expected")
+            return data
+        except (http.client.IncompleteRead, ConnectionError, TimeoutError):
+            if attempt == 2:
+                raise
 
 
 # Converts an ASCII-armored OpenPGP public key block to the binary packets gpgv reads.

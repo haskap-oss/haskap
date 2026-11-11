@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import os
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 
 from harness.paths import env, harness_root
@@ -84,18 +86,26 @@ def resolve(decl, tag: str):
 # names, on macOS its "darwin-arm64:" or "darwin-x64:" mapping; every machine's mapping is
 # then removed.
 # Returns: The resolved mapping, or {} when the file cannot be read, is not valid YAML, is empty
-# or is not a mapping. The file is read again on every call.
+# or is not a mapping. The file is read again on every call; only parsing identical
+# contents is cached. Each caller owns its result, including nested declarations.
 def declared() -> dict:
     import yaml
 
     try:
-        doc = yaml.safe_load((harness_root() / DECLARED).read_text(encoding="utf-8")) or {}
+        doc = deepcopy(_parsed((harness_root() / DECLARED).read_text(encoding="utf-8")))
     except (OSError, ValueError, yaml.YAMLError):
         return {}
     if not isinstance(doc, dict):
         return {}
     tag = platform_tag()
     return {key: resolve(decl, tag) for key, decl in doc.items()}
+
+
+@lru_cache(maxsize=1)
+def _parsed(content: str):
+    import yaml
+
+    return yaml.safe_load(content) or {}
 
 
 # Returns why a resolved declaration cannot be installed on this machine ("" when it can).

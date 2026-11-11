@@ -26,7 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness import paths
-from harness.runtime import confine, python_index, record_scope, sandbox
+from harness.runtime import confine, python_index, record_scope, sandbox, toolchains
 from tests.support.pypi_standin import Index
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,6 +73,11 @@ def test_the_settings_are_checked_and_given_to_both_installers(monkeypatch):
 def world(monkeypatch, tmp_path):
     from tests.support import testroot
 
+    # Changing the test data root must not hide the already-installed pinned uv.
+    installed_toolchains = toolchains.install_root()
+    if toolchains.pinned_uv() is None:
+        pytest.skip("the integration probe requires setup's pinned uv")
+    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(installed_toolchains))
     home = ROOT / ".pytest_cache" / f"haskap-test-pyindex-{uuid.uuid4().hex[:10]}"
     home.mkdir(parents=True)
     testroot.own_external(home)
@@ -109,15 +114,16 @@ from harness.runtime import run_python
 from harness.agents.confined_tools import CONFINED_SHELL, terminal_env
 audit = AuditLog(Path(args["runs_root"]), args["run_id"])
 rp = run_python.ensure(audit)
+assert rp is not None, "run Python setup unavailable: " + (Path(args["runs_root"]) / args["run_id"] / "audit.jsonl").read_text()
 work, scratch = rp.place / "work", rp.place / "scratch" / "probe"
 work.mkdir(parents=True, exist_ok=True)
 scratch.mkdir(parents=True, exist_ok=True)
 cmd = ("pip install extrapkg > pip.txt 2>&1; uv pip install tinypkg > uv.txt 2>&1; "
        "python -c 'import tinypkg, extrapkg; print(tinypkg.VALUE, extrapkg.VALUE)' > seen.txt 2>&1; "
        "env | grep -E '^(PIP|UV)_' | sort > env.txt; "
-       "/usr/bin/python3 -m pip --version > syspip.txt 2>&1 || echo absent > syspip.txt; "
-       "/usr/bin/python3 -m pip download --no-deps -d dl extrapkg2 >/dev/null 2>&1; ls dl > dl.txt; "
-       "/usr/bin/python3 -m pip config list > pipconf.txt 2>&1; "
+       "/usr/bin/python3 -I -m pip --version > syspip.txt 2>&1 || echo absent > syspip.txt; "
+       "/usr/bin/python3 -I -m pip download --no-deps -d dl extrapkg2 > download.txt 2>&1; ls dl > dl.txt; "
+       "/usr/bin/python3 -I -m pip config list > pipconf.txt 2>&1; "
        "test -e /etc/pip.conf && echo shown > etc.txt || echo absent > etc.txt")
 env = {**os.environ, **terminal_env([work], scratch)}
 subprocess.run([str(CONFINED_SHELL), "-c", cmd], env=env, cwd=work, timeout=300, check=False)
@@ -125,7 +131,7 @@ tree = rp.place / "tree"
 tree.mkdir(exist_ok=True)
 (tree / "requirements.txt").write_text("extrapkg2\n")
 out = {k: (work / f"{k}.txt").read_text() for k in ("seen", "env", "dl", "pipconf", "etc", "pip", "uv",
-                                                    "syspip")}
+                                                    "syspip", "download")}
 out["install"] = run_python.install_declared(tree, audit, tree_kind="candidate", candidate_id="c1")
 Path(args["report"]).write_text(json.dumps(out))
 """
@@ -172,7 +178,7 @@ def test_inside_a_run_both_installers_use_the_indexes_named_to_haskap(world):
     system_pip = out["syspip"].strip() != "absent"
     assert system_pip or _no_system_pip(), out
     if system_pip:
-        assert out["dl"].split() == ["extrapkg2-1.0-py3-none-any.whl"], out
+        assert out["dl"].split() == ["extrapkg2-1.0-py3-none-any.whl"], out["download"]
     assert out["install"] == {"outcome": "installed", "detail": ""}, out["install"]
     env = dict(line.split("=", 1) for line in out["env"].splitlines())
     assert env["PIP_INDEX_URL"] == env["UV_DEFAULT_INDEX"] == world["main"].url

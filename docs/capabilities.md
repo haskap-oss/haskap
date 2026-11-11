@@ -1,11 +1,17 @@
 # Support status
 
-This page says which parts of Haskap 0.2.0-alpha.1 are supported, which are
+This page says which parts of Haskap 0.5.0-alpha.1 are supported, which are
 experimental, which are not supported, and how far each was verified. Haskap is
 an alpha: "supported" means the part is complete and tested, not that it is
 proven on every provider and computer.
 
 ## How far it was verified
+
+The original provider/workflow evidence below describes the Linux checkout.
+For desktop packages, see [desktop-app.md](desktop-app.md) and the current
+[Windows/Linux feature audit](windows-linux-features.md). Windows uses a local
+Docker Linux backend, not native Windows agent execution. Desktop packaging and
+backend health do not establish complete platform feature acceptance.
 
 * **One computer.** Everything was run on Ubuntu 26.04.1 LTS, x86_64 (kernel
   7.0, bubblewrap 0.11.1, Landlock ABI 8), with headless Google Chrome. No other
@@ -150,8 +156,11 @@ These work and are tested, but are less complete or less verified.
 
 ## Unsupported
 
-* **Platforms**: macOS, Windows, WSL, Nix and Guix (unless
-  `HASKAP_SANDBOX_WHOLE_ROOT` is set), and kernels with Landlock below ABI 6.
+* **Native checkout platforms**: macOS, Windows and WSL are not supported by the
+  Linux checkout installation path. This is not a rejection of the separate
+  desktop adapters described above. Nix and Guix (unless
+  `HASKAP_SANDBOX_WHOLE_ROOT` is set), and Linux kernels with Landlock below ABI 6
+  are unsupported.
   Agent commands refuse to start where the confinement cannot be made
   ([security.md](security.md#platforms)).
 * **Installation outside a checkout**: Haskap runs only from its checkout; a

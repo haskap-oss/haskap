@@ -96,7 +96,7 @@ class VenvFixture(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix="haskap-venv-", dir="/private/tmp")).resolve()
+        cls.tmp = Path(tempfile.mkdtemp(prefix="haskap-venv-")).resolve()
         cls.owner = cls.tmp / "owner"
         cls.proj = cls.owner / "proj"
         cls.proj.mkdir(parents=True)
@@ -159,7 +159,15 @@ class Relocation(VenvFixture):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.splitlines(), [str(copy), "probe-ok"])
         script = copy / "bin" / "probe-script"
-        self.assertTrue(script.read_text().startswith("#!%s/bin/python" % copy))
+        # Long paths (and macOS Application Support paths with spaces) require
+        # the existing shell trampoline instead of a direct kernel shebang.
+        text = script.read_text()
+        if len(os.fsencode(copy)) > 110 or re.search(r"\s", str(copy)):
+            self.assertTrue(text.startswith(
+                f'#!/bin/sh\n\'\'\'exec\' "{copy}/bin/python" "$0" "$@"\n\' \'\'\'\n'))
+        else:
+            self.assertTrue(text.startswith("#!%s/bin/python" % copy))
+        self.assertNotIn(str(self.venv), text)
         out = subprocess.run([str(script)], capture_output=True, text=True)
         self.assertEqual(out.stdout, "script probe-ok\n", out.stderr)
         for path in [copy, *copy.rglob("*")]:

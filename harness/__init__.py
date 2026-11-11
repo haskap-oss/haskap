@@ -7,8 +7,8 @@
 # OpenHands SDK (nothing in vendor/ is modified by this package).
 #
 # The version is written once, as [project] version in pyproject.toml (PEP 440,
-# for example 0.2.0a1). __version__ is that value and VERSION_LABEL its display
-# form (0.2.0-alpha.1), shown by the CLI and the UI and sent in the client
+# for example 0.5.0a1). __version__ is that value and VERSION_LABEL its display
+# form (0.5.0-alpha.1), shown by the CLI and the UI and sent in the client
 # identity to providers. ./setup.sh computes the same form from pyproject.toml.
 
 import os as _os
@@ -45,7 +45,7 @@ def _read_version() -> str:
 
 
 # Converts a PEP 440 pre-release version to its display form.
-# Returns: the display form, for example 0.2.0-alpha.1 for 0.2.0a1 (b becomes
+# Returns: the display form, for example 0.5.0-alpha.1 for 0.5.0a1 (b becomes
 #   beta, rc stays rc); any other form unchanged.
 def display_version(version: str) -> str:
     m = _re.fullmatch(r"(\d+(?:\.\d+)*)(a|b|rc)(\d+)", version)

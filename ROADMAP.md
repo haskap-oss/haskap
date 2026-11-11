@@ -1,6 +1,6 @@
 # Roadmap
 
-Haskap 0.2.0-alpha.1. One canonical frontend and backend, packaged by the shared
+Haskap 0.5.0-alpha.1. One canonical frontend and backend, packaged by the shared
 Electron host (`desktop/electron/`). Platform folders under `desktop/`:
 
 | Folder | Owns |

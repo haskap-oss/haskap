@@ -215,8 +215,8 @@ class DockerBackend:
         self.platform = ENGINE_PLATFORMS[info["Architecture"]]
         return info
 
-    def inspect_container(self) -> dict | None:
-        result = self.execute(["container", "inspect", CONTAINER], capture=True, check=False, timeout=30)
+    def inspect_container(self, *, timeout: float = 30) -> dict | None:
+        result = self.execute(["container", "inspect", CONTAINER], capture=True, check=False, timeout=timeout)
         if result.returncode:
             # A missing container is expected; other engine errors are not.
             if "No such" in (result.stderr or "") or "not found" in (result.stderr or "").lower():
@@ -422,27 +422,48 @@ def wait_ready(backend: DockerBackend, port: int, timeout: float = START_TIMEOUT
     next_notice = 0.0
     # Never send loopback readiness probes through a corporate/system proxy.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    while time.monotonic() < deadline:
-        record = backend.inspect_container()
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            record = backend.inspect_container(timeout=min(30, remaining))
+        except DesktopError:
+            if time.monotonic() >= deadline:
+                break
+            raise
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         if not _running(record):
-            backend.execute(["logs", "--tail", "45", CONTAINER], check=False)
+            # Diagnostic output must not turn a stopped setup into an unbounded
+            # wait, or hide the actual stopped-container error if logs fail.
+            try:
+                backend.execute(["logs", "--tail", "45", CONTAINER], check=False,
+                                timeout=min(5, remaining))
+            except DesktopError:
+                pass
             raise DesktopError("Haskap stopped during setup. Check the output above, repair the problem, then run again.")
         try:
-            with opener.open(f"http://127.0.0.1:{port}/healthz", timeout=2) as response:
+            with opener.open(f"http://127.0.0.1:{port}/healthz", timeout=min(2, remaining)) as response:
                 if response.status == 200:
                     result = json.loads(response.read(1000))
-                    if isinstance(result, dict) and result.get("ok") is True:
+                    if (isinstance(result, dict) and result.get("ok") is True
+                            and time.monotonic() < deadline):
                         return
         except (OSError, ValueError, urllib.error.URLError):
             pass
         now = time.monotonic()
+        if now >= deadline:
+            break
         if now >= next_notice:
             print("Waiting for Haskap setup (first start installs checked dependencies). "
                   "Use the logs command in another terminal for details.", flush=True)
             next_notice = now + 30
-        time.sleep(1)
-    raise DesktopError("Haskap is still installing after 30 minutes. Check the logs command; "
-                       "the container remains running and rerunning setup preserves its data.")
+        time.sleep(min(1, deadline - now))
+    raise DesktopError(
+        f"Haskap did not become ready within {timeout:g} seconds. "
+        "Setup may still be running; check the backend logs for progress or errors. "
+        "The container and its data were left in place. After setup finishes, choose "
+        "Start / Reconnect in the app, or run the launcher again."
+    )
 
 
 def open_local_browser(url: str) -> None:
@@ -562,8 +583,8 @@ def main(argv: list[str] | None = None) -> int:
         if command == "stop":
             if record is not None:
                 if _running(record):
-                    backend.execute(["stop", "--time", "30", CONTAINER])
-                backend.execute(["rm", CONTAINER])
+                    backend.execute(["stop", "--time", "30", CONTAINER], timeout=60)
+                backend.execute(["rm", CONTAINER], timeout=60)
             print("Haskap stopped. Its data volume was preserved.")
             return 0
         if command in {"logs", "link", "recover-owner", "claude-signin"}:

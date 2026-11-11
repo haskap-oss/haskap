@@ -16,7 +16,9 @@ import os
 import plistlib
 import re
 import shutil
+import shlex
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -53,6 +55,12 @@ def safe_path(path: Path, *, protected: tuple[Path, ...] = ()) -> Path:
     for part in (path, *path.parents):
         if part.is_symlink():
             raise UninstallError(f"Refusing a symlinked removal path: {part}")
+        try:
+            attributes = getattr(part.lstat(), 'st_file_attributes', 0)
+        except FileNotFoundError:
+            continue
+        if attributes & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400):
+            raise UninstallError(f"Refusing a reparse-point removal path: {part}")
     for keep in (*protected, Path.cwd(), Path(__file__).resolve().parent):
         keep = keep.absolute()
         if path == keep or path in keep.parents:
@@ -80,7 +88,8 @@ def make_plan(*, mode: str, platform: str | None = None, home: Path | None = Non
     if include_vm and (platform != "darwin" or mode != "all"):
         raise UninstallError("--include-vm is available only with macOS --mode all.")
     if platform == "darwin":
-        app = app or next((p for p in (Path('/Applications/Haskap.app'),
+        app = app or next((p for p in (Path('/Applications/Haskap OSS.app'),
+                          home / 'Applications/Haskap OSS.app', Path('/Applications/Haskap.app'),
                           home / 'Applications/Haskap.app') if p.exists()), None)
         if app is not None and app.exists():
             safe_path(app)
@@ -161,8 +170,13 @@ def assert_stopped(plan: Plan, *, run=subprocess.run, connect=socket.create_conn
         if len(fields) != 2 or fields[0] == str(os.getpid()):
             continue
         command = fields[1]
-        if ('Haskap.app/Contents/MacOS/' in command
-                or re.search(r'(?:^|/)(?:Haskap|haskap-desktop)(?:\s|$)', command)
+        try:
+            executable = shlex.split(command)[0]
+        except (ValueError, IndexError):
+            executable = command.split(None, 1)[0]
+        if ('Haskap.app/Contents/MacOS/' in executable
+                or 'Haskap OSS.app/Contents/MacOS/' in executable
+                or Path(executable).name in {'Haskap', 'haskap-desktop'}
                 # Match both installed entry points and `python -m harness.cli`.
                 # Any active Haskap CLI command may own or mutate local data; do
                 # not infer inactivity from its subcommand or the default port.
@@ -227,18 +241,7 @@ def execute(plan: Plan, *, ask=input, run=subprocess.run,
 def _remove_paths(plan: Plan, *, run=subprocess.run, remove_tree=shutil.rmtree, unlink=Path.unlink) -> None:
     """Remove exactly the planned paths, after re-checking each identity."""
     if plan.uninstaller is not None:
-        # The registered NSIS uninstaller, run silently and in place (_?= makes it
-        # synchronous; it cannot then delete itself, so the directory is removed
-        # right after). Shortcuts, the Installed Apps entry and the program folder
-        # are its to remove; user data is not (deleteAppDataOnUninstall stays off).
-        directory = plan.uninstaller.parent
-        result = run([str(plan.uninstaller), '/currentuser', '/S', '_?=' + str(directory)],
-                     check=False, timeout=300)
-        if result.returncode != 0:
-            raise UninstallError('The registered uninstaller failed (exit '
-                                 + str(result.returncode) + '). Nothing else was removed.')
-        if directory.exists():
-            remove_tree(directory)
+        raise UninstallError('Automatic Windows removal is temporarily unavailable; nothing was removed.')
     if plan.vm is not None:
         result = run(['limactl', 'delete', '--force', 'haskap'], check=False, timeout=120,
                      env={**os.environ, 'LIMA_HOME': str(plan.vm.parent)})
@@ -322,7 +325,9 @@ def assert_no_haskap_windows(*, run=subprocess.run) -> None:
     """On Windows the process list is the stopped check: refuse while Haskap runs."""
     result = run(['tasklist', '/fi', 'IMAGENAME eq Haskap.exe', '/fo', 'csv', '/nh'],
                  capture_output=True, text=True, check=False, timeout=15)
-    if result.returncode == 0 and 'Haskap.exe' in (result.stdout or ''):
+    if result.returncode != 0:
+        raise UninstallError('Could not inspect Windows processes; nothing was removed.')
+    if 'haskap.exe' in (result.stdout or '').lower():
         raise UninstallError('Haskap is still running. Close the app, then retry.')
 
 
@@ -354,9 +359,40 @@ def load_spec(path: Path) -> dict:
     return spec
 
 
+def windows_process_alive(pid: int, *, kernel=None, last_error=None) -> bool:
+    """Read process state without os.kill: on Windows even signal zero terminates."""
+    if kernel is None:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        last_error = ctypes.get_last_error
+    handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE only
+    if not handle:
+        if last_error() == 87:  # ERROR_INVALID_PARAMETER: process no longer exists
+            return False
+        raise UninstallError('Could not inspect the app process; nothing was removed.')
+    try:
+        result = kernel.WaitForSingleObject(handle, 0)
+        if result == 0:
+            return False
+        if result == 258:  # WAIT_TIMEOUT: process has not exited
+            return True
+        raise UninstallError('Could not inspect the app process; nothing was removed.')
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def wait_for_exit(pid: int, *, timeout: float = 30.0, sleep=time.sleep,
                   monotonic=time.monotonic, alive=None) -> None:
     """Wait until the app's own process has exited before checking anything."""
+    if alive is None and sys.platform == 'win32':
+        alive = windows_process_alive
     if alive is None:
         def alive(value: int) -> bool:
             try:
@@ -382,26 +418,43 @@ def from_app_plan(spec: dict, *, platform: str | None = None, uninstaller_query=
     plan = make_plan(mode=spec['mode'], platform=platform or sys.platform,
                      home=Path(spec['home']), app=app, include_vm=spec['include_vm'])
     if plan.platform == 'win32':
-        found = win_uninstaller(query=uninstaller_query)
-        if found is not None and found.is_file():
-            plan.uninstaller = found
-            plan.instructions.insert(0, 'The registered uninstaller removes the application, its shortcuts and its Installed Apps entry.')
-        else:
-            plan.instructions.insert(0, 'No registered Haskap uninstaller was found; remove the application from Windows Settings, then let this helper finish.')
-        if spec['mode'] == 'all':
-            for relative in ('AppData/Roaming/Haskap', 'AppData/Local/Haskap'):
-                _existing(plan, Path(spec['home']) / relative)
-        return plan
+        raise UninstallError('Automatic Windows removal is temporarily unavailable; nothing was removed.')
+    if plan.platform.startswith('linux') and app is None:
+        raise UninstallError('Automatic package removal is unavailable; nothing was removed.')
     home = Path(spec['home']).resolve()
+    staged_parents = ({home / 'Library/Application Support/Haskap',
+                       home / 'Library/Application Support/haskap-desktop'}
+                      if plan.platform == 'darwin' else
+                      {home / '.config/Haskap', home / '.config/haskap-desktop'})
     for name in spec.get('extra_paths_app') or []:
-        resolved = Path(name).resolve()
+        # Check the original path before resolving it: resolving first conceals
+        # symlinks and can turn an apparently owned path into a different target.
+        candidate = safe_path(Path(name))
+        resolved = candidate.resolve()
         if not resolved.exists():
             continue
         # Defense in depth: only an existing folder inside the person's home that is
         # not the home itself; the host stages its own copies there.
         if resolved == home or home not in resolved.parents:
             raise UninstallError('An extra removal path is outside the home folder: ' + name)
-        _existing(plan, safe_path(resolved))
+        if (resolved.parent not in staged_parents
+                or not re.fullmatch(r'native-[a-f0-9]{16}', resolved.name)
+                or not resolved.is_dir()):
+            raise UninstallError('An extra removal path is not a Haskap staged source copy: ' + name)
+        try:
+            revision = json.loads(safe_path(resolved / 'SOURCE-REVISION.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            raise UninstallError('The staged source has no readable revision identity.') from exc
+        digest = revision.get('digest') if isinstance(revision, dict) else None
+        if (not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest)
+                or resolved.name != 'native-' + digest[:16]
+                or not safe_path(resolved / 'setup.sh').is_file()):
+            raise UninstallError('The staged source revision does not identify this Haskap copy.')
+        if resolved not in plan.paths:
+            _existing(plan, resolved)
+    receipt = safe_path(Path(spec.get('receipt') or home / 'haskap-removal-receipt.txt'))
+    if receipt.parent != home or receipt.is_dir():
+        raise UninstallError('The removal receipt must be a file directly in the home folder.')
     return plan
 
 
@@ -419,6 +472,22 @@ def _receipt_lines(plan: Plan, outcome: str) -> list[str]:
     return lines
 
 
+def write_receipt(receipt: Path, text: str) -> None:
+    """Replace the receipt entry atomically without following links to other files."""
+    safe_path(receipt)
+    # A new private sibling is written first, then replaces the destination entry.
+    # os.replace replaces a link itself instead of following its target.
+    import tempfile
+    fd, temporary = tempfile.mkstemp(prefix='.haskap-receipt-', dir=receipt.parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            stream.write(text)
+        safe_path(receipt)
+        os.replace(temporary, receipt)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
 def run_from_app(spec: dict, *, platform: str | None = None, run=subprocess.run,
                  connect=socket.create_connection,
                  remove_tree=shutil.rmtree, unlink=Path.unlink, sleep=time.sleep,
@@ -432,17 +501,21 @@ def run_from_app(spec: dict, *, platform: str | None = None, run=subprocess.run,
     receipt = Path(spec.get('receipt') or (plan.home / 'haskap-removal-receipt.txt'))
 
     def write(outcome: str) -> None:
-        receipt.write_text('\n'.join(_receipt_lines(plan, outcome)) + '\n', encoding='utf-8')
+        write_receipt(receipt, '\n'.join(_receipt_lines(plan, outcome)) + '\n')
 
-    if spec.get('wait_pid'):
-        wait_for_exit(spec['wait_pid'], sleep=sleep, monotonic=monotonic, alive=alive)
     write('planned')
-    assert_stopped(plan, run=run, connect=connect)
-    if plan.platform == 'win32':
-        assert_no_haskap_windows(run=run)
-    verify_vm(plan, run=run)
-    write('verified')
-    _remove_paths(plan, run=run, remove_tree=remove_tree, unlink=unlink)
+    try:
+        if spec.get('wait_pid'):
+            wait_for_exit(spec['wait_pid'], sleep=sleep, monotonic=monotonic, alive=alive)
+        assert_stopped(plan, run=run, connect=connect)
+        if plan.platform == 'win32':
+            assert_no_haskap_windows(run=run)
+        verify_vm(plan, run=run)
+        write('verified')
+        _remove_paths(plan, run=run, remove_tree=remove_tree, unlink=unlink)
+    except (UninstallError, OSError, subprocess.TimeoutExpired) as exc:
+        write('stopped; removal may be incomplete: ' + str(exc))
+        raise
     write('completed')
     return 'completed' if plan.paths or plan.vm or plan.uninstaller else 'nothing to remove'
 
@@ -454,6 +527,7 @@ def main(argv=None) -> int:
     parser.add_argument('--app', type=Path, help='Haskap.app or an explicitly selected Linux AppImage')
     parser.add_argument('--include-vm', action='store_true', help='also select a stopped, ownership-marked Mac VM; never selected by default')
     parser.add_argument('--execute', action='store_true', help='request removal after reviewing and confirming the plan')
+    parser.add_argument('--check-only', action='store_true', help='validate an app request without stopping processes or removing files')
     parser.add_argument('--from-app', type=Path, metavar='SPEC',
                         help='run the desktop app host\'s already-confirmed removal request (written by the app; mode, paths and confirmations come from it)')
     args = parser.parse_args(argv)
@@ -462,10 +536,16 @@ def main(argv=None) -> int:
             if args.mode is not None or args.execute or args.app is not None or args.include_vm:
                 raise UninstallError('--from-app takes its mode and paths from the request; do not pass --mode, --app, --include-vm or --execute.')
             spec = load_spec(args.from_app)
+            if args.check_only:
+                from_app_plan(spec)
+                print('Removal request validated. Nothing was removed.')
+                return 0
             outcome = run_from_app(spec)
             print('Haskap removal ' + outcome + '. The receipt is beside your home folder\'s usual places: '
                   + str(Path(spec.get('receipt') or (Path(spec['home']) / 'haskap-removal-receipt.txt'))))
             return 0
+        if args.check_only:
+            raise UninstallError('--check-only requires --from-app.')
         plan = make_plan(mode=args.mode, app=args.app, include_vm=args.include_vm) if args.mode else None
         if plan is None:
             raise UninstallError('Choose a mode: --mode app or --mode all.')

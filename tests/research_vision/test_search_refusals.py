@@ -160,9 +160,12 @@ def test_a_helper_turns_refused_and_limited_searches_keep_or_leave_the_route(
 @pytest.mark.usefixtures("web_search_on")
 def test_required_search_with_only_refused_routes_is_refused_before_start_with_its_choices(
         monkeypatch):
+    from harness.runtime import toolchains
     from harness.subscription import broker
     from harness.ui import search_view
     from harness.workflow import agents as wa
+
+    monkeypatch.setattr(toolchains, 'codex', lambda: {'version': 'standin'})
 
     # With no fallback saved (Automatic), a subscription that can
     # search serves the agent; so here only paid search is left besides it.
@@ -388,7 +391,10 @@ def test_the_glm_plans_search_results_are_read_in_their_documented_fields():
 # The broker's session records a refusal it saw (a later quota error does not replace
 # it), and the supervisor hands the refusals in force to the sandboxed run.
 def test_the_session_that_ran_a_refused_search_keeps_it_and_tells_a_sandboxed_run(monkeypatch):
+    from harness.runtime import toolchains
     from harness.subscription import broker
+
+    monkeypatch.setattr(toolchains, 'codex', lambda: {'version': 'standin'})
 
     # The broker's session (outside the run's sandbox) keeps the refusal it
     # saw, before the run hears of the item.

@@ -1,7 +1,8 @@
 {
   "name": "haskap-desktop",
-  "productName": "Haskap",
-  "version": "0.2.0-alpha.1",
+  "productName": "Haskap OSS",
+  "desktopName": "Haskap.desktop",
+  "version": "0.5.0-alpha.1",
   "description": "Haskap's shared desktop host for its canonical local workspace",
   "author": "Haskap contributors",
   "homepage": "https://github.com/haskap-oss/Haskap",
@@ -24,7 +25,7 @@
   },
   "build": {
     "appId": "org.haskap.desktop",
-    "productName": "Haskap",
+    "productName": "Haskap OSS",
     "asar": true,
     "directories": {
       "output": "dist",
@@ -53,8 +54,11 @@
       }
     ],
     "afterPack": "./after_pack.cjs",
+    "afterSign": "./after_sign.cjs",
     "artifactName": "Haskap-${version}-${os}-${arch}.${ext}",
     "linux": {
+      "executableName": "haskap-desktop",
+      "syncDesktopName": true,
       "target": [
         "AppImage",
         "deb"
@@ -63,7 +67,7 @@
       "category": "Development",
       "desktop": {
         "entry": {
-          "Name": "Haskap",
+          "Name": "Haskap OSS",
           "Comment": "Local agent workspace",
           "StartupWMClass": "Haskap"
         }
