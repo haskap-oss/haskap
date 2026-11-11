@@ -201,3 +201,18 @@ def test_stage_real_runtime(tmp_path):
                                                               "PYTHONDONTWRITEBYTECODE": "1"})
     report = json.loads(out.stdout)
     assert out.returncode == 0 and report["ok"] and not report["missing_packages"]
+
+
+def test_bytecode_is_hash_based_and_never_written_at_run_time(tmp_path):
+    # A cache an earlier import left behind (timestamp-based) must not survive staging.
+    lib = tmp_path / "lib"
+    pkg = lib / "python3.12" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("VALUE = 1\n")
+    subprocess.run([sys.executable, "-m", "compileall", "-q", str(lib)], check=True)
+    assert stage_runtime.timestamp_bytecode(lib)
+    stage_runtime._compile_bytecode(Path(sys.executable), lib, env=dict(os.environ), cwd=tmp_path)
+    assert stage_runtime.timestamp_bytecode(lib) == []
+    site = lib / "python3.12" / "sitecustomize.py"
+    assert "sys.dont_write_bytecode = True" in site.read_text()
+    assert list((lib / "python3.12" / "__pycache__").glob("sitecustomize.*.pyc"))

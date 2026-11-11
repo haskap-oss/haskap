@@ -65,7 +65,12 @@ CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist:macos --prefix desktop/electron
 ```
 
 The output is under `desktop/electron/dist` (set `HASKAP_ELECTRON_OUTPUT` to
-build elsewhere). The package is built for the Mac building it (`--arm64` on
+build elsewhere). Without a Developer ID the app is ad-hoc signed after packing
+(`adhoc_sign.cjs`), so a downloaded copy can be allowed in Privacy & Security
+instead of being reported as damaged. If the checkout is in an iCloud-synced
+folder such as Documents, point `HASKAP_ELECTRON_OUTPUT` outside it (for example
+`~/Library/Caches/haskap-build`): iCloud re-adds Finder metadata to the app,
+which codesign refuses. The package is built for the Mac building it (`--arm64` on
 Apple silicon, `--x64` on Intel). To build only the unpacked app, use
 `npm run pack` instead. Development builds are not Developer ID signed or
 notarized. A packaged download exists only when a real artifact link is
