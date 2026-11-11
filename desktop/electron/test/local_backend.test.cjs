@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
 const {EventEmitter}=require('node:events');
-const {LocalBackend,cleanEnvironment,handshake,executionState,doctor}=require('../local_backend.cjs');
+const {LocalBackend,cleanEnvironment,handshake,refusalMessage,executionState,doctor}=require('../local_backend.cjs');
 const record={protocol:1,ok:true,runtime:'native-process',virtual_machine:false,agent_execution:false,url:'http://127.0.0.1:8765',setup_grant:'fixture-grant'};
 function fixture(){
  const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.exitCode=null;child.kill=signal=>{child.killed=true;child.exitCode=0;process.nextTick(()=>child.emit('close',0));};
@@ -20,6 +20,17 @@ test('private startup grant goes only to the canonical loopback destination',()=
  assert.equal(handshake(JSON.stringify({...record,native_capabilities:verified})),null);
  assert.throws(()=>handshake(JSON.stringify({...record,setup_grant:'bad#value'})));
  assert.throws(()=>handshake(JSON.stringify({ok:false,error:'secret'})),error=>!error.message.includes('secret'));
+});
+test('startup refusal names a fixable cause without echoing backend text',()=>{
+ const message=record=>{try{handshake(JSON.stringify(record));}catch(error){return error.message;}assert.fail('expected a refusal');};
+ assert.match(message({ok:false,missing_packages:['pyyaml','pydantic'],error:'secret'}),/missing packages \(pyyaml, pydantic\)\. Reinstall Haskap/);
+ assert(!message({ok:false,missing_packages:['ok','bad name; rm -rf /','/Users/me/secret']}).includes('secret'));
+ assert.match(message({ok:false,missing_packages:[],python_supported:false}),/older than 3\.12/);
+ assert.match(message({ok:false,missing_packages:[],source_valid:false}),/app files are missing/);
+ assert.match(message({ok:false,error_type:'PermissionError',error:'/Users/me/token'}),/cannot write to its data folder/);
+ assert.match(message({ok:false,error_type:'ModuleNotFoundError'}),/\(ModuleNotFoundError\)/);
+ assert.doesNotMatch(message({ok:false,error_type:'Bad Type: /Users/me'}),/Users/);
+ for(const record of [{ok:false},{ok:false,error_type:'ValueError'},{ok:false,missing_packages:['x']}])assert.doesNotMatch(refusalMessage(record),/pinned Python dependencies/);
 });
 test('local process has no VM environment or inherited Python injection',()=>{
  const env=cleanEnvironment({HASKAP_HOME:'/vm',HASKAP_DESKTOP_BACKEND:'lima',PYTHONPATH:'/untrusted',PYTHONSTARTUP:'/untrusted',HOME:'/fixture',PATH:'/untrusted'});

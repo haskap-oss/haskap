@@ -36,9 +36,23 @@ function cleanEnvironment(base=process.env){
   env.PATH='/usr/bin:/bin:/usr/sbin:/sbin';
   return env;
 }
+// Turns the launcher's refusal record into a message a person can act on. Only fixed text and
+// strictly validated structured fields (package names, an exception type name) are shown; any
+// free-form error text from the backend is ignored, since it can carry private data.
+function refusalMessage(value){
+  const reinstall='Reinstall Haskap from the latest download, then try again.';
+  const packages=Array.isArray(value.missing_packages)?value.missing_packages.filter(name=>typeof name==='string'&&/^[A-Za-z0-9._-]{1,64}$/.test(name)).slice(0,8):[];
+  if(packages.length)return 'Haskap could not start because its built-in Python is missing '+(packages.length===1?'a package':'packages')+' ('+packages.join(', ')+'). '+reinstall;
+  if(value.python_supported===false)return 'Haskap could not start because its built-in Python is older than 3.12. '+reinstall;
+  if(value.source_valid===false)return 'Haskap could not start because some of its app files are missing. '+reinstall;
+  const type=typeof value.error_type==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.error_type)?value.error_type:'';
+  if(type==='PermissionError')return 'Haskap could not start because it cannot write to its data folder in ~/Library/Application Support. Check that the Haskap folders there belong to you, then try again.';
+  if(type)return 'Haskap could not start its local workspace ('+type+'). Try again. If it keeps happening, reinstall Haskap and include this name when you report it.';
+  return 'Haskap could not start its local workspace. Try again. If it keeps happening, reinstall Haskap.';
+}
 function handshake(line){
   let value;try{value=JSON.parse(line);}catch{return null;}
-  if(value.ok===false)throw Error('Local backend refused startup. Check the pinned Python dependencies and native runtime data folder.');
+  if(value.ok===false)throw Error(refusalMessage(value));
   if(value.protocol!==1||value.runtime!=='native-process'||value.virtual_machine!==false||typeof value.agent_execution!=='boolean')return null;
   const capabilities=value.native_capabilities;
   if(value.agent_execution&&(!capabilities||capabilities.agent_execution!==true||capabilities.confinement_verified!==true||capabilities.conversation_only!==false))return null;
@@ -130,4 +144,4 @@ class LocalBackend {
     });
   }
 }
-module.exports={LocalBackend,pythonFor,bundledRuntimes,cleanEnvironment,handshake,executionState,doctor};
+module.exports={LocalBackend,pythonFor,bundledRuntimes,cleanEnvironment,handshake,refusalMessage,executionState,doctor};
