@@ -14,6 +14,7 @@ import importlib.metadata
 import json
 import os
 import signal
+import socket
 import sys
 from pathlib import Path
 
@@ -151,6 +152,29 @@ def native_environment(data: Path, base: dict[str, str]) -> dict[str, str]:
     return result
 
 
+def available_port(port: int) -> int:
+    """The requested loopback port, or 0 (any free port) when something already holds it.
+
+    The desktop app asks for 8765 so browser links stay stable, but another program,
+    including an older Haskap still running, may already listen there. Starting on a
+    free port beats refusing to start; the handshake reports the real address.
+    """
+    if port == 0:
+        return 0
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # Same option the HTTP server sets, so a port left in TIME_WAIT by the last
+    # run still counts as free and the address stays stable across restarts.
+    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        probe.bind(("127.0.0.1", port))
+    except OSError:
+        print(f"Port {port} is in use; starting on a free port instead.", file=sys.stderr)
+        return 0
+    finally:
+        probe.close()
+    return port
+
+
 def serve(source: Path, data: Path, port: int, output) -> int:
     os.environ.clear()
     os.environ.update(native_environment(data, _START_ENV))
@@ -185,7 +209,7 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     os.environ["HASKAP_NATIVE_WORKFLOWS"] = "1" if capabilities["agent_execution"] else "0"
     export_startup_reason(capabilities, owner_off)
     server = backend_serve(config=config, config_path=config_path,
-                           tickets_root=resolve("tickets"), port=port)
+                           tickets_root=resolve("tickets"), port=available_port(port))
     # Load the native-only extension from this launcher's fixed source folder.
     # Its routes preserve owner, local-client and same-origin checks.
     import accounts

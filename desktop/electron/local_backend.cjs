@@ -31,14 +31,30 @@ function cleanEnvironment(base=process.env){
   const env={...base,PYTHONUNBUFFERED:'1'};
   for(const key of Object.keys(env))if(key.startsWith('HASKAP_')||key.startsWith('PYTHON')&&key!=='PYTHONUNBUFFERED')delete env[key];
   // The bundled runtime ships checked bytecode; nothing is written inside the application.
+  // -I ignores this variable, so the launch arguments also pass -B.
   env.PYTHONDONTWRITEBYTECODE='1';
   // System folders only: the app needs no Homebrew (or other user-installed) programs.
   env.PATH='/usr/bin:/bin:/usr/sbin:/sbin';
   return env;
 }
+// Turns the launcher's refusal record into a message a person can act on. Only fixed text and
+// strictly validated structured fields (package names, an exception type name) are shown; any
+// free-form error text from the backend is ignored, since it can carry private data.
+function refusalMessage(value){
+  const reinstall='Reinstall Haskap from the latest download, then try again.';
+  const packages=Array.isArray(value.missing_packages)?value.missing_packages.filter(name=>typeof name==='string'&&/^[A-Za-z0-9._-]{1,64}$/.test(name)).slice(0,8):[];
+  if(packages.length)return 'Haskap could not start because its built-in Python is missing '+(packages.length===1?'a package':'packages')+' ('+packages.join(', ')+'). '+reinstall;
+  if(value.python_supported===false)return 'Haskap could not start because its built-in Python is older than 3.12. '+reinstall;
+  if(value.source_valid===false)return 'Haskap could not start because some of its app files are missing. '+reinstall;
+  const type=typeof value.error_type==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.error_type)?value.error_type:'';
+  if(type==='PermissionError')return 'Haskap could not start because it cannot write to its data folder in ~/Library/Application Support. Check that the Haskap folders there belong to you, then try again.';
+  if(type==='OSError')return 'Haskap could not start its local workspace (OSError). If an older Haskap is still open, quit it, then try again.';
+  if(type)return 'Haskap could not start its local workspace ('+type+'). Try again. If it keeps happening, reinstall Haskap and include this name when you report it.';
+  return 'Haskap could not start its local workspace. Try again. If it keeps happening, reinstall Haskap.';
+}
 function handshake(line){
   let value;try{value=JSON.parse(line);}catch{return null;}
-  if(value.ok===false)throw Error('Local backend refused startup. Check the pinned Python dependencies and native runtime data folder.');
+  if(value.ok===false)throw Error(refusalMessage(value));
   if(value.protocol!==1||value.runtime!=='native-process'||value.virtual_machine!==false||typeof value.agent_execution!=='boolean')return null;
   const capabilities=value.native_capabilities;
   if(value.agent_execution&&(!capabilities||capabilities.agent_execution!==true||capabilities.confinement_verified!==true||capabilities.conversation_only!==false))return null;
@@ -68,7 +84,7 @@ function executionState(line){
 // Stdout only: stderr may carry private diagnostics and is dropped.
 function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180000}={}){
   const command=python||pythonFor();
-  const args=['-I',path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root',root];
+  const args=['-I','-B',path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root',root];
   return new Promise((resolve,reject)=>{
     let output='',settled=false;
     const child=spawnProcess(command,args,{cwd:root,env:cleanEnvironment(),shell:false,stdio:['ignore','pipe','pipe']});
@@ -97,7 +113,7 @@ class LocalBackend {
     if(this.child&&!this.child.killed&&this.child.exitCode===null&&this.url)return Promise.resolve(this.url);
     if(this.child)return Promise.reject(Error('Local backend is already starting or stopping.'));
     const command=this.python||pythonFor();
-    const args=['-I',path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
+    const args=['-I','-B',path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
     return new Promise((resolve,reject)=>{
       const child=this.spawnProcess(command,args,{cwd:root,env:cleanEnvironment(),shell:false,stdio:['ignore','pipe','pipe']});
       this.child=child;let pending='',settled=false;
@@ -130,4 +146,4 @@ class LocalBackend {
     });
   }
 }
-module.exports={LocalBackend,pythonFor,bundledRuntimes,cleanEnvironment,handshake,executionState,doctor};
+module.exports={LocalBackend,pythonFor,bundledRuntimes,cleanEnvironment,handshake,refusalMessage,executionState,doctor};

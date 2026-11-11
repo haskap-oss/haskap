@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
 const {EventEmitter}=require('node:events');
-const {LocalBackend,cleanEnvironment,handshake,executionState,doctor}=require('../local_backend.cjs');
+const {LocalBackend,cleanEnvironment,handshake,refusalMessage,executionState,doctor}=require('../local_backend.cjs');
 const record={protocol:1,ok:true,runtime:'native-process',virtual_machine:false,agent_execution:false,url:'http://127.0.0.1:8765',setup_grant:'fixture-grant'};
 function fixture(){
  const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.exitCode=null;child.kill=signal=>{child.killed=true;child.exitCode=0;process.nextTick(()=>child.emit('close',0));};
@@ -21,6 +21,18 @@ test('private startup grant goes only to the canonical loopback destination',()=
  assert.throws(()=>handshake(JSON.stringify({...record,setup_grant:'bad#value'})));
  assert.throws(()=>handshake(JSON.stringify({ok:false,error:'secret'})),error=>!error.message.includes('secret'));
 });
+test('startup refusal names a fixable cause without echoing backend text',()=>{
+ const message=record=>{try{handshake(JSON.stringify(record));}catch(error){return error.message;}assert.fail('expected a refusal');};
+ assert.match(message({ok:false,missing_packages:['pyyaml','pydantic'],error:'secret'}),/missing packages \(pyyaml, pydantic\)\. Reinstall Haskap/);
+ assert(!message({ok:false,missing_packages:['ok','bad name; rm -rf /','/Users/me/secret']}).includes('secret'));
+ assert.match(message({ok:false,missing_packages:[],python_supported:false}),/older than 3\.12/);
+ assert.match(message({ok:false,missing_packages:[],source_valid:false}),/app files are missing/);
+ assert.match(message({ok:false,error_type:'PermissionError',error:'/Users/me/token'}),/cannot write to its data folder/);
+ assert.match(message({ok:false,error_type:'OSError'}),/older Haskap is still open/);
+ assert.match(message({ok:false,error_type:'ModuleNotFoundError'}),/\(ModuleNotFoundError\)/);
+ assert.doesNotMatch(message({ok:false,error_type:'Bad Type: /Users/me'}),/Users/);
+ for(const record of [{ok:false},{ok:false,error_type:'ValueError'},{ok:false,missing_packages:['x']}])assert.doesNotMatch(refusalMessage(record),/pinned Python dependencies/);
+});
 test('local process has no VM environment or inherited Python injection',()=>{
  const env=cleanEnvironment({HASKAP_HOME:'/vm',HASKAP_DESKTOP_BACKEND:'lima',PYTHONPATH:'/untrusted',PYTHONSTARTUP:'/untrusted',HOME:'/fixture',PATH:'/untrusted'});
  assert.equal(env.HOME,'/fixture');assert.equal(env.PYTHONUNBUFFERED,'1');
@@ -29,7 +41,7 @@ test('local process has no VM environment or inherited Python injection',()=>{
 });
 test('real launcher uses explicit data/source paths and readiness, never a shell',async()=>{
  const f=fixture(),ready=f.backend.start('/source','/native/data');
- assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],'-I');assert.equal(f.args[1],path.posix.join('/source','desktop','native-macos','runtime','launcher.py'));
+ assert.equal(f.command,'/fixture/python');assert.equal(f.options.shell,false);assert.equal(f.args[0],'-I');assert.equal(f.args[1],'-B');assert.equal(f.args[2],path.posix.join('/source','desktop','native-macos','runtime','launcher.py'));
  assert(f.args.includes('/native/data'));assert(f.args.includes('8765'));assert(!f.args.includes('lima'));
  f.child.stderr.emit('data',Buffer.from('private diagnostic token'));
  f.child.stdout.emit('data',Buffer.from(JSON.stringify(record).slice(0,25)));
@@ -60,7 +72,7 @@ test('doctor runs the real launcher probe report read-only, never a shell or a b
  const runs=[];const spawnProcess=(command,args,options)=>{const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.kill=()=>{child.killed=true;};runs.push({command,args,options,child});return child;};
  const out=[];const pending=doctor('/source',{spawnProcess,python:'/fixture/python',onOutput:t=>out.push(t)});
  const run=runs[0];assert.equal(run.command,'/fixture/python');assert.equal(run.options.shell,false);
- assert.deepEqual(run.args,['-I',path.posix.join('/source','desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root','/source']);
+ assert.deepEqual(run.args,['-I','-B',path.posix.join('/source','desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root','/source']);
  assert(!run.args.includes('--serve'));assert.equal(run.options.env.HASKAP_NATIVE_WORKFLOWS,undefined);
  run.child.stderr.emit('data',Buffer.from('private diagnostic'));run.child.stdout.emit('data',Buffer.from('READINESS\n  [--]  process arguments and environment  readable by any same-user process\nNOT READY: 2 blocking item(s), marked [--] above.\n'));run.child.emit('close',0);
  const text=await pending;assert.match(text,/NOT READY/);assert(!text.includes('private diagnostic'));assert.equal(out.join(''),text);

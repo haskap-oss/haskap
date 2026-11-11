@@ -27,6 +27,12 @@
     "appId": "org.haskap.desktop",
     "productName": "Haskap OSS",
     "asar": true,
+    "electronLanguages": [
+      "en",
+      "en-US",
+      "en_GB",
+      "en-GB"
+    ],
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -37,6 +43,7 @@
       "signin.cjs",
       "runtime.cjs",
       "removal.cjs",
+      "legacy.cjs",
       "local_backend.cjs",
       "runtime_manifest.cjs",
       "backends/*.cjs",

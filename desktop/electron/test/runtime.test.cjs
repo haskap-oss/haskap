@@ -36,6 +36,7 @@ test('the local API starts only on an unchanged bundled interpreter, never a Hom
  assert(!env.PATH.includes('homebrew')&&!env.PATH.includes('/usr/local'));assert.equal(env.PYTHONDONTWRITEBYTECODE,'1');
 });
 test('the packing hook refuses a Mac package without a verified runtime',async()=>{
+ const signing=process.env.HASKAP_ADHOC_SIGN;process.env.HASKAP_ADHOC_SIGN='0';
  const out=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-pack-'));const resources=path.join(out,'Haskap.app','Contents','Resources');fs.mkdirSync(resources,{recursive:true});
  await assert.rejects(afterPack({electronPlatformName:'darwin',appOutDir:out}),/no bundled Python runtime/);
  fs.cpSync(fakeRuntime(),path.join(resources,'runtime'),{recursive:true,verbatimSymlinks:true});
@@ -43,6 +44,7 @@ test('the packing hook refuses a Mac package without a verified runtime',async()
  fs.writeFileSync(path.join(resources,'runtime','python','extra.py'),'');
  await assert.rejects(afterPack({electronPlatformName:'darwin',appOutDir:out}),/differs/);
  await afterPack({electronPlatformName:'linux',appOutDir:out});
+ if(signing===undefined)delete process.env.HASKAP_ADHOC_SIGN;else process.env.HASKAP_ADHOC_SIGN=signing;
 });
 test('the Mac build stages and packages the runtime for its own architecture only',()=>{
  assert.equal(macRuntimeTag('darwin','arm64'),'darwin-arm64');assert.equal(macRuntimeTag('darwin','x64'),'darwin-x64');assert.equal(macRuntimeTag('linux','x64'),null);

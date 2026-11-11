@@ -346,16 +346,9 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             for item in (destination / 'python' / 'bin').iterdir():
                 if item.name not in bin_before:
                     item.unlink()
-            for cache in list(destination.rglob('__pycache__')):
-                shutil.rmtree(cache, ignore_errors=True)
-            # Bytecode checked by source hash, not mtime: copying the app keeps it valid, and
-            # nothing is written inside the application at run time.
-            # (-qq: a package's deliberately invalid test fixtures are skipped quietly.)
-            subprocess.run([str(python), '-I', '-m', 'compileall', '-qq', '-j', '0',
-                            '--invalidation-mode', 'unchecked-hash',
-                            str(destination / 'python' / 'lib')], env=env, cwd=work,
-                           timeout=1800, check=False)
-            probe = subprocess.run([str(python), '-I', '-c',
+            _prune_unused(destination / 'python' / 'lib')
+            # The checks below run with -B so they leave no bytecode of their own behind.
+            probe = subprocess.run([str(python), '-I', '-B', '-c',
                                     'import importlib,json,sys\n'
                                     f'for m in {IMPORTS!r}: importlib.import_module(m)\n'
                                     'print(json.dumps(list(sys.version_info[:3])))'],
@@ -366,7 +359,7 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             version = '.'.join(str(n) for n in json.loads(probe.stdout.strip().splitlines()[-1]))
             if version != python_pin.get('version'):
                 raise ValueError(f'Refused: the staged Python is {version}, not the pinned {python_pin.get("version")}.')
-            check = subprocess.run([str(python), str(source / 'desktop/native-macos/runtime/launcher.py'),
+            check = subprocess.run([str(python), '-I', '-B', str(source / 'desktop/native-macos/runtime/launcher.py'),
                                     '--check', '--source-root', str(source), '--data-root',
                                     str(work / 'data')], env=env, cwd=work, capture_output=True,
                                    text=True, timeout=300)
@@ -374,6 +367,7 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             if check.returncode != 0 or report.get('missing_packages') or not report.get('python_supported'):
                 raise ValueError('Refused: the launcher check failed on the staged Python: '
                                  + json.dumps({k: report.get(k) for k in ('missing_packages', 'python_supported', 'source_valid')}))
+            _compile_bytecode(python, destination / 'python' / 'lib', env=env, cwd=work)
         files, links = _files(destination)
         manifest = {
             'format': 1, 'platform': tag,
@@ -391,6 +385,65 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
     except BaseException:
         shutil.rmtree(destination, ignore_errors=True)
         raise
+
+
+# Google API discovery documents for every Google service (~100 MB). Only browser-use's
+# Gmail integration builds a client from them, so only Gmail's documents are kept.
+DISCOVERY_KEEP = ('gmail.',)
+
+
+def _prune_unused(lib: Path) -> int:
+    """Remove package data the app never loads; returns the number of files removed."""
+    removed = 0
+    for documents in lib.glob('python3.*/site-packages/googleapiclient/discovery_cache/documents'):
+        for item in documents.iterdir():
+            if item.is_file() and item.suffix == '.json' and not item.name.startswith(DISCOVERY_KEEP):
+                item.unlink()
+                removed += 1
+    return removed
+
+
+SITECUSTOMIZE = (
+    '# Haskap: the bundled runtime is sealed inside a signed app. Never write bytecode into it,\n'
+    '# even from a child started with -I (which ignores PYTHONDONTWRITEBYTECODE).\n'
+    'import sys\nsys.dont_write_bytecode = True\n'
+)
+
+
+def timestamp_bytecode(lib: Path) -> list[Path]:
+    """Every .pyc whose header is timestamp-based (flags 0) rather than hash-based."""
+    found = []
+    for pyc in lib.rglob('*.pyc'):
+        with pyc.open('rb') as handle:
+            header = handle.read(8)
+        if len(header) < 8 or int.from_bytes(header[4:8], 'little') == 0:
+            found.append(pyc)
+    return found
+
+
+def _compile_bytecode(python: Path, lib: Path, *, env: dict, cwd: Path) -> None:
+    """Compile all bytecode checked by source hash, not mtime, after every import check.
+
+    Copying or downloading the app changes mtimes, so timestamp bytecode would be rewritten
+    on first run and break the app's signature seal. Any cache written so far is removed and
+    everything is compiled afresh (-f) by a compiler that itself writes nothing (-B). A
+    sitecustomize.py turns bytecode writing off for every later start of this interpreter.
+    """
+    site = next(lib.glob('python3.*'), None)
+    # Written first so it is compiled with everything else (an uncompiled one would get its
+    # own cache written on the first start, before it can turn writing off).
+    if site is not None and not (site / 'sitecustomize.py').exists():
+        (site / 'sitecustomize.py').write_text(SITECUSTOMIZE)
+    for cache in list(lib.rglob('__pycache__')):
+        shutil.rmtree(cache, ignore_errors=True)
+    # (-qq: a package's deliberately invalid test fixtures are skipped quietly.)
+    subprocess.run([str(python), '-I', '-B', '-m', 'compileall', '-f', '-qq', '-j', '0',
+                    '--invalidation-mode', 'unchecked-hash', str(lib)], env=env, cwd=cwd,
+                   timeout=1800, check=False)
+    stale = timestamp_bytecode(lib)
+    if stale:
+        raise ValueError(f'Refused: {len(stale)} bytecode files are timestamp-based, '
+                         f'e.g. {stale[0].relative_to(lib)}.')
 
 
 def verify_runtime(runtime: Path, source: Path | None = ROOT) -> dict:

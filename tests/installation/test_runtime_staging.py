@@ -201,3 +201,28 @@ def test_stage_real_runtime(tmp_path):
                                                               "PYTHONDONTWRITEBYTECODE": "1"})
     report = json.loads(out.stdout)
     assert out.returncode == 0 and report["ok"] and not report["missing_packages"]
+
+
+def test_bytecode_is_hash_based_and_never_written_at_run_time(tmp_path):
+    # A cache an earlier import left behind (timestamp-based) must not survive staging.
+    lib = tmp_path / "lib"
+    pkg = lib / "python3.12" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("VALUE = 1\n")
+    subprocess.run([sys.executable, "-m", "compileall", "-q", str(lib)], check=True)
+    assert stage_runtime.timestamp_bytecode(lib)
+    stage_runtime._compile_bytecode(Path(sys.executable), lib, env=dict(os.environ), cwd=tmp_path)
+    assert stage_runtime.timestamp_bytecode(lib) == []
+    site = lib / "python3.12" / "sitecustomize.py"
+    assert "sys.dont_write_bytecode = True" in site.read_text()
+    assert list((lib / "python3.12" / "__pycache__").glob("sitecustomize.*.pyc"))
+
+
+def test_unused_google_discovery_documents_are_pruned(tmp_path):
+    documents = tmp_path / "lib/python3.12/site-packages/googleapiclient/discovery_cache/documents"
+    documents.mkdir(parents=True)
+    for name in ("gmail.v1.json", "drive.v3.json", "youtube.v3.json"):
+        (documents / name).write_text("{}")
+    (documents / "__init__.py").write_text("")
+    assert stage_runtime._prune_unused(tmp_path / "lib") == 2
+    assert sorted(p.name for p in documents.iterdir()) == ["__init__.py", "gmail.v1.json"]
