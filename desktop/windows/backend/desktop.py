@@ -14,6 +14,7 @@ import os
 import platform
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -61,6 +62,29 @@ def security_args() -> list[str]:
 
 class DesktopError(RuntimeError):
     """An actionable host/runtime problem, safe to show without a traceback."""
+
+
+def choose_port(preferred: int = DEFAULT_PORT) -> int:
+    """The preferred loopback port when it is free, otherwise any free one.
+
+    Only used when creating a new container without --port: the container keeps the
+    port it was created with, so later starts and browser links stay on it. Something
+    else on 8765 (an older Haskap, another dev server) no longer stops a first start.
+    """
+    for port in (preferred, 0):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind(("127.0.0.1", port))
+            chosen = probe.getsockname()[1]
+        except OSError:
+            continue
+        finally:
+            probe.close()
+        if chosen >= 1024:
+            if chosen != preferred:
+                print(f"Port {preferred} is in use; Haskap will use port {chosen}.", flush=True)
+            return chosen
+    raise DesktopError("No free local port was found for Haskap. Close other local servers and retry.")
 
 
 def validate_port(value: str) -> int:
@@ -612,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
             if not _running(record):
                 backend.execute(["start", CONTAINER])
         else:
-            port = args.port or DEFAULT_PORT
+            port = args.port or choose_port()
             if args.rebuild or not backend.image_exists():
                 backend.build()
             backend.sandbox_probe()
