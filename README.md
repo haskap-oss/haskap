@@ -71,7 +71,7 @@ The desktop project uses one canonical Haskap interface and backend. Open it fro
 
 | System | App package | Execution backend |
 | --- | --- | --- |
-| macOS | Electron Haskap.app with a Dock icon; [install/build guide](docs/macos-electron.md) | Local Python API, no VM; agent execution blocked pending the macOS isolation port |
+| macOS (Apple Silicon) | Electron Haskap OSS.app with a Dock icon; [install/build guide](docs/macos-electron.md) | Local Python API, no VM; native agent execution only when every same-user macOS isolation check passes at startup |
 | Windows | NSIS installer with Start Menu and desktop shortcuts | Checked local Docker Linux engine; its VM resources are managed in Docker/WSL |
 | Linux | AppImage or Debian package with application icon | Native x86-64 Linux, subject to the existing kernel and sandbox checks |
 
@@ -111,18 +111,21 @@ No clone, no `setup.sh`, no terminal: download the package for your computer fro
 the repository's **Releases** page (a draft is prepared automatically for every
 `v*` tag by `desktop-release.yml`, with per-file sha256 checksums) and open it.
 
-- **macOS**: the `.dmg` — drag Haskap into Applications and double-click it. The
-  app carries its own pinned, hash-verified Python 3.12 runtime; first launch asks
-  you to become the owner, entirely inside the app. Until release signing
-  credentials are configured, macOS Gatekeeper asks for a one-time
-  right-click → Open confirmation on the first launch.
+- **macOS** (Apple Silicon): the `.dmg` — drag Haskap OSS into Applications and
+  double-click it. The app carries its own pinned, hash-verified Python 3.12
+  runtime; first launch asks you to become the owner, entirely inside the app.
+  Alpha builds are not notarized yet, so the first launch is blocked with
+  "Apple could not verify…". Open **System Settings → Privacy & Security**, click
+  **Open Anyway** next to Haskap OSS, and confirm. You only do this once. Quit any
+  older Haskap.app before starting it.
 - **Windows**: the NSIS `.exe` (x64 or arm64) — Start Menu and desktop shortcuts
   are created for you. Agents run in your local Docker Linux engine.
 - **Linux**: the `.deb` (installs the application-menu entry and icon) or the
   `.AppImage` (mark it executable once, then launch).
 
 Build them yourself on each target OS with
-`npm ci --prefix desktop/electron && npm run dist:<macos|windows|linux> -- <x64|arm64>`.
+`npm ci --prefix desktop/electron && npm run dist:<windows|linux> -- <x64|arm64>`,
+or `npm run dist:macos` on a Mac (it builds for that Mac's own architecture).
 
 ## Install (source checkout)
 
