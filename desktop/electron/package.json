@@ -37,6 +37,7 @@
       "signin.cjs",
       "runtime.cjs",
       "removal.cjs",
+      "legacy.cjs",
       "local_backend.cjs",
       "runtime_manifest.cjs",
       "backends/*.cjs",
