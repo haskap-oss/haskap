@@ -101,10 +101,15 @@ def codex_chat_refusal(command: Path, *, home: Path | None = None,
                                     errors="replace", timeout=10, check=False, shell=False)
     except (OSError, subprocess.SubprocessError):
         return "Native ChatGPT conversation is unavailable: the Codex version could not be read."
-    if result.returncode != 0 or result.stdout.strip() != f"codex-cli {native_codex.CHAT_VERSION}":
-        return (f"Native ChatGPT conversation needs Codex CLI {native_codex.CHAT_VERSION}, the "
-                "version whose tools-off settings Haskap verified. Install that version, then "
-                "check again.")
+    verified = native_codex.CHAT_VERSIONS
+    found = result.stdout.strip().removeprefix("codex-cli ").strip()
+    if result.returncode != 0 or found not in verified:
+        names = ", ".join(verified[:-1]) + f" or {verified[-1]}" if len(verified) > 1 else verified[0]
+        have = (f"This Mac has Codex CLI {found}. " if result.returncode == 0 and found
+                and len(found) <= 40 and found.replace(".", "").replace("-", "").isalnum() else "")
+        return (f"Native ChatGPT conversation needs Codex CLI {names}, the versions whose "
+                f"tools-off settings Haskap verified. {have}Install one of those versions, "
+                "then check again.")
     return ""
 
 
