@@ -47,7 +47,11 @@ USER haskap
 # each check starts a Python interpreter inside the VM.
 # Publish only on host loopback. The launcher maps the same port number on
 # both sides so the UI's existing same-origin checks require no rewrite.
-HEALTHCHECK --interval=60s --timeout=3s --start-period=30s --retries=3 \
+# The first start runs setup.sh (toolchains, ~10 minutes) before the server listens. The
+# start period matches the launcher's 30-minute START_TIMEOUT, so Docker reports
+# "starting" rather than "unhealthy" meanwhile; the start interval makes it healthy
+# within seconds of the server answering. Failures after that count as usual.
+HEALTHCHECK --interval=60s --timeout=3s --start-period=30m --start-interval=10s --retries=3 \
     CMD ["python3", "/opt/haskap/desktop/entrypoint.py", "health"]
 ENTRYPOINT ["python3", "/opt/haskap/desktop/entrypoint.py"]
 CMD ["run"]

@@ -2842,31 +2842,74 @@ class UIState:
         run_dir, missing = self._git_run(run_id)
         if run_dir is None:
             return 404, missing
+        # The words here are the person's own: a source (where quoted words came from) is
+        # written only by git_feedback's path, never taken from a page.
+        body = {k: v for k, v in (body if isinstance(body, dict) else {}).items()
+                if k != "source"}
         try:
-            out = stages.request_changes(run_dir, body if isinstance(body, dict) else {},
+            out = stages.request_changes(run_dir, body,
                                          where=Locations.of(self.config,
                                                             tickets_root=self.tickets_root),
                                          lineage=self._revision_lineage(run_id))
         except GitHubError as exc:
             return 200, {"ok": False, **exc.to_json(),
                          "approval": self._git_approval(run_id, run_dir)}
+        return 200, {**out, "approval": self._git_approval(run_id, run_dir),
+                     "revision_start": self._revision_after_request(run_id, out, body)}
+
+    # Starts the revision of a change request just recorded (out: request_changes()'s
+    # answer) through UIState.start_revision, when this build has it. A repeated request
+    # starts nothing again.
+    # Returns: start_revision's answer, or {"started": False, "repeated": True}, or a
+    #   refusal ("revision_unavailable", "internal") that leaves the change request recorded.
+    def _revision_after_request(self, run_id: str, out: dict, body: dict) -> dict:
         start = getattr(self, "start_revision", None)
         if out["repeated"]:
-            revision = {"started": False, "repeated": True}
-        elif start is None:
-            revision = {"started": False, "kind": "revision_unavailable",
-                        "error": "this Haskap cannot start a revision run",
-                        "recovery": "the change request is recorded; run the task again with "
-                                    "your feedback"}
-        else:
-            try:
-                revision = start(run_id, out["record"], body)
-            except Exception as exc:  # noqa: BLE001 - the change request stays recorded
-                revision = {"started": False, "kind": "internal",
-                            "error": f"{type(exc).__name__}: {exc}"[:300],
-                            "recovery": "the change request is recorded; retry the revision"}
+            return {"started": False, "repeated": True}
+        if start is None:
+            return {"started": False, "kind": "revision_unavailable",
+                    "error": "this Haskap cannot start a revision run",
+                    "recovery": "the change request is recorded; run the task again with "
+                                "your feedback"}
+        try:
+            return start(run_id, out["record"], body)
+        except Exception as exc:  # noqa: BLE001 - the change request stays recorded
+            return {"started": False, "kind": "internal",
+                    "error": f"{type(exc).__name__}: {exc}"[:300],
+                    "recovery": "the change request is recorded; retry the revision"}
+
+    # Records a change request made from the feedback GitHub holds on run_id's open pull
+    # request (stages.request_changes_from_github(): the items the page chose by id, read
+    # again from GitHub and quoted as the feedback), then starts its revision as
+    # git_request_changes does. Nothing is sent to GitHub.
+    # Returns: (200, {"ok": True, "repeated", "record", "approval", "feedback",
+    #   "revision_start"}) or (200, {"ok": False, "error", "kind", "recovery", "approval"}),
+    #   kind "disconnected" when no GitHub connection can read the feedback; 404 for an
+    #   unknown run.
+    def git_feedback(self, run_id: str, body: dict) -> tuple[int, dict]:
+        from harness.github import stages
+        from harness.github.client import GitHubError
+        from harness.github.publish import Locations
+
+        run_dir, missing = self._git_run(run_id)
+        if run_dir is None:
+            return 404, missing
+        client, why = self._git_client()
+        if client is None:
+            return 200, {"ok": False, **(why or {"error": "GitHub is not connected",
+                                                 "kind": "disconnected",
+                                                 "recovery": "connect GitHub, then try again"}),
+                         "approval": self._git_approval(run_id, run_dir)}
+        try:
+            out = stages.request_changes_from_github(
+                run_dir, body if isinstance(body, dict) else {}, client=client,
+                where=Locations.of(self.config, tickets_root=self.tickets_root),
+                lineage=self._revision_lineage(run_id))
+        except GitHubError as exc:
+            return 200, {"ok": False, **exc.to_json(),
+                         "approval": self._git_approval(run_id, run_dir)}
         return 200, {**out, "approval": self._git_approval(run_id, run_dir),
-                     "revision_start": revision}
+                     "revision_start": self._revision_after_request(run_id, out, body)}
 
     # Records the person's approval of run_id's candidate when its project has no GitHub origin
     # (stages.approve_local()): nothing is published and no commit is made; the candidate stays
@@ -10251,7 +10294,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/run/") and path[len("/api/run/"):].partition("/")[2] in (
                 "git/validate-branch", "git/preview", "git/authorize", "git/decline",
-                "git/resume", "git/request-changes", "git/approve-local"):
+                "git/resume", "git/request-changes", "git/feedback", "git/approve-local"):
             # The Git stages: each operation is authorized on its own (UIState.git_*).
             run_id, _, tail = path[len("/api/run/"):].partition("/")
             act = {"git/validate-branch": self.state.git_validate_branch,
@@ -10259,6 +10302,7 @@ class Handler(BaseHTTPRequestHandler):
                    "git/authorize": self.state.git_authorize,
                    "git/decline": self.state.git_decline,
                    "git/request-changes": self.state.git_request_changes,
+                   "git/feedback": self.state.git_feedback,
                    "git/approve-local": self.state.git_approve_local,
                    "git/resume": self.state.git_resume}[tail]
             return self._json(*act(run_id, body if isinstance(body, dict) else {}))

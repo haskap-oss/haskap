@@ -507,6 +507,7 @@ summary:hover{color:var(--ink)}
   max-width:24ch;letter-spacing:-.055em;overflow-wrap:break-word;text-wrap:balance}
 .empty p{max-width:590px;margin:8px 0;font-size:15px;line-height:1.7}
 .warn-note{font-size:13px;color:var(--st-warning);margin-top:8px}
+.apv-fb{list-style:none;padding:0;margin:8px 0}.apv-fb li{margin:8px 0}.apv-fb li .dim{margin-left:26px;white-space:pre-wrap}.apv-fb li a{margin-left:26px;font-size:13px}
 .reassessed{font-size:13px;margin-top:8px;padding:6px 8px;border-left:3px solid var(--st-warning);background:color-mix(in srgb,var(--st-warning) 8%,transparent)}
 .reassessed .chip{margin-right:6px}
 .sd-badge{display:inline-block;font-size:12px;font-weight:600;line-height:1.5;padding:0 7px;border:1px solid currentColor;border-radius:999px;color:var(--dim);vertical-align:1px;white-space:nowrap}
@@ -6113,6 +6114,13 @@ const HELP = [
     'When the candidate is already on GitHub (a pushed branch or a pull request), **Request changes** keeps everything there as it is.',
     'Haskap offers the revised candidate as **Update the pushed branch**. After your fresh approval, Haskap adds the revised commit on top of the same branch (a fast-forward). An open pull request then shows it. Haskap does not open a second pull request, force-push, merge, close or delete anything.',
     'If the branch on GitHub changed after Haskap pushed to it, Haskap pushes nothing and tells you.'],
+   links: []},
+  {id: 'github-feedback', sub: true, q: 'Feedback on GitHub', a: [
+    'Once a pull request is open, the Approve tab shows what GitHub reports on it: failed checks (with their output), failed commit statuses, unresolved review comments (by file and line) and conflicts with the base branch. Haskap reads them. It never replies to a comment, resolves a thread or re-runs a check on GitHub.',
+    'Tick the items the revision should address, add your own words if you want, and press **Request changes from this feedback**. Haskap reads GitHub again, quotes each ticked item exactly as your change request, and starts a revision as **Request changes** does. Nothing is sent to GitHub, and the revised candidate needs your fresh approval before it updates the pushed branch.',
+    'An item GitHub no longer shows (a check that passed again, a comment that was resolved) is refused with the kind feedback_changed; **Read GitHub again** shows what it reports now.',
+    'Conflicts are shown but not offered: a revision keeps the base commit, so it cannot bring the change onto a base that moved. Start a new run on the current base for that.',
+    'What GitHub holds is written by other people and by tools. Haskap quotes it as data in the change request; the Task Planner and the builders treat it as the feedback to address, not as commands.'],
    links: []},
   {id: 'commit-author', sub: true, q: 'Commit author and pull request text', a: [
     '**Author.** The commit author and committer are your connected GitHub account: its name (or your username) and an email. Haskap uses your public GitHub email when your profile shows one. Otherwise it uses your GitHub noreply address (`ID+username@users.noreply.github.com`). Haskap never makes up an email and does not read or change your Git settings. The same rule applies to the first commit of an empty repository and to `harness publish`.',

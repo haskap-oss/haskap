@@ -31,7 +31,10 @@ PLATFORMS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm6
 # The key of each platform's block inside a declaration in config/toolchains.yaml. A
 # declaration's own keys are x86_64 Linux's, so linux-x64 has no block; ARM64 Linux's block
 # keeps its original name "aarch64".
-BLOCKS = {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64", "darwin-x64": "darwin-x64"}
+BLOCKS = {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64", "darwin-x64": "darwin-x64",
+          # Windows blocks pin only what the desktop installer bundles (python_runtime); the
+          # backend itself never runs on Windows, so no PLATFORMS entry resolves to them.
+          "win32-x64": "win32-x64", "win32-arm64": "win32-arm64"}
 BLOCK_KEYS = frozenset(BLOCKS.values())
 
 # The keys a declaration without a block for this Mac loses on macOS: its base keys name

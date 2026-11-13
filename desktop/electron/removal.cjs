@@ -28,12 +28,22 @@ function stagedCopies(userData,fsApi=fs){
   // The app's own copied source inside its user-data folder (Linux package): app, not data.
   try{return fsApi.readdirSync(userData,{withFileTypes:true}).filter(entry=>entry.isDirectory()&&entry.name.startsWith('native-')).map(entry=>path.join(userData,entry.name));}catch{return[];}
 }
-function pythonCommand(resources,platform=process.platform,fsApi=fs){
-  // The bundled verified interpreter on macOS; the system python3 elsewhere (the
-  // helper uses only the standard library).
+function pythonCommand(resources,platform=process.platform,fsApi=fs,directory=null){
+  // The bundled verified interpreter on macOS and Windows; the system python3 elsewhere
+  // (the helper uses only the standard library).
   if(platform==='darwin'&&resources){
     const bundled=path.join(resources,'runtime','python','bin','python3.12');
     try{fsApi.accessSync(bundled,fsApi.constants.X_OK);return{command:bundled,prefix:[]};}catch{}
+  }
+  if(platform==='win32'&&resources&&directory){
+    // Windows locks a running executable, so an interpreter inside the installation would
+    // stop NSIS removing it: the helper runs a private copy beside its other copied files.
+    const bundled=path.win32.join(resources,'runtime','python');
+    if(fsApi.existsSync(path.win32.join(bundled,'python.exe'))){
+      const copy=path.win32.join(directory,'python');
+      fsApi.cpSync(bundled,copy,{recursive:true,errorOnExist:true,force:false,dereference:false});
+      return{command:path.win32.join(copy,'python.exe'),prefix:['-B']};
+    }
   }
   return platform==='win32'?{command:'py.exe',prefix:['-3']}:{command:'python3',prefix:[]};
 }
@@ -59,7 +69,7 @@ function prepare(spec,source,{tmpdir=os.tmpdir(),fsApi=fs,platform=process.platf
   }else fsApi.copyFileSync(path.join(source,'desktop','uninstall.py'),helper);
   const specPath=path.join(directory,'request.json');
   fsApi.writeFileSync(specPath,JSON.stringify(spec),{mode:0o600});
-  const python=pythonCommand(resources,platform,fsApi);
+  const python=pythonCommand(resources,platform,fsApi,directory);
   return{directory,specPath,argv:[python.command,...python.prefix,'-I',helper,'--from-app',specPath]};
 }
 function preflight(prepared,{spawnFn=spawn,env=process.env,timeout=30000}={}){

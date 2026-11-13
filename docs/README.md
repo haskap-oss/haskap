@@ -60,6 +60,6 @@ Other pages link to these sections and do not restate them.
 | Agent configuration | [Agent profiles](agents.md#agent-profiles), [Web search, Communication and Interrupts](agents.md#web-search-communication-and-interrupts), [Backups](agents.md#backups), [Context management](agents.md#context-management) |
 | Workflow execution | [Execution](workflows.md#execution), [Stopping, pausing and resuming](workflows.md#stopping-pausing-and-resuming) |
 | Approval | [Review and approval](workflows.md#review-and-approval) |
-| Git publishing | [Publishing](workflows.md#publishing), [Merging](workflows.md#merging) |
+| Git publishing | [Publishing](workflows.md#publishing), [Merging](workflows.md#merging), [Feedback from GitHub](workflows.md#feedback-from-github) |
 | Sandbox | [Sandbox](security.md#sandbox), [Network permissions](security.md#network-permissions) |
 | Evidence | [Evidence](artifacts.md#evidence), [Candidate identity](artifacts.md#candidate-identity) |

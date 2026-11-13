@@ -68,7 +68,8 @@ def test_platforms_cover_linux_and_macos():
                                     ("Darwin", "aarch64"): "darwin-arm64",
                                     ("Darwin", "x86_64"): "darwin-x64"}
     assert toolchains.BLOCKS == {"linux-arm64": "aarch64", "darwin-arm64": "darwin-arm64",
-                                 "darwin-x64": "darwin-x64"}
+                                 "darwin-x64": "darwin-x64", "win32-x64": "win32-x64",
+                                 "win32-arm64": "win32-arm64"}
 
 
 # Checks that on aarch64 the sections with an aarch64 block resolve to its url, digests, binary

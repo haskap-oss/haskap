@@ -29,6 +29,7 @@ DEFAULT = Path(__file__).resolve().parent / 'staged' / 'Haskap'
 RUNTIME_DEFAULT = Path(__file__).resolve().parent / 'staged' / 'runtime'
 MANIFEST = 'RUNTIME-MANIFEST.json'
 TAGS = ('darwin-arm64', 'darwin-x64')
+WINDOWS_TAGS = ('win32-x64', 'win32-arm64')
 TEXT_SUFFIXES = {'.sh', '.py', '.js', '.cjs', '.mjs', '.html', '.css', '.json',
                  '.yaml', '.yml', '.toml', '.md', '.txt', '.lock', '.svg', '.ps1',
                  '.tex', '.patch', '.diff', '.webmanifest', '.spec', '.j2'}
@@ -215,7 +216,7 @@ def read_pin(section: str, tag: str, text: str | None = None) -> dict:
             continue
         if indent == 2:
             block = None
-            if key in ('aarch64', 'darwin-arm64', 'darwin-x64') and not _scalar(rest):
+            if key in ('aarch64', *TAGS, *WINDOWS_TAGS) and not _scalar(rest):
                 blocks = True
                 block = key
                 if key == tag:
@@ -247,7 +248,10 @@ def fetch_verified(url: str, sha256: str, folder: Path) -> Path:
         raise ValueError('Refused: no pinned https URL and sha256 for ' + url)
     name = url.rsplit('/', 1)[-1].replace('%2B', '+')
     target = folder / name
-    subprocess.run(['/usr/bin/curl', '--fail', '--silent', '--show-error', '--location',
+    # Windows 10+ ships curl.exe in System32 (Schannel, the system trust store).
+    curl = (str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'curl.exe')
+            if os.name == 'nt' else '/usr/bin/curl')
+    subprocess.run([curl, '--fail', '--silent', '--show-error', '--location',
                     '--proto', '=https', '--tlsv1.2', '--output', str(target), url], check=True,
                    timeout=900)
     got = _sha256(target)
@@ -469,10 +473,82 @@ def verify_runtime(runtime: Path, source: Path | None = ROOT) -> dict:
                        (source / 'config/toolchains.yaml').read_text(encoding='utf-8'))
         if pin.get('sha256') != manifest['python']['sha256'] or pin.get('url') != manifest['python']['url']:
             raise ValueError('Bundled Python is not the one config/toolchains.yaml pins for ' + manifest['platform'])
-        if _sha256(source / 'requirements.lock') != manifest['requirements_lock_sha256']:
+        # The Windows runtime carries the interpreter alone (no packages to lock).
+        if (manifest['platform'] in TAGS
+                and _sha256(source / 'requirements.lock') != manifest['requirements_lock_sha256']):
             raise ValueError('Bundled packages were installed from another requirements.lock')
     return {'platform': manifest['platform'], 'files': len(files), 'symlinks': len(links),
             'digest': manifest['digest'], 'python': manifest['python']['version']}
+
+
+# ------------------------------------------------------------------ the Windows Python runtime
+
+# What the Docker launcher (scripts/desktop.py) imports; the bundled interpreter must run them.
+WINDOWS_IMPORTS = ('argparse', 'html', 'json', 'shlex', 'socket', 'ssl', 'tarfile', 'tempfile',
+                   'urllib.request', 'webbrowser')
+
+
+def _extract(archive: Path, destination: Path) -> None:
+    with tarfile.open(archive) as tar:
+        if hasattr(tarfile, 'data_filter'):
+            tar.extractall(destination, filter='data')
+            return
+        root = destination.resolve()
+        for member in tar.getmembers():
+            target = (destination / member.name).resolve()
+            if not (member.isfile() or member.isdir()) or root not in (target, *target.parents):
+                raise ValueError('Refused: unexpected archive member ' + member.name)
+        tar.extractall(destination)
+
+
+def stage_windows_python(destination: Path = RUNTIME_DEFAULT, tag: str = 'win32-x64',
+                         source: Path = ROOT, run_check: bool = True) -> dict:
+    """Stage the pinned relocatable Python the Windows installer carries for its launcher.
+
+    The Windows backend runs inside Docker, and its host-side launcher needs only the
+    standard library, so this is python-build-standalone's interpreter with no packages:
+    checked against its pinned sha256, extracted, run once (when this machine can run that
+    architecture) and recorded file by file in RUNTIME-MANIFEST.json.
+    """
+    if tag not in WINDOWS_TAGS:
+        raise ValueError('Unknown Windows runtime platform: ' + tag)
+    destination = destination.resolve()
+    if destination.exists():
+        raise ValueError('Runtime staging directory exists; remove generated desktop/electron/staged first.')
+    text = (source / 'config/toolchains.yaml').read_text(encoding='utf-8')
+    pin = read_pin('python_runtime', tag, text)
+    if pin.get('unavailable') or not pin.get('url') or not pin.get('binary'):
+        raise ValueError('config/toolchains.yaml pins no Python runtime for ' + tag)
+    destination.mkdir(parents=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix='haskap-runtime-') as temporary:
+            _extract(fetch_verified(pin['url'], pin['sha256'], Path(temporary)), destination)
+        python = destination / pin['binary']
+        if not python.is_file():
+            raise ValueError(f'The pinned runtime has no {pin["binary"]}; nothing was staged.')
+        if run_check:
+            probe = ('import sys, ' + ', '.join(WINDOWS_IMPORTS) + '; '
+                     'sys.exit(0 if sys.version_info[:2] == (3, 12) else 3)')
+            subprocess.run([str(python), '-I', '-B', '-c', probe], check=True, timeout=120,
+                           capture_output=True)
+        # The NSIS inventory (desktop/windows/install_inventory.py) refuses empty folders and
+        # any file added after packing, so the tree is left without either: no empty
+        # directories here, and the app always runs this interpreter with -B.
+        for folder in sorted((p for p in destination.rglob('*') if p.is_dir()),
+                             key=lambda p: len(p.parts), reverse=True):
+            if folder.name == '__pycache__' or not any(folder.iterdir()):
+                shutil.rmtree(folder)
+        files, links = _files(destination)
+        manifest = {'format': 1, 'platform': tag,
+                    'python': {'version': pin['version'], 'url': pin['url'], 'sha256': pin['sha256']},
+                    'binary': pin['binary'], 'files': files, 'symlinks': links,
+                    'digest': _tree_digest(files, links)}
+        (destination / MANIFEST).write_text(json.dumps(manifest, indent=1) + '\n')
+        return {'platform': tag, 'files': len(files), 'python': pin['version'],
+                'executed': run_check, 'digest': manifest['digest']}
+    except BaseException:
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
 
 
 def main(argv: list[str]) -> int:
@@ -482,6 +558,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument('destination', nargs='?', type=Path, default=DEFAULT)
     parser.add_argument('--runtime', metavar='TAG', choices=TAGS,
                         help='also stage the pinned Python runtime for this Mac platform')
+    parser.add_argument('--windows-runtime', metavar='TAG', choices=WINDOWS_TAGS,
+                        help="also stage the pinned Python the Windows installer carries")
+    parser.add_argument('--no-run-check', action='store_true',
+                        help='do not execute the staged Windows interpreter (cross-architecture builds)')
     parser.add_argument('--runtime-destination', type=Path, default=RUNTIME_DEFAULT)
     parser.add_argument('--verify', type=Path, metavar='RUNTIME',
                         help='only verify a staged or packaged runtime folder')
@@ -492,6 +572,10 @@ def main(argv: list[str]) -> int:
     result = {'source': stage(args.destination)}
     if args.runtime:
         result['runtime'] = stage_python(args.runtime_destination, args.runtime)
+        result['runtimeVerified'] = verify_runtime(args.runtime_destination)
+    elif args.windows_runtime:
+        result['runtime'] = stage_windows_python(args.runtime_destination, args.windows_runtime,
+                                                 run_check=not args.no_run_check)
         result['runtimeVerified'] = verify_runtime(args.runtime_destination)
     print(json.dumps(result, indent=2))
     return 0

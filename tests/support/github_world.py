@@ -95,6 +95,7 @@ def compare_in(bare: Path, spec: str) -> tuple[dict, int]:
 #   classic protection: required_checks, required_reviews, strict); rulesets (branch -> rule
 #   dicts); upgrade (protection and rulesets answer 403 "Upgrade to GitHub Pro", as for a free
 #   private repository); check_runs and statuses (commit -> list); reviews (number -> list);
+#   review_threads (number -> GraphQL reviewThreads nodes; graphql_forbidden refuses them);
 #   mergeable_unknown (how many pull request reads answer mergeable null first); admin_bypass
 #   (merging a blocked pull request succeeds, as it does for an administrator on GitHub when
 #   administrators are not included); faults (fail_next()); merges (each merge done);
@@ -121,6 +122,10 @@ class FakeGitHub:
         self.check_runs: dict[str, list] = {}
         self.statuses: dict[str, list] = {}
         self.reviews: dict[int, list] = {}
+        # Review threads by pull request number, as GraphQL reviewThreads nodes: {"id",
+        # "isResolved", "isOutdated", "path", "line", "originalLine", "comments": {"nodes":
+        # [{"databaseId", "url", "body", "createdAt", "author": {"login"}}]}}.
+        self.review_threads: dict[int, list] = {}
         self.mergeable_unknown = 0
         self.admin_bypass = False
         self.faults: list[dict] = []
@@ -440,8 +445,19 @@ class FakeGitHub:
                 return ok({"sha": new, "merged": True, "message": "Pull Request successfully merged"})
             return ok(self._pr_now(pr, compute=True))
         if path == "/graphql" and method == "POST":
-            # markPullRequestReadyForReview, the one mutation Haskap sends.
+            # Two GraphQL calls: the review threads of a pull request (a query), and
+            # markPullRequestReadyForReview (the one mutation Haskap sends).
             data = json.loads(body)
+            if "reviewThreads" in data.get("query", ""):
+                if self.graphql_forbidden:
+                    return ok({"data": {"repository": None},
+                               "errors": [{"type": "FORBIDDEN",
+                                           "message": "Resource not accessible by integration"}]})
+                n = int(data["variables"]["number"])
+                if not any(p["number"] == n for p in self.pulls):
+                    return ok({"data": {"repository": {"pullRequest": None}}})
+                return ok({"data": {"repository": {"pullRequest": {"reviewThreads": {
+                    "nodes": self.review_threads.get(n, [])}}}}})
             if "markPullRequestReadyForReview" not in data.get("query", ""):
                 return ok({"errors": [{"message": "unhandled query"}]})
             if self.graphql_forbidden:
