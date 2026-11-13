@@ -33,12 +33,19 @@ function windowsBuildConfig(projectDir=__dirname){
 function releaseFlags(target,env=process.env){
   return target==='macos'&&env.HASKAP_NOTARIZE==='1'?['--config.mac.notarize=true']:[];
 }
+// The Windows installer carries its own pinned Python (staged/runtime, packaged as
+// resources/runtime) so the Docker launcher runs without a separately installed Python.
+// The staged interpreter is executed once as a check only when this machine runs its architecture.
+function windowsRuntimeFlags(target,arch,hostArch=process.arch){
+  if(target!=='windows')return[];
+  return['--windows-runtime','win32-'+arch,...(arch===hostArch?[]:['--no-run-check'])];
+}
 function main(){
  const {target,arch}=options();
  const py=findPython();const staged=path.join(__dirname,'staged');if(fs.existsSync(staged))fs.rmSync(staged,{recursive:true,force:true});
  const tag=['stage','pack','macos'].includes(target)?macRuntimeTag():null;
- run(py.command,[...py.prefix,'-I',path.join(__dirname,'stage_runtime.py'),...(tag?['--runtime',tag]:[])]);
+ run(py.command,[...py.prefix,'-I',path.join(__dirname,'stage_runtime.py'),...(tag?['--runtime',tag]:[]),...windowsRuntimeFlags(target,arch)]);
  if(target!=='stage'){const packageFile=require.resolve('electron-builder/package.json');const metadata=JSON.parse(fs.readFileSync(packageFile,'utf8'));const binary=path.resolve(path.dirname(packageFile),typeof metadata.bin==='string'?metadata.bin:metadata.bin['electron-builder']);const output=process.env.HASKAP_ELECTRON_OUTPUT?['--config.directories.output='+path.resolve(process.env.HASKAP_ELECTRON_OUTPUT)]:[];const config=[];if(target==='windows'){fs.writeFileSync(path.join(__dirname,'windows-builder.json'),JSON.stringify(windowsBuildConfig(),null,1)+'\n');config.push('--config','windows-builder.json');}config.push(...releaseFlags(target));run(process.execPath,[binary,...builderFlags(target,process.platform,arch),...config,...output,'--publish','never']);}
 }
 if(require.main===module)main();
-module.exports={options,macRuntimeTag,builderFlags,windowsBuildConfig,releaseFlags};
+module.exports={options,macRuntimeTag,builderFlags,windowsBuildConfig,releaseFlags,windowsRuntimeFlags};

@@ -4,7 +4,16 @@
     "target": [
       "nsis"
     ],
-    "icon": "icon.ico"
+    "icon": "icon.ico",
+    "extraResources": [
+      {
+        "from": "staged/runtime",
+        "to": "runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   },
   "nsis": {
     "oneClick": false,

@@ -160,6 +160,33 @@ ENGINE_PLATFORMS = {"x86_64": "linux/amd64", "amd64": "linux/amd64",
                     "aarch64": "linux/arm64", "arm64": "linux/arm64"}
 
 
+DOCKER_INSTALL_URL = "https://docs.docker.com/desktop/setup/install/windows-install/"
+DOCKER_MISSING = (
+    "Haskap runs its agents inside Docker Desktop, which is not installed on this computer.\n"
+    f"1. Download and install Docker Desktop for Windows: {DOCKER_INSTALL_URL}\n"
+    "   (keep the default \"Use WSL 2\" option; Windows may ask to restart).\n"
+    "2. Open Docker Desktop once and accept its terms.\n"
+    "3. Return to Haskap and choose Start Haskap again."
+)
+# Docker Desktop's first start after a reboot (WSL boot, engine start) can take a while.
+DOCKER_START_TIMEOUT = 300
+IS_WINDOWS = os.name == "nt"
+
+
+def docker_desktop_paths() -> tuple[Path | None, Path | None]:
+    """Docker Desktop's executable and its bundled CLI, wherever Windows installed them."""
+    if not IS_WINDOWS:
+        return None, None
+    bases = [os.environ.get(name) for name in ("ProgramW6432", "ProgramFiles", "LOCALAPPDATA")]
+    for base in filter(None, bases):
+        for folder in (Path(base) / "Docker" / "Docker", Path(base) / "Programs" / "Docker" / "Docker"):
+            app = folder / "Docker Desktop.exe"
+            if app.is_file():
+                cli = folder / "resources" / "bin" / "docker.exe"
+                return app, cli if cli.is_file() else None
+    return None, None
+
+
 class DockerBackend:
     """The local Docker Desktop engine, or Docker inside Haskap's managed Windows VM."""
 
@@ -172,6 +199,15 @@ class DockerBackend:
         self.platform: str | None = None
         self.prefix = ["docker"]
         self.env = os.environ.copy()
+        if kind == "docker" and shutil.which("docker") is None:
+            # Docker Desktop installed but its CLI folder not on this process's PATH (a
+            # fresh install before sign-out, or an app started from a stale environment).
+            _, cli = docker_desktop_paths()
+            if cli is not None:
+                self.prefix = [str(cli)]
+                # Docker finds its credential helper (docker-credential-desktop.exe) and
+                # plugins (buildx) on PATH, so the CLI's own folder must be on it too.
+                self.env["PATH"] = os.pathsep.join(filter(None, [str(cli.parent), self.env.get("PATH")]))
         if kind == "windows-vm":
             config = self.env.get("HASKAP_WINDOWS_VM_SSH_CONFIG")
             if not config:
@@ -192,9 +228,10 @@ class DockerBackend:
                                     capture_output=capture, text=True, timeout=timeout,
                                     check=False)
         except FileNotFoundError as exc:
-            tool = {"windows-vm": "the Haskap Windows VM (run setup-windows.ps1)",
-                    "docker": "Docker Desktop"}[self.kind]
-            raise DesktopError(f"Install and start {tool}, then try again.") from exc
+            if self.kind == "docker":
+                raise DesktopError(DOCKER_MISSING) from exc
+            raise DesktopError("The Haskap Windows VM's SSH configuration was not found. "
+                               "Use the default Docker Desktop backend instead.") from exc
         except subprocess.TimeoutExpired as exc:
             raise DesktopError("The Linux backend did not respond in time. Check that its VM is running.") from exc
         if check and result.returncode:
@@ -203,11 +240,51 @@ class DockerBackend:
                                + ("\n" + detail if detail else " Check the output above."))
         return result
 
+    def _engine_answers(self) -> bool:
+        return self.execute(["version", "--format", "{{.Server.Os}}"], capture=True,
+                            check=False, timeout=30).returncode == 0
+
+    def ensure_engine(self, *, timeout: float = DOCKER_START_TIMEOUT, poll: float = 3.0) -> None:
+        """Start Docker Desktop when it is installed but not running (Windows only).
+
+        Called only from a deliberate launcher action (Start Haskap, Rebuild), never when the
+        app merely opens. A DOCKER_HOST override is the person's own choice and is left alone.
+        """
+        if self.kind != "docker" or not IS_WINDOWS or self.env.get("DOCKER_HOST", "").strip():
+            return
+        if self._engine_answers():
+            return
+        app, _ = docker_desktop_paths()
+        if app is None:
+            raise DesktopError(DOCKER_MISSING)
+        print("Docker Desktop is not running. Starting it now; the first start after a "
+              "reboot can take a minute or two...", flush=True)
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        try:
+            subprocess.Popen([str(app)], close_fds=True, creationflags=flags,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            raise DesktopError(f"Could not start Docker Desktop ({exc}). Open it from the Start "
+                               "menu, wait for \"Engine running\", then choose Start Haskap again.") from exc
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            time.sleep(poll)
+            if self._engine_answers():
+                print("Docker Desktop is running.", flush=True)
+                return
+        raise DesktopError(
+            f"Docker Desktop did not finish starting within {int(timeout // 60)} minutes.\n"
+            "Open Docker Desktop and check for a prompt (first-run terms, a WSL update or a "
+            "restart request). When it shows \"Engine running\", choose Start Haskap again."
+        )
+
     def check_daemon(self) -> dict:
         if self.kind == "docker":
             explicit = self.env.get("DOCKER_HOST", "").strip()
             if explicit:
                 validate_endpoint(explicit)
+            self.ensure_engine()
             # Context selection takes precedence over DOCKER_HOST in Docker. Check
             # the selected context too, even when DOCKER_HOST was local.
             context = self.execute(["context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"],
@@ -305,8 +382,9 @@ class DockerBackend:
                 "The Linux VM cannot run Haskap's sandbox. It needs Landlock ABI 6+, seccomp "
                 "user notification and working bubblewrap. No agent execution was started.\n"
                 + json.dumps(report, indent=2)
-                + "\nWindows: use setup-windows.ps1's managed Ubuntu VM; stock WSL and Docker "
-                "Desktop kernels may lack Landlock. Changing container permissions cannot add a kernel feature."
+                + "\nWindows: update WSL (run `wsl --update` in a terminal) and Docker Desktop "
+                "(Settings > Software updates), restart Docker Desktop, then try again; older "
+                "WSL kernels lack Landlock. Changing container permissions cannot add a kernel feature."
             )
         return report
 
@@ -556,7 +634,7 @@ def verify_packaged_image(backend: DockerBackend) -> None:
     actual = (result.stdout or "").strip()
     if result.returncode or actual != expected:
         raise DesktopError("This installation has an older Haskap backend image. It was not stopped or replaced. "
-                           "Finish any active runs, then choose the app’s Rebuild Backend action. "
+                           "Finish any active runs, then choose the appâ€™s Rebuild Backend action. "
                            "That confirmed action rebuilds the bundled UI and preserves VM data.")
 
 
@@ -570,7 +648,7 @@ def verify_image_architecture(backend: DockerBackend) -> None:
     if result.returncode or actual != backend.platform:
         raise DesktopError(f"Haskap's backend image is for {actual or 'an unknown platform'}, but this "
                            f"Docker engine runs {backend.platform}. It was not started or replaced. "
-                           "Finish any active runs, then choose the app’s Rebuild Backend action.")
+                           "Finish any active runs, then choose the appâ€™s Rebuild Backend action.")
 
 
 def main(argv: list[str] | None = None) -> int:
