@@ -39,7 +39,13 @@ can still clean up a leftover VM from an earlier build.
    ChatGPT (Codex) enablement validation, an app-level end-to-end test, other macOS
    versions and Intel Macs — then the documentation status flip. These need runs on
    a real Mac; the probe-gated enablement path and the readiness gates are already
-   in place.
+   in place. Checked on an Apple silicon Mac (2026-11-13, 0.5.0-alpha.1 build): the
+   bundled launcher's `--doctor` reports READY (17/17 same-user controls, process
+   arguments and environment unreadable); the pinned in-app Codex 0.160.1 app-server
+   passes the offline Seatbelt test (effective config verified, only Haskap's MCP
+   server, `~/.codex/auth.json` denied); a ChatGPT plan sign-in is stored; the text
+   chat accepts the Homebrew Codex 0.166.0. Still unverified: a real ChatGPT
+   workflow turn end to end in the app.
 3. Consistency sweep: README/docs/platform tables kept in step with reality.
 
 Done in this pass: platform reorganization with legacy deletion (desktop/windows,
