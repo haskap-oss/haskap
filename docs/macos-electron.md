@@ -209,7 +209,7 @@ search tool. `tests/native_runtime/test_chat_codex.py` runs the real CLI against
 a local fixture Responses server and checks that the request offers the model
 **no tools** and none of a user-configured MCP server. A reply that arrives with
 any command, file, MCP, search or warning event is discarded. Chat is offered
-only with the verified Codex CLI version (`native_codex.CHAT_VERSION`, 0.160.1)
+only with a verified Codex CLI version (`native_codex.CHAT_VERSIONS`: 0.160.1, 0.166.0)
 and is refused while managed Codex settings (`/etc/codex`, a managed
 `com.openai.codex` preference) exist, since those are not covered by
 `--ignore-user-config`.
@@ -242,7 +242,7 @@ Linux and Windows send no `native_macos`, so they keep their existing text.
 | --- | --- |
 | Claude subscription (Mac accounts) | Works: the official CLI's own sign-in, text conversation only. |
 | Claude subscription (workflow card) | Runnable when native workflows are READY; otherwise Unavailable with the plain NOT READY reason (chat in Mac accounts still works). The Linux terminal sign-in command is not shown. |
-| ChatGPT (Mac accounts) | Works with Codex CLI 0.160.1 and no managed Codex settings; text conversation only. |
+| ChatGPT (Mac accounts) | Works with Codex CLI 0.160.1 or 0.166.0 and no managed Codex settings; text conversation only. |
 | ChatGPT (Continue with ChatGPT card) | Sign-in works natively (OpenAI returns to a 127.0.0.1 listener on this Mac); workflow use needs native workflows READY; otherwise the card shows the plain NOT READY reason. In Electron the sign-in page opens through the link the card shows, after the app's external-link confirmation. |
 | Kimi Code | Unavailable: its pinned CLI (npm 2.1.1, platform-neutral, checked by the lockfile's sha512s on the pinned darwin Node) could be installed, and its process and socket checks now have libproc equivalents, but its `kimi web` server must listen on loopback and reach Kimi directly; no Seatbelt policy here allows a listener or open egress for anything but the trusted outer worker, so it is not started. |
 | GLM Coding Plan | Key can be saved; unavailable to run (its Z.ai-only network sandbox is Linux-only). |

@@ -1431,8 +1431,12 @@ def _plan_route(a: Adapter, allowed: dict[str, bool]) -> Route:
                      f"{why} ChatGPT conversations still work from Mac accounts in Settings, "
                      "Model providers.", offered)
     if native_codex.enabled() and native_codex.installed() is None:
+        from harness.ui import platform_text
         return Route(a, True, True, "not_installed",
-                     "This Mac needs the verified Codex 0.160.1 runtime for ChatGPT workflows.", offered)
+                     f"ChatGPT workflows run Haskap's own verified copy of Codex "
+                     f"{native_codex.VERSION}, kept in Haskap's data folder. Install it from "
+                     f"{platform_text.TOOLS_PAGE}. The Codex you already have is not changed.",
+                     offered)
     from harness.ui import platform_text
     if platform_text.native_mac() and not native_codex.enabled():
         # Signed in (the OAuth callback listens on this Mac's own 127.0.0.1), but the

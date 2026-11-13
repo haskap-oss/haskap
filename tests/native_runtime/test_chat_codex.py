@@ -176,10 +176,13 @@ print(json.dumps({'type':'turn.completed'}))
             fake = folder / "codex"
             fake.write_text("#!" + str(Path(sys.executable).resolve()) + "\nprint('codex-cli 9.9.9')\n")
             fake.chmod(0o700)
-            self.assertIn("needs Codex CLI", accounts.codex_chat_refusal(fake, managed=()))
-            fake.write_text("#!" + str(Path(sys.executable).resolve())
-                            + f"\nprint('codex-cli {native_codex.CHAT_VERSION}')\n")
-            self.assertEqual(accounts.codex_chat_refusal(fake, managed=()), "")
+            refusal = accounts.codex_chat_refusal(fake, managed=())
+            self.assertIn("needs Codex CLI", refusal)
+            self.assertIn("This Mac has Codex CLI 9.9.9", refusal)
+            for version in native_codex.CHAT_VERSIONS:
+                fake.write_text("#!" + str(Path(sys.executable).resolve())
+                                + f"\nprint('codex-cli {version}')\n")
+                self.assertEqual(accounts.codex_chat_refusal(fake, managed=()), "", version)
             managed = folder / "managed_config.toml"
             managed.write_text("")
             self.assertIn("managed", accounts.codex_chat_refusal(fake, managed=(managed,)))
@@ -220,8 +223,8 @@ def _pinned_version() -> str:
         return ""
 
 
-@unittest.skipUnless(_pinned_version() == f"codex-cli {native_codex.CHAT_VERSION}",
-                     f"needs the pinned Codex CLI {native_codex.CHAT_VERSION} (HASKAP_TEST_CODEX_CLI)")
+@unittest.skipUnless(_pinned_version() in {f"codex-cli {v}" for v in native_codex.CHAT_VERSIONS},
+                     f"needs a verified Codex CLI {native_codex.CHAT_VERSIONS} (HASKAP_TEST_CODEX_CLI)")
 class PinnedCodexOffersNoTools(unittest.TestCase):
     """The real CLI, a fixture model server, no account: what would the model be offered?"""
 

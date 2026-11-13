@@ -439,9 +439,13 @@ def verify_configuration(server) -> None:
 # fixture Responses server and asserts the request offers the model no tools
 # (``chat_tools_refusal``). The reply is accepted only when every reported item
 # is an agent message or reasoning (``chat_reply``): any command, file change,
-# MCP call or web search event discards it. Only the Codex version whose
-# behaviour was checked (``CHAT_VERSION``) is used for this.
+# MCP call or web search event discards it. Only Codex versions whose behaviour
+# was checked with that test (``CHAT_VERSIONS``) are used for this: the pinned
+# workflow VERSION, and newer Homebrew/npm releases people already have
+# installed. Add a version here only after that test passes against it
+# (HASKAP_TEST_CODEX_CLI=<its codex>); every other version is refused.
 CHAT_VERSION = VERSION
+CHAT_VERSIONS = (VERSION, "0.166.0")
 CHAT_ITEMS = frozenset({"agent_message", "reasoning"})
 
 
