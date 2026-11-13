@@ -614,6 +614,45 @@ class GitHubClient:
             "pullRequest") or {}
         return {"number": pr.get("number"), "draft": bool(pr.get("isDraft"))}
 
+    # Returns: The review threads of pull request number, as GitHub's GraphQL API lists them
+    #   (the first MAX_THREADS, each with its first MAX_COMMENTS comments; whether a thread is
+    #   resolved exists only there): [{"id", "isResolved", "isOutdated", "path", "line",
+    #   "originalLine", "comments": [{"databaseId", "url", "body", "createdAt",
+    #   "author": {"login"}}]}].
+    # Errors: GitHubError: "permission" (FORBIDDEN), "not_found" (no such pull request),
+    #   else "api"; GitHub's message with the token redacted.
+    def review_threads(self, full_name: str, number: int) -> list[dict]:
+        owner, _, name = full_name.partition("/")
+        query = ("query($owner: String!, $name: String!, $number: Int!) { repository(owner: "
+                 "$owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: "
+                 "100) { nodes { id isResolved isOutdated path line originalLine comments(first: "
+                 "50) { nodes { databaseId url body createdAt author { login } } } } } } } }")
+        _, _, d = self._call("POST", "/graphql", {
+            "query": query, "variables": {"owner": owner, "name": name, "number": int(number)}})
+        errors = [e for e in (d or {}).get("errors") or [] if isinstance(e, dict)]
+        if errors:
+            kind = {"FORBIDDEN": "permission", "NOT_FOUND": "not_found"}.get(
+                str(errors[0].get("type") or ""), "api")
+            msg = redact(str(errors[0].get("message") or "GraphQL error"), self._token)
+            raise GitHubError(f"GitHub did not list the review comments: {msg}", kind=kind,
+                              recovery=("the token lacks Pull requests read access to this "
+                                        "repository" if kind == "permission" else
+                                        "read the pull request on GitHub"))
+        pr = (((d or {}).get("data") or {}).get("repository") or {}).get("pullRequest")
+        if not isinstance(pr, dict):
+            raise GitHubError(f"GitHub shows no pull request #{int(number)} in {full_name}",
+                              kind="not_found", recovery="read the pull request on GitHub")
+        out = []
+        for t in ((pr.get("reviewThreads") or {}).get("nodes") or []):
+            if not isinstance(t, dict):
+                continue
+            comments = [c for c in ((t.get("comments") or {}).get("nodes") or [])
+                        if isinstance(c, dict)]
+            out.append({**{k: t.get(k) for k in ("id", "isResolved", "isOutdated", "path",
+                                                   "line", "originalLine")},
+                        "comments": comments})
+        return out
+
     # Deletes branch on GitHub (DELETE .../git/refs/heads/{branch}); asked only
     # when the person asked for it after a merge.
     def delete_branch(self, full_name: str, branch: str) -> None:

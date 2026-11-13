@@ -504,7 +504,11 @@ function apvHeldOf(lv){
     direct: '', unknownProt: '', moved: false, why: [], merge: {},
     // Request changes: whether its panel is open, the text typed, and the request id of the
     // last submission not refused (a resend reuses it).
-    ask: '', feedback: '', sent: null}; apvHeld.set(lv.run_id, h); }
+    ask: '', feedback: '', sent: null,
+    // Feedback on GitHub: the item ids ticked (null until the section is first drawn: then
+    // every offered item), the person's own words, and the request id of the last submission
+    // not refused (a resend reuses it).
+    github: {picked: null, note: '', sent: null}}; apvHeld.set(lv.run_id, h); }
   return h;
 }
 // The Git options of the /git answer g, for the page.
@@ -2058,8 +2062,11 @@ function apvPublished(lv, st, brief, ident){
       repository: au.repo || (s.branch || {}).repo || '', head_branch: au.head_branch || '', base_branch: au.base || '',
       auth_id: au.auth_id || '', sentence: au.sentence || ''}, 'server');
     if (!brief && pr && pr.state === 'open' && !pr.merged) { if (pr.draft) merge.append(apvMarkReady(lv, s)); merge.append(apvMerge(lv, s)); }
-    // After publication: Request changes, when the approval offers it.
+    // After publication: the feedback GitHub holds on the open pull request, and Request
+    // changes, when the approval offers it.
     const a = apvApproval(lv, st, s);
+    const open = !!(pr && pr.state === 'open' && !pr.merged);
+    if (!brief && ident && a && a.can && a.can.request_changes && open && s.feedback) merge.append(apvGitHubFeedback(lv, s, a, ident));
     if (!brief && ident && a && a.can && a.can.request_changes && !(pr && pr.merged)) merge.append(apvAfterPublication(lv, a, ident));
   }).catch(() => { live.textContent = 'Could not read the state on GitHub.'; });
   return w;
@@ -2074,6 +2081,93 @@ function apvAfterPublication(lv, a, ident){
   say.append(helpLink('revise-after-publication')); sec.append(el('h2', null, 'Changes'), say);
   const other = apvOtherDecisions(lv, ident, a, {after: true});
   const row = el('div', 'row'); row.append(...other.buttons); sec.append(row, other.panel);
+  return sec;
+}
+// The feedback GitHub holds on the open pull request (status answer s.feedback, read by the
+//   server: failed checks and statuses, unresolved review threads, conflicts), each offered item
+//   with a tick, the person's own words, and one button: POST /api/run/<id>/git/feedback {items
+//   (the ticked ids), note, candidate_id, candidate_commit, candidate_tree, request_id, seen_seq}.
+//   The page sends ids only: the server reads GitHub again and writes the change request's words
+//   itself, then the revision runs as after Request changes. Conflicts are shown, never offered:
+//   a revision keeps the base commit. One request id per submission; a resend after no answer
+//   reuses it. A refusal shows the server's words; "feedback_changed" (GitHub no longer shows a
+//   ticked item) offers to read GitHub again.
+// Returns: the section (data-part github-feedback).
+// Side effects: on success, keeps the answer's approval (approvalNow) and redraws the run.
+function apvGitHubFeedback(lv, s, a, ident){
+  const fb = s.feedback || {}, held = apvHeldOf(lv).github, pr = s.pr || {};
+  const sec = el('section', 'apv'); sec.dataset.part = 'github-feedback';
+  sec.append(el('h2', null, 'Feedback on GitHub'));
+  const items = fb.items || [], offered = items.filter(i => i.selectable !== false);
+  if (fb.error) { const n = el('div', 'warn-note', 'The review comments could not be read: ' + (fb.error.error || '')
+    + (fb.error.recovery ? ' (' + fb.error.recovery + ')' : '') + ' The checks are shown.'); n.dataset.part = 'gh-feedback-error'; sec.append(n); }
+  if (!items.length) { const d = el('div', 'dim', 'GitHub reports no failed check, no unresolved review comment and no conflict on pull request #' + pr.number + ' now.');
+    d.dataset.part = 'gh-feedback-none'; sec.append(d); return sec; }
+  const say = el('div', 'dim', 'What GitHub reports on pull request #' + pr.number + '. Tick what the revision should address: Haskap reads GitHub again, '
+    + 'quotes each ticked item as your change request, and revises this candidate from where it is. Nothing is sent to GitHub now; '
+    + 'the revised candidate needs your approval. ');
+  say.append(helpLink('github-feedback')); sec.append(say);
+  if (!(held.picked instanceof Set)) held.picked = new Set(offered.map(i => i.id));
+  // What one item is called, and the detail under it.
+  const headOf = it => it.kind === 'check' ? 'Failed check "' + it.name + '"' + (it.conclusion && it.conclusion !== 'failure' ? ' (' + it.conclusion + ')' : '')
+    : it.kind === 'status' ? 'Failed status "' + it.name + '"'
+    : it.kind === 'thread' ? 'Review comment on ' + (it.path || 'the pull request') + (it.line != null ? ', line ' + it.line : '') + ' by @' + (it.author || 'unknown')
+      + (it.outdated ? ' (on an earlier version of the file)' : '')
+    : it.kind === 'conflicts' ? 'Conflicts with ' + (it.base || 'the base branch') : it.id;
+  const detailOf = it => it.kind === 'check' ? [it.title, it.summary].filter(Boolean).join(' · ')
+    : it.kind === 'status' ? it.summary || ''
+    : it.kind === 'thread' ? (it.summary || '') + (it.comments && it.comments.length > 1 ? ' (' + (it.comments.length - 1) + (it.comments.length === 2 ? ' reply)' : ' replies)') : '')
+    : it.kind === 'conflicts' ? 'A revision keeps the base commit, so it cannot resolve conflicts. Bring the change onto the current ' + (it.base || 'base') + ' in a new run.' : '';
+  const list = el('ul', 'apv-fb'); list.dataset.part = 'gh-feedback-items';
+  const boxes = [];
+  for (const it of items) {
+    const li = el('li'); li.dataset.kind = it.kind; li.dataset.id = it.id;
+    const lab = el('label', 'opt');
+    if (it.selectable !== false) { const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = held.picked.has(it.id);
+      cb.onchange = () => { if (cb.checked) held.picked.add(it.id); else held.picked.delete(it.id); sync(); }; boxes.push(cb); lab.append(cb); }
+    lab.append(el('b', null, headOf(it))); li.append(lab);
+    const d = detailOf(it); if (d) li.append(el('div', 'dim', d));
+    if (it.url) { const l = el('a', null, 'On GitHub'); l.href = it.url; l.target = '_blank'; l.rel = 'noopener'; li.append(l); }
+    list.append(li);
+  }
+  sec.append(list);
+  if (!offered.length) return sec;
+  const noteLab = el('label', null, 'Your own words (optional)'); noteLab.htmlFor = 'gh-note';
+  const ta = el('textarea'); ta.id = 'gh-note'; ta.rows = 3; ta.maxLength = 2000; ta.value = held.note;
+  ta.addEventListener('input', () => { held.note = ta.value; });
+  sec.append(noteLab, ta);
+  const go = el('button', 'primary', 'Request changes from this feedback'); go.id = 'gh-feedback-submit'; go.type = 'button';
+  const out = el('div'); out.dataset.part = 'gh-feedback-result'; out.setAttribute('role', 'status');
+  const row = el('div', 'row'); row.append(go); sec.append(row, out);
+  const sync = () => { if (!go.dataset.busy) go.disabled = !held.picked.size; };
+  // The id for this submission: the last one again when it was not answered, else new.
+  const idFor = key => { const h = held.sent; if (h && h.key === key) return h.id; held.sent = {key, id: apvRequestId('gh')}; return held.sent.id; };
+  const again = () => { apvGitCache.delete(lv.run_id); lastLiveKey = ''; renderRun(lv.run_id); };
+  go.onclick = async () => {
+    if (go.dataset.busy || !held.picked.size) return;
+    const itemsSent = offered.map(i => i.id).filter(id => held.picked.has(id)), note = ta.value.trim();
+    const key = JSON.stringify([ident.candidate_id, itemsSent, note]);
+    go.dataset.busy = '1'; go.disabled = true; ta.readOnly = true; for (const b of boxes) b.disabled = true;
+    go.textContent = 'Sending…'; out.textContent = ''; out.append(apvAck('Sending your request…', 'sending'));
+    const res = await post('/api/run/' + lv.run_id + '/git/feedback', {candidate_id: ident.candidate_id, candidate_commit: ident.commit, candidate_tree: ident.tree,
+      ...(a && a.seq != null ? {seen_seq: a.seq} : {}), items: itemsSent, note, request_id: idFor(key)})
+      .catch(e => ({ok: false, net: true, error: 'Your request was not sent: ' + (e.message || e), recovery: 'Press the button again: the same request is sent, never a second one.'}));
+    out.textContent = '';
+    if (res.ok) { go.textContent = 'Request received'; out.append(apvAck('Request received. Preparing the revision.'));
+      held.picked = null; held.note = ''; held.sent = null;
+      if (res.approval) approvalNow.set(lv.run_id, res.approval);
+      if (typeof loadSidebar === 'function') loadSidebar().catch(() => {});
+      const rs = res.revision_start;
+      if (rs && rs.started === false && !rs.repeated && !rs.duplicate && rs.error) revStartRefused.set(lv.run_id, rs); else revStartRefused.delete(lv.run_id);
+      again(); return; }
+    delete go.dataset.busy; go.textContent = 'Request changes from this feedback'; ta.readOnly = false; for (const b of boxes) b.disabled = false;
+    // Refused: nothing was recorded, so the next press is a new request.
+    if (!res.net) held.sent = null;
+    sync(); const e = errorBox(res); e.dataset.kind = res.kind || ''; out.append(e);
+    if (['feedback_changed', 'candidate_changed', 'stale_view'].includes(res.kind)) { const b = el('button', 'small', 'Read GitHub again'); b.type = 'button';
+      b.dataset.part = 'gh-feedback-reload'; b.onclick = () => { held.picked = null; again(); }; out.append(b); }
+  };
+  sync();
   return sec;
 }
 // Fills the published facts from the status answer s.
