@@ -235,6 +235,29 @@ def test_a_part_required_to_change_and_to_stay_unchanged_is_refused(repo, senten
     assert named in found["unchanged_but_changed"], found
 
 
+# A read-only task that protects whole folders and says so with a negation that opens a list
+# ("No file under X/, Y/ or tests/ is modified"): the negation governs the verb after the list's
+# commas, so nothing is read as changing the tests (seen in a real bug-audit proposal, Nov 2026).
+READ_ONLY = {
+    "no-file-under": "No file under textstats/, docs/ or tests/ is modified.",
+    "nothing-under": "Nothing under textstats/, docs/ or tests/ is changed.",
+}
+
+
+@pytest.mark.parametrize("sentence", READ_ONLY.values(), ids=READ_ONLY.keys())
+def test_a_negated_list_of_protected_folders_is_no_contradiction(repo, sentence):
+    found = _problems(_ticket(sentence, expected_files=(), new_files=("AUDIT.md",),
+                              protected_files=("textstats", "tests")), repo)
+    assert "unchanged_but_changed" not in found, found
+
+
+# "Not only X, but also Y is modified" still changes: refused beside a promise to keep the tests.
+def test_not_only_still_reads_as_a_change(repo):
+    found = _problems(_ticket("Not only textstats/, but also tests/ are modified, while the "
+                              "tests stay unchanged."), repo)
+    assert "unchanged_but_changed" in found, found
+
+
 # Words that leave open whether the whole changed file or a part of it stays unchanged.
 PART_UNCLEAR = {
     "a-hedge": f"{A} stays largely unchanged.",

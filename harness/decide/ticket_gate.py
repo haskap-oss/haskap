@@ -457,8 +457,8 @@ def _asides(pieces: list[_Piece]) -> tuple[list[_Piece], list[list[_Piece]]]:
 
 # Returns: The clauses of a run of pieces (no asides): cut at ";", ":", dashes, the words in
 #   _CLAUSE_WORDS, and a comma or join word that does not stand between two file names. A
-#   change after a negation in its piece becomes "N"; a piece with no U, C or N joins the
-#   clause before it, or the first clause.
+#   change after a negation in its piece, or in the pieces before the first clause, becomes
+#   "N"; a piece with no U, C or N joins the clause before it, or the first clause.
 def _clauses(pieces: list[_Piece]) -> list[list[_Piece]]:
     raw: list[list[_Piece]] = [[]]
     for k, p in enumerate(pieces):
@@ -474,7 +474,12 @@ def _clauses(pieces: list[_Piece]) -> list[list[_Piece]]:
     clauses: list[list[_Piece]] = []
     waiting: list[_Piece] = []
     for part in raw:
-        negated = False
+        # A negation that opens the sentence before its first verb still governs that verb
+        # across the commas of a list: "No file under src/, supabase/ or tests/ is modified".
+        # ("not only X, but also Y is modified" changes Y.)
+        negated = not clauses and any(
+            p.kind == "N" and not (i + 1 < len(waiting) and waiting[i + 1].text.lower() == "only")
+            for i, p in enumerate(waiting))
         for i, p in enumerate(part):
             if p.kind == "W" and _NEGATION.fullmatch(p.text):
                 negated = True
