@@ -157,6 +157,11 @@ These work and are tested, but are less complete or less verified.
 * **The demo** (`make demo`, `make demo-empty`), which uses local stand-ins only.
 * **A run from an objective** without a task (`harness run` without `--ticket`).
   The page does not offer it.
+* **Catalog entries** ([entries.md](entries.md)): mini-swe-agent, run unmodified in
+  its own jail through the model proxy on API keys and OpenRouter, verified with a
+  scripted model (not yet with a real provider). Codex CLI's adapter is built and
+  verified the same way but not yet listed. Entries on plans, local models and
+  saved machines are not built yet.
 
 ## Unsupported
 

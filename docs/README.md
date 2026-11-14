@@ -27,6 +27,9 @@ defined in the [glossary](glossary.md).
   final commit, branches, pull requests and merging).
 - [Agent and workflow catalogue](catalogue.md): each agent and workflow in
   detail (generated from `harness/catalog/`).
+- [Catalog entries](entries.md): open-source projects Haskap runs unmodified
+  through tested adapters, with the same controls for every entry; where each
+  works today; how an entry is added and verified.
 
 ## Technical reference
 

@@ -1,5 +1,46 @@
 # Roadmap
 
+## The catalog pivot
+
+Haskap is becoming a curated catalog of popular open-source AI projects, each run
+unmodified through a complete, tested adapter, with the same controls for every entry
+([docs/entries.md](docs/entries.md)). Linux first; everything pinned; nothing updates
+itself.
+
+**Milestone 1, the adapter contract proven on Linux: done.** The manifest and its checks,
+pinned upstream copies with a tree hash, the installer from hash-locked lockfiles, one
+shared jail builder (Codex moved onto it), the proxy's entry grants (expiry, revocation,
+hosted-tool policy, model family), the broker that starts each entry in its own jail, the
+run engine's adapter step and entries as builders, budget admission and post-run checks,
+`harness entries`, credit on the run graph and the library listing. mini-swe-agent is the
+first listed entry; Codex CLI's adapter is built and verified but not listed until the
+owner decides how large upstream sources are kept.
+
+Next, in order:
+
+1. **M2** Claude Code and Kimi move onto the shared jail; one runtime base and registry
+   replace the hand edits across the broker, request limits, records and the UI.
+2. **M3** Entries on plans: re-hosting through Claude Code and Codex, and a plan's own
+   sign-in inside an entry's sandbox.
+3. **M4** LangGraph as the host for composed and re-hosted workflows, with the Agent Spec
+   importer; barebones Task Planner and Designer.
+4. **M5** Clone-and-patch extraction tooling and the fidelity-suite runner.
+5. **M6** The media-provider connection.
+6. **M7** execve audit and deny.
+7. **M8** A rootless container sandbox.
+8. **M9** A virtual display service.
+9. **M10** Whole entries on saved machines (a reverse tunnel to the proxy, confinement
+   there).
+10. **M11** Approval modes in Settings.
+11. **M12** The interface rebuilt around entries.
+12. **M13** The launch library, built in parallel, then the built-in workflows retired.
+
+Follow-ups from M1: an entry's writing step should report from the entry's own outcome
+rather than a describe-the-commit call; pausing inside a running entry is built in the
+runner but not yet connected to the run page; local models are not yet a connection.
+
+## Desktop and platforms
+
 Haskap 0.5.0-alpha.1. One canonical frontend and backend, packaged by the shared
 Electron host (`desktop/electron/`). Platform folders under `desktop/`:
 
