@@ -14,6 +14,18 @@ upstream project's tests, examples, CI configuration and developer files are
 moved to `vendor/openhands-sdk/development/`, which is not part of the release
 archive.
 
+**Catalog entries**, each in `oss/<id>/`, unmodified at the upstream commit its
+`.haskap-upstream.json` records (with a hash of the whole tree, checked before
+every install and by the test suite). Their dependencies are installed from the
+adapter's hash-locked lockfile (`adapters/<id>_adapter/`), each under its own
+licence.
+
+- **mini-swe-agent** v2.4.6, in `oss/mini-swe-agent/`. Copyright (c) 2025
+  Kilian A. Lieret and Carlos E. Jimenez. MIT License; the full text is in
+  [`oss/mini-swe-agent/LICENSE.md`](oss/mini-swe-agent/LICENSE.md). Source:
+  https://github.com/SWE-agent/mini-swe-agent at
+  a83fcae82d2a08f0ee0c688f9d137b3566c097f8.
+
 **Manrope** (variable font, weights 200 to 800), in `harness/ui/assets/fonts/`.
 Copyright 2018 The Manrope Project Authors. SIL Open Font License 1.1; the
 full text is in [`harness/ui/assets/fonts/OFL.txt`](harness/ui/assets/fonts/OFL.txt).

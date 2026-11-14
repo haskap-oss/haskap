@@ -179,8 +179,16 @@ class Broker:
         shared = (self.base or harness_root()) / "adapters" / "_shared" / "injail"
         readable = [installed.resolve(), entry.source_dir.resolve(),
                     entry.adapter_dir.resolve(), shared.resolve(), *self.writable]
-        ro = [_real(p) for p in plan.get("ro") or []]
-        rw = [_real(p) for p in plan.get("rw") or []]
+        interpreter = install.interpreter_root(installed)
+        if interpreter is not None:
+            # The interpreter its installed environment was made from (its python is a
+            # link to it), read-only.
+            readable.append(interpreter.resolve())
+        # Each path is checked where it really is (links resolved), and bound there at the
+        # path the run named, so links inside the entry's installation still lead to it.
+        ro_named = [(Path(str(p)), _real(str(p))) for p in plan.get("ro") or []]
+        rw_named = [(Path(str(p)), _real(str(p))) for p in plan.get("rw") or []]
+        ro, rw = [r for _n, r in ro_named], [r for _n, r in rw_named]
         for p in ro:
             if not _within(p, readable):
                 raise Refused(f"{entry.manifest.name} may not read {p}")
@@ -195,7 +203,8 @@ class Broker:
                                            or first.parent in SYSTEM_BIN):
             raise Refused(f"its command {argv[0]} is not in what it may run")
         proxy_sock = self._tmp_path(str(req.get("proxy_socket") or ""))
-        mounts = [jail.ro(p) for p in ro] + [jail.rw(p) for p in rw]
+        mounts = ([("--ro-bind", str(real), str(named)) for named, real in ro_named]
+                  + [("--bind", str(real), str(named)) for named, real in rw_named])
         env = {str(k): str(v) for k, v in (plan.get("env") or {}).items()}
         env.setdefault("PATH", "/usr/bin:/bin")
         risk = str(req.get("risk_socket") or "")

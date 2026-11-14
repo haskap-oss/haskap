@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+# scripts/verify_entry.py
+# Purpose: Runs an installed catalog entry's offline scenario for real, outside test mode
+#   (where the toolchains folder holding its installation is readable): its own jail, a
+#   scripted model reached only through Haskap's relay, Haskap's safety check. Prints what
+#   happened and exits 0 only when the scenario's expectations hold.
+# Used by: maintainers, after installing an entry (`harness entries install <id>`) and before
+#   a release that ships it.
+#
+#   .venv/bin/python scripts/verify_entry.py mini-swe-agent
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def mini_swe_agent() -> bool:
+    from tests.entries.test_mini_swe_agent_adapter import scenario
+
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
+        run = Path(t)
+        (run / "ws").mkdir()
+        outcome, seen = scenario(run)
+        hello = run / "ws" / "hello.txt"
+        told = len(seen) >= 3 and "did not allow this command" in json.dumps(
+            seen[2]["body"]["messages"])
+        checks = {
+            "completed": outcome.status == "completed",
+            "made its change": hello.is_file() and hello.read_text() == "hello from mini\n",
+            "only grant tokens reached the model": bool(seen) and all(
+                s["auth"].startswith("Bearer hx-") for s in seen),
+            "refused rm -rf / and was told why": told,
+        }
+    for name, ok in checks.items():
+        print(f"{'ok  ' if ok else 'FAIL'} {name}")
+    if outcome.status != "completed":
+        print(outcome.detail)
+    return all(checks.values())
+
+
+SCENARIOS = {"mini-swe-agent": mini_swe_agent}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 1 or argv[0] not in SCENARIOS:
+        print("usage: verify_entry.py " + "|".join(SCENARIOS), file=sys.stderr)
+        return 2
+    return 0 if SCENARIOS[argv[0]]() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

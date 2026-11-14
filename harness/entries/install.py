@@ -79,6 +79,24 @@ def installed(entry: Entry) -> Path | None:
     return dest if marker == _marker(entry) else None
 
 
+# Returns: The prefix of the interpreter an installation's environment runs on (the
+#   ``home`` its venv/pyvenv.cfg records, one level up, as recorded: the environment's
+#   python links to that path, which may itself be a link); None for an installation
+#   without a Python environment. Its jail must be able to read it: the environment's own
+#   python is a link to it.
+def interpreter_root(installed_dir: Path) -> Path | None:
+    cfg = Path(installed_dir) / "venv" / "pyvenv.cfg"
+    try:
+        lines = cfg.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        key, _, value = line.partition("=")
+        if key.strip() == "home" and value.strip():
+            return Path(value.strip()).parent
+    return None
+
+
 # Installs ``entry`` unless it is installed as pinned.
 # Returns: A line for the person.
 # Errors: InstallError when the upstream copy is not the pinned commit unchanged, the
@@ -139,8 +157,14 @@ def _pip_venv(entry: Entry, *, index_url: str = "") -> str:
         uv_run("pip", "install", "--quiet", "--python", py, "--require-hashes", "--no-deps",
                "--only-binary", ":all:", *index, "-r", str(lock))
         if m.source_use == "package":
+            # Built from a copy: a build writes into the tree it builds (build/,
+            # *.egg-info), and the upstream copy must stay byte for byte as imported.
+            built = Path(tmp) / "source"
+            shutil.copytree(entry.source_dir, built, symlinks=True)
             uv_run("pip", "install", "--quiet", "--python", py, "--no-deps",
-                   "--no-build-isolation", "--no-index", str(entry.source_dir))
+                   "--no-build-isolation", "--no-index", str(built))
+            if entry.source_refusal():
+                _refuse(f"refused: installing changed {entry.source_dir}")
         (work / MARKER).write_text(json.dumps(_marker(entry), indent=2) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)

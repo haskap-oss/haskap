@@ -1,0 +1,2 @@
+# Build backend of the vendored source (installed with --no-build-isolation).
+setuptools
