@@ -368,28 +368,16 @@ def jail_argv(argv: list[str], *, home: Path, workdir: Path, binary_dir: Path,
     if native_codex.enabled():
         return native_codex.command(argv, home=home, workdir=workdir,
                                     binary_dir=binary_dir, sockets=sockets)
-    bwrap = shutil.which("bwrap")
-    if not bwrap:
-        raise RuntimeUnavailable("bubblewrap (bwrap) is not installed, so the runtime cannot be "
-                                 "kept in a sandbox of its own; not starting it")
-    user_home = Path(os.path.expanduser("~"))
-    # The host's system places only (harness.runtime.host_view): not all of
-    # /etc, nor anything else of the host.
-    from harness.runtime import host_view
+    from harness.runtime import jail
 
-    cmd = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc",
-           "--unshare-uts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run",
-           *host_view.runtime_args()]
-    cmd += ["--tmpfs", str(user_home), "--ro-bind", str(binary_dir), str(binary_dir),
-            "--bind", str(home), str(home)]
+    mounts = [jail.ro(binary_dir), jail.rw(home)]
     if Path(home) not in Path(workdir).parents:
-        cmd += ["--bind", str(workdir), str(workdir)]
-    for sock in sockets:
-        cmd += ["--bind", str(sock), str(sock)]
-    # Checked as the sandbox it must be, or refused (confine_check.jailed).
-    from harness.runtime.confine_check import jailed
-
-    return jailed([*cmd, "--chdir", str(workdir), "--", *argv])
+        mounts.append(jail.rw(workdir))
+    mounts += [jail.rw(sock) for sock in sockets]
+    return jail.argv(
+        jail.JailSpec(chdir=Path(workdir), mounts=tuple(mounts)), argv,
+        missing=RuntimeUnavailable("bubblewrap (bwrap) is not installed, so the runtime "
+                                   "cannot be kept in a sandbox of its own; not starting it"))
 
 
 # One app-server process and its JSON-RPC session: ``start``, threads and turns,
