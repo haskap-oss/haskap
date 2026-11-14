@@ -4488,7 +4488,58 @@ def build_parser() -> argparse.ArgumentParser:
     w = sub.add_parser("weekly", help="weekly review: sample runs and aggregate")
     w.add_argument("--sample", type=int, default=20)
     w.set_defaults(func=cmd_weekly)
+    en = sub.add_parser("entries", help="the catalog's entries: list them with where they "
+                                        "work, check their pinned sources, install one")
+    en.add_argument("action", choices=("list", "check", "install"))
+    en.add_argument("entry", nargs="?", default="",
+                    help="install: the entry to install")
+    en.set_defaults(func=cmd_entries)
     return parser
+
+
+# `harness entries`: list prints each listed entry with its pinned upstream (repository,
+# version, licence), whether it is installed as pinned, and each connection on this
+# computer as supported or why not; check verifies every entry's upstream copy is the pinned
+# commit unchanged; install installs one exactly as pinned.
+# Returns: 0, or 1 when a check fails or an install is refused; 2 for an unknown entry.
+def cmd_entries(args: argparse.Namespace) -> int:
+    from harness.entries import install, registry, support
+    from harness.entries.manifest import CONNECTIONS
+    from harness.runtime.toolchain_install import InstallError
+
+    try:
+        entries = registry.entries()
+    except ValueError as exc:
+        print(f"the catalog cannot be read: {exc}", file=sys.stderr)
+        return 1
+    if args.action == "list":
+        for e in entries.values():
+            m = e.manifest
+            print(f"{m.id}: {m.name} -- {m.outcome}")
+            print(f"  from {m.upstream.repo} {m.upstream.tag or m.upstream.commit[:12]} "
+                  f"({m.upstream.licence})")
+            print(f"  installed: {'yes' if install.installed(e) else 'no'}")
+            for c in CONNECTIONS:
+                why = support.refusal(m, c, "local")
+                print(f"  {c}: {'supported' if not why else why}")
+        return 0
+    if args.action == "check":
+        bad = 0
+        for e in entries.values():
+            why = e.source_refusal()
+            print(f"{e.id}: {'unchanged at ' + e.manifest.upstream.commit[:12] if not why else why}")
+            bad += bool(why)
+        return 1 if bad else 0
+    e = entries.get(args.entry)
+    if e is None:
+        print(f"no catalog entry {args.entry!r}", file=sys.stderr)
+        return 2
+    try:
+        print(install.install(e))
+    except InstallError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
 
 
 # Returns: The default tickets folder (harness.paths.resolve("tickets")).

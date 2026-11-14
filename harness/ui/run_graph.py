@@ -676,6 +676,7 @@ class _Builder:
         self._loop_helpers()
         self._checks()
         self._finish_agents()
+        self._entries()
         if self.spec_run:
             self._planner()
         if self.ex is not None:
@@ -818,6 +819,34 @@ class _Builder:
             return p.name if p is not None else ""
         except Exception:  # noqa: BLE001
             return ""
+
+    # Credits each catalog entry that ran on the node it worked as (a builder turn: its
+    # builder's node; an adapter step: its step's node): the project, its repository, the
+    # exact pinned version and its licence (``credit``), from the pinned manifest where this
+    # build lists the entry, else from what the run recorded.
+    def _entries(self) -> None:
+        from harness.entries import registry
+
+        for e in self.audit:
+            if not isinstance(e, events.AdapterStarted):
+                continue
+            parts = e.state.split(":")
+            nid = f"agent:{parts[1]}" if parts[0] == "build" and len(parts) > 1 else \
+                f"agent:{e.state}"
+            n = self.nodes.get(nid)
+            if n is None:
+                continue
+            try:
+                entry = registry.get(e.entry_id)
+            except ValueError:
+                entry = None
+            m = entry.manifest if entry is not None else None
+            n["credit"] = {
+                "entry": e.entry_id, "entry_point": e.entry_point,
+                "name": m.name if m else e.entry_id,
+                "repo": m.upstream.repo if m else "",
+                "version": (m.upstream.tag if m and m.upstream.tag else e.commit[:12]),
+                "commit": e.commit, "licence": m.upstream.licence if m else ""}
 
     # Returns node nid, created with every field a node has, updated with kw.
     def _node(self, nid: str, **kw) -> dict:
