@@ -1,0 +1,135 @@
+# tests/entries/test_jail_goldens.py
+# Purpose: Pins the exact bubblewrap command each existing runtime jail builds (Codex,
+#   Kimi Code, Claude Code), so moving them onto the shared builder
+#   (harness.runtime.jail) cannot change a single argument unnoticed.
+# Used by: pytest (scripts/run_tests.py collects it).
+#
+# Every host-dependent piece is replaced: bwrap's location, the host's system places
+# (host_view.runtime_args), the home directory and the final sandbox check
+# (confine_check.jailed, here the identity). No bwrap is started.
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from harness.runtime import confine_check, host_view
+
+BWRAP = "/usr/bin/bwrap"
+HOST = ["--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin"]
+BASE = [BWRAP, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc",
+        "--unshare-uts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+        "--tmpfs", "/run", *HOST]
+
+
+@pytest.fixture
+def host(monkeypatch, tmp_path):
+    home = tmp_path / "user"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: BWRAP if name == "bwrap" else None)
+    monkeypatch.setattr(host_view, "runtime_args", lambda: list(HOST))
+    monkeypatch.setattr(confine_check, "jailed", lambda argv: argv)
+    return home
+
+
+# Codex: empty home, binary directory read-only, its home writable, the work directory
+# writable only when outside the home, then the sockets.
+def test_codex_jail_argv_golden(host, tmp_path):
+    from harness.subscription import codex_runtime
+
+    home, binary_dir = tmp_path / "codex-home", tmp_path / "codex-bin"
+    work, sock = tmp_path / "work", tmp_path / "tools.sock"
+    got = codex_runtime.jail_argv(["codex", "app-server"], home=home, workdir=work,
+                                  binary_dir=binary_dir, sockets=[sock])
+    assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(binary_dir), str(binary_dir),
+                   "--bind", str(home), str(home), "--bind", str(work), str(work),
+                   "--bind", str(sock), str(sock), "--chdir", str(work), "--",
+                   "codex", "app-server"]
+
+
+# A work directory inside the runtime's home is not bound a second time.
+def test_codex_jail_argv_golden_workdir_inside_home(host, tmp_path):
+    from harness.subscription import codex_runtime
+
+    home, binary_dir = tmp_path / "codex-home", tmp_path / "codex-bin"
+    work = home / "work"
+    got = codex_runtime.jail_argv(["codex"], home=home, workdir=work, binary_dir=binary_dir)
+    assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(binary_dir), str(binary_dir),
+                   "--bind", str(home), str(home), "--chdir", str(work), "--", "codex"]
+
+
+# Kimi Code: empty home, the read-only paths, Haskap's Kimi directory writable and HOME
+# set inside it, then the sockets.
+def test_kimi_jail_argv_golden(host, tmp_path, monkeypatch):
+    from harness.subscription import kimi_server
+
+    root = tmp_path / "kimi-root"
+    monkeypatch.setattr(kimi_server, "kimi_code_home", lambda: root)
+    ro, home = [tmp_path / "node", tmp_path / "pkg"], root / "home"
+    work, sock = tmp_path / "work", tmp_path / "tools.sock"
+    got = kimi_server.jail_argv(["node", "kimi"], ro=ro, home=home, workdir=work,
+                                sockets=[sock])
+    assert got == [*BASE, "--tmpfs", str(host),
+                   "--ro-bind", str(ro[0]), str(ro[0]), "--ro-bind", str(ro[1]), str(ro[1]),
+                   "--bind", str(root), str(root), "--setenv", "HOME", str(home),
+                   "--bind", str(sock), str(sock), "--chdir", str(work), "--",
+                   "node", "kimi"]
+
+
+# Claude Code, plain profile: empty home, the installed package read-only, its profile
+# home writable, then the sockets; no network forwarder.
+def test_claude_jail_argv_golden(host, tmp_path, monkeypatch):
+    from harness.subscription import claude_code
+
+    pkg, prof_home, work = tmp_path / "claude-pkg", tmp_path / "claude-home", tmp_path / "w"
+    sock = tmp_path / "tools.sock"
+    monkeypatch.setattr(claude_code, "installed",
+                        lambda: {"home": pkg, "binary": pkg / "claude"})
+    monkeypatch.setattr(claude_code, "binary_refusal", lambda found: "")
+    monkeypatch.setattr(claude_code, "refuse_outside_standins", lambda: None)
+    monkeypatch.setattr(claude_code, "standin", lambda: None)
+    monkeypatch.setattr(claude_code, "home", lambda profile=None: prof_home)
+    monkeypatch.setattr(claude_code, "work_dir", lambda profile=None: work)
+    got = claude_code.jail_argv(["-p", "hi"], sockets=[sock])
+    assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(pkg), str(pkg),
+                   "--bind", str(prof_home), str(prof_home), "--bind", str(sock), str(sock),
+                   "--chdir", str(work), "--", str(pkg / "claude"), "-p", "hi"]
+
+
+# Claude Code with a network way out: no network of its own, the way-out socket bound at
+# a fixed path, the forwarder read-only, and the CLI started behind the forwarder.
+def test_claude_jail_argv_golden_with_forwarder(host, tmp_path, monkeypatch):
+    from harness.subscription import claude_code
+
+    pkg, prof_home, work = tmp_path / "claude-pkg", tmp_path / "claude-home", tmp_path / "w"
+    out = tmp_path / "out.sock"
+    monkeypatch.setattr(claude_code, "installed",
+                        lambda: {"home": pkg, "binary": pkg / "claude"})
+    monkeypatch.setattr(claude_code, "binary_refusal", lambda found: "")
+    monkeypatch.setattr(claude_code, "refuse_outside_standins", lambda: None)
+    monkeypatch.setattr(claude_code, "home", lambda profile=None: prof_home)
+    monkeypatch.setattr(claude_code, "work_dir", lambda profile=None: work)
+    monkeypatch.setattr(claude_code, "system_python", lambda: "/usr/bin/python3")
+    got = claude_code.jail_argv(["-p", "hi"], net={"socket": out})
+    assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(pkg), str(pkg),
+                   "--bind", str(prof_home), str(prof_home),
+                   "--unshare-net", "--bind", str(out), "/run/haskap-standin.sock",
+                   "--ro-bind", str(claude_code.FORWARD), "/run/haskap-forward.py",
+                   "--chdir", str(work), "--", "/usr/bin/python3", "-I",
+                   "/run/haskap-forward.py", str(claude_code.STANDIN_PORT),
+                   "/run/haskap-standin.sock", "--", str(pkg / "claude"), "-p", "hi"]
+
+
+# Without bwrap every jail refuses to start rather than run unconfined.
+def test_jails_refuse_without_bwrap(monkeypatch, tmp_path):
+    from harness.subscription import codex_runtime, kimi_server
+
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None)
+    with pytest.raises(codex_runtime.RuntimeUnavailable):
+        codex_runtime.jail_argv(["codex"], home=tmp_path, workdir=tmp_path,
+                                binary_dir=Path("/opt/codex"))
+    with pytest.raises(kimi_server.ServerError):
+        kimi_server.jail_argv(["kimi"], ro=[], home=tmp_path, workdir=tmp_path)
