@@ -1,0 +1,66 @@
+# adapters/codex_adapter/manifest.yaml
+# Codex CLI: OpenAI's coding agent, run as itself through its official pinned binary.
+schema: 1
+id: codex
+name: Codex CLI
+summary: >-
+  OpenAI's coding agent: it reads the repository, runs commands and edits files in its
+  working copy until the task is done.
+outcome: Make this change to my code
+kind: host-agent
+upstream:
+  repo: https://github.com/openai/codex
+  commit: a956835d020762cb2b570053af06f643a11c0ecc
+  tag: rust-v0.160.0
+  licence: Apache-2.0
+  licence_files: [LICENSE, NOTICE]
+  authors: OpenAI
+source:
+  path: oss/codex
+install:
+  method: binary
+  toolchain: codex
+entry_points:
+  - id: change
+    summary: Makes the change the task asks for in the working copy.
+    argv: [codex, exec, --json]
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+      - {name: summary, kind: document, glob: last_message.md, required: false}
+    timeout_s: 3600
+models:
+  protocol: openai-responses
+  env: {key: OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: rehost
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: native
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+tests:
+  offline: [tests/entries/test_codex_adapter.py]
+  live: [api_key, chatgpt_sub]

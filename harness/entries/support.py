@@ -17,7 +17,7 @@ from harness.entries.manifest import CONNECTIONS, EntryManifest
 COMPUTE = ("local", "remote")
 
 # What works today. A later milestone adds to these, never the manifests.
-AVAILABLE_ROUTES = frozenset({"proxy", "native"})
+AVAILABLE_ROUTES = frozenset({"proxy"})
 AVAILABLE_COMPUTE = frozenset({"local"})
 AVAILABLE_NEEDS: frozenset[str] = frozenset()
 # The connection kinds Haskap has today (a local model is not one yet).
@@ -40,6 +40,7 @@ def connection_of(route: str) -> str:
 # What each missing piece is, in the person's words.
 _MISSING = {
     "rehost": "needs re-hosting through Claude Code or Codex, which is not built yet",
+    "native": "needs the plan's own sign-in inside its sandbox, which is not built yet",
     "remote": "running a whole entry on a saved machine is not built yet",
     "display": "needs a virtual display, which is not built yet",
     "container": "needs a container sandbox, which is not built yet",

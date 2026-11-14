@@ -44,7 +44,31 @@ def mini_swe_agent() -> bool:
     return all(checks.values())
 
 
-SCENARIOS = {"mini-swe-agent": mini_swe_agent}
+def codex() -> bool:
+    from tests.entries.test_codex_adapter import scenario
+
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
+        run = Path(t)
+        (run / "ws").mkdir()
+        outcome, stand, results = scenario(run)
+        hello = run / "ws" / "hello.txt"
+        checks = {
+            "completed": outcome.status == "completed",
+            "made its change": hello.is_file() and hello.read_text() == "hello from codex\n",
+            "its hook blocked what Haskap refused": not (run / "ws" / "blocked.txt").exists()
+            and bool(results) and "Haskap's safety check did not allow" in str(
+                results[-1].get("output")),
+            "every request carried the grant token": bool(stand.responses()) and all(
+                r["authorized"] for r in stand.responses()),
+        }
+    for name, ok in checks.items():
+        print(f"{'ok  ' if ok else 'FAIL'} {name}")
+    if outcome.status != "completed":
+        print(outcome.detail)
+    return all(checks.values())
+
+
+SCENARIOS = {"mini-swe-agent": mini_swe_agent, "codex": codex}
 
 
 def main(argv: list[str]) -> int:
