@@ -87,11 +87,11 @@ class JailSpec:
     forward: Forward | None = None
 
 
-# Returns: ``inner`` inside the jail ``spec`` describes, checked by
+# Returns: ``inner`` inside the jail ``layout`` describes, checked by
 #   ``confine_check.jailed``.
 # Errors: ``missing`` (raised as given) when bwrap is not installed, so nothing ever runs
 #   unconfined; through ``jailed``.
-def argv(spec: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[str]:
+def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[str]:
     bwrap = shutil.which("bwrap")
     if not bwrap:
         raise missing
@@ -101,13 +101,13 @@ def argv(spec: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[st
 
     cmd = [bwrap, *BASE_FLAGS, *host_view.runtime_args(),
            *tmpfs(Path(os.path.expanduser("~")))]
-    for group in spec.mounts:
+    for group in layout.mounts:
         cmd += group
     run = list(inner)
-    if spec.forward is not None:
-        cmd += spec.forward.mounts()
-        run = spec.forward.wrap(run)
+    if layout.forward is not None:
+        cmd += layout.forward.mounts()
+        run = layout.forward.wrap(run)
     # Checked as the sandbox it must be, or refused (confine_check.jailed).
     from harness.runtime.confine_check import jailed
 
-    return jailed([*cmd, "--chdir", str(spec.chdir), "--", *run])
+    return jailed([*cmd, "--chdir", str(layout.chdir), "--", *run])

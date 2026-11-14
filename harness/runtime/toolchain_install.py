@@ -300,6 +300,32 @@ def install_pnpm() -> str:
 REGISTRY = "https://registry.npmjs.org/"
 
 
+# Runs ``npm ci --ignore-scripts --omit=optional`` in ``work`` (which holds package.json
+# and package-lock.json) against REGISTRY with the Node in ``node_bin``: HOME and the npm
+# cache in ``scratch``, empty user and global npmrc files, PATH limited to Node's bin and
+# the system folders, credentials and *_API_KEY removed (run_env.subprocess_env), and only
+# LANG and the TLS and proxy variables passed through. No install script runs.
+# Returns: The CompletedProcess (not checked). Network access.
+def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900
+           ) -> subprocess.CompletedProcess:
+    empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
+    empty.write_text("")
+    empty_global.write_text("")
+    env = {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch),
+           "npm_config_cache": str(scratch / "cache"), "npm_config_userconfig": str(empty),
+           "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
+           "LANG": os.environ.get("LANG", "C.UTF-8")}
+    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "NO_PROXY",
+                 "no_proxy"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    return subprocess.run([str(node_bin / "npm"), "ci", "--ignore-scripts",
+                           "--omit=optional", "--no-audit", "--no-fund",
+                           f"--registry={REGISTRY}"],
+                          cwd=work, env=subprocess_env(env, harness_tools=False),
+                          capture_output=True, text=True, timeout=timeout, check=False)
+
+
 # Installs the pinned Kimi Code CLI with the pinned Node's npm ci, unless kimi_code() reports it.
 # Returns: A line for the person.
 # Errors: InstallError when the declared Node is not installed, when the lockfile's sha256 is
@@ -342,23 +368,7 @@ def install_kimi_code() -> str:
         work.mkdir()
         shutil.copyfile(lock_path.with_name("package.json"), work / "package.json")
         (work / "package-lock.json").write_bytes(lock_bytes)
-        empty, empty_global = Path(tmp) / "npmrc", Path(tmp) / "npmrc-global"
-        empty.write_text("")
-        empty_global.write_text("")
-        env = {"PATH": f"{node_found['bin']}:/usr/bin:/bin", "HOME": tmp,
-               "npm_config_cache": str(Path(tmp) / "cache"), "npm_config_userconfig": str(empty),
-               "npm_config_globalconfig": str(empty_global), "npm_config_update_notifier": "false",
-               "LANG": os.environ.get("LANG", "C.UTF-8")}
-        for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "NO_PROXY",
-                     "no_proxy"):
-            if os.environ.get(name):
-                env[name] = os.environ[name]
-        proc = subprocess.run([str(node_found["bin"] / "npm"), "ci", "--ignore-scripts",
-                               "--omit=optional", "--no-audit", "--no-fund",
-                               f"--registry={REGISTRY}"],
-                              cwd=work, env=subprocess_env(env, harness_tools=False),
-                              capture_output=True, text=True, timeout=900,
-                              check=False)
+        proc = npm_ci(work, Path(node_found["bin"]), Path(tmp))
         if proc.returncode != 0:
             _refuse("refused: npm ci did not install the pinned Kimi Code CLI: "
                              + (proc.stderr.strip().splitlines() or ["no detail"])[-1])

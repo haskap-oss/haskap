@@ -103,6 +103,10 @@ class Install(_Strict):
     node: str = ""
     # binary: the config/toolchains.yaml entry whose pinned, hash-checked binary runs.
     toolchain: str = ""
+    # pip-venv: how the upstream source itself is used. "package": installed into the
+    #   environment (its build backend must be in the lockfile; nothing is fetched to
+    #   build it). "path": run from the read-only upstream folder on PYTHONPATH.
+    source_use: Literal["package", "path"] = "package"
 
     @model_validator(mode="after")
     def _complete(self) -> Install:

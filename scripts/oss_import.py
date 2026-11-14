@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from harness.entries import upstream
+from harness.runtime.run_env import subprocess_env
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -48,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
 
         def git(*a: str) -> str:
             return subprocess.run(["git", "-C", str(work), *a], check=True,
+                                  env=subprocess_env(harness_tools=False),
                                   capture_output=True, text=True).stdout.strip()
 
         git("init", "-q")
