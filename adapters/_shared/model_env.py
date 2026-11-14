@@ -1,0 +1,44 @@
+# adapters/_shared/model_env.py
+# Purpose: The environment variables that point an entry's model client at Haskap's
+#   proxy, from inside its jail: the base URL is the in-jail forwarder's loopback port,
+#   the "API key" is the run's grant token (never a provider's key), and the model is the
+#   one the run was given. One function per client protocol, so every adapter wires its
+#   client the same way.
+# Used by: adapters/<id>_adapter/runner.py.
+#
+# The proxy serves Anthropic Messages at /v1/messages and OpenAI Chat Completions and
+# Responses at /chat/completions and /responses (harness.runtime.proxy.ROUTES), so a
+# client is given the bare base URL: the Anthropic SDK adds /v1/messages itself, the
+# OpenAI SDK and LiteLLM's OpenAI route add /chat/completions or /responses.
+
+from __future__ import annotations
+
+from harness.entries.contract import RunContext
+
+
+# Returns: The proxy's base URL inside the jail.
+def base_url(ctx: RunContext) -> str:
+    return f"http://127.0.0.1:{ctx.proxy_port}"
+
+
+# Returns: The variables the manifest's ``models.env`` names, set for ``ctx``: its base
+#   URL variable to the proxy, its key variable to the grant token, its model variable
+#   to the run's model. Variables the manifest does not name are not set.
+def for_manifest(ctx: RunContext, model: str | None = None) -> dict[str, str]:
+    names = ctx.entry.manifest.models.env
+    out: dict[str, str] = {}
+    if names.base_url:
+        out[names.base_url] = base_url(ctx)
+    if names.key:
+        out[names.key] = ctx.proxy_token
+    if names.model:
+        out[names.model] = model if model is not None else ctx.model
+    return out
+
+
+# Returns: The model name a LiteLLM-based client is given for ``ctx.model`` on the proxy:
+#   its OpenAI-compatible route ("openai/<model>") for chat-completions providers, or
+#   "anthropic/<model>" for Anthropic. ``protocol`` is the provider's wire protocol.
+def litellm_model(ctx: RunContext, protocol: str) -> str:
+    bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+    return ("anthropic/" if protocol == "anthropic_messages" else "openai/") + bare

@@ -1,0 +1,42 @@
+# adapters/_shared/injail/risk_client.py
+# Purpose: Asks Haskap's supervisor, before a command runs, whether it may: one JSON line
+#   over the Unix socket bound into the jail (HASKAP_RISK_SOCKET), one JSON line back.
+#   Fails closed: no socket, no answer in time, or an answer it cannot read all mean the
+#   command does not run.
+# Used by: entry shims inside their jails (e.g. adapters/mini_swe_agent_adapter/shim/),
+#   under the entry's own Python. Standard library only; imports nothing from Haskap.
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+
+ENV = "HASKAP_RISK_SOCKET"
+MAX_ANSWER = 64 * 1024
+
+
+# Returns: (allowed, reason) for ``command`` run in ``cwd``. Never raises: every failure
+#   is (False, why).
+def ask(command: str, cwd: str = "", *, path: str | None = None,
+        timeout: float = 90.0) -> tuple[bool, str]:
+    where = path or os.environ.get(ENV, "")
+    if not where:
+        return False, "Haskap's safety check is not reachable from this sandbox."
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(where)
+            s.sendall(json.dumps({"command": command, "cwd": cwd}).encode() + b"\n")
+            data = b""
+            while b"\n" not in data and len(data) < MAX_ANSWER:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+        answer = json.loads(data.split(b"\n", 1)[0] or b"{}")
+    except (OSError, ValueError) as exc:
+        return False, f"Haskap's safety check did not answer ({type(exc).__name__})."
+    if not isinstance(answer, dict) or not isinstance(answer.get("allowed"), bool):
+        return False, "Haskap's safety check answered in a shape it does not know."
+    return answer["allowed"], str(answer.get("reason") or "")
