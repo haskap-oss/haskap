@@ -19,8 +19,11 @@ from pathlib import Path
 # the dependency check on a revision's repair baseline, whose refusal joins
 # the next round's findings (``pipeline._baseline_dependencies``), and the
 # test engineer's correction turn for tests that fail at the same assertion
-# round after round (``harness.specialists.engine.Hooks``).
-FEATURES = ("dependency_check_between_rounds", "persistent_test_correction")
+# round after round (``harness.specialists.engine.Hooks``); and loop states that run a
+# catalog entry in its own jail (``adapter``: harness.entries, recorded by the
+# adapter_started / adapter_control / adapter_finished events).
+FEATURES = ("dependency_check_between_rounds", "persistent_test_correction",
+            "adapter_steps")
 
 WORDS = "made by an unsupported development version of Haskap"
 # What every view says of an unsupported run, in place of its records.

@@ -37,7 +37,8 @@ BASE = {
     "models": {"protocol": "openai-chat",
                "env": {"base_url": "OPENAI_BASE_URL", "key": "OPENAI_API_KEY"},
                "connections": {"api_key": "proxy", "openrouter": "proxy", "local": "proxy",
-                               "claude_sub": "rehost", "chatgpt_sub": "rehost"}},
+                               "claude_sub": "rehost", "chatgpt_sub": "rehost",
+                               "kimi_sub": "rehost", "glm_sub": "rehost"}},
     "controls": {"pause": "proxy-hold-and-stop", "resume": "restart",
                  "search_cap": "blocked", "risky_commands": "environment-shim",
                  "result_checks": "by-output-kind", "approval": "settings-mode",
@@ -182,6 +183,9 @@ def test_support_matrix_names_every_missing_piece():
     assert support.refusal(m, "api_key") == ""
     assert "re-hosting" in support.refusal(m, "claude_sub")
     assert "saved machine" in support.refusal(m, "api_key", "remote")
+    assert "not a connection Haskap has yet" in support.refusal(m, "local")
+    assert support.connection_of("chatgpt") == "chatgpt_sub"
+    assert support.connection_of("anthropic") == "api_key"
     assert not support.fully_supported(m)
     grid = support.matrix(m)
     assert set(grid) == set(manifest.CONNECTIONS)

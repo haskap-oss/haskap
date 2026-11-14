@@ -20,6 +20,22 @@ COMPUTE = ("local", "remote")
 AVAILABLE_ROUTES = frozenset({"proxy", "native"})
 AVAILABLE_COMPUTE = frozenset({"local"})
 AVAILABLE_NEEDS: frozenset[str] = frozenset()
+# The connection kinds Haskap has today (a local model is not one yet).
+AVAILABLE_CONNECTIONS = frozenset({"api_key", "openrouter", "claude_sub", "chatgpt_sub",
+                                   "kimi_sub", "glm_sub"})
+
+# The connection kind of each provider route (harness.providers): its own plan, or an API
+# key.
+_ROUTE_CONNECTION = {"openrouter": "openrouter", "claude-code": "claude_sub",
+                     "chatgpt": "chatgpt_sub", "kimi-code": "kimi_sub",
+                     "glm-coding": "glm_sub"}
+
+
+# Returns: The connection kind of provider route ``route`` (an API key's unless it is
+#   OpenRouter or a plan).
+def connection_of(route: str) -> str:
+    return _ROUTE_CONNECTION.get(route, "api_key")
+
 
 # What each missing piece is, in the person's words.
 _MISSING = {
@@ -33,6 +49,7 @@ _MISSING = {
 _CONNECTION_NAMES = {
     "api_key": "an API key", "openrouter": "OpenRouter", "local": "a local model",
     "claude_sub": "a Claude plan", "chatgpt_sub": "a ChatGPT plan",
+    "kimi_sub": "a Kimi Code plan", "glm_sub": "a GLM Coding Plan",
 }
 
 
@@ -43,6 +60,8 @@ def refusal(m: EntryManifest, connection: str, compute: str = "local") -> str:
         raise ValueError(f"unknown connection {connection!r}")
     if compute not in COMPUTE:
         raise ValueError(f"unknown compute {compute!r}")
+    if connection not in AVAILABLE_CONNECTIONS:
+        return f"{_CONNECTION_NAMES[connection]} is not a connection Haskap has yet"
     route = m.models.connections[connection]
     if route == "unsupported":
         return f"{m.name} does not work on {_CONNECTION_NAMES[connection]}"

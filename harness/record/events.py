@@ -3133,6 +3133,58 @@ class RunOrphaned(AuditEvent):
 
 EVENTS.update({cls.EVENT: cls for cls in (ControlReattached, RunOrphaned)})
 
+
+# ------------------------------------------------------------------ catalog entries
+
+class AdapterStarted(AuditEvent):
+    """A catalog entry (harness.entries) started in its own jail for a loop state: which
+    entry, which entry point, at which pinned upstream commit, on which connection and
+    model, and the proxy grant its model requests go out on (proxy.jsonl rows with this
+    ``grant_id`` are its)."""
+
+    EVENT = "adapter_started"
+    ticket_id: str
+    state: str
+    entry_id: str
+    entry_point: str
+    commit: str
+    connection: str
+    model: str
+    grant_id: str
+
+
+class AdapterControl(AuditEvent):
+    """A person's or Haskap's control of a running entry: paused, resumed, or stopped
+    (with why)."""
+
+    EVENT = "adapter_control"
+    ticket_id: str
+    state: str
+    entry_id: str
+    control: Literal["pause", "resume", "stop"]
+    reason: str = ""
+    grant_id: str
+
+
+class AdapterFinished(AuditEvent):
+    """How a catalog entry's run ended and what it produced: each output by name and
+    artifact kind, where it is kept (relative to the run directory) and its sha256, and
+    the problems found checking them. Its grant is revoked by then."""
+
+    EVENT = "adapter_finished"
+    ticket_id: str
+    state: str
+    entry_id: str
+    entry_point: str
+    status: Literal["completed", "failed", "stopped"]
+    detail: str = ""
+    outputs: list[dict[str, str]] = Field(default_factory=list)
+    problems: list[str] = Field(default_factory=list)
+    grant_id: str
+
+
+EVENTS.update({cls.EVENT: cls for cls in (AdapterStarted, AdapterControl, AdapterFinished)})
+
 # A record the registry cannot account for (an unknown name, a missing field, a field this
 # version does not have). Raised, never defaulted: a log this version cannot read is
 # reported as such, not read wrong.

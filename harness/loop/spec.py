@@ -32,9 +32,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 Action = Literal["call", "fanout", "build", "measure", "check", "judge", "evaluate",
-                 "select", "report", "review", "parallel", "human", "end"]
+                 "select", "report", "review", "parallel", "human", "end", "adapter"]
 ACTIONS: tuple[str, ...] = ("call", "fanout", "build", "measure", "check", "judge",
-                            "evaluate", "select", "report", "review", "parallel", "human", "end")
+                            "evaluate", "select", "report", "review", "parallel", "human", "end",
+                            "adapter")
 
 OutcomeKind = Literal["completed", "negative_result", "target_unmet",
                       "resources_exhausted", "external_blocker"]
@@ -122,7 +123,7 @@ MEASURE_PURPOSES: tuple[str, ...] = ("baseline", "candidate", "replication", "an
                                      "reproduction", "regression", "suite")
 
 # The State fields only agent steps set (left out of a dump while unset).
-_STEP_FIELDS = ("step", "group", "needs", "rounds")
+_STEP_FIELDS = ("step", "group", "needs", "rounds", "entry", "entry_point")
 
 # Hard maxima in code: a definition may lower a bound, never raise one past these.
 HARD_MAX: dict[str, int] = {
@@ -237,6 +238,10 @@ class State(BaseModel):
     needs: tuple[Literal["vision"], ...] = ()
     # How many times step_rounds_left lets this state send the work round again.
     rounds: int = Field(default=0, ge=0, le=STEP_ROUNDS_MAX)
+    # adapter: the catalog entry (harness.entries) this state runs, and which of its entry
+    # points. Left out of the dump while unset, so machines without them hash as before.
+    entry: str = ""
+    entry_point: str = ""
     next: tuple[Transition, ...] = ()
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
@@ -299,7 +304,7 @@ _REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
     "call": ("agent", "schema_"), "fanout": ("agent", "schema_", "over"), "build": ("agent",),
     "measure": ("purpose",), "check": ("check",), "judge": (), "evaluate": ("agent", "schema_"),
     "select": (), "report": (), "review": ("agent", "schema_"), "parallel": ("group",),
-    "end": ("outcome",),
+    "end": ("outcome",), "adapter": ("entry", "entry_point"),
 }
 _FIELD_WORD = {"schema_": "schema"}
 

@@ -4077,6 +4077,28 @@ class Engine:
         self.journal.finish(oid, rec)
         return rec
 
+    # The adapter action: runs the state's catalog entry once per visit
+    # (harness.entries.step), journaled so a resumed run takes up a finished entry run's
+    # record instead of running it again. What it produced and how it ended set
+    # step_done or step_failed, the guards every agent step's transitions read; an entry
+    # that could not be started at all also opens a blocker naming why.
+    async def _a_adapter(self, name: str, st: loopspec.State) -> None:
+        from harness.entries import step as entry_step
+
+        oid = self._op(name, "adapter", {"e": st.entry, "p": st.entry_point})
+        rec = self.journal.take_up(oid)
+        if rec is None:
+            self.journal.start(oid, "adapter", state=name)
+            rec = await asyncio.to_thread(entry_step.run_state, self, name, st, oid)
+            self.journal.finish(oid, rec)
+        ok = rec.get("status") == "completed"
+        self.facts["step_done"] = ok
+        self.facts["step_failed"] = not ok
+        self.facts.setdefault("entry_runs", {})[name] = rec
+        if rec.get("blocker"):
+            self._blocker(str(rec["blocker"]), str(rec.get("detail") or
+                                                   "the entry could not be started"))
+
     # The measure action. Diagnose-and-repair purposes go to repair.measure. Otherwise each
     # protected command (_commands) runs on each target (_targets) with its seeds
     # (_jobs_for), at most the concurrency bound at once, then the evaluator's correctness
