@@ -9,3 +9,9 @@
 # The Python word "adapter" is avoided here: harness.providers.Adapter already names a
 # connection's declaration. The repository folders keep the owner's names (adapters/,
 # oss/).
+
+
+# How long an entry's proxy grant lives without being kept alive (seconds): a few
+# heartbeats (harness.entries.run.HEARTBEAT), so a run that died stops being able to spend.
+def proxy_grant_ttl() -> float:
+    return 120.0
