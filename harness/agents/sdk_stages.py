@@ -3180,11 +3180,21 @@ def make_stages(
             if entry_build is not None:
                 # A catalog entry makes this turn, in this same worktree; the commit,
                 # tests, checks and reviews around it are this stage's, unchanged.
-                out = await entry_builder.build_turn(
-                    entry_build, ticket=ticket, message=message, workspace=wt.path,
-                    model=builder.llm.model, round_no=round_no, builder_id=builder.id,
-                    run_dir=Path(audit.dir),
-                    audit=audit, config=config)
+                # Traced as the builder's turn it is (spans.jsonl), so the run's record
+                # and its post-run checks see the slot ran, and by which entry.
+                span_cm = (tracer.span(
+                    stage="build", role=Role.BUILDER, ticket_id=ticket.id,
+                    builder_id=builder.id, candidate_id=candidate_ids[builder.id],
+                    round=round_no, model=builder.llm.model,
+                    attributes={"entry": entry_build.entry,
+                                "entry_point": entry_build.entry_point})
+                    if tracer is not None else contextlib.nullcontext({}))
+                with span_cm as entry_span:
+                    out = await entry_builder.build_turn(
+                        entry_build, ticket=ticket, message=message, workspace=wt.path,
+                        model=builder.llm.model, round_no=round_no, builder_id=builder.id,
+                        run_dir=Path(audit.dir), audit=audit, config=config)
+                    entry_span["response"] = out.what_changed[:4000]
                 build_conv = None
             else:
                 out, build_conv = await traced(

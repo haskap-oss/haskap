@@ -69,7 +69,8 @@ class Controls:
 #   are folders the run may write (the broker refuses others); inputs map input names to
 #   files; connection and model are what it runs on; checker is the run's RiskChecker;
 #   broker_path is the broker's socket as the run sees it; tmp is the run's private /tmp
-#   as it sees it (where the relay and risk sockets are made).
+#   as it sees it (where the relay and risk sockets are made); call_id is the call admitted
+#   on the run's budget ledger that its model requests are reserved and charged against.
 # Returns: The Outcome (a refused start is a "failed" Outcome with the reason).
 # Errors: EntryRefused when the entry is not listed, not supported on the connection, or
 #   its adapter cannot prepare the run; nothing has started then.
@@ -77,7 +78,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               provider: str, workspace: Path, outputs_dir: Path, scratch: Path,
               inputs: dict[str, Path], connection: str, model: str, checker,
               broker_path: str, tmp: Path = Path("/tmp"), base: Path | None = None,
-              controls: Controls | None = None, goal: str = "",
+              controls: Controls | None = None, goal: str = "", call_id: str = "",
               on_event: Callable[[dict], None] | None = None) -> Outcome:
     controls = controls or Controls()
     emit = on_event or (lambda _e: None)
@@ -100,7 +101,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     for d in (outputs_dir, scratch):
         d.mkdir(parents=True, exist_ok=True)
     token, grant_id = proxy_state.mint(role=f"entry:{entry.id}", entry_id=entry.id,
-                                       adapter=provider, ttl=proxy_grant_ttl())
+                                       adapter=provider, call_id=call_id,
+                                       ttl=proxy_grant_ttl())
     risky = m.controls["risky_commands"] in ("environment-shim", "hooks")
     try:
         with proxy_socket.serve(proxy_port, parent=tmp) as relay, \

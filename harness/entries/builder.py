@@ -58,7 +58,7 @@ async def build_turn(eb: EntryBuild, *, ticket, message: str, workspace: Path, m
         entry_point=eb.entry_point, workspace=Path(workspace), task_text=message,
         route=route, model=model, config=config, ticket_id=ticket.id,
         state=f"build:{builder_id}:r{round_no}", record=audit.record, goal=ticket.problem,
-        controls=controls))
+        controls=controls, stage="build", builder_id=builder_id))
     try:
         rec = await asyncio.shield(fut)
     except asyncio.CancelledError:

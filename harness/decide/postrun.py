@@ -1767,6 +1767,27 @@ def check_unmetered_spend(
     return out
 
 
+# Returns: The proxy grants catalog entries ran on (their adapter_started events): an entry's
+#   requests are claimed by its run on the audit, not by an agent's span, and charged to the
+#   ledger call it was admitted under (harness.entries.step), not to a span's tokens.
+def entry_grants(audit: Sequence[Mapping]) -> set[str]:
+    return {str(e.get("grant_id")) for e in audit
+            if e.get("event") == "adapter_started" and e.get("grant_id")}
+
+
+# Requires every catalog entry run that started to have finished on the record
+#   (adapter_finished on the same grant): an entry that started and has no end may still have
+#   been spending or changing its workspace when the run's records stop.
+# Returns: An entry-run-unfinished violation per such run.
+def check_entry_runs(audit: Sequence[Mapping]) -> list[Violation]:
+    finished = {str(e.get("grant_id")) for e in audit if e.get("event") == "adapter_finished"}
+    return [Violation("entry-run-unfinished",
+                      f"catalog entry {e.get('entry_id')!r} started in {e.get('state')!r} "
+                      f"(grant {e.get('grant_id')}) and its end is not on the record.")
+            for e in audit if e.get("event") == "adapter_started"
+            and str(e.get("grant_id")) not in finished]
+
+
 # Runs every invariant over one run's records.
 # Inputs: spend is the ledger summary (usd_by_stage); spans the trace; audit the audit
 #   records; hook_records the guard's; archive the archive record; proxy_calls the proxy's
@@ -1794,6 +1815,9 @@ def verify(
     unsent = paused_unsent(spans, audit, proxy_calls)
     plan_violations, subscription = check_subscription_calls(spans, audit, hook_records,
                                                              proxy_calls)
+    # Catalog entries' requests: accounted by check_entry_runs and the ledger, not by spans.
+    by_entries = entry_grants(audit)
+    agent_calls = [c for c in proxy_calls if str(c.get("grant_id") or "") not in by_entries]
     return [
         *check_stage_spend(config, spend, skipped, unreachable, spans, proxy_calls, subscription,
                            taken_up_stages(audit), unsent),
@@ -1803,9 +1827,10 @@ def verify(
         *check_scrub_evidence(spans, audit),
         *check_archive(archive),
         *plan_violations,
-        *check_proxy_calls(spans, proxy_calls, subscription, unsent),
+        *check_proxy_calls(spans, agent_calls, subscription, unsent),
         *check_instructions_sent(proxy_calls),
-        *check_unmetered_spend(spans, proxy_calls),
+        *check_unmetered_spend(spans, agent_calls),
+        *check_entry_runs(audit),
         *check_delegation(audit, spans),
         *check_review_independence(audit),
         *check_research(audit, research),

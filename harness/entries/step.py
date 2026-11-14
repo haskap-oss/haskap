@@ -71,7 +71,8 @@ def _refused(detail: str, cause: str) -> dict:
 # Returns: The record described at run_state.
 def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspace: Path,
            task_text: str, route: str, model: str, config, ticket_id: str, state: str,
-           record, goal: str = "", controls: entry_run.Controls | None = None) -> dict:
+           record, goal: str = "", controls: entry_run.Controls | None = None,
+           stage: str = "build", builder_id: str | None = None) -> dict:
     from harness.record import events
     from harness.runtime import proxy as proxy_mod
 
@@ -87,6 +88,21 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
     if not broker_path:
         return _refused("the entry broker is not running for this run", "tool_defect")
     checker = _risk_checker(run_dir, config)
+    # Its model requests are a call on the run's budget like any agent's: admitted against
+    # the stage's allowance before it starts, each request reserved and charged by the proxy
+    # on the grant, the call settled at what the proxy recorded when it ends.
+    import uuid
+
+    from harness.record.budget import BudgetExceeded
+
+    ledger = getattr(proxy.state, "ledger", None)
+    call_id = f"entry-{entry}-{uuid.uuid4().hex[:12]}" if ledger is not None else ""
+    if ledger is not None:
+        try:
+            ledger.admit(call_id=call_id, stage=stage, role="builder", model=model,
+                         builder_id=builder_id)
+        except BudgetExceeded as exc:
+            return _refused(f"{entry} was not started: {exc}", "quota")
 
     def on_event(e: dict) -> None:
         kind = e.get("event")
@@ -113,9 +129,12 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             workspace=workspace, outputs_dir=outputs_dir, scratch=scratch,
             inputs={"task": task}, connection=support.connection_of(route), model=model,
             checker=checker, broker_path=broker_path, goal=goal, controls=controls,
-            on_event=on_event)
+            call_id=call_id, on_event=on_event)
     except entry_run.EntryRefused as exc:
         return _refused(str(exc), "environment")
+    finally:
+        if ledger is not None:
+            ledger.settle(call_id, cost=0.0, tokens=0, outcome="entry")
     return {"status": outcome.status, "detail": outcome.detail,
             "outputs": [{"name": o.name, "kind": o.kind, "sha256": o.sha256,
                          "path": _relative(str(o.path), run_dir)} for o in outcome.outputs],
