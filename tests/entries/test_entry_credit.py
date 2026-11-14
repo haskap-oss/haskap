@@ -44,3 +44,21 @@ def test_an_entry_this_build_no_longer_lists_keeps_what_the_run_recorded(monkeyp
     g = _graph([_started("s2")], ["agent:s2"])
     g._entries()
     assert g.nodes["agent:s2"]["credit"]["version"] == "a" * 12
+
+
+# The library page's read-only list of entries: what each is for, its project and pinned
+# version, whether installed, and every connection's support or what is missing.
+def test_the_library_lists_entries_with_their_support(monkeypatch):
+    from harness.entries import install
+    from harness.entries.manifest import EntryManifest
+    from harness.ui import team
+    from tests.entries.test_manifest_and_registry import _m
+
+    m = EntryManifest.model_validate(_m())
+    entry = SimpleNamespace(id=m.id, manifest=m)
+    monkeypatch.setattr(registry, "entries", lambda base=None: {m.id: entry})
+    monkeypatch.setattr(install, "installed", lambda e: None)
+    [row] = team.entries_library()
+    assert row["id"] == "echo-agent" and row["installed"] is False
+    assert row["support"]["api_key"] == "" and "re-hosting" in row["support"]["claude_sub"]
+    assert row["catalog"] is False and row["repo"].startswith("https://")

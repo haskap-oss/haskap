@@ -208,7 +208,34 @@ def library(capabilities=frozenset()) -> dict:
                             + [t["id"] for t in c.get("steps_workflows") or ()]}
                            for c in categories],
             "classes": [c for c in cat_mod.CLASSES if any(p.agent_class == c
-                                                           for p in cat.profiles.values())]}
+                                                           for p in cat.profiles.values())],
+            "entries": entries_library()}
+
+
+# Returns: The catalog's entries for the library page, read-only: each entry's name, what
+#   a person would ask it for, its open-source project (repository, pinned version,
+#   licence), whether it is installed as pinned, and for every connection kind whether it
+#   works here or what is missing (harness.entries.support). [] when the catalog cannot be
+#   read (the page shows the rest).
+def entries_library() -> list[dict]:
+    from harness.entries import install, registry, support
+
+    try:
+        listed = registry.entries()
+    except ValueError:
+        return []
+    out = []
+    for e in listed.values():
+        m = e.manifest
+        out.append({
+            "id": m.id, "name": m.name, "summary": m.summary, "outcome": m.outcome,
+            "repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
+            "commit": m.upstream.commit, "licence": m.upstream.licence,
+            "risk": m.risk.tier, "installed": install.installed(e) is not None,
+            "entry_points": [{"id": p.id, "summary": p.summary} for p in m.entry_points],
+            "support": {c: support.refusal(m, c, "local") for c in support.CONNECTIONS},
+            "catalog": support.fully_supported(m)})
+    return out
 
 
 # Builds the Workflows page's cards of Haskap's workflows made agent by agent
