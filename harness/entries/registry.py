@@ -1,0 +1,103 @@
+# harness/entries/registry.py
+# Purpose: The catalog's entries: the closed list in adapters/index.yaml, each with its
+#   checked manifest, its adapter folder and its pinned upstream folder.
+# Used by: harness.entries.support, harness.entries.install, harness.cli (`harness
+#   entries`), harness.ui (the library listing), tests/entries.
+#
+# Only the entries index.yaml lists exist: an adapter folder that is not listed is never
+# loaded or imported. Loading checks each manifest and that its upstream folder holds the
+# pinned commit; the (slower) tree hash is checked by ``source_refusal`` when an entry is
+# installed or run, and by the test suite for every entry.
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+
+import yaml
+
+from harness.entries import manifest as manifest_mod
+from harness.entries import upstream
+from harness.paths import harness_root
+
+INDEX = "index.yaml"
+
+
+# One listed entry: its manifest, its adapter folder (adapters/<id>_adapter) and its
+# upstream folder (oss/<id>).
+@dataclass(frozen=True)
+class Entry:
+    manifest: manifest_mod.EntryManifest
+    adapter_dir: Path
+    source_dir: Path
+
+    @property
+    def id(self) -> str:
+        return self.manifest.id
+
+    # Returns: Why the upstream copy is not the pinned commit unchanged, or "".
+    def source_refusal(self) -> str:
+        return upstream.refusal(self.source_dir, self.manifest.upstream.commit)
+
+
+# Returns: The folder holding adapters/ and oss/ (the checkout, or ``root`` when given).
+def root(override: Path | None = None) -> Path:
+    return Path(override) if override is not None else harness_root()
+
+
+# Returns: The ids adapters/index.yaml lists, in its order.
+# Errors: ValueError for an index that is not a list of unique ids.
+def listed(base: Path | None = None) -> list[str]:
+    path = root(base) / "adapters" / INDEX
+    if not path.is_file():
+        return []
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    ids = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        raise ValueError(f"{path}: 'entries' must be a list of entry ids")
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"{path}: an entry is listed twice")
+    return list(ids)
+
+
+# Returns: The entry ``entry_id`` from the folders under ``base``.
+# Errors: ValueError when its manifest is missing or refused, names another id, or its
+#   upstream folder does not record the pinned commit.
+def load_one(entry_id: str, base: Path | None = None) -> Entry:
+    r = root(base)
+    adapter_dir = r / "adapters" / f"{entry_id.replace('-', '_')}_adapter"
+    path = adapter_dir / "manifest.yaml"
+    if not path.is_file():
+        raise ValueError(f"entry {entry_id!r} is listed but {path} does not exist")
+    m = manifest_mod.load(path)
+    if m.id != entry_id:
+        raise ValueError(f"{path}: id {m.id!r} is not the listed {entry_id!r}")
+    source_dir = r / m.source.path
+    try:
+        record = upstream.read_record(source_dir)
+    except ValueError as exc:
+        raise ValueError(f"entry {entry_id!r}: {exc}") from exc
+    if record["commit"] != m.upstream.commit:
+        raise ValueError(f"entry {entry_id!r}: {source_dir} holds commit "
+                         f"{record['commit'][:12]}, the manifest pins "
+                         f"{m.upstream.commit[:12]}")
+    return Entry(manifest=m, adapter_dir=adapter_dir, source_dir=source_dir)
+
+
+# Returns: Every listed entry by id, from the checkout (cached) or from ``base``.
+# Errors: ValueError naming the first entry that does not load.
+def entries(base: Path | None = None) -> dict[str, Entry]:
+    if base is None:
+        return dict(_checkout_entries())
+    return {i: load_one(i, base) for i in listed(base)}
+
+
+@cache
+def _checkout_entries() -> tuple[tuple[str, Entry], ...]:
+    return tuple((i, load_one(i)) for i in listed())
+
+
+# Returns: The entry ``entry_id``, or None when it is not listed.
+def get(entry_id: str, base: Path | None = None) -> Entry | None:
+    return entries(base).get(entry_id)

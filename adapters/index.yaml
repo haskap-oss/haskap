@@ -1,0 +1,4 @@
+# adapters/index.yaml
+# The catalog's entries: the only adapters Haskap loads (harness.entries.registry). Each
+# id has adapters/<id with dashes as underscores>_adapter/manifest.yaml and oss/<id>/.
+entries: []
