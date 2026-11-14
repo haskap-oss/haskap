@@ -54,7 +54,7 @@ def _overlay_and_run(candidate, files, art):
 # packages into `dest` and appends FAULT to the copy's engine.py.
 # Returns: `dest`.
 def faulty_build(dest: Path) -> Path:
-    for part in ("harness", "tests", "config", "scripts"):
+    for part in ("harness", "adapters", "tests", "config", "scripts"):
         shutil.copytree(ROOT / part, dest / part, symlinks=True,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copy2(ROOT / "pyproject.toml", dest / "pyproject.toml")

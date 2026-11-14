@@ -5167,6 +5167,12 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
                       Path(args.tickets_root), *sandbox.shared_roots(config)],
                 python=(resume_copy_env or {}).get(run_python.ENV) or None)
             stops = [broker.stop]
+            # The catalog-entry broker (harness.entries.broker): starts the run's entries
+            # each in a jail of its own, which the sandboxed run cannot do itself.
+            from harness.entries import broker as entry_broker
+
+            entry_env, entry_stop = entry_broker.start(private_tmp, list(binds.writable))
+            stops.append(entry_stop)
             if plan_start is not None:
                 # A picture a plan session is sent must be the run's own: in
                 # its directories, or one of its conversation's attachments.
@@ -5175,7 +5181,8 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
                                         searched=_searched_before(
                                             Path(config.runs_root),
                                             args.run_id if func is cmd_resume else "")).stop)
-            return ({browser_sessions.SOCKET_ENV: "/tmp/" + browser_sessions.SOCKET_NAME},
+            return ({browser_sessions.SOCKET_ENV: "/tmp/" + browser_sessions.SOCKET_NAME,
+                     **entry_env},
                     lambda: [stop() for stop in stops])
     if func is cmd_git_draft:
         # A drafting call: its request, staged by the UI where no agent can write,

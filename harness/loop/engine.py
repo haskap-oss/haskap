@@ -2508,7 +2508,8 @@ class Engine:
                                 base_ref=base or "", findings=findings,
                                 brief=text, state=name, iteration=self.iteration, serial=serial,
                                 documentation=self._not_documented(st),
-                                slot=label if st.step else "", needs=tuple(st.needs)))
+                                slot=label if st.step else "", needs=tuple(st.needs),
+                                entry=st.entry, entry_point=st.entry_point))
                 except BaseException as exc:
                     if _is_limit(exc) or _is_person_pause(exc):
                         # Paused: the resume builds this round again, under its number.

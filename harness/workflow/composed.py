@@ -147,10 +147,18 @@ def _state(s: dict) -> dict:
     if s.get("type") == "human":
         st.update(action="human", of=s.get("of") or "", rounds=int(s.get("revisions") or 0))
         return st
+    if s.get("entry") and mode == "read":
+        # A catalog entry that makes outputs other than a code change: run in a folder of
+        # its own (harness.entries.step).
+        st.update(action="adapter", entry=s["entry"], entry_point=s.get("entry_point", ""))
+        return st
     if mode == "write":
         # Each work step builds on the current candidate (the previous step's, or the
-        # one its review sent back), never on a fresh base.
+        # one its review sent back), never on a fresh base. A catalog entry's step builds
+        # the same way, the entry making the builder's turn (harness.entries.builder).
         st.update(action="build", schema="StepOut", session="continue")
+        if s.get("entry"):
+            st.update(entry=s["entry"], entry_point=s.get("entry_point", ""))
     elif mode == "read":
         st.update(action="call", schema="StepOut", read_only=True)
     else:

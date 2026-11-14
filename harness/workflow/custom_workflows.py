@@ -179,6 +179,51 @@ class AgentStepIn(BaseModel):
     when: StrictStr = ""
     repeat: RepeatIn | None = None
     parameters: AgentParametersIn = Field(default_factory=AgentParametersIn)
+    # A step a catalog entry does (harness.entries): its id and entry point. The step's
+    # agent still names the model slot whose chain the entry's model requests use.
+    entry: StrictStr = ""
+    entry_point: StrictStr = ""
+
+
+# Returns: "write" when a step's catalog entry point changes the candidate (a files or
+#   candidate output), "read" when it only makes other outputs, or None for a step no entry
+#   does or an entry point that does not exist.
+def _entry_mode(s: AgentStepIn) -> str | None:
+    if not s.entry:
+        return None
+    from harness.entries import registry
+
+    try:
+        e = registry.get(s.entry)
+    except ValueError:
+        return None
+    point = next((p for p in e.manifest.entry_points if p.id == s.entry_point),
+                 None) if e is not None else None
+    if point is None:
+        return None
+    return "write" if any(o.kind in ("files", "candidate") for o in point.outputs) else "read"
+
+
+# Returns: The problems of a step a catalog entry does: the entry must be listed, have the
+#   entry point, and do work (an entry never reviews).
+def _entry_problems(i: int, s: AgentStepIn, f: str) -> list:
+    if not s.entry and not s.entry_point:
+        return []
+    from harness.entries import registry
+
+    try:
+        e = registry.get(s.entry)
+    except ValueError as exc:
+        return [_p(i, f"{f}.entry", f"The catalog could not be read: {exc}", step=s.id)]
+    if e is None:
+        return [_p(i, f"{f}.entry", f"There is no catalog entry {s.entry!r}.", step=s.id)]
+    if not any(p.id == s.entry_point for p in e.manifest.entry_points):
+        return [_p(i, f"{f}.entry_point", f"{e.manifest.name} has no entry point "
+                                          f"{s.entry_point!r}.", step=s.id)]
+    if s.do != "work":
+        return [_p(i, f"{f}.do", f"{e.manifest.name} does work; a review is an agent's.",
+                   step=s.id)]
+    return []
 
 
 # A durable Person review between steps: viewable inputs in, annotations and a decision out.
@@ -1402,7 +1447,9 @@ def _steps_check(body: WorkflowBody, data: dict, out: list[dict], notes: list[st
                                                 f"{ASSIGNMENT_MAX} characters.", step=s.id))
         info, found = _step_agent(i, s)
         out += found
-        mode = info["mode"] if info else ("review" if s.do == "review" else "read")
+        out += _entry_problems(i, s, f)
+        mode = _entry_mode(s) or (info["mode"] if info else
+                                  ("review" if s.do == "review" else "read"))
         who = s.label.strip() or (info["name"] if info else f"Step {n}")
         facts[s.id] = {"mode": mode, "name": who}
         outs = [o.model_dump(mode="json") for o in s.outputs] or _default_outputs(mode)
@@ -1715,8 +1762,9 @@ def compile_steps(body: WorkflowBody) -> list[dict]:
         a = _agent(s.agent)
         d = ap.BY_ID.get(s.agent)
         name = a.name if a is not None else (d.name if d is not None else s.agent)
-        mode = "review" if s.do == "review" else \
-            ("write" if protocols.work_mode(s.agent) == "writer" else "read")
+        mode = _entry_mode(s) or ("review" if s.do == "review" else
+                                  ("write" if protocols.work_mode(s.agent) == "writer"
+                                   else "read"))
         if a is not None:
             instructions = v4.custom_addition(a)
         else:
@@ -1730,6 +1778,8 @@ def compile_steps(body: WorkflowBody) -> list[dict]:
                 "label": s.label.strip() or name, "mode": mode,
                 "assignment": s.assignment.strip(), "instructions": instructions,
                 "inputs": ins, "outputs": outs, "needs": list(s.needs)}
+        if s.entry:
+            step["entry"], step["entry_point"] = s.entry, s.entry_point
         parameters = _parameter_data(s.parameters)
         if parameters:
             step["parameters"] = parameters

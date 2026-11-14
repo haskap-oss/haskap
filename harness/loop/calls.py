@@ -122,6 +122,10 @@ class BuildRequest:
     # chain) and what the step needs of a model (chain.EXTRA_NEEDS); empty for others.
     slot: str = ""
     needs: tuple[str, ...] = ()
+    # A build whose turn a catalog entry makes (harness.entries.builder): its id and entry
+    # point; empty for a builder agent's own turn.
+    entry: str = ""
+    entry_point: str = ""
 
 
 # The result of one build: the candidate, its commit (empty for an abstention), changed
@@ -574,6 +578,11 @@ class SdkAgents:
                 if req.slot else [])
         if req.needs:
             held.append((chain_mod.EXTRA_NEEDS, chain_mod.EXTRA_NEEDS.set(tuple(req.needs))))
+        if req.entry:
+            from harness.entries import builder as entry_builder
+
+            held.append((entry_builder.ENTRY_BUILD, entry_builder.ENTRY_BUILD.set(
+                entry_builder.EntryBuild(req.entry, req.entry_point))))
         try:
             r = await self.stages.build(self.ticket, approach, req.serial or req.iteration, "", chain)
         except Exception as exc:

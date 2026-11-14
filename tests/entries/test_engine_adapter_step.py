@@ -119,7 +119,7 @@ def test_the_step_runs_an_entry_for_real_and_records_strict_events(tmp_path, mon
     real_get = registry.get
     monkeypatch.setattr(registry, "get", lambda i, base=None: real_get(i, base or co))
     monkeypatch.setattr(entry_step, "_route_and_model", lambda run_dir, slot: ("openai", "gpt-x"))
-    monkeypatch.setattr(entry_step, "_risk_checker", lambda engine: _Allow())
+    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, config: _Allow())
 
     run_dir = Path(tempfile.mkdtemp(prefix="hxr-", dir=tmp_path))
     b = broker.Broker(Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp")) / broker.SOCKET_NAME,

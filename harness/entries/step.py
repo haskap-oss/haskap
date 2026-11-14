@@ -37,54 +37,70 @@ def _route_and_model(run_dir: Path, slot: str) -> tuple[str, str]:
     return chain[0]["route"], chain[0]["model"]
 
 
-# Runs state ``name`` (an ``adapter`` state ``st``) of ``engine``'s run once.
+# Runs state ``name`` (an ``adapter`` state ``st``) of ``engine``'s run once, in a folder
+# of its own under the run directory.
 # Returns: The record the engine journals: status, detail, the outputs (paths relative to
-#   the run directory), problems, the grant id, and ``blocker`` (a blocker cause) when the
-#   entry could not be started at all.
+#   the run directory), problems, and ``blocker`` (a blocker cause) when the entry could
+#   not be started at all.
 def run_state(engine: Any, name: str, st: Any, oid: str) -> dict:
     from harness.decide import ticket_doc
-    from harness.record import events
-    from harness.runtime import proxy as proxy_mod
 
     run_dir = Path(engine.run_dir)
     base = run_dir / ENTRIES_DIR / oid[:16]
-    workspace, outputs_dir, scratch, inputs_dir = (base / "workspace", base / "outputs",
-                                                   base / "scratch", base / "inputs")
-    for d in (workspace, outputs_dir, scratch, inputs_dir):
-        d.mkdir(parents=True, exist_ok=True)
-    task = inputs_dir / "task.md"
-    task.write_text(ticket_doc.render(engine.task), encoding="utf-8")
-
-    def refused(detail: str, cause: str) -> dict:
-        return {"status": "failed", "detail": detail, "outputs": [], "problems": [],
-                "grant_id": "", "blocker": cause}
-
-    proxy = proxy_mod._PROXY.get()
-    if proxy is None:
-        return refused("the run has no model proxy for the entry", "tool_defect")
-    broker_path = os.environ.get(broker.SOCKET_ENV, "")
-    if not broker_path:
-        return refused("the entry broker is not running for this run", "tool_defect")
+    workspace = base / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
     try:
         route, model = _route_and_model(run_dir, st.agent)
     except ValueError as exc:
-        return refused(str(exc), "missing_context")
-    checker = _risk_checker(engine)
+        return _refused(str(exc), "missing_context")
+    return run_in(run_dir=run_dir, folder=base, entry=st.entry, entry_point=st.entry_point,
+                  workspace=workspace, task_text=ticket_doc.render(engine.task),
+                  route=route, model=model, config=engine.config, ticket_id=engine.tid,
+                  state=name, record=engine._record, goal=engine.task.problem)
+
+
+def _refused(detail: str, cause: str) -> dict:
+    return {"status": "failed", "detail": detail, "outputs": [], "problems": [],
+            "blocker": cause}
+
+
+# Runs ``entry_point`` of ``entry`` in ``workspace`` for a run: its outputs, scratch and
+# input files in ``folder`` (under ``run_dir``); its model requests on ``route`` and
+# ``model`` through the run's proxy; its commands checked by the run's RiskChecker; each
+# step recorded with ``record`` as strict adapter_* events for ``ticket_id`` and ``state``.
+# Returns: The record described at run_state.
+def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspace: Path,
+           task_text: str, route: str, model: str, config, ticket_id: str, state: str,
+           record, goal: str = "", controls: entry_run.Controls | None = None) -> dict:
+    from harness.record import events
+    from harness.runtime import proxy as proxy_mod
+
+    outputs_dir, scratch, inputs_dir = folder / "outputs", folder / "scratch", folder / "inputs"
+    for d in (outputs_dir, scratch, inputs_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    task = inputs_dir / "task.md"
+    task.write_text(task_text, encoding="utf-8")
+    proxy = proxy_mod._PROXY.get()
+    if proxy is None:
+        return _refused("the run has no model proxy for the entry", "tool_defect")
+    broker_path = os.environ.get(broker.SOCKET_ENV, "")
+    if not broker_path:
+        return _refused("the entry broker is not running for this run", "tool_defect")
+    checker = _risk_checker(run_dir, config)
 
     def on_event(e: dict) -> None:
         kind = e.get("event")
-        common = {"ticket_id": engine.tid, "state": name}
+        common = {"ticket_id": ticket_id, "state": state}
         if kind == "adapter_started":
-            engine._record(events.AdapterStarted(**common, **{
+            record(events.AdapterStarted(**common, **{
                 k: e[k] for k in ("entry_id", "entry_point", "commit", "connection", "model",
                                   "grant_id")}))
         elif kind == "adapter_control":
-            engine._record(events.AdapterControl(**common, entry_id=st.entry,
-                                                 control=e["control"],
-                                                 reason=str(e.get("reason") or ""),
-                                                 grant_id=e["grant_id"]))
+            record(events.AdapterControl(**common, entry_id=entry, control=e["control"],
+                                         reason=str(e.get("reason") or ""),
+                                         grant_id=e["grant_id"]))
         elif kind == "adapter_finished":
-            engine._record(events.AdapterFinished(
+            record(events.AdapterFinished(
                 **common, entry_id=e["entry_id"], entry_point=e["entry_point"],
                 status=e["status"], detail=e["detail"][:4000],
                 outputs=[{**o, "path": _relative(o["path"], run_dir)} for o in e["outputs"]],
@@ -92,18 +108,18 @@ def run_state(engine: Any, name: str, st: Any, oid: str) -> dict:
 
     try:
         outcome = entry_run.run_entry(
-            st.entry, st.entry_point, proxy_state=proxy.state,
+            entry, entry_point, proxy_state=proxy.state,
             proxy_port=int(proxy.base_url.rsplit(":", 1)[1]), provider=route,
             workspace=workspace, outputs_dir=outputs_dir, scratch=scratch,
             inputs={"task": task}, connection=support.connection_of(route), model=model,
-            checker=checker, broker_path=broker_path, goal=engine.task.problem,
+            checker=checker, broker_path=broker_path, goal=goal, controls=controls,
             on_event=on_event)
     except entry_run.EntryRefused as exc:
-        return refused(str(exc), "environment")
+        return _refused(str(exc), "environment")
     return {"status": outcome.status, "detail": outcome.detail,
             "outputs": [{"name": o.name, "kind": o.kind, "sha256": o.sha256,
                          "path": _relative(str(o.path), run_dir)} for o in outcome.outputs],
-            "problems": list(outcome.problems), "grant_id": ""}
+            "problems": list(outcome.problems)}
 
 
 def _relative(path: str, run_dir: Path) -> str:
@@ -115,11 +131,11 @@ def _relative(path: str, run_dir: Path) -> str:
 
 # Returns: The run's RiskChecker: the same classifier and model check every agent's
 #   commands go through, recording in the run's directory.
-def _risk_checker(engine: Any):
+def _risk_checker(run_dir: Path, config):
     from harness.paths import harness_root
     from harness.runtime import risk_checker, risk_model
 
-    model = (risk_model.caller(config=engine.config,
+    model = (risk_model.caller(config=config,
                                config_path=harness_root() / "config" / "pipeline.yaml")
-             if engine.config is not None else None)
-    return risk_checker.RiskChecker(Path(engine.run_dir), model_caller=model)
+             if config is not None else None)
+    return risk_checker.RiskChecker(Path(run_dir), model_caller=model)

@@ -3173,37 +3173,50 @@ def make_stages(
         from harness.subscription import runtime_records as _records
 
         kept_tok = _records.WORK_KEPT.set(bool(origin_commit) if resumed_from else None)
+        from harness.entries import builder as entry_builder
+
+        entry_build = entry_builder.ENTRY_BUILD.get()
         try:
-            out, build_conv = await traced(
-                stage="build", builder_id=builder.id, entries_used=used,
-                **({"followup": _followup} if _req is not None else {}),
-                candidate_id=candidate_ids[builder.id], round=round_no,
-                # The builders this round actually runs, at most the concurrency
-                # limit: dividing by the limit alone would leave part of the stage
-                # unallocated when fewer builders run than the limit allows.
-                share=min(config.builder_concurrency, len(approaches)),
-                role=Role.BUILDER, spec=builder.llm,
-                # On the adopted work, an entry with no conversation to go on
-                # with is told it is there.
-                message=message + (CONTINUED_WORK if continues else ""),
-                # The worktree path is replaced in `identity_of`; the base commit
-                # is added because the prompt does not show it and the call
-                # depends on it: the same ticket and approach on another base is
-                # another call.
-                identity=f"{message}\nBASE {wt.base_ref}",
-                response_schema=BuilderOut, config=config, config_path=config_path,
-                workspace=wt.path, usage_id=f"{builder.id}-r{round_no}",
-                hook_log=hook_log, replayed_sink=replayed,
-                # What its delegated helpers are told applies: the same
-                # instructions and findings this builder is given.
-                _delegation_findings="\n\n".join(x for x in (
-                    f"Revision instructions from round {round_no - 1}:\n{instructions}"
-                    if instructions else "",
-                    (_repair_brief(chain, _redactions(config)) if chain else "").strip(),
-                ) if x),
-                **({} if origin_commit or lost else {"replay_from": None}),
-                **({"continue_origin": True} if continues else {}),
-            )
+            if entry_build is not None:
+                # A catalog entry makes this turn, in this same worktree; the commit,
+                # tests, checks and reviews around it are this stage's, unchanged.
+                out = await entry_builder.build_turn(
+                    entry_build, ticket=ticket, message=message, workspace=wt.path,
+                    model=builder.llm.model, round_no=round_no, builder_id=builder.id,
+                    run_dir=Path(audit.dir),
+                    audit=audit, config=config)
+                build_conv = None
+            else:
+                out, build_conv = await traced(
+                    stage="build", builder_id=builder.id, entries_used=used,
+                    **({"followup": _followup} if _req is not None else {}),
+                    candidate_id=candidate_ids[builder.id], round=round_no,
+                    # The builders this round actually runs, at most the concurrency
+                    # limit: dividing by the limit alone would leave part of the stage
+                    # unallocated when fewer builders run than the limit allows.
+                    share=min(config.builder_concurrency, len(approaches)),
+                    role=Role.BUILDER, spec=builder.llm,
+                    # On the adopted work, an entry with no conversation to go on
+                    # with is told it is there.
+                    message=message + (CONTINUED_WORK if continues else ""),
+                    # The worktree path is replaced in `identity_of`; the base commit
+                    # is added because the prompt does not show it and the call
+                    # depends on it: the same ticket and approach on another base is
+                    # another call.
+                    identity=f"{message}\nBASE {wt.base_ref}",
+                    response_schema=BuilderOut, config=config, config_path=config_path,
+                    workspace=wt.path, usage_id=f"{builder.id}-r{round_no}",
+                    hook_log=hook_log, replayed_sink=replayed,
+                    # What its delegated helpers are told applies: the same
+                    # instructions and findings this builder is given.
+                    _delegation_findings="\n\n".join(x for x in (
+                        f"Revision instructions from round {round_no - 1}:\n{instructions}"
+                        if instructions else "",
+                        (_repair_brief(chain, _redactions(config)) if chain else "").strip(),
+                    ) if x),
+                    **({} if origin_commit or lost else {"replay_from": None}),
+                    **({"continue_origin": True} if continues else {}),
+                )
         except BudgetExceeded as exc:
             # The run stops, but not before this builder's work is saved: a
             # stop tripped after its call ends, and the worktree holds either
