@@ -80,11 +80,13 @@ def classify_route(path: str) -> str | None:
 # are copied onto each CallRecord and never compared with the route. What limits a grant
 # is its adapter (a grant with one reaches only that provider route, whatever path the
 # request uses; one without is routed by path, ROUTES) and its auth, on which every
-# request is decided (dispatch_gate). A grant is never withdrawn or expired: nothing
-# removes one (a disconnected route's key is dropped instead, drop_route) and issued_at
-# is stored but read by nothing, so every token stays valid until the proxy stops.
-# grant_id is the grant's public name, carried by the proxy log and the role's record;
-# the token is carried by neither.
+# request is decided (dispatch_gate). A grant for a catalog entry (entry_id set) also
+# expires (expires_at, extended while the entry runs) and is revoked when the entry
+# finishes; a revoked or expired grant is refused before anything is read or sent
+# (ProxyState.refusal_of). Other grants are never withdrawn or expired: a disconnected
+# route's key is dropped instead (drop_route), so their tokens stay valid until the
+# proxy stops. grant_id is the grant's public name, carried by the proxy log and the
+# role's record; the token is carried by neither.
 @dataclass
 class Grant:
 
@@ -106,6 +108,60 @@ class Grant:
     # (``request_limit.call_note`` where the client was made: role, round,
     # and the loop operation): this thread does not run in that context.
     note: dict | None = None
+    # The catalog entry (harness.entries) whose process holds this grant, or "".
+    entry_id: str = ""
+    # When the grant stops being accepted (``time.time``), or None for never; and
+    # whether it was revoked. Only entry grants set either.
+    expires_at: float | None = None
+    revoked: bool = False
+    # The provider-hosted tools (HOSTED_TOOLS names) its requests may ask for, or
+    # None to pass every request's tools through as sent (grants outside entries).
+    hosted_tools: frozenset[str] | None = None
+
+
+# The provider-hosted tools a request can ask for, by the name Haskap gives each: tools
+# the provider runs itself, so neither the sandbox nor the network rules see them.
+HOSTED_TOOLS = ("web_search", "web_fetch", "code_execution", "file_search",
+                "image_generation", "mcp")
+
+
+# Returns: The HOSTED_TOOLS names a request body asks for under ``protocol``, in order and
+#   without repeats; [] for a body that is not JSON or asks for none. Anthropic server
+#   tools (web_search_*, web_fetch_*, code_execution_*) and its remote MCP servers;
+#   OpenAI Responses hosted tools (web_search*, file_search, code_interpreter,
+#   image_generation, mcp); Chat Completions' web_search_options.
+def hosted_tools_in(protocol: str, body: bytes) -> list[str]:
+    try:
+        doc = json.loads(body or b"{}")
+    except ValueError:
+        return []
+    if not isinstance(doc, dict):
+        return []
+    found: list[str] = []
+
+    def add(name: str) -> None:
+        if name not in found:
+            found.append(name)
+
+    tools = doc.get("tools") if isinstance(doc.get("tools"), list) else []
+    for t in tools:
+        kind = str(t.get("type") or "") if isinstance(t, dict) else ""
+        if protocol == wire.ANTHROPIC:
+            for name in ("web_search", "web_fetch", "code_execution"):
+                if kind.startswith(name):
+                    add(name)
+        elif protocol == wire.OPENAI_RESPONSES:
+            if kind.startswith("web_search"):
+                add("web_search")
+            elif kind == "code_interpreter":
+                add("code_execution")
+            elif kind in ("file_search", "image_generation", "mcp"):
+                add(kind)
+    if protocol == wire.ANTHROPIC and doc.get("mcp_servers"):
+        add("mcp")
+    if protocol == wire.OPENAI_CHAT and "web_search_options" in doc:
+        add("web_search")
+    return found
 
 
 # One request the proxy saw, as written to proxy.jsonl (call_line). Filled in as the
@@ -148,6 +204,10 @@ class CallRecord:
     billing: str = "api"
     # The model the answer says produced it, where the provider names one.
     answered_model: str = ""
+    # The model family the request went to (providers.family_of), filled in when it is
+    # recorded; "" when unknown. And the provider-hosted tools it asked for.
+    family: str = ""
+    hosted_tools: list[str] = field(default_factory=list)
     # What an error answer was (harness.providers.limits), or None.
     failure: dict | None = None
     # When the request's bytes were written upstream (``time.monotonic``, the
@@ -291,17 +351,57 @@ class ProxyState:
     #   primary's); note the call's request_limit.call_note.
     # Returns: (token "hx-...", for the LLM client; grant_id "grant-...", the public name).
     # Side effects: Stores the grant in memory until the proxy is gone.
+    #   For a catalog entry: entry_id names it, ttl (seconds) makes the grant expire
+    #   unless extended, and hosted_tools are the HOSTED_TOOLS its requests may ask for.
     def mint(self, *, role: str, builder_id: str | None = None,
              call_id: str = "", adapter: str = "", auth=None,
-             note: dict | None = None) -> tuple[str, str]:
+             note: dict | None = None, entry_id: str = "", ttl: float | None = None,
+             hosted_tools: frozenset[str] | None = None) -> tuple[str, str]:
         token = "hx-" + secrets.token_urlsafe(24)
         grant_id = "grant-" + secrets.token_hex(6)
+        if entry_id and hosted_tools is None:
+            hosted_tools = frozenset()
         with self._lock:
             self._grants[token] = Grant(
                 grant_id=grant_id, role=role, builder_id=builder_id, call_id=call_id,
-                adapter=adapter, auth=auth, note=note,
+                adapter=adapter, auth=auth, note=note, entry_id=entry_id,
+                expires_at=(time.time() + ttl) if ttl is not None else None,
+                hosted_tools=hosted_tools,
             )
         return token, grant_id
+
+    # Moves the grant named grant_id's expiry to ttl seconds from now (an entry still
+    # running). Returns: Whether a live grant was extended (False when unknown or revoked).
+    def extend(self, grant_id: str, ttl: float) -> bool:
+        with self._lock:
+            for g in self._grants.values():
+                if g.grant_id == grant_id and not g.revoked:
+                    g.expires_at = time.time() + ttl
+                    return True
+        return False
+
+    # Revokes the grant named grant_id, or every grant of entry_id. A revoked grant is
+    # refused from its next request on; one already sent finishes.
+    # Returns: How many grants were revoked.
+    def revoke(self, *, grant_id: str = "", entry_id: str = "") -> int:
+        n = 0
+        with self._lock:
+            for g in self._grants.values():
+                if not g.revoked and ((grant_id and g.grant_id == grant_id)
+                                      or (entry_id and g.entry_id == entry_id)):
+                    g.revoked = True
+                    n += 1
+        return n
+
+    # Returns: Why ``grant`` is no longer accepted ("grant revoked", "grant expired"), or
+    #   "" while it is.
+    @staticmethod
+    def refusal_of(grant: Grant, now: float | None = None) -> str:
+        if grant.revoked:
+            return "grant revoked"
+        if grant.expires_at is not None and (now or time.time()) >= grant.expires_at:
+            return "grant expired"
+        return ""
 
     # Returns: The last classified failure any request of the call got, or None.
     def failure_for(self, call_id: str):
@@ -411,6 +511,8 @@ class ProxyState:
     #   mode change after the first call does not stop the record). A write error is
     #   ignored: the record in memory remains.
     def record(self, call: CallRecord) -> None:
+        if not call.family:
+            call.family = _family_of(call)
         with self._lock:
             self.calls.append(call)
             if self.log_path is None:
@@ -464,6 +566,18 @@ class ProxyState:
 
 
 REQUESTS_FILE = "requests.jsonl"
+
+
+# Returns: The model family a recorded request went to: providers.family_of its model
+#   when the model names its provider, else its provider's family; "" when unknown.
+def _family_of(call: CallRecord) -> str:
+    try:
+        if call.model and "/" in call.model:
+            return providers.family_of(call.model)
+        a = providers.adapter(call.provider)
+        return a.family if a is not None else ""
+    except (ValueError, KeyError, TypeError):
+        return ""
 
 
 # Returns: The proxy.jsonl row for call: the artifact envelope (ts, run_id), then the
@@ -700,6 +814,11 @@ class _Handler(BaseHTTPRequestHandler):
             if classify_route(self.path) is None:
                 return self._reject(403, f"route not permitted: {call.route}", call)
             return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if refusal:
+            # A catalog entry's grant after the entry finished, or past its expiry:
+            # refused unread and unsent.
+            return self._reject(403, refusal, call)
         if provider is None or a is None:
             # An unrecognised route, or one its adapter does not speak: the
             # case this refuses on purpose.
@@ -739,6 +858,16 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         call.instructions = instructions_in(grant.role, body)
+        if grant.hosted_tools is not None:
+            # A catalog entry's request: tools the provider would run itself (its web
+            # search, code execution...) are invisible to the sandbox and the network
+            # rules, so only those the entry is allowed are sent; the request is
+            # refused, never quietly changed.
+            call.hosted_tools = hosted_tools_in(protocol, body)
+            barred = [t for t in call.hosted_tools if t not in grant.hosted_tools]
+            if barred:
+                return self._reject(400, "provider-hosted tools are not allowed for this "
+                                         "entry: " + ", ".join(barred), call)
         if protocol == wire.OPENAI_RESPONSES:
             body = _documented_tool_outputs(body)
         stream, body = _stream_request(protocol, body, not a.reports_stream_usage, a.tool_stream)

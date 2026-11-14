@@ -1,0 +1,169 @@
+# tests/entries/test_proxy_entry_grants.py
+# Purpose: Checks what the proxy adds for catalog entries: grants that expire unless
+#   extended and are refused once revoked, the provider-hosted tools a request asks for
+#   (and their refusal for an entry not allowed them, end to end through a real Proxy),
+#   the model family on each recorded request, and the Unix-socket relay a jailed entry
+#   reaches the proxy through.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import socket
+import threading
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from harness.providers import wire
+from harness.runtime import proxy, proxy_socket
+
+
+def _state() -> proxy.ProxyState:
+    return proxy.ProxyState({}, generations={})
+
+
+def test_entry_grant_expires_unless_extended():
+    s = _state()
+    token, gid = s.mint(role="entry", entry_id="mini-swe-agent", ttl=30)
+    g = s.grant_for(token)
+    assert s.refusal_of(g) == ""
+    assert s.refusal_of(g, now=g.expires_at + 1) == "grant expired"
+    before = g.expires_at
+    assert s.extend(gid, 600)
+    assert g.expires_at > before
+
+
+def test_revoked_grant_is_refused_and_cannot_be_extended():
+    s = _state()
+    t1, g1 = s.mint(role="entry", entry_id="codex", ttl=60)
+    t2, _ = s.mint(role="entry", entry_id="codex", ttl=60)
+    t3, _ = s.mint(role="builder")
+    assert s.revoke(entry_id="codex") == 2
+    assert s.refusal_of(s.grant_for(t1)) == "grant revoked"
+    assert s.refusal_of(s.grant_for(t2)) == "grant revoked"
+    assert s.refusal_of(s.grant_for(t3)) == ""
+    assert not s.extend(g1, 60)
+
+
+def test_grants_outside_entries_never_expire_and_pass_hosted_tools():
+    s = _state()
+    token, _ = s.mint(role="builder")
+    g = s.grant_for(token)
+    assert g.expires_at is None and g.hosted_tools is None
+    assert s.refusal_of(g, now=1e12) == ""
+
+
+def test_entry_grant_defaults_to_no_hosted_tools():
+    s = _state()
+    token, _ = s.mint(role="entry", entry_id="x", ttl=60)
+    assert s.grant_for(token).hosted_tools == frozenset()
+
+
+@pytest.mark.parametrize("protocol,doc,expected", [
+    (wire.ANTHROPIC, {"tools": [{"type": "web_search_20250305"}, {"name": "f",
+                                "input_schema": {}}]}, ["web_search"]),
+    (wire.ANTHROPIC, {"tools": [{"type": "bash_20250124"}], "mcp_servers": [{"url": "x"}]},
+     ["mcp"]),
+    (wire.ANTHROPIC, {"tools": [{"type": "code_execution_20250522"},
+                                {"type": "web_fetch_20250910"}]},
+     ["code_execution", "web_fetch"]),
+    (wire.OPENAI_RESPONSES, {"tools": [{"type": "function", "name": "f"},
+                                       {"type": "web_search_preview"},
+                                       {"type": "code_interpreter"}]},
+     ["web_search", "code_execution"]),
+    (wire.OPENAI_RESPONSES, {"tools": [{"type": "file_search"}, {"type": "mcp"},
+                                       {"type": "image_generation"}]},
+     ["file_search", "mcp", "image_generation"]),
+    (wire.OPENAI_CHAT, {"web_search_options": {}, "tools": [{"type": "function"}]},
+     ["web_search"]),
+    (wire.OPENAI_CHAT, {"tools": [{"type": "function"}]}, []),
+])
+def test_hosted_tools_in(protocol, doc, expected):
+    assert proxy.hosted_tools_in(protocol, json.dumps(doc).encode()) == expected
+
+
+def test_hosted_tools_in_ignores_bodies_that_are_not_json_objects():
+    assert proxy.hosted_tools_in(wire.ANTHROPIC, b"not json") == []
+    assert proxy.hosted_tools_in(wire.ANTHROPIC, b"[1, 2]") == []
+
+
+def test_recorded_call_gets_its_family():
+    s = _state()
+    call = proxy.CallRecord(grant_id="g", role="r", builder_id=None, provider="anthropic",
+                            route="/v1/messages", status=200)
+    s.record(call)
+    assert call.family == "anthropic"
+
+
+# End to end through a real Proxy: a request asking for a barred hosted tool is refused
+# before it is counted or sent, and a revoked entry grant is refused before anything is
+# read. The connection check (dispatch_gate) is replaced by one that allows the request.
+def test_proxy_refuses_barred_hosted_tools_and_revoked_grants(monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.runtime import dispatch_gate
+
+    monkeypatch.setattr(dispatch_gate, "decide",
+                        lambda *a, **k: SimpleNamespace(ok=True, billing="api"))
+    with proxy.Proxy({"ANTHROPIC_API_KEY": "sk-test"}, generations={}) as p:
+        token, gid = p.state.mint(role="entry", entry_id="e", ttl=60, adapter="anthropic")
+        body = json.dumps({"model": "claude-x", "max_tokens": 5,
+                           "messages": [{"role": "user", "content": "hi"}],
+                           "tools": [{"type": "web_search_20250305"}]}).encode()
+
+        def post() -> tuple[int, str]:
+            req = urllib.request.Request(p.base_url + "/v1/messages", data=body,
+                                         headers={"x-api-key": token,
+                                                  "Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status, r.read().decode()
+            except urllib.error.HTTPError as e:
+                return e.code, e.read().decode()
+
+        status, text = post()
+        assert status == 400 and "web_search" in text
+        assert p.state.calls[-1].hosted_tools == ["web_search"]
+        p.state.revoke(grant_id=gid)
+        status, text = post()
+        assert status == 403 and "grant revoked" in text
+
+
+# The relay carries a connection from its Unix socket to a loopback port and back, and
+# closing it removes the socket.
+def test_proxy_socket_relays_to_the_loopback_port(tmp_path):
+    class Echo(BaseHTTPRequestHandler):
+        def do_GET(self):
+            payload = b"pong"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with proxy_socket.serve(srv.server_address[1]) as path:
+            assert oct(path.stat().st_mode & 0o777) == "0o600"
+            c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            c.connect(str(path))
+            c.sendall(b"GET / HTTP/1.0\r\nHost: x\r\n\r\n")
+            data = b""
+            while chunk := c.recv(4096):
+                data += chunk
+            c.close()
+            assert data.endswith(b"pong")
+        assert not path.exists()
+    finally:
+        srv.shutdown()
+
+
+def test_proxy_socket_refuses_paths_too_long(tmp_path):
+    with pytest.raises(ValueError):
+        proxy_socket.Relay(tmp_path / ("x" * 120), 1)
