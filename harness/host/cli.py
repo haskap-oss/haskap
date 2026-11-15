@@ -55,6 +55,10 @@ import yaml
 from harness.host import workflow as hw
 
 RUN_FILE = "run.json"
+# What a host run records as its in-run behaviours (run_start's features): its own marker,
+# never the loop engine's (harness.record.run_build.FEATURES), whose record policy it is not
+# held to.
+HOST_FEATURES = ("host/1",)
 
 
 # Adds the `host` subcommand to the harness parser's subparsers.
@@ -500,7 +504,8 @@ def _run(args) -> int:
                 "allowance": [{"usd": args.max_usd, "at": graph._now()}]}
     graph.write_json(host_dir / RUN_FILE, settings)
     audit.record(events.RunStart(objective=args.goal or wf.name, ticket_path="", config="",
-                                 resumed_from="", workflow_sha256=hw.sha256(wf)))
+                                 resumed_from="", workflow_sha256=hw.sha256(wf),
+                                 features=list(HOST_FEATURES)))
     print(f"run folder: {run_dir}", file=sys.stderr)
     with contextlib.suppress(Exception):   # an estimate is words only; it never stops a run
         from harness.host import estimate

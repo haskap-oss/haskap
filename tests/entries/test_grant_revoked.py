@@ -5,7 +5,7 @@
 #   requests and why it ended (finished, stopped, or expired when its keep-alive lapsed);
 #   the safety check's own grants are recorded the same way; the run step records them as
 #   strict events; the run page says them in words; and a run recorded before the event
-#   existed still reads, as the record policy (harness.record.run_build) expects.
+#   existed still reads (a host run records its own marker, harness.host.cli.HOST_FEATURES).
 # Used by: pytest (scripts/run_tests.py collects it). The jailed runs are skipped where
 #   bubblewrap cannot start a sandbox here.
 
@@ -20,7 +20,7 @@ import pytest
 
 from harness.entries import run as entry_run
 from harness.entries import step as entry_step
-from harness.record import events, run_build
+from harness.record import events
 from harness.runtime import proxy
 from harness.runtime import risk_checker as rc
 from harness.runtime import risk_model as rm
@@ -197,8 +197,11 @@ def test_the_run_step_records_each_revocation_as_a_strict_event(tmp_path, monkey
 
 
 def _head() -> dict:
+    from harness.host.cli import HOST_FEATURES
+
     return events.RunStart(objective="o", ticket_path="", config="", resumed_from="",
-                           workflow_sha256="x").to_record("host-1")
+                           workflow_sha256="x",
+                           features=list(HOST_FEATURES)).to_record("host-1")
 
 
 def _adapter(cls, **kw) -> dict:
@@ -213,8 +216,8 @@ def test_a_run_recorded_before_the_event_existed_still_reads(tmp_path):
                       model="m", grant_id="grant-1"),
              _adapter(events.AdapterFinished, entry_point="run", status="completed",
                       grant_id="grant-1")]
-    # The record policy: the same schema and in-run behaviours, so it is this build's run.
-    assert run_build.refusal(older[0]) == ""
+    # A host run records its own marker, not the loop engine's in-run behaviours.
+    assert older[0]["features"] == ["host/1"] and older[0]["schema_version"] == events.SCHEMA
     assert len(events.parse_all(older)) == 3
     (tmp_path / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in older))
     assert [e["event"] for e in host_runs.events_of(tmp_path)] == [

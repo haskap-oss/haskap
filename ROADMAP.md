@@ -449,6 +449,12 @@ old runs and demo mode.
   UI's new pages and `adapters/`, and allows only an exact list of imports of the old system,
   each with why. The new system's own packages are also held to nothing of `harness.decide` and
   `harness.research`.
+* **S2, done: a host run is its own record.** A host run records its own marker as its
+  in-run behaviours (`features: ["host/1"]`, `harness.host.cli.HOST_FEATURES`), never the loop
+  engine's (`harness.record.run_build.FEATURES`), and nothing reading a host run applies the loop
+  run's record policy. The owner decided earlier loop runs are deleted, with no viewer kept for
+  them; `haskap-data/runs` held none on 2026-11-15 (0 folders), so nothing was deleted, and
+  `host-runs/` is never touched.
 * **Left, each on that list:**
   * in the new system's own packages: the loop engine's adapter step (`harness.entries.step`:
     `run_state`, `inputs_for`, `_route_and_model`) and entries as loop builders
@@ -1143,10 +1149,14 @@ rule are listed in docs/entries.md ("Full functionality").
     nothing else leaves; the program cannot change it. Saved machines too.
   * **Now on it:** lychee, axe-core (`url:` pages and what pages load), Lighthouse CI
     (`url:` pages) and Mermaid (web pictures). lychee and axe-core were run live.
-* **Waiting for a decision:**
-  * **claude-seo's site audits and crawls.** Only its seo-page skill was imported. Offering
-    its seo-audit and crawl skills means importing more of the repository into
-    upstream/claude-seo, which needs `--replace`. Asked of the coordinator.
+  * **claude-seo's site audits and crawls**, after the approved re-import (same pin, its
+    skills, agents, data and schema added). The new `audit-site` entry point runs its own
+    crawler through the public-web way out. Live: 15 requests on the Claude plan, 13 on the
+    ChatGPT plan, against www.iana.org (3 pages).
+  * A skill pack's `network.hosts` now reach its host's way out. Blender MCP's Poly Haven
+    comes next.
+* **Out of scope (owner, 2026-11-15):** every gap that needs a third-party service account.
+  It is listed in docs/entries.md, "Full functionality".
 * **Still to do, within the controls (a):**
   * Docling's layout, table and OCR models, pinned and offline. The owner allowed a tool's own
     small built-in models.
@@ -1173,22 +1183,7 @@ rule are listed in docs/entries.md ("Full functionality").
   * superpowers' sub-agent skills.
   * GuardDog's WHOIS rules (port 43 through the way out).
   * VideoLingo: subtitles and translation on the run's model, local speech-to-text (voice).
-* **Still to do, with a connection the person makes (b):**
-  * The media connection: ppt-master's ElevenLabs narration and pictures; MoneyPrinterTurbo's
-    cloud voices; Game Dev Skills' and godogen's asset generation; VideoLingo's dubbing
-    (OpenAI voices).
-  * Their own key, for:
-    * Blender MCP's Sketchfab, Hyper3D, Meshy, Tripo and World Labs;
-    * MoneyPrinterTurbo's Pexels and Pixabay;
-    * Knowledge Work's connectors (DocuSign, Gmail, Calendar, Slack, warehouses);
-    * Excalidraw+;
-    * browser-use's own search;
-    * promptfoo sharing;
-    * claude-seo's API extensions;
-    * Scientific Writer's Perplexity research.
-  * Haskap has no general "your own key for a third-party API" connection yet. It needs one
-    first: a key kept in Settings and added at the way out, as the media proxy adds media
-    keys, so the entry never holds it.
+* **(b) gaps:** out of scope, as above; the media connection's uses stay as they are.
 
 **Fixed: an orchestrator's agent could replace the next session's wrapper.** The programs
 Haskap writes for an orchestrator's run were in its writable scratch. These were Bernstein's,
