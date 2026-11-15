@@ -65,6 +65,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
+from harness.runtime import no_core
+
 RECORD = "browser.jsonl"
 # Where the entry's jail finds the relay: its socket, and the in-jail forwarder that makes
 # it http://127.0.0.1:CDP_PORT.
@@ -407,7 +409,7 @@ class BrowserService:
                 self.proc = subprocess.Popen(
                     [*held, *self.argv()], stdin=to_r, stdout=from_w, stderr=subprocess.PIPE,
                     env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", **memory_limit.bus_env()},
-                    start_new_session=True)
+                    start_new_session=True, preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
             finally:
                 os.close(to_r)
                 os.close(from_w)

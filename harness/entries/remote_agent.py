@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import platform
+import resource
 import shutil
 import signal
 import stat
@@ -549,6 +550,9 @@ def run() -> int:
 
 
 def main(argv: list) -> int:
+    # No core dump, from this agent or anything it starts (the jail and its X server inherit
+    # the limit, soft and hard): one would hold the memory of a run and its tokens.
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     cmd, args = (argv[0], argv[1:]) if argv else ("", [])
     if cmd == "probe":
         return probe(args[0] if args else "")
@@ -557,7 +561,22 @@ def main(argv: list) -> int:
     if cmd == "unpack" and len(args) == 3:
         return unpack(*args)
     if cmd == "run":
-        return run()
+        # Ends at once, without the interpreter's shutdown: the control thread is still
+        # blocked reading standard input, and closing its buffer at shutdown would abort
+        # (Python's "could not acquire lock ... possibly due to daemon threads").
+        code = 1
+        try:
+            code = run()
+        except Exception:  # noqa: BLE001 - shown, then the same immediate end
+            import traceback
+
+            traceback.print_exc()
+        for out in (sys.stdout, sys.stderr):
+            try:
+                out.flush()
+            except (OSError, ValueError):
+                pass
+        os._exit(code)
     if cmd == "pack":
         return pack(args)
     if cmd == "clean" and len(args) == 1:

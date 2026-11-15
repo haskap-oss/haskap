@@ -20,6 +20,7 @@
 
 import json
 import os
+import resource
 import socket
 import struct
 import sys
@@ -233,6 +234,9 @@ def _serve(port, tcp, dns, path, ready):
 
 
 def main():
+    # No core dump from the forwarder or the command it becomes (it would hold the jail's
+    # memory, tokens included); soft and hard, so neither can raise it again.
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if len(sys.argv) < 7 or sys.argv[5] != "--":
         raise SystemExit("usage: netjail_forward.py PORT TCP_PORT DNS_PORT SOCKET -- COMMAND")
     port, tcp, dns, path = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]

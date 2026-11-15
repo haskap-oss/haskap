@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.entries import install, registry
-from harness.runtime import execve_guard, jail
+from harness.runtime import execve_guard, jail, no_core
 from harness.runtime.run_env import subprocess_env
 
 SOCKET_NAME = "haskap-entries.sock"
@@ -818,7 +818,7 @@ class Broker:
                                         stdin=subprocess.PIPE if stream else subprocess.DEVNULL,
                                         stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE if stream else subprocess.STDOUT,
-                                        start_new_session=True,
+                                        start_new_session=True, preexec_fn=no_core.off,  # noqa: PLW1509 - see no_core
                                         pass_fds=guard.pass_fds if guard else ())
             except OSError as exc:
                 if screen is not None:

@@ -12,6 +12,7 @@
 # the argument ``--``, then ``COMMAND [ARGS...]``.
 
 import os
+import resource
 import socket
 import sys
 import threading
@@ -66,6 +67,9 @@ def _serve(port: int, path: str, ready: int) -> None:
 #   or ValueError on missing or non-numeric arguments.
 # Side effects: A forked child process that serves until it is killed.
 def main() -> None:
+    # No core dump from the forwarder or the command it becomes (it would hold the jail's
+    # memory, tokens included); soft and hard, so neither can raise it again.
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     port, path = int(sys.argv[1]), sys.argv[2]
     if sys.argv[3] != "--":
         raise SystemExit("usage: claude_forward.py PORT SOCKET -- COMMAND [ARGS...]")

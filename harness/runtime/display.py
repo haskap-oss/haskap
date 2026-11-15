@@ -33,6 +33,8 @@ from pathlib import Path
 
 import yaml
 
+from harness.runtime import no_core
+
 # The display number inside the entry's jail (the server's own jail has its own /tmp and
 # network, so every run can use the same one), and the screen it has.
 NUMBER = 99
@@ -270,7 +272,8 @@ class Display:
     def start(self, timeout: float = START_TIMEOUT) -> Display:
         self.proc = subprocess.Popen(self.argv(), env={"PATH": "/usr/bin:/bin"},
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, start_new_session=True)
+                                     stderr=subprocess.STDOUT, start_new_session=True,
+                                     preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
         threading.Thread(target=self._drain, daemon=True).start()
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:

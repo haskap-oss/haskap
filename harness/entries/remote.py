@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.entries.remote_agent import SKIP, tree_digest
+from harness.runtime import no_core
 
 AGENT = Path(__file__).resolve().with_name("remote_agent.py")
 # The machine's Python the agent runs with (the in-jail forwarder needs /usr/bin/python3).
@@ -152,7 +153,7 @@ class SSHTransport:
                  *(a for there, here in forwards for a in ("-R", f"{there}:{here}")))
         return subprocess.Popen(self.argv(command, extra), stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=self._subprocess_env())
+                                env=self._subprocess_env(), preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
 
 
 # A stand-in that runs the machine's commands on this computer (sh -c) and makes each
@@ -177,7 +178,7 @@ class LocalTransport:
 
         proc = subprocess.Popen(["/bin/sh", "-c", command], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=subprocess_env())
+                                env=subprocess_env(), preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
         threading.Thread(target=self._close_after, args=(proc,), daemon=True).start()
         return proc
 
