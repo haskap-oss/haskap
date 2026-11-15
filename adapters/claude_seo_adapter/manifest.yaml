@@ -130,3 +130,7 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each, and one page fetched: one page, twice, 2026-11-15"}
   - {entry_point: audit-page, model: chatgpt/gpt-6-luna, requests: [7, 7], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: audit-site, model: claude-code/claude-haiku-5-5, requests: [15, 15], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: a 3-page audit of www.iana.org, its scripts through the public-web way out (6 connections), 2026-11-15"}
+  - {entry_point: audit-site, model: chatgpt/gpt-6-luna, requests: [13, 13], runs: 1,
+     measured: "the proxy's log: on Codex, a 3-page audit of www.iana.org, its scripts through the public-web way out (3 connections), 2026-11-15"}

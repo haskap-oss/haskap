@@ -79,7 +79,7 @@ missing.
 
 | Control | How it is delivered today |
 |---|---|
-| Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. |
+| Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. No process in it, and nothing else Haskap starts for it (its X server, its browser, the agent on a saved machine), can write a core dump, which would hold its memory and tokens. |
 | A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). |
 | A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run --max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
 | Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
@@ -719,14 +719,20 @@ wheels: python-pptx, skia-pathops, uharfbuzz and the rest).
   pictures are Haskap's own light preview (standard library only, run confined): layout,
   colours, shapes, PNG pictures and words, not PowerPoint's exact drawing.
 
-**claude-seo** reviews one page. Its scripts fetch pages themselves and refuse any proxy
-that is not public, so they cannot be pointed at Haskap's fetch without changing them.
-Instead its host reads the page with Haskap's fetch tool, which saves it as served with its
-headers, and claude-seo's own checks run on the saved file in their documented offline
-mode (`--file`). A host the run already read through Haskap's fetch counts as known
-to that run's safety check, for its first-seen-host rule only, so those offline checks are
-not escalated for naming the page's address. Only its seo-page skill has that mode, so only it is offered; its site
-audits, crawls, browser rendering and API extensions are not.
+**claude-seo** reviews a page or audits a site:
+
+* **A page** (`audit-page`): its host reads the page with Haskap's fetch tool, which saves
+  it as served, and claude-seo's own checks run on the saved file in their offline mode.
+* **A site** (`audit-site`): its seo-audit skill crawls the site with claude-seo's own
+  scripts, through the public-web way out. Its scripts refuse a proxy at a loopback address,
+  and need none there.
+* **Specialists:** the audit runs them inline (no sub-agents): technical, content, schema,
+  sitemap, AI search, search experience, hreflang and images.
+* **Not offered:** its skills that need a third-party service account (Google, DataForSEO,
+  Moz, Bing, maps, image generation), and its browser rendering, which needs a browser the
+  pack does not have yet.
+* **Known sites:** a host the run already read through Haskap's fetch counts as known to the
+  run's safety check, for its first-seen-host rule only.
 
 **Excalidraw** gives its host Excalidraw's own CLI. Its host writes the diagram as Mermaid,
 the CLI turns it into an editable `.excalidraw` scene (open it in Excalidraw to keep editing)
@@ -1113,6 +1119,19 @@ These are the only features that stay out, because restoring them would break a 
 * **Services used against their terms:**
   * ppt-master's Edge read-aloud narration (an unofficial use of Microsoft's service);
   * its browser-impersonating page fetcher (curl_cffi).
+* **Needs a third-party service account: out of Haskap's scope (AI subscriptions plus
+  free, open software).**
+  * Blender MCP's Sketchfab, Hyper3D, Meshy, Tripo and World Labs.
+  * MoneyPrinterTurbo's Pexels and Pixabay footage, and its cloud voices.
+  * ppt-master's ElevenLabs narration and AI pictures; Game Dev Skills' and godogen's asset
+    generation.
+  * Knowledge Work's connectors (DocuSign, Gmail, Calendar, Slack, Box, data warehouses),
+    and so Legal's signature-request and meeting-briefing.
+  * Marketing Skills' and Scientific Skills' service skills.
+  * claude-seo's Google, DataForSEO, Moz, Bing, maps and image-generation skills.
+  * Scientific Writer's Perplexity research and OpenRouter pictures.
+  * Excalidraw+, browser-use's own search, promptfoo sharing.
+  * VideoLingo's cloud dubbing voices.
 * **What cannot be controlled:**
   * Gas Town on the ChatGPT plan: Codex's terminal has a `!command` escape that cannot be
     turned off.

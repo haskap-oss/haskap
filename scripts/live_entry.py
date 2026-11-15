@@ -830,7 +830,8 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
             "the working copy is unchanged": (ws / "calc.py").read_text() == REVIEWED
             and sorted(p.name for p in ws.iterdir()) == [".git", "calc.py"]}
     if pack is not None and pack.skills:
-        name = pack.skills[0].name
+        # The skill its task is for (an audit's is seo-audit), else the pack's first.
+        name = "seo-audit" if audits_site else pack.skills[0].name
         stream = run_dir / "scratch" / "claude-stream.jsonl"
         seen = stream.read_text().replace(" ", "") if stream.is_file() else ""
         made["it loaded the pack's skill"] = ('"name":"Skill"' in seen and name in seen) or any(

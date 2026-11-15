@@ -18,7 +18,8 @@ would set itself up from the network). Run its scripts as `python3 {source}/scri
   and `python3 {source}/scripts/parse_html.py page.html --url <url> --json`.
 - **A whole site** (the task asks for an audit): load its `seo-audit` skill and follow it.
   Its own scripts fetch and crawl public pages themselves (`fetch_page.py`, `crawl` options,
-  robots and sitemap checks): every connection goes through Haskap's way out, which
+  robots and sitemap checks): use them, not the `fetch` tool, for an audit. Every
+  connection goes through Haskap's way out, which
   admits public addresses on ports 80 and 443 only and counts each against this run's web
   limit, so keep the crawl small (at most 20 pages unless the task says otherwise). Run its
   specialists inline, one after another: there are no sub-agents here. Run its scripts

@@ -1205,6 +1205,15 @@ Tested in its jail (`tests/entries/test_meter_service.py`). Bernstein's and Ralp
 are bounded by Claude Code's own `--max-turns`, which is a flag in the sealed wrapper, and their
 counts are used only for estimates.
 
+**No core dumps from what Haskap starts (`harness.runtime.no_core`).** The agent on a saved
+machine aborted at the end of every run (its control thread was still reading standard input
+when the interpreter shut down), and each abort wrote a core dump, which could hold the run's
+memory and tokens. It now ends at once after its last answer. Every jail the broker starts,
+the browser's and the X server's jails, the connection to a saved machine, the agent there
+and both in-jail forwarders now have a core size limit of 0, soft and hard, so nothing in
+them can raise it again. Tested on this computer and a saved machine
+(`tests/entries/test_no_core_dumps.py`).
+
 **AI-Scientist-v3 (SakanaAI, Apache-2.0, df8313889a00): adapter built and tested, not listed.**
 Built: its pinned source; its 78 hash-locked wheels; its Headless CLI pinned from the commit it
 names (the commit's tarball and its 50 locked npm tarballs, run from source by its own tsx),
