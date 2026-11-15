@@ -1,0 +1,5 @@
+# adapters/osv_scanner_adapter/osv-scanner.toml
+# Purpose: The configuration Haskap's OSV-Scanner entry runs with (its --config): empty, so
+#   every vulnerability found is reported. A scanned repository's own osv-scanner.toml
+#   (which can ignore vulnerabilities) is overridden by it.
+# Used by: adapters/osv_scanner_adapter/runner.py.

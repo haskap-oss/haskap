@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from harness.research import routes
+from harness.providers.search import routes
 
 
 # Returns the saved fallback connection id ("" for Automatic: each agent's own connection).

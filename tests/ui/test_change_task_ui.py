@@ -9,9 +9,10 @@
 # (source archives listed as changes while promised unchanged) and the corrected task
 # that passed.
 # The review page shows the archives as protected inputs, not as changes.
-# "Change task" returns to the same conversation with its messages and a composer open
-# for the correction; a setting changed on the review page is still set when the revised
-# task comes back.
+# "Change task" returns to the same conversation with its messages; its composer now continues
+# the conversation with the Task Planner (harness.haskap_agents), so the correction is sent to
+# the earlier planner on purpose, through its own change route as its composer once sent it;
+# a setting changed on the review page is still set when the revised task comes back.
 # The revised task is version 2, linked to version 1; the planner was sent its earlier
 # task and then the correction; the change request, resent, is not a second change;
 # version 1 cannot start a run (task_superseded) and a spending approval given on
@@ -173,19 +174,22 @@ def test_change_task_returns_to_the_conversation_and_shows_the_revised_protected
         # 3. Change task: back in the same conversation, its messages there and
         # a composer open for the correction.
         page.click("#setup-change-task")
-        wait(page, "document.getElementById('change-task-note') && !document.getElementById('box').hidden"
+        wait(page, "!document.getElementById('box').hidden"
                    f" && document.getElementById('thread').innerText.includes({json.dumps(cw.OPENING[:40])})")
         back = page.js("""return {hash: location.hash, placeholder: document.getElementById('input').placeholder,
-            note: document.getElementById('change-task-note').innerText,
+            note: !!document.getElementById('change-task-note'), hint: document.getElementById('hint').innerText,
             mine: document.getElementById('thread').innerText,
             send: document.getElementById('send').disabled}""")
-        assert back["hash"] == "#session/" + sid and "change" in back["placeholder"].lower()
-        assert "Version 1 stays saved" in back["note"] and cw.OPENING[:40] in back["mine"]
-        page.js(f"""const i = document.getElementById('input'); i.value = {json.dumps(cw.CORRECTION)};
-            i.dispatchEvent(new Event('input', {{bubbles: true}})); i.focus(); return 1""")
+        assert back["hash"] == "#session/" + sid and back["placeholder"] == "Continue with the Task Planner…"
+        assert not back["note"] and "Task Planner" in back["hint"] and cw.OPENING[:40] in back["mine"]
         shot(page, f"planner12-3-change-task-conversation-{size}.png")
-        phone_layout.at_phone(page, "the change's composer", ("#send",), restore=(w, h))
-        page.js("document.getElementById('send').click(); return 1")
+        phone_layout.at_phone(page, "the conversation's composer", ("#send",), restore=(w, h))
+        # The correction, sent on purpose to the earlier planner's change route with the plan as
+        # the page has it (as its composer sent a change).
+        page.js(f"""const plan = planNow.has({json.dumps(sid)}) ? {{plan: planNow.get({json.dumps(sid)})()}} : {{}};
+            const r = await post('/api/session/' + {json.dumps(sid)} + '/change-task',
+              {{text: {json.dumps(cw.CORRECTION)}, request_id: requestId(), ...plan}});
+            if (!r.session_id) throw new Error(JSON.stringify(r)); drawSession(r, true); return 1""")
         # Sent as a change: the conversation says so before the planner answers.
         wait(page, "document.querySelector('[data-part=change-marker]')")
         revised = settle(ui, sid)

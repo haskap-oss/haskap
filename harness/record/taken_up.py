@@ -122,7 +122,7 @@ class Origin:
     #   record, a detail that may be cut (DETAIL_CHARS or longer), a failure that names no
     #   failing test, or any other outcome.
     def suite(self, round_no: int, candidate_id: str, tree: str, command: str):
-        from harness.decide.exit_codes import collected_nothing
+        from harness.checks.exit_codes import collected_nothing
         from harness.models import SuiteResults
 
         if not self.same_tree(round_no, candidate_id, tree):
@@ -157,7 +157,7 @@ class Origin:
     #   and the check's recorded reasons disagree, or the result was decided under another rule
     #   or other inputs than `rule` (harness.decide.efficacy.rule_of; none recorded is another).
     def efficacy(self, round_no: int, candidate_id: str, tree: str, *, rule: str):
-        from harness.decide.efficacy import EfficacyResult
+        from harness.checks.efficacy import EfficacyResult
 
         if not self.same_tree(round_no, candidate_id, tree):
             return None

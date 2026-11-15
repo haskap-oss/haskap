@@ -1,0 +1,25 @@
+# adapters/codex_adapter/extraction/extraction.yaml
+# Purpose: How Codex CLI is extracted: through the wire, as its instrumented clone cannot be
+#   built here (Rust; the release build needs a musl cross toolchain, OpenSSL and D-Bus
+#   headers this machine lacks). The spec this produces, its builder and the fidelity suite
+#   that shows it is complete (the original in its jail against the extracted spec on the
+#   reference executor, request by request).
+# Used by: harness.extract.clone.load_config, scripts/extract_entry.py, tests/extract.
+schema: 1
+entry: codex
+method: wire
+no_clone_because: >-
+  Codex is Rust. A debug build of the pinned codex-rs (1472 crates) stopped after 51 s at
+  openssl-sys (no OpenSSL headers; libssl-dev is not installed and there is no root); it also
+  needs libdbus headers (keyring) and V8's prebuilt archive, and the shipped binary is a musl
+  build, which needs a musl cross toolchain this machine lacks. Prompts, tools and settings
+  are taken from the source and checked equal to what the pinned binary sends; the loop's
+  rules are read from the source and checked, case by case, against the pinned binary.
+builder: build_spec.py
+spec: codex.change.agentspec.json
+fidelity: fidelity.yaml
+capture:
+  provider: openai
+  # Every model of the pinned catalogue (models-manager/models.json) and one it does not
+  # know, which gets the fallback profile.
+  fallback_model: gpt-5.4

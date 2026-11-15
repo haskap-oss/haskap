@@ -68,7 +68,30 @@ def codex() -> bool:
     return all(checks.values())
 
 
-SCENARIOS = {"mini-swe-agent": mini_swe_agent, "codex": codex}
+def opencode() -> bool:
+    from tests.entries.test_opencode_adapter import scenario, tool_results
+
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
+        run = Path(t)
+        (run / "ws").mkdir()
+        outcome, seen = scenario(run)
+        hello = run / "ws" / "hello.txt"
+        checks = {
+            "completed": outcome.status == "completed",
+            "made its change": hello.is_file() and hello.read_text() == "hello from opencode\n",
+            "Haskap's plugin blocked what Haskap refused": not (run / "ws" / "blocked.txt")
+            .exists() and "Haskap's safety check did not allow" in " ".join(tool_results(seen)),
+            "only grant tokens reached the model": bool(seen) and all(
+                str(s["auth"]).startswith("Bearer hx-") for s in seen),
+        }
+    for name, ok in checks.items():
+        print(f"{'ok  ' if ok else 'FAIL'} {name}")
+    if outcome.status != "completed":
+        print(outcome.detail)
+    return all(checks.values())
+
+
+SCENARIOS = {"mini-swe-agent": mini_swe_agent, "codex": codex, "opencode": opencode}
 
 
 def main(argv: list[str]) -> int:

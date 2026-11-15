@@ -1,0 +1,337 @@
+# harness/entries/packs.py
+# Purpose: Skill packs: catalog entries that are a set of Agent Skills (SKILL.md folders) from
+#   a pinned open-source repository, run on a host agent entry (Claude Code or Codex CLI)
+#   with the pack's skills offered to it read-only. Says where a pack works (wherever one of
+#   its hosts does), which host runs it on a connection, which skill folders it offers, and
+#   what in a pack's manifest or source does not hold up.
+# Used by: harness.entries.support (a pack's support matrix), harness.entries.run (runs a
+#   pack on its host), harness.entries.broker (lets the host read the pack's skills),
+#   tests/entries/test_skill_packs.py.
+#
+# A pack adds no control of its own and removes none: its run is its host's run, through the
+# host's adapter, in the host's jail, with the host's command check, routes and limits. The
+# only difference is that the pack's skill folders, unmodified at the pinned commit, are
+# bound into the jail read-only and named to the host where it looks for skills
+# (adapters/_shared/skills.py). The run's credit names the pack (its repository and commit).
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+from harness.entries import registry
+from harness.entries.manifest import EntryManifest
+
+# A connection's provider (the route of "route/model") and the client protocol of the host
+# that speaks to it with an API key: an Anthropic key is Claude Code's, an OpenAI key Codex's.
+_PROVIDER_PROTOCOL = {"anthropic": "anthropic-messages", "openai": "openai-responses"}
+
+
+# Returns: The host entries ``m`` names, in its order of preference.
+# Errors: ValueError when one is not a listed entry, or is not a host agent.
+def hosts(m: EntryManifest, base: Path | None = None) -> list[registry.Entry]:
+    out = []
+    for host_id in (m.pack.hosts if m.pack else ()):
+        h = registry.get(host_id, base)
+        if h is None:
+            raise ValueError(f"{m.name} runs on {host_id}, which this catalog does not list")
+        if h.manifest.kind != "host-agent":
+            raise ValueError(f"{m.name} runs on {host_id}, which is not a host agent")
+        out.append(h)
+    return out
+
+
+# Returns: Why skill pack ``m`` cannot run on ``connection`` and ``compute`` ("" when one of
+#   its hosts can): its support is its hosts', never more (harness.entries.support.refusal,
+#   which also checks the pack's own compute and needs).
+def refusal(m: EntryManifest, connection: str, compute: str = "local",
+            base: Path | None = None) -> str:
+    return _joined(m, connection, compute, base, lambda h: _support().refusal(
+        h.manifest, connection, compute))
+
+
+# Returns: What none of ``m``'s hosts' adapters does on ``connection`` and ``compute``, on
+#   any computer ("" when one of them does): each host's support.adapter_refusal.
+def gap(m: EntryManifest, connection: str, compute: str = "local",
+        base: Path | None = None) -> str:
+    return _joined(m, connection, compute, base, lambda h: _support().adapter_refusal(
+        h.manifest, connection, compute))
+
+
+# Returns: What this computer (or its saved machines) lacks for every host of ``m`` that
+#   supports ``connection`` and ``compute`` ("" when one of them can run there now).
+def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
+                 base: Path | None = None) -> str:
+    try:
+        found = [h for h in hosts(m, base)
+                 if not _support().adapter_refusal(h.manifest, connection, compute)]
+    except ValueError as exc:
+        return str(exc)
+    if not found:
+        return ""
+    reasons = []
+    for h in found:
+        why = _support().here_refusal(h.manifest, connection, compute)
+        if not why:
+            return ""
+        reasons.append(why)
+    return f"{m.name} runs on {' or '.join(h.manifest.name for h in found)}: " \
+        + "; ".join(reasons)
+
+
+def _support():
+    from harness.entries import support
+
+    return support
+
+
+# Returns: "" when ``why`` of one of ``m``'s hosts is "", else every host's reason joined.
+def _joined(m: EntryManifest, connection: str, compute: str, base: Path | None, why) -> str:
+    try:
+        found = hosts(m, base)
+    except ValueError as exc:
+        return str(exc)
+    reasons = []
+    for h in found:
+        got = why(h)
+        if not got:
+            return ""
+        reasons.append(got)
+    return f"{m.name} runs on {' or '.join(h.manifest.name for h in found)}: " \
+        + "; ".join(reasons)
+
+
+# Returns: The host that runs ``pack`` on ``connection`` with ``model`` ("route/model") on
+#   ``compute``: the plan's own client when it is one of the pack's hosts and can run there,
+#   else on an API key the host whose client speaks that provider's protocol, else the first
+#   host that works there.
+# Errors: ValueError naming why no host can, or what in the pack is unsound.
+def choose_host(pack: registry.Entry, connection: str, model: str,
+                base: Path | None = None, compute: str = "local") -> registry.Entry:
+    from harness.entries import support
+
+    m = pack.manifest
+    found = hosts(m, base)
+    able = [h for h in found if not support.refusal(h.manifest, connection, compute)]
+    if not able:
+        raise ValueError(refusal(m, connection, compute, base) or f"{m.name} has no host")
+    native = [h for h in able if h.manifest.models.connections.get(connection) == "native"]
+    if native:
+        return native[0]
+    want = _PROVIDER_PROTOCOL.get(model.split("/", 1)[0]) if connection == "api_key" else None
+    return next((h for h in able if h.manifest.models.protocol == want), able[0])
+
+
+# Returns: Each skill ``pack`` offers as (its name, its folder in the pinned source, links
+#   resolved), in the manifest's order.
+# Errors: ValueError for a folder that is missing, has no SKILL.md, or leads out of the
+#   pack's source.
+def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
+    m = pack.manifest
+    if m.pack is None or pack.source_dir is None:
+        return ()
+    root = pack.source_dir.resolve()
+    out = []
+    for s in m.pack.skills:
+        folder = (root / s.path).resolve()
+        if folder != root and root not in folder.parents:
+            raise ValueError(f"{m.name}: skill {s.name} leads out of its source ({s.path})")
+        if not (folder / "SKILL.md").is_file():
+            raise ValueError(f"{m.name}: skill {s.name} has no SKILL.md at {s.path}")
+        out.append((s.name, folder))
+    return tuple(out)
+
+
+# Returns: The frontmatter of a SKILL.md (the YAML between its first two "---" lines), {}
+#   when it has none or it is not a mapping.
+def frontmatter(path: Path) -> dict:
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    if not text.startswith("---"):
+        return {}
+    head, sep, _rest = text[3:].partition("\n---")
+    if not sep:
+        return {}
+    try:
+        data = yaml.safe_load(head)
+    except yaml.YAMLError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+# Returns: A line for everything in ``pack`` that does not hold up ([] when sound): its
+#   hosts listed and host agents, each entry point using an entry point every host has, its
+#   controls delivered exactly as its hosts deliver them, and each skill a SKILL.md whose
+#   name is the manifest's and which says when to use it.
+def problems(pack: registry.Entry, base: Path | None = None) -> list[str]:
+    m = pack.manifest
+    out: list[str] = []
+    try:
+        found = hosts(m, base)
+    except ValueError as exc:
+        return [str(exc)]
+    for h in found:
+        points = {p.id for p in h.manifest.entry_points}
+        out += [f"entry point {p.id} uses {p.uses}, which {h.manifest.name} does not have"
+                for p in m.entry_points if p.uses not in points]
+        if h.manifest.controls != m.controls:
+            out.append(f"its controls are not delivered as {h.manifest.name} delivers them")
+        if h.manifest.risk.tier > m.risk.tier:
+            out.append(f"its risk tier {m.risk.tier} is below {h.manifest.name}'s "
+                       f"({h.manifest.risk.tier})")
+    try:
+        offered = skills(pack)
+    except ValueError as exc:
+        return [*out, str(exc)]
+    for name, folder in offered:
+        fm = frontmatter(folder / "SKILL.md")
+        if fm.get("name") != name:
+            out.append(f"skill {name}: its SKILL.md is named {fm.get('name')!r}")
+        if not str(fm.get("description") or "").strip():
+            out.append(f"skill {name}: its SKILL.md does not say when to use it")
+    return out
+
+
+# The folder inside a host's jail holding one link per tool a pack gives it (each named by
+# its command, leading to the program in the pack's installation), first on the host's PATH.
+TOOLS_INSIDE = "/run/haskap-pack-tools"
+
+
+# Returns: (the pack's installation, each tool it gives its host as (command name, program
+#   in that installation, links resolved)); (None, ()) for a pack without tools or a Python
+#   environment of its own (pack.python: its installation, and no tools).
+# Errors: ValueError when its installation is not the pinned one, or a tool is not a file
+#   inside it.
+def tools(pack: registry.Entry) -> tuple[Path | None, tuple[tuple[str, Path], ...]]:
+    m = pack.manifest
+    if m.pack is None or not (m.pack.tools or m.pack.python
+                              or (m.pack.workdir and m.pack.workdir.links)):
+        return None, ()
+    from harness.entries import install
+
+    found = install.installed(pack)
+    if found is None:
+        raise ValueError(f"{m.name}'s tools are not installed as pinned (harness entries "
+                         f"install {pack.id})")
+    root = found.resolve()
+    out = []
+    for name, rel in sorted(m.pack.tools.items()):
+        real = (root / rel).resolve()
+        if root not in real.parents or not real.is_file():
+            raise ValueError(f"{m.name}: tool {name} ({rel}) is not a program in its "
+                             "installation")
+        out.append((name, real))
+    if m.pack.python and not (root / m.pack.python / "bin" / "python3").exists():
+        raise ValueError(f"{m.name}: its Python environment ({m.pack.python}) is not in its "
+                         "installation")
+    return root, tuple(out)
+
+
+# Returns: The folder ``pack``'s host finds first on its PATH for its Python environment
+#   (pack.python: <its installation>/<pack.python>/bin), or None for a pack without one.
+def python_bin(pack: registry.Entry, root: Path | None) -> str | None:
+    m = pack.manifest
+    if m.pack is None or not m.pack.python or root is None:
+        return None
+    return str(Path(root).resolve() / m.pack.python / "bin")
+
+
+# Makes ``pack``'s working copy (manifest pack.workdir) in ``scratch``: its pinned source,
+# checked unchanged, copied anew (links kept as links), an empty folder at each place its
+# installed packages are bound to, each named adapter file put over the copy's own.
+# Returns: The copy's folder, or None for a pack without one.
+# Errors: ValueError when its source changed, or a link's target is not in its installation.
+def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
+    import shutil
+
+    m = pack.manifest
+    w = m.pack.workdir if m.pack is not None else None
+    if w is None:
+        return None
+    if pack.source_dir is None or pack.source_refusal():
+        raise ValueError(f"{m.name}'s pinned source is not as imported")
+    dest = Path(scratch) / w.name
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(pack.source_dir, dest, symlinks=True,
+                    ignore=shutil.ignore_patterns(".haskap-upstream.json"))
+    if w.links:
+        # Each is an empty folder here, where the broker binds the installed packages
+        # read-only (broker._workdir_mounts): a link out of the copy would be refused when a
+        # saved machine's run is brought back.
+        root, _found = tools(pack)
+        for where, rel in sorted(w.links.items()):
+            target = (Path(root) / rel).resolve()
+            if root not in target.parents or not target.is_dir():
+                raise ValueError(f"{m.name}: {rel} is not in its installation")
+            place = dest / where
+            if place.is_symlink() or place.is_file():
+                place.unlink()
+            elif place.is_dir():
+                shutil.rmtree(place)
+            place.mkdir(parents=True)
+    for where, rel in sorted(w.files.items()):
+        shutil.copyfile(pack.adapter_dir / rel, dest / where)
+    return dest
+
+
+# Returns: The text of ``pack``'s brief (manifest pack.brief, a file in its adapter folder)
+#   with "{outputs}" made ``outputs_dir``, "{workdir}" its working copy (``workdir``,
+#   prepare_workdir), "{install}" its installation and "{source}" its
+#   pinned source (bound read-only into its host's jail by the broker, so the host runs the
+#   pack's own programs, unmodified); "" for a pack without one.
+# Errors: ValueError when the brief names its installation and the pack is not installed.
+def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None) -> str:
+    m = pack.manifest
+    if m.pack is None or not m.pack.brief:
+        return ""
+    text = (pack.adapter_dir / m.pack.brief).read_text(encoding="utf-8")
+    if text.startswith("<!--"):
+        # Its file's own header comment is for maintainers, not the host.
+        text = text.split("-->", 1)[-1]
+    if "{install}" in text:
+        root, _found = tools(pack)
+        text = text.replace("{install}", str(root))
+    text = text.replace("{source}", str(pack.source_dir))
+    if workdir is not None:
+        text = text.replace("{workdir}", str(workdir))
+    return text.replace("{outputs}", str(outputs_dir)).strip() + "\n"
+
+
+# Returns: The MCP servers ``pack`` gives its host, by name, each as {"command", "args",
+#   "env", "tools", "code_tools"} with its folders filled in ("{install}", "{source}",
+#   "{adapter}"); {} for a pack without any. Each code tool maps to the argument holding its
+#   code (Python), or to {"arg", "language"} for code in another language (GDScript), as the
+#   shared pre-tool hook (adapters/_shared/injail/pretooluse_hook.py) reads it.
+# Errors: ValueError when its installation is not the pinned one, or a server's program is
+#   not in it.
+def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
+    m = pack.manifest
+    if m.pack is None or not m.pack.mcp:
+        return {}
+    from harness.entries import install
+
+    found = install.installed(pack)
+    if found is None:
+        raise ValueError(f"{m.name}'s MCP server is not installed as pinned (harness entries "
+                         f"install {pack.id})")
+    places = {"{install}": str(found), "{source}": str(pack.source_dir),
+              "{adapter}": str(pack.adapter_dir)}
+
+    def fill(text: str) -> str:
+        for token, value in places.items():
+            text = text.replace(token, value)
+        return text
+
+    out = {}
+    for name, server in sorted(m.pack.mcp.items()):
+        command = Path(found) / server.command
+        if not command.exists():
+            raise ValueError(f"{m.name}: MCP server {name}'s {server.command} is not in its "
+                             "installation")
+        out[name] = {"command": str(command), "args": [fill(a) for a in server.args],
+                     "env": {k: fill(v) for k, v in server.env.items()},
+                     "tools": list(server.tools),
+                     "code_tools": {t: arg if server.code_language == "python"
+                                    else {"arg": arg, "language": server.code_language}
+                                    for t, arg in server.code_tools.items()}}
+    return out

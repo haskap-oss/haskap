@@ -1,0 +1,105 @@
+# adapters/shinka_evolve_adapter/shim/haskap_shinka_run.py
+# Purpose: "Improve a measured result" with ShinkaEvolve, unmodified: runs its documented
+#   headless command (`shinka_run`: python -m shinka.cli.run) on the person's task folder
+#   (their evaluate.py and initial program, copied into the run's scratch so ShinkaEvolve
+#   never writes the working copy), its model the run's through Haskap's proxy as its own
+#   "local/<model>@<url>" OpenAI-compatible connection, with no embeddings, no meta
+#   recommendations, one proposal and one evaluation at a time, its own price table only
+#   (SHINKA_PRICING_MODE=offline), and its own spending cap (evo.max_api_costs) beside
+#   Haskap's. Then writes its best program into the working copy (evolved.<ext>), its best
+#   score and metrics (OUT/best.json) and a short report (OUT/report.md).
+# Used by: adapters/shinka_evolve_adapter/runner.py (run inside the entry's jail with the
+#   installation's Python: python -I haskap_shinka_run.py ...).
+#
+# Exit codes: 0 it kept a best program; 2 no program it tried was correct; 1 anything else.
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+# Returns: The task folder's initial program (initial.<ext>, ShinkaEvolve's contract), or None.
+def initial_of(folder: Path) -> Path | None:
+    for ext in (".py", ".go", ".sv", ".jl", ".rs", ".cpp", ".cc", ".cxx", ".cu", ".swift",
+                ".json", ".f90", ".f95", ".f03", ".f08"):
+        p = folder / f"initial{ext}"
+        if p.is_file():
+            return p
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--python", required=True)
+    ap.add_argument("--source", required=True)
+    ap.add_argument("--task-text", required=True, type=Path)
+    ap.add_argument("--task-dir", required=True, type=Path)
+    ap.add_argument("--work", required=True, type=Path)
+    ap.add_argument("--workspace", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--generations", type=int, required=True)
+    ap.add_argument("--max-cost", type=float, required=True)
+    ap.add_argument("--timeout", type=int, default=7000)
+    args = ap.parse_args(argv)
+    work = args.work
+    shutil.rmtree(work, ignore_errors=True)
+    task_dir = work / "task"
+    shutil.copytree(args.task_dir, task_dir, symlinks=False,
+                    ignore=shutil.ignore_patterns(".git", "results*", "__pycache__"))
+    initial = initial_of(task_dir)
+    results = work / "results"
+    sets = {"evo.llm_models": json.dumps([args.model]),
+            "evo.embedding_model": "null", "evo.meta_rec_interval": "null",
+            "evo.task_sys_msg": args.task_text.read_text(encoding="utf-8").strip(),
+            "evo.max_api_costs": f"{args.max_cost:g}",
+            "evo.init_program_path": initial.name if initial else "initial.py"}
+    cmd = [args.python, "-m", "shinka.cli.run", "--task-dir", str(task_dir),
+           "--results_dir", str(results), "--num_generations", str(args.generations),
+           "--max-evaluation-jobs", "1", "--max-proposal-jobs", "1",
+           *[x for k, v in sets.items() for x in ("--set", f"{k}={v}")]]
+    env = {**os.environ, "PYTHONPATH": args.source, "SHINKA_PRICING_MODE": "offline"}
+    with open(work / "shinka.log", "wb") as log:
+        try:
+            ran = subprocess.run(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
+            code = ran.returncode
+        except subprocess.TimeoutExpired:
+            code = "timeout"
+    best = results / "best"
+    metrics_file = best / "results" / "metrics.json"
+    programs = [p for p in best.glob("main.*") if p.is_file()] if best.is_dir() else []
+    if not programs or not metrics_file.is_file():
+        tail = (work / "shinka.log").read_text(encoding="utf-8", errors="replace")
+        print(f"ShinkaEvolve kept no correct program (exit {code}): {tail[-800:]}",
+              file=sys.stderr)
+        return 2 if code == 0 else 1
+    metrics = json.loads(metrics_file.read_text(encoding="utf-8"))
+    evolved = args.workspace / f"evolved{programs[0].suffix}"
+    shutil.copyfile(programs[0], evolved)
+    generations = sorted(int(p.name.split("_")[-1]) for p in results.glob("gen_*")
+                         if p.name.split("_")[-1].isdigit())
+    record = {"combined_score": metrics.get("combined_score"), "metrics": metrics,
+              "program": evolved.name, "initial": initial.name if initial else "",
+              "generations_run": len(generations), "shinka_exit": code}
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "best.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+    (args.out / "report.md").write_text(
+        "# Improve a measured result\n\n"
+        f"ShinkaEvolve ran {len(generations)} generations. Its best program scored "
+        f"{metrics.get('combined_score')} on your evaluator, and is in `{evolved.name}`.\n\n"
+        "Its metrics:\n\n```json\n" + json.dumps(metrics, indent=2) + "\n```\n",
+        encoding="utf-8")
+    print(json.dumps({"combined_score": metrics.get("combined_score"),
+                      "generations": len(generations)}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

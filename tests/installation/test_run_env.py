@@ -362,6 +362,22 @@ REVIEWED = {
     ("harness/writing/diagrams.py", "_render_mac"),
     # environment() is an allowlist (USER, LOGNAME, LANG, LC_ALL, TMPDIR and fixed switches).
     ("harness/subscription/native_claude.py", "installed"),
+    # run() is the saved machine's side of a remote entry run (standard library only, no
+    # Haskap import there): it starts the jail with exactly the request's env, which home built
+    # as a local launch's (harness.entries.broker: subprocess_env of the checked launch plus the
+    # grant tokens); nothing of the machine's own environment is passed.
+    ("harness/entries/remote_agent.py", "run"),
+    # The extracted agents' executors (standard library only: harness.host.extracted stages
+    # them into the entry's jail, where nothing of Haskap's run_env can be imported). They run
+    # the agent's commands, Codex's code-mode host, its apply_patch and its hooks as the
+    # upstream agent does, with the environment they were started with: in the jail, the
+    # broker's launch environment (subprocess_env of the checked launch); outside it, the
+    # fidelity checks' scratch runs against the scripted stand-ins.
+    ("harness/extract/executor.py", "run"),
+    ("harness/extract/code_mode.py", "__init__"),
+    ("harness/extract/responses_agent.py", "start"),
+    ("harness/extract/responses_agent.py", "run_hooks"),
+    ("harness/extract/responses_agent.py", "_apply_patch"),
 }
 
 

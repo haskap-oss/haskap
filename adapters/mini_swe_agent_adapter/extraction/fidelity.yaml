@@ -1,0 +1,154 @@
+# adapters/mini_swe_agent_adapter/extraction/fidelity.yaml
+# Purpose: mini-swe-agent's fidelity suite: cases that together take every reachable arm
+#   of every branch point in its extracted spec. Each case runs the original in its jail,
+#   the instrumented clone the same way, and the extracted spec on the reference executor,
+#   all against the same model script, and they must agree (harness.extract.fidelity).
+# Used by: scripts/extract_entry.py fidelity, tests/extract/test_fidelity.py.
+#
+# A script entry is one model request: {say, bash: [commands], calls: [{name, arguments}],
+# finish_reason, usage} or {status: <HTTP error>} (harness.extract.standin).
+schema: 1
+entry_point: solve
+model: openai/gpt-4.1-mini
+provider: openai
+# What the stand-in model costs per million tokens, as LiteLLM prices it (cross-checked:
+# a priced case's cost must make the same limit decision on both sides).
+prices:
+  gpt-4.1-mini: {input: 0.4, output: 1.6}
+# The runner passes -l 0 (cost limit off); a case's cost_limit replaces that value. Any
+# other setting is added as mini-swe-agent's documented -c path=value.
+replace_option: {cost_limit: "-l"}
+setting_option: ["-c", "{path}={value}"]
+trajectory: trajectory.traj.json
+cases:
+  - id: submit
+    summary: A file is written, then the work is submitted (unpriced calls).
+    task: Write hello.txt containing hello, then submit.
+    script:
+      - bash: ["printf 'hello\\n' > hello.txt && cat hello.txt"]
+      - bash: ["echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"]
+    expect: {status: completed, exit_status: Submitted, files: {hello.txt: "hello\n"},
+             arms: ["model.cost:unpriced_ignored", "env.finished:submitted"]}
+
+  - id: submit-midway
+    summary: Three commands in one turn; the second submits, so the third never runs.
+    task: Submit in the middle of a turn.
+    script:
+      - bash: ["echo one", "printf 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nmy change\\n'",
+               "echo three > three.txt"]
+    expect: {exit_status: Submitted, submission: "my change\n", files: {},
+             arms: ["observation.padding:padded"]}
+
+  - id: marker-variants
+    summary: The marker with a failing status, the marker not first, then the marker after
+      blank lines and spaces.
+    task: Try the marker three ways.
+    script:
+      - bash: ["echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT; exit 3"]
+      - bash: ["echo first; echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"]
+      - bash: ["printf '\\n\\n   COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT  \\nline two\\n'"]
+    expect: {exit_status: Submitted, submission: "line two\n",
+             arms: ["env.finished:marker_nonzero_returncode", "env.finished:no_marker"]}
+
+  - id: format-errors
+    summary: Each kind of malformed turn once (no tool call, an unknown tool, arguments that
+      are not JSON, no command), with a clean step between that resets the count.
+    task: Recover from format errors.
+    script:
+      - {say: "I will just talk."}
+      - calls: [{name: python, arguments: {command: ls}}]
+      - bash: ["echo ok"]
+      - calls: [{name: bash, arguments: '{"command": '}]
+      - calls: [{name: bash, arguments: {cmd: ls}}]
+      - bash: ["echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"]
+    expect: {exit_status: Submitted,
+             arms: ["model.parse:no_tool_calls", "model.parse:unknown_tool",
+                    "model.parse:bad_arguments", "model.parse:missing_command",
+                    "template.format_error:general", "agent.format_errors:below_limit"]}
+
+  - id: truncated
+    summary: Answers cut off at the output limit, with and without a tool-call finish.
+    task: Recover from truncation.
+    script:
+      - {say: "Partial", finish_reason: length}
+      - {say: "Partial", finish_reason: tool_calls}
+      - bash: ["echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"]
+    expect: {exit_status: Submitted, arms: ["template.format_error:truncation"]}
+
+  - id: repeated-format-errors
+    summary: Three malformed turns in a row end the run.
+    task: Keep failing to call a tool.
+    script:
+      - {say: "one"}
+      - {say: "two"}
+      - {say: "three"}
+    expect: {status: completed, exit_status: RepeatedFormatError,
+             arms: ["agent.format_errors:repeated"]}
+
+  - id: step-limit
+    summary: The step limit stops the third model call.
+    task: Run until stopped.
+    settings: {step_limit: 2}
+    script:
+      - bash: ["echo a"]
+      - bash: ["echo b"]
+      - bash: ["echo never"]
+    expect: {status: completed, exit_status: LimitsExceeded,
+             arms: ["agent.limits:step_limit", "interactive.limits:noninteractive_raise"]}
+
+  - id: cost-limit
+    summary: A priced call reaches the cost limit; the next model call is never made.
+    task: Spend until stopped.
+    settings: {cost_limit: 0.3}
+    script:
+      - bash: ["echo expensive"]
+        usage: {prompt_tokens: 1000000, completion_tokens: 0}
+      - bash: ["echo never"]
+    expect: {exit_status: LimitsExceeded, arms: ["agent.limits:cost_limit", "model.cost:priced"]}
+
+  - id: wall-time
+    summary: A command outlasts the wall-time limit; the next model call is never made.
+    task: Take too long.
+    settings: {wall_time_limit_seconds: 1}
+    script:
+      - bash: ["sleep 1.5"]
+      - bash: ["echo never"]
+    expect: {exit_status: TimeExceeded,
+             arms: ["agent.limits:wall_time", "interactive.limits:time_exceeded"]}
+
+  - id: command-timeout
+    summary: A command outlasts its timeout and is killed; the agent goes on.
+    task: Run a slow command.
+    settings: {timeout: 1}
+    script:
+      - bash: ["sleep 5"]
+      - bash: ["echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"]
+    expect: {exit_status: Submitted,
+             arms: ["env.execute:exception", "template.observation.exception:with"]}
+
+  - id: long-output
+    summary: An output of more than 10000 characters is shown by its head and tail.
+    task: Print a lot.
+    script:
+      - bash: ["seq 1 5000"]
+      - bash: ["echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"]
+    expect: {exit_status: Submitted, arms: ["template.observation.length:long"]}
+
+  - id: model-retry
+    summary: The model fails three times in a row (the client's own two retries spent), the
+      agent waits and tries again, and goes on.
+    task: Survive a flaky model.
+    script:
+      - bash: ["echo before"]
+      - {status: 500}
+      - {status: 500}
+      - {status: 500}
+      - bash: ["echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"]
+    expect: {exit_status: Submitted, arms: ["model.retry:retry"]}
+
+  - id: model-abort
+    summary: The model answers 404, which is never retried; the run fails.
+    task: Meet a missing model.
+    script:
+      - {status: 404}
+    expect: {status: failed, exit_status: NotFoundError, arms: ["agent.step:uncaught"]}

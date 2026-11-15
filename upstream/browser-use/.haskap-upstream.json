@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/browser-use/browser-use",
+  "commit": "e717df1839a2d7368b108de6694f01e9c659b0de",
+  "tag": "1.0.5",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "5e5a9cdfb229188751d15cf7fd0c39f4a60a515ce0b57e10f3d8634f7f7a001b",
+  "paths": [
+    "LICENSE",
+    "MIGRATING.md",
+    "README.md",
+    "browser_use",
+    "pyproject.toml"
+  ]
+}

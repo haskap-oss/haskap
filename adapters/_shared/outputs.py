@@ -10,8 +10,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+from harness.entries import kinds as artifacts
 from harness.entries.contract import OutputFile, RunContext
-from harness.workflow import artifacts
 
 # Kinds an entry produces as changes to its workspace rather than as files it writes.
 WORKSPACE_KINDS = frozenset({"candidate", "files"})
@@ -44,6 +44,10 @@ def collect(ctx: RunContext) -> tuple[tuple[OutputFile, ...], tuple[str, ...]]:
             real = path.resolve()
             if root not in real.parents and real != root:
                 problems.append(f"{port.name}: {path.name} leads outside the outputs folder")
+                continue
+            if not port.required and real.is_file() and real.stat().st_size == 0:
+                # An optional output written empty (a closing message with nothing in it)
+                # was not produced; it is not a problem.
                 continue
             why = artifacts.check_file(port.kind, real)
             if why:

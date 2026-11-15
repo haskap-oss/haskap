@@ -36,15 +36,12 @@ from pathlib import Path
 
 from harness.record.budget import BudgetExceeded
 from harness.subscription import classify, schema
-from harness.subscription.broker import PlanSessionError, session
+from harness.subscription.broker import (
+    PLAN_CONCURRENCY,
+    PlanSessionError,
+    session,
+)
 
-# Plan sessions at once on one subscription, top-level roles and helpers
-# together. Haskap's own conservative default, not a figure any provider
-# guarantees: Haskap assumes the GLM Coding Plan's concurrency depends on the
-# plan tier and on load (no source in harness/catalog/models.yaml states it),
-# so it may refuse sooner (``throttle`` then lowers this process's count for
-# that route).
-PLAN_CONCURRENCY = 2
 # The longest a refused request's own reset or retry time is waited for in a
 # bounded retry; a longer one pauses the run instead (it resumes on its own
 # only where the provider's reset time is known).
@@ -265,7 +262,7 @@ def _search_args(handle: str | None, connection: str) -> dict:
 
     if not handle:
         return {}
-    from harness.research import routes as search_routes
+    from harness.providers.search import routes as search_routes
     from harness.research import tools as research_tools
 
     out: dict = {}
@@ -839,7 +836,7 @@ async def run_role_on_plan(
     # Web search on this runtime (harness.research.routes): granted, the role
     # searches with the runtime's own tool and Haskap's web_search is not
     # offered beside it; ``search_cap`` is the run's searches left.
-    from harness.research import routes as search_routes
+    from harness.providers.search import routes as search_routes
     from harness.research import tools as research_tools
 
     search_conn = search_routes.CONNECTION_OF.get(provider, "")

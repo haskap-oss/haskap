@@ -1,0 +1,15 @@
+# adapters/text_to_cad_adapter/requirements.in
+# Purpose: text-to-cad's engine at its pinned release, compiled into requirements.lock:
+#   uv pip compile --python-version 3.13 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-14 \
+#     requirements.in -o requirements.lock
+#   The library with its CAD kernel (its build123d extra: build123d, OCP without VTK and the
+#   rest), so the environment is its own base and its server makes none (it would need the
+#   network); the `cad` command and server; the MCP transport. Each is the project's own wheel
+#   of v0.11.10 (2026-11-13), whose Python files tests/entries/test_text_to_cad_pack.py checks
+#   are byte for byte the pinned source's (upstream/text-to-cad/packages). Everything else as
+#   it was on PyPI the day after the release.
+# Used by: maintainers, when the pin moves.
+cad[build123d]==0.11.10
+cad-server==0.11.10
+cad-mcp==0.11.10

@@ -1,0 +1,328 @@
+# tests/entries/test_release_install.py
+# Purpose: Checks the release install method (a project's own published build, pinned by URL
+#   and sha256 per platform, plus pinned data files): it installs into a folder named by the
+#   pin, marked with what it holds, its program executable and never run; a download whose
+#   sha256 differs, an archive holding a path or a link that leads out, a program missing
+#   from the download, a platform it is not pinned for and an edited upstream copy are each
+#   refused with nothing installed. Also checks the manifest's release fields.
+# Used by: pytest (scripts/run_tests.py collects it).
+#
+# No real release is downloaded: a local stand-in serves the files at their URL paths
+# (tests/support/release_standin.py) and the install is pointed at it with ``index_url``.
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pytest
+import yaml
+
+from harness.entries import install, manifest, registry, upstream
+from harness.runtime import toolchains
+from harness.runtime.toolchain_install import InstallError
+from tests.entries.test_manifest_and_registry import COMMIT, _m
+from tests.support.release_standin import Releases, tar_gz, zip_bytes
+
+BASE = "https://example.org/tool/releases/download/v1"
+# A program that would leave a mark if it were ever run (it never is while installing).
+PROGRAM = b"#!/bin/sh\ntouch \"$HOME/ran-at-install\"\necho tool 1.0\n"
+DATA = b'{"rules": []}\n'
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+# The install section of a release manifest whose downloads are ``program`` (a tar.gz for
+# this platform) and ``data`` (a plain file).
+def _release(program_sha: str, data_sha: str, *, platform_key: str | None = None) -> dict:
+    return {"method": "release", "program": "tool-1.0/tool",
+            "release": {platform_key or install.platform_key(): {
+                "url": f"{BASE}/tool-linux.tar.gz", "sha256": program_sha,
+                "unpack": "tar.gz"}},
+            "data": [{"url": f"{BASE}/rules.json", "sha256": data_sha, "unpack": "file",
+                      "to": "data/rules.json"}]}
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    monkeypatch.setattr(toolchains, "install_root", lambda: tmp_path / "toolchains")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    archive = tar_gz({"tool-1.0/tool": (PROGRAM, 0o644), "tool-1.0/LICENSE": (b"MIT\n", 0o644)})
+    co = tmp_path / "co"
+    adapters = co / "adapters"
+    (adapters / "echo_agent_adapter").mkdir(parents=True)
+    (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
+    src = co / "upstream" / "echo-agent"
+    src.mkdir(parents=True)
+    (src / "tool.go").write_text("package main\n")
+    upstream.write_record(src, repo="https://github.com/example/echo", commit=COMMIT,
+                          tag="v1", licence="MIT", imported="2026-11-13")
+
+    def write(install_section: dict):
+        data = _m(install=install_section)
+        (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
+        return registry.entries(co)["echo-agent"]
+
+    with Releases(tmp_path / "served") as rel:
+        rel.put("/tool/releases/download/v1/tool-linux.tar.gz", archive)
+        rel.put("/tool/releases/download/v1/rules.json", DATA)
+        yield {"write": write, "rel": rel, "archive": archive, "src": src, "tmp": tmp_path}
+
+
+def test_installs_the_pinned_release_into_a_folder_named_by_the_pin(world):
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
+    assert install.installed(entry) is None
+    line = install.install(entry, index_url=world["rel"].url)
+    dest = install.installed(entry)
+    assert dest is not None and dest == install.install_dir(entry)
+    assert dest.name == f"{COMMIT[:12]}-{install.lock_sha256(entry)[:12]}"
+    assert "checked against its pinned sha256" in line
+    prog = install.program(entry, dest)
+    assert prog.read_bytes() == PROGRAM and prog.stat().st_mode & 0o111
+    assert (dest / "data" / "rules.json").read_bytes() == DATA
+    marker = json.loads((dest / install.MARKER).read_text())
+    assert marker["platform"] == install.platform_key()
+    assert marker["downloads"] == [_sha(world["archive"]), _sha(DATA)]
+    # Fetched from the stand-in at the pinned URLs' paths, and never run.
+    assert world["rel"].requests == ["/tool/releases/download/v1/tool-linux.tar.gz",
+                                     "/tool/releases/download/v1/rules.json"]
+    assert not (world["tmp"] / "home" / "ran-at-install").exists()
+    assert "installed as pinned" in install.install(entry, index_url=world["rel"].url)
+    assert len(world["rel"].requests) == 2
+
+
+def test_a_download_whose_sha256_differs_is_refused_and_nothing_is_installed(world):
+    entry = world["write"](_release(_sha(world["archive"]), "0" * 64))
+    with pytest.raises(InstallError, match="not the pinned"):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+    assert not install.install_dir(entry).exists()
+    assert list(install.install_dir(entry).parent.iterdir()) == []
+
+
+@pytest.mark.parametrize("bad", [
+    {"files": {"../escape": (b"x", 0o644)}},
+    {"files": {"/abs/escape": (b"x", 0o644)}},
+    {"links": {"tool-1.0/tool": "/etc/passwd"}},
+    {"links": {"tool-1.0/up": "../../.."}},
+], ids=["dotdot", "absolute", "link-to-absolute", "link-leading-out"])
+def test_a_tar_holding_a_path_or_link_that_leads_out_is_refused(world, bad):
+    archive = tar_gz({"tool-1.0/LICENSE": (b"MIT\n", 0o644), **bad.get("files", {})},
+                     bad.get("links"))
+    world["rel"].put("/tool/releases/download/v1/tool-linux.tar.gz", archive)
+    entry = world["write"](_release(_sha(archive), _sha(DATA)))
+    with pytest.raises(InstallError):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+    assert not (world["tmp"] / "toolchains" / "escape").exists()
+    assert not (world["tmp"] / "toolchains" / "entries" / "escape").exists()
+
+
+@pytest.mark.parametrize("name,mode", [("../escape", 0o100644), ("/abs/escape", 0o100644),
+                                       ("tool-1.0/tool", 0o120777)],
+                         ids=["dotdot", "absolute", "symlink"])
+def test_a_zip_holding_a_path_or_link_that_leads_out_is_refused(world, name, mode):
+    archive = zip_bytes({"tool-1.0/LICENSE": (b"MIT\n", 0o100644), name: (b"/etc/passwd", mode)})
+    world["rel"].put("/tool/releases/download/v1/tool.zip", archive)
+    section = _release(_sha(archive), _sha(DATA))
+    rel = section["release"][install.platform_key()]
+    rel.update(url=f"{BASE}/tool.zip", unpack="zip")
+    entry = world["write"](section)
+    with pytest.raises(InstallError, match="not a plain file inside it"):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+
+
+def test_a_zip_release_keeps_its_executable_bits(world):
+    archive = zip_bytes({"tool-1.0/tool": (PROGRAM, 0o100755),
+                         "tool-1.0/README": (b"read me\n", 0o100644)})
+    world["rel"].put("/tool/releases/download/v1/tool.zip", archive)
+    section = _release(_sha(archive), _sha(DATA))
+    section["release"][install.platform_key()].update(url=f"{BASE}/tool.zip", unpack="zip")
+    entry = world["write"](section)
+    install.install(entry, index_url=world["rel"].url)
+    dest = install.installed(entry)
+    assert dest is not None
+    assert install.program(entry, dest).stat().st_mode & 0o111
+    assert not (dest / "tool-1.0" / "README").stat().st_mode & 0o111
+
+
+def test_a_download_without_its_program_is_refused(world):
+    archive = tar_gz({"tool-1.0/LICENSE": (b"MIT\n", 0o644)})
+    world["rel"].put("/tool/releases/download/v1/tool-linux.tar.gz", archive)
+    entry = world["write"](_release(_sha(archive), _sha(DATA)))
+    with pytest.raises(InstallError, match="holds no tool-1.0/tool"):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+
+
+def test_a_platform_it_is_not_pinned_for_is_refused_before_anything_is_fetched(world):
+    other = "darwin-arm64" if install.platform_key() != "darwin-arm64" else "linux-x64"
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA), platform_key=other))
+    with pytest.raises(InstallError, match="not published for this computer"):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+    assert world["rel"].requests == []
+
+
+def test_an_edited_upstream_copy_is_refused_before_anything_is_fetched(world):
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
+    (world["src"] / "tool.go").write_text("package patched\n")
+    with pytest.raises(InstallError, match="changed since it was imported"):
+        install.install(entry, index_url=world["rel"].url)
+    assert world["rel"].requests == []
+
+
+def test_another_pinned_download_is_another_installation(world):
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
+    install.install(entry, index_url=world["rel"].url)
+    first = install.install_dir(entry)
+    data2 = b'{"rules": [1]}\n'
+    world["rel"].put("/tool/releases/download/v1/rules.json", data2)
+    moved = world["write"](_release(_sha(world["archive"]), _sha(data2)))
+    assert install.install_dir(moved) != first
+    assert install.installed(moved) is None
+    install.install(moved, index_url=world["rel"].url)
+    assert install.installed(moved) == install.install_dir(moved)
+
+
+def test_a_removed_program_is_not_installed(world):
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
+    install.install(entry, index_url=world["rel"].url)
+    install.program(entry, install.install_dir(entry)).unlink()
+    assert install.installed(entry) is None
+
+
+# ------------------------------------------------------------------ the manifest's fields
+
+def _ok() -> dict:
+    return _release("a" * 64, "b" * 64, platform_key="linux-x64")
+
+
+@pytest.mark.parametrize("change,why", [
+    (lambda s: s["release"]["linux-x64"].update(url="http://example.org/t.tar.gz"),
+     "https URL"),
+    (lambda s: s["release"]["linux-x64"].update(sha256="abc"), "sha256"),
+    (lambda s: s["release"].update({"plan9-mips": s["release"]["linux-x64"]}),
+     "unknown release platforms"),
+    (lambda s: s.update(release={}), "needs a download"),
+    (lambda s: s.update(program=""), "install.program"),
+    (lambda s: s.update(program="../outside"), "install.program"),
+    (lambda s: s["data"][0].update(to="../../etc/x"), "'to'"),
+    (lambda s: s["data"][0].update(to=""), "'to'"),
+    (lambda s: s["data"][0].update(to=".haskap-entry.json"), "'to'"),
+], ids=["http", "sha256", "platform", "no-download", "no-program", "program-out", "to-out",
+        "file-without-to", "marker"])
+def test_a_release_manifest_is_checked(change, why):
+    section = _ok()
+    change(section)
+    with pytest.raises(ValueError, match=why):
+        manifest.EntryManifest.model_validate(_m(install=section))
+
+
+def test_release_fields_belong_to_the_release_method_only():
+    with pytest.raises(ValueError, match="for install.method release only"):
+        manifest.EntryManifest.model_validate(_m(install={
+            "method": "pip-venv", "lockfile": "requirements.lock", "python": "3.12",
+            "program": "tool"}))
+    assert manifest.EntryManifest.model_validate(_m(install=_ok())).install.program
+
+
+# ------------------------------------------------------------------ an archive's top folder
+
+def _stripped(world, archive: bytes, *, unpack: str = "tar.gz") -> object:
+    name = "tool.zip" if unpack == "zip" else "tool-linux.tar.gz"
+    world["rel"].put(f"/tool/releases/download/v1/{name}", archive)
+    section = _release(_sha(archive), _sha(DATA))
+    section["program"] = "tool"
+    section["release"][install.platform_key()].update(url=f"{BASE}/{name}", unpack=unpack,
+                                                       strip=1)
+    return world["write"](section)
+
+
+@pytest.mark.parametrize("unpack", ["tar.gz", "zip"])
+def test_an_archives_top_folder_can_be_left_out(world, unpack):
+    files = {"tool-1.0-x86_64-linux/tool": (PROGRAM, 0o100755),
+             "tool-1.0-x86_64-linux/docs/README": (b"read me\n", 0o100644)}
+    archive = zip_bytes(files) if unpack == "zip" else tar_gz(
+        {k: (v, m & 0o777) for k, (v, m) in files.items()})
+    entry = _stripped(world, archive, unpack=unpack)
+    install.install(entry, index_url=world["rel"].url)
+    dest = install.installed(entry)
+    assert dest is not None
+    assert (dest / "tool").read_bytes() == PROGRAM
+    assert (dest / "docs" / "README").read_bytes() == b"read me\n"
+    assert not (dest / "tool-1.0-x86_64-linux").exists()
+
+
+def test_a_link_that_leads_out_once_its_top_folder_is_left_out_is_refused(world):
+    # Inside the archive "top/out" -> "../escape" stays inside; stripped, it would not.
+    archive = tar_gz({"top/tool": (PROGRAM, 0o755)}, {"top/out": "../escape"})
+    entry = _stripped(world, archive)
+    with pytest.raises(InstallError, match="could not be unpacked"):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+
+
+def test_only_an_archive_is_stripped():
+    section = _ok()
+    section["data"][0]["strip"] = 1
+    with pytest.raises(ValueError, match="only an archive's folders can be stripped"):
+        manifest.EntryManifest.model_validate(_m(install=section))
+
+
+# ------------------------------------------------------------------ pinned sizes, data files
+
+def test_a_download_whose_pinned_size_differs_is_refused(world):
+    section = _release(_sha(world["archive"]), _sha(DATA))
+    section["data"][0]["size"] = len(DATA) + 1
+    entry = world["write"](section)
+    with pytest.raises(InstallError, match="not the pinned"):
+        install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is None
+    section["data"][0]["size"] = len(DATA) - 1
+    entry = world["write"](section)
+    with pytest.raises(InstallError, match="larger than its pinned"):
+        install.install(entry, index_url=world["rel"].url)
+    section["data"][0]["size"] = len(DATA)
+    entry = world["write"](section)
+    install.install(entry, index_url=world["rel"].url)
+    assert install.installed(entry) is not None
+
+
+def test_a_pinned_size_moves_the_pin_only_when_it_is_given(world):
+    section = _release(_sha(world["archive"]), _sha(DATA))
+    bare = install.lock_sha256(world["write"](section))
+    section["data"][0]["size"] = len(DATA)
+    assert install.lock_sha256(world["write"](section)) != bare
+
+
+def _env(method: str, **extra) -> dict:
+    base = {"method": method, "lockfile": "requirements.lock" if method != "npm-ci"
+            else "package-lock.json", **({"python": "3.12"} if method == "pip-venv" else {})}
+    return {**base, **extra}
+
+
+def test_an_environment_may_pin_data_files_beside_it():
+    data = [{"url": f"{BASE}/model.onnx", "sha256": "c" * 64, "size": 10, "unpack": "file",
+             "to": "assets/model.onnx"}]
+    for method in ("pip-venv", "npm-ci"):
+        m = manifest.EntryManifest.model_validate(_m(install=_env(method, data=data)))
+        assert m.install.data[0].size == 10
+
+
+@pytest.mark.parametrize("method,to,why", [
+    ("binary", "assets/x", "data is for install.method release, pip-venv and npm-ci"),
+    ("pip-venv", "venv/bin/python", "installation's own environment"),
+    ("npm-ci", "node_modules/x/index.js", "installation's own environment"),
+    ("pip-venv", "", "names where it lands"),
+], ids=["binary", "into-venv", "into-node-modules", "no-to"])
+def test_an_environments_data_files_are_checked(method, to, why):
+    data = [{"url": f"{BASE}/rules.tar.gz", "sha256": "c" * 64, "unpack": "tar.gz", "to": to}]
+    section = (_env(method, data=data) if method != "binary"
+               else {"method": "binary", "toolchain": "codex", "data": data})
+    with pytest.raises(ValueError, match=why):
+        manifest.EntryManifest.model_validate(_m(install=section))

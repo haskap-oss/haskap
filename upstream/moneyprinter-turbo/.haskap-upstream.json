@@ -1,0 +1,19 @@
+{
+  "repo": "https://github.com/harry0703/MoneyPrinterTurbo",
+  "commit": "8b0206be2c7977e3bc3cf25ff99a2adc3c9c65f9",
+  "tag": "v1.3.10",
+  "licence": "MIT",
+  "imported": "2026-11-14",
+  "tree_sha256": "9dca665441e8861f065ff26419f7ad4da87da2b40ddf26ef42eddde227a24a0b",
+  "paths": [
+    "LICENSE",
+    "README-en.md",
+    "app",
+    "cli.py",
+    "config.example.toml",
+    "pyproject.toml",
+    "resource/fonts/BeVietnamPro-Bold.ttf",
+    "resource/fonts/BeVietnamPro-Medium.ttf",
+    "uv.lock"
+  ]
+}

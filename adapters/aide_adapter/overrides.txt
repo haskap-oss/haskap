@@ -1,0 +1,3 @@
+# adapters/aide_adapter/overrides.txt
+# Purpose: Dependencies published only as source, left out (see requirements.in).
+# Used by: requirements.in's compile command.

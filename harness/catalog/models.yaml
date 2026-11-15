@@ -95,6 +95,11 @@ sources:
   zai-plans: "https://docs.z.ai/devpack/overview (read 2026-10-11): 'All plans support GLM-5.3, GLM-5.3-Flash'; Lite/Pro/Max credit limits"
   kimi-code-plans: "https://www.kimi.com/code/docs/en/kimi-code/models.html and /membership.html (read 2026-10-11); https://www.kimi.com/en/help/membership/membership-overview and https://www.kimi.ai/help/membership/membership-overview (read 2026-10-11)"
   haskap-proxy: "Haskap's egress proxy (harness.runtime.proxy): every API request passes it, is counted against the run's request limit before it is sent, and carries the provider's own output-limit field"
+  openai-compatible-servers: "llama.cpp's server (tools/server/README.md: '/v1/chat/completions', '/v1/models', '--api-key'), Ollama (docs/openai.md: 'Ollama provides compatibility with parts of the OpenAI API', /v1/chat/completions and /v1/models) and vLLM (docs/serving/openai_compatible_server.md: '--api-key', /v1/chat/completions, /v1/models) (read 2026-11-15): each serves Chat Completions and a model list at an address the person runs, a key only when started with one"
+  fal-docs: "https://fal.ai/docs/model-endpoints/queue (queue submit, status, result and cancel; 'These URLs use only the owner and the app'), https://fal.ai/docs/documentation/model-apis/common-parameters ('X-Fal-Billable-Units: Billing units charged for this request'), https://fal.ai/docs/documentation/model-apis/pricing ('Server errors are never billed') (read 2026-11-13)"
+  replicate-docs: "https://replicate.com/docs/reference/http (predictions, status values, metrics.predict_time, urls.get and urls.cancel), https://replicate.com/docs/topics/billing ('Failed runs of public or official models aren't charged') (read 2026-11-13)"
+  elevenlabs-docs: "https://elevenlabs.io/docs/api-reference/introduction (xi-api-key; the character-cost response header), /docs/api-reference/text-to-speech, /sound-generation, /music, /text-to-dialogue, https://elevenlabs.io/pricing/api ('API usage is billed in US dollars, not credits') (read 2026-11-13)"
+  haskap-media-proxy: "Haskap's media proxy (harness.runtime.media_proxy): every media request passes Haskap's proxy, is priced from the pinned media price table and reserved against the run's spending limit before it is sent; a job's price is held from submission until it completes"
 # Membership tiers by connection, each ladder lowest first, as the provider
 # names them (the account's tier is the name Kimi's userinfo gives,
 # `userLevelName`, matched whole-word and case-insensitively). Kimi Code
@@ -308,6 +313,28 @@ routes:
     # second is the race of the interrupt sent at that request's usage report.
     request_bound: {kind: best_effort, overshoot: 2, by: "Haskap interrupts the Codex turn once its bound is reached; Codex has no request-limit setting (0.160.0: none in its configuration)"}
     sources: [codex-bundled, codex-config, codex-plans, codex-billing]
+  local:
+    # A model server the person runs (llama.cpp's server, Ollama, vLLM), set up in Settings
+    # with its address and model names (harness.providers.local_models). Priced at $0 (it
+    # bills nobody); every request still passes Haskap's proxy and its request, token and
+    # context limits.
+    billing: pay_as_you_go
+    overage: "none: your own server bills nobody; Haskap prices its requests at $0 and still counts each one against the run's request and token limits"
+    # A server of your own serves models of several families: each model's family is its
+    # own, read from its name (harness.providers.local_models.family), never the server's.
+    family: ''
+    runtime: haskap
+    images: ""
+    modes: {interactive: eligible, unattended: eligible}
+    compaction:
+      native: "none of its own on a request; Haskap condenses an agent's history on the API route (harness.review.masking)"
+      threshold: documented
+      controls:
+        - {setting: "Haskap's condenser (masking window per model)", documented: true, effective: true,
+           does: "Haskap's own: condenses before the model's window"}
+    output: {setting: max_tokens, kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy counts each request and refuses one past the run's limit before it is sent"}
+    sources: [openai-compatible-servers, haskap-proxy]
   kimi:
     billing: pay_as_you_go
     overage: "per token; Haskap admits a request only within the API spending limit approved for it"
@@ -371,6 +398,43 @@ routes:
     output: {setting: max_tokens, kind: hard, documented: true}
     request_bound: {kind: hard, overshoot: 0, by: "Haskap's egress proxy"}
     sources: [zai]
+  # Media services (harness.providers.media): no model a role can be given, no
+  # conversation, no output tokens. Each request is priced per image, megapixel,
+  # second of video, character or minute of audio (config/media_prices.yaml).
+  # The family is the service's own: a media service's output is never a review.
+  fal:
+    billing: pay_as_you_go
+    overage: "per image, megapixel or second of video to the fal.ai balance; Haskap admits a request only within the API spending limit approved for it"
+    family: fal
+    runtime: haskap
+    images: ""
+    modes: {interactive: eligible, unattended: eligible}
+    compaction: {native: "none: a media request carries no conversation", threshold: absent}
+    output: {setting: "the request's own size, count and duration, priced before it is sent", kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's proxy reserves each media request's worst case before it is sent and refuses one past the run's limit"}
+    sources: [fal-docs, haskap-media-proxy]
+  replicate:
+    billing: pay_as_you_go
+    overage: "per output or per second of hardware to the Replicate account; Haskap admits a request only within the API spending limit approved for it"
+    family: replicate
+    runtime: haskap
+    images: ""
+    modes: {interactive: eligible, unattended: eligible}
+    compaction: {native: "none: a media request carries no conversation", threshold: absent}
+    output: {setting: "the request's own count and duration, priced before it is sent", kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's proxy reserves each prediction's worst case before it is sent and refuses one past the run's limit"}
+    sources: [replicate-docs, haskap-media-proxy]
+  elevenlabs:
+    billing: pay_as_you_go
+    overage: "per character or minute of audio, in US dollars; Haskap admits a request only within the API spending limit approved for it"
+    family: elevenlabs
+    runtime: haskap
+    images: ""
+    modes: {interactive: eligible, unattended: eligible}
+    compaction: {native: "none: a media request carries no conversation", threshold: absent}
+    output: {setting: "the request's own text and duration, priced before it is sent", kind: hard, documented: true}
+    request_bound: {kind: hard, overshoot: 0, by: "Haskap's proxy reserves each media request's cost before it is sent and refuses one past the run's limit"}
+    sources: [elevenlabs-docs, haskap-media-proxy]
 models:
   # Anthropic: the same ids on the Anthropic API and, through the pinned Claude
   # Code 2.1.296, on a Claude subscription. "All current models support text

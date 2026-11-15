@@ -1,0 +1,112 @@
+# adapters/d2_adapter/manifest.yaml
+# D2: renders diagrams written in the D2 language to SVG and PNG, run as itself from its own
+# pinned release build, offline. It calls no model: a diagram drawn from a description is an
+# agent step that writes the D2 source, followed by this entry.
+schema: 1
+id: d2
+name: D2
+summary: >-
+  Terrastruct's declarative diagram language and renderer: it lays out the boxes, shapes,
+  connections, containers, tables, sequence diagrams and class diagrams a D2 source
+  describes (with its own dagre or ELK layout engine) and draws them as SVG and PNG, with
+  its own fonts and themes. It reaches only D2's own icon library: a diagram that names an
+  image elsewhere on the web is not drawn.
+outcome: Draw me a diagram
+kind: own-client
+upstream:
+  repo: https://github.com/d2lang/d2
+  commit: d5a51743b6d5c00f1ec6f8340003f5d5a6ba4eda
+  tag: v0.9.0
+  licence: MPL-2.0
+  licence_files: [LICENSE.txt]
+  authors: Terrastruct, Inc. and the D2 contributors
+source:
+  # The program's source (its Go packages, go.mod and go.sum, licence and third-party
+  # notices); its end-to-end test suites, test data folders at the top and docs (76 MB)
+  # are left out.
+  path: upstream/d2
+install:
+  method: release
+  # The project's own builds (statically linked Go on Linux), each sha256 equal to the
+  # digest GitHub records for the release asset and checked again here when pinned. Each
+  # archive's one top folder (d2-v0.9.0) is left out.
+  release:
+    linux-x64:
+      url: https://github.com/d2lang/d2/releases/download/v0.9.0/d2-v0.9.0-linux-amd64.tar.gz
+      sha256: 5669ddc46b99e942cc96078f4a4e36d5e62103348f4c05179ede27802fdd87a9
+      unpack: tar.gz
+      strip: 1
+    linux-arm64:
+      url: https://github.com/d2lang/d2/releases/download/v0.9.0/d2-v0.9.0-linux-arm64.tar.gz
+      sha256: ac2c028697199479acb321db1e3d68caee9f2ba492ed73caa3cd13f3829bf913
+      unpack: tar.gz
+      strip: 1
+    darwin-x64:
+      url: https://github.com/d2lang/d2/releases/download/v0.9.0/d2-v0.9.0-macos-amd64.tar.gz
+      sha256: cad39576a480d6bb02ea142fef1726647914b0d2da51ccc9b30b660a2b1babf0
+      unpack: tar.gz
+      strip: 1
+    darwin-arm64:
+      url: https://github.com/d2lang/d2/releases/download/v0.9.0/d2-v0.9.0-macos-arm64.tar.gz
+      sha256: eaf6c0c143e56dd9fa97bfb6df25ea9c1ebce40245f056a0768cf1a6c15d3064
+      unpack: tar.gz
+      strip: 1
+  program: bin/d2
+entry_points:
+  - id: render
+    summary: Draws every D2 source it is given as SVG and PNG.
+    # d2 draws one picture per run: the adapter's program runs it per source and format.
+    argv: [python3, -I, shim/haskap_d2_render.py]
+    inputs:
+      # The task: when no D2 file is given, the ```d2 blocks it holds are drawn.
+      - {name: task, kind: task, required: false}
+      # A folder of D2 sources (*.d2); without it, the D2 files in its workspace.
+      - {name: sources, kind: files, required: false}
+    outputs:
+      # Pictures, checked as every result is (the file is what it says, a reviewer from
+      # another model family).
+      - {name: svg, kind: image, glob: "diagrams/**/*.svg"}
+      - {name: png, kind: image, glob: "diagrams/**/*.png"}
+      # Each source: drawn or not, its pictures, and D2's own words when it was not.
+      - {name: summary, kind: data, glob: render.json}
+    timeout_s: 900
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+  # D2's own icon library, which its diagrams name by URL and d2 fetches to bundle them into
+  # the picture, on 443 through Haskap's way out. An image at any other host is refused and
+  # recorded, and its diagram is not drawn.
+  hosts:
+    - icons.terrastruct.com
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands: it reads D2 sources and writes pictures, nothing else.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the given D2 sources read-only and writes only its pictures; calls no model, reaches only D2's icon library and runs no command of its own.
+tests:
+  offline: [tests/entries/test_d2_adapter.py]

@@ -102,7 +102,7 @@ OLD_AGENT = {"schema": 1, "id": "ca-0123456789", "name": "Old experimenter", "ba
 #   list comes before the row in the document and on screen, and whether the list's panels follow it.
 def _tabs_place(label: str, bar: str) -> str:
     return f"""const t = document.querySelector('[role=tablist][aria-label={label}]'), b = document.querySelector({json.dumps(bar)});
-        const stops = [...document.querySelectorAll('[role=tablist][aria-label={label}] [role=tab][tabindex="0"], ' + {json.dumps(bar)} + ' :is(button, input, select):not([disabled])')];
+        const stops = [...document.querySelectorAll('[role=tablist][aria-label={label}] [role=tab][tabindex="0"], ' + {json.dumps(bar)} + ' :is(button, input, select):not([disabled]):not([hidden])')];
         const panels = [...t.querySelectorAll('[role=tab]')].map(x => document.getElementById(x.getAttribute('aria-controls')));
         return {{stops: stops.map(x => x.id),
                  before: !!(t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -281,6 +281,7 @@ def test_built_in_agents_come_first_and_what_is_made_lands_in_my_agents(journey,
     for place in (agents_place, workflows_place):
         assert place["before"] and place["above"] and place["panelsAfter"], (agents_place, workflows_place)
     assert agents_place["stops"][:3] == ["agents-tab-builtin", "agent-create", "agent-import"], agents_place
+    # (Create category, after Import, is offered on My workflows only: hidden here.)
     assert workflows_place["stops"][0] == "wf-tab-builtin" and workflows_place["stops"][-2:] == [
         "workflow-create", "workflow-import"], workflows_place
     assert notice_after, "the setup notice stays with the actions row, below the tabs"
@@ -368,13 +369,17 @@ def test_a_workflow_of_your_agents_runs_from_my_workflows(journey, tmp_path):
         _fits(page, "workflows-mine-agent-steps", (f"#mywf-use-{wid}",))
         page.click(f"#mywf-use-{wid}")
         page.js("await until(() => location.hash === '' && document.getElementById('new-task-workflow'), 30000); return 1")
-        page.js("const i = document.getElementById('input');"
-                " i.value = 'Pagination drops the last partial page in total_pages.';"
-                " document.getElementById('send').click();"
-                " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000);"
-                " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 30000);"
-                " i.value = 'No pages; raise ValueError.'; document.getElementById('send').click();"
-                " await until(() => document.getElementById('plan-details'), 90000); return 1", timeout=240)
+        # The earlier Task Planner plans for the chosen workflow, reached on purpose through its own
+        # routes (the conversation box now sends to the Task Planner of the catalog, where the
+        # workflow is the plan's starting point: tests/ui/test_planner_everywhere.py).
+        from tests.support import earlier_planner
+
+        sid = earlier_planner.start(page, "Pagination drops the last partial page in total_pages.",
+                                    timeout=240)
+        page.js("await until(() => document.body.textContent.includes('return 0 or 1?'), 90000);"
+                " await until(() => !(sessionData.get(view.id) || {}).in_flight, 30000); return 1", timeout=240)
+        earlier_planner.say(page, sid, "No pages; raise ValueError.")
+        page.js("await until(() => document.getElementById('plan-details'), 90000); return 1", timeout=240)
         card = page.js("return document.getElementById('plan-details').closest('.plan-card').innerText")
         # The saved workflow is started through the server's own routes (its parameters, the
         # workflow check, Start), as journey B does: the Task Planner does not propose a

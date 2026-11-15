@@ -1,0 +1,212 @@
+# adapters/godot_ai_adapter/shim/serve.py
+# Purpose: The MCP server command Godot AI gives its host agent, run inside the host's jail in
+#   the host's working copy (the Godot project). Puts Godot AI's editor plugin, copied
+#   unmodified from the pinned source, at addons/godot_ai and enables it in project.godot
+#   (writing a minimal project when there is none); starts Godot AI's own server from the
+#   pinned source as an external, loopback-only HTTP backend (its documented
+#   `godot-ai --transport streamable-http`), which publishes its private capability record;
+#   starts the pinned Godot editor on the run's virtual display, whose plugin finds that
+#   record, adopts the running server and connects to it over its authenticated WebSocket;
+#   waits until that connection is up; then runs Godot AI's own stdio bridge
+#   (`godot-ai attach`), which adopts the same server, unmodified, for the host. The editor
+#   and the server are stopped when the bridge ends.
+# Used by: adapters/godot_ai_adapter/manifest.yaml (pack.mcp.godot), started by Claude Code
+#   or Codex from the MCP settings their runners write. Run with the pack's own environment's
+#   Python and -I; standard library only until the bridge is imported.
+#
+#   serve.py GODOT SOURCE
+#
+# How the pieces find each other, by Godot AI's documented settings only: the default ports
+# (HTTP 8000, editor WebSocket 9500: Editor Settings godot_ai/http_port and godot_ai/ws_port,
+# left at their defaults), on the jail's own loopback; and the capability record in
+# $GODOT_AI_CAPABILITY_DIR (documented in docs/plugin-architecture.md), which the server, the
+# editor plugin and the bridge all read: a private folder (0700) in the jail's own fresh /tmp
+# (harness.runtime.jail), because Godot AI refuses a record any of whose folders another
+# account could write, and the run's own folders are group-writable under the usual umask.
+# Its bridge's lock folder ($GODOT_AI_RUNTIME_DIR, also documented) is beside it.
+# Its telemetry is off by its documented variables (GODOT_AI_DISABLE_TELEMETRY and
+# DISABLE_TELEMETRY, set by the manifest); the jail has no network either way.
+# Godot's and the server's output go to godot-editor.log and godot-ai-server.log in $TMPDIR
+# (the run's scratch): stdout is the MCP protocol and must carry nothing else.
+
+from __future__ import annotations
+
+import atexit
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HTTP_PORT = 8000
+# The jail's own /tmp (a fresh tmpfs only this run sees).
+PRIVATE = Path("/tmp/godot-ai")
+WS_PORT = 9500
+START_TIMEOUT = 90.0
+PLUGIN = "res://addons/godot_ai/plugin.cfg"
+# A project for a working copy that has none: Godot 4's format, the compatibility renderer
+# (OpenGL, which the virtual display's software rendering draws), the plugin enabled.
+NEW_PROJECT = f"""; Engine configuration file.
+; Written by Haskap for Godot AI: edit it in Godot or by hand.
+
+config_version=5
+
+[application]
+
+config/name="Game"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[editor_plugins]
+
+enabled=PackedStringArray("{PLUGIN}")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+"""
+
+
+# Puts the pinned plugin at ``project``/addons/godot_ai (replacing what is there) and makes
+# sure project.godot enables it, writing a minimal project when there is none.
+def prepare_project(project: Path, source: Path) -> None:
+    addon = project / "addons" / "godot_ai"
+    if addon.is_symlink() or addon.is_file():
+        addon.unlink()
+    elif addon.exists():
+        shutil.rmtree(addon)
+    addon.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source / "plugin" / "addons" / "godot_ai", addon)
+    # Writable, as Godot's own import would leave it (the source is bound read-only).
+    for p in (addon, *addon.rglob("*")):
+        p.chmod(p.stat().st_mode | 0o200)
+    config = project / "project.godot"
+    if not config.is_file():
+        config.write_text(NEW_PROJECT, encoding="utf-8")
+        return
+    config.write_text(enable_plugin(config.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+# Returns: Project settings ``text`` with the plugin in [editor_plugins] enabled (unchanged
+#   when it is there already).
+def enable_plugin(text: str) -> str:
+    if PLUGIN in text:
+        return text
+    m = re.search(r"^enabled=PackedStringArray\((.*)\)[ \t]*$", text, re.MULTILINE)
+    section = re.search(r"^\[editor_plugins\][ \t]*$", text, re.MULTILINE)
+    if m and section and m.start() > section.start():
+        inner = m.group(1).strip()
+        items = f'{inner}, "{PLUGIN}"' if inner else f'"{PLUGIN}"'
+        return text[:m.start()] + f"enabled=PackedStringArray({items})" + text[m.end():]
+    if section:
+        at = section.end()
+        return text[:at] + f'\n\nenabled=PackedStringArray("{PLUGIN}")' + text[at:]
+    return text.rstrip("\n") + f'\n\n[editor_plugins]\n\nenabled=PackedStringArray("{PLUGIN}")\n'
+
+
+# Returns: Whether something accepts connections on 127.0.0.1:``port``.
+def _answers(port: int) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+# Returns: Whether a TCP connection to local ``port`` is established (the editor's WebSocket
+#   to the server), from the jail's own /proc/net/tcp.
+def connected(port: int) -> bool:
+    want = f"{port:04X}"
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            cols = row.split()
+            # local address, remote address, state ("01" is ESTABLISHED).
+            if len(cols) > 3 and cols[3] == "01" and cols[1].endswith(":" + want):
+                return True
+    return False
+
+
+# Waits until ``ready()`` holds, ending the server when ``proc`` ends first or the time runs
+# out. Errors: SystemExit naming ``what`` and its log.
+def _wait(ready, proc: subprocess.Popen, what: str, log: Path) -> None:
+    deadline = time.monotonic() + START_TIMEOUT
+    while time.monotonic() < deadline:
+        if ready():
+            return
+        if proc.poll() is not None:
+            sys.exit(f"{what} ended before it was ready (see {log})")
+        time.sleep(0.25)
+    sys.exit(f"{what} was not ready within {START_TIMEOUT:.0f} s (see {log})")
+
+
+# Starts ``argv`` with its output in ``log``, stopped when this server ends.
+# Returns: The process.
+def _start(argv: list[str], log: Path, env: dict, cwd: Path) -> subprocess.Popen:
+    out = log.open("ab")
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                            env=env, cwd=str(cwd))
+    atexit.register(_stop, proc)
+    return proc
+
+
+# Stops ``proc``, then kills it if it lingers.
+def _stop(proc: subprocess.Popen) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+# Returns: The environment of the server and the editor: this one, with the server's source on
+#   the path (and nothing from the working directory), and the private folders of the
+#   capability record and the bridge's locks made under ``private``.
+def child_env(source: Path, private: Path = PRIVATE) -> dict:
+    env = dict(os.environ)
+    env.update(PYTHONPATH=str(source / "src"), PYTHONSAFEPATH="1", PYTHONNOUSERSITE="1")
+    for var, name in (("GODOT_AI_CAPABILITY_DIR", "capabilities"),
+                      ("GODOT_AI_RUNTIME_DIR", "runtime")):
+        folder = private / name
+        for d in (private, folder):
+            d.mkdir(exist_ok=True, mode=0o700)
+            d.chmod(0o700)
+        env[var] = str(folder)
+    return env
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        sys.exit("usage: serve.py GODOT SOURCE")
+    godot, source = argv[0], Path(argv[1])
+    project = Path.cwd()
+    scratch = Path(os.environ.get("TMPDIR") or "/tmp")
+    prepare_project(project, source)
+    env = child_env(source)
+    os.environ.update({k: env[k] for k in ("GODOT_AI_CAPABILITY_DIR", "GODOT_AI_RUNTIME_DIR")})
+    server_log, editor_log = scratch / "godot-ai-server.log", scratch / "godot-editor.log"
+    server = _start([sys.executable, "-m", "godot_ai", "--transport", "streamable-http",
+                     "--port", str(HTTP_PORT), "--ws-port", str(WS_PORT)],
+                    server_log, env, scratch)
+    _wait(lambda: _answers(HTTP_PORT) and _answers(WS_PORT), server, "Godot AI's server",
+          server_log)
+    editor = _start([godot, "--editor", "--path", str(project), "--rendering-driver", "opengl3",
+                     "--audio-driver", "Dummy"], editor_log, env, project)
+    _wait(lambda: connected(WS_PORT), editor, "Godot's editor (with Godot AI)", editor_log)
+    sys.path.insert(0, str(source / "src"))
+    from godot_ai import main as godot_ai
+
+    godot_ai(["attach", "--port", str(HTTP_PORT), "--ws-port", str(WS_PORT),
+              "--disable-telemetry"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

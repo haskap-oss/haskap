@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/boxed/mutmut",
+  "commit": "41353df71526c8309e77521b9342a539dd434479",
+  "tag": "3.8.1",
+  "licence": "BSD-3-Clause",
+  "imported": "2026-11-15",
+  "tree_sha256": "1b23f59550319e54268af263b3dfb7d6a1d97cbcb768994564885c8df70f5031",
+  "paths": [
+    "AUTHORS.rst",
+    "LICENSE",
+    "README.rst",
+    "docs",
+    "pyproject.toml",
+    "src"
+  ]
+}

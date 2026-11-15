@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine, sandbox
+from tests.support import earlier_planner
 from tests.support.browser import CHROME
 from tests.support.claude_fixture import toolchains_root
 from tests.support.plan_standin import needs_codex
@@ -165,11 +166,10 @@ def _plan_profiles(journey, *, backup: bool):
 # opens the setup page with one builder.
 def _describe_and_set_up(page):
     page.js("const i = document.getElementById('input');"
-            " i.value = 'Pagination drops the last partial page in total_pages.';"
-            " document.getElementById('send').click();"
+            f" {earlier_planner.start_js('Pagination drops the last partial page in total_pages.')}"
             " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000);"
-            " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 30000);"
-            " i.value = 'No pages; raise ValueError.'; document.getElementById('send').click();"
+            f" {earlier_planner.IDLE}"
+            f" {earlier_planner.say_js('No pages; raise ValueError.')}"
             " (await until(() => document.getElementById('plan-details'), 90000)).click();"
             " await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])')); return 1")
     # One builder, on the model its saved profile holds.

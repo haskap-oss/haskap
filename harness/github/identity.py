@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from harness.github.publish import PublishRefused
+from harness.github.publishing import PublishRefused
 from harness.runtime import host_git
 
 # Where a commit's author email comes from (resolve()'s "source"), as the Approve tab

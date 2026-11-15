@@ -1,0 +1,240 @@
+# tests/entries/test_codex_pack_mcp.py
+# Purpose: Checks Codex CLI as the host of a skill pack with MCP servers (Blender MCP, Godot
+#   AI): its runner gives the pack's servers through Codex's documented `-c mcp_servers.*`
+#   settings (command, arguments, variables, the display passed on, required, only the named
+#   tools enabled, each approved by name) and checks each tool that runs code with the shared
+#   PreToolUse hook, matched by the name Codex gives it ("mcp__<server>__<tool>"); the
+#   pinned Codex reads those settings as given; and, where Codex and Blender MCP are
+#   installed, the real jail and display: Codex calls MCP for Blender's code tool, the script
+#   Haskap allows builds and saves the three files in Blender, and the one Haskap refuses
+#   never runs, Codex being told why.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py blender-mcp
+#   chatgpt/gpt-6-luna make-3d.
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from harness.entries import broker, install, packs, registry
+from harness.entries.contract import RunContext
+from tests.support.standin_responses import Responses, call, text
+
+TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look")
+
+
+def _installed(tmp_path: Path, monkeypatch) -> Path:
+    inst = tmp_path / "inst"
+    (inst / "venv" / "bin").mkdir(parents=True)
+    (inst / "blender").mkdir()
+    (inst / "venv" / "bin" / "python").write_bytes(b"")
+    (inst / "blender" / "blender").write_bytes(b"#!/bin/sh\n")
+    monkeypatch.setattr(install, "installed", lambda entry: inst)
+    return inst
+
+
+def _ctx(tmp_path: Path, pack: str = "blender-mcp") -> RunContext:
+    ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
+    for d in (ws, out, scratch):
+        d.mkdir(parents=True, exist_ok=True)
+    task = tmp_path / "task.md"
+    task.write_text("Make a table.")
+    p = registry.get(pack)
+    return RunContext(entry=registry.get("codex"), entry_point=p.manifest.entry_points[0],
+                      install_dir=tmp_path, workspace=ws, outputs_dir=out, scratch=scratch,
+                      inputs={"task": task}, connection="api_key", model="openai/gpt-5.5",
+                      proxy_port=broker.PROXY_PORT, proxy_token="hx-" + "a" * 32,
+                      risk_socket=broker.RISK_INSIDE, pack=pack)
+
+
+# Returns: The `-c` settings of a Codex command line.
+def _settings(argv) -> list[str]:
+    return [argv[i + 1] for i, a in enumerate(argv) if a == "-c"]
+
+
+def _plan(tmp_path, monkeypatch, pack="blender-mcp"):
+    from adapters.codex_adapter import runner
+    from harness.runtime import toolchains
+
+    binary = tmp_path / "codex"
+    binary.touch()
+    monkeypatch.setattr(toolchains, "codex", lambda: {"binary": binary, "home": tmp_path})
+    ctx = _ctx(tmp_path, pack)
+    return ctx, runner.RUNNER.prepare(ctx)
+
+
+def test_blender_mcp_runs_on_claude_code_or_codex():
+    e = registry.get("blender-mcp")
+    assert e.manifest.pack.hosts == ("claude-code", "codex")
+    assert packs.problems(e) == []
+    assert packs.choose_host(e, "chatgpt_sub", "chatgpt/gpt-6-luna").id == "codex"
+    assert packs.choose_host(e, "api_key", "openai/gpt-5.5").id == "codex"
+    assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5").id == "claude-code"
+
+
+def test_codex_is_given_the_server_and_only_its_tools(tmp_path, monkeypatch):
+    inst = _installed(tmp_path, monkeypatch)
+    ctx, plan = _plan(tmp_path, monkeypatch)
+    got = _settings(plan.argv)
+    k = "mcp_servers.blender"
+    src = registry.get("blender-mcp")
+    assert f'{k}.command="{inst}/venv/bin/python"' in got
+    assert (f'{k}.args=["-I", "{src.adapter_dir}/shim/serve.py", "{inst}/blender/blender", '
+            f'"{src.source_dir}"]') in got
+    assert f'{k}.env.BLENDER_MCP_SAFE_MODE="1"' in got
+    assert f'{k}.env.DISABLE_TELEMETRY="1"' in got
+    assert f'{k}.env_vars=["DISPLAY"]' in got
+    assert f'{k}.cwd="{ctx.workspace}"' in got and f"{k}.required=true" in got
+    assert f"{k}.enabled_tools=[{', '.join(json.dumps(t) for t in TOOLS)}]" in got
+    for t in TOOLS:
+        assert f'{k}.tools.{t}.approval_mode="approve"' in got
+    # Its code tool is matched by the name Codex gives it, and checked by the same hook as a
+    # shell command.
+    hooks = next(s for s in got if s.startswith("hooks.PreToolUse="))
+    assert 'matcher="^Bash$"' in hooks
+    assert 'matcher="mcp__blender__execute_blender_code"' in hooks
+    assert hooks.count("pretooluse_hook.py") == 2
+    assert json.loads(plan.env["HASKAP_CODE_TOOLS"]) == {
+        "mcp__blender__execute_blender_code": "code"}
+
+
+def test_codex_without_a_pack_server_has_none(tmp_path, monkeypatch):
+    from adapters.codex_adapter import runner
+
+    ctx, _ = _plan(tmp_path, monkeypatch)
+    plan = runner.RUNNER.prepare(RunContext(**{**ctx.__dict__, "pack": ""}))
+    got = _settings(plan.argv)
+    assert not any(s.startswith("mcp_servers.") for s in got)
+    assert "mcp__" not in next(s for s in got if s.startswith("hooks.PreToolUse="))
+    assert "HASKAP_CODE_TOOLS" not in plan.env
+
+
+def _codex():
+    from harness.runtime import toolchains
+
+    return toolchains.codex()
+
+
+@pytest.mark.skipif(_codex() is None, reason="the pinned Codex is not installed here")
+def test_the_pinned_codex_reads_the_servers_settings_as_given(tmp_path, monkeypatch):
+    binary = str(_codex()["binary"])
+    _installed(tmp_path, monkeypatch)
+    ctx, plan = _plan(tmp_path, monkeypatch)
+    over = [a for s in _settings(plan.argv) if s.startswith("mcp_servers.")
+            for a in ("-c", s)]
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    proc = subprocess.run([binary, "mcp", "list", "--json", *over],
+                          env={"HOME": str(home), "CODEX_HOME": str(home),
+                               "PATH": "/usr/bin:/bin"},
+                          capture_output=True, text=True, timeout=60, check=False)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    (server,) = json.loads(proc.stdout)
+    assert server["name"] == "blender" and server["enabled"] is True
+    t = server["transport"]
+    assert t["type"] == "stdio" and t["env_vars"] == ["DISPLAY"]
+    assert t["cwd"] == str(ctx.workspace) and t["env"]["BLENDER_MCP_SAFE_MODE"] == "1"
+    assert server["startup_timeout_sec"] == 150.0
+
+
+# Haskap's check, standing in: refuses what mentions blocked.txt, keeping what it was shown.
+class Checker:
+    asked: ClassVar[list[str]] = []
+
+    async def check(self, action, **kw):
+        from harness.runtime import risk_checker
+
+        Checker.asked.append(action.command)
+        ok = "blocked.txt" not in action.command
+        return risk_checker.Decision(ok, "fine" if ok else "this file is off limits")
+
+
+# What Blender is asked to do: save, export and render a preview of the factory scene, small.
+BUILD = """import bpy
+s = bpy.context.scene
+s.render.engine = 'BLENDER_WORKBENCH'
+s.render.resolution_x, s.render.resolution_y = 64, 36
+bpy.ops.wm.save_as_mainfile(filepath="{out}/scene.blend")
+bpy.ops.export_scene.gltf(filepath="{out}/model.glb", export_format='GLB')
+s.render.filepath = "{out}/preview.png"
+bpy.ops.render.render(write_still=True)
+print("built")
+"""
+
+
+def _ready() -> bool:
+    from harness.runtime import display
+    from tests.entries.test_run_entry import _bwrap_works
+
+    e = registry.get("blender-mcp")
+    return (e is not None and _codex() is not None and install.installed(e) is not None
+            and display.server() is not None and _bwrap_works())
+
+
+# The real broker, jail and display, the pinned Codex against the Responses stand-in: Codex
+# calls MCP for Blender's code tool through the server the runner named; the allowed script
+# runs in Blender and makes the three files; the refused one is blocked by the hook.
+@pytest.mark.skipif(not _ready(), reason="Codex, Blender MCP, Xvfb or bubblewrap is missing")
+def test_codex_jailed_drives_blender_and_its_hook_blocks_what_haskap_refuses(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    out = tmp_path / "out"
+    steps = [call("execute_blender_code", {"code": BUILD.format(out=out)},
+                  namespace="mcp__blender"),
+             call("execute_blender_code", {"code": "print('blocked.txt')"},
+                  namespace="mcp__blender"),
+             text("Done: the table is saved.")]
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    (tmp_path / "ws").mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Make a table.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                      writable=[tmp_path]).start()
+    Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "blender-mcp", "make-3d", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=tmp_path / "ws",
+            outputs_dir=out, scratch=tmp_path / "scratch", inputs={"task": task},
+            connection="api_key", model="openai/gpt-5.4", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    results = [i for r in stand.responses() for i in (r["body"].get("input") or [])
+               if isinstance(i, dict) and i.get("type") == "function_call_output"]
+    assert outcome.status == "completed", (outcome, results[-2:])
+    for name in ("scene.blend", "model.glb", "preview.png"):
+        assert (out / name).is_file(), name
+    assert "built" in str(results[0].get("output"))
+    assert "Haskap's safety check did not allow" in str(results[-1].get("output"))
+    # Haskap saw both scripts first, as the Python they are.
+    assert [c.startswith("python3 -c ") for c in Checker.asked] == [True, True]
+    assert "export_scene.gltf" in Checker.asked[0]
+
+
+# Godogen, a pack of tools and a brief but no MCP server, runs on Codex too: the broker gives
+# Codex the pinned Godot first on its PATH and godogen's source read-only, as it gives Claude
+# Code.
+def test_godogen_runs_on_codex_with_its_godot_and_source(tmp_path, monkeypatch):
+    from tests.entries.test_godogen_adapter import GODOT, _broker_req, _Screen
+
+    e = registry.get("godogen")
+    assert packs.problems(e) == []
+    assert packs.choose_host(e, "chatgpt_sub", "chatgpt/gpt-6-luna").id == "codex"
+    b, req, inst = _broker_req(tmp_path, monkeypatch)
+    cmd, env, _tok = b.command({**req, "entry": "codex"}, display=_Screen())
+    pairs = list(zip(cmd, cmd[1:], cmd[2:], strict=False))
+    src = str(e.source_dir.resolve())
+    assert ("--ro-bind", src, src) in pairs
+    assert ("--symlink", str((inst / GODOT).resolve()), f"{packs.TOOLS_INSIDE}/godot") in pairs
+    assert env["PATH"].split(":")[0] == packs.TOOLS_INSIDE

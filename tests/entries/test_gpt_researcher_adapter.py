@@ -1,0 +1,211 @@
+# tests/entries/test_gpt_researcher_adapter.py
+# Purpose: Runs the real, pinned GPT Researcher through its adapter in its own bubblewrap
+#   jail, against a scripted model reached only through Haskap's relay with the run's grant
+#   token: it researches a question from one given document (its local-documents mode when
+#   the run has no search connection, no embeddings) and writes a Markdown report that cites
+#   the document. Also
+#   checks its manifest, its retriever plugin and that its upstream copy is the pinned
+#   commit unchanged.
+# Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where the
+#   entry is not installed (test mode hides the toolchains folder) or bubblewrap cannot
+#   start a sandbox.
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from harness.entries import broker, install, registry, support
+from harness.entries import run as entry_run
+from harness.runtime import proxy, risk_checker
+
+DOCUMENT = ("# Haskap berries\n\nThe haskap (Lonicera caerulea) is a blue honeysuckle berry. "
+            "It is hardy to about -46 C and ripens in early summer, before strawberries.\n")
+REPORT = ("# Haskap hardiness\n\nThe haskap is hardy to about -46 C ([notes.txt](notes.txt)).\n\n"
+          "## References\n\n- notes.txt\n")
+
+
+# Returns: What the scripted model answers to a request whose prompt is ``prompt``: the
+#   agent choice, the research plan, the report's title, or the report.
+def answer_for(prompt: str) -> str:
+    if "agent_role_prompt" in prompt:
+        return json.dumps({"server": "Research Agent",
+                           "agent_role_prompt": "You are a careful research assistant."})
+    if "librarian" in prompt.lower():
+        return "Haskap hardiness"
+    if "search queries" in prompt.lower() or "list of strings" in prompt.lower():
+        return json.dumps(["haskap cold hardiness"])
+    return REPORT
+
+
+class ScriptedModel(BaseHTTPRequestHandler):
+    seen: ClassVar[list[dict]] = []
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        ScriptedModel.seen.append({"path": self.path, "auth": self.headers.get("Authorization"),
+                                   "body": body})
+        prompt = json.dumps([body.get("system"), body.get("messages")])
+        text = answer_for(prompt)
+        n = len(ScriptedModel.seen)
+        usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        if self.path.startswith("/v1/messages"):
+            out, ctype = messages_reply(body, text, n)
+        elif body.get("stream"):
+            chunks = [{"id": f"c{n}", "object": "chat.completion.chunk", "created": 0,
+                       "model": body.get("model", "m"),
+                       "choices": [{"index": 0, "delta": {"role": "assistant", "content": text},
+                                    "finish_reason": None}]},
+                      {"id": f"c{n}", "object": "chat.completion.chunk", "created": 0,
+                       "model": body.get("model", "m"),
+                       "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                      {"id": f"c{n}", "object": "chat.completion.chunk", "created": 0,
+                       "model": body.get("model", "m"), "choices": [], "usage": usage}]
+            out = b"".join(b"data: " + json.dumps(c).encode() + b"\n\n" for c in chunks)
+            out += b"data: [DONE]\n\n"
+            ctype = "text/event-stream"
+        else:
+            out = json.dumps({
+                "id": f"chatcmpl-{n}", "object": "chat.completion", "created": 0,
+                "model": body.get("model", "m"),
+                "choices": [{"index": 0, "finish_reason": "stop",
+                             "message": {"role": "assistant", "content": text}}],
+                "usage": usage}).encode()
+            ctype = "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+# Returns: (the body, its content type) of an Anthropic Messages answer of ``text``,
+#   whole or streamed as the request asks.
+def messages_reply(body: dict, text: str, n: int) -> tuple[bytes, str]:
+    usage = {"input_tokens": 10, "output_tokens": 5}
+    msg = {"id": f"msg_{n}", "type": "message", "role": "assistant",
+           "model": body.get("model", "m"), "stop_reason": "end_turn", "stop_sequence": None}
+    if not body.get("stream"):
+        return json.dumps({**msg, "content": [{"type": "text", "text": text}],
+                           "usage": usage}).encode(), "application/json"
+    events = [
+        ("message_start", {"type": "message_start",
+                           "message": {**msg, "content": [], "stop_reason": None,
+                                       "usage": {"input_tokens": 10, "output_tokens": 0}}}),
+        ("content_block_start", {"type": "content_block_start", "index": 0,
+                                 "content_block": {"type": "text", "text": ""}}),
+        ("content_block_delta", {"type": "content_block_delta", "index": 0,
+                                 "delta": {"type": "text_delta", "text": text}}),
+        ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+        ("message_delta", {"type": "message_delta",
+                           "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                           "usage": {"output_tokens": 5}}),
+        ("message_stop", {"type": "message_stop"}),
+    ]
+    return b"".join(f"event: {e}\ndata: {json.dumps(d)}\n\n".encode()
+                    for e, d in events), "text/event-stream"
+
+
+class Checker:
+    async def check(self, action, **kw):
+        return risk_checker.Decision(True, "fine")
+
+
+# Runs the research entry point over ``run_dir``/docs with the scripted model, as
+#   ``model`` on an API key of ``provider``.
+# Returns: (its Outcome, the requests the scripted model saw).
+def scenario(run_dir: Path, provider: str = "openai",
+             model: str = "openai/gpt-4.1-mini") -> tuple[entry_run.Outcome, list[dict]]:
+    ScriptedModel.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ptmp = Path(tempfile.mkdtemp(prefix="hxg-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
+    task = run_dir / "task.md"
+    task.write_text("How cold-hardy is the haskap berry?\n")
+    docs = run_dir / "docs"
+    docs.mkdir(exist_ok=True)
+    (docs / "notes.txt").write_text(DOCUMENT)
+    try:
+        outcome = entry_run.run_entry(
+            "gpt-researcher", "research", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider=provider,
+            workspace=run_dir / "ws", outputs_dir=run_dir / "out",
+            scratch=run_dir / "scratch", inputs={"task": task, "documents": docs},
+            connection="api_key", model=model, checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    return outcome, ScriptedModel.seen
+
+
+def test_its_manifest_and_upstream_copy():
+    e = registry.entries()["gpt-researcher"]
+    assert e.source_refusal() == ""
+    m = e.manifest
+    # Its searches go through Haskap's search service, under the run's search limit.
+    assert m.network.search == "haskap" and m.controls["search_cap"] == "run-limit"
+    assert m.controls["risky_commands"] == "no-commands"
+    assert [o.kind for o in m.entry_points[0].outputs] == ["report"]
+    # Every connection, a local model's server too (its client speaks Chat Completions).
+    for connection in ("api_key", "openrouter", "local", "claude_sub", "chatgpt_sub"):
+        assert support.refusal(m, connection) == "", connection
+
+
+def test_its_retriever_plugin_is_registered_and_searches_nothing():
+    shim = Path(registry.entries()["gpt-researcher"].adapter_dir) / "shim"
+    eps = (shim / "haskap_gptr_retriever-1.0.dist-info" / "entry_points.txt").read_text()
+    assert "[gpt_researcher.retrievers]" in eps
+    assert "haskap_none = haskap_gptr_retriever:NoWebSearch" in eps
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("haskap_gptr_retriever",
+                                                  shim / "haskap_gptr_retriever.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.NoWebSearch("anything").search(max_results=10) == []
+
+
+def _ready() -> bool:
+    from tests.entries.test_run_entry import _bwrap_works
+
+    e = registry.entries().get("gpt-researcher")
+    return e is not None and install.installed(e) is not None and _bwrap_works()
+
+
+@pytest.mark.skipif(not _ready(), reason="GPT Researcher is not installed here, or no sandbox")
+def test_it_runs_jailed_and_writes_a_cited_report_from_the_documents(tmp_path):
+    (tmp_path / "ws").mkdir()
+    outcome, seen = scenario(tmp_path)
+    assert outcome.status == "completed", outcome
+    report = next(o for o in outcome.outputs if o.name == "report")
+    assert report.kind == "report" and report.path.suffix == ".md"
+    text = report.path.read_text()
+    assert "notes.txt" in text and "-46 C" in text
+    # Only its model, only through the relay, only with the grant token.
+    assert seen and all(s["path"] == "/chat/completions" for s in seen)
+    assert all(s["auth"].startswith("Bearer hx-") for s in seen)
+    # It read the given document: its text reached the model.
+    assert any("Lonicera caerulea" in json.dumps(s["body"]) for s in seen)
+
+
+@pytest.mark.skipif(not _ready(), reason="GPT Researcher is not installed here, or no sandbox")
+def test_on_an_anthropic_key_it_speaks_messages_through_litellm(tmp_path):
+    (tmp_path / "ws").mkdir()
+    outcome, seen = scenario(tmp_path, "anthropic", "anthropic/claude-haiku-5-5")
+    assert outcome.status == "completed", outcome
+    assert seen and all(s["path"].startswith("/v1/messages") for s in seen)
+    assert all(s["body"]["model"] == "claude-haiku-5-5" for s in seen)
+    assert any("Lonicera caerulea" in json.dumps(s["body"]) for s in seen)

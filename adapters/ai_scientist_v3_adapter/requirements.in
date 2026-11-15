@@ -1,0 +1,22 @@
+# adapters/ai_scientist_v3_adapter/requirements.in
+# Purpose: AI-Scientist-v3's (agentic-scientist 0.1.0) dependencies exactly as its
+#   pyproject.toml declares them, wheels only, compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-19 \
+#     requirements.in -o requirements.lock
+#   Everything as it was on PyPI the day after its pinned commit (2026-10-18). Every package's
+#   licence is open source (THIRD_PARTY_NOTICES.md lists them).
+# Used by: maintainers, when the pin moves. The project itself is run from
+#   upstream/ai-scientist-v3 (source_use: path).
+pandas
+matplotlib
+numpy
+scipy
+PyYAML>=6.0
+hydra-core>=1.3,<2.0
+omegaconf>=2.3,<3.0
+fastapi>=0.128.8,<1.0
+uvicorn>=0.39.0,<1.0
+pypdf>=5,<6
+scholarly==1.7.11
+httpx>=0.27,<0.28

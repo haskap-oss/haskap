@@ -1,0 +1,172 @@
+# adapters/opengrep_adapter/rules/haskap-security.yaml
+# Purpose: The rule set Haskap's opengrep entry runs: a small set of high-signal security
+#   rules for Python and JavaScript/TypeScript, written for Haskap (Apache-2.0, like the
+#   rest of Haskap), pinned with this adapter and never fetched. The community rule sets
+#   (semgrep-rules, opengrep-rules) carry a "Commons Clause" condition, so none of them is
+#   bundled.
+# Used by: adapters/opengrep_adapter/runner.py (opengrep scan --config); checked by
+#   tests/entries/test_scanner_entries.py (each rule fires on its fixture, and only there).
+rules:
+  - id: python-eval-of-non-literal
+    languages: [python]
+    severity: ERROR
+    message: eval() or exec() of a value that is not a constant runs whatever code it holds.
+    metadata: {cwe: "CWE-95: Eval Injection", category: security}
+    patterns:
+      - pattern-either:
+          - pattern: eval($X, ...)
+          - pattern: exec($X, ...)
+      - pattern-not: eval("...", ...)
+      - pattern-not: exec("...", ...)
+
+  - id: python-subprocess-shell-true
+    languages: [python]
+    severity: WARNING
+    message: A subprocess started with shell=True runs its command through the shell; a value in it can inject commands.
+    metadata: {cwe: "CWE-78: OS Command Injection", category: security}
+    patterns:
+      - pattern: subprocess.$FUNC(..., shell=True, ...)
+      - pattern-not: subprocess.$FUNC("...", ..., shell=True, ...)
+
+  - id: python-os-system
+    languages: [python]
+    severity: WARNING
+    message: os.system() and os.popen() run their command through the shell; a value in it can inject commands.
+    metadata: {cwe: "CWE-78: OS Command Injection", category: security}
+    patterns:
+      - pattern-either:
+          - pattern: os.system($X)
+          - pattern: os.popen($X, ...)
+      - pattern-not: os.system("...")
+      - pattern-not: os.popen("...", ...)
+
+  - id: python-pickle-load
+    languages: [python]
+    severity: WARNING
+    message: Unpickling data runs code it chooses; never unpickle data that could come from someone else.
+    metadata: {cwe: "CWE-502: Deserialization of Untrusted Data", category: security}
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: cPickle.load(...)
+      - pattern: cPickle.loads(...)
+
+  - id: python-yaml-unsafe-load
+    languages: [python]
+    severity: WARNING
+    message: This YAML loader can build arbitrary Python objects; use yaml.safe_load().
+    metadata: {cwe: "CWE-502: Deserialization of Untrusted Data", category: security}
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - pattern: yaml.load(..., Loader=yaml.Loader, ...)
+      - pattern: yaml.load(..., Loader=yaml.UnsafeLoader, ...)
+      - pattern: yaml.load(..., Loader=yaml.FullLoader, ...)
+      - patterns:
+          - pattern: yaml.load($DATA)
+
+  - id: python-tls-verification-disabled
+    languages: [python]
+    severity: WARNING
+    message: TLS certificate verification is turned off, so anyone on the network path can read and change this traffic.
+    metadata: {cwe: "CWE-295: Improper Certificate Validation", category: security}
+    pattern-either:
+      - pattern: requests.$FUNC(..., verify=False, ...)
+      - pattern: httpx.$FUNC(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+
+  - id: python-sql-built-from-strings
+    languages: [python]
+    severity: WARNING
+    message: This SQL is built by formatting strings; pass the values as query parameters instead.
+    metadata: {cwe: "CWE-89: SQL Injection", category: security}
+    pattern-either:
+      - pattern: $CUR.execute("..." % $X, ...)
+      - pattern: $CUR.execute("...".format(...), ...)
+      - pattern: $CUR.execute(f"...", ...)
+      - pattern: $CUR.execute("..." + $X, ...)
+
+  - id: python-tempfile-mktemp
+    languages: [python]
+    severity: WARNING
+    message: tempfile.mktemp() returns a name another process can take first; use mkstemp() or NamedTemporaryFile().
+    metadata: {cwe: "CWE-377: Insecure Temporary File", category: security}
+    pattern: tempfile.mktemp(...)
+
+  - id: python-flask-debug-on
+    languages: [python]
+    severity: WARNING
+    message: A Flask app run with debug=True serves an interactive debugger that runs code for anyone who reaches it.
+    metadata: {cwe: "CWE-489: Active Debug Code", category: security}
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: js-eval-of-non-literal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval() or new Function() of a value that is not a constant runs whatever code it holds.
+    metadata: {cwe: "CWE-95: Eval Injection", category: security}
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(..., $X)
+      - pattern-not: eval("...")
+      - pattern-not: new Function(..., "...")
+
+  - id: js-child-process-exec
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: child_process exec() runs its command through the shell; a value in it can inject commands. Use execFile() with arguments.
+    metadata: {cwe: "CWE-78: OS Command Injection", category: security}
+    patterns:
+      - pattern-either:
+          - pattern: require("child_process").$EXEC($CMD, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $CP = require("child_process")
+                      ...
+                  - pattern-inside: |
+                      import $CP from "child_process"
+                      ...
+                  - pattern-inside: |
+                      import * as $CP from "child_process"
+                      ...
+              - pattern: $CP.$EXEC($CMD, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      const {..., $EXEC, ...} = require("child_process")
+                      ...
+                  - pattern-inside: |
+                      import {..., $EXEC, ...} from "child_process"
+                      ...
+              - pattern: $EXEC($CMD, ...)
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(exec|execSync)$
+      - metavariable-pattern:
+          metavariable: $CMD
+          patterns:
+            - pattern-not: |
+                "..."
+
+  - id: js-inner-html-assignment
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Assigning a value to innerHTML or outerHTML renders any markup in it; use textContent, or sanitise it.
+    metadata: {cwe: "CWE-79: Cross-site Scripting", category: security}
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $X
+          - pattern: $EL.outerHTML = $X
+      - pattern-not: $EL.innerHTML = "..."
+      - pattern-not: $EL.outerHTML = "..."
+
+  - id: js-tls-verification-disabled
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: TLS certificate verification is turned off, so anyone on the network path can read and change this traffic.
+    metadata: {cwe: "CWE-295: Improper Certificate Validation", category: security}
+    pattern-either:
+      - pattern: |
+          {..., rejectUnauthorized: false, ...}
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"

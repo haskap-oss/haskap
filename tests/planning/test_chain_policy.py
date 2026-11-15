@@ -386,7 +386,7 @@ def test_the_supervisor_serves_every_subscription_entry_of_every_chain_not_only_
         "coordinator": agent("coordinator", entry("claude-code", "anthropic/claude-sonnet-5"),
                              entry("glm-coding", "glm-coding/glm-5.3-flash")),
     }
-    monkeypatch.setattr(chain, "snapshot", lambda ids=None: _snapshot(**{"claude-code": "expired"}))
+    monkeypatch.setattr("harness.providers.chain.snapshot", lambda ids=None: _snapshot(**{"claude-code": "expired"}))
     monkeypatch.setattr(broker, "_route_refusal",
                         lambda route: "the Claude sign-in ended" if route == "claude-code" else "")
     env, refusal, start = broker.supervise(definition(agents), config, "config/pipeline.yaml")
@@ -410,20 +410,20 @@ def test_the_supervisor_refuses_a_run_only_when_an_agent_has_no_entry_that_can_r
 
     agents = {"research": agent("research", entry("claude-code", "anthropic/claude-sonnet-5"),
                                 entry("glm-coding", "glm-coding/glm-5.3"))}
-    monkeypatch.setattr(chain, "snapshot", lambda ids=None: _snapshot(
+    monkeypatch.setattr("harness.providers.chain.snapshot", lambda ids=None: _snapshot(
         **{"claude-code": "expired", "glm-coding": "not_connected"}))
     monkeypatch.setattr(broker, "_route_refusal", lambda route: "")
     env, refusal, start = broker.supervise(definition(agents), config, "config/pipeline.yaml")
     assert env == {} and start is None
     assert "research" in refusal and "claude-code is expired" in refusal
     # A run at a limit still starts: the call finds that out and moves or pauses.
-    monkeypatch.setattr(chain, "snapshot", lambda ids=None: _snapshot(
+    monkeypatch.setattr("harness.providers.chain.snapshot", lambda ids=None: _snapshot(
         **{"claude-code": "limited", "glm-coding": "limited"}))
     assert broker.supervise(definition(agents), config, "config/pipeline.yaml")[1] == ""
     # An API-only chain has no plan session to serve, but the broker still
     # answers what the supervisor sees of its connections (a running run asks).
     api = {"research": agent("research", entry("anthropic", "anthropic/claude-sonnet-5"))}
-    monkeypatch.setattr(chain, "snapshot", lambda ids=None: _snapshot())
+    monkeypatch.setattr("harness.providers.chain.snapshot", lambda ids=None: _snapshot())
     env, refusal, start = broker.supervise(definition(api), config, "config/pipeline.yaml")
     assert refusal == "" and start is not None and "HASKAP_PLAN_SOCKET" in env
     assert json.loads(env[broker.ROLES_ENV]) == []
@@ -504,7 +504,7 @@ def test_a_running_sandboxed_run_learns_of_a_disconnection_from_its_supervisor_b
     from harness.subscription import broker
 
     states = {"glm": "ready"}
-    monkeypatch.setattr(chain, "snapshot", lambda ids=None: _snapshot(**states))
+    monkeypatch.setattr("harness.providers.chain.snapshot", lambda ids=None: _snapshot(**states))
     srv = broker.Broker(tmp_path / "plan.sock", tmp_path, [tmp_path], key="k" * 20,
                         models=set(), provider="openai", allowed=set())
     srv.refusals = {"claude-code": "Claude Code is not installed on the execution computer"}
@@ -512,8 +512,8 @@ def test_a_running_sandboxed_run_learns_of_a_disconnection_from_its_supervisor_b
         monkeypatch.setenv(MARKER, "1")
         monkeypatch.setenv(broker.SOCKET_ENV, str(tmp_path / "plan.sock"))
         monkeypatch.setenv(broker.KEY_ENV, "k" * 20)
-        monkeypatch.setattr(chain, "_live", None)
-        monkeypatch.setattr(chain, "LIVE_SECONDS", 0.0)
+        monkeypatch.setattr("harness.providers.chain._live", None)
+        monkeypatch.setattr("harness.providers.chain.LIVE_SECONDS", 0.0)
         assert chain.routes_now()["glm"].usable
         assert chain.routes_now()["claude-code"].state == "not_installed", \
             "what could not run when the run started stays so"

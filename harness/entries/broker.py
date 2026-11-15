@@ -15,32 +15,54 @@
 # must start from what it may read or from the system's binaries. Anything else is refused
 # and nothing starts.
 #
+# A plan may also name folders inside what it may use that the entry must see empty and can
+# never write (``hidden``: where a host agent would find skills Haskap does not offer it) and
+# folders it may read but never change (``sealed``: a skill pack's folder of links). Both are
+# mounted after every other bind (_covers), each folder on the way to one bound again so it
+# cannot be moved aside, and with a hidden folder the jail's own root is read-only too.
+#
+# What an entry's manifest needs beyond that is added here from the manifest alone
+# (harness.entries.needs), the same for every entry: a container's pinned image as the
+# jail's root, the GPU's device nodes, a virtual display of its own (started before the
+# jail, stopped after it), the proxy variables for its own hosts. A need this computer
+# cannot give is refused, never left out.
+#
 # Protocol: one JSON object per line over a Unix socket, one connection per launch. The run
 # sends {"op": "launch", ...}; the broker answers {"event": "started"} or {"event":
 # "refused", "reason"}; then the run may send {"op": "pause" | "resume" | "stop"}; the
-# broker ends with {"event": "exited", "returncode", "stopped"}.
+# broker ends with {"event": "exited", "returncode", "stopped"}. A launch may ask for
+# less than its manifest gives, never more: "no_way_out" starts it with no network at all
+# (an orchestrator whose agents each have a jail and a way out of their own), and
+# "stream" sends its stdout and stderr as {"event": "out", "fd", "data" (base64)} while it
+# runs and takes its stdin from {"op": "stdin", "data"} and {"op": "stdin_eof"} (one of
+# those agents, its stdio relayed to the orchestrator: harness.entries.agent_jails).
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import os
 import re
 import signal
 import socket
+import stat
 import subprocess
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from harness.entries import install, registry
-from harness.runtime import jail
+from harness.runtime import execve_guard, jail
 from harness.runtime.run_env import subprocess_env
 
 SOCKET_NAME = "haskap-entries.sock"
 SOCKET_ENV = "HASKAP_ENTRY_BROKER"
 PROXY_INSIDE = "/run/haskap-proxy.sock"
 RISK_INSIDE = "/run/haskap-risk.sock"
+# The Docker-compatible socket Haskap serves an entry that starts containers of its own.
+DOCKER_INSIDE = "/run/haskap-docker.sock"
 # The loopback port the forwarder listens on inside every entry's jail (the jail has a
 # network namespace of its own, so the port is the same for every entry).
 PROXY_PORT = 18080
@@ -66,6 +88,70 @@ def _real(raw: str) -> Path:
     if not p.is_absolute():
         raise Refused(f"not an absolute path: {raw}")
     return p.resolve()
+
+
+# Returns: (the bwrap arguments covering a launch's ``hidden`` folders, each with an empty
+#   read-only folder, and binding its ``sealed`` folders again read-only, all after its
+#   binds (``ro_named`` and ``rw_named``: (named, real) pairs); the folders to make on this
+#   computer first, in order). Each folder is inside one of its binds, reached through no
+#   link. Inside a writable bind, each folder between the bind and it is bound again at
+#   its own place, so it cannot be moved aside and a new one made in its stead; a hidden
+#   folder that is not there, and the folders on the way to it, are made (empty) so they
+#   can be covered, and removed after the run if still empty (_Launch.unmake). Inside a
+#   read-only bind nothing can be made or moved, so a hidden folder that is not there is
+#   left as it is, and a sealed one is already read-only. A folder inside another one
+#   covered is covered by it.
+# Errors: Refused for a folder outside its binds, not absolute or normal, or reached
+#   through a link or a file; or a sealed folder that is not there.
+def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named
+            ) -> tuple[list[tuple[str, ...]], list[Path]]:
+    binds = [(n, r, False) for n, r in ro_named] + [(n, r, True) for n, r in rw_named]
+    items = sorted({*((p, "hidden") for p in hidden), *((p, "sealed") for p in sealed)},
+                   key=lambda it: (len(it[0].parts), str(it[0]), it[1]))
+    out: list[tuple[str, ...]] = []
+    make: list[Path] = []
+    rebound: set[Path] = set()
+    done: list[Path] = []
+    for named, kind in items:
+        if not named.is_absolute() or Path(os.path.normpath(named)) != named:
+            raise Refused(f"not an absolute, normal path: {named}")
+        if any(d == named or d in named.parents for d in done):
+            continue
+        under = [(n, r, w) for n, r, w in binds if n in named.parents]
+        if not under:
+            raise Refused(f"{named} is not inside what it may use")
+        # The bind it is seen through: the deepest; at the same place, the later (writable).
+        b_named, b_real, writable = max(under, key=lambda b: (len(b[0].parts), b[2]))
+        parts = named.relative_to(b_named).parts
+        host, inside, skip = b_real, b_named, False
+        for i, part in enumerate(parts):
+            host, inside = host / part, inside / part
+            last = i == len(parts) - 1
+            try:
+                st = os.lstat(host)
+            except FileNotFoundError:
+                if kind == "sealed" and last:
+                    raise Refused(f"{named}, which it may only read, is not there") from None
+                if not writable:
+                    skip = True
+                    break
+                if host not in make:
+                    make.append(host)
+            else:
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                    raise Refused(f"{inside} is a link or not a folder, so Haskap cannot keep "
+                                  f"{named} as it must be")
+            if not last and writable and inside not in rebound:
+                rebound.add(inside)
+                out.append(("--bind", str(host), str(inside)))
+        if skip or (kind == "sealed" and not writable):
+            continue
+        done.append(named)
+        if kind == "hidden":
+            out += [("--tmpfs", str(named)), ("--remount-ro", str(named))]
+        else:
+            out.append(("--ro-bind", str(host), str(named)))
+    return out, make
 
 
 # Returns: The system Python the forwarder runs with inside the jail.
@@ -102,28 +188,92 @@ def _signal_tree(root: int, sig: int) -> None:
             os.kill(pid, sig)
 
 
+_NEED_WORDS = {"display": "a virtual display", "container": "a container sandbox"}
+
+
+# One checked launch (Broker._launch): the entry, its jail as built for this computer
+# (``layout``), the command started in it, the environment asked for (credentials still to
+# be stripped), the grant tokens that pass, the risk service's socket here and how it
+# uses the GPU.
+@dataclass
+class _Launch:
+    entry: registry.Entry
+    layout: jail.JailSpec
+    argv: list[str]
+    env: dict[str, str]
+    tokens: dict[str, str]
+    risk: Path | None
+    gpu: str
+    # The empty folders made on this computer for its covers (_covers), removed when it
+    # ends if still empty (unmake).
+    made: tuple[Path, ...] = ()
+    # A container entry's memory limit in MB (its manifest's compute.memory_mb; 0 for an
+    # entry that runs on this computer's own system places): its jail runs in a systemd
+    # user scope held to it (harness.runtime.memory_limit).
+    memory_mb: int = 0
+    # Its process and thread limit for the same scope (compute.max_tasks), or 0 for none.
+    tasks_max: int = 0
+    # The container engine serving this entry's own containers (sandbox.needs
+    # "container-engine"), or None: its socket is bound into the jail. Closed when the
+    # launch ends, tearing down every container it started (harness.runtime.container_engine).
+    engine: object = None
+    # Sockets here of services its jail on a saved machine reaches through the tunnel home
+    # (the skill check: harness.entries.rendered_skills).
+    tunnels: tuple[Path, ...] = ()
+
+    # Removes the empty folders made for its covers, deepest first; one that is not empty
+    # any more is kept, and stops the container engine if there is one.
+    def unmake(self) -> None:
+        if self.engine is not None:
+            with contextlib.suppress(Exception):
+                self.engine.close()
+            self.engine = None
+        for p in reversed(self.made):
+            with contextlib.suppress(OSError):
+                p.rmdir()
+
+    # Returns: The jail command on this computer (checked by confine_check.jailed).
+    # Errors: Refused when bwrap is not installed.
+    def cmd(self) -> list[str]:
+        return jail.argv(self.layout, self.argv, missing=Refused(
+            "bubblewrap (bwrap) is not installed, so the entry cannot be kept in a sandbox "
+            "of its own; not starting it"))
+
+
 # Starts entries for one run. ``private_tmp`` is the host folder the run sees as /tmp;
 # ``writable`` are the run's writable places (its records, worktrees and scratch).
 class Broker:
 
+    # ``machines`` gives the transport to a saved machine by its id (default: SSH with its
+    # pinned key, harness.entries.remote.transport_for); ``remote_root`` is Haskap's folder
+    # there (default ~/.cache/haskap-remote on the machine).
     def __init__(self, path: Path, *, private_tmp: Path, writable: list[Path],
-                 base: Path | None = None) -> None:
+                 base: Path | None = None, machines=None, remote_root: str = "") -> None:
         self.path = Path(path)
+        self.machines = machines
+        self.remote_root = remote_root
         self.private_tmp = Path(private_tmp).resolve()
         self.writable = [Path(w).resolve() for w in writable]
         self.base = base
         self._srv: socket.socket | None = None
         self._closed = threading.Event()
         self._procs: set[subprocess.Popen] = set()
+        # The virtual displays of entries still running (harness.runtime.display).
+        self._displays: set = set()
         self._lock = threading.Lock()
 
+    # Listens on the broker's socket (owner-only), made in a private 0700 folder beside it
+    # and moved into place, so no process-wide umask is changed.
     def start(self) -> Broker:
+        import tempfile
+
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old = os.umask(0o177)
-        try:
-            srv.bind(str(self.path))
-        finally:
-            os.umask(old)
+        with tempfile.TemporaryDirectory(prefix=".hb-", dir=self.path.parent) as d:
+            os.chmod(d, 0o700)
+            made = Path(d) / "b.sock"
+            srv.bind(str(made))
+            os.chmod(made, 0o600)
+            os.replace(made, self.path)
         srv.listen(16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="entry-broker").start()
@@ -139,8 +289,18 @@ class Broker:
             procs = list(self._procs)
         for p in procs:
             self._end(p)
+        with self._lock:
+            screens = list(self._displays)
+        for d in screens:
+            self._close_display(d)
         with contextlib.suppress(FileNotFoundError):
             self.path.unlink()
+
+    # Stops display ``d`` and forgets it.
+    def _close_display(self, d) -> None:
+        with self._lock:
+            self._displays.discard(d)
+        d.close()
 
     def _accept(self) -> None:
         assert self._srv is not None
@@ -161,9 +321,24 @@ class Broker:
         return p
 
     # Returns: The jail command, the environment it was asked for (credentials still to be
-    #   stripped by the caller, subprocess_env) and the grant tokens in it that pass.
-    # Errors: Refused naming what is not allowed.
-    def command(self, req: dict) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    #   stripped by the caller, subprocess_env) and the grant tokens in it that pass. An
+    #   entry that needs a display is given ``display`` (made by ``display_for``, started by
+    #   the caller before the jail).
+    # Errors: Refused naming what is not allowed, or a need this computer cannot give.
+    def command(self, req: dict, *, display=None, browser=None
+                ) -> tuple[list[str], dict[str, str], dict[str, str]]:
+        got = self._launch(req, display=display, browser=browser)
+        return got.cmd(), got.env, got.tokens
+
+    # Returns: The checked launch of ``req`` (command's checks); ``remote`` for a run on a
+    #   saved machine, where what only this computer can give is refused (a display, a
+    #   container root, a plan's own sign-in) and the GPU is the machine's (added there). An
+    #   entry that needs a browser is given ``browser`` (made by ``browser_for``, started by
+    #   the caller before the jail): it runs on this computer, also for a run on a saved
+    #   machine, whose jail reaches it through the tunnel home.
+    # Errors: Refused, as command.
+    def _launch(self, req: dict, *, display=None, remote: bool = False,
+                browser=None) -> _Launch:
         entry = registry.get(str(req.get("entry") or ""), self.base)
         if entry is None:
             raise Refused(f"no catalog entry {req.get('entry')!r}")
@@ -177,8 +352,32 @@ class Broker:
         from harness.paths import harness_root
 
         shared = (self.base or harness_root()) / "adapters" / "_shared" / "injail"
-        readable = [installed.resolve(), entry.source_dir.resolve(),
-                    entry.adapter_dir.resolve(), shared.resolve(), *self.writable]
+        readable = [installed.resolve(), entry.adapter_dir.resolve(), shared.resolve(),
+                    *self.writable]
+        if entry.source_dir is not None:
+            readable.append(entry.source_dir.resolve())
+        if req.get("pack"):
+            # A skill pack run on this entry as its host: the pack's skill folders, read-only
+            # (harness.entries.packs), only for a listed pack this entry hosts.
+            readable += [p for _n, p in _pack_skills(str(req["pack"]), entry.id, self.base)]
+        # An orchestrator's sub-agents (manifest ``agents``): each host agent's pinned
+        # installation, read-only (adapters/_shared/host_agents.py).
+        for host in getattr(entry.manifest, "agents", ()):
+            sub = registry.get(host, self.base)
+            sub_dir = install.installed(sub) if sub is not None else None
+            if sub_dir is not None:
+                readable.append(sub_dir.resolve())
+        # A pack that gives its host an engine's programs (harness.entries.packs.tools): its
+        # installation read-only, and a link per program first on PATH.
+        pack_entry, pack_mounts = _pack_tool_mounts(req, self.base)
+        writable = list(self.writable)
+        if req.get("signin") and entry.manifest.sandbox.signin and remote:
+            raise Refused(f"{entry.manifest.name} uses the plan's own sign-in, which never "
+                          "leaves this computer: it runs on this computer on that plan")
+        if req.get("signin") and entry.manifest.sandbox.signin:
+            # Its own plan sign-in, for the plan's own client on that plan (named here,
+            # never by the run): Claude Code's configuration folder.
+            writable.append(_signin_dir(entry.manifest.sandbox.signin).resolve())
         interpreter = install.interpreter_root(installed)
         if interpreter is not None:
             # The interpreter its installed environment was made from (its python is a
@@ -193,7 +392,7 @@ class Broker:
             if not _within(p, readable):
                 raise Refused(f"{entry.manifest.name} may not read {p}")
         for p in rw:
-            if not _within(p, self.writable):
+            if not _within(p, writable):
                 raise Refused(f"{entry.manifest.name} may not write {p}")
         chdir = _real(str(plan.get("chdir") or ""))
         if not _within(chdir, [*ro, *rw]):
@@ -202,27 +401,326 @@ class Broker:
         if not first.is_absolute() or not (_within(first.parent.resolve(), [*ro, *rw])
                                            or first.parent in SYSTEM_BIN):
             raise Refused(f"its command {argv[0]} is not in what it may run")
-        proxy_sock = self._tmp_path(str(req.get("proxy_socket") or ""))
+        # Its one way out: the socket the run made (the proxy relay, or a gate), behind the
+        # in-jail forwarder; none at all for an entry that calls no model, no hosted media
+        # service and reaches no host of its own (decided by its manifest, whatever socket
+        # the run names).
+        offline = (getattr(getattr(entry.manifest, "models", None), "protocol", "") == "none"
+                   and not _hosts(entry.manifest) and not _web(entry.manifest)
+                   and not getattr(getattr(entry.manifest, "media", None), "services", ()))
+        proxy_sock = (None if offline or req.get("no_way_out")
+                      else self._tmp_path(str(req.get("proxy_socket") or "")))
         mounts = ([("--ro-bind", str(real), str(named)) for named, real in ro_named]
                   + [("--bind", str(real), str(named)) for named, real in rw_named])
-        env = {str(k): str(v) for k, v in (plan.get("env") or {}).items()}
+        # What its manifest needs beyond every entry's jail (harness.entries.needs), named
+        # here from the manifest, never by the run: its image as the root, the GPU, a
+        # display, a way out to its own hosts.
+        # A skill pack's own needs (a display for its engine) are its host's run's too.
+        pack_m = pack_entry.manifest if pack_entry is not None else None
+        sandbox_needs = _needs(entry.manifest) + _needs(pack_m)
+        # On a saved machine a display is an X server of its own there (harness.entries
+        # .remote); a container root is given only on this computer so far.
+        if remote and "container" in sandbox_needs:
+            raise Refused(f"{entry.manifest.name} needs {_NEED_WORDS['container']}, which "
+                          "Haskap gives only on this computer so far")
+        root, image_env = _container_root(entry.manifest)
+        env = {**image_env, **{str(k): str(v) for k, v in (plan.get("env") or {}).items()}}
         env.setdefault("PATH", "/usr/bin:/bin")
+        if pack_m is not None and pack_m.pack is not None:
+            # Its tools' own settings (manifest pack.env, checked to be none of Haskap's or a
+            # control's), never over one the host set.
+            for k, v in pack_m.pack.env.items():
+                env.setdefault(k, v)
+        if pack_m is not None and pack_m.pack is not None and pack_m.pack.workdir \
+                and pack_m.pack.workdir.links:
+            # Its working copy's installed packages: bound read-only from its installation
+            # at their places in the copy (named by its manifest; the copy is in a folder the
+            # run may write), so nothing in the copy links out of it.
+            mounts += _workdir_mounts(pack_entry, str(req.get("workdir") or ""), rw)
+        if pack_mounts:
+            from harness.entries.packs import TOOLS_INSIDE
+
+            mounts += pack_mounts
+            from harness.entries.packs import python_bin
+
+            # Its own Python environment's bin (pack.python) first, then its tools before it.
+            pybin = python_bin(pack_entry, install.installed(pack_entry))
+            if pybin is not None:
+                env["PATH"] = f"{pybin}:{env['PATH']}"
+            if any(m[0] == "--symlink" for m in pack_mounts):
+                env["PATH"] = f"{TOOLS_INSIDE}:{env['PATH']}"
+        if not remote:
+            # On a saved machine its GPU is the machine's, found there (remote_agent).
+            mounts += _gpu_mounts(entry.manifest) or (_gpu_mounts(pack_m) if pack_m else [])
+        if "display" in sandbox_needs and remote:
+            # Its X server is started on the machine, its socket bound in there.
+            from harness.runtime import display as display_mod
+
+            env["DISPLAY"] = f":{display_mod.NUMBER}"
+        elif "display" in sandbox_needs:
+            if display is None:
+                raise Refused(f"{entry.manifest.name} needs a virtual display, and none was "
+                              "started for it")
+            mounts += display.mounts()
+            env.update(display.env())
+        if "browser" in sandbox_needs:
+            # Its browser (harness.runtime.browser_relay): the relay's socket, served on
+            # loopback inside the jail by a forwarder of its own, the entry's command behind it.
+            if browser is None:
+                raise Refused(f"{entry.manifest.name} needs a browser, and none was started "
+                              "for it")
+            mounts += browser.mounts()
+            for k, v in browser.env().items():
+                env.setdefault(k, v)
+            argv = browser.wrap(argv, _system_python())
+        # Public web pages, for an entry (or a pack) that reads them itself: its jail's network
+        # sends every connection to ports 80 and 443, and every DNS query, to its way out
+        # (jail.Forward ``transparent``, harness.runtime.netjail), so its tools need no proxy
+        # setting (some refuse one on loopback).
+        reads_web = _web(entry.manifest) or (pack_m is not None and _web(pack_m))
+        if _hosts(entry.manifest) or (pack_m is not None and _hosts(pack_m)):
+            # Its own hosts (or its skill pack's), through the same way out as the proxy
+            # (harness.entries.way_out):
+            # a client that honours the usual proxy variables CONNECTs through it.
+            for name in ("HTTPS_PROXY", "https_proxy"):
+                env.setdefault(name, f"http://127.0.0.1:{PROXY_PORT}")
+            for name in ("NO_PROXY", "no_proxy"):
+                env.setdefault(name, "127.0.0.1,localhost")
         risk = str(req.get("risk_socket") or "")
         if risk:
             mounts.append(("--bind", str(self._tmp_path(risk)), RISK_INSIDE))
             env["HASKAP_RISK_SOCKET"] = RISK_INSIDE
-        layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=jail.Forward(
-            socket=proxy_sock, forwarder=FORWARDER, port=PROXY_PORT,
-            python=_system_python(), inside=PROXY_INSIDE))
-        cmd = jail.argv(layout, argv, missing=Refused(
-            "bubblewrap (bwrap) is not installed, so the entry cannot be kept in a sandbox "
-            "of its own; not starting it"))
+        tunnelled: list[Path] = []
+        meter_sock = str(req.get("meter_socket") or "")
+        if meter_sock:
+            # Haskap's count of its agents' requests (harness.entries.meter_service), which
+            # its sessions' hook reports to; on a saved machine, through the tunnel home.
+            from harness.entries import meter_service
+
+            sock = self._tmp_path(meter_sock)
+            mounts.append(("--bind", str(sock), meter_service.SOCKET_INSIDE))
+            if remote:
+                tunnelled.append(sock)
+        skills_sock = str(req.get("skills_socket") or "")
+        if skills_sock:
+            # Haskap's check of the skills an orchestrator renders for its agents
+            # (harness.entries.rendered_skills); on a saved machine its client writes the
+            # checked copy into ``skills_dir``, one of the run's writable places.
+            from harness.entries import rendered_skills
+
+            sock = self._tmp_path(skills_sock)
+            mounts.append(("--bind", str(sock), rendered_skills.SOCKET_INSIDE))
+            env[rendered_skills.SOCKET_ENV] = rendered_skills.SOCKET_INSIDE
+            if remote:
+                where = _real(str(req.get("skills_dir") or ""))
+                if not _within(where, rw):
+                    raise Refused(f"its skills folder must be one it may write: {where}")
+                env["HASKAP_SKILLS_DIR"] = str(where)
+                tunnelled.append(sock)
+        agents = str(req.get("agents_socket") or "")
+        if agents:
+            # An orchestrator's agents that each run in a jail of their own are asked for
+            # through this socket (harness.entries.agent_jails), never started here.
+            from harness.entries.agent_jails import SOCKET_INSIDE
+
+            if remote:
+                raise Refused("agents in jails of their own run only on this computer so far")
+            mounts.append(("--bind", str(self._tmp_path(agents)), SOCKET_INSIDE))
+            env["HASKAP_AGENT_SOCKET"] = SOCKET_INSIDE
+        engine = None
+        if "container-engine" in _needs(entry.manifest) and not remote:
+            engine = self._engine_for(entry, risk, proxy_sock)
+            mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
+            env.setdefault("DOCKER_HOST", f"unix://{DOCKER_INSIDE}")
+        elif "container-engine" in _needs(entry.manifest) and remote:
+            raise Refused(f"{entry.manifest.name} starts containers of its own, which Haskap "
+                          "serves only on this computer so far")
+        if reads_web and root is not None:
+            raise Refused(f"{entry.manifest.name} reads the public web, which Haskap gives "
+                          "only to an entry on this computer's system places so far")
+        from harness.runtime import netjail_forward
+
+        forward = None if proxy_sock is None else jail.Forward(
+            socket=proxy_sock,
+            forwarder=Path(netjail_forward.__file__) if reads_web else FORWARDER,
+            port=PROXY_PORT, python=_system_python(), inside=PROXY_INSIDE,
+            transparent=reads_web)
+        if forward is None:
+            mounts.append(("--unshare-net",))
+        # Its covers, after every other bind: folders it must see empty and cannot write
+        # (with the jail's root read-only), and folders it may read but never change.
+        covers, to_make = _covers([Path(str(p)) for p in plan.get("hidden") or []],
+                                  [Path(str(p)) for p in plan.get("sealed") or []],
+                                  ro_named, rw_named)
+        mounts += covers
+        layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
+                               root_ro=bool(plan.get("hidden")))
         # Credentials are stripped (subprocess_env), whatever variable holds them; a
         # Haskap grant token is not one (it is worth nothing outside the run's proxy, and
         # only until the grant is revoked), so a variable holding exactly one passes, under
         # whatever name the entry's client reads its key from.
         tokens = {k: v for k, v in env.items() if GRANT_TOKEN.fullmatch(v)}
-        return cmd, env, tokens
+        from harness.entries import needs as entry_needs
+
+        gpu = entry_needs.gpu_mode(entry.manifest)
+        if gpu == "none" and pack_m is not None:
+            gpu = entry_needs.gpu_mode(pack_m)
+        made = []
+        try:
+            for d in to_make:
+                d.mkdir()
+                made.append(d)
+        except OSError as exc:
+            _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
+                    gpu=gpu, made=tuple(made), engine=engine).unmake()
+            raise Refused(f"the empty folder {d} it must see could not be made: "
+                          f"{exc.strerror}") from exc
+        memory_mb = 0
+        tasks_max = int(getattr(getattr(entry.manifest, "compute", None), "max_tasks", 0) or 0)
+        if (root is not None or tasks_max) and remote:
+            # Set on the machine, which refuses the run when it cannot (harness.entries.remote).
+            memory_mb = int(entry.manifest.compute.memory_mb)
+        elif root is not None or tasks_max:
+            from harness.runtime import memory_limit
+
+            why = memory_limit.problem()
+            if why:
+                # Never started without its limit.
+                _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens,
+                        risk=None, gpu=gpu, made=tuple(made), engine=engine).unmake()
+                what = "on its image with a memory limit" if root is not None else \
+                    "with a memory and process limit"
+                raise Refused(f"{entry.manifest.name} runs {what}, and {why}")
+            memory_mb = int(entry.manifest.compute.memory_mb)
+        return _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens,
+                       risk=self._tmp_path(risk) if risk else None, gpu=gpu,
+                       made=tuple(made), memory_mb=memory_mb, tasks_max=tasks_max,
+                       engine=engine, tunnels=tuple(tunnelled))
+
+    # The kernel-level exec check for one launch (harness.runtime.execve_guard), not yet
+    # started: it refuses for an entry whose risky_commands delivery is execve-audit and
+    # records every exec of any entry whose run names a record (in its writable places).
+    # Returns: The ExecGuard (its trusted launches set), or None when there is none to run.
+    # Errors: Refused when it is needed and cannot run, or the record is outside the run's
+    #   writable places.
+    def _exec_guard(self, got: _Launch, req: dict):
+        enforce, record = self._guard_wanted(got, req)
+        if not enforce and record is None:
+            return None
+        try:
+            guard = execve_guard.ExecGuard(
+                decide=execve_guard.service(str(got.risk)) if got.risk else None,
+                record=record, agent=got.entry.id, enforce=enforce)
+        except execve_guard.Unavailable as exc:
+            raise Refused(f"the exec check cannot run here: {exc}") from exc
+        guard.trust(got.argv)
+        if got.layout.forward is not None:
+            guard.trust(got.layout.forward.wrap(got.argv))
+        return guard
+
+    # Returns: (whether execs are refused, the record's path or None) for ``got``.
+    # Errors: Refused for a record outside the writable places, or an enforcing entry
+    #   given no safety check.
+    def _guard_wanted(self, got: _Launch, req: dict) -> tuple[bool, Path | None]:
+        enforce = got.entry.manifest.controls["risky_commands"] == "execve-audit"
+        raw = str(req.get("exec_record") or "")
+        record = _real(raw) if raw else None
+        if record is not None and not _within(record.parent, self.writable):
+            raise Refused(f"its exec record must be in the run's writable places: {raw}")
+        if enforce and got.risk is None:
+            raise Refused(f"{got.entry.manifest.name} checks commands at exec; no safety "
+                          "check was given")
+        return enforce, record
+
+    # Returns: The container engine for ``entry`` (sandbox.needs "container-engine"),
+    #   serving a Docker-compatible socket that starts only its pinned engine_images as
+    #   Haskap container sandboxes: each on its pinned image, no network but the run's single
+    #   way out (``proxy_sock``, or none), every command checked by the run's risk service
+    #   (``risk_raw`` is the run's view of its socket), and held to the manifest's memory
+    #   limit. Its work is under the run's own writable place, thrown away with the run.
+    # Errors: Refused when containers or a memory limit cannot run here, or no image is given.
+    def _engine_for(self, entry, risk_raw: str, proxy_sock):
+        from harness.runtime import container, container_engine, memory_limit
+
+        why = container.problem() or memory_limit.problem()
+        if why:
+            raise Refused(f"{entry.manifest.name} starts containers of its own, and {why}")
+        images = {img.ref: img.digest for img in entry.manifest.sandbox.engine_images}
+        for ref, digest in images.items():
+            if container.installed(container.Pin(ref=ref, digest=digest)) is None:
+                raise Refused(f"{entry.manifest.name}'s pinned image {ref}@{digest} is not "
+                              "pulled (install the entry)")
+        work = Path(self.writable[0]) / "container-engine" / entry.id
+        work.mkdir(parents=True, exist_ok=True)
+        risk_host = str(self._tmp_path(risk_raw)) if risk_raw else ""
+
+        def check(command: str, cwd: str) -> tuple[bool, str]:
+            if not risk_host:
+                return False, "no safety check is connected"
+            from adapters._shared.injail import risk_client
+
+            return risk_client.ask(command, cwd, path=risk_host)
+
+        way = (proxy_sock, PROXY_PORT) if proxy_sock is not None else None
+        return container_engine.Engine(
+            images, work, way_out=way, risk=check, socket_dir=self.private_tmp,
+            memory_mb=int(entry.manifest.compute.memory_mb))
+
+    # Returns: A virtual display (not yet started) for ``req``'s entry when its manifest
+    #   needs one, else None.
+    # Errors: Refused when this computer has no X server for it.
+    def display_for(self, req: dict):
+        entry = registry.get(str(req.get("entry") or ""), self.base)
+        pack = registry.get(str(req.get("pack") or ""), self.base) if req.get("pack") else None
+        if entry is None or "display" not in (
+                _needs(entry.manifest) + _needs(pack.manifest if pack is not None else None)):
+            return None
+        from harness.runtime import display
+
+        found = display.server()
+        if found is None:
+            raise Refused(f"{entry.manifest.name} {display.problem()}")
+        return display.Display(found)
+
+    # Returns: The browser (harness.runtime.browser_relay.BrowserService, not yet started) for
+    #   ``req``'s entry when its manifest needs one, else None: the pinned browser of its
+    #   installation (manifest sandbox.browser), its record and downloads folder where the run
+    #   names them (each in the run's writable places), the folders a page may be given files
+    #   from (the same), and the pages it may still visit. ``on_event`` gets its asks
+    #   (browser_approval) and its stop (browser_limit).
+    # Errors: Refused for a place outside the run's writable places, or no pinned browser.
+    def browser_for(self, req: dict, on_event=None):
+        entry = registry.get(str(req.get("entry") or ""), self.base)
+        if entry is None or "browser" not in _needs(entry.manifest):
+            return None
+        from harness.runtime import browser_relay
+
+        installed = install.installed(entry)
+        rel = str(getattr(entry.manifest.sandbox, "browser", "") or "")
+        binary = (installed / rel).resolve() if installed is not None and rel else None
+        if binary is None or installed.resolve() not in binary.parents or not binary.is_file():
+            raise Refused(f"{entry.manifest.name}'s pinned browser is not in its installation")
+        asked = req.get("browser") if isinstance(req.get("browser"), dict) else {}
+
+        def place(raw, what: str) -> Path:
+            p = Path(os.path.normpath(str(raw or "")))
+            if not p.is_absolute() or not _within(p.parent.resolve(), self.writable) or \
+                    p.is_symlink():
+                raise Refused(f"its browser's {what} must be in the run's writable places: {raw}")
+            return p
+
+        record = place(asked.get("record"), "record") if asked.get("record") else None
+        if not asked.get("downloads"):
+            raise Refused("no folder was given for its browser's downloads")
+        downloads = place(asked["downloads"], "downloads folder")
+        uploads = tuple(place(u, "upload folder") for u in asked.get("uploads") or ())
+        try:
+            pages = int(asked.get("max_pages", browser_relay.PAGE_LIMIT))
+        except (TypeError, ValueError):
+            pages = browser_relay.PAGE_LIMIT
+        return browser_relay.BrowserService(
+            binary, record=record, downloads=downloads, uploads=uploads, max_pages=pages,
+            on_event=on_event, entry_id=entry.id, parent=self.private_tmp)
 
     def _end(self, proc: subprocess.Popen) -> None:
         if proc.poll() is not None:
@@ -241,24 +739,116 @@ class Broker:
         with conn:
             f = conn.makefile("rwb", buffering=0)
 
+            sending = threading.Lock()
+
             def send(obj: dict) -> None:
-                with contextlib.suppress(OSError):
+                with sending, contextlib.suppress(OSError):
                     f.write(json.dumps(obj).encode() + b"\n")
+
+            screen = guard = got = browser = None
+            stream = False
+            # What its browser asked for, and its stop at the run's page-visit limit
+            # (harness.runtime.browser_relay): sent to the run as they come; at the limit the
+            # entry is stopped, with the browser's reason.
+            ended = {"proc": None, "why": ""}
+
+            def from_browser(e: dict) -> None:
+                send(e)
+                if e.get("event") == "browser_limit" and not ended["why"]:
+                    ended["why"] = str(e.get("why") or "stopped at the page-visit limit")
+                    if ended["proc"] is not None:
+                        threading.Thread(target=self._end, args=(ended["proc"],),
+                                         daemon=True).start()
 
             try:
                 req = json.loads(f.readline() or b"{}")
+                stream = isinstance(req, dict) and bool(req.get("stream"))
                 if not isinstance(req, dict) or req.get("op") != "launch":
                     raise Refused("the first message must be a launch")
-                cmd, asked, tokens = self.command(req)
-            except (Refused, ValueError, OSError) as exc:
+                if req.get("machine"):
+                    # On a saved machine (harness.entries.remote): the same checks, the jail
+                    # built by the same code, run there.
+                    return self._serve_remote(req, f, send)
+                screen = self.display_for(req)
+                browser = self.browser_for(req, from_browser)
+                got = self._launch(req, display=screen, browser=browser)
+                cmd, asked, tokens = got.cmd(), got.env, got.tokens
+                guard = self._exec_guard(got, req)
+                if guard is not None:
+                    try:
+                        cmd = guard.wrap(cmd)
+                    except execve_guard.Unavailable as exc:
+                        raise Refused(f"the exec check cannot run here: {exc}") from exc
+                if screen is not None:
+                    # Its own display, up before it starts, down when it ends.
+                    with self._lock:
+                        self._displays.add(screen)
+                    screen.start()
+                if browser is not None:
+                    # Its own browser and relay, up before it starts, down when it ends.
+                    browser.start()
+            except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
+                if screen is not None:
+                    self._close_display(screen)
+                if browser is not None:
+                    browser.close()
+                if guard is not None:
+                    guard.close()
+                if got is not None:
+                    got.unmake()
                 send({"event": "refused", "reason": str(exc)})
                 return
-            proc = subprocess.Popen(cmd, env={**subprocess_env(asked, harness_tools=False),
-                                              **tokens}, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    start_new_session=True)
+            watch = None
+            if got.memory_mb:
+                # Its whole jail in a scope of its own, held to its memory limit; systemd-run
+                # runs it in place, so its pid, signals and descriptors are unchanged.
+                from harness.runtime import memory_limit
+
+                unit = memory_limit.unit_name(got.entry.id)
+                cmd = [*memory_limit.argv(got.memory_mb, unit, got.tasks_max or None), *cmd]
+                watch = memory_limit.Watch(unit, got.memory_mb)
+            try:
+                bus = {}
+                if watch is not None:
+                    from harness.runtime import memory_limit
+
+                    bus = memory_limit.bus_env()
+                proc = subprocess.Popen(cmd, env={**subprocess_env(asked, harness_tools=False),
+                                                  **tokens, **bus},
+                                        stdin=subprocess.PIPE if stream else subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE if stream else subprocess.STDOUT,
+                                        start_new_session=True,
+                                        pass_fds=guard.pass_fds if guard else ())
+            except OSError as exc:
+                if screen is not None:
+                    self._close_display(screen)
+                if browser is not None:
+                    browser.close()
+                if guard is not None:
+                    guard.close()
+                got.unmake()
+                send({"event": "refused", "reason": str(exc)})
+                return
+            if guard is not None:
+                try:
+                    guard.start()
+                except execve_guard.Unavailable as exc:
+                    # The helper exits 126 without running anything.
+                    self._end(proc)
+                    guard.close()
+                    if screen is not None:
+                        self._close_display(screen)
+                    if browser is not None:
+                        browser.close()
+                    got.unmake()
+                    send({"event": "refused", "reason": str(exc)})
+                    return
             with self._lock:
                 self._procs.add(proc)
+            ended["proc"] = proc
+            if ended["why"]:
+                self._end(proc)
             stopped = threading.Event()
             tail: list[bytes] = []
 
@@ -268,19 +858,50 @@ class Broker:
                     tail.append(line)
                     del tail[:-40]
 
-            threading.Thread(target=drain, daemon=True).start()
-            send({"event": "started", "pid": proc.pid})
+            # A streamed launch (an orchestrator's agent in a jail of its own,
+            # harness.entries.agent_jails): its stdout and stderr are sent as they come, and
+            # its stdin is what the run sends.
+            def forward(pipe, fd: int) -> None:
+                for chunk in iter(lambda: pipe.read1(1 << 16), b""):
+                    send({"event": "out", "fd": fd,
+                          "data": base64.b64encode(chunk).decode("ascii")})
+
+            readers = ([threading.Thread(target=forward, args=(proc.stdout, 1), daemon=True),
+                        threading.Thread(target=forward, args=(proc.stderr, 2), daemon=True)]
+                       if stream else [threading.Thread(target=drain, daemon=True)])
+            for r in readers:
+                r.start()
+            send({"event": "started", "pid": proc.pid,
+                  **({"memory": {"limit_mb": watch.limit_mb, "unit": watch.unit,
+                                 **({"tasks_max": got.tasks_max} if got.tasks_max else {})}}
+                     if watch is not None else {})})
 
             def controls() -> None:
                 for line in iter(f.readline, b""):
                     try:
-                        op = json.loads(line).get("op")
+                        msg = json.loads(line)
+                        op = msg.get("op")
                     except (ValueError, AttributeError):
                         continue
-                    if op == "pause":
+                    if stream and op in ("stdin", "stdin_eof") and proc.stdin is not None:
+                        with contextlib.suppress(OSError, ValueError, TypeError):
+                            if op == "stdin":
+                                proc.stdin.write(base64.b64decode(str(msg.get("data") or "")))
+                                proc.stdin.flush()
+                            else:
+                                proc.stdin.close()
+                    elif op == "pause":
+                        if browser is not None:
+                            browser.hold(True)
                         _signal_tree(proc.pid, signal.SIGSTOP)
                     elif op == "resume":
                         _signal_tree(proc.pid, signal.SIGCONT)
+                        if browser is not None:
+                            browser.hold(False)
+                    elif op == "browser_answer" and browser is not None:
+                        # The person's answer to what its browser asked (only the run sends it).
+                        browser.answer(str(msg.get("id") or ""), msg.get("approved") is True,
+                                       by=str(msg.get("by") or "owner")[:60])
                     elif op == "stop":
                         stopped.set()
                         self._end(proc)
@@ -289,11 +910,314 @@ class Broker:
                 self._end(proc)
 
             threading.Thread(target=controls, daemon=True).start()
+            if watch is not None:
+                while proc.poll() is None:
+                    watch.sample()
+                    time.sleep(0.5)
             code = proc.wait()
+            for r in readers:
+                r.join(timeout=10)
+            memory = watch.ended() if watch is not None else None
+            if guard is not None:
+                guard.close()
             with self._lock:
                 self._procs.discard(proc)
-            send({"event": "exited", "returncode": code, "stopped": stopped.is_set(),
-                  "output": b"".join(tail).decode("utf-8", "replace")[-4000:]})
+            if screen is not None:
+                self._close_display(screen)
+            if browser is not None:
+                browser.close()
+            got.unmake()
+            send({"event": "exited", "returncode": code,
+                  "stopped": stopped.is_set() or bool(ended["why"]),
+                  "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
+                  **({"why": ended["why"]} if ended["why"] else {}),
+                  **({"memory": memory} if memory is not None else {})})
+
+    # Runs launch ``req`` on the saved machine it names (harness.entries.remote): checked
+    # here exactly as a launch on this computer, then its jail run there with the tunnels
+    # home; the run's pause, resume and stop are relayed over the same SSH session.
+    # Every outcome is sent on ``f``'s connection (refused, or started then exited).
+    def _serve_remote(self, req: dict, f, send) -> None:
+        from harness.entries import remote
+
+        got = browser = None
+        sessions: list = []
+        ended = {"why": ""}
+
+        # Its browser's asks and its stop at the page-visit limit, as on this computer: the
+        # stop goes to the machine over the same session.
+        def from_browser(e: dict) -> None:
+            send(e)
+            if e.get("event") == "browser_limit" and not ended["why"]:
+                ended["why"] = str(e.get("why") or "stopped at the page-visit limit")
+                for sess in sessions:
+                    with contextlib.suppress(OSError, ValueError, AttributeError):
+                        sess.stdin.write(b"stop\n")
+                        sess.stdin.flush()
+
+        try:
+            # Its browser runs on this computer; the jail there reaches the relay through
+            # the tunnel home (remote.Launch.tunnels).
+            browser = self.browser_for(req, from_browser)
+            got = self._launch(req, remote=True, browser=browser)
+            enforce, record = self._guard_wanted(got, req)
+            machine = str(req["machine"])
+            from harness.paths import harness_root
+
+            transport = (self.machines(machine) if self.machines is not None else
+                         remote.transport_for(machine, forbidden_roots=[
+                             harness_root(), *self.writable]))
+            launch = remote.Launch(
+                entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
+                env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
+                writable=list(self.writable), risk=got.risk, gpu=got.gpu,
+                proxy=got.layout.forward.socket if got.layout.forward else None,
+                guard=({"enforce": enforce, "agent": got.entry.id,
+                        "record": str(record) if record else ""}
+                       if enforce or record else None),
+                display="display" in _needs(got.entry.manifest) + _needs(
+                    _pack_manifest(req, self.base)),
+                display_pinned=_pinned_display(),
+                memory_mb=got.memory_mb, tasks_max=got.tasks_max,
+                tunnels=(*((browser.socket,) if browser is not None else ()), *got.tunnels))
+            if browser is not None:
+                browser.start()
+        except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
+            if browser is not None:
+                browser.close()
+            if got is not None:
+                got.unmake()
+            send({"event": "refused", "reason": str(exc)})
+            return
+
+        def ops():
+            for line in iter(f.readline, b""):
+                try:
+                    msg = json.loads(line)
+                    op = msg.get("op")
+                except (ValueError, AttributeError):
+                    continue
+                if op == "browser_answer" and browser is not None:
+                    browser.answer(str(msg.get("id") or ""), msg.get("approved") is True,
+                                   by=str(msg.get("by") or "owner")[:60])
+                    continue
+                if op in ("pause", "resume") and browser is not None:
+                    browser.hold(op == "pause")
+                if op in ("pause", "resume", "stop"):
+                    yield op
+
+        def started(session) -> None:
+            # Stopping the broker ends the SSH session, which stops the jail there.
+            sessions.append(session)
+            with self._lock:
+                self._procs.add(session)
+
+        said: list[str] = []
+
+        def tell(obj: dict) -> None:
+            said.append(str(obj.get("event")))
+            if obj.get("event") == "exited":
+                got.unmake()
+                if ended["why"]:
+                    obj = {**obj, "stopped": True, "why": ended["why"]}
+            send(obj)
+
+        try:
+            remote.run(remote.Machine(transport, root=self.remote_root), launch, tell, ops(),
+                       on_start=started)
+        except Exception as exc:  # noqa: BLE001 - refused before anything ran there
+            if "started" in said:
+                # It ran there and something failed after: it ended, unsuccessfully.
+                send({"event": "exited", "returncode": -1, "stopped": False,
+                      "output": f"the run on the saved machine failed: {exc}"})
+            else:
+                send({"event": "refused", "reason": str(exc)})
+        finally:
+            got.unmake()
+            if browser is not None:
+                browser.close()
+            with self._lock:
+                for s in sessions:
+                    self._procs.discard(s)
+
+
+# Returns: The manifest of the skill pack ``req`` names (its host's run), or None.
+def _pack_manifest(req: dict, base: Path | None):
+    pack = registry.get(str(req.get("pack") or ""), base) if req.get("pack") else None
+    return pack.manifest if pack is not None else None
+
+
+# Returns: The pinned Xvfb installed here (harness.runtime.display.pinned), or None.
+def _pinned_display():
+    from harness.runtime import display
+
+    try:
+        return display.pinned()
+    except Exception:  # noqa: BLE001 - an unreadable pin is none
+        return None
+
+
+# Returns: The skills of skill pack ``pack_id`` as (name, folder) pairs, its source checked
+#   unchanged (tree hash), when ``host_id`` is one of its hosts.
+# Errors: Refused for an unlisted pack, a pack this entry does not host, or a changed source.
+def _pack_skills(pack_id: str, host_id: str, base: Path | None):
+    from harness.entries import packs
+
+    pack = registry.get(pack_id, base)
+    if pack is None or pack.manifest.pack is None:
+        raise Refused(f"no skill pack {pack_id!r}")
+    if host_id not in pack.manifest.pack.hosts:
+        raise Refused(f"{pack.manifest.name} does not run on {host_id}")
+    why = pack.source_refusal()
+    if why:
+        raise Refused(f"{pack.manifest.name}: {why}")
+    try:
+        return packs.skills(pack)
+    except ValueError as exc:
+        raise Refused(str(exc)) from exc
+
+
+# Returns: (the skill pack ``req`` names, or None; the jail arguments giving its host the
+#   pack's tools: its installation read-only at its own path and, in packs.TOOLS_INSIDE, a
+#   link per tool named by its command; for a pack with a brief, its pinned source
+#   read-only, checked unchanged; for a pack with MCP servers, its adapter folder and its
+#   environment's interpreter read-only), named from the pack's manifest alone. No pack, or
+#   a pack with none of these: (that pack or None, []).
+# Errors: Refused when its tools are not installed as pinned.
+def _pack_tool_mounts(req: dict, base: Path | None):
+    if not req.get("pack"):
+        return None, []
+    from harness.entries import packs
+
+    pack = registry.get(str(req["pack"]), base)
+    if pack is None:
+        raise Refused(f"no skill pack {req['pack']!r}")
+    try:
+        root, found = packs.tools(pack)
+    except ValueError as exc:
+        raise Refused(str(exc)) from exc
+    out: list[tuple[str, ...]] = []
+    if pack.manifest.pack is not None and pack.manifest.pack.brief \
+            and pack.source_dir is not None:
+        why = pack.source_refusal()
+        if why:
+            raise Refused(f"{pack.manifest.name}: {why}")
+        src = pack.source_dir.resolve()
+        out.append(("--ro-bind", str(src), str(src)))
+    if pack.manifest.pack is not None and pack.manifest.pack.python and root is not None \
+            and not pack.manifest.pack.mcp:
+        # Its own Python environment, first on its host's PATH: the interpreter it was made
+        # from, read-only where its python links to.
+        interpreter = install.interpreter_root(root.resolve())
+        if interpreter is not None:
+            out.append(("--ro-bind", str(interpreter.resolve()), str(interpreter)))
+    if pack.manifest.pack is not None and pack.manifest.pack.mcp:
+        # Its MCP servers run from its installation (its own Python environment, whose
+        # interpreter is read where it was made from) and may start a shim of its adapter.
+        root = install.installed(pack)
+        if root is None:
+            raise Refused(f"{pack.manifest.name}'s MCP server is not installed as pinned")
+        root = root.resolve()
+        interpreter = install.interpreter_root(root)
+        adapter = pack.adapter_dir.resolve()
+        out.append(("--ro-bind", str(adapter), str(adapter)))
+        if interpreter is not None:
+            # Bound where it really is, at the path its environment's python links to.
+            out.append(("--ro-bind", str(interpreter.resolve()), str(interpreter)))
+    if root is not None:
+        out += [("--ro-bind", str(root), str(root)),
+                *(("--symlink", str(p), f"{packs.TOOLS_INSIDE}/{name}") for name, p in found)]
+    return pack, out
+
+
+# Returns: The jail arguments binding each of pack ``pack``'s working-copy packages
+#   (manifest pack.workdir.links) from its installation, read-only, at its place in the copy
+#   ``workdir`` (the folder its run named, which must be a folder named pack.workdir.name
+#   inside one of the places ``rw`` it may write).
+# Errors: Refused when the copy is not named, not such a folder, or a package is not in its
+#   installation.
+def _workdir_mounts(pack, workdir: str, rw: list[Path]) -> list[tuple[str, ...]]:
+    w = pack.manifest.pack.workdir
+    if not workdir:
+        raise Refused(f"{pack.manifest.name} works in a copy of its tree, and none was named")
+    real = _real(workdir)
+    if real.name != w.name or not _within(real, rw) or real in rw:
+        raise Refused(f"{pack.manifest.name}'s working copy {workdir} is not one it may use")
+    root = install.installed(pack)
+    if root is None:
+        raise Refused(f"{pack.manifest.name} is not installed as pinned")
+    root = root.resolve()
+    out: list[tuple[str, ...]] = []
+    for where, rel in sorted(w.links.items()):
+        src = (root / rel).resolve()
+        if root not in src.parents or not src.is_dir():
+            raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
+        out.append(("--ro-bind", str(src), str(real / where)))
+    return out
+
+
+# Returns: The sandbox needs manifest ``m`` names (none for a manifest without them).
+def _needs(m) -> tuple[str, ...]:
+    return tuple(getattr(getattr(m, "sandbox", None), "needs", ()) or ())
+
+
+# Returns: The hosts of its own manifest ``m`` names in network.hosts (none without them).
+def _hosts(m) -> tuple[str, ...]:
+    return tuple(getattr(getattr(m, "network", None), "hosts", ()) or ())
+
+
+# Returns: Whether manifest ``m`` reads public web pages itself (network.web: public).
+def _web(m) -> bool:
+    return getattr(getattr(m, "network", None), "web", "none") == "public"
+
+
+# Returns: The jail root of an entry that needs a container (its pinned image, pulled and
+#   unpacked: harness.runtime.container) and the image's environment; (None, {}) for any
+#   other entry.
+# Errors: Refused when the image is not pulled as pinned or containers cannot run here.
+def _container_root(m) -> tuple[jail.Root | None, dict[str, str]]:
+    if "container" not in _needs(m) or m.sandbox.image is None:
+        return None, {}
+    from harness.runtime import container
+
+    why = container.problem()
+    if why:
+        raise Refused(f"{m.name} {why}")
+    got = container.installed(container.pin_of(m.sandbox.image))
+    if got is None:
+        raise Refused(f"{m.name}'s image {m.sandbox.image.ref}@{m.sandbox.image.digest} is "
+                      "not pulled as pinned (install the entry)")
+    rootfs, config = got
+    try:
+        return container.root_for(rootfs, _system_python()), container.image_env(config)
+    except container.ImageError as exc:
+        raise Refused(f"{m.name}: {exc}") from exc
+
+
+# Returns: The jail arguments giving an entry this computer's GPU (harness.runtime.gpu)
+#   when its manifest asks for it and there is one; none otherwise.
+# Errors: Refused when it requires a GPU and there is none it may use.
+def _gpu_mounts(m) -> list[tuple[str, ...]]:
+    from harness.entries import needs
+
+    mode = needs.gpu_mode(m)
+    if mode == "none":
+        return []
+    from harness.runtime import gpu
+
+    found = gpu.devices()
+    if not found.nodes and mode == "required":
+        raise Refused(f"{m.name} {gpu.problem(found)}")
+    return list(found.mounts())
+
+
+# Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).
+def _signin_dir(kind: str) -> Path:
+    if kind == "claude-code":
+        from harness.subscription import claude_code
+
+        return claude_code.config_dir()
+    raise Refused(f"no plan sign-in {kind!r}")
 
 
 # A broker for one run, its socket in ``private_tmp`` (the run sees it at /tmp/SOCKET_NAME).

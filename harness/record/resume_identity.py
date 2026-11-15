@@ -96,7 +96,7 @@ class _LoopCalls:
     def __init__(self, run_dir: Path):
         from datetime import datetime
 
-        from harness.loop import journal
+        from harness.host import journal
 
         # Returns: A journal line's `at` time as a POSIX timestamp, or None.
         def at(line: dict) -> float | None:
@@ -349,7 +349,7 @@ def lineage_rows(found: list[dict], run_name: str) -> list[dict]:
 #   applies) or computes it again.
 # Returns: Rows {round, candidate_id, check, kept, why}.
 def evidence(run_dir: Path, audit: list[dict]) -> list[dict]:
-    from harness.decide import efficacy as efficacy_mod
+    from harness.checks import efficacy as efficacy_mod
     from harness.record import taken_up
 
     origin = taken_up.Origin(run_dir)
@@ -494,7 +494,8 @@ _REVIEWS = ("security_reviewer", "architecture_reviewer", "synthesizer")
 # Returns: `identities`, updated in place (unchanged without a definition).
 def evidence_continued(run_dir: Path, identities: list[dict],
                        definition: dict | None) -> list[dict]:
-    from harness.research import evidence_gate, routes
+    from harness.providers.search import routes
+    from harness.research import evidence_gate
     from harness.research import run as research_run
 
     if not isinstance(definition, dict):

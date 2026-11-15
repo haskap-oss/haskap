@@ -112,7 +112,7 @@ def facts(audit, ticket_id: str = "") -> dict:
         at = rounds[n]
         out.append({**at, "candidates": list(at["candidates"].values())})
     got = {"rounds": out, "gate_failures": gate_failures}
-    from harness.decide.checks import dependency_status
+    from harness.checks import dependency_status
 
     deps = [{"round": r.get("round"), "candidate": r.get("candidate_id") or r.get("branch"),
              # Read by the rule every view uses (dependency_status.outcome_of),

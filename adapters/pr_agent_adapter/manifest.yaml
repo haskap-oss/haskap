@@ -1,0 +1,138 @@
+# adapters/pr_agent_adapter/manifest.yaml
+# Purpose: pr-agent ("Review this change"; "Describe this change"): The-PR-Agent/pr-agent,
+#   unmodified at its v0.50.0 release in upstream/pr-agent, run in its documented plain-diff
+#   mode on the run's change, offline from any code host.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/pr_agent_adapter/runner.py, tests/entries/test_pr_agent_adapter.py.
+#
+# Licence: MIT at this release (its LICENSE changed from AGPL-3.0 to Apache-2.0 on 2026-05-20,
+# then to MIT on 2026-07-09); every dependency its lock installs is checked to be open source
+# (tests/entries/test_pr_agent_adapter.py). It calls its model through LiteLLM at Haskap's
+# proxy, runs no command of its own, and never posts to a code host: its plain-diff mode
+# writes its result to files, which Haskap publishes when the person asks.
+schema: 1
+id: pr-agent
+name: pr-agent
+summary: >-
+  Reviews a change or writes its description, as PR-Agent does for a pull request, but on the
+  change in your working copy (or a diff you give) and with nothing posted: a review with
+  its findings, or a title and description, written as files.
+outcome: Review this change
+kind: own-client
+upstream:
+  repo: https://github.com/The-PR-Agent/pr-agent
+  commit: e673a02076ce09a4726c3d0c3cc85780e59ca52b
+  tag: v0.50.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: The PR Agent contributors (originally Qodo)
+source:
+  path: upstream/pr-agent
+install:
+  # Its own uv.lock, exported unchanged (requirements.lock says how): 97 wheels on Haskap's
+  # Python 3.12. pr-agent itself runs from its pinned source.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+entry_points:
+  - id: review
+    summary: >-
+      Reviews the change (the diff given, else the working copy's uncommitted changes, else
+      its last commit) with pr-agent's own review: findings, an effort estimate and what to
+      look at, as Markdown and JSON.
+    argv: [python, -I, shim/haskap_pr_agent.py, review]
+    inputs:
+      # Optional: what to look for besides its own review (its extra_instructions).
+      - {name: task, kind: task, required: false}
+      # The change as a diff file (or a folder of .diff/.patch files).
+      - {name: diff, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: review.md}
+      - {name: review, kind: data, glob: review.json, required: false}
+    timeout_s: 1800
+  - id: describe
+    summary: >-
+      Writes the change's title and description with pr-agent's own describe: its type, a
+      summary and a walkthrough of the files, as Markdown and JSON.
+    argv: [python, -I, shim/haskap_pr_agent.py, describe]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: diff, kind: files, required: false}
+    outputs:
+      - {name: description, kind: document, glob: description.md}
+      - {name: details, kind: data, glob: description.json, required: false}
+    timeout_s: 1800
+  - id: improve
+    summary: >-
+      Suggests improvements to the change with pr-agent's own code suggestions: each a
+      concrete edit with its reason and importance, as Markdown and JSON.
+    argv: [python, -I, shim/haskap_pr_agent.py, improve]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: diff, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: improvements.md}
+      - {name: suggestions, kind: data, glob: improvements.json, required: false}
+    timeout_s: 1800
+  - id: ask
+    summary: Answers the task's question about the change with pr-agent's own ask.
+    argv: [python, -I, shim/haskap_pr_agent.py, ask]
+    inputs:
+      # The question.
+      - {name: task, kind: task}
+      - {name: diff, kind: files, required: false}
+    outputs:
+      - {name: answer, kind: report, glob: answer.md}
+    timeout_s: 1800
+models:
+  protocol: litellm
+  env: {key: OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # It reads the working copy; it changes nothing in it.
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Its model only writes text: pr-agent runs no command it is given.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the change and the working copy read-only and writes only its result files; its model's answers are text it never runs; it reaches only Haskap's proxy and posts nothing.
+tests:
+  offline: [tests/entries/test_pr_agent_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: review, model: claude-code/claude-haiku-5-5, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: one review of a one-file change, 2026-11-15"}
+  - {entry_point: review, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: one review of a one-file change, 2026-11-15"}
+  - {entry_point: improve, model: claude-code/claude-haiku-5-5, requests: [2, 2], runs: 1,
+     measured: "the proxy's log: code suggestions for a one-file change, 2026-11-15"}
+  - {entry_point: improve, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: code suggestions for a one-file change, 2026-11-15"}
+  - {entry_point: ask, model: claude-code/claude-haiku-5-5, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: one question about a one-file change, 2026-11-15"}
+  - {entry_point: ask, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: one question about a one-file change, 2026-11-15"}

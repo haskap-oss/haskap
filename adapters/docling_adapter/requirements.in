@@ -1,0 +1,40 @@
+# adapters/docling_adapter/requirements.in
+# Purpose: What Docling (docling-slim, v2.150.1) needs to read documents with no model:
+#   its base dependencies and its format-pdf (docling-parse, pypdfium2), format-office
+#   (Word, PowerPoint, Excel) and format-web (HTML, Markdown) extras, exactly as its pinned
+#   pyproject.toml declares them, at the versions its own uv.lock pins (constraints.txt);
+#   never its models-local extra (torch, its layout and table models) nor any OCR engine.
+#   Compiled with:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header -c constraints.txt \
+#     requirements.in -o requirements.lock
+# Used by: maintainers, when the pin moves. The source itself is built from oss/docling
+#   (source_use: package) with hatchling, its build backend, from this lockfile.
+#
+# Build backend of the source (installed with --no-build-isolation).
+hatchling
+#
+# Its base dependencies:
+pydantic>=2.0.0,<3.0.0
+docling-core>=2.106.0,<3.0.0
+pydantic-settings>=2.3.0,<3.0.0
+filetype>=1.2.0,<2.0.0
+requests>=2.32.2,<3.0.0
+certifi>=2024.7.4
+pluggy>=1.0.0,<2.0.0
+tqdm>=4.65.0,<5.0.0
+langcodes>=3.5.0,<4.0.0
+#
+# format-pdf:
+docling-parse>=7.22.2,<8.0.0
+pypdfium2>=4.30.0,!=4.30.1,<6.0.0
+#
+# format-office:
+openpyxl>=3.1.5,<4.0.0
+pylatexenc>=2.10,<3.0
+python-docx>=1.2.0,<2.0.0
+python-pptx>=1.0.2,<2.0.0
+#
+# format-web:
+beautifulsoup4>=4.12.3,<5.0.0
+marko>=2.1.2,<3.0.0

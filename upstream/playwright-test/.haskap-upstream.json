@@ -1,0 +1,20 @@
+{
+  "repo": "https://github.com/microsoft/playwright",
+  "commit": "cfe490d941f992655948eee8fd4fd94e1c4234bf",
+  "tag": "v1.64.1",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-14",
+  "tree_sha256": "9ff53b2e8f09c05ab254b53a517b14dbab906a393e60c990e732e61565a923be",
+  "paths": [
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "docs/src/screenshots.md",
+    "docs/src/test-configuration-js.md",
+    "docs/src/test-reporters-js.md",
+    "docs/src/test-use-options-js.md",
+    "docs/src/test-webserver-js.md",
+    "docs/src/writing-tests-js.md",
+    "packages/playwright/src/agents"
+  ]
+}

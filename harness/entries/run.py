@@ -5,7 +5,15 @@
 #   and the risk-check service in the run's private /tmp, asks the entry's adapter what
 #   to start, has the supervisor's broker (harness.entries.broker) start it in its own
 #   jail, keeps the grant alive while it runs, pauses, resumes or stops it on request,
-#   then collects and checks its outputs and asks the adapter how it ended.
+#   then collects and checks its outputs and asks the adapter how it ended. Each grant's
+#   revocation is emitted (adapter_grant_revoked: what it was for, how many requests it
+#   carried, and why it ended) before adapter_finished.
+#   An orchestrator whose agents may come from two model families (manifest
+#   models.max_connections: 2) may hold a second connection: a grant of its own on the same
+#   admitted call (so both connections spend on the run's one budget and are bounded by it),
+#   checked against the support matrix like the first, revoked with it; its jail still has
+#   one way out, which carries both (the Claude plan's allow-list route and the proxy, for
+#   the ChatGPT plan's relay or a key).
 # Used by: harness.loop (the adapter step), harness.cli (`harness entries run`),
 #   tests/entries.
 #
@@ -16,8 +24,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
+import os
 import socket
 import threading
 import time
@@ -26,11 +36,27 @@ from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
-from harness.entries.contract import Outcome, RunContext, Runner
-from harness.runtime import proxy_socket
+from harness.entries.contract import Connection, Outcome, RunContext, Runner
+from harness.runtime import execve_guard, proxy_socket
 
 # How often the grant is kept alive while the entry runs.
 HEARTBEAT = 30.0
+# The public-web connections an entry run may make (manifest network.web: public) unless the
+# run sets its own limit (proxy_state.web_limit, `harness host run --max-web N`), and the most
+# it may set. The one past the limit is refused and the run stopped.
+WEB_LIMIT = 100
+MAX_WEB_LIMIT = 2000
+# The longest an entry may stay paused inside its run (its whole jail held); then it is
+# stopped. Each pause's length is recorded with its resume. HASKAP_ENTRY_PAUSE_MAX_S sets it.
+PAUSE_MAX_S = 3600
+
+
+# Returns: The longest an entry may stay paused, in seconds (at least 1).
+def pause_max_s() -> int:
+    try:
+        return max(1, int(os.environ.get("HASKAP_ENTRY_PAUSE_MAX_S") or PAUSE_MAX_S))
+    except ValueError:
+        return PAUSE_MAX_S
 
 
 class EntryRefused(ValueError):
@@ -70,86 +96,599 @@ class Controls:
 #   files; connection and model are what it runs on; checker is the run's RiskChecker;
 #   broker_path is the broker's socket as the run sees it; tmp is the run's private /tmp
 #   as it sees it (where the relay and risk sockets are made); call_id is the call admitted
-#   on the run's budget ledger that its model requests are reserved and charged against.
+#   on the run's budget ledger that its model requests are reserved and charged against;
+#   machine names a saved machine (Hosts page) to run it on ("" for this computer: the
+#   broker runs it there through harness.entries.remote, its way out and risk check
+#   tunnelled back here); runner is the Runner to use instead of the adapter's own
+#   (load_runner); second is a second connection's (provider route, model), for an entry
+#   that takes two (manifest models.max_connections), given to its adapter as ctx.more;
+#   workspace_skills are (name, folder) pairs of skills from the working copy that a host
+#   agent is offered, read-only, as a pack's skills are (harness.host.workspace_skills
+#   copied them into the run's folder, outside what the jail may write).
 # Returns: The Outcome (a refused start is a "failed" Outcome with the reason).
 # Errors: EntryRefused when the entry is not listed, not supported on the connection, or
-#   its adapter cannot prepare the run; nothing has started then.
+#   its adapter cannot prepare the run, or a second connection is given to an entry that
+#   takes one, is the same connection, or is not supported; nothing has started then.
 def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: int,
               provider: str, workspace: Path, outputs_dir: Path, scratch: Path,
               inputs: dict[str, Path], connection: str, model: str, checker,
               broker_path: str, tmp: Path = Path("/tmp"), base: Path | None = None,
               controls: Controls | None = None, goal: str = "", call_id: str = "",
-              on_event: Callable[[dict], None] | None = None) -> Outcome:
+              on_event: Callable[[dict], None] | None = None, machine: str = "",
+              runner: Runner | None = None,
+              second: tuple[str, str] | None = None,
+              workspace_skills: tuple[tuple[str, Path], ...] = ()) -> Outcome:
     controls = controls or Controls()
     emit = on_event or (lambda _e: None)
     entry = registry.get(entry_id, base)
     if entry is None:
         raise EntryRefused(f"no catalog entry {entry_id!r}")
     m = entry.manifest
-    why = support.refusal(m, connection, "local")
+    why = support.refusal(m, connection, "remote" if machine else "local")
     if why:
         raise EntryRefused(why)
     point = next((p for p in m.entry_points if p.id == entry_point_id), None)
     if point is None:
         raise EntryRefused(f"{m.name} has no entry point {entry_point_id!r}")
+    second_connection = _second_refusal(m, provider, connection, second,
+                                        "remote" if machine else "local", entry_point_id)
+    pack, skills, workdir = None, (), None
+    if workspace_skills:
+        # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
+        # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
+        why = support.workspace_skills_refusal(m, "remote" if machine else "local")
+        if why:
+            raise EntryRefused(why)
+        skills = tuple((str(n), Path(p)) for n, p in workspace_skills)
+    if m.kind == "skill-pack":
+        # A skill pack runs as a run of its host entry on this connection, the pack's skills
+        # offered to it read-only (harness.entries.packs); its credit stays the pack's.
+        from harness.entries import packs
+
+        try:
+            pack, entry = entry, packs.choose_host(entry, connection, model, base,
+                                                   "remote" if machine else "local")
+            skills = packs.skills(pack)
+            # A pack that gives its host an engine's programs: installed as pinned (the
+            # broker binds them), and its brief before the task.
+            packs.tools(pack)
+            # A pack whose host works in a writable copy of its source: made anew in the
+            # scratch (never written back to upstream/).
+            workdir = packs.prepare_workdir(pack, scratch)
+            brief = packs.brief(pack, outputs_dir, workdir)
+        except ValueError as exc:
+            raise EntryRefused(str(exc)) from exc
+        if brief and inputs.get("task") is not None:
+            scratch.mkdir(parents=True, exist_ok=True)
+            briefed = scratch / "pack-task.md"
+            briefed.write_text(brief + "\n" + Path(inputs["task"]).read_text(encoding="utf-8"),
+                               encoding="utf-8")
+            inputs = {**inputs, "task": briefed}
+        m = entry.manifest
     from harness.entries import install
 
     installed = install.installed(entry)
     if installed is None:
         raise EntryRefused(f"{m.name} is not installed as pinned")
-    runner = load_runner(entry)
+    runner = runner or load_runner(entry)
     for d in (outputs_dir, scratch):
         d.mkdir(parents=True, exist_ok=True)
-    token, grant_id = proxy_state.mint(role=f"entry:{entry.id}", entry_id=entry.id,
-                                       adapter=provider, call_id=call_id,
-                                       ttl=proxy_grant_ttl())
-    risky = m.controls["risky_commands"] in ("environment-shim", "hooks")
+    # An entry that calls no model holds no grant and has no way to the proxy.
+    calls_model = getattr(m.models, "protocol", "") != "none"
+    token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id)
+                       if calls_model else ("", ""))
+    # A second connection's grant: the same admitted call, so the same budget and bounds.
+    more, second_grants = (), []
+    if second_connection:
+        token2, grant2 = _model_grant(m, proxy_state, entry.id, second[0], second_connection,
+                                      call_id)
+        more = (Connection(connection=second_connection, model=second[1],
+                           proxy_token=token2),)
+        second_grants = [grant2]
+    # A grant of its own for each hosted media service its manifest names (none for most).
+    media_tokens, media_grants = _media_grants(m, proxy_state, entry.id, call_id)
+    # A grant of its own for Haskap's search service, for an entry that needs web search
+    # (harness.entries.search_service); none when no search connection can be used. A skill
+    # pack's need is its host's run's (its host is given the service as a tool), and an
+    # entry that only reads pages (network.fetch: haskap) gets a grant that may not search.
+    nets = [m.network, *([pack.manifest.network] if pack else [])]
+    # Public web pages, for an entry (or a pack's host) that reads them itself, within the
+    # run's web limit.
+    reads_web = any(getattr(n, "web", "none") == "public" for n in nets)
+    # A skill pack's own hosts (its tools reach them, from its host's jail), beside its
+    # host's.
+    pack_hosts = tuple(h for h in (pack.manifest.network.hosts if pack else ())
+                       if h not in m.network.hosts)
+    web_limit = (max(0, min(int(getattr(proxy_state, "web_limit", 0) or WEB_LIMIT),
+                            MAX_WEB_LIMIT)) if reads_web else None)
+    searches = any(getattr(n, "search", "none") == "haskap" for n in nets)
+    fetches = not searches and any(getattr(n, "fetch", "none") == "haskap" for n in nets)
+    search_token, search_grant, search_refusal = (
+        _search_grant(m, proxy_state, entry.id, provider, call_id, fetch_only=fetches)
+        if searches or fetches else ("", "", ""))
+    risky = m.controls["risky_commands"] in ("environment-shim", "hooks", "execve-audit")
+    used = [connection, *(c.connection for c in more)] if calls_model else []
+    ran = False
     try:
-        with proxy_socket.serve(proxy_port, parent=tmp) as relay, \
-                risk_service.serve(checker, agent=entry.id, goal=goal, parent=tmp) as risk:
-            ctx = RunContext(
-                entry=entry, entry_point=point, install_dir=installed, workspace=workspace,
-                outputs_dir=outputs_dir, scratch=scratch, inputs=dict(inputs),
-                connection=connection, model=model, proxy_port=broker.PROXY_PORT,
-                proxy_token=token, risk_socket=broker.RISK_INSIDE if risky else "")
+        ctx = RunContext(
+            entry=entry, entry_point=point, install_dir=installed, workspace=workspace,
+            outputs_dir=outputs_dir, scratch=scratch, inputs=dict(inputs),
+            connection=connection, model=model, proxy_port=broker.PROXY_PORT,
+            proxy_token=token, risk_socket=broker.RISK_INSIDE if risky else "",
+            skills=skills, pack=pack.id if pack else "", media_tokens=media_tokens,
+            more=more, search_token=search_token, search_refusal=search_refusal)
+        try:
+            plan = runner.prepare(ctx)
+        except ValueError as exc:
+            raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+        if plan.model_names and grant_id:
+            # The names its client is given for the run's model, read back as it by the proxy.
+            bare = model.split("/", 1)[1] if "/" in model else model
             try:
-                plan = runner.prepare(ctx)
+                proxy_state.name_models(grant_id, plan.model_names, bare)
             except ValueError as exc:
                 raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+        if plan.agent_jails and machine:
+            raise EntryRefused(f"{m.name}'s agents each run in a jail of their own, which "
+                               "Haskap gives only on this computer so far")
+        # The connections of agents in jails of their own leave through those jails alone;
+        # the orchestrator's way out carries only the rest (none at all when it is left
+        # with nothing to reach).
+        apart = {a.connection for a in plan.agent_jails}
+        mine = [c for c in used if c not in apart]
+        # The connection its own client reaches through the plan's allow-list route ("" for
+        # none), and whether any other needs the proxy beside it.
+        gate_conn = next((c for c in mine if _through_gate(m, c)), "")
+        proxied = any(not _through_gate(m, c) for c in mine)
+        gated = bool(gate_conn)
+        cut_off = (bool(apart) and not mine and not media_tokens and not search_token
+                   and not m.network.hosts and not pack_hosts and not reads_web)
+        gates: list = []
+        way_out = (contextlib.nullcontext(None) if cut_off else
+                   _way_out(m, gate_conn or connection, gated, tmp, emit, grant_id,
+                            proxy_port if calls_model or media_tokens or search_token
+                            else None,
+                            # The search service is on the model proxy: through a
+                            # plan's gate, relayed there too.
+                            relay_too=gated and (proxied or bool(search_token)),
+                            gates=gates,
+                            record=(Path(checker.run_dir) / way_out_record()
+                                    if getattr(checker, "run_dir", None) else None),
+                            web_limit=web_limit, extra_hosts=pack_hosts))
+        grant_of = {connection: grant_id,
+                    **{x.connection: g for x, g in zip(more, second_grants)}}
+        exec_record = (str(Path(checker.run_dir) / execve_guard.RECORD_NAME)
+                       if getattr(checker, "run_dir", None) else "")
+        browser = _browser_of(m, pack, checker, scratch, plan, proxy_state, emit,
+                              (pack or entry).id)
+        with contextlib.ExitStack() as stack:
+            relay = stack.enter_context(way_out)
+            risk = stack.enter_context(
+                risk_service.serve(checker, agent=entry.id, goal=goal, parent=tmp))
+            # The skills an orchestrator renders for its agents, checked and recorded by Haskap
+            # before each call (harness.entries.rendered_skills); on a saved machine the jail's
+            # client writes the checked bytes itself, into a folder of the calls' own.
+            skills_svc = None
+            if plan.offered_skills is not None:
+                from harness.entries import rendered_skills
+
+                skills_svc = stack.enter_context(rendered_skills.serve(
+                    roots=tuple(plan.rw), offered=None if machine else plan.offered_skills,
+                    record=(Path(checker.run_dir) / rendered_skills.RECORD
+                            if getattr(checker, "run_dir", None) else scratch / rendered_skills.RECORD),
+                    entry_id=(pack or entry).id, parent=tmp))
+            # The count of its agents' requests Haskap keeps outside the jail, and its bound
+            # (harness.entries.meter_service).
+            meter = None
+            if plan.meter_bound:
+                from harness.entries import meter_service
+
+                meter = stack.enter_context(meter_service.serve(
+                    bound=int(plan.meter_bound),
+                    record=(Path(checker.run_dir) / meter_service.RECORD
+                            if getattr(checker, "run_dir", None) else None), parent=tmp))
+            agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
+                                   broker_path, risk if risky else None, exec_record, base,
+                                   gates)
+                      if plan.agent_jails else None)
             request = {
                 "op": "launch", "entry": entry.id,
                 "plan": {"argv": list(plan.argv), "env": dict(plan.env),
                          "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
-                         "rw": [str(p) for p in plan.rw]},
-                "proxy_socket": _as_tmp(relay, tmp),
+                         "rw": [str(p) for p in plan.rw],
+                         "hidden": [str(p) for p in plan.hidden],
+                         "sealed": [str(p) for p in plan.sealed]},
+                # Its one way out ("" for no network at all: the broker decides which from
+                # the manifest), or none even so when its agents each have their own.
+                "proxy_socket": _as_tmp(relay, tmp) if relay else "",
+                **({"no_way_out": True} if cut_off else {}),
+                # The socket its agents in jails of their own are started through.
+                **({"agents_socket": _as_tmp(agents.path, tmp)} if agents else {}),
+                # Its own plan sign-in in its sandbox: only on a plan reached through a gate.
+                "signin": gated,
                 "risk_socket": _as_tmp(risk, tmp) if risky else "",
+                # A skill pack's skills the broker binds read-only.
+                "pack": pack.id if pack else "",
+                # Its working copy (pack.workdir), where the broker binds its installed
+                # packages read-only.
+                **({"workdir": str(workdir)} if pack and workdir else {}),
+                # The kernel-level exec check's record (harness.runtime.execve_guard), in
+                # the run's folder when its checker has one.
+                "exec_record": exec_record,
+                # A saved machine to run it on ("" for this computer).
+                "machine": machine,
+                # Its browser's record, downloads folder, upload folders and pages left, for
+                # an entry whose browser runs in a jail of its own (the broker starts it).
+                **({"browser": browser.request} if browser is not None else {}),
+                **({"meter_socket": _as_tmp(meter.path, tmp)} if meter is not None else {}),
+                **({"skills_socket": _as_tmp(skills_svc.path, tmp),
+                    "skills_dir": str(Path(plan.offered_skills).parent / "calls")}
+                   if skills_svc is not None else {}),
             }
-            emit({"event": "adapter_started", "entry_id": entry.id,
-                  "entry_point": point.id, "commit": m.upstream.commit,
-                  "connection": connection, "model": model, "grant_id": grant_id})
-            exited = _launch_and_wait(request, broker_path, proxy_state, grant_id,
-                                      controls, point.timeout_s, emit)
+            emit({"event": "adapter_started", "entry_id": (pack or entry).id,
+                  "entry_point": point.id, "commit": (pack or entry).manifest.pin,
+                  "connection": connection, "model": model, "grant_id": grant_id,
+                  **({"machine": machine} if machine else {}),
+                  # With a second connection: each connection, its model, its grant and
+                  # the agent that used it (the adapter's LaunchPlan.agents).
+                  **({"connections": [
+                      {"connection": c, "model": mdl, "grant_id": g,
+                       "agent": str(plan.agents.get(c, ""))}
+                      for c, mdl, g in ((connection, model, grant_id),
+                                        *((x.connection, x.model, gid)
+                                          for x, gid in zip(more, second_grants)))]}
+                     if more else {}),
+                  **({"host": entry.id, "host_commit": m.pin} if pack else {})})
+            searching = [search_grant] if search_grant else []
+            exited = _launch_and_wait(request, broker_path,
+                                      _KeepAlive(proxy_state, [*second_grants, *media_grants,
+                                                               *searching]),
+                                      grant_id or next(iter([*media_grants, *searching]), ""),
+                                      controls, point.timeout_s, emit, also=agents,
+                                      hold=_holder(proxy_state, [grant_id, *second_grants,
+                                                                 *media_grants, *searching],
+                                                   gates),
+                                      browser=browser,
+                                      # Its public-web limit, reached, stops it; so does the
+                                      # request bound Haskap counts itself.
+                                      stop_when=lambda: next(
+                                          (g.stopped_why for g in gates
+                                           if getattr(g, "stopped_why", "")), "")
+                                      or _meter_over(meter))
+            if meter is not None:
+                counted = meter.total()
+                emit({"event": "adapter_control", "control": "requests_counted",
+                      "requests": counted["requests"], "bound": counted["bound"],
+                      "reason": f"{counted['requests']} of at most {counted['bound']}",
+                      "grant_id": grant_id})
+        ran = True
     finally:
-        proxy_state.revoke(grant_id=grant_id)
-    if exited.get("event") == "refused":
-        outcome = Outcome(status="failed", detail=str(exited.get("reason") or ""))
-    elif exited.get("stopped"):
-        outcome = Outcome(status="stopped", detail=str(exited.get("why") or "stopped"))
-    else:
-        found, problems = collect_outputs.collect(ctx)
-        outcome = runner.interpret(ctx, int(exited.get("returncode", -1)), found, problems)
-        tail = str(exited.get("output") or "").strip()
-        if outcome.status == "failed" and tail:
-            # What it last printed, so a failure says why without opening its records.
-            from dataclasses import replace
+        # Every grant is revoked whatever happened, and each is recorded with what it
+        # carried: here, as failed, when the run did not get as far as an ending.
+        revoked = [(r, use) for gid, use in ((grant_id, "model"),
+                                             *((g, "second_connection") for g in second_grants),
+                                             *((g, "media") for g in media_grants),
+                                             (search_grant, "search"))
+                   if gid and (r := proxy_state.revoke_grant(gid)) is not None]
+        if not ran:
+            with contextlib.suppress(Exception):
+                _grants_ended(revoked, (pack or entry).id, "failed", emit)
+    try:
+        memory = exited.get("memory") or {}
+        if memory:
+            emit({"event": "adapter_control", "control": "memory_used",
+                  "limit_mb": int(memory.get("limit_mb") or 0),
+                  "peak_mb": int(memory.get("peak_mb") or 0),
+                  "exceeded": bool(memory.get("oom")), "grant_id": grant_id})
+        if browser is not None:
+            # What its browser downloaded, handed on into its outputs folder (checked by kind
+            # when it is collected), however it ended; an approval it waited for is withdrawn.
+            browser.hand_on(outputs_dir)
+        if exited.get("event") == "refused":
+            outcome = Outcome(status="failed", detail=str(exited.get("reason") or ""))
+        elif memory.get("oom") and not exited.get("stopped"):
+            from harness.runtime import memory_limit
 
-            outcome = replace(outcome, detail=(outcome.detail + "\n" + tail[-1500:]).strip())
-    emit({"event": "adapter_finished", "entry_id": entry.id, "entry_point": point.id,
+            outcome = Outcome(status="failed", detail=memory_limit.exceeded_text(
+                (pack or entry).manifest.name, int(memory.get("limit_mb") or 0)))
+        elif exited.get("stopped"):
+            outcome = Outcome(status="stopped", detail=str(exited.get("why") or "stopped"))
+        else:
+            found, problems = collect_outputs.collect(ctx)
+            outcome = runner.interpret(ctx, int(exited.get("returncode", -1)), found, problems)
+            tail = str(exited.get("output") or "").strip()
+            if outcome.status == "failed" and tail:
+                # What it last printed, so a failure says why without opening its records.
+                from dataclasses import replace
+
+                outcome = replace(outcome,
+                                  detail=(outcome.detail + "\n" + tail[-1500:]).strip())
+    except BaseException:
+        with contextlib.suppress(Exception):
+            _grants_ended(revoked, (pack or entry).id, "failed", emit)
+        raise
+    _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
+    emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,
           "status": outcome.status, "detail": outcome.detail,
           "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),
                        "sha256": o.sha256} for o in outcome.outputs],
           "problems": list(outcome.problems), "grant_id": grant_id})
     return outcome
+
+
+# Returns: The name of the run's record of connections to an entry's own hosts.
+def way_out_record() -> str:
+    from harness.entries import way_out
+
+    return way_out.RECORD
+
+
+# Why an entry's grants ended, by how its run ended (an expired grant says so instead).
+ENDED = {"completed": "finished", "stopped": "stopped", "failed": "failed"}
+
+
+# Emits an ``adapter_grant_revoked`` event for each of ``revoked`` ((what
+#   ProxyState.revoke_grant said, its use) pairs) of entry ``entry_id``'s run, ended for
+#   ``why`` ("finished", "stopped" or "failed"), or "expired" for a grant whose keep-alive had
+#   lapsed before it was revoked.
+def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit) -> None:
+    for r, use in revoked:
+        emit({"event": "adapter_grant_revoked", "entry_id": entry_id,
+              "grant_id": r["grant_id"], "grant_role": r["role"], "use": use,
+              "requests": int(r["requests"]), "reason": "expired" if r["expired"] else why})
+
+
+# Starts the launcher of an orchestrator's agents that each run in a jail of their own
+# (harness.entries.agent_jails) on ``stack``: each agent's own way out, chosen by its own
+# manifest for its connection as an entry of its own (the plan's allow-list route for the
+# plan's own client on its sign-in, else the proxy relay its grant is admitted on), the run's
+# risk socket ``risk`` and exec record bound in every jail.
+# Returns: The Launcher.
+# Errors: EntryRefused when an agent is not a catalog entry.
+def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
+                 broker_path: str, risk, exec_record: str, base: Path | None = None,
+                 gates: list | None = None):
+    from harness.entries import agent_jails
+
+    launches: dict[str, dict] = {}
+    for spec in specs:
+        host = registry.get(spec.host, base)
+        if host is None:
+            raise EntryRefused(f"its agent {spec.host} is not a catalog entry here")
+        hm = host.manifest
+        gated = _through_gate(hm, spec.connection)
+        relay = stack.enter_context(_way_out(hm, spec.connection, gated, tmp, emit,
+                                             grant_of.get(spec.connection, ""), proxy_port,
+                                             gates=gates))
+        launches[spec.command] = {"proxy_socket": _as_tmp(relay, tmp) if relay else "",
+                                  "signin": gated,
+                                  "risk_socket": _as_tmp(risk, tmp) if risk else "",
+                                  "exec_record": exec_record}
+    return stack.enter_context(agent_jails.serve(
+        {s.command: s for s in specs}, launches, broker_path, parent=tmp, emit=emit))
+
+
+# Returns: The function that holds (True) or releases (False) an entry's way out while it is
+#   paused: its grants at the proxy and every gate of its jails, so no new model request
+#   leaves while it is held, even one sent as its processes are being stopped.
+def _holder(proxy_state, grant_ids: list[str], gates: list):
+    def hold(on: bool) -> None:
+        with contextlib.suppress(Exception):
+            proxy_state.hold(grant_ids, on)
+        for g in gates:
+            (g.held.set if on else g.held.clear)()
+
+    return hold
+
+
+# Returns: Whether ``m``'s own client reaches plan ``connection`` through the plan's
+#   allow-list route (the Claude plan's own client, on its own sign-in).
+def _through_gate(m, connection: str) -> bool:
+    return (m.models.connections.get(connection) == "native"
+            and support.NATIVE_WAY.get(connection) == "gate")
+
+
+# Mints the model grant of entry ``entry_id`` (manifest ``m``) for connection ``connection``
+# on provider route ``provider``, on the admitted call ``call_id``: it expires unless kept
+# alive, and on a plan the entry is re-hosted on, it is re-hosted.
+# Returns: (token, grant id).
+def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
+                 call_id: str) -> tuple[str, str]:
+    rehosted = m.models.connections.get(connection) == "rehost"
+    # The provider's own web search only where its manifest allows it (counted against the
+    # run's search limit by the proxy); every other provider-hosted tool is refused.
+    hosted = frozenset({"web_search"}) if getattr(m.network, "hosted_search", False) \
+        else frozenset()
+    return proxy_state.mint(role=f"entry:{entry_id}", entry_id=entry_id, adapter=provider,
+                            call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
+                            rehost=connection if rehosted else "")
+
+
+# Mints the search grant of entry ``entry_id`` (manifest ``m``) for its run on provider route
+# ``provider`` (harness.entries.search_service.mint: the search connection chosen now; with
+# ``fetch_only``, a grant for pages alone, which needs none).
+# Returns: (token, grant id, "") or ("", "", why no search connection can be used).
+def _search_grant(m, proxy_state, entry_id: str, provider: str, call_id: str,
+                  fetch_only: bool = False) -> tuple[str, str, str]:
+    from harness.entries import search_service
+
+    return search_service.mint(proxy_state, entry_id, provider, call_id, proxy_grant_ttl(),
+                               fetch_only=fetch_only)
+
+
+# Returns: The connection kind of ``second`` ((provider route, model), or None for none),
+#   when entry ``m`` may hold it beside ``provider`` (connection kind ``connection``) on
+#   ``compute``; "" for none.
+# Errors: EntryRefused when ``m`` (or its entry point ``entry_point``, or on ``compute``)
+#   takes one connection (harness.entries.support.second_refusal, as its manifest declares),
+#   when it is the same provider route as the run's own, or when the support matrix refuses
+#   it.
+def _second_refusal(m, provider: str, connection: str, second, compute: str,
+                    entry_point: str = "") -> str:
+    if not second:
+        return ""
+    route, model = second
+    if not route or not model:
+        raise EntryRefused("a second connection names its route and model")
+    why = support.second_refusal(m, entry_point, compute)
+    if why:
+        raise EntryRefused(why)
+    if route == provider:
+        raise EntryRefused(f"its second connection ({route}) is the run's own connection")
+    kind = support.connection_of(route)
+    if _through_gate(m, kind) and _through_gate(m, connection):
+        raise EntryRefused("both connections would use one plan's own sign-in")
+    try:
+        why = support.refusal(m, kind, compute)
+    except ValueError as exc:
+        raise EntryRefused(str(exc)) from exc
+    if why:
+        raise EntryRefused(f"its second connection: {why}")
+    return kind
+
+
+# Mints one grant for each hosted media service ``m`` names (manifest media.services) on
+# ``proxy_state``, for entry ``entry_id`` and the admitted call ``call_id``; OpenAI's is
+# allowed image generation (its only media use).
+# Returns: ({service: grant token}, [grant ids]); both empty for an entry with none.
+def _media_grants(m, proxy_state, entry_id: str, call_id: str) -> tuple[dict, list]:
+    from harness.providers import media
+
+    tokens, grants = {}, []
+    for service in getattr(getattr(m, "media", None), "services", ()):
+        token, gid = proxy_state.mint(
+            role=f"entry:{entry_id}", entry_id=entry_id, adapter=service, call_id=call_id,
+            ttl=proxy_grant_ttl(), note={"media": service},
+            hosted_tools=(frozenset({media.IMAGE_PERMISSION}) if service == "openai"
+                          else frozenset()))
+        tokens[service] = token
+        grants.append(gid)
+    return tokens, grants
+
+
+# The grant keep-alive the wait loop calls: extends the grant it names and every media
+# grant of the same run.
+class _KeepAlive:
+
+    def __init__(self, state, media_grants: list[str]) -> None:
+        self.state, self.media_grants = state, media_grants
+
+    # Extends ``grant_id`` and each media grant by ``ttl`` seconds.
+    def extend(self, grant_id: str, ttl: float) -> bool:
+        ok = self.state.extend(grant_id, ttl)
+        for gid in self.media_grants:
+            if gid != grant_id:
+                self.state.extend(gid, ttl)
+        return ok
+
+
+# The one way out of an entry's jail (its socket made under ``tmp``, bound in by the
+# broker behind the in-jail forwarder), chosen by the same rule for every entry:
+# * on a plan its own client reaches through a gate (``gated``): an allow-list gate to the
+#   plan's hosts, admitting a connection only while the plan's connection is on, plus the
+#   entry's own network.hosts (harness.entries.way_out), and with ``relay_too`` (a second
+#   connection through the proxy) Haskap's model proxy on the same socket;
+# * with network.hosts: Haskap's model proxy and an allow-list of exactly those hosts on
+#   port 443, through one socket (harness.entries.way_out.HostsGate);
+# * otherwise: the model proxy relay alone (harness.runtime.proxy_socket).
+# An entry that calls no model (``proxy_port`` None) has no proxy: with network.hosts its
+# way out is the allow-list alone; without, it has none (it yields None, and the broker
+# starts its jail with no network).
+# Every target a gate refused is emitted as an ``adapter_control`` event ("gate_refused")
+# at the end. Each gate made is added to ``gates`` (held while its entry is paused).
+# Returns: A context manager yielding the socket's path.
+def _way_out(m, connection: str, gated: bool, tmp: Path, emit, grant_id: str,
+             proxy_port: int | None, relay_too: bool = False, gates: list | None = None,
+             record: Path | None = None, web_limit: int | None = None,
+             extra_hosts: tuple[str, ...] = ()):
+    hosts = (*m.network.hosts, *extra_hosts)
+    # Public web pages too (network.web: public), within ``web_limit`` connections.
+    web = ({"web": True, "web_limit": WEB_LIMIT if web_limit is None else web_limit}
+           if web_limit is not None or getattr(m.network, "web", "none") == "public" else {})
+    if proxy_port is None and not hosts and not web:
+        return contextlib.nullcontext(None)
+    if not gated and not hosts and not web:
+        return proxy_socket.serve(proxy_port, parent=tmp)
+    from harness.entries import way_out
+    from harness.subscription import zai_gate
+
+    if not gated:
+        hg = way_out.HostsGate(hosts, relay_port=proxy_port, parent=tmp, record=record,
+                               entry_id=m.id, **web)
+        if gates is not None:
+            gates.append(hg)
+        return _watched(hg, emit, grant_id)
+    admit = _plan_switch(connection)
+    plan_hosts = tuple(support.NATIVE_HOSTS[connection])
+    # A second connection that goes through the proxy (``relay_too``): the same socket
+    # relays its requests to the model proxy as well, on its own grant.
+    relay = proxy_port if relay_too else None
+    gate = (way_out.HostsGate(hosts, plan_hosts=plan_hosts, admit=admit, parent=tmp,
+                              record=record, entry_id=m.id, **web,
+                              **({"relay_port": relay} if relay else {}))
+            if hosts or relay or web else zai_gate.Gate(plan_hosts, admit=admit, parent=tmp))
+    if gates is not None:
+        gates.append(gate)
+    return _watched(gate, emit, grant_id)
+
+
+# Returns: Whether plan ``connection``'s provider route is on now (its switch), as a
+#   function a gate calls per connection; a switch that cannot be read admits nothing.
+def _plan_switch(connection: str):
+    from harness.runtime import dispatch_gate
+
+    route = support.NATIVE_ROUTE[connection]
+
+    def admit() -> bool:
+        try:
+            return dispatch_gate.decide(route, purpose=dispatch_gate.MODEL, mode="runtime").ok
+        except Exception:  # noqa: BLE001 - a switch that cannot be read admits nothing
+            return False
+
+    return admit
+
+
+# Yields: The socket path of ``gate`` (a zai_gate.Gate), closed at the end, when every
+#   target it refused is emitted as an ``adapter_control`` "gate_refused" event.
+@contextlib.contextmanager
+def _watched(gate, emit, grant_id: str):
+    try:
+        yield gate.path
+    finally:
+        gate.close()
+        for seen in gate.seen:
+            if not seen.get("allowed"):
+                emit({"event": "adapter_control", "control": "gate_refused",
+                      "reason": f"{seen.get('target')}: {seen.get('why')}",
+                      "grant_id": grant_id})
+        # Its connections to the hosts of its own, counted per host (hosts.jsonl has each).
+        own = getattr(gate, "entry_hosts", frozenset())
+        reached: dict[str, int] = {}
+        for seen in gate.seen:
+            host = str(seen.get("target") or "").rpartition(":")[0]
+            if seen.get("allowed") and host in own:
+                reached[host] = reached.get(host, 0) + 1
+        # Its public-web connections (network.web: public), counted per host, and the run's
+        # web limit when it stopped the run.
+        web_seen = list(getattr(gate, "web_seen", ()))
+        pages: dict[str, int] = {}
+        for seen in web_seen:
+            if seen.get("allowed"):
+                host = str(seen.get("target") or "").rpartition(":")[0]
+                pages[host] = pages.get(host, 0) + 1
+        if pages:
+            emit({"event": "adapter_control", "control": "web_reached", "hosts": pages,
+                  "connections": sum(pages.values()),
+                  "reason": ", ".join(f"{h} ({n})" for h, n in sorted(pages.items())),
+                  "grant_id": grant_id})
+        if getattr(gate, "stopped_why", ""):
+            emit({"event": "adapter_control", "control": "web_limit",
+                  "reason": gate.stopped_why, "limit": gate.web_limit, "grant_id": grant_id})
+        if reached:
+            emit({"event": "adapter_control", "control": "hosts_reached",
+                  "hosts": reached, "reason": ", ".join(f"{h} ({n})" for h, n in
+                                                        sorted(reached.items())),
+                  "grant_id": grant_id})
 
 
 # Returns: ``path`` (made under ``tmp``) as the run names it, /tmp/<relative>, for the
@@ -158,8 +697,129 @@ def _as_tmp(path: Path, tmp: Path) -> str:
     return "/tmp/" + Path(path).relative_to(tmp).as_posix()
 
 
+# What a run does for an entry's browser (manifest sandbox.needs "browser",
+# harness.runtime.browser_relay, started by the broker): the launch's ``request`` part (its
+# record in the run's folder, a downloads folder of its own outside the entry's binds, the
+# folders a page may be given files from, the pages the run may still visit); each approval
+# it asks for, put to the person (harness.entries.browser_approval) while the entry is
+# stopped; and its downloads handed on as outputs when it ends.
+class _BrowserRun:
+
+    def __init__(self, request: dict, folder: Path, emit, entry_id: str) -> None:
+        self.request, self.folder, self.emit, self.entry_id = request, folder, emit, entry_id
+        self.queue: list[dict] = []
+        self.waiting: dict | None = None
+
+    # Takes one event of the broker's: an approval asked (queued, asked one at a time) or the
+    # page-visit limit reached (recorded; the broker stops the entry).
+    def event(self, ev: dict, grant_id: str) -> None:
+        if ev.get("event") == "browser_approval":
+            self.queue.append(ev)
+        elif ev.get("event") == "browser_limit":
+            self.emit({"event": "adapter_control", "control": "browser_limit",
+                       "reason": str(ev.get("why") or ""), "grant_id": grant_id})
+
+    # Returns: The answer to send the broker once the person gave one ({"op":
+    #   "browser_answer", ...}), else None; asks the next approval queued when none waits.
+    def tick(self, grant_id: str) -> dict | None:
+        from harness.entries import browser_approval
+
+        if self.waiting is None and self.queue:
+            self.waiting = browser_approval.ask(self.folder, self.queue.pop(0), self.entry_id)
+            self.emit({"event": "adapter_control", "control": "browser_approval",
+                       "id": self.waiting["id"], "action": self.waiting["action"],
+                       "url": self.waiting["url"], "what": self.waiting["what"],
+                       "reason": browser_approval.question(self.waiting),
+                       "grant_id": grant_id})
+        if self.waiting is None:
+            return None
+        got = browser_approval.take(self.folder, self.waiting["id"])
+        if got is None:
+            return None
+        approved = got["decision"] == "approve"
+        self.emit({"event": "adapter_control", "control": "browser_answer",
+                   "id": self.waiting["id"], "action": self.waiting["action"],
+                   "url": self.waiting["url"], "decision": got["decision"],
+                   "by": got.get("by", "owner"), "grant_id": grant_id})
+        self.waiting = None
+        return {"op": "browser_answer", "id": got["id"], "approved": approved,
+                "by": str(got.get("by") or "owner")}
+
+    # Whether the entry must be held: an approval waits for the person.
+    def holding(self) -> bool:
+        return self.waiting is not None or bool(self.queue)
+
+    # Moves what its browser downloaded (each finished file, by the name the site gave it,
+    # never over another) into ``outputs_dir``/downloads, and forgets what is left.
+    def hand_on(self, outputs_dir: Path) -> None:
+        import shutil
+
+        from harness.entries import browser_approval
+        from harness.runtime import browser_relay
+
+        browser_approval.clear(self.folder)
+        src = Path(self.request["downloads"])
+        names = {str(r.get("guid")): str(r.get("name") or "")
+                 for r in browser_relay.rows(Path(self.request["record"]))
+                 if r.get("kind") == "download" and r.get("status") == "completed"}
+        dest = Path(outputs_dir) / "downloads"
+        for guid, name in names.items():
+            f = src / guid
+            if not f.is_file() or f.is_symlink():
+                continue
+            dest.mkdir(parents=True, exist_ok=True)
+            base = Path(name).name.strip() or guid
+            base = "".join(c if c.isalnum() or c in "._- ()" else "_" for c in base)[:150]
+            target, n = dest / base, 1
+            while target.exists():
+                target = dest / f"{Path(base).stem} ({n}){Path(base).suffix}"
+                n += 1
+            shutil.move(str(f), str(target))
+            # Where it is now, so the run's safety check still knows it was downloaded.
+            browser_relay.Record(Path(self.request["record"]), entry_id=self.entry_id).add(
+                {"kind": "download", "status": "handed_on", "guid": guid, "path": str(target)})
+        shutil.rmtree(src, ignore_errors=True)
+
+
+# Returns: The _BrowserRun of an entry run whose manifest (or its pack's) needs a browser, or
+#   None: its record is the run's browser.jsonl (beside its other records, else in the
+#   scratch), its downloads go to a folder of its own beside it, and it may visit the pages
+#   the run's page-visit limit has left (``proxy_state.page_limit``, set by the run, else
+#   browser_relay.PAGE_LIMIT, less the pages this run's record already counts).
+def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_id: str):
+    import uuid
+
+    from harness.runtime import browser_relay
+
+    needs = tuple(m.sandbox.needs) + (tuple(pack.manifest.sandbox.needs) if pack else ())
+    if "browser" not in needs:
+        return None
+    folder = Path(getattr(checker, "run_dir", None) or scratch)
+    limit = getattr(proxy_state, "page_limit", None)
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+        limit = browser_relay.PAGE_LIMIT
+    left = max(0, min(limit, browser_relay.MAX_PAGE_LIMIT) - browser_relay.pages_visited(folder))
+    downloads = folder / "browser-downloads" / uuid.uuid4().hex[:12]
+    downloads.mkdir(parents=True, exist_ok=True)
+    request = {"record": str(folder / browser_relay.RECORD), "downloads": str(downloads),
+               "uploads": [str(p) for p in getattr(plan, "browser_uploads", ()) or ()],
+               "max_pages": left}
+    return _BrowserRun(request, folder, emit, entry_id)
+
+
+# Returns: Why the entry must stop because its agents passed the request bound Haskap counts
+#   itself (harness.entries.meter_service), or "".
+def _meter_over(meter) -> str:
+    if meter is None or not meter.over.is_set():
+        return ""
+    return (f"stopped: its agents made more than the {meter.bound} model requests this run "
+            "allows (counted by Haskap)")
+
+
 def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str,
-                     controls: Controls, timeout_s: int, emit) -> dict:
+                     controls: Controls, timeout_s: int, emit, also=None,
+                     hold=None, browser: _BrowserRun | None = None,
+                     stop_when=None) -> dict:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(broker_path)
         f = s.makefile("rwb", buffering=0)
@@ -168,6 +828,13 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
                 "event": "refused", "reason": "the entry broker did not start it"}
+        if first.get("memory"):
+            # A container entry's memory limit, recorded with the run.
+            emit({"event": "adapter_control", "control": "memory_limit",
+                  "limit_mb": int(first["memory"].get("limit_mb") or 0),
+                  **({"tasks_max": int(first["memory"]["tasks_max"])}
+                     if first["memory"].get("tasks_max") else {}),
+                  "unit": str(first["memory"].get("unit") or ""), "grant_id": grant_id})
         answers: list[dict] = []
         done = threading.Event()
 
@@ -182,36 +849,75 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
             done.set()
 
         threading.Thread(target=read, daemon=True).start()
+        taken = 0
         deadline = time.monotonic() + timeout_s
         beat = time.monotonic()
+        pause_max = pause_max_s()
         paused = False
         paused_at = 0.0
         why = ""
         stop_sent = False
         while not done.wait(0.2):
             now = time.monotonic()
-            if now - beat >= HEARTBEAT:
+            if grant_id and now - beat >= HEARTBEAT:
                 proxy_state.extend(grant_id, proxy_grant_ttl())
                 beat = now
-            if controls.paused.is_set() != paused:
-                paused = controls.paused.is_set()
+            if browser is not None:
+                # What its browser asked for: the person's approval, with the entry stopped
+                # meanwhile (a pause of its own), whatever the approval mode.
+                while taken < len(answers):
+                    browser.event(answers[taken], grant_id)
+                    taken += 1
+                said = browser.tick(grant_id)
+                if said is not None:
+                    f.write(json.dumps(said).encode() + b"\n")
+            want = controls.paused.is_set() or (browser is not None and browser.holding())
+            if want != paused and not stop_sent:
+                paused = want
+                if paused and hold is not None:
+                    # Its way out first, so nothing new leaves as its processes stop.
+                    hold(True)
                 f.write(json.dumps({"op": "pause" if paused else "resume"}).encode() + b"\n")
+                if also is not None:
+                    # Its agents in jails of their own are held and go on with it.
+                    also.control("pause" if paused else "resume")
+                if not paused and hold is not None:
+                    hold(False)
                 emit({"event": "adapter_control", "control": "pause" if paused else "resume",
-                      "grant_id": grant_id})
+                      "grant_id": grant_id,
+                      **({"max_s": pause_max} if paused
+                         else {"paused_s": round(now - paused_at, 1)})})
                 if paused:
                     # Time paused does not count against the entry point's limit.
                     paused_at = now
                 else:
                     deadline += now - paused_at
+            if not why and paused and now - paused_at >= pause_max:
+                why = (f"stopped: it stayed paused for {pause_max} s, the longest an entry "
+                       "may be held")
             if not why and controls.stop.is_set():
                 why = "stopped by the person"
+            if not why and stop_when is not None:
+                # A limit of its way out (the run's public-web limit) reached.
+                why = stop_when() or ""
             if not why and not paused and now >= deadline:
                 why = f"stopped at its time limit ({timeout_s} s)"
             if why and not stop_sent:
                 stop_sent = True
                 f.write(json.dumps({"op": "stop"}).encode() + b"\n")
+                if also is not None:
+                    also.control("stop")
                 emit({"event": "adapter_control", "control": "stop", "reason": why,
                       "grant_id": grant_id})
+        if not why and stop_when is not None and (late := stop_when()):
+            # Its way out's limit was reached as it ended: the run stops there all the same.
+            why = late
+            emit({"event": "adapter_control", "control": "stop", "reason": why,
+                  "grant_id": grant_id})
+        if browser is not None:
+            # What its browser said as it ended (its page-visit limit, which ended it).
+            for ev in answers[taken:]:
+                browser.event(ev, grant_id)
         exited = next((a for a in answers if a.get("event") == "exited"),
                       {"event": "exited", "returncode": -1, "stopped": True})
         if why:

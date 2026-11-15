@@ -1,0 +1,142 @@
+# adapters/godot_ai_adapter/manifest.yaml
+# Purpose: Godot AI ("Build Godot scenes in a live editor"): hi-godot/godot-ai, unmodified at
+#   its v4.4.1 release in upstream/godot-ai, driving a pinned Godot editor on the run's virtual
+#   display for a host agent (Claude Code or Codex).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, adapters/claude_code_adapter/runner.py and
+#   adapters/codex_adapter/runner.py (its MCP server), tests/entries/test_godot_ai_adapter.py.
+#
+# Godot AI is three pieces: an editor plugin (plugin/addons/godot_ai), a Python server the
+# plugin talks to over an authenticated loopback WebSocket, and a stdio bridge an agent starts
+# (`godot-ai attach`) that reaches the server over authenticated loopback HTTP. It is a skill
+# pack (harness.entries.packs) that gives its host:
+# * Godot 4.7.2 (MIT), the project's own Linux build (godogen's pinned download: the same
+#   sha256, checked against Godot's published SHA512-SUMS.txt), as `godot` on PATH;
+# * its MCP server, started by shim/serve.py inside the host's jail: the plugin copied
+#   unmodified into the working copy and enabled, Godot AI's server from the pinned source in
+#   its own environment (requirements.lock), Godot's editor on the virtual display adopting
+#   that server, then Godot AI's own bridge over stdio (the shim says how they find each
+#   other, by Godot AI's documented settings only);
+# * a brief (brief.md): what is offline here and where the scene and screenshot go.
+#
+# The only tools the host may call: reading and editing scenes, nodes, scripts, resources,
+# materials, UI, animation and the project, running the game and screenshots. Every script
+# or file it writes (script_create, script_patch, filesystem_manage, batch_execute) is shown
+# to Haskap's command check first, as the GDScript it is. Not offered: client_manage (it
+# writes AI clients' own configuration), editor_manage (it evaluates code in the running game
+# and quits the editor), custom_manage (other add-ons' tools), the test runner, and plugin
+# reload. Its telemetry and FastMCP's update check are off; its self-update needs the
+# network, which the jail does not have.
+schema: 1
+id: godot-ai
+name: Godot AI
+summary: >-
+  Builds Godot scenes in a live Godot editor: the agent adds nodes, scripts and materials
+  through Godot AI's editor tools, checks the result in the editor, and saves the project.
+outcome: Build Godot scenes in a live editor
+kind: skill-pack
+upstream:
+  repo: https://github.com/hi-godot/godot-ai
+  # A lightweight tag: the commit itself.
+  commit: 643c64f3edf984a9668b3043f4d20ebb2bbec6b6
+  tag: v4.4.1
+  licence: MIT
+  licence_files: [LICENSE, plugin/addons/godot_ai/LICENSE]
+  authors: The Godot AI contributors
+source:
+  path: upstream/godot-ai
+install:
+  # Godot itself (MIT): the project's own build, from its release repository (godogen's
+  # pinned download).
+  method: release
+  release:
+    linux-x64:
+      # 77.9 MB download, 146 MB unpacked.
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+      sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+      unpack: zip
+      to: bin
+  program: bin/Godot_v4.7.2-stable_linux.x86_64
+  # The server's own environment (wheels only, every one by its hash), run from the pinned
+  # source.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+pack:
+  hosts: [claude-code, codex]
+  tools:
+    godot: bin/Godot_v4.7.2-stable_linux.x86_64
+  mcp:
+    godot:
+      command: venv/bin/python
+      args: ["-I", "{adapter}/shim/serve.py", "{install}/bin/Godot_v4.7.2-stable_linux.x86_64",
+             "{source}"]
+      env:
+        GODOT_AI_DISABLE_TELEMETRY: "true"
+        DISABLE_TELEMETRY: "true"
+        # FastMCP's own check for a newer FastMCP on PyPI (seen refused by the gate live).
+        FASTMCP_CHECK_FOR_UPDATES: "off"
+      tools: [editor_state, scene_get_hierarchy, node_get_properties, session_activate,
+              batch_execute, node_create, node_set_property, node_find, scene_open, scene_save,
+              script_create, script_attach, script_patch, project_run, logs_read,
+              editor_screenshot, animation_create, scene_manage, node_manage, script_manage,
+              project_manage, material_manage, camera_manage, signal_manage, input_map_manage,
+              resource_manage, filesystem_manage, theme_manage, ui_manage, csg_manage,
+              particle_manage, animation_manage, audio_manage, game_manage, autoload_manage,
+              api_manage, tilemap_manage, tileset_manage, gridmap_manage, navigation_manage]
+      code_tools:
+        script_create: content
+        script_patch: new_text
+        filesystem_manage: params
+        batch_execute: commands
+      code_language: gdscript
+  brief: brief.md
+entry_points:
+  - id: build-scene
+    summary: >-
+      Builds the scene the task describes in the Godot project in the working copy, through
+      the live editor, saves it, and takes a screenshot of it.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: project, kind: files}
+      - {name: screenshot, kind: image, glob: screenshot.png}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  # Godot's editor window, on a virtual display of its own (software OpenGL, or the GPU's
+  # when there is one).
+  needs: [display]
+compute:
+  local: true
+  remote: true
+  gpu: optional
+  memory_mb: 4096
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_godot_ai_adapter.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host has Godot's editor run the scripts it writes through Godot AI; each is checked first.
+tests:
+  offline: [tests/entries/test_godot_ai_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: build-scene, model: claude-code/claude-haiku-5-5, requests: [14, 15], runs: 2,
+     measured: "Claude Code's own count of its turns, one model request each: a small scene, 2026-11-14"}
+  - {entry_point: build-scene, model: chatgpt/gpt-6-luna, requests: [20, 20], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

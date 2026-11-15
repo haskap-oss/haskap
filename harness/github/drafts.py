@@ -285,7 +285,7 @@ def _reviews(verdicts: Sequence[Mapping]) -> list[dict]:
 # harness.cad.check.verified_exports) are one line each (harness.decide.gate.fold_cad_exports).
 def diff_digest(patch: str, files: Sequence[Mapping],
                 generated: Mapping[str, str] | None = None) -> str:
-    from harness.decide.gate import fold_cad_exports
+    from harness.checks.gate import fold_cad_exports
 
     parts = re.split(r"(?m)^(?=diff --git )", fold_cad_exports(patch or "", generated or {})[0])
     chunks = [p for p in parts if p.strip()]

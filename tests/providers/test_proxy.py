@@ -196,7 +196,7 @@ def test_every_proxy_line_carries_the_shared_envelope(tmp_path):
                           "request_id", "call_id", "model", "usage", "calculated_usd",
                           "reserved_usd", "forwarded_output", "exceeded", "usage_unknown",
                           "truncated", "billing", "answered_model", "family",
-                          "hosted_tools", "failure", "sent_mono",
+                          "hosted_tools", "searches", "failure", "sent_mono",
                           "in_flight_when_turned_off", "in_flight_when_disconnected"}
 
 

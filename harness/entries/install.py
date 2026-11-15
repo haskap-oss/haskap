@@ -1,9 +1,10 @@
 # harness/entries/install.py
 # Purpose: Installs a catalog entry exactly as pinned, never anything newer: its upstream
 #   source checked unchanged (tree hash), then its dependencies from the adapter's
-#   hash-locked lockfile into an environment of its own, or its pinned binary through the
-#   existing toolchain installer. One table of methods (METHODS) instead of a hand-written
-#   installer per tool.
+#   hash-locked lockfile into an environment of its own, its pinned binary through the
+#   existing toolchain installer, or the project's own published build (a release: each
+#   download checked against its pinned sha256 before it is unpacked). One table of methods
+#   (METHODS) instead of a hand-written installer per tool.
 # Used by: harness.cli (`harness entries install`), harness.entries.run (the installed
 #   environment an entry runs from), tests/entries.
 #
@@ -11,17 +12,27 @@
 # with a marker naming exactly what it holds; it is never updated in place. A different
 # pin is a different folder. Nothing here runs an install script: pip installs wheels
 # only (--only-binary :all:, --require-hashes, --no-deps), npm ci runs with
-# --ignore-scripts.
+# --ignore-scripts, and a release is only downloaded, checked and unpacked, never run.
+# Pinned data files (a model's weights, fonts, a rule set) are fetched the same way for
+# every method: by URL from a pinned revision, checked against their sha256 (and size)
+# before they are placed, and part of the pin (lock_sha256), so a changed one is another
+# installation.
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
-from pathlib import Path
+import urllib.parse
+import urllib.request
+import zipfile
+from pathlib import Path, PurePosixPath
 
 from harness.entries.registry import Entry
 from harness.runtime import toolchains
@@ -37,18 +48,62 @@ BINARIES = {
     "kimi-code": toolchains.kimi_code,
     "claude-code": toolchains.claude_code,
 }
+# Each binary's entry in config/toolchains.yaml.
+_DECLARED = {"codex": "codex", "kimi-code": "kimi_code", "claude-code": "claude_code"}
+
+
+# Returns: The version config/toolchains.yaml pins for binary ``toolchain``, or "".
+def declared_version(toolchain: str) -> str:
+    return str((toolchains.declared().get(_DECLARED.get(toolchain, "")) or {})
+               .get("version") or "")
 
 
 def _refuse(message: str):
     raise InstallError(message)
 
 
-# Returns: The sha256 of the entry's lockfile ("" for a binary entry).
+# Returns: The sha256 of what pins the entry's installation beyond its commit: its
+#   lockfile (with its pinned data files, when it has any), or for a release its downloads
+#   and program as the manifest names them (every platform, so the folder is named the same
+#   on every computer); "" for a binary entry.
 def lock_sha256(entry: Entry) -> str:
-    lock = entry.manifest.install.lockfile
-    if not lock:
+    m = entry.manifest.install
+    if m.method == "release":
+        # Defaults left out, so a field added later with its default moves no pin.
+        pinned = m.model_dump(include={"release", "program", "data", "extra"},
+                              exclude_defaults=True)
+        if m.lockfile:
+            # A release with a Python environment of its own: its lockfile pins it too.
+            pinned["lockfile_sha256"] = hashlib.sha256(
+                (entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
+            pinned["python"] = m.python
+        if m.node_lockfile and entry.source_dir is not None:
+            # Its Node packages: the project's own lock in its pinned source.
+            pinned["node_lockfile_sha256"] = hashlib.sha256(
+                (entry.source_dir / m.node_lockfile).read_bytes()).hexdigest()
+        return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
+    if not m.lockfile:
         return ""
-    return hashlib.sha256((entry.adapter_dir / lock).read_bytes()).hexdigest()
+    lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
+    if not m.data:
+        # (Unchanged for an environment without data files, so no existing pin moves.)
+        return lock
+    pinned = {"lockfile_sha256": lock,
+              "data": [d.model_dump(exclude_defaults=True) for d in m.data]}
+    return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
+
+
+# Returns: This computer's platform as a release names it (manifest.PLATFORMS):
+#   "linux-x64", "darwin-arm64", ...
+def platform_key() -> str:
+    arch = platform.machine().lower()
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}.get(arch, arch)
+    return f"{platform.system().lower()}-{arch}"
+
+
+# Returns: The program of a release installation ``installed_dir`` of ``entry``.
+def program(entry: Entry, installed_dir: Path) -> Path:
+    return Path(installed_dir) / entry.manifest.install.program
 
 
 # Returns: The folder this pin of ``entry`` installs into.
@@ -60,23 +115,52 @@ def install_dir(entry: Entry) -> Path:
 
 # Returns: What the marker of an installation of ``entry`` must say.
 def _marker(entry: Entry) -> dict:
-    return {"id": entry.id, "commit": entry.manifest.upstream.commit,
-            "method": entry.manifest.install.method, "lockfile_sha256": lock_sha256(entry)}
+    out = {"id": entry.id, "commit": entry.manifest.upstream.commit,
+           "method": entry.manifest.install.method, "lockfile_sha256": lock_sha256(entry)}
+    if entry.manifest.install.method == "release":
+        out["platform"] = platform_key()
+        out["downloads"] = [d.sha256 for d in _downloads(entry)]
+    elif entry.manifest.install.data:
+        out["data"] = [d.sha256 for d in entry.manifest.install.data]
+    return out
 
 
 # Returns: The installation of ``entry`` as pinned (its folder), or None when it is not
 #   installed or what is there was installed for another pin.
 def installed(entry: Entry) -> Path | None:
     m = entry.manifest.install
+    if m.method == "none":
+        # A skill pack: nothing to install; it is its pinned source (checked unchanged when
+        # it is installed or run), on its host's installation.
+        return entry.source_dir
     if m.method == "binary":
         found = BINARIES[m.toolchain]()
         return Path(found["home"]) if found else None
+    if m.method == "release" and platform_key() not in m.release:
+        return None
     dest = install_dir(entry)
     try:
         marker = json.loads((dest / MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if m.method == "release" and not program(entry, dest).is_file():
+        return None
+    if m.method != "release" and not _data_present(entry, dest):
+        return None
     return dest if marker == _marker(entry) else None
+
+
+# Returns: Whether every pinned data file of an environment's installation ``dest`` that is
+#   kept as a file is there with its pinned size (checked against its sha256 when it was
+#   installed; this only catches one removed or cut since, cheaply, for a listing).
+def _data_present(entry: Entry, dest: Path) -> bool:
+    for d in entry.manifest.install.data:
+        if d.unpack != "file":
+            continue
+        f = dest / d.to
+        if not f.is_file() or f.is_symlink() or (d.size and f.stat().st_size != d.size):
+            return False
+    return True
 
 
 # Returns: The prefix of the interpreter an installation's environment runs on (the
@@ -102,18 +186,42 @@ def interpreter_root(installed_dir: Path) -> Path | None:
 # Errors: InstallError when the upstream copy is not the pinned commit unchanged, the
 #   method's tool is missing, or the installer fails; OSError and
 #   subprocess.TimeoutExpired propagate.
-# Side effects: Network access for the dependencies (PyPI or the npm registry), none for
-#   the source, which is the checkout's own copy.
-def install(entry: Entry, *, index_url: str = "") -> str:
+# Side effects: Network access for the dependencies (PyPI or the npm registry, or
+#   ``index_url``), a release's downloads (from ``index_url`` at the same path when given:
+#   a mirror or a test's stand-in) and an environment's pinned data files (from
+#   ``data_url`` at the same path when given), none for the source, which is the
+#   checkout's own copy.
+def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
+    from harness.entries import upstream
+
+    if entry.source_dir is not None and upstream.missing_source(entry.source_dir):
+        # The repository keeps only the entry's pin record: its source is fetched at the
+        # pinned commit first, and kept only when its tree hash is the record's.
+        try:
+            upstream.restore(entry.source_dir)
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            _refuse(f"refused: {entry.manifest.name}'s pinned source could not be restored: "
+                    f"{exc}")
     why = entry.source_refusal()
     if why:
         _refuse(f"refused: {why}")
     m = entry.manifest.install
     if m.method == "binary" and m.toolchain not in BINARIES:
         _refuse(f"refused: no pinned binary toolchain named {m.toolchain!r}")
-    if installed(entry) is not None:
-        return f"{entry.manifest.name} is installed as pinned"
-    return METHODS[m.method](entry, index_url=index_url)
+    mirror = {"data_url": data_url} if m.method in ("pip-venv", "npm-ci") else {}
+    done = (f"{entry.manifest.name} is installed as pinned" if installed(entry) is not None
+            else METHODS[m.method](entry, index_url=index_url, **mirror))
+    # What its sandbox needs that can be installed (harness.entries.needs): its pinned
+    # container image, the pinned Xvfb for a display; nothing for most entries.
+    from harness.entries import needs
+    from harness.runtime.container import ImageError
+    from harness.runtime.display import DisplayError
+
+    try:
+        return "\n".join([done, *needs.install_for(entry)])
+    except (ImageError, DisplayError) as exc:
+        _refuse(f"refused: {exc}")
+        raise
 
 
 # Returns: The interpreter to build an entry's environment from for ``version`` ("3.12"):
@@ -127,52 +235,70 @@ def python_for(version: str) -> str:
     return version
 
 
-def _pip_venv(entry: Entry, *, index_url: str = "") -> str:
-    m = entry.manifest.install
+# Installs a pip-venv entry: its environment (_venv_into), then its pinned data files
+# (_fetch_data), into a new folder renamed into place once marked.
+def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     uv = toolchains.uv()
     if uv is None:
         _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
     dest = install_dir(entry)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    lock = entry.adapter_dir / m.lockfile
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         work = Path(tmp) / "env"
-        # The person's HOME stays, so uv finds the Python versions it already manages
-        # instead of downloading one; its cache and configuration do not apply.
-        base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
-                "UV_CACHE_DIR": str(Path(tmp) / "uv-cache"),
-                "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never"}
-
-        def uv_run(*args: str) -> None:
-            proc = subprocess.run([str(uv), *args],
-                                  env=subprocess_env(base, harness_tools=False),
-                                  capture_output=True, text=True, timeout=1800, check=False)
-            if proc.returncode != 0:
-                _refuse(f"refused: installing {entry.manifest.name} failed: "
-                        + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-
-        uv_run("venv", "--quiet", "--python", python_for(m.python), str(work / "venv"))
-        py = str(work / "venv" / "bin" / "python")
-        index = ["--index-url", index_url] if index_url else []
-        uv_run("pip", "install", "--quiet", "--python", py, "--require-hashes", "--no-deps",
-               "--only-binary", ":all:", *index, "-r", str(lock))
-        if m.source_use == "package":
-            # Built from a copy: a build writes into the tree it builds (build/,
-            # *.egg-info), and the upstream copy must stay byte for byte as imported.
-            built = Path(tmp) / "source"
-            shutil.copytree(entry.source_dir, built, symlinks=True)
-            uv_run("pip", "install", "--quiet", "--python", py, "--no-deps",
-                   "--no-build-isolation", "--no-index", str(built))
-            if entry.source_refusal():
-                _refuse(f"refused: installing changed {entry.source_dir}")
+        _venv_into(entry, uv, work, Path(tmp), index_url)
+        _fetch_data(entry, work, Path(tmp), data_url)
         (work / MARKER).write_text(json.dumps(_marker(entry), indent=2) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     return (f"{entry.manifest.name} installed at {dest} (every dependency checked against "
-            "the lockfile's hashes)")
+            "the lockfile's hashes" + (", every data file against its sha256"
+                                       if entry.manifest.install.data else "") + ")")
 
 
-def _npm_ci(entry: Entry, *, index_url: str = "") -> str:
+# Builds ``entry``'s Python environment at ``work``/venv with the pinned ``uv``: its
+# lockfile's wheels only, each checked against its hash, then (source_use "package") the
+# upstream source built from a copy. ``tmp`` holds uv's cache and that copy.
+# Errors: InstallError when uv fails or the build changed the upstream copy.
+def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> None:
+    m = entry.manifest.install
+    lock = entry.adapter_dir / m.lockfile
+    # The person's HOME stays, so uv finds the Python versions it already manages
+    # instead of downloading one; its cache and configuration do not apply.
+    base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
+            "UV_CACHE_DIR": str(tmp / "uv-cache"),
+            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never"}
+
+    def uv_run(*args: str) -> None:
+        proc = subprocess.run([str(uv), *args],
+                              env=subprocess_env(base, harness_tools=False),
+                              capture_output=True, text=True, timeout=1800, check=False)
+        if proc.returncode != 0:
+            _refuse(f"refused: installing {entry.manifest.name} failed: "
+                    + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+
+    # Relocatable: it is built in a temporary folder and renamed into place, so its console
+    # scripts (an entry's own commands, such as text-to-cad's `cad`) must not name the
+    # temporary folder's python.
+    uv_run("venv", "--quiet", "--relocatable", "--python", python_for(m.python),
+           str(work / "venv"))
+    py = str(work / "venv" / "bin" / "python")
+    index = ["--index-url", index_url] if index_url else []
+    uv_run("pip", "install", "--quiet", "--python", py, "--require-hashes", "--no-deps",
+           "--only-binary", ":all:", *index, "-r", str(lock))
+    if m.source_use == "package":
+        # Built from a copy: a build writes into the tree it builds (build/,
+        # *.egg-info), and the upstream copy must stay byte for byte as imported.
+        built = tmp / "source"
+        shutil.copytree(entry.source_dir, built, symlinks=True)
+        uv_run("pip", "install", "--quiet", "--python", py, "--no-deps",
+               "--no-build-isolation", "--no-index", str(built))
+        if entry.source_refusal():
+            _refuse(f"refused: installing changed {entry.source_dir}")
+
+
+# Installs an npm-ci entry: npm ci (scripts never run) from its lockfile, then its pinned
+# data files (_fetch_data), into a new folder renamed into place once marked.
+def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     m = entry.manifest.install
     node = toolchains.node()
     if node is None:
@@ -190,15 +316,320 @@ def _npm_ci(entry: Entry, *, index_url: str = "") -> str:
         if proc.returncode != 0:
             _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+        _fetch_data(entry, work, Path(tmp), data_url)
         (work / MARKER).write_text(json.dumps(_marker(entry), indent=2) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     return (f"{entry.manifest.name} installed at {dest} (every package checked against the "
-            "lockfile's integrity hashes)")
+            "lockfile's integrity hashes" + (", every data file against its sha256"
+                                             if m.data else "") + ")")
 
 
 def _binary(entry: Entry, *, index_url: str = "") -> str:
     return INSTALLERS[entry.manifest.install.toolchain]()
 
 
-METHODS = {"pip-venv": _pip_venv, "npm-ci": _npm_ci, "binary": _binary}
+# The largest download a release may have (a vulnerability database snapshot is the
+# largest pinned today, a few hundred MB).
+MAX_DOWNLOAD = 2 << 30
+# A download whose exact size is pinned may be as large as that size (model weights),
+# up to this ceiling; it is streamed to disk, never held in memory.
+MAX_PINNED_DOWNLOAD = 32 << 30
+
+
+# Returns: What a release installation of ``entry`` downloads on this computer: the
+#   program's build for this platform, that platform's extras, then its pinned data files.
+def _downloads(entry: Entry) -> list:
+    m = entry.manifest.install
+    own = m.release.get(platform_key())
+    return (([own] if own is not None else []) + list(m.extra.get(platform_key(), ()))
+            + list(m.data))
+
+
+# Downloads ``url`` to ``dest``; with ``index_url``, from that mirror instead, at the same
+# path (query dropped): https://host/a/b.tar.gz from <index_url>/a/b.tar.gz.
+# Errors: InstallError when it cannot be fetched, is larger than MAX_DOWNLOAD (or than its
+#   pinned size, up to MAX_PINNED_DOWNLOAD, when its size is pinned), is not
+#   ``size_pin`` bytes (when pinned), or its sha256 is not ``sha256``; nothing is unpacked
+#   then.
+def _fetch(url: str, sha256: str, dest: Path, index_url: str, size_pin: int = 0) -> None:
+    if index_url:
+        url = index_url.rstrip("/") + "/" + urllib.parse.urlsplit(url).path.lstrip("/")
+    h, size = hashlib.sha256(), 0
+    try:
+        with urllib.request.urlopen(url, timeout=300) as resp, dest.open("wb") as out:
+            for chunk in iter(lambda: resp.read(1 << 20), b""):
+                size += len(chunk)
+                if size_pin and size > size_pin:
+                    _refuse(f"refused: {url} is larger than its pinned {size_pin} bytes")
+                if size > (size_pin or MAX_DOWNLOAD) or size > MAX_PINNED_DOWNLOAD:
+                    _refuse(f"refused: {url} is larger than "
+                            f"{(size_pin or MAX_DOWNLOAD) >> 20} MB")
+                h.update(chunk)
+                out.write(chunk)
+    except (OSError, ValueError) as exc:
+        _refuse(f"refused: {url} could not be downloaded: {exc}")
+    if size_pin and size != size_pin:
+        _refuse(f"refused: {url} is {size} bytes, not the pinned {size_pin}")
+    if h.hexdigest() != sha256:
+        _refuse(f"refused: {url} has sha256 {h.hexdigest()}, not the pinned {sha256}")
+
+
+# Places the checked download ``got`` as pinned download ``d`` says, in installation
+# ``work``: kept as a file at its path, or unpacked into its folder (a zip by _unzip, a tar
+# through _tar_filter: no link or path leading out, no special file).
+# Errors: InstallError when an archive is refused or cannot be unpacked.
+def _place(d, got: Path, work: Path) -> None:
+    target = work / d.to
+    if d.unpack == "file":
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(got, target)
+        target.chmod(0o644)
+    elif d.unpack == "zip":
+        target.mkdir(parents=True, exist_ok=True)
+        _unzip(got, target, d.strip, d.only)
+    elif d.unpack == "deb":
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            with _deb_data(got) as tar:
+                tar.extractall(target, filter=_tar_filter(d.strip, d.only))
+        except (tarfile.TarError, OSError) as exc:
+            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
+    else:
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            with tarfile.open(got, "r:xz" if d.unpack == "tar.xz" else "r:gz") as tar:
+                tar.extractall(target, filter=_tar_filter(d.strip, d.only))
+        except (tarfile.TarError, OSError) as exc:
+            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
+
+
+# The largest data archive of a Debian package unpacked (decompressed, for zstd).
+MAX_DEB_DATA = 512 << 20
+
+
+# Returns: The data archive (data.tar.gz, .xz or .zst) of the checked Debian package
+#   ``deb``, opened for reading. A .deb is an ar archive; only its data member is read,
+#   never its control files or maintainer scripts. A zstd member needs the zstandard
+#   module (one of Haskap's own locked dependencies).
+# Errors: InstallError when it is not a Debian package, has no data archive, or its data
+#   archive is compressed in a way that cannot be read here.
+def _deb_data(deb: Path) -> tarfile.TarFile:
+    import io
+
+    raw = deb.read_bytes()
+    if not raw.startswith(b"!<arch>\n"):
+        _refuse(f"refused: {deb.name} is not a Debian package")
+    pos = 8
+    while pos + 60 <= len(raw):
+        header = raw[pos:pos + 60]
+        name = header[:16].decode("ascii", "replace").strip().rstrip("/")
+        try:
+            size = int(header[48:58].decode("ascii").strip())
+        except ValueError:
+            _refuse(f"refused: {deb.name} has a damaged member header")
+        body = raw[pos + 60:pos + 60 + size]
+        if name in ("data.tar.gz", "data.tar.xz"):
+            return tarfile.open(fileobj=io.BytesIO(body),
+                                mode="r:gz" if name.endswith(".gz") else "r:xz")
+        if name == "data.tar.zst":
+            try:
+                import zstandard
+            except ImportError:
+                _refuse(f"refused: {deb.name}'s data is zstd-compressed, and the zstandard "
+                        "module is not installed")
+            plain = zstandard.ZstdDecompressor().decompress(
+                body, max_output_size=MAX_DEB_DATA)
+            return tarfile.open(fileobj=io.BytesIO(plain), mode="r:")
+        pos += 60 + size + (size % 2)
+    _refuse(f"refused: {deb.name} holds no data archive")
+    raise AssertionError  # unreachable: _refuse raises
+
+
+# Returns: The folder of pinned data files shared by every installation, each named by its
+#   sha256 (content-addressed), so a file two entries pin (Kokoro's weights) is downloaded
+#   and stored once.
+def data_store() -> Path:
+    return toolchains.install_root() / "entries" / ".data"
+
+
+# Returns: The file of the data store holding pinned download ``d``: taken from the store
+#   when a file there has its pinned size and sha256 (checked again each time), else fetched
+#   (from ``data_url`` at the same path when given) into ``tmp``, checked, and renamed into
+#   the store read-only.
+# Errors: InstallError when it cannot be fetched or is not the pinned file.
+def _stored(d, tmp: Path, data_url: str) -> Path:
+    store = data_store()
+    store.mkdir(parents=True, exist_ok=True)
+    kept = store / d.sha256
+    if kept.is_file() and not kept.is_symlink() \
+            and (not d.size or kept.stat().st_size == d.size) and _sha256_of(kept) == d.sha256:
+        return kept
+    got = tmp / f"data-{d.sha256}"
+    _fetch(d.url, d.sha256, got, data_url, d.size)
+    got.chmod(0o444)
+    got.replace(kept)
+    return kept
+
+
+# Returns: The sha256 of the file at ``path`` (hex).
+def _sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# Fetches an environment's (pip-venv, npm-ci) pinned data files into its new installation
+# ``work`` before it is marked: each taken from the shared data store or downloaded into it
+# (_stored: checked against its pinned sha256 and size), then placed: a plain file as a
+# hard link to the store's read-only copy (a copy where a link cannot be made), an archive
+# unpacked (_place). An installation is never changed afterwards, so a shared file is never
+# written through it.
+# Errors: InstallError on the first that cannot be fetched, is not the pinned file, or
+#   cannot be placed; the installation is then never marked or moved into place.
+def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "") -> None:
+    for d in entry.manifest.install.data:
+        kept = _stored(d, tmp, data_url)
+        if d.unpack != "file":
+            _place(d, kept, work)
+            continue
+        target = work / d.to
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(kept, target)
+        except OSError:
+            shutil.copyfile(kept, target)
+            target.chmod(0o444)
+
+
+# Unpacks the checked zip ``archive`` into ``dest``, its first ``strip`` folders left out:
+#   only regular files and folders, each inside ``dest`` (no absolute path, no "..", no
+#   link), owner-writable, executable as recorded.
+#   With ``only``, just those members (and what is inside them) are unpacked.
+# Errors: InstallError naming the first member that is refused (nothing is written then).
+def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()) -> None:
+    with zipfile.ZipFile(archive) as z:
+        members = [i for i in z.infolist() if _wanted(i.filename, only)]
+        if only and not members:
+            _refuse(f"refused: {archive.name} holds none of {', '.join(only)}")
+        for info in members:
+            p = Path(info.filename)
+            kind = (info.external_attr >> 16) & 0o170000
+            if p.is_absolute() or ".." in p.parts or kind not in (0, 0o100000, 0o040000):
+                _refuse(f"refused: {archive.name} holds {info.filename!r}, which is not a plain "
+                        "file inside it")
+        for info in members:
+            parts = PurePosixPath(info.filename).parts[strip:]
+            if not parts:
+                continue
+            out = dest.joinpath(*parts)
+            if info.is_dir():
+                out.mkdir(parents=True, exist_ok=True)
+                continue
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(info) as src, out.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+            out.chmod(0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
+
+
+# Returns: Whether archive member ``name`` is one of ``only`` or inside one (every member
+#   when ``only`` is empty).
+def _wanted(name: str, only: tuple[str, ...]) -> bool:
+    if not only:
+        return True
+    parts = PurePosixPath(name).parts
+    return any(parts[:len(PurePosixPath(o).parts)] == PurePosixPath(o).parts for o in only)
+
+
+# Returns: The extraction filter for a tar unpacked with its first ``strip`` folders left
+#   out (and, with ``only``, just those members): tarfile's "data" filter (no absolute
+#   path, nothing leading out by a path or a link, no special file), applied again after a
+#   member is renamed, so a link is checked where it lands.
+def _tar_filter(strip: int, only: tuple[str, ...] = ()):
+    def keep(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
+        if not _wanted(member.name, only):
+            return None
+        member = tarfile.data_filter(member, dest)
+        if not strip:
+            return member
+        parts = PurePosixPath(member.name).parts
+        if len(parts) <= strip:
+            return None
+        renamed = {"name": "/".join(parts[strip:])}
+        if member.islnk():
+            renamed["linkname"] = "/".join(PurePosixPath(member.linkname).parts[strip:])
+        return tarfile.data_filter(member.replace(**renamed, deep=False), dest)
+    return keep
+
+
+# Installs a release: every download for this platform fetched, checked against its pinned
+# sha256 and only then unpacked into a new folder (tar archives through tarfile's "data"
+# filter, which refuses links and paths leading out and special files), the program made
+# executable, the marker written, the folder renamed into place. Nothing is run.
+def _release(entry: Entry, *, index_url: str = "") -> str:
+    m = entry.manifest.install
+    here = platform_key()
+    if here not in m.release:
+        _refuse(f"refused: {entry.manifest.name} {entry.manifest.upstream.tag} is not "
+                f"published for this computer ({here}; pinned for "
+                f"{', '.join(sorted(m.release))})")
+    dest = install_dir(entry)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        work, fetched = Path(tmp) / "env", Path(tmp) / "downloads"
+        work.mkdir()
+        fetched.mkdir()
+        for n, d in enumerate(_downloads(entry)):
+            got = fetched / str(n)
+            _fetch(d.url, d.sha256, got, index_url, d.size)
+            _place(d, got, work)
+        prog = program(entry, work)
+        if not prog.is_file() or prog.is_symlink():
+            _refuse(f"refused: {entry.manifest.name}'s download holds no {m.program}")
+        prog.chmod(0o755)
+        if m.node_lockfile:
+            _node_packages(entry, work / "node", Path(tmp))
+        if m.lockfile:
+            # Its own Python environment beside the downloads (its python links to the
+            # interpreter it was made from; the broker lets the jail read that).
+            uv = toolchains.uv()
+            if uv is None:
+                _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
+            # Its wheels come from the package index (``index_url`` is the downloads'
+            # mirror here, not an index).
+            _venv_into(entry, uv, work, Path(tmp))
+        (work / MARKER).write_text(json.dumps(_marker(entry), indent=2) + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        work.rename(dest)
+    return (f"{entry.manifest.name} {entry.manifest.upstream.tag} installed at {dest} "
+            "(every download checked against its pinned sha256)")
+
+
+# Installs a release's Node packages (install.node_lockfile) into ``dest``: the project's own
+# package.json and package-lock.json, from its pinned source (checked unchanged first),
+# installed by npm ci on the pinned Node (npm_ci: integrity hashes checked, no install
+# scripts).
+# Errors: InstallError when the pinned Node is missing, the source changed, or npm ci fails.
+def _node_packages(entry: Entry, dest: Path, tmp: Path) -> None:
+    m = entry.manifest.install
+    node = toolchains.node()
+    if node is None:
+        _refuse(f"refused: {entry.manifest.name}'s Node packages install on the pinned Node, "
+                "which is not installed")
+    if entry.source_dir is None or entry.source_refusal():
+        _refuse(f"refused: {entry.manifest.name}'s pinned source is not as imported")
+    lock = entry.source_dir / m.node_lockfile
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(lock.with_name("package.json"), dest / "package.json")
+    shutil.copyfile(lock, dest / "package-lock.json")
+    # Its native builds (a bundler's, a compositor's) are this platform's optional packages.
+    proc = npm_ci(dest, Path(node["bin"]), tmp, optional=True)
+    if proc.returncode != 0:
+        _refuse(f"refused: npm ci did not install {entry.manifest.name}'s Node packages: "
+                + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+
+
+METHODS = {"pip-venv": _pip_venv, "npm-ci": _npm_ci, "binary": _binary, "release": _release,
+           "none": lambda entry, index_url="": f"{entry.manifest.name} needs no install"}

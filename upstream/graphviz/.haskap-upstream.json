@@ -1,0 +1,18 @@
+{
+  "repo": "https://gitlab.com/graphviz/graphviz",
+  "commit": "b2a4eced3016a11a35020ebf8454c762745a4f8c",
+  "tag": "16.1.1",
+  "licence": "EPL-2.0",
+  "imported": "2026-11-14",
+  "tree_sha256": "830deb7644cd0baa08ff89d39f8496372c4c709df90579214eea62ea584e2aaa",
+  "paths": [
+    "AUTHORS",
+    "CMakeLists.txt",
+    "COPYING",
+    "LICENSE",
+    "README.md",
+    "cmd/dot",
+    "lib",
+    "plugin"
+  ]
+}

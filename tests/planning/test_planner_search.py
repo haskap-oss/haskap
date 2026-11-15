@@ -104,11 +104,10 @@ class Backend:
 # Side effects: Writes the repository, tickets and runs under tmp; patches chain routing and
 #   SearchPolicy.backend_for.
 def _turn(tmp: Path, monkeypatch, session, *, run_id="spec-turn-1"):
-    from harness.agents import chain as chain_mod
     from tests.support.planner_world import routes as planner_routes
 
     rts = planner_routes("openai")
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
     backend = Backend()
     monkeypatch.setattr(research_run.SearchPolicy, "backend_for",
                         lambda self, conn, **k: (backend, {"connection": "claude-code",

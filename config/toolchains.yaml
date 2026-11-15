@@ -384,9 +384,67 @@ writing:
 # into its own folder under the toolchains (harness/runtime/own_git.py), with https through
 # libcurl. 2.53.0 is Ubuntu 26.04's git. build_packages: what the build needs, installed by
 # ./setup.sh with apt. git is GPL-2.0: a separate program, built on this computer, not shipped.
+# FFmpeg: Haskap's own, for reading a video result (a few still frames shown to its reviewer
+# of another model family: harness.documents.frames), run confined; never given to an entry or
+# an agent. A static GPL build from FFmpeg-Builds, its ffmpeg program and licence only.
+# Installed by `./setup.sh install ffmpeg`; without it a video's reviewer sees its facts.
+ffmpeg:
+  version: "8.1.3"
+  url: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-14-12-37/ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1.tar.xz
+  sha256: b8277443ba6332534c1cdb272f7bfa8322905f22d08208f5db0b56bc17b5fb3e
+  size: 151593044
+  checked: "2026-11-15"          # against the release's checksums.sha256 and the digest GitHub records
+  aarch64:
+    url: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-14-12-37/ffmpeg-n8.1.3-35-gf1acb0a266-linuxarm64-gpl-8.1.tar.xz
+    sha256: 48e0630405ea360619cc37da0a9c02d974fb59f65812a694bcab6e6c9b7af545
+    size: 127565168
+    checked: "2026-11-15"        # against the release's checksums.sha256 and the digest GitHub records
 git:
   version: "2.53.0"
   url: https://www.kernel.org/pub/software/scm/git/git-2.53.0.tar.xz
   sha256: 5818bd7d80b061bbbdfec8a433d609dc8818a05991f731ffc4a561e2ca18c653
   build_packages: [gcc, libc6-dev, make, libcurl4-gnutls-dev, zlib1g-dev]
   checked: "2026-10-21"          # against kernel.org's sha256sums.asc, signature verified
+# Voice input (harness/voice): talking into any conversation box, beside typing, turned into text
+# on this computer; no audio leaves it. Installed by `./setup.sh install voice` (harness/voice/
+# install.py) into its own folder under the toolchains. The engine is sherpa-onnx (Apache-2.0,
+# k2-fsa; its core library carries the ONNX Runtime, MIT, and ALSA's libasound, LGPL-2.1, as a
+# separate shared library): wheels pinned by sha256 in config/voice/requirements.txt, no build
+# tools needed. The model is OpenAI's Whisper base (multilingual, 74M parameters; weights MIT,
+# github.com/openai/whisper LICENSE) as k2-fsa exported it to ONNX with int8 weights, each file
+# pinned by its Hugging Face revision, size and sha256 (the LFS oid; tokens.txt hashed here).
+# check: a LibriSpeech test-clean utterance (CC-BY-4.0, openslr.org/12) from the same revision,
+# transcribed by the installer in the confined driver; it must hear the words in says. Nothing
+# updates itself: a new engine or model is a change here, installed again into a new folder.
+voice:
+  requirements: config/voice/requirements.txt
+  licence_policy: config/cad/licences.yaml
+  engine:
+    name: sherpa-onnx
+    version: "2.0.1"             # released 2026-10-26
+    licence: Apache-2.0
+  model:
+    name: Whisper base (multilingual, int8)
+    licence: MIT
+    source: https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base
+    revision: bb53ee204431c90d314c1cc08d28d23e5b7927cc
+    files:
+      encoder:
+        path: base-encoder.int8.onnx
+        size: 29120534
+        sha256: 0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11
+      decoder:
+        path: base-decoder.int8.onnx
+        size: 130672026
+        sha256: 9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d
+      tokens:
+        path: base-tokens.txt
+        size: 816730
+        sha256: b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126
+  check:
+    path: test_wavs/0.wav
+    size: 212044
+    sha256: 6bc58a4efdf20daac252b6b1502632601a71efe0308f6757dc1eda34891a7e4f
+    licence: CC-BY-4.0 (LibriSpeech, Panayotov et al., openslr.org/12)
+    says: "after early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels"
+  checked: "2026-11-13"          # wheels against PyPI's sha256; model files against Hugging Face's LFS sha256 and a download

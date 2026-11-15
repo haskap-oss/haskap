@@ -831,7 +831,7 @@ class AppServer:
     # hosted tool, which never asks the hook (``routes.strict_refusal``, best effort).
     def _hosted_check(self, model: str) -> None:
         if self.search and self.search_strict:
-            from harness.research import routes
+            from harness.providers.search import routes
 
             why = routes.strict_refusal(routes.CHATGPT, model)
             if why:
@@ -980,7 +980,7 @@ class AppServer:
         self._searching = {}
         if not left:
             return
-        from harness.research import refusals
+        from harness.providers.search import refusals
 
         # The stderr lines written since the turn started.
         def since() -> list[str]:
@@ -1011,7 +1011,7 @@ class AppServer:
     # did not ask the hook, the turn is interrupted once and the search is kept for
     # ``_stopped_searches`` with no results.
     def _allowed(self, started: dict, out: TurnResult, thread_id: str) -> bool:
-        from harness.research import native
+        from harness.providers.search import native
         from harness.subscription import search_cap
 
         if not native.is_search(started):
@@ -1185,7 +1185,7 @@ class AppServer:
                 if item.get("type") == SEARCH_ITEM and str(item.get("id") or "") in self._over:
                     # The search stopped at the allowance, reported after the
                     # stop: its query is kept, nothing else (``_allowed``).
-                    from harness.research import native
+                    from harness.providers.search import native
 
                     self._over[str(item["id"])]["query"] = native.query_of(item)
                     self.boundary.setdefault("search_allowance", {})["reported_after_stop"] = \

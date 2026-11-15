@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/duckdb/duckdb",
+  "commit": "d54cbbe3df17e8e5ce68312f483b4155836112aa",
+  "tag": "v2.0.0",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "ca33f964bd6946ee2a99a095f7e7a0c22f4196e3834df4493e9cb0b06e43140b",
+  "paths": [
+    "LICENSE",
+    "README.md"
+  ]
+}

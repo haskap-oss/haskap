@@ -1,0 +1,101 @@
+# adapters/kokoro_onnx_adapter/manifest.yaml
+# Kokoro TTS through kokoro-onnx: reads a text aloud on this computer's CPU, giving each
+# character of a script a voice of its own. Run with no model and no network.
+schema: 1
+id: kokoro-onnx
+name: Kokoro TTS
+summary: >-
+  Kokoro-82M, a small open text-to-speech model, run on the CPU with ONNX Runtime by
+  kokoro-onnx. It reads a text aloud in American or British English, Spanish, French,
+  Italian, Brazilian Portuguese or Hindi; a text written as a script (Name: line) gets one
+  voice per character. Nothing leaves this computer.
+outcome: Read this aloud; give my characters voices
+kind: own-client
+upstream:
+  repo: https://github.com/thewh1teagle/kokoro-onnx
+  # The commit that bumped it to 0.6.1, the version published on PyPI (the project tags
+  # only its model releases).
+  commit: 659b166caeabd56004f648e1e86a1f01d57eaf93
+  tag: v0.6.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: thewh1teagle; Kokoro-82M by hexgrad (Apache-2.0 weights)
+source:
+  path: upstream/kokoro-onnx
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Built from upstream/kokoro-onnx with hatchling (in the lockfile).
+  source_use: package
+  # Kokoro-82M's weights and voices, pinned: kokoro-onnx's own release model-files-v1.1
+  # (the files its README and examples download), each with the size and sha256 GitHub
+  # publishes for the asset, fetched into the installation's assets/ folder when it is
+  # installed (a file another entry pins too is stored once), so it never looks for them
+  # online (and its jail has no network). The int8 export: 109 MB instead of the
+  # full-precision 310 MB, about twice as fast on a CPU; kokoro-onnx documents it
+  # (examples/with_quant.py) as without significant quality loss. Weights and voices are
+  # hexgrad/Kokoro-82M's (Apache-2.0), exported and quantized by kokoro-onnx's scripts (MIT).
+  data:
+    - url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.int8.onnx
+      sha256: ae315a79b623f244700e4afb9246c46a26066782e049ba174bf3ba433970ee9c
+      size: 114119327
+      unpack: file
+      to: assets/kokoro-v1.0.int8.onnx
+    - url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin
+      sha256: bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d
+      size: 28214398
+      unpack: file
+      to: assets/voices-v1.0.bin
+entry_points:
+  - id: speak
+    summary: >-
+      Reads the task's text aloud into speech.wav; a script's characters each get a
+      voice.
+    argv: [python, -m, haskap_kokoro_speak]
+    inputs:
+      # The text, optionally starting with settings (voice:, voices: Name=voice, ...,
+      # language:, speed:).
+      - {name: task, kind: task}
+    outputs:
+      # The speech (16-bit mono WAV), in its outputs folder.
+      - {name: speech, kind: audio, glob: speech.wav}
+      # Who said what and when, the voices and the model used.
+      - {name: summary, kind: data, glob: speech.json}
+    timeout_s: 1800
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # It reads only the task's text and writes only into its outputs folder.
+  workspace: none
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands: it reads the text, runs the model in-process and writes a file.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads only the task's text and its pinned weights; calls no model, reaches no network and runs no command.
+tests:
+  offline: [tests/entries/test_kokoro_onnx_adapter.py]

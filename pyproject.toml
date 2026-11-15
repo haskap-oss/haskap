@@ -34,6 +34,14 @@ dependencies = [
     # (harness.decide.attach_worker, harness.specialists.inspection). Arrives
     # with the SDK today; declared because Haskap imports it.
     "pillow==12.3.0",
+    # The host runtime for composed and re-hosted workflows (harness.host): LangGraph
+    # (MIT) and its checkpoint interface, which Haskap's file checkpointer implements in
+    # the run folder. Pinned to releases at least two weeks old when added.
+    "langgraph==1.2.18",
+    "langgraph-checkpoint==4.3.0",
+    # Open Agent Spec (Apache-2.0 OR UPL-1.0), the interchange format a host workflow
+    # is imported from and exported to (harness.host.agentspec). No extras.
+    "pyagentspec==26.3.1",
 ]
 
 [project.optional-dependencies]

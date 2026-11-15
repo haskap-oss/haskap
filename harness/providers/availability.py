@@ -523,7 +523,7 @@ def entry_check(sel: dict, index: int, *, profile: str = "", needs=None, rts=Non
     if billing == providers.API and index > 0 and ctx.allowance is None:
         out["pending"] = "spending"
     if ctx.search_required:
-        from harness.research import routes as search_routes
+        from harness.providers.search import routes as search_routes
 
         if why := search_routes.entry_refusal(ctx.search_params or {}, route_id, model, rts=rts):
             return refuse("search", "search", f"This task needs web search, and this model "
@@ -625,7 +625,7 @@ def agent_status(profile: str, chain: list[dict], context: Context | None = None
             "route_kind": r["billing"], "label": entry_label(sel), "available": r["ok"],
             "kind": r["kind"], "reason": r["reason"], "check": r["check"],
             "pending": r["pending"], **({"limit": r["limit"]} if r.get("limit") else {})})
-    from harness.agents.chain import reviewer_profile
+    from harness.runtime.agent_profiles import reviewer_profile
 
     # A custom agent judges as the reviewer profile it runs as.
     reviewer = ctx.reviewer or reviewer_profile(profile)
@@ -763,6 +763,12 @@ def limit_reset(route_id: str) -> float | None:
 # The models a connection serves, as references (the registry's ``served_on``: a
 # model on the OpenAI API is not thereby on the ChatGPT plan).
 def route_models(route_id: str) -> list[str]:
+    if route_id == "local":
+        # The models the person named for their own server in Settings (recorded nowhere
+        # in the capability registry: they are theirs).
+        from harness.providers import local_models
+
+        return local_models.refs()
     from harness.catalog import capabilities
 
     return capabilities.models_on(route_id)

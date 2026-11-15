@@ -120,10 +120,14 @@ ASSET_FILES = {p.relative_to(ASSETS).as_posix(): p for p in ASSETS.rglob("*")
 # The page may load only from this server: its own inline script and styles,
 # and the assets above. A font, image or request to anywhere else is refused
 # by the browser.
-# The one frame it embeds is its own model viewer (harness.ui.cad_model, /cad-frame/).
+# The frames it embeds are its own model viewer (harness.ui.cad_model, /cad-frame/), the 3D
+# viewer of a glTF result (harness.ui.model_frame, /model3d-frame/, sandboxed by its own policy),
+# the PDF viewer of a PDF result (harness.ui.pdf_view, /pdf-frame/, sandboxed by its own policy)
+# and a run's web or game build (harness.ui.result_view, /result-frame/, sandboxed by its own
+# policy). Audio and video results play from blobs the page fetched itself (media-src blob:).
 PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
                "font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
-               "frame-src 'self'; "
+               "frame-src 'self'; media-src blob:; "
                "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 # Only these hosts are served. A request arriving with any other Host header is
@@ -763,6 +767,12 @@ class UIState:
         self.control.release(key)
         self._reattached.pop(key, None)
         getattr(self, "_control_done", set()).add(key)
+        if rec.get("kind") in ("run", "resume") and (run_dir / "audit.jsonl").is_file():
+            # The run ended: the owner's approval mode applies once its checks have finished
+            # (harness.ui.approval_mode), in the background.
+            from harness.ui import approval_mode
+
+            approval_mode.settle_later(self, key, run_dir)
 
     # Carries out a recorded stop: SIGTERM now unless already sent (recording that it was
     # sent while this process holds the record), then, in a background thread, kills the rest
@@ -6940,6 +6950,45 @@ class UIState:
         view = self.route_view(pid)
         return {"ok": True, "route": view, "provider": view}
 
+    # Sets up the Local model connection (harness.providers.local_models) from Settings: the
+    # server's ``address`` and ``models`` (a list, or one name a line), and its ``key`` only
+    # when the server was started with one (saved in the key store; never returned). The
+    # server is then asked for its model list (GET <address>/models, no model called).
+    # Returns: {"ok", "check": what the server listed, "route", "provider"} or
+    #   {"ok": False, "error"}.
+    def local_setup(self, body: dict) -> dict:
+        from harness.providers import accounts, local_models
+        from harness.runtime import provider_keys as pk
+
+        models = body.get("models")
+        if isinstance(models, str):
+            models = [m for m in models.replace(",", "\n").splitlines()]
+        try:
+            setup = local_models.save(str(body.get("address") or ""), models or ())
+        except local_models.LocalModelError as exc:
+            return {"ok": False, "error": str(exc)}
+        key = str(body.get("key") or "")
+        if key:
+            try:
+                pk.save(local_models.ADAPTER, key)
+            except pk.KeyError_ as exc:
+                return {"ok": False, "error": str(exc)}
+        else:
+            accounts.clear_disconnected(local_models.ADAPTER)
+        check = local_models.check(setup.address, setup.models,
+                                   key=key or pk.effective_key(local_models.ADAPTER)[0])
+        view = self.route_view(local_models.ADAPTER)
+        return {"ok": True, "check": check, "route": view, "provider": view}
+
+    # Asks the saved local model server for its model list (no model called).
+    # Returns: {"ok", "check", "route"}.
+    def local_check(self) -> dict:
+        from harness.providers import local_models
+
+        check = local_models.check()
+        return {"ok": check["ok"], "check": check,
+                "route": self.route_view(local_models.ADAPTER)}
+
     # Disconnects one route (harness.providers.accounts.disconnect): the saved key, or the
     # runtime's own sign-out; no other route changes.
     # Returns: {"ok", ..., "route", "provider"}.
@@ -9141,6 +9190,80 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(found[0])
             return None
 
+        if path.startswith("/model3d-frame/"):
+            # The Results tab's 3D viewer of a glTF result: fixed files and three.js pinned by
+            # sha256, no data (the page sends it the model), sandboxed by its own policy (an
+            # opaque origin, no network), embeddable by this server's page only
+            # (harness.ui.model_frame).
+            from harness.ui import model_frame
+
+            found = model_frame.frame_file(path[len("/model3d-frame/"):])
+            if found is None:
+                return self._json(404, {"error": "no such file"})
+            self.send_response(200)
+            self.send_header("Content-Type", found[1])
+            self.send_header("Content-Length", str(len(found[0])))
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-cache")
+            # Its opaque origin loads these module scripts as cross-origin requests.
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Security-Policy", model_frame.policy())
+            self.end_headers()
+            self.wfile.write(found[0])
+            return None
+
+        if path.startswith("/pdf-frame/"):
+            # The Results tab's PDF viewer: fixed files and pdf.js pinned by sha256, no data
+            # (the page sends it the PDF), sandboxed by its own policy (an opaque origin, no
+            # network, no worker), embeddable by this server's page only (harness.ui.pdf_view).
+            from harness.ui import pdf_view
+
+            found = pdf_view.frame_file(path[len("/pdf-frame/"):])
+            if found is None:
+                return self._json(404, {"error": "no such file"})
+            self.send_response(200)
+            self.send_header("Content-Type", found[1])
+            self.send_header("Content-Length", str(len(found[0])))
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-cache")
+            # Its opaque origin loads these module scripts as cross-origin requests.
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Security-Policy", pdf_view.POLICY)
+            self.end_headers()
+            self.wfile.write(found[0])
+            return None
+
+        if path.startswith("/result-frame/"):
+            # A run's web or game build in the run page's frame (harness.ui.result_view): only
+            # with a short-lived token a signed-in request made for that one result, read only,
+            # never to a sandboxed process, sandboxed by its own policy (an opaque origin, no
+            # network), embeddable by this server's page only.
+            from harness.ui import result_view
+
+            if self._caller().sandboxed:
+                return self._json(403, {"error": "not for a sandboxed process"})
+            rest = path[len("/result-frame/"):]
+            status, body, ctype = result_view.frame_file(rest)
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store")
+            # The frame's opaque origin loads its own scripts, modules and WebAssembly as
+            # cross-origin requests: allowed for these files only (the token is the secret).
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Security-Policy", result_view.frame_policy(
+                self.headers.get("Host") or "", rest))
+            self.end_headers()
+            self.wfile.write(body)
+            return None
+
         if path == "/auth/callback" and self._openai_callback(url.query):
             return None
 
@@ -9148,6 +9271,20 @@ class Handler(BaseHTTPRequestHandler):
         # does not exist: a signed-out browser learns nothing from the answer.
         if self._locked():
             return None
+
+        # The catalog pages, Settings > Approval and a run's Results (harness.ui.entries_routes);
+        # the new Task Planner, Designer and group chat (harness.ui.agents_routes).
+        from harness.ui import agents_routes, entries_routes
+
+        if entries_routes.get(self, path, query) or agents_routes.get(self, path, query):
+            return None
+
+        if path == "/api/voice/status":
+            # Whether voice input is ready here (harness.voice.route.status): a read, so a page
+            # being drawn sends nothing but GETs.
+            from harness.voice import route as voice_route
+
+            return self._json(*voice_route.status())
 
         if path == "/api/system/checks":
             if not self._is_local():
@@ -9296,7 +9433,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.hosts(needs))
 
         if path == "/api/planner":
-            return self._json(200, self.state.planner_options())
+            # "catalog": the connection a new conversation's Task Planner runs on
+            # (harness.ui.plan_runs.catalog_connection), "" when today's planner answers.
+            from harness.ui import plan_runs
+
+            opts = self.state.planner_options()
+            if isinstance(opts, dict):
+                opts = {**opts, "catalog": plan_runs.catalog_connection(opts.get("selected"))}
+            return self._json(200, opts)
 
         if path == "/api/library":
             import contextlib
@@ -9462,9 +9606,21 @@ class Handler(BaseHTTPRequestHandler):
             found = reader.find_run(self.state.roots, run_id)
             if found is None:
                 return self._json(404, self._not_written_yet(run_id))
+            # The owner's approval mode, applied once the run's checks have finished (before
+            # the view is read, so it shows the result) and said on the page
+            # (harness.ui.approval_mode). Never raises.
+            from harness.ui import approval_mode
+
+            mode_view = approval_mode.settle(self.state, run_id, found[1])
             try:
                 live = self.state.reconcile(run_id, reader.live_view(
                     found[1], destination=self.state.destination_of(found[1])))
+                live["approval_mode"] = mode_view
+                # How many results its catalog entries recorded (the Results tab,
+                # harness.ui.result_view).
+                from harness.ui import result_view
+
+                live["results_count"] = len(result_view.recorded(found[1]))
                 # Acceptance criteria and what covers each (harness.ui.completeness_view).
                 from harness.ui import completeness_view
 
@@ -9926,6 +10082,13 @@ class Handler(BaseHTTPRequestHandler):
             # JSON body parser, and only up to the configured size.
             return self._json(*self.state.upload_attachment(
                 int(self.headers.get("Content-Length") or 0), self.rfile))
+        if path == "/api/voice/transcribe":
+            # Voice input (harness.voice.route): JSON like every other write, the clip
+            # base64-encoded; read there, before the small JSON body parser, up to its limit.
+            from harness.voice import route as voice_route
+
+            return self._json(*voice_route.answer(
+                int(self.headers.get("Content-Length") or 0), self.rfile))
         if path.startswith("/api/agent-profiles/") and path.endswith("/duplicate"):
             from harness.ui import custom_routes
 
@@ -9948,6 +10111,13 @@ class Handler(BaseHTTPRequestHandler):
         cared = conversation_care.answer_post(self.state, path, body)
         if cared is not None:
             return self._json(*cared)
+
+        # Settings > Approval and a result's frame (harness.ui.entries_routes); the new Task
+        # Planner, Designer and group chat (harness.ui.agents_routes).
+        from harness.ui import agents_routes, entries_routes
+
+        if entries_routes.post(self, path, body) or agents_routes.post(self, path, body):
+            return None
 
         if path.startswith("/api/attachments/") and path.endswith("/remove"):
             return self._json(*self.state.remove_attachment(
@@ -10202,6 +10372,15 @@ class Handler(BaseHTTPRequestHandler):
             body.clear()
             return self._json(200, out)
 
+        if path in ("/api/providers/local/setup", "/api/providers/local/check"):
+            # Settings, Model providers, Local model: its server's address and models (and
+            # a key only for a server started with one), then a read of its model list.
+            if path.endswith("/check"):
+                return self._json(200, self.state.local_check())
+            refusal = self._secret_transport() if body.get("key") else ""
+            if refusal:
+                return self._json(403, {"error": refusal})
+            return self._json(200, self.state.local_setup(body))
         if path.startswith("/api/providers/"):
             parts = path[len("/api/providers/"):].split("/")
             if len(parts) != 2 or parts[1] not in ("key", "delete", "disconnect", "models",

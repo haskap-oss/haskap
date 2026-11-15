@@ -83,6 +83,27 @@ EFFECTS: dict[str, object] = {
     "prune": {"--delete": (CONSEQUENTIAL, "deletes runs or copies"),
               None: (SAFE, "prints what would be removed; deletes nothing")},
     "weekly": (SAFE, "reads runs and prints an aggregate"),
+    # Any positional word counts as "<backup>", so list, check and install are not told apart:
+    # the one that changes something decides.
+    "entries": (CONSEQUENTIAL, ("lists or checks the catalog's entries, or downloads and "
+                                "installs one into Haskap's data folder")),
+    "host run": (CREDENTIALS, "runs a host workflow's steps on model connections"),
+    "host resume": (CREDENTIALS, "runs a host workflow's remaining steps on model connections"),
+    "host list": (SAFE, "lists the host runs and their states"),
+    "host machines": (SAFE, ("lists the saved machines from their last connection test; "
+                             "contacts none")),
+    "host pause": (CONSEQUENTIAL, "asks a running host run to pause before its next node"),
+    "host status": (SAFE, "prints a host run's status"),
+    "host check": (SAFE, "checks a workflow and prints it; changes nothing"),
+    "host convert": {"-o": (CONSEQUENTIAL, "writes the converted workflow to a file"),
+                     "--output": (CONSEQUENTIAL, "writes the converted workflow to a file"),
+                     None: (SAFE, "prints the converted workflow")},
+    "host import": {"-o": (CONSEQUENTIAL, "writes the imported workflow to a file"),
+                    "--output": (CONSEQUENTIAL, "writes the imported workflow to a file"),
+                    None: (SAFE, "prints the imported workflow")},
+    "host export": {"-o": (CONSEQUENTIAL, "writes the Open Agent Spec document to a file"),
+                    "--output": (CONSEQUENTIAL, "writes the Open Agent Spec document to a file"),
+                    None: (SAFE, "prints the Open Agent Spec document")},
 }
 
 # ./setup.sh's own commands (its "arguments" section); any other first word

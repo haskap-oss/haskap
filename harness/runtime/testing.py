@@ -16,7 +16,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.decide.exit_codes import collected_nothing, runner_error
+from harness.checks.exit_codes import collected_nothing, runner_error
 from harness.models import SuiteResults
 from harness.runtime import run_python, untrusted
 
@@ -65,7 +65,7 @@ class _Ran:
 # Errors: ValueError, ConfinementRefused and ProtectionUnavailable through untrusted.run.
 # Side effects: Starts the target's test command (and everything it starts) as a confined process.
 def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
-    from harness.decide.runner_end import bounded
+    from harness.checks.runner_end import bounded
     from harness.record.check_provenance import LOG_CHARS
 
     try:

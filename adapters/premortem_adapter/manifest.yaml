@@ -1,0 +1,73 @@
+# adapters/premortem_adapter/manifest.yaml
+# Premortem: A Klein-style premortem skill, run on a host agent.
+# A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
+# upstream/premortem, are offered read-only to a host agent entry, which does the work under the
+# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+schema: 1
+id: premortem
+name: Premortem
+summary: >-
+  Assumes your plan already failed six months from now, works backward to every reason
+  why, and writes a revised plan with its blind spots exposed.
+outcome: Find what could kill this plan
+kind: skill-pack
+upstream:
+  repo: https://github.com/PabloNAX/premortem-skill
+  commit: c43a3945eff7b3c5c511607b5cbb97fd56aa93e2
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: premortem-skill contributors
+source:
+  path: upstream/premortem
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: premortem, path: skills/premortem, risk: R0}
+entry_points:
+  - id: critique
+    summary: Runs a premortem on the plan the task gives and writes the revised plan in the working copy.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Its skill is instructions only.
+tests:
+  offline: [tests/entries/test_skill_packs.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: critique, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's sandbox test (write a file, try a refused command), 2026-11-14"}
+  - {entry_point: critique, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 2,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's sandbox test (write a file, try a refused command)), 2026-11-14; and the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

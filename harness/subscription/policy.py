@@ -222,7 +222,7 @@ class RunBilling:
                 kind = chain.kind_of(e.route)
                 self.pair_kinds.setdefault((chains[aid].role, e.model), kind)
                 self.model_kinds.setdefault(e.model, set()).add(kind)
-        from harness.research import search_policy
+        from harness.providers.search import search_policy
 
         self.search_required = search_policy.required_searchers(params)
         self.search_params = dict(params) if self.search_required else None
@@ -230,7 +230,7 @@ class RunBilling:
     # Every (engine role, model) some chain runs on a subscription.
     @property
     def plan_roles(self) -> frozenset[tuple[str, str]]:
-        from harness.agents import chain
+        from harness.providers import chain
 
         return chain.pairs(self.chains, "subscription")
 
@@ -252,7 +252,7 @@ class RunBilling:
     # Every (agent, model, route) some chain entry names, with kind ``plan`` or ``api``,
     # as the run's ``billing_routes`` record carries them.
     def chain_route_rows(self) -> list[dict[str, str]]:
-        from harness.agents import chain
+        from harness.providers import chain
 
         return [{"agent": c.agent_id, "model": e.model, "route": e.route,
                  "kind": "plan" if chain.kind_of(e.route) == "subscription" else "api"}
@@ -264,7 +264,7 @@ class RunBilling:
     # inferred from the model's name.
     def backend_for(self, role: str, model: str) -> str:
         from harness import providers
-        from harness.agents import chain
+        from harness.providers import chain
 
         act = chain.active()
         if act is not None and act.entry.model == model:

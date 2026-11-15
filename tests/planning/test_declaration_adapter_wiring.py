@@ -19,6 +19,10 @@ def test_unfamiliar_kind_ids_use_their_declared_check_adapters(monkeypatch):
     findings = replace(artifacts.get("security-findings"), id="declaration-audit-findings")
     monkeypatch.setitem(artifacts.KINDS, model.id, model)
     monkeypatch.setitem(artifacts.KINDS, findings.id, findings)
+    # The loop engine's own checks are its table's, by kind (no kind declares one).
+    monkeypatch.setitem(artifacts.LOOP_ENGINE_CHECKS, model.id, "cad")
+    monkeypatch.setitem(artifacts.LOOP_ENGINE_REVIEWERS, model.id, "cad_view")
+    monkeypatch.setitem(artifacts.LOOP_ENGINE_CHECKS, findings.id, "proofs")
     steps = [
         {"id": "model", "mode": "write", "outputs": [{"kind": model.id}]},
         {"id": "look", "mode": "review", "of": "model"},

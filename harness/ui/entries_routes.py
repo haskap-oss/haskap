@@ -1,0 +1,508 @@
+# harness/ui/entries_routes.py
+# Purpose: The API of the catalog pages, Settings > Approval and the run page's Results viewers:
+#   the catalog home ("What do you want to do?") by outcome shelf, each entry's page with where
+#   it works and the compute it can run on, the approval mode, and a run's results and files.
+# Used by: harness.ui.server (Handler.do_GET and _do_post hand these paths here first, after
+#   the owner's session was checked).
+#
+# Read only, except one write a person asks for, made by the module that owns it: the
+# approval mode (harness.runtime.approval_settings.save). Everything about an entry comes from its
+# checked, pinned manifest (harness.entries.registry) and the support rules
+# (harness.entries.support), the same ones a run is refused by, so the page never says an
+# entry works where a run would be refused. Nothing here starts a run, installs anything or
+# calls a model: starting an entry from its page, and that run's page, are
+# harness.ui.host_runs (its paths are handed there first).
+#
+# GET  /api/catalog                    the shelves and every entry, with its support
+# GET  /api/catalog/<entry id>         one entry's page
+# GET  /api/approval-mode              Settings > Approval
+# POST /api/approval-mode {mode}       saves it
+# GET  /api/run/<id>/results           what the run's entries produced, with each viewer
+# GET  /api/run/<id>/result?n=<i>      one result's file (digest checked)
+# GET  /api/run/<id>/result-slides?n=<i>         a deck's slides, drawn by Haskap's preview
+# GET  /api/run/<id>/result-slide?n=<i>&s=<k>    one slide's picture
+# POST /api/run/<id>/result-frame {n}  a short-lived address for a web or game build's frame
+#   (<id> a run, or a host run started from the catalog)
+
+from __future__ import annotations
+
+import re
+from urllib.parse import unquote
+
+from harness.entries.tiers import risk_tier
+
+# The outcome shelves of the catalog home, in order: id, title, what it is for, and the
+# artifact kinds an entry's main output may be to sit on it. An entry whose risk tier is R3
+# (it acts in the real world) sits on "act". A shelf with no entry yet is listed as such.
+SHELVES: tuple[tuple[str, str, str, frozenset[str]], ...] = (
+    ("code", "Change my code",
+     "Coding agents that make a change in your repository. You read it before anything is kept.",
+     frozenset({"files", "candidate", "acceptance-tests"})),
+    ("research", "Research and write",
+     "Agents that read, research and write a report or document.",
+     frozenset({"report", "document", "analysis", "assessment", "plan", "paper",
+                "latex-source", "preregistration"})),
+    ("review", "Check and review",
+     "Agents that review work and report findings.",
+     frozenset({"findings", "review-findings", "security-findings", "scan-findings", "verdict",
+                "scores",
+                "measurements"})),
+    ("visual", "Make images and diagrams", "Agents that draw pictures, figures and diagrams.",
+     frozenset({"figure", "diagram", "browser-screenshots"})),
+    ("media", "Make audio and video", "Agents that make sound, speech or video.", frozenset()),
+    ("slides", "Make a slide deck", "Agents that make a presentation.", frozenset()),
+    ("build", "Build a game or website", "Agents that build something you can play or open.",
+     frozenset()),
+    ("3d", "Design 3D models", "Agents that design parts and models.",
+     frozenset({"cad-source", "cad-model", "cad-assembly"})),
+    ("data", "Work with data", "Agents that analyse data and give tables and charts.",
+     frozenset({"data"})),
+    ("act", "Act in the world",
+     ("Agents that take real-world actions, such as trades or payments. They always ask you "
+      "first."), frozenset()),
+)
+
+# Each kind of connection, in the person's words.
+CONNECTION_WORDS = {"api_key": "API key", "openrouter": "OpenRouter", "local": "Local model",
+                    "claude_sub": "Claude plan", "chatgpt_sub": "ChatGPT plan",
+                    "kimi_sub": "Kimi Code plan", "glm_sub": "GLM Coding Plan"}
+# How an entry's requests reach a connection, by its route there.
+ROUTE_WORDS = {"proxy": "Through Haskap's model proxy, counted against your limits",
+               "native": "As the plan's own client",
+               "rehost": "Re-hosted: answered by the plan's own client, with this entry's tools",
+               "translated": ("Translated by Haskap's proxy into Chat Completions, which that "
+                              "connection speaks"),
+               "unsupported": "Does not work on this connection"}
+# What each control is, and how each way of delivering it reads.
+CONTROL_WORDS = {
+    "pause": ("Pause and stop", {
+        "proxy-hold-and-stop": "Its model requests are held and the whole sandbox is stopped."}),
+    "resume": ("Resume", {"restart": "It starts again from a clean copy of the work.",
+                          "session": "It continues its own session."}),
+    "search_cap": ("Web search", {"blocked": "It has no web search.",
+                                  "run-limit": "Every search it makes is counted and capped by "
+                                               "your run's search limit, and recorded with "
+                                               "its query and results."}),
+    "risky_commands": ("Haskap's command check", {
+        "hooks": "Every command is checked before it runs, through its own hooks.",
+        "environment-shim": "Every command is checked before it runs, through the command layer "
+                            "it is set up to use.",
+        "execve-audit": "Every program it starts is checked by the system.",
+        "no-commands": "It runs no commands."}),
+    "result_checks": ("Checks on results", {
+        "by-output-kind": "What it made is checked by what kind of result it is."}),
+    "approval": ("Your approval", {
+        "settings-mode": "Your approval mode in Settings decides; real-world actions always "
+                         "ask."}),
+    "credit": ("Credit", {"graph-node": "The project, its pinned version and licence are shown "
+                                        "on the run's graph."}),
+}
+# Risk tiers in words.
+RISK_WORDS = {"R0": "Low: it works only in its sandbox on your files.",
+              "R1": "Some: it can change things outside its sandbox that you can undo.",
+              "R2": "High: it can change things that are hard to undo.",
+              "R3": "Real-world actions (such as trades or payments): it always asks you."}
+
+_ENTRY = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+_RUN = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+
+
+# Returns: Every listed entry that loads, by id, and {id: why} for each that does not: one
+#   broken manifest does not hide the rest.
+def _entries() -> tuple[dict, dict]:
+    from harness.entries import registry
+
+    try:
+        return registry.entries(), {}
+    except ValueError:
+        pass
+    good, bad = {}, {}
+    try:
+        ids = registry.listed()
+    except ValueError as exc:
+        return {}, {"index": str(exc)}
+    for i in ids:
+        try:
+            good[i] = registry.load_one(i)
+        except ValueError as exc:
+            bad[i] = str(exc)
+    return good, bad
+
+
+# What people say they want, by shelf, in the order an entry's outcome is matched: the
+# first shelf with a word in the outcome is the entry's.
+SHELF_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("slides", ("slide", "presentation", " deck")),
+    ("build", ("game", "website", "web app", "playable")),
+    ("visual", ("image", "picture", "diagram", "illustrat", "draw")),
+    ("media", ("audio", "video", "music", "voice", "podcast", "speech")),
+    ("3d", (" 3d ", " cad ", "3d model", " part ")),
+    ("research", ("research", "answer from", " write", "paper", "report")),
+    ("review", ("check", "review", "critique", "find what", "audit", "scan", "vulnerab")),
+    ("data", (" data", "analys", "chart", "spreadsheet")),
+)
+
+
+# Returns: The shelf an entry m sits on: "act" for risk tier R3; else the first shelf whose
+#   words its outcome says (SHELF_WORDS); else "review" for one whose required output is a
+#   SARIF report, the first shelf whose kinds hold a required output, "code" for a host
+#   agent, else "research".
+def shelf_of(m) -> str:
+    if risk_tier(m) == "R3":
+        return "act"
+    outcome = f" {m.outcome.lower()} "
+    for sid, words in SHELF_WORDS:
+        if any(w in outcome for w in words):
+            return sid
+    for ep in m.entry_points:
+        for out in ep.outputs:
+            if not out.required:
+                continue
+            # A SARIF report is findings, whatever kind it is filed under.
+            if out.glob.lower().endswith((".sarif", ".sarif.json")):
+                return "review"
+            for sid, _t, _b, kinds in SHELVES:
+                if out.kind in kinds:
+                    return sid
+    return "code" if m.kind == "host-agent" else "research"
+
+
+# Returns: How m's model requests are made: its manifest's protocol, "none" for an entry that
+#   calls no model, or "host" for a skill pack (its host agent's requests).
+def _protocol(m) -> str:
+    return m.models.protocol if m.models is not None else "host"
+
+
+# The provider route a run on each kind of connection searches from (an API key's, a
+# local model's and OpenRouter's have no search of their own, so Settings' fallback or a
+# connected plan serves them: harness.entries.search_service.route_for).
+SEARCH_ROUTE = {"api_key": "anthropic", "openrouter": "openrouter", "local": "local",
+                "claude_sub": "claude-code", "chatgpt_sub": "chatgpt", "kimi_sub": "kimi-code",
+                "glm_sub": "glm-coding"}
+
+
+# Returns: Whether entry m can search the web on connection kind c now, and how, or None for
+#   an entry that does not search: {"works", "how"}. Haskap's search service (network.search:
+#   haskap) works where a search connection can be used for that connection's runs; the
+#   provider's own search (network.hosted_search) only on an API key. Either way every search
+#   is counted against the run's search limit.
+def search_of(m, c: str, rts=None) -> dict | None:
+    from harness.entries import search_service
+
+    net = m.network
+    if net.search == "none" and not net.hosted_search:
+        return None
+    ways, why = [], ""
+    if net.search == "haskap":
+        try:
+            r, why = search_service.route_for(SEARCH_ROUTE.get(c, "anthropic"), rts)
+        except Exception:  # noqa: BLE001 - unreadable connections: no search said
+            r, why = None, "Haskap could not read your connections"
+        if r is not None:
+            ways.append(f"through Haskap's search on {r.name}")
+    if net.hosted_search and c == "api_key":
+        ways.append("with the provider's own web search (OpenAI, Anthropic)")
+    if not ways:
+        return {"works": False, "how": (why[:1].upper() + why[1:]) if why
+                else "No web search on this connection"}
+    return {"works": True, "how": "Searches " + " or ".join(ways)
+            + ", counted against your run's search limit"}
+
+
+# Returns: For each kind of connection, whether m works on it on this computer: [{"id", "name",
+#   "works", "why" ("" when it works), "how", "search" (search_of, or None for an entry that
+#   does not search)}]; [] for an entry that calls no model.
+def support_of(m) -> list[dict]:
+    from harness.entries import support
+
+    if _protocol(m) == "none":
+        # It calls no model, so no connection is needed (or used).
+        return []
+    hosts = ", ".join(m.pack.hosts) if getattr(m, "pack", None) is not None else ""
+    searches = getattr(m, "network", None) is not None and (
+        m.network.search != "none" or m.network.hosted_search)
+    rts = None
+    if searches:
+        try:
+            from harness.providers import accounts
+
+            rts = accounts.routes()
+        except Exception:  # noqa: BLE001 - read again per connection
+            rts = None
+    out = []
+    for c in support.CONNECTIONS:
+        route = m.models.connections.get(c, "unsupported") if m.models is not None else "host"
+        why = support.refusal(m, c, "local")
+        how = "translated" if route == "rehost" and c in support.TRANSLATED else route
+        words = (f"Through its host agent ({hosts})" if route == "host"
+                 else ROUTE_WORDS.get(how, ""))
+        out.append({"id": c, "name": CONNECTION_WORDS.get(c, c), "works": not why, "why": why,
+                    "how": words, "search": search_of(m, c, rts) if searches else None})
+    return out
+
+
+# Returns: The catalog card of entry e: name, what it does, its outcome, shelf, credit
+#   (repository, pinned version, commit, licence, authors), risk tier, whether it is installed
+#   as pinned, its support per connection and how many connections it works on.
+def card(e) -> dict:
+    from harness.entries import install
+
+    m = e.manifest
+    try:
+        installed = install.installed(e) is not None
+    except Exception:  # noqa: BLE001 - an install that cannot be read is not installed
+        installed = False
+    sup = support_of(m)
+    tier = risk_tier(m)
+    return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
+            "outcome": m.outcome, "shelf": shelf_of(m), "kind": m.kind,
+            "credit": {"repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
+                       "commit": m.upstream.commit, "licence": m.upstream.licence,
+                       "authors": m.upstream.authors},
+            "risk": {"tier": tier, "words": RISK_WORDS.get(tier, ""),
+                     "reasons": list(m.risk.reasons)},
+            "installed": installed, "install_command": f"harness entries install {m.id}",
+            "support": sup, "needs_model": _protocol(m) != "none",
+            "works_on": sum(1 for s in sup if s["works"])}
+
+
+# Returns: GET /api/catalog: {"shelves": [{"id", "title", "blurb", "entries": [card ids]}],
+#   "entries": [card], "unreadable": [{"id", "why"}]}.
+def catalog() -> dict:
+    good, bad = _entries()
+    cards = [card(e) for e in good.values()]
+    shelves = [{"id": sid, "title": title, "blurb": blurb,
+                "entries": [c["id"] for c in cards if c["shelf"] == sid]}
+               for sid, title, blurb, _k in SHELVES]
+    return {"shelves": shelves, "entries": cards,
+            "unreadable": [{"id": i, "why": w[:300]} for i, w in bad.items()]}
+
+
+# Returns: Where m can run: This PC, each saved machine and a GPU host, each with "available"
+#   and, when not, why in words (the support rules' own reason). Never raises.
+def compute_of(m) -> list[dict]:
+    from harness.entries import support
+
+    if _protocol(m) == "none":
+        # No connection to check against: the compute and sandbox rules alone.
+        missing = [n for n in m.sandbox.needs if n not in support.AVAILABLE_NEEDS]
+        local_why = ("Its adapter does not run it on this computer." if not m.compute.local
+                     else f"It needs {', '.join(missing)}, which is not built yet." if missing
+                     else "")
+        remote_why = ("Its adapter does not run it on a saved machine." if not m.compute.remote
+                      else "" if "remote" in support.AVAILABLE_COMPUTE
+                      else "Running a whole entry on a saved machine is not built yet.")
+    else:
+        working = [c for c in support.CONNECTIONS if not support.refusal(m, c, "local")]
+        local_why = "" if working else "It does not work on any connection here yet."
+        # The support rules' own reason, on a connection it works on here.
+        remote_why = (support.refusal(m, working[0], "remote") if working
+                      else "It does not work on any connection here yet.")
+    local = {"id": "local", "kind": "this_pc", "name": "This PC", "available": not local_why,
+             "why": local_why}
+    if m.compute.gpu == "required":
+        local["note"] = "Needs a GPU: Haskap checks this computer has one when the run starts."
+    machines = []
+    try:
+        from harness.compute import resources, settings
+
+        for r in resources.list_resources(settings.defaults()):
+            if r.get("id") == "local":
+                continue
+            machines.append({"id": str(r.get("id")), "kind": "saved_machine",
+                             "name": str(r.get("label") or r.get("name") or r.get("id")),
+                             "available": not remote_why, "why": remote_why})
+    except Exception:  # noqa: BLE001 - the saved machines are listed when they can be read
+        machines = []
+    if not machines:
+        machines.append({"id": "saved-machine", "kind": "saved_machine", "name": "A saved machine",
+                         "available": False, "why": remote_why or "No machine is saved.",
+                         "note": "Add one in Settings, Compute."})
+    gpu = {"id": "gpu-host", "kind": "gpu_host", "name": "A GPU host", "available": False,
+           "why": "Running an entry on a rented GPU host is not built yet."}
+    return [local, *machines, gpu]
+
+
+# Returns: The steps an entry's run goes through, as its page draws them: [{"id", "title",
+#   "text"}], from its manifest's controls.
+def graph_of(m) -> list[dict]:
+    c = m.controls
+    outs = sorted({o.kind for ep in m.entry_points for o in ep.outputs})
+    ins = sorted({i.kind for ep in m.entry_points for i in ep.inputs})
+    version = m.upstream.tag or m.upstream.commit[:12]
+    return [
+        {"id": "task", "title": "Your request",
+         "text": "What you give it: " + (", ".join(ins) if ins else "your task") + "."},
+        {"id": "sandbox", "title": f"{m.name} {version}, unmodified",
+         "text": ("Runs in its own sandbox with no network of its own"
+                  + {"rw": ", working on a copy of your files.", "ro": ", reading your files only.",
+                     "none": ", without your files."}[m.sandbox.workspace])},
+        {"id": "commands", "title": "Haskap's command check",
+         "text": CONTROL_WORDS["risky_commands"][1].get(c.get("risky_commands", ""), "")},
+        {"id": "models", "title": "Your connection, through Haskap",
+         "text": ("Its model requests go out only through Haskap, on the connection you choose, "
+                  "within your limits." if _protocol(m) != "none" else
+                  "It calls no model.")},
+        {"id": "checks", "title": "Haskap's checks on the result",
+         "text": "What it made (" + ", ".join(outs) + ") is checked by its kind."},
+        {"id": "approval", "title": "Your approval",
+         "text": CONTROL_WORDS["approval"][1].get(c.get("approval", ""), "")},
+        {"id": "credit", "title": "Credit",
+         "text": f"{m.upstream.repo} at {version}, {m.upstream.licence}."},
+    ]
+
+
+# Returns: (status, GET /api/catalog/<id>): the entry's card with its entry points (what each
+#   takes and makes), its controls in words, its graph, where it can run (compute_of), what
+#   its adapter's tests cover, and its sandbox's needs. 404 for an entry not in the catalog.
+def entry_page(entry_id: str) -> tuple[int, dict]:
+    good, bad = _entries()
+    if entry_id in bad:
+        return 422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"}
+    e = good.get(entry_id)
+    if e is None:
+        return 404, {"error": "There is no such entry in the catalog."}
+    from harness.entries import kinds as artifacts
+    from harness.entries import support
+
+    m = e.manifest
+
+    def port(p) -> dict:
+        k = artifacts.get(p.kind)
+        return {"name": p.name, "kind": p.kind, "kind_name": k.name if k else p.kind,
+                "required": p.required}
+
+    controls = [{"id": cid, "name": words[0], "how": words[1].get(m.controls.get(cid, ""), "")}
+                for cid, words in CONTROL_WORDS.items()]
+    return 200, {**card(e),
+                 "entry_points": [{"id": p.id, "summary": p.summary,
+                                   "inputs": [port(i) for i in p.inputs],
+                                   "outputs": [port(o) for o in p.outputs],
+                                   "timeout_s": p.timeout_s} for p in m.entry_points],
+                 "controls": controls, "graph": graph_of(m), "compute": compute_of(m),
+                 "needs": list(m.sandbox.needs), "memory_mb": m.compute.memory_mb,
+                 "tested_live_on": [CONNECTION_WORDS.get(c, c) for c in m.tests.live],
+                 # The cells it does not support on purpose, each with its plain reason (its
+                 # manifest's exceptions), and what else it declares it refuses (a second
+                 # connection, the platforms it runs on): harness.entries.support.
+                 "exceptions": exceptions_of(m), "limits": support.declared(m)}
+
+
+# Returns: m's exceptions as its page shows them: [{"connection", "compute", "why"}], the
+#   connection and compute in words.
+def exceptions_of(m) -> list[dict]:
+    where = {"local": "This PC", "remote": "A saved machine"}
+    return [{"connection": CONNECTION_WORDS.get(x.connection, x.connection),
+             "compute": [where[c] for c in x.compute], "why": " ".join(x.reason.split())}
+            for x in m.exceptions]
+
+
+# Returns: The directory of run run_id (a run, or a host run started from the catalog:
+#   harness.ui.host_runs.run_dir), or None for an id that is not one or no such run.
+def _run_dir(state, run_id: str):
+    from harness.ui import host_runs, reader
+
+    if not _RUN.match(run_id or ""):
+        return None
+    found = reader.find_run(state.roots, run_id)
+    return found[1] if found else host_runs.run_dir(state, run_id)
+
+
+# Answers the GETs this module owns. Returns: True when it answered (the reply is sent through
+#   handler), False for any other path.
+def get(handler, path: str, query: dict) -> bool:
+    from harness.ui import host_runs, run_help
+
+    if host_runs.get(handler, path, query) or run_help.get(handler, path, query):
+        return True
+    if path == "/api/catalog":
+        handler._json(200, catalog())
+        return True
+    if path.startswith("/api/catalog/"):
+        eid = unquote(path[len("/api/catalog/"):])
+        if not _ENTRY.match(eid):
+            handler._json(404, {"error": "There is no such entry in the catalog."})
+            return True
+        handler._json(*entry_page(eid))
+        return True
+    if path == "/api/approval-mode":
+        from harness.runtime import approval_settings
+
+        handler._json(200, approval_settings.view())
+        return True
+    m = re.match(r"^/api/run/([^/]+)/(result-slides|result-slide)$", path)
+    if m:
+        from harness.ui import result_view
+
+        run_dir = _run_dir(handler.state, m.group(1))
+        if run_dir is None:
+            handler._json(404, {"error": f"no such run: {m.group(1)[:80]}"})
+            return True
+        try:
+            n = int((query.get("n") or [""])[0])
+            k = int((query.get("s") or ["0"])[0])
+        except ValueError:
+            handler._json(400, {"error": "Say which result (n) and slide (s)."})
+            return True
+        if m.group(2) == "result-slides":
+            handler._json(*result_view.slides_of(run_dir, n))
+            return True
+        status, data = result_view.slide_picture(run_dir, n, k)
+        if status != 200:
+            handler._json(status, data)
+            return True
+        handler._send(200, data, "image/png", policy=result_view.FILE_POLICY)
+        return True
+    m = re.match(r"^/api/run/([^/]+)/(results|result)$", path)
+    if m:
+        from harness.ui import result_view
+
+        run_dir = _run_dir(handler.state, m.group(1))
+        if run_dir is None:
+            handler._json(404, {"error": f"no such run: {m.group(1)[:80]}"})
+            return True
+        if m.group(2) == "results":
+            handler._json(200, {"results": result_view.results(run_dir)})
+            return True
+        try:
+            n = int((query.get("n") or [""])[0])
+        except ValueError:
+            handler._json(400, {"error": "Say which result (n)."})
+            return True
+        status, data, ctype, _name = result_view.file_of(run_dir, n)
+        if status != 200:
+            handler._json(status, data)
+            return True
+        # Fetched by the page and shown from a blob; nothing in it runs (FILE_POLICY).
+        handler._send(200, data, ctype, policy=result_view.FILE_POLICY)
+        return True
+    return False
+
+
+# Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
+def post(handler, path: str, body: dict) -> bool:
+    from harness.ui import host_runs, run_help
+
+    if host_runs.post(handler, path, body) or run_help.post(handler, path, body):
+        return True
+    if path == "/api/approval-mode":
+        from harness.runtime import approval_settings
+
+        out = approval_settings.save(body.get("mode") if isinstance(body, dict) else None)
+        handler._json(200 if out.get("ok") else 400, out)
+        return True
+    m = re.match(r"^/api/run/([^/]+)/result-frame$", path)
+    if m:
+        from harness.ui import result_view
+
+        run_dir = _run_dir(handler.state, m.group(1))
+        if run_dir is None:
+            handler._json(404, {"error": f"no such run: {m.group(1)[:80]}"})
+            return True
+        n = body.get("n") if isinstance(body, dict) else None
+        if not isinstance(n, int) or isinstance(n, bool):
+            handler._json(400, {"error": "Say which result (n)."})
+            return True
+        handler._json(*result_view.frame_for(run_dir, n))
+        return True
+    return False

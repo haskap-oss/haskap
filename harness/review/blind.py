@@ -34,10 +34,10 @@ from collections.abc import (
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.checks.gate import denylisted_paths
+from harness.checks.requirement_changes import split_lost
+from harness.checks.review_quality import Change, change_of, invalid_reasons
 from harness.config import ModelSpec, PipelineConfig
-from harness.decide.gate import denylisted_paths
-from harness.decide.requirement_changes import split_lost
-from harness.decide.review_quality import Change, change_of, invalid_reasons
 from harness.models import (
     BuildResult,
     Diff,

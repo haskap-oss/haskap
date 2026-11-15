@@ -43,19 +43,16 @@ from pathlib import Path
 
 from harness.github.cleanroom import MissingCandidate, cleanroom
 from harness.github.cleanroom import git as clean_git
-from harness.github.client import GitHubClient, GitHubError
+from harness.github.publishing import (  # noqa: F401 - re-exported
+    PublishRefused,
+    freshness,
+)
 from harness.github.record import PUBLISHABLE, publications_root
 from harness.github.record import append as _append_line
 from harness.paths import current_path
 from harness.record import events
 from harness.record.jsonl import read_jsonl
 from harness.runtime.host_git import DIFF_FLAGS
-
-
-# The candidate cannot be published as it stands; kind says why. Raised before
-# anything is pushed for that step.
-class PublishRefused(GitHubError):
-    pass
 
 
 # A finished run's candidate as read from its record: branch, base, working
@@ -626,46 +623,6 @@ def is_empty_base(repo: Path, sha: str) -> bool:
     when = [x.rsplit(" ", 2)[-2] for x in lines if x.startswith(("author ", "committer "))]
     return (message.strip() == INITIAL_MESSAGE and len(when) == 2
             and all(w == str(EMPTY_BASE_EPOCH) for w in when))
-
-
-# Checks whether the default branch still points at the commit the run built
-# on.
-# Returns: {"fresh", "default_branch", "base_sha", "head_sha", "ahead_by"}:
-#   fresh True only when the head is the base (or, for an empty base, the
-#   remote is still empty, with empty_remote True); otherwise ahead_by commits
-#   have landed since and the checks say nothing about them.
-# Errors: Raises PublishRefused ("base_elsewhere") when the branch is missing,
-#   an empty base's repository now has commits, or the base is no longer an
-#   ancestor of the head; GitHubError through the client.
-def freshness(c: Candidate, client: GitHubClient, full: str, default_branch: str,
-              empty_base: bool = False) -> dict:
-    head = client.branch_sha(full, default_branch)
-    if empty_base:
-        # The run started from an empty repository. Still empty: publishing
-        # creates the default branch at the empty base. Not empty any more:
-        # the run was built on nothing that is there now.
-        if head is None:
-            return {"fresh": True, "empty_remote": True, "default_branch": default_branch,
-                    "base_sha": c.base_sha, "head_sha": "", "ahead_by": 0}
-        if head != c.base_sha:
-            raise PublishRefused(
-                f"{full} was empty when the run started and now has commits on {default_branch}",
-                kind="base_elsewhere",
-                recovery="run the task again on the repository as it is now")
-    if head is None:
-        raise PublishRefused(f"{full} has no branch {default_branch}", kind="base_elsewhere",
-                             recovery="check the repository's default branch on GitHub")
-    if head == c.base_sha:
-        return {"fresh": True, "default_branch": default_branch, "base_sha": c.base_sha,
-                "head_sha": head, "ahead_by": 0}
-    cmp = client.compare(full, c.base_sha, head)
-    if cmp["status"] not in ("ahead", "identical"):
-        raise PublishRefused(
-            f"the run's base commit is not an ancestor of {default_branch} any more",
-            kind="base_elsewhere",
-            recovery=f"{default_branch} was rewritten; run the task again on it")
-    return {"fresh": cmp["status"] == "identical", "default_branch": default_branch,
-            "base_sha": c.base_sha, "head_sha": head, "ahead_by": int(cmp["ahead_by"] or 0)}
 
 
 # Returns: The ids of c's acceptance criteria whose state is failed: a failing

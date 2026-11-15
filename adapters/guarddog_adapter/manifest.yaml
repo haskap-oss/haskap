@@ -1,0 +1,112 @@
+# adapters/guarddog_adapter/manifest.yaml
+# Purpose: GuardDog ("Check my project's dependencies for malware"): Datadog's scanner for
+#   malicious packages, run from its pinned release's source with its locked dependencies, on
+#   the project's dependency files and the packages present in the working copy, as a
+#   no-model check whose findings are SARIF.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_code_quality_entries.py.
+#
+# Both of its modes: its `verify` of each dependency file (each dependency downloaded from its
+# registry and checked with its source-code and metadata rules), through the jail's one way
+# out to exactly the hosts below; and its local scan of the packages the working copy holds
+# (node_modules, an environment's site-packages, package archives), under its own sandbox.
+# Its WHOIS lookups (the domain-age rules) use port 43, which the way out does not open, so
+# those rules record an error rather than a finding.
+schema: 1
+id: guarddog
+name: GuardDog
+summary: >-
+  A scanner for malicious packages: it checks every dependency the project's dependency files
+  name (requirements.txt, package.json, go.mod, Cargo.lock, Gemfile.lock, GitHub workflows),
+  downloaded from its registry, and each package the working copy holds (node_modules, an
+  environment's site-packages, package archives), with GuardDog's rules for malware: code that
+  downloads and runs programs, exfiltrates data, opens a reverse shell or hides itself, and
+  packages that look like typosquats or have suspicious metadata.
+outcome: Check my project's dependencies for malware
+kind: own-client
+upstream:
+  repo: https://github.com/DataDog/guarddog
+  commit: 3da172679cb58b1c9a780f9f5d640f855be016dc
+  tag: v3.2.0
+  licence: Apache-2.0
+  licence_files: [LICENSE, NOTICE]
+  authors: Datadog, Inc.
+source:
+  # What runs (guarddog/, with its YARA rules) and its licence, notice and third-party list;
+  # its tests, docs and notebooks are left out.
+  path: upstream/guarddog
+install:
+  method: pip-venv
+  # Its dependencies (requirements.in says how): 33 wheels.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+entry_points:
+  - id: scan
+    summary: >-
+      Checks every dependency the project's dependency files name, and each package the
+      working copy holds, for malware.
+    argv: [python, -m, haskap_guarddog_scan]
+    outputs:
+      # GuardDog's own result for each package, and the lockfiles it did not check.
+      - {name: report, kind: data, glob: guarddog.json}
+      # Each finding as SARIF 2.1.0 (threat rules: error; capability rules: note).
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 3600
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+  # The registries its verify downloads dependencies and their metadata from, and the lists
+  # its typosquatting rules compare names with (its pinned source: scanners/, analyzer/
+  # metadata/; and where those redirect, seen live), each on 443 through Haskap's way out;
+  # every other host is refused and recorded.
+  hosts:
+    - pypi.org
+    - files.pythonhosted.org
+    - registry.npmjs.org
+    - proxy.golang.org
+    - crates.io
+    - static.crates.io
+    - rubygems.org
+    - index.rubygems.org
+    - github.com
+    - api.github.com
+    - codeload.github.com
+    - raw.githubusercontent.com
+    - release-assets.githubusercontent.com
+    - objects.githubusercontent.com
+    - hugovk.github.io
+    - hugovk.dev
+    - packages.ecosyste.ms
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its findings; calls no model and runs no command of its own. It reaches only the package registries named above, to download the dependencies it checks (which it reads and never runs).
+tests:
+  offline: [tests/entries/test_code_quality_entries.py]

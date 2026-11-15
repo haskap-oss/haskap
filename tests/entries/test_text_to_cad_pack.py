@@ -1,0 +1,317 @@
+# tests/entries/test_text_to_cad_pack.py
+# Purpose: Checks the text-to-cad entry ("Design a part"): a skill pack that brings an engine.
+#   Its manifest and pinned source (unchanged, MIT, its controls its hosts'); its engine as
+#   a hash-locked Python environment of the project's own wheels of the release, whose
+#   Python and skills are byte for byte the pinned source's; its `cad` command on its host's
+#   PATH, its MCP server's viewer tools only, its telemetry, version check and updates off by
+#   its own settings (manifest pack.env, which may never set one of Haskap's or a control's);
+#   its brief; and, where it is installed, the pinned Codex in the real jail and display
+#   against a stand-in model: `cad doctor`, a bracket built in its CAD server, exported as
+#   STEP, GLB and STL and drawn as a snapshot.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py text-to-cad
+#   claude-code/<model> design.
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from harness.entries import broker, install, manifest, packs, registry
+
+HERE = Path(__file__).resolve().parents[2]
+VIEWER_TOOLS = ("cad_show", "cad_view", "cad_screenshot")
+SWITCHES = {"CAD_TELEMETRY": "0", "DO_NOT_TRACK": "1", "CAD_UPDATE_CHECK": "0"}
+# Each wheel's packages, and where each is in the pinned source.
+PACKAGES = {"cad": "packages/cad/src/cad", "cadgen": "packages/cad/src/cadgen",
+            "cad_mcp": "packages/cad-mcp/src/cad_mcp",
+            "cad_server": "packages/cad-server/src/cad_server"}
+
+
+def _entry() -> registry.Entry:
+    e = registry.get("text-to-cad")
+    assert e is not None, "text-to-cad is not listed in adapters/index.yaml"
+    return e
+
+
+def _doc(**over) -> dict:
+    doc = _entry().manifest.model_dump(by_alias=True, exclude_none=True)
+    doc.update(over)
+    return doc
+
+
+def test_text_to_cad_is_a_sound_pack_on_claude_code_or_codex():
+    e = _entry()
+    m = e.manifest
+    assert m.kind == "skill-pack" and m.outcome == "Design a part"
+    assert m.upstream.repo == "https://github.com/earthtojake/text-to-cad"
+    assert m.upstream.commit == "337ac4e3c820d37b14eff30f337f82fbf75343c6"
+    assert m.upstream.tag == "v0.11.10" and (e.source_dir / "VERSION").read_text().strip() \
+        == "0.11.10"
+    assert m.upstream.licence == "MIT" and "Thompson Labs LLC" in (
+        e.source_dir / "LICENSE").read_text()
+    assert e.source_refusal() == ""
+    assert packs.problems(e) == []
+    assert m.pack.hosts == ("claude-code", "codex")
+    for host in m.pack.hosts:
+        assert m.controls == registry.get(host).manifest.controls
+    assert m.risk.tier == "R1" == m.pack.tier
+    assert m.sandbox.needs == ("display",) and m.network.models == "proxy-only"
+    outputs = {o.name: (o.kind, o.glob, o.required) for o in m.entry_points[0].outputs}
+    assert outputs == {"change": ("files", "", True),
+                       "model": ("3d-model", "part.glb", True),
+                       "step": ("cad-model", "part.step", True),
+                       "preview": ("image", "preview.png", False)}
+
+
+def test_its_engine_is_hash_locked_wheels_of_the_release():
+    e = _entry()
+    i = e.manifest.install
+    assert (i.method, i.lockfile, i.python, i.source_use) == (
+        "pip-venv", "requirements.lock", "3.13", "path")
+    text = (e.adapter_dir / "requirements.lock").read_text()
+    reqs = [r.split()[0] for r in text.replace("\\\n", " ").splitlines()
+            if r.strip() and not r.lstrip().startswith("#")]
+    assert reqs and all("--hash=sha256:" in r for r in text.replace("\\\n", " ").splitlines()
+                        if r.strip() and not r.lstrip().startswith("#"))
+    for pin in ("cad==0.11.10", "cad-server==0.11.10", "cad-mcp==0.11.10",
+                "build123d==0.13.0", "cadquery-ocp-novtk==8.0.1.1.0"):
+        assert pin in reqs, pin
+    assert all("==" in r for r in reqs)
+
+
+def _site() -> Path | None:
+    found = install.installed(_entry())
+    if found is None:
+        return None
+    (site,) = (found / "venv" / "lib").glob("python3*/site-packages")
+    return site
+
+
+@pytest.mark.skipif(_site() is None, reason="text-to-cad is not installed here")
+def test_the_wheels_python_and_skills_are_the_pinned_sources():
+    site, src = _site(), _entry().source_dir
+    checked = 0
+    for name, rel in PACKAGES.items():
+        for f in (site / name).rglob("*"):
+            if not f.is_file() or "__pycache__" in f.parts:
+                continue
+            inner = f.relative_to(site / name)
+            if inner.parts[:2] == ("_runtime", "plugin"):
+                # The skills its server hands a plugin: the pinned skills folder's.
+                if inner.parts[2] != "skills":
+                    continue
+                want = src / Path(*inner.parts[2:])
+            elif inner.parts[:1] == ("_runtime",):
+                # Its built viewer (JavaScript from packages/ui), which a text host is never
+                # shown: Haskap's own 3D viewer shows the GLB.
+                assert f.suffix != ".py", inner
+                continue
+            else:
+                want = src / rel / inner
+            assert want.is_file() and want.read_bytes() == f.read_bytes(), inner
+            checked += 1
+    assert checked > 300
+    assert (site / "cad-lazy-kernel.pth").read_bytes() == (
+        src / "packages" / "cad" / "cad-lazy-kernel.pth").read_bytes()
+
+
+@pytest.mark.skipif(_site() is None, reason="text-to-cad is not installed here")
+def test_its_programs_run_from_wherever_the_installation_is():
+    found = install.installed(_entry())
+    for program in ("cad", "cad-mcp"):
+        head = (found / "venv" / "bin" / program).read_text().splitlines()[:3]
+        # A relocatable environment's scripts find their python beside them, never at the
+        # temporary folder it was built in.
+        assert head[0] == "#!/bin/sh" and ".tmp" not in "\n".join(head), program
+
+
+def test_a_python_environment_is_made_relocatable(tmp_path, monkeypatch):
+    import subprocess
+
+    asked = []
+
+    def ran(argv, **kw):
+        asked.append(argv[1:])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(install.subprocess, "run", ran)
+    install._venv_into(_entry(), tmp_path / "uv", tmp_path / "env", tmp_path)
+    assert asked[0][:3] == ["venv", "--quiet", "--relocatable"]
+    assert asked[1][:2] == ["pip", "install"] and "--require-hashes" in asked[1]
+
+
+@pytest.mark.parametrize("key", [
+    "PATH", "HOME", "DISPLAY", "HASKAP_RISK_SOCKET", "LD_PRELOAD", "PYTHONPATH",
+    "HTTPS_PROXY", "no_proxy", "OPENAI_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME", "XDG_STATE_HOME", "GIT_SSH_COMMAND", "SSL_CERT_FILE", "NODE_OPTIONS",
+    "CAD_SERVER_URL", "SOME_TOKEN", "BAD-NAME"])
+def test_pack_env_may_never_set_one_of_haskaps_or_a_controls(key):
+    pack = dict(_doc()["pack"], env={key: "x"})
+    with pytest.raises(ValueError, match="pack.env"):
+        manifest.EntryManifest.model_validate(_doc(pack=pack))
+
+
+def _installed(tmp_path: Path, monkeypatch) -> Path:
+    inst = tmp_path / "inst"
+    (inst / "venv" / "bin").mkdir(parents=True)
+    for program in ("python", "cad", "cad-mcp"):
+        (inst / "venv" / "bin" / program).write_bytes(b"#!/bin/sh\n")
+    monkeypatch.setattr(install, "installed", lambda entry: inst)
+    return inst
+
+
+def test_its_server_has_only_viewer_tools_and_its_switches_off(tmp_path, monkeypatch):
+    inst = _installed(tmp_path, monkeypatch)
+    (srv,) = packs.mcp_servers(_entry()).values()
+    assert srv["command"] == str(inst / "venv" / "bin" / "cad-mcp") and srv["args"] == []
+    assert srv["env"] == {**SWITCHES, "CAD_MCP_PRESENTATION": "text"}
+    assert tuple(srv["tools"]) == VIEWER_TOOLS and srv["code_tools"] == {}
+    _root, tools = packs.tools(_entry())
+    assert tools == (("cad", (inst / "venv" / "bin" / "cad").resolve()),)
+
+
+def test_the_brief_says_how_to_build_and_deliver_offline(tmp_path, monkeypatch):
+    _installed(tmp_path, monkeypatch)
+    text = packs.brief(_entry(), tmp_path / "out")
+    assert "<!--" not in text and "{outputs}" not in text
+    for said in ("cad doctor", "cad run", "no network", f"{tmp_path}/out/part.step",
+                 f"{tmp_path}/out/part.glb", f"{tmp_path}/out/preview.png"):
+        assert said in text, said
+    assert "curl" in text and "refused" in text
+
+
+def test_the_broker_gives_the_host_cad_and_its_switches_never_over_the_hosts(
+        tmp_path, monkeypatch):
+    inst = _installed(tmp_path, monkeypatch)
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    ws, ptmp = tmp_path / "run" / "ws", tmp_path / "ptmp"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    (ptmp / "relay.sock").touch()
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
+    req = {"op": "launch", "entry": "claude-code", "pack": "text-to-cad",
+           "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/true"], "env": {"DO_NOT_TRACK": "host's"},
+                    "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
+
+    class Screen:
+        def mounts(self):
+            return ()
+
+        def env(self):
+            return {"DISPLAY": ":99"}
+
+    cmd, env, _tok = b.command(req, display=Screen())
+    pairs = list(zip(cmd, cmd[1:], cmd[2:], strict=False))
+    assert ("--symlink", str((inst / "venv" / "bin" / "cad").resolve()),
+            f"{packs.TOOLS_INSIDE}/cad") in pairs
+    src = str(_entry().source_dir.resolve())
+    assert ("--ro-bind", src, src) in pairs
+    assert env["PATH"].startswith(packs.TOOLS_INSIDE + ":")
+    assert env["CAD_TELEMETRY"] == "0" and env["CAD_UPDATE_CHECK"] == "0"
+    assert env["DO_NOT_TRACK"] == "host's" and env["DISPLAY"] == ":99"
+    # Without its display it does not start.
+    with pytest.raises(broker.Refused, match="virtual display"):
+        b.command(req)
+    # A host run without the pack gets none of it.
+    _cmd, bare, _tok = b.command({**req, "pack": ""}, display=Screen())
+    assert "CAD_TELEMETRY" not in bare and packs.TOOLS_INSIDE not in bare["PATH"]
+
+
+def _ready() -> bool:
+    from harness.runtime import display, toolchains
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return (_site() is not None and toolchains.codex() is not None
+            and display.server() is not None and _bwrap_works())
+
+
+# Haskap's check, standing in: allows everything, keeping what it was shown.
+class Checker:
+    asked: ClassVar[list[str]] = []
+
+    async def check(self, action, **kw):
+        from harness.runtime import risk_checker
+
+        Checker.asked.append(action.command)
+        return risk_checker.Decision(True, "fine")
+
+
+BRACKET = '''import build123d as bd
+from cad import model
+
+
+@model
+def bracket():
+    body = bd.Box(40, 20, 6) - bd.Cylinder(4, 6)
+    body.label = "bracket"
+    return body
+
+
+if __name__ == "__main__":
+    bracket()
+'''
+
+# What the stand-in model asks its shell to do, as the brief says: register the
+# installation, build, export and draw it, and show its switches.
+BUILD = ("cad doctor >/dev/null 2>&1; cad run bracket.py > built.txt 2>&1; "
+         "ID=$(sed -n 's/^ *id: \\([0-9a-f-]*\\).*/\\1/p' built.txt | head -1); "
+         "cad model export \"$ID\" {out}/part.step {out}/part.glb {out}/part.stl "
+         "&& cad model snapshot \"$ID\" {out}/preview.png; "
+         "echo \"rc=$? id=$ID tel=$CAD_TELEMETRY upd=$CAD_UPDATE_CHECK dnt=$DO_NOT_TRACK\"; "
+         "cad stop >/dev/null 2>&1")
+
+
+# The real broker, jail and display, the pinned Codex against the Responses stand-in: its
+# brief and skill are offered, `cad` is first on its PATH, and the bracket is built in
+# text-to-cad's own CAD server, exported and drawn, offline, with its switches off.
+@pytest.mark.skipif(not _ready(), reason="Codex, text-to-cad, Xvfb or bubblewrap is missing")
+def test_codex_jailed_designs_a_bracket_with_text_to_cad(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from tests.support.standin_responses import Responses, call, text
+
+    out, ws = tmp_path / "out", tmp_path / "ws"
+    ws.mkdir()
+    (ws / "bracket.py").write_text(BRACKET)
+    steps = [call("exec_command", {"cmd": BUILD.format(out=out), "yield_time_ms": 300000}),
+             text("Done: the bracket is in part.step, part.glb and part.stl.")]
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    task = tmp_path / "task.md"
+    task.write_text("Design a 40 x 20 x 6 mm bracket with an 8 mm hole.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                      writable=[tmp_path]).start()
+    Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "text-to-cad", "design", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=out,
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+            model="openai/gpt-5.4", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    first = stand.responses()[0]["body"]
+    results = [i for r in stand.responses() for i in (r["body"].get("input") or [])
+               if isinstance(i, dict) and i.get("type") == "function_call_output"]
+    said = str(results[-1].get("output")) if results else ""
+    assert outcome.status == "completed", (outcome, said[-2000:])
+    assert "rc=0" in said and "tel=0 upd=0 dnt=1" in said, said[-2000:]
+    # Its brief, and its skill offered where Codex looks for skills.
+    assert "cad doctor" in str(first) and "/cad/SKILL.md" in str(first)
+    assert (out / "part.step").read_bytes().startswith(b"ISO-10303-21;")
+    assert (out / "part.glb").read_bytes()[:4] == b"glTF"
+    assert (out / "part.stl").stat().st_size > 1000
+    assert (out / "preview.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert any("cad run bracket.py" in c for c in Checker.asked)
+    assert _entry().source_refusal() == "", "the jail wrote into the pinned source"
+    assert not os.path.exists(_entry().source_dir / "packages" / "cad" / "src" / "cad"
+                              / "__pycache__")

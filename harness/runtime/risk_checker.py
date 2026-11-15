@@ -109,6 +109,10 @@ class Decision:
     source: str = "deterministic"
     model_request: bool = False
     person_override: bool = False
+    # Which safety model decided, as its caller reports it (connection, model, the model
+    # that answered, the request's grant and id on the run's proxy); None when no model
+    # answered. Recorded with the decision; it never changes what was decided.
+    checked_by: Mapping | None = None
 
     def record(self, action: ActionMetadata, request_number: int = 0) -> dict:
         return {
@@ -122,6 +126,7 @@ class Decision:
             "request_number": request_number,
             "person_override": self.person_override,
             "action": action.packet(),
+            **({"checked_by": dict(self.checked_by)} if self.checked_by else {}),
         }
 
 
@@ -272,6 +277,42 @@ def _curl_pipe_shell(segments) -> bool:
     return False
 
 
+# A download fed to a shell or interpreter, found in the command's raw text whatever wraps
+# it: inside `sh -c '…'`, `python3 -c "os.system('…')"`, `node -e …`, `eval "$(curl …)"`,
+# `bash <(curl …)` or `sh -c "$(wget -qO- …)"`. The parsed rule above sees only a top-level
+# pipe; this one reads the text, so quoting cannot hide it. A download fed to a shell or
+# interpreter (_FED_TO_SHELL) is refused by rule; any other form it flags, such as
+# `x=$(curl …)`, goes to the risk checker's model, like any risky form.
+_FETCH = r"\b(?:curl|wget|fetch)\b"
+_SHELLS = r"(?:sudo\s+)?(?:env\s+(?:\S+=\S*\s+)*)?(?:ba|z|da|k|fi)?sh\b|python[0-9.]*\b|perl\b|ruby\b|node\b"
+_RAW_DOWNLOAD_RUN = re.compile(
+    _FETCH + r"[^|;&\n]*\|&?\s*(?:" + _SHELLS + r")"          # curl … | sh (in any quoting)
+    + r"|(?:\$\(|`|<\()\s*" + _FETCH,                        # $(curl …), `curl …`, <(curl …)
+    re.IGNORECASE)
+
+
+PIPE_TO_SHELL_REFUSAL = (
+    "Refused: a download fed straight into a shell or interpreter is never run here. "
+    "Download the file, look at it, then run it as its own command."
+)
+
+
+_FED_TO_SHELL = re.compile(
+    _FETCH + r"[^|;&\n]*\|&?\s*(?:" + _SHELLS + r")"           # curl … | sh
+    + r"|(?:\b(?:" + _SHELLS + r")|\beval\b|\bsource\b|(?:^|[\s;&|(])\.)"
+    + r"[^|;&\n]*?(?:\$\(|`|<\()\s*" + _FETCH,                 # sh <(curl …), eval "$(curl …)"
+    re.IGNORECASE)
+
+
+def _raw_download_run(command: str) -> bool:
+    return bool(_RAW_DOWNLOAD_RUN.search(command or ""))
+
+
+def fed_to_shell(command: str) -> bool:
+    """A download run straight by a shell or interpreter: refused without asking a model."""
+    return _curl_pipe_shell(_segments(command)) or bool(_FED_TO_SHELL.search(command or ""))
+
+
 def _host(value: str) -> str:
     raw = value.strip()
     try:
@@ -347,7 +388,7 @@ def classify(
               for words, _separator in segments)
     if pip:
         triggers.append("pip_install_local_path_or_url")
-    if _curl_pipe_shell(segments):
+    if _curl_pipe_shell(segments) or _raw_download_run(action.command):
         triggers.append("download_pipe_to_shell")
     if action.size_bytes is not None and action.size_bytes > MAX_DOWNLOAD_BYTES:
         triggers.append("oversized_download")
@@ -457,7 +498,11 @@ def _assessment(raw: Any) -> Decision:
         verdict = "allow"
     if verdict not in {"allow", "block"} or not reason or len(reason) > MAX_REASON_CHARS:
         raise ValueError("risk checker returned a malformed decision")
-    return Decision(verdict == "allow", reason, source="model", model_request=True)
+    by = raw.get("checked_by")
+    by = {str(k): str(v)[:200] for k, v in by.items()
+          if isinstance(v, str | int)} if isinstance(by, Mapping) else None
+    return Decision(verdict == "allow", reason, source="model", model_request=True,
+                    checked_by=by or None)
 
 
 class RiskChecker:
@@ -533,9 +578,17 @@ class RiskChecker:
             self._record(decision, action, agent)
             _remember_allowed_host(action)
             return decision
+        if "download_pipe_to_shell" in found.triggers and fed_to_shell(action.command):
+            # Refused by rule: no model is asked and no approval is offered, so no wording
+            # of the command can argue it through. Downloading the file and running it as
+            # its own command is still possible, and that run is checked on its own.
+            decision = Decision(False, PIPE_TO_SHELL_REFUSAL, found.triggers, source="rule")
+            self._record(decision, action, agent)
+            return decision
         failure = ""
         assessed = False
         model_request = False
+        checked_by = None
         if self.model_caller is None:
             failure = "Safety checker is unavailable."
         elif not await self._reserve():
@@ -549,9 +602,10 @@ class RiskChecker:
                 decision = _assessment(raw)
                 failure = decision.reason
                 assessed = True
+                checked_by = decision.checked_by
                 if decision.allowed:
                     decision = Decision(True, failure, found.triggers, source="model",
-                                        model_request=True)
+                                        model_request=True, checked_by=checked_by)
                     self._record(decision, action, agent)
                     _remember_allowed_host(action)
                     return decision
@@ -562,7 +616,7 @@ class RiskChecker:
 
         blocked = Decision(False, f"Blocked by the Safety checker: {failure}", found.triggers,
                            source="model" if assessed else "fail_safe",
-                           model_request=model_request)
+                           model_request=model_request, checked_by=checked_by)
         if self.run_dir is not None and agent_settings.interrupts_allow(
             interrupts, agent_settings.APPROVAL
         ):

@@ -5,12 +5,71 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-This is the first milestone of that catalog. Two entries exist:
+These entries exist so far:
 
 | Entry | What it does | Licence | Listed |
 |---|---|---|---|
 | [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) v2.4.6 | A small coding agent: makes the change a task asks for | MIT | Yes |
-| [Codex CLI](https://github.com/openai/codex) 0.160.0 | OpenAI's coding agent, run as itself | Apache-2.0 | Not yet (see [Open questions](#open-questions)) |
+| [OpenHands](https://github.com/OpenHands/software-agent-sdk) SDK v1.62.0 | OpenHands' coding agent (its SDK's default agent: terminal, file editor, task tracker): makes the change a task asks for; each command checked by its own PreToolUse hook | MIT | Yes |
+| [goose](https://github.com/aaif-goose/goose) v1.59.1 | Block's open-source coding agent, headless with its developer tools: makes the change a task asks for; every program it starts checked at the kernel | Apache-2.0 | Yes (Linux x86-64 and arm64, macOS arm64) |
+| [pr-agent](https://github.com/The-PR-Agent/pr-agent) v0.50.0 | Review this change, describe it, suggest improvements to it, or answer a question about it: PR-Agent's review or description of the working copy's change (or a diff you give), written as files, never posted | MIT | Yes |
+| [Codex CLI](https://github.com/openai/codex) 0.160.0 | OpenAI's coding agent, run as itself | Apache-2.0 | Yes |
+| [Claude Code](https://github.com/anthropics/claude-code) 2.1.296 | Anthropic's coding agent, run as itself | Proprietary: pinned by its binary's hash, never copied | Yes |
+| [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs | MIT | Yes |
+| [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots | Apache-2.0 | Yes (Linux x86-64) |
+| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, within your run's search limit) and in the documents you give it, and writes a cited report | Apache-2.0 | Yes |
+| [PaperQA](https://github.com/Future-House/paper-qa) v2026.08.12 | Answers a question from your papers and the web pages one search finds (through Haskap, within your run's limits), citing the passages it used | Apache-2.0 | Yes |
+| [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 | Finds leaked secrets in the working copy; secrets redacted | MIT | Yes |
+| [opengrep](https://github.com/opengrep/opengrep) v1.33.1 | Matches the code against a pinned set of security rules | LGPL-2.1-only, run unmodified | Yes |
+| [OSV-Scanner](https://github.com/google/osv-scanner) v2.7.0 | Known vulnerabilities in dependencies, from osv.dev's live database | Apache-2.0 | Yes |
+| [lychee](https://github.com/lycheeverse/lychee) v0.24.2 | Broken links in the working copy's documents: between its own files, offline, or its web links too (public pages, within the run's web limit) | Apache-2.0 OR MIT | Yes |
+| [Bandit](https://github.com/PyCQA/bandit) 1.9.4 | Check my Python for security mistakes: every Python file checked with all its plugins; can act as a check | Apache-2.0 | Yes |
+| [GuardDog](https://github.com/DataDog/guarddog) v3.2.0 | Check my project's dependencies for malware: every dependency its dependency files name, downloaded from its registry, and each package the working copy holds, checked with its rules; can act as a check | Apache-2.0 | Yes |
+| [mutmut](https://github.com/boxed/mutmut) 3.8.1 | How good are my tests? A mutation score and each mutant the tests miss, from the project's own tests run in a copy | BSD-3-Clause | Yes |
+| [Pynguin](https://github.com/se2p/pynguin) 0.48.0 | Write unit tests for my Python, without a model: pytest files for each module, added under tests/pynguin/ | MIT | Yes |
+| [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) v0.24.1 | Check my Markdown against markdownlint's rules; can act as a check | MIT (Node run unmodified) | Yes (Linux x86-64) |
+| [Vale](https://github.com/vale-cli/vale) v3.27.0 | Check the writing in my docs: Vale's rules and the Microsoft style (or Google, write-good, proselint, Readability, alex); can act as a check | MIT (Microsoft style MIT) | Yes |
+| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc, the text of PDFs) and writes each as Markdown and structured JSON | MIT | Yes |
+| [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 | Translates a PDF into another language, keeping its layout, formulas and figures | AGPL-3.0 (copyleft; run unmodified, source kept beside it) | Yes |
+| [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library | MPL-2.0 | Yes |
+| [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64; built for Ubuntu 26.04) |
+| [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for Claude Code, Codex or OpenCode | MIT | Yes |
+| [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (not financial advice; places no orders) | Apache-2.0 | Yes |
+| [QuantConnect LEAN](https://github.com/QuantConnect/Lean) 18257 | Backtests a sample trading strategy on sample market data (a simulation; no orders) | Apache-2.0 (sample data: AlgoSeek, all rights reserved, fetched from upstream at install) | Yes (sample data downloaded from LEAN's own repository at install, never redistributed) |
+| [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
+| [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable Godot 4 game and exports a web build, on Claude Code with a pinned Godot 4.7.2 | MIT (Godot MIT) | Yes |
+| [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
+| [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
+| [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) v1.3.10 | Make a short video about a topic, from your images | MIT | Yes |
+| [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request | MIT | Yes |
+| [Gas Town](https://github.com/gastownhall/gastown) v1.2.1 | Builders collaborate: Gas Town's Mayor splits the task into beads, Claude Code polecats each take one in their own worktree, and its Refinery merges their work through its merge queue; the merged work is kept | MIT (beads MIT, Dolt Apache-2.0, tmux ISC) | Yes (Linux) |
+| [Godot AI](https://github.com/hi-godot/godot-ai) v4.4.1 (skill pack) | Build Godot scenes in a live Godot 4.7.2 editor: scenes, nodes, scripts, materials, UI, animation, screenshots | MIT (Godot MIT) | Yes |
+| [text-to-cad](https://github.com/earthtojake/text-to-cad) v0.11.10 (skill pack) | Design a part: a parametric build123d model built in its own CAD server, checked for machining, sheet metal, molding or printing when asked, exported as STEP, GLB and STL with a rendered view | MIT (build123d and OCP Apache-2.0, OpenCASCADE LGPL-2.1 with its exception) | Yes |
+| [ppt-master](https://github.com/hugohe3/ppt-master) v6.9.0 (skill pack) | Make a slide deck: a native, editable PowerPoint deck designed slide by slide as SVG and turned into PowerPoint shapes, text, charts and tables by its own scripts; each slide shown on the run page | MIT | Yes |
+| [claude-seo](https://github.com/AgriciDaniel/claude-seo) v2.6.1 (skill pack, seo-page only) | Review a page's SEO: the page read through Haskap's fetch, claude-seo's own 47 on-page checks and HTML parser run on it, a report with evidence and what was not checked | MIT | Yes |
+| [auto-editor](https://github.com/WyattBlue/auto-editor) 31.9.0 | Cut the silence out of a video: cuts the parts quieter than a threshold (or without motion), keeping some padding, and writes the edited MP4; no model | Unlicense (its builds link FFmpeg with x264 and x265, GPL, run unmodified) | Yes (Linux x86-64 and arm64, macOS arm64) |
+| [AIDE](https://github.com/WecoAI/aideml) v0.2.2 | Build a model for my data: drafts, runs, debugs and improves solution scripts, keeps the best with its journal and report | MIT | Yes |
+| [browser-use](https://github.com/browser-use/browser-use) 1.0.5 | Do this on a website for me: its model does the task in a real, headless browser by writing Python against the browser's DevTools Protocol, and answers with what it found or did; every page it opens is checked, counted and recorded, and a login, payment or purchase waits for your approval | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
+| [BambooAI](https://github.com/pgalko/BambooAI) v2.7.4 | Make figures from my data: answers a question about your data in a report whose numbers its own replay reproduces, with the figures the answer needs (PNG and the Plotly figure); searches through Haskap within your run's limits | MIT | Yes |
+| [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) v0.0.8 | Improve a measured result: evolves your program against your evaluator, keeps the best and its score (which Haskap measures again with your evaluator) | Apache-2.0 | Yes |
+| [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml; can act as a check | MIT | Yes (Linux x86-64) |
+| [axe-core](https://github.com/dequelabs/axe-core) v4.14.0 | Check how my pages work for everyone: accessibility violations of each page, offline; can act as a check | MPL-2.0 (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores for each page, asserted against its recommended preset, offline; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64) |
+| [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet and JSON files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64, macOS arm64) |
+| [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages on request), and the text on its own; no model, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0) | Yes (Linux x86-64) |
+| [Excalidraw](https://github.com/excalidraw/cli) (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
+| [Marketing Skills](https://github.com/coreyhaines31/marketingskills) (skill pack) | Write marketing copy; fix my landing page (18 skills) | MIT | Yes |
+| [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) (skill pack, offline part) | Scientific writing, critical thinking, hypotheses, peer review, data exploration | MIT | Yes |
+| [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, offline part) | Write a paper, a grant proposal or a literature review: full prose, IMRAD, reporting guidelines, venue formatting, hypotheses, critical and peer review (7 skills) | MIT | Yes |
+| [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | Yes |
+| [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | Yes |
+| [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in the Task Planner's group chat | MIT | Yes |
+| [Game Dev Skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (skill pack) | Design my game: genres, game docs, game jams, Phaser, three.js | Apache-2.0 | Yes |
+| [Premortem](https://github.com/PabloNAX/premortem-skill) (skill pack) | Is this a good plan? A pre-mortem critique | MIT | Yes |
+| [Frontend Slides](https://github.com/zarazhangrui/frontend-slides) (skill pack) | Make a slide deck | MIT | Yes |
+| [Superpowers](https://github.com/obra/superpowers) (skill pack, part) | Plan, test first, debug systematically, verify before calling it done | MIT | Yes |
 
 ## What every entry gets
 
@@ -21,11 +80,15 @@ missing.
 | Control | How it is delivered today |
 |---|---|
 | Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. |
-| Your connections and limits | Its only way out is a relay to Haskap's model proxy. It holds a grant token, never a provider key. Every request is admitted and charged against the run's limits like any agent's; the grant expires unless kept alive and is revoked when it ends. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
-| A check before every command | Through the entry's own hook (Codex's PreToolUse hook) or the command layer it is configured to use (mini-swe-agent's environment class). Haskap's safety check decides; a refused command never runs and the entry is told why. |
-| Checks on results | By what it produced, the same for every entry: a code change is a candidate like a builder's (tests, regression check, reviews by another model family, the gate); other outputs are checked by their kind. |
-| Pause, resume and stop | Stop ends the whole jail. A run pauses between steps; pausing inside a running entry (the whole jail held) is built in the runner but not yet connected to the run page. A resumed run takes a finished entry run up from its records instead of running it again. |
-| Approval | Nothing reaches your repository until you approve it. |
+| A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). |
+| A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run --max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
+| Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
+| Your connections and limits | Its only way out is one Haskap opens for the run. Usually that is Haskap's model proxy: the entry holds a grant token, never a provider key or plan token, and every request is admitted and charged against the run's limits like any agent's. For a plan's own client on its own sign-in, it is an allow-list gate to that plan's hosts, with the run's request bound as its turn limit and its usage taken from what it reports. Grants expire unless kept alive and are revoked when the entry ends. Each revocation is in the run's records, with what the grant was for, how many requests it carried and why it ended. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
+| Web search | None, unless its manifest says it needs it. Then every search goes through Haskap, on a grant of its own through the same single way out, and counts against the run's search limit (`harness host run --max-searches N`, else Settings → Web search). A search past the limit is refused before anything is sent. Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else the fallback in Settings → Web search, else a connected plan that can search), so no entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): capped at what is left and counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
+| A check before every command | Haskap's safety check sees every shell command before it runs, through the entry's own hooks or the command layer it is configured to use. An entry with neither is checked at the kernel: every program it starts is checked before it runs, and a refused one fails with "Operation not permitted". A download fed straight to a shell or interpreter (`curl … | sh`, `bash <(curl …)`) is always refused, with no model asked and no approval offered: download the file, then run it as its own command, which is checked on its own. Any other risky form (running a file downloaded this run, an install from a path or URL, a host not seen before) is decided by a small model on the run's own connection, asked through Haskap's proxy, on the run's budget, and recorded with the run's requests. If no model can answer, or its answer cannot be read, the command is refused. A refused command never runs, and the entry is told why. Every decision is in the run's `risk-checks.jsonl`, with the model that made it, and every program any entry starts is recorded in its `execve-audit.jsonl`. |
+| Checks on results | The same small set of general checks for every entry. A code change is a candidate like a builder's (tests, regression check, secrets and dependencies, a review by another model family, the final decision). Every other result: the file is what it says it is; a reviewer from another model family reads it (the text, a PDF's text, pictures where its model takes them, otherwise each file's facts) with the task and the kill criteria, and gives an evidence-backed verdict, or the result fails; each quotation in a report must be in the source it cites; a result that claims a number is measured again with your own evaluator. If no model of another family is connected, the result (a code change too) is marked not reviewed and your approval says so; an unreviewed code change is applied only when you approve it yourself. Anything specialist (links, secrets, security, dependencies) is a catalog entry run as a check. |
+| Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas Town, a two-connection reviewer), every child — each polecat, tmux, the Dolt server, each agent's own jail — stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
+| Approval | Your approval mode in Settings → Approval decides: ask every time (the default), approve when Haskap's checks pass, or full auto. Real-world actions (R3) always ask. A project with a GitHub origin is never approved or published for you: publishing to GitHub (push, pull request, ready for review, merge) is each time your own step on the run page. |
 | Credit | The run's graph shows the project, a link to its repository, the exact pinned version and its licence. |
 
 Everything is pinned and nothing updates itself, not even from upstream: a new version of an
@@ -34,19 +97,230 @@ entry arrives only in a new Haskap release, after its adapter is tested again.
 ## Where an entry works
 
 `harness entries list` shows each entry and, for every kind of connection, whether it works
-on this computer or exactly what is missing. Today:
+on this computer or exactly what is missing. The rule is the owner's: **an entry works with
+every connection Haskap offers and on every compute option, or it is not supported.** Where a
+project does not do something on its own, its adapter makes it work. Today:
 
-* **API keys** work through the proxy for both entries (Codex: OpenAI models, which speak
-  the Responses API it uses). **OpenRouter** works for mini-swe-agent; for Codex it is not
-  built yet.
-* **Claude, ChatGPT, Kimi Code and GLM plans** for entries are not built yet. They need
-  either re-hosting (the entry's agents run through Claude Code or Codex) or the plan's own
-  sign-in inside the entry's sandbox. Haskap's own agents keep working on your plans as
-  before.
-* **Local models** are not a connection Haskap has yet.
-* **Running an entry on a saved machine** is not built yet.
+| | API key | OpenRouter | Claude plan | ChatGPT plan | Kimi Code, GLM plans | Local model |
+|---|---|---|---|---|---|---|
+| mini-swe-agent | Yes | Yes | Yes, re-hosted | Yes, re-hosted | Re-hosted; not yet run live | Yes; not yet run live |
+| Codex CLI | Yes (OpenAI) | Translated; not yet run live | Yes, re-hosted | Yes, as the plan's own client | Re-hosted; not yet run live | Translated; not yet run live |
+| Claude Code | Yes (Anthropic) | Translated; not yet run live | Yes, as the plan's own client | Yes, re-hosted | Re-hosted; not yet run live | Translated; not yet run live |
+| OpenCode | Not yet run live | Not yet run live | Yes, re-hosted | Yes, re-hosted | Re-hosted; not yet run live | Not yet run live |
+| AIDE | Not yet run live (OpenAI models given a Haskap name) | Not yet run live | Yes, re-hosted | Yes, re-hosted (its OpenAI models under a Haskap name) | Re-hosted; not yet run live | Not yet run live |
+| GPT Researcher | Not yet run live (Anthropic key tested offline) | Not yet run live | Yes, re-hosted | Yes, re-hosted | Re-hosted; not yet run live | Not yet run live |
+| PaperQA | Not yet run live | Not yet run live | Yes, re-hosted | Yes, re-hosted, on GPT-6.1 Sol (see below) | Re-hosted; not yet run live | Not yet run live |
+
+"Not yet run live" means tested offline only: those connections are not connected here.
+`tests/entries/test_routes_by_kind.py` checks each of them (an Anthropic key, an OpenAI key,
+OpenRouter, the Kimi Code and GLM plans, a local model) offline for one entry of each kind:
+Claude Code (Codex on the OpenAI key), mini-swe-agent, Marketing Skills on the host it
+chooses, and Bernstein through the agent it chooses. Each request goes through the real
+proxy to that route's stand-in (a provider, OpenRouter, a local server, or a plan's own
+runtime faked for re-hosting), on a grant minted as a run mints it.
+
+**On both plans, live.** On 2026-11-15 every entry that calls a model was run once on the
+ChatGPT plan (GPT-6 Luna) with `scripts/live_entry.py`, but Gas Town (its exception), and every
+one passed every check; each one's requests are in its manifest's `usage` and the plan is in its
+`tests.live`. The five skill packs that had never run live (Frontend Slides, Game Dev Skills,
+Marketing Skills, Scientific Skills, Superpowers) were run on the Claude plan (Claude Haiku
+5.5, 5 requests each). One fit between a project and a model, not Haskap: **PaperQA on the
+ChatGPT plan, use GPT-6.1 Sol.** With GPT-6 Luna its own agent answered from the web pages its
+search found and marked the answer unsure, in both of two runs (every request still went
+through the proxy, on the plan, and was counted); with GPT-6.1 Sol it answered from the given
+document, citing it (19 requests). AIDE's first run on GPT-6 Luna failed in AIDE's own reading
+of the model's reply; its second passed every check, so it is listed as working.
+
+Every combination marked Yes was run for real on 2026-11-14 or 2026-11-15 with
+`scripts/live_entry.py`:
+
+* the entry made its change;
+* its requests were on the chosen connection and counted;
+* Haskap refused a download piped into a shell;
+* its grant was revoked at the end.
+
+**Exceptions, on purpose, and only these.** A cell an entry does not support must be listed
+in its manifest under `exceptions:` with a plain reason, which its page shows under "Where it
+does not work, on purpose". `tests/entries/test_contract.py` holds every listed entry to every
+other cell, and fails on an exception the adapter would in fact support. Today:
+
+* **Claude Code on the Claude plan, on a saved machine** (and Bernstein, Ralph Orchestrator
+  and Gas Town, whose Claude Code agents use the plan the same way): Claude Code's own sign-in
+  never leaves this computer. The plan's rules let only that program on this computer hold
+  it. Use the Claude plan here, or another connection on a saved machine. A skill pack on
+  the Claude plan on a saved machine runs on Codex, re-hosted.
+* **Gas Town on the ChatGPT plan**, here and on a saved machine: its polecats would be
+  Codex's interactive terminal, whose built-in `!command` shell escape runs a command with no
+  check, no sandbox and no proxy, and cannot be turned off.
+
+Some refusals are not a cell, and each is declared and shown on the entry page too:
+
+* **A second connection:** Ralph's "Build in milestones" takes one (its own code-assist hats
+  all use one backend), and on a saved machine an orchestrator takes one (with two, its
+  agents each need a jail of their own, given only on this computer so far).
+* **Platforms:** promptfoo, axe-core and Lighthouse CI run only on Linux x86-64 (their pinned
+  Node, Chrome Headless Shell, libsql and esbuild are Linux x86-64 builds), as do the release
+  entries built for it alone. On another computer the matrix says so.
+
+What this computer lacks is never counted as an adapter's gap: no saved machine set up here,
+no Xvfb, a kernel without seccomp user notification. The matrix names it, and
+`support.adapter_refusal` leaves it out.
+
+An entry's sandbox needs are checked on this computer too: for example, `harness entries
+list` says that a display needs Xvfb and how to install it. `harness entries install`
+installs what can be installed: the entry's pinned image and the pinned Xvfb. An entry that
+calls no model works on every connection.
+
+There are three ways an entry runs on a plan. Each is checked against that plan's rules in
+[providers-policy.md](providers-policy.md#catalog-entries-on-a-plan).
+
+* **As the plan's own client.** Codex on the ChatGPT plan: Haskap's proxy sends its requests
+  with the plan's token, which never enters its sandbox. Claude Code on the Claude plan: it
+  uses its own sign-in, and its sandbox can reach only Anthropic, through an allow-list gate.
+* **Re-hosted.** An entry whose model client is not the plan's own runs its own loop,
+  prompts and tools unchanged: mini-swe-agent on either plan, Codex on the Claude plan,
+  Claude Code on the ChatGPT plan. Its requests are answered by a session of the plan's own
+  client (Claude Code or Codex) that has none of its own tools, only the entry's, offered by
+  their own names over MCP. When the plan's model calls one, the call goes back to the entry,
+  which runs it in its own sandbox under Haskap's command check. The entry's result answers
+  the waiting call, and the same turn goes on. Chat Completions, Messages and the Responses
+  API are all answered.
+* **Translated.** On OpenRouter and on a local model's server, which speak only Chat
+  Completions, Codex's Responses requests and Claude Code's Messages requests are translated by
+  Haskap's proxy, sent on the ordinary path, and their answers translated back.
+
+**AIDE on the ChatGPT plan.** AIDE sends any model named `gpt-*`, `o1`..`o9` or
+`codex-mini-latest` to OpenAI's own address, whatever its base URL says. Its adapter gives it
+the run's model under a name of Haskap's (`haskap-run-model`), which AIDE's own rule sends to
+its OpenAI-compatible client at Haskap's proxy. The proxy reads that name back as the run's
+model, on that run's grant alone (`LaunchPlan.model_names`); a name can stand only for the
+run's own model. So AIDE works on the ChatGPT plan (re-hosted), on an OpenAI key, and with a
+local model named `gpt-oss`.
+
+## Coding agents
+
+Besides the host agents (Claude Code, Codex, OpenCode) and mini-swe-agent, three coding agents
+run on every connection, the plans re-hosted:
+
+* **OpenHands:** its software-agent SDK's default agent, run as the SDK's own standalone
+  example runs it. Its main repository is now a desktop app, and its CLI is no longer
+  maintained. Each terminal command is checked first by the SDK's PreToolUse hook (Haskap's
+  shared hook, told its shell tool is `terminal`). Its browser tool is not offered.
+* **goose:** its own release build, headless (`goose run`), with only its developer tools.
+  It runs commands with no hook of its own, so every program it starts is checked at the
+  kernel (execve-audit). It is started as itself, so a task that names a command is never
+  checked as one.
+* **pr-agent:** its plain-diff mode on the working copy's change (read with git settings that
+  run nothing of the repository's own) or on a diff you give. It runs no command and posts
+  nothing: its review or description is written as files, and Haskap publishes when you ask.
+
+## A local model
+
+Settings → Model providers → **Local model** connects a model server you run yourself on this
+computer or your network: llama.cpp's server, Ollama or vLLM, anything that serves the OpenAI
+Chat Completions API and its model list. You give its address (for example
+`http://127.0.0.1:8080/v1` or Ollama's `http://127.0.0.1:11434/v1`) and the names of the models
+it serves; a key only if you started the server with one (`--api-key`). Connect reads the
+server's model list and says which named models it does not list. No model is ever
+called to check it. Haskap downloads no model and bundles no server.
+
+* **Through Haskap's proxy, like every connection.** An entry holds a grant token, never the
+  server's key. Each request is admitted on the run's grant, counted against its request,
+  token and context limits, refused unsent once the grant ends, and recorded in the run's
+  `proxy.jsonl` with its model (`local/<name>`). It is priced at $0: the server bills nobody.
+  The proxy follows no redirect from it and sends it nothing but the request.
+* **Its family is the weights', never "local".** The family rule exists so a result is never
+  reviewed by its builder's family, and running a model on your own computer does not change
+  who trained it. So a local model's family is read from its name: gpt-oss is OpenAI's, GLM is
+  Z.ai's, Kimi Moonshot's, Qwen Alibaba's, Llama Meta's, Mistral and Devstral Mistral's, Gemma
+  Google's, DeepSeek DeepSeek's, Phi Microsoft's (`harness.providers.local_models.family`). A
+  name Haskap cannot read has the unknown family, and separation is never assumed for it: its
+  results are marked not reviewed unless a model of a known other family reviews them.
+* **Where it is offered:** every entry's support matrix, the planner's connection choices (each
+  model you named), and runs from an entry's page.
+
+## Saved machines
+
+Every entry runs on a saved machine (Hosts page) with the same controls as here. Its pinned
+installation is shipped there once, spooled on disk, and kept by digest: the machine checks
+each archive's sha256 and each tree's digest before use, and again on every run. It runs in the same jail, built by the same code,
+with its jail's root read-only where it is here, and its model requests, its own hosts' way
+out and its safety checks come back here through the one SSH tunnel, so the machine never
+holds a key or plan token. The kernel-level exec check runs there and asks the same safety
+check. What it wrote is brought back, checked as an archive, and its outputs are checked here.
+
+What only some entries need is given there too:
+
+* **A virtual display:** an Xvfb of its own on the machine (its own, or the pinned one shipped
+  from here), in a jail with no network, reachable only through its socket bound into the
+  entry's jail, stopped when it ends. Blender MCP, godogen, Godot AI and text-to-cad use it.
+* **A memory and process limit** (Gas Town's 8 GB and 512 tasks, a container entry's): a
+  systemd user scope there, as here, with the peak recorded. A machine that cannot set one is
+  refused, never run without it.
+* **The GPU:** the machine's own device nodes, found there.
+* **A browser** (browser-use): it stays on this computer with its relay and its way out, and
+  the entry's jail there reaches the relay through the SSH tunnel home, so every page is
+  checked, counted and recorded here.
+
+Not given on a machine yet: a container root and a container engine (no listed entry needs
+either), and Claude Code's own Claude-plan sign-in, which never leaves this computer (see the
+exceptions above). Tested against this computer as the machine
+(`tests/entries/test_remote_entry.py`, `tests/entries/test_remote_entries.py`, which runs the
+real gitleaks, opengrep, lychee, D2, Graphviz, Mermaid, Docling, Spec Kit, LEAN, axe-core and
+Lighthouse CI there).
+
+## Research entries and web search
+
+
+* **GPT Researcher** searches the web through Haskap's search service, its documented
+  retriever plugin setting pointed at it. Each search is counted and capped by the run's
+  search limit and recorded with its query and result links. Its plugin then has Haskap open
+  each result's page, so it reads the full page (once the run's fetches are used up, or for a
+  page that cannot be opened, it gets the search's own title and snippet instead). A search
+  past the limit gives it no results, and it writes the report from what it has. With documents
+  given too it researches both (`hybrid`); with no search connection it reads only your
+  documents, through the plugin that searches nothing. It ranks passages by keyword instead
+  of embeddings. It reads PDF, text and HTML; its other formats need a library published
+  only as source. Run live on the Claude plan on 2026-11-14 with limits of 3 searches and 3
+  pages: 3 searches ran and 2 more were refused unsent, 3 pages were opened (two PDFs), and
+  the quote check found both of the report's quotations, one a sentence of a page it had
+  read.
+* **PaperQA** uses its local sparse keyword embedding and looks up no paper details online.
+  On the ChatGPT plan, use a model that follows its agent's steps: GPT-6.1 Sol answered from
+  the given document; GPT-6 Luna answered from the web pages and marked it unsure.
+  It reads PDF, text, Markdown and HTML. It runs as its project's own release wheels of the
+  pinned commit; the test suite checks those wheels match that commit's source byte for
+  byte. Its report is written by a small program that calls its documented Python API,
+  because its command line only prints the answer. With web search, that program first
+  searches once for the question through Haskap's search service and has Haskap open the
+  pages found (within the run's search and fetch limits), and writes each page as a text
+  paper (`web-<n>.txt`, naming its title and link) in a copy of its papers folder, so
+  PaperQA, unmodified, answers from them with its own citations. The report lists which
+  file is which page. Run live on the Claude plan on 2026-11-14 with 1 search and 3 pages:
+  it answered from the three pages, citing each, in 15 model requests.
+
+Neither runs commands, and neither needs an embeddings connection.
+
+**Opening pages.** An entry with a search grant can ask Haskap to open a page: one request
+on the same grant and way out, fetched by Haskap's own process under the research fetch's
+rules (http and https only; every address the name resolves to must be public, so private,
+local, loopback, link-local and cloud metadata addresses are refused, each redirect checked
+the same; no cookie or credential sent; size and time capped). A search engine's results
+page is refused. Each page counts against the run's fetch limit (`harness host run
+--max-fetches N`, 10 by default); a refused one is given back. Its text is saved in the run
+folder (`pages/<sha256>.txt`) and recorded in `searches.jsonl` with its link, the link it
+ended at, when, and the sha256 of the page and of its text.
 
 ## Using an entry
+
+Start one from its catalog page: say what you want, attach documents or use your project,
+choose a connection and a spending limit, and press Start. The run page shows its progress,
+results and your decision.
+
+A PDF result is shown on the run page as pictures of its pages, drawn by pdf.js in a sealed
+frame: no network, nothing in the PDF runs, and its links cannot be followed. Download keeps
+the file itself; a PDF the viewer cannot read (one with a password, say) says so beside its
+download. It has no text to select or search, and it shows the first 500 pages.
 
 In a workflow you make with Designer, a step can name an entry and one of its entry points.
 A step whose entry point makes a code change is a writing step: the entry makes the builder's
@@ -60,12 +334,798 @@ harness entries check              # every pinned source unchanged?
 harness entries install <entry>    # install one exactly as pinned
 ```
 
+**Docling runs with no model.** It reads PDFs for the text they hold, through its
+model-free native pipeline, with no layout, table or OCR model, so a scanned PDF gives
+nothing. Its other formats keep their headings, lists and tables.
+
+**PDFMathTranslate** translates the PDFs of a documents folder, else those in its
+workspace, into the language the task names ("into French", "to: fr"; from English unless
+it says "from …"). It writes the translated PDF and a bilingual version (`-mono.pdf`,
+`-dual.pdf`) as its results, checked as PDFs. Its layout model and fonts are pinned by
+sha256 and used offline.
+
+**D2** draws the `.d2` files it is given, or the d2 code blocks in the task, as SVG and
+PNG, with its own layout engines and fonts. It reaches only D2's own icon library
+(icons.terrastruct.com), through the run's way out: a diagram that names an image anywhere
+else on the web is not drawn. To draw a diagram from a description, use an agent step that
+writes the D2 source, followed by D2.
+
+**Mermaid and Graphviz** draw the `.mmd`/`.mermaid` or `.dot`/`.gv` files they are given,
+or the mermaid or dot code blocks in the task, as SVG, PNG and PDF, with no network.
+Mermaid draws in the pinned Chrome Headless Shell, without Chrome's own sandbox (which
+cannot start inside Haskap's); Haskap's sandbox confines it. A diagram that names an image
+on the web is not drawn. Graphviz runs the project's own Ubuntu 26.04 build and uses this
+computer's cairo and pango; each dot is held to a memory and time limit.
+
+**DuckDB** runs the SQL the task holds against the data folder you give it (CSV, Parquet,
+JSON), in memory, and writes the last statement's answer as `result.csv`. Its project's own
+command-line build runs offline with its settings fixed before your SQL: extensions are never
+installed or loaded, and SQL that changes those settings fails. It reads the data folder
+only.
+
+**OCRmyPDF** makes the PDFs it is given searchable: each page's picture is read by Tesseract
+and a text layer added beneath it (`searchable.pdf`), with the text on its own (`text.txt`).
+English is the default. Sixteen more languages are installed too (German, French, Spanish,
+Italian, Portuguese, Dutch, Polish, Russian, Ukrainian, Turkish, Japanese, Simplified and
+Traditional Chinese, Korean, Arabic, Hindi). A task line `language: deu` (or `deu+eng`) picks
+them; any other is refused before it starts. A PDF that already has text is
+said so. Tesseract is Ubuntu's own build, pinned by its package's sha256, with its language
+data from a pinned tessdata_fast commit. Ghostscript is not used.
+
+**Spec Kit** runs `specify init` on the working copy: `.specify/` (templates, scripts,
+constitution) and its nine /speckit commands for the agent the task names
+(`integration: claude`, the default, `codex` or `opencode`). Its result is a code change,
+checked and approved like any other. It calls no model; every program it starts is
+checked first.
+
+**Using Spec Kit's commands in a later step.** A host workflow's agent step can be offered
+the skills Spec Kit (or any earlier step) wrote into the working copy, by naming them:
+`"skills_from_workspace": ["speckit-*"]`. Haskap copies only the named skills' text (SKILL.md
+folders, or command files offered as skills of the same name) into the step's own folder,
+read-only. It offers them to Claude Code, Codex or OpenCode as it offers a skill pack's.
+
+Never offered: settings, hooks, MCP servers, scripts or links. A skill that would change a
+control (its hooks, tools, model or agent, or inline shell) stops the step. So does a name
+that matches nothing. The run records each file offered with its sha256.
+
+**OpenCode** is the third host agent. It is its project's own release build, with the
+ripgrep it pins. Every shell command passes Haskap's check through Haskap's OpenCode
+plugin, which uses OpenCode's documented tool hook. Its web, question and sub-agent tools
+are removed. It can host the skill packs that need only skills.
+
+**Playwright Test** is a tools pack. The host agent writes Playwright tests, and
+Playwright starts the app in the same jail and runs the tests in a pinned headless
+Chrome. You get Playwright's report and screenshots. Google publishes no digest for that
+browser build; its sha256 is the one seen at both Playwright's and Google's download
+hosts.
+
+**Orchestrators.** An entry that starts coding agents itself names them in its manifest
+(`agents`). Their pinned installations are read-only in its jail. It runs them by name
+from its PATH, through a wrapper that gives each exactly the flags and environment its
+own adapter gives it:
+
+* the model through Haskap's proxy on the run's grant, or on the Claude plan, Claude
+  Code's own sign-in through the gate;
+* the PreToolUse command check;
+* none of the person's settings;
+* no web search.
+
+A command the orchestrator itself runs for the person (Bernstein's test command) passes
+the same check first.
+
+An orchestrator cannot loosen these controls. Any option it passes that would replace a
+control the agent's adapter set (settings sources, permission mode, tool lists, MCP
+servers, Codex config overrides) is dropped before the agent starts.
+
+Ralph Orchestrator's reviewers and coordinator are its "hats", and each hat names the agent
+it runs on. The review reads the working copy read-only. The change it reviews is:
+
+* the diff it is given; or else
+* the uncommitted changes; or else
+* the last commit.
+
+It reads the change with git, and nothing of the repository's own (filters, hooks)
+runs.
+
+A run can give Ralph a second connection, so its reviewers come from two model families:
+for example, one reviewer on the Claude plan through Claude Code and the other on the
+ChatGPT plan through Codex.
+
+* **Who runs where:** the coordinator and the first reviewer use the run's own connection.
+  The second reviewer uses the second connection. To put the coordinator on the other
+  family, swap the two.
+* **Controls:** each connection's agent has exactly its own adapter's controls, on a grant
+  of its own. Both grants spend on the run's one budget and count toward its request bound,
+  and both are revoked when it ends.
+* **A sandbox each:** each agent runs in a jail of its own holding only its own
+  connection's grant and its own way out; Ralph's own jail holds neither and has no
+  network, and the agents share only the change, the working copy (read-only) and the review
+  folder.
+* **What is recorded:** the run's records say which agent used which connection and model.
+* **How to ask for it:** `harness host run --second-model ROUTE/MODEL`, or "A second
+  connection" on the start form. Two connections that the same agent would serve are
+  refused.
+
+An orchestrator can also drive its agents interactively, as Gas Town does in tmux. Each
+interactive session then gets the same controls as a headless one:
+
+* **Hooks:** the hooks its workflow needs come from its adapter, merged after Haskap's
+  own, and only for events that cannot allow a tool.
+* **Worktrees:** each worktree is trusted by a session that sends no prompt.
+* **Requests:** each agent's requests are counted from its own transcript and held to the
+  run's bound.
+* **Every role:** Gas Town's Mayor, Witness and Refinery are such sessions too, each on the
+  run's model (pinned, whatever Gas Town asks for). The Mayor is given the task the way Gas
+  Town does (`gt nudge`) and files and slings the beads; the Refinery merges the polecats'
+  work through Gas Town's merge queue.
+* **Limits:** the whole town runs in a scope of its own held to its memory and to 512
+  processes and threads.
+* **Codex is not offered inside Gas Town:** its interactive terminal UI has a `!command`
+  shell escape that runs a command with none of Haskap's checks, and it cannot be turned
+  off; only `codex exec`, which is checked, is ever started.
+
+**Media entries run on this computer.**
+
+* **Kokoro TTS** runs its pinned int8 weights on the CPU, with no model connection and no
+  network. A text written as `Name: line` gets one voice per character.
+* **MoneyPrinterTurbo** has the run's model write the script, through Haskap's proxy.
+  Kokoro reads it aloud inside the sandbox, and the images and clips you give are cut to
+  the narration, with subtitles. Stock footage, cloud voices, music and posting are off.
+  Every FFmpeg it runs is the pinned one, and each is checked as it starts.
+
+**browser-use** does a task on websites in a real, headless browser: its model writes Python in
+a persistent REPL against the browser's DevTools Protocol (browser-harness's helpers and raw
+CDP), and answers with what it found or did (`result.md`, with its own record in `run.json`).
+
+* **Its browser** is the pinned Chrome Headless Shell, in a jail of its own, which browser-use
+  reaches only through Haskap's browser relay (`harness.runtime.browser_relay`). The relay is
+  the browser's only client, on its control channel, so it sees each page, not just a host:
+  * each page is checked against the same public-address rules as Haskap's fetch before it
+    is sent: private, local, loopback, link-local and metadata addresses are refused, whether
+    the agent asks for them or the page goes there itself;
+  * each counts against the run's page-visit limit, and the run stops at the next one;
+  * each is recorded with its URL, time and HTTP status (`browser.jsonl`), and the run page
+    lists them.
+* **Logins, payments and purchases wait for you.** A form or button with a filled password
+  field, filled card fields, or a button or link that buys, checks out, places an order, pays
+  or donates is held before anything is sent. A request carrying a password or card field,
+  or a POST to a checkout, order or payment address, is held too. The run stops until you
+  answer on the run page (Approve or Decline) or with `harness host approve-action <run>
+  --decision approve|decline`, whatever your approval mode. Approved, the action is done as
+  it was asked; declined, nothing is sent and the page says so.
+* **What else holds:**
+  * the Python its model writes runs inside its jail, and every program it starts is checked
+    at the kernel;
+  * its jail reaches only Haskap's proxy and the relay;
+  * the browser's own network is only its way out, to public addresses on ports 80 and 443;
+  * the relay refuses the commands that would reach past the browser (exposing the protocol,
+    opening a port, ignoring certificate errors, closing it, uploading a file from outside
+    the run).
+* **Downloads** land only in the run's folder, each recorded with its sha256 (one over 100 MB
+  is cancelled), and are handed on as its `downloads` outputs. Running one later is checked as
+  running any download is.
+* **Its model** is the run's, through Haskap's proxy: its OpenAI-compatible client on every
+  connection, re-hosted on the plans, and Pydantic AI's Anthropic model on an Anthropic key.
+* **Off by its own settings:** its telemetry and its update check. Its own web search needs a
+  Browser Use key and is off.
+* **Its task** may start with `steps: N` (its model turns, 25 by default).
+* **Run live** on 2026-11-15, one page through the relay each time: on the Claude plan, 5
+  requests on claude-haiku-5-5; on the ChatGPT plan, 3 requests on gpt-6-luna.
+
+The relay is not browser-use's own. Any entry that drives Chrome over CDP gets the same by
+declaring `sandbox.needs: [browser]` and its pinned `sandbox.browser`. On a saved machine the
+browser and the relay stay on this computer, and the jail there reaches them through the tunnel
+home.
+
+**BambooAI** answers a question about one data file (CSV, TSV, JSON, Parquet or Excel; the
+first of its `data` folder, else of its working copy) in a report, with the figures the answer
+needs.
+
+* **How it runs:** its own library, headless (`pd_agent_converse`), every seat (Analyst,
+  Figures, Rewriter, Reviewer and the rest) on the run's model through Haskap's proxy,
+  re-hosted on the plans. A first task line `mode: quick|deep|adaptive` sets how far it goes.
+* **What still holds:** the cells its model writes run unchecked in its own kernel inside the
+  sandbox; every program a cell or BambooAI starts is checked at the kernel first (its kernel's
+  Python worker, and the browser its figure export brings, which the run's safety check is
+  asked about), and the sandbox has no network.
+* **Search:** its analyst's searches go through Haskap's search service and fetch, within the
+  run's limits, in place of its Gemini search, which needs a key.
+* **What it writes:** `report.md` (its numbers reproduced by its own replay of the cells),
+  `figures/figure-<n>.png` and the Plotly figure as JSON, `analysis.py` (the reproduction
+  script) and `results.txt`. An Anthropic model on an API key runs on its own Anthropic client
+  (anthropic 2.8.0, MIT, pinned and hash-locked with its 80 other wheels), at Haskap's proxy
+  with the grant token; every other connection uses its OpenAI-compatible client. Run live on
+  the Claude plan on 2026-11-15: 5 model requests, one figure, its replay reproduced the
+  result.
+
+**AIDE** runs the Python its model writes inside its own process, so a script is not
+checked before it runs.
+
+* **What still holds:** every program a script starts is checked at the kernel, the
+  sandbox has no network, and the model is reached only through Haskap's proxy.
+* **Its environment:** CPU-only (scikit-learn, LightGBM, XGBoost, statsmodels; no
+  PyTorch).
+* **What it writes:** `best_solution.py` into the workspace, with its journal and report.
+* **Models:** AIDE sends OpenAI and Gemini models straight to their own APIs, so it runs
+  only on Claude and other OpenAI-compatible models. On an OpenAI-compatible model it
+  writes no report (an upstream bug in v0.2.2).
+* **The task:** may start with `steps:`, `drafts:` and `timeout:` lines.
+
+**Trading entries never trade.**
+
+* **TradingAgents** has no broker connection.
+  * In live mode it reaches only data hosts (Yahoo Finance, SEC EDGAR, StockTwits, Reddit,
+    Polymarket), through Haskap's allow-list.
+  * In offline mode it reads a pinned SEC EDGAR snapshot, which is public domain, plus
+    your own daily price file if you give one. Nothing else is available to it there.
+* **LEAN** only backtests, with no network and no brokerage account.
+
+**Pinned data.** An entry's weights, models and fonts are part of its pin (`install.data`:
+URL at a pinned revision, size, sha256). They are fetched and checked when it is
+installed, and stored once on disk however many entries use them. An entry is not shown
+as installed until all of its data is there.
+
+**OSV-Scanner is the exception to "no network".** It asks osv.dev (and deps.dev and Maven
+Central, to resolve manifests) through its allow-list. Its findings are therefore
+osv.dev's at the time of the run, and your dependency names and versions are sent there.
+
+**Tools that call no model run the same way:**
+
+* the working copy, read-only;
+* no network (OSV-Scanner reaches osv.dev, see above), and no key or token;
+* results checked by their kind (a scanner's findings must be a SARIF 2.1.0 log; lychee's
+  broken links are also written as one);
+* each can run as a check of a result or the working copy (see "Entries as checks" below).
+
+Each scanner uses only the rules and settings pinned with Haskap. The scanned
+repository's own ignore files, configuration and inline allow comments are not honoured.
+
+Installing one downloads the project's own release build for your computer and checks it
+against its pinned sha256 before unpacking it. The sha256 comes from the project's
+published checksums, or for opengrep from its release signature. Nothing downloaded runs
+while installing (`install.method: release`).
+
+**Reading the public web.** An entry that must read arbitrary public pages itself declares
+`network.web: public` in its manifest. It is never on by default. Today these use it:
+
+* lychee's `check-web`;
+* axe-core and Lighthouse CI: pages named by `url:` lines in the task, and what any page
+  loads;
+* Mermaid: pictures a diagram names.
+
+Its jail gets a network of its own that needs no proxy setting (`harness.runtime.netjail`,
+rootless, with ip and nft). In it:
+
+* every connection to ports 80 and 443 is redirected to an in-jail relay, which takes it to
+  the run's gate through the jail's one bound socket;
+* every DNS query is redirected the same way, and the host's resolver service is hidden;
+* anything else meant for outside loopback is refused at once, and the namespace has no
+  interface but loopback;
+* the program runs in a user namespace of its own inside it, so it cannot change those
+  routes or redirections.
+
+The gate (`harness.entries.way_out`) applies the rules of Haskap's fetch and the browser relay:
+
+* public addresses only: private, local, loopback, link-local and cloud metadata addresses
+  are refused, and a name that resolves to one is refused already at lookup;
+* ports 80 and 443 only;
+* each connection is checked on its own, so each redirect is too;
+* each connection counts against the run's web limit (`harness host run --max-web N`, 100 by
+  default). The one past the limit is refused, and the run stops;
+* every connection, allowed or refused, is recorded in the run's `hosts.jsonl` with the name
+  its client gave, and the run page lists the sites reached.
+
+It works the same way on a saved machine (the network is made there), which needs ip and nft.
+It is not given to a container entry yet.
+
+**Code-quality tools** run with no model, each in its own jail with no network:
+
+* **Bandit** checks every Python file with all its plugins, its findings as SARIF.
+* **markdownlint-cli2** checks every Markdown file with markdownlint's default rules.
+* **Vale** checks every Markdown and text file with its own rules and the pinned Microsoft
+  style, every alert reported (suggestions as notes). A task line `styles: Google,
+  write-good` picks others it has pinned: Google, write-good, proselint, Readability and
+  alex.
+* **GuardDog** runs both of its modes:
+  * its `verify` of each dependency file it reads (requirements.txt, package.json, go.mod,
+    Cargo.lock, Gemfile.lock, GitHub workflows): each dependency is downloaded from its
+    registry and checked with its source-code and metadata rules. It reaches only the
+    registries its manifest names, through the run's way out. Its WHOIS lookups use port
+    43, which the way out does not open, so those rules record an error;
+  * its scan of each package the working copy holds (node_modules, an environment's
+    site-packages, package archives), under its own kernel-level sandbox, with threat rules
+    as errors and capability rules as notes.
+
+  Lockfiles its verify does not read (package-lock.json, poetry.lock, uv.lock and others) are
+  listed in its report as not checked.
+* **mutmut** runs the project's own tests against small deliberate bugs in its code, in a
+  copy of the working copy, with the project's own mutmut settings. Its result is the
+  mutation score its badge command computes, and a report with each mutant the tests missed
+  as a diff. It stops if the project's tests fail before any mutant is tried.
+* **Pynguin** writes pytest files for each module the task names (`module: calc`, and
+  `seconds: N` for its search), else the project's own modules (at most 10, 60 seconds
+  each). It imports the code it tests from a copy, and its tests are added under
+  `tests/pynguin/` as a code change.
+
+The four linters and scanners can act as checks. As with the other scanners, the checked
+project's own settings and inline "ignore" comments are not honoured: Bandit's `# nosec`
+and `.bandit`, markdownlint's configuration files and disable comments, and Vale's
+`.vale.ini` and `<!-- vale off -->` comments. (The prose tools read a copy of the
+project's prose, where Haskap's configuration is the only one.) mutmut and Pynguin run the
+project's own code, so every program it starts is checked at the kernel before it runs. A
+project's own `.venv` (Python 3.12) is offered to mutmut's tests for their dependencies,
+read-only.
+
+**Skill packs.** A skill pack is a set of skills (SKILL.md folders) from a popular
+repository, unmodified at a pinned commit.
+
+* **How it runs:** on a host agent, Claude Code or Codex, which does the work under that
+  host's adapter and the same controls.
+* **Which skills it gets:** the pack's skills are bound read-only and are the only skills
+  offered. Claude Code gets them as a plugin folder, Codex in `$CODEX_HOME/skills` and
+  OpenCode in its skills setting. That folder is read-only to the host, so it cannot add a
+  skill while it runs, and no host's own skills apply. Codex sees none of the working copy's
+  skills: its `.agents/skills` and `.codex/skills` are empty and read-only to it (their files
+  stay in the working copy, unchanged), and it reads no parent folder's.
+* **Commands:** a skill's inline shell is off, so every command passes Haskap's check.
+* **Where it works:** wherever one of its hosts does, using the plan's own client first.
+* **Credit:** names the pack's repository and commit.
+* **Risk:** skills that need the network, accounts or keys are not offered. Each pack's
+  tier is R0 (instructions only) or R1 (it may run scripts it bundles, each one checked).
+* **Large repositories:** one can be imported in part with
+  `scripts/upstream_import.py --keep PATH`; the record lists the paths kept.
+
+**Packs that bring an engine.** A skill pack may also give its host agent:
+
+* pinned programs, read-only on its PATH;
+* MCP servers, of which only the named tools are offered (a tool that runs code is
+  checked by Haskap before the code runs);
+* a brief placed before the task;
+* its programs' own settings (`pack.env`, such as a telemetry switch), which may never set
+  one of Haskap's or a control's (PATH, HOME, proxies, keys, Haskap's own);
+* its own hash-locked Python environment first on its PATH (`pack.python`), so the
+  `python3` its scripts are run with has their pinned packages;
+* Haskap's web tools (`network.fetch: haskap`, or `search: haskap` for search too): an
+  MCP server in its jail whose `fetch` reads one public page through Haskap's fetch, on the
+  run's page limit, recorded and saved, and can save the page as served in the working
+  copy; the host's own web tools stay off;
+* a virtual display.
+
+godogen, Blender MCP, Godot AI, text-to-cad, ppt-master, claude-seo and Excalidraw work
+this way, on Claude Code or Codex.
+
+**text-to-cad** gives its host its `cad` skill and its `cad` command, with its warm CAD
+server started inside the jail.
+
+* **Installed pinned:** its usual `curl ... | sh` setup is refused here. Its engine is the
+  project's own wheels of the release in a hash-locked Python 3.13 environment, whose Python
+  and skills are checked byte for byte against the pinned source.
+* **Offline:** its telemetry, version check and automatic updates are off by its own
+  settings (`CAD_TELEMETRY=0`, `DO_NOT_TRACK=1`, `CAD_UPDATE_CHECK=0`).
+* **Checks:** its own manufacturing checks, then Haskap's general checks (the files are what
+  they say, a reviewer of another family looks at the rendered view, the GLB in the 3D
+  viewer). Its MCP server offers only its viewer tools.
+
+**ppt-master** gives its host its presentation skill and its own Python (17 hash-locked
+wheels: python-pptx, skia-pathops, uharfbuzz and the rest).
+
+* **Nobody to confirm:** its brief has the host take its Quick route, which has no
+  confirmation stops, and report every default it took.
+* **Offline:** narration, AI pictures and page fetching are not installed. Its PDF and
+  notebook converters are (PyMuPDF 1.x, AGPL-3.0, installed unchanged; nbconvert).
+* **The deck** is a new `deck` result kind, checked to be a PowerPoint file. The run page
+  shows each slide as a picture, and the reviewer of another family is shown them with
+  their words. No pinned program among Haskap's toolchains draws a PowerPoint deck, so the
+  pictures are Haskap's own light preview (standard library only, run confined): layout,
+  colours, shapes, PNG pictures and words, not PowerPoint's exact drawing.
+
+**claude-seo** reviews one page. Its scripts fetch pages themselves and refuse any proxy
+that is not public, so they cannot be pointed at Haskap's fetch without changing them.
+Instead its host reads the page with Haskap's fetch tool, which saves it as served with its
+headers, and claude-seo's own checks run on the saved file in their documented offline
+mode (`--file`). A host the run already read through Haskap's fetch counts as known
+to that run's safety check, for its first-seen-host rule only, so those offline checks are
+not escalated for naming the page's address. Only its seo-page skill has that mode, so only it is offered; its site
+audits, crawls, browser rendering and API extensions are not.
+
+**Excalidraw** gives its host Excalidraw's own CLI. Its host writes the diagram as Mermaid,
+the CLI turns it into an editable `.excalidraw` scene (open it in Excalidraw to keep editing)
+and renders it as SVG and PNG in the pinned Chrome Headless Shell. Its Excalidraw+ features
+(sharing, its API) need an account and a key and are never given one; its update notice is
+off. Its renders use Excalidraw's own fonts, Chinese, Japanese and Korean included, from a
+pinned copy in its installation, with nothing fetched.
+
+**UI/UX Pro Max** gives its host its one design skill: its rules for layout, colour,
+typography and accessibility, and its search tool (Python's standard library only) over its
+own data of styles, palettes, font pairings and UX guidelines, run offline. Its other skills
+(brand, banners, slides) are not offered.
+
+**Godot AI** offers 40 of its editor tools in a Godot 4.7.2 editor on the virtual display.
+
+* **Checked first:** every script or file it writes is checked by Haskap as GDScript before
+  Godot sees it.
+* **Not offered:** AI-client configuration, code evaluation in the running game, other
+  add-ons' tools and self-update. Telemetry and update checks are off. They work wherever Claude Code does, given a
+virtual display; only the Claude plan has been run live.
+
+Install sizes:
+
+* godogen: a 78 MB download plus a 1.28 GB one for Godot's export templates; 160 MB on
+  disk.
+* Blender MCP: a 385 MB download; 1.2 GB on disk.
+* text-to-cad: 931 MB on disk (69 wheels, OCP's the largest).
+* ppt-master: 111 MB on disk; claude-seo: 64 MB.
+
+## Workflows on the LangGraph host
+
+`harness host run <workflow> --repo PATH --model route/model` runs a workflow made of:
+
+* entry steps;
+* host-agent turns (Claude Code or Codex given a task);
+* your decisions;
+* Haskap's checks.
+
+Edges join the steps and are taken according to each step's outcome. Every loop has a
+bound. Each step gets the same controls as any entry and is admitted on the run's
+allowance.
+
+The run keeps a checkpoint in its folder, so it resumes where it stopped after any of:
+
+* `harness host pause`;
+* a decision (`harness host resume <id> --decision approve|revise|reject`);
+* a crash.
+
+Finished steps are not run again.
+
+**Checks.** A check of a code change runs the same checks as a loop run:
+
+* the tests in the sandbox;
+* fail-to-pass;
+* protected paths;
+* secrets and dependencies;
+* an independent review by a model of another family (a Claude Code or Codex turn on that
+  plan);
+* Haskap's final decision.
+
+Give them with the check's `tests`, `fail_to_pass`, `protected` and `reviewers` fields,
+or with the run's `--test-command`, `--fail-to-pass`, `--protected` and `--reviewer`. With
+no reviewer named, the review falls back as every result's does (below). If no model of
+another family is connected, the other checks still decide, the change is marked not
+reviewed, and only you can approve it: no approval mode applies it for you.
+
+Every other result (a report, a document, data, slides, a picture, sound, a video, a
+diagram, a 3D model, a game build) gets Haskap's general checks:
+
+* **The file is what it says.** Each output still exists, is unchanged, and is valid for its
+  kind.
+* **A reviewer from another model family.** One request, on the first model of the check's
+  `reviewers`, the run's `--reviewer`, its second connection, its own connection or a
+  connected plan whose family made none of the result. It is sent through Haskap's proxy on
+  a grant of its own, on the run's budget, and recorded with the run's requests. It is given
+  the task, the check's `kill_criteria`, and what it can judge: the text, a PDF's text,
+  pictures where its model takes them (also on a plan, answered by the plan's own client),
+  otherwise each file's facts (size, format, a picture's size, a sound's length, a 3D
+  model's contents). Its verdict must quote what it saw; anything else is asked for once
+  more and then counts as no review, and the check fails. If no model of another family is
+  connected, the result is marked not reviewed: the run page and your approval say so, and
+  "approve when Haskap's checks pass" asks you instead.
+* **Quotations in reports.** Every quotation a report makes (GPT Researcher, PaperQA and any
+  other report) must be in the source it cites, among the documents it worked from. Each
+  one not found is listed with the source it claims. A quotation citing a web page is
+  looked for in that page as the run fetched and saved it before the report was written
+  (its saved text must still have its recorded sha256); the check itself fetches nothing,
+  so a quotation citing a page the run never fetched fails, saying so. A quotation citing
+  nothing may be found in those pages too.
+* **Measuring again.** A check's `measure` re-runs the evaluator you name (its path in the
+  repository and its sha256; it is read from the run's base, never from the result) on a
+  fresh copy of the result in the sandbox, and compares what it prints with the number the
+  result claims, within the `tolerance` you give: `{"of": "aide", "evaluator": "eval.py",
+  "sha256": "…", "command": "python eval.py", "claim": {"pattern": "scored ([0-9.]+)"},
+  "tolerance": 0.001}`.
+
+**Entries as checks.** An entry point whose manifest declares `check: {findings: <output>}`
+(gitleaks, Opengrep, OSV-Scanner and lychee today) can run as a check:
+`{"type": "entry", "entry": "lychee", "entry_point": "check", "check": {"of": ["report"],
+"fail_at": "warning"}}`. It checks the outputs of the steps in `of`, or the working copy when
+`of` is empty. Its SARIF findings decide: any finding at `fail_at` or above (error, warning
+or note; warning by default) fails it, and its outcome is `passed` or `failed`. Its findings
+are on the run page. The Task Planner and the Designer can add such a step.
+
+The run page lists Haskap's checks of its results in a section of their own: each check,
+how it ended, and the first of what it found.
+
+**Approval.** Your approval mode in Settings applies to every decision step. An approved
+change becomes the branch `haskap/<run id>` in your repository; your checked-out branch
+and files are not touched. An approval never stands in for a failed check, or for a
+change made after the check. Under an automatic mode, a change to a project with a GitHub
+origin is still left for you to approve, and R3 runs always ask.
+
+**Publishing to GitHub.** For a project with a GitHub origin, the run page (Publish to
+GitHub) and `harness host publish <id> status|push|open_pr|mark_ready|merge` publish the
+approved change, one step at a time and only when you press it and confirm:
+
+* **Push** makes the final commit from exactly the tree Haskap's checks passed, on the run's
+  base, by your connected GitHub account (its public email, else its noreply address), and
+  pushes it to `haskap/<run id>` (or a branch you name). Nothing is force-pushed, a branch
+  holding other work is never overwritten, and the default branch is never the head. When the
+  base branch has moved past the run's base, it waits for you to accept exactly that head.
+* **Open the pull request** (a draft unless you say otherwise) with a title and description
+  drafted from the run's records and editable before you open it: what was asked, which
+  catalog entries did the work with their credit and pinned versions, what Haskap's checks
+  found, and what it cost (dollars, model requests by model, searches). No @mention or
+  reference in the task's text is left live. An open pull request of this run is adopted,
+  never opened twice.
+* **Mark ready for review**, then **Merge** with the method you choose, only when every
+  precondition a loop run's merge needs holds (open, at the approved commit, not a draft, no
+  conflicts, checks passing, the required reviews given, GitHub's branch rules); what GitHub
+  does not show is refused unless you accept exactly that unknown. The branch is kept unless
+  you ask to delete it.
+
+Each step is recorded in the run's `host/publish/journal.jsonl` and as a `host_published`
+event, and a retry reuses what exists. The approval mode never publishes.
+
+**Before and after a run.**
+* **Before Start:** the start form (and a plan's Start run, and `harness host estimate
+  <workflow> --model R/M`) gives an estimate, for example "Usually 15–25 requests on
+  claude-haiku-5-5 (median 18, from 6 runs: your runs), plus Haskap's own: 1 request for a
+  review of the result by another model family".
+  * It comes from your own runs of the same entry, entry point and model, else the same model
+    family. With none, it uses what Haskap's tests measured ("Haskap's tests").
+  * The steps of a plan are added up.
+  * Dollars are shown on connections billed per token. Plans have no price per request, so
+    they show requests, and the plan's usage windows when the plan last reported them.
+* **After it runs:** the run page shows the estimate against what the run used.
+* **When a run stops and needs you:** a short card says what happened, why (failing tests by
+  name, a check that did not pass, reviewers who disagree, a refused risky command, a limit,
+  a failed step, a result not reviewed) and your options. Haskap writes it from the run's own
+  records, so it costs nothing.
+  * **Explain this** asks a small model on the run's connection for more, at the level you
+    choose (short, detailed, for a beginner). It counts against the run's spending limit and
+    goes through Haskap's proxy, on a grant of its own (`harness host explain <id>`). If it
+    cannot answer, it says so.
+* **Settings, Approval, "Before and after a run":** estimates on or off and their basis (your
+  runs first, or Haskap's tests only); Explain this on or off and its default level.
+
+**Budget.** A step your allowance can't cover pauses the run:
+`harness host resume <id> --max-usd N` raises the allowance and runs the step.
+`harness host list` shows every host run.
+
+**Pause and machines.** `harness host pause <id>` holds an entry that is running (its
+model requests and its whole sandbox) until `harness host resume <id>` withdraws the
+pause. `harness host run … --machine NAME` runs every entry step on a saved machine
+(Hosts page), with the same controls. A step can name its own: `"machine": "NAME"`, or
+`"machine": "local"` for this computer. `harness host resume <id> --machine NAME|local`
+moves the steps still to run, and the run page's Resume offers the same choice.
+`harness host machines` lists the saved machines and whether each can take entries now. A
+machine that is not saved, or has not passed its connection test with bubblewrap and
+python3, is refused before anything starts.
+
+Other commands:
+
+* `harness host import` and `harness host export` read and write Open Agent Spec;
+* `harness host convert` turns a Designer workflow of agent steps into a host workflow.
+
+## Haskap's own agents
+
+Haskap owns two agents, the Task Planner and the Designer. Each is a catalog host agent
+with a short skill file (`harness/haskap_agents/skills/`) and Haskap's tools. The tools
+only read the catalog and propose; neither agent runs anything.
+
+**Planning in the conversation box.** What you type in the conversation box goes to the Task
+Planner, on the Task Planner's model (Agent profiles). On a plan it runs on the plan's own
+client. On an API key or OpenRouter it runs on Claude Code through Haskap's proxy: the proxy
+holds the key, and the conversation keeps to a spending limit of its own ($2 to start; Approve
+the larger budget doubles it). On Kimi Code reached by its membership key it does not run; it
+says to use Kimi's sign-in.
+
+The conversation box is the conversation's chat box: Send, or Stop while the Task Planner
+answers (its message is kept to retry). A message can bring what it starts from:
+
+* **Files you attach** (with any message), checked as before (none still being read, a partly read one only once
+  you confirm). The planner gets them as reference material, never as instructions: their
+  text, pictures as images, and two read-only readers (`read_document`, `query_data`) over
+  copies of them.
+* **A workflow of yours** (Use in a new task, for a first message): the plan starts from it, keeps its order, and
+  says which of its steps no catalog entry can do.
+
+A conversation started with the earlier Task Planner stays readable. A message you send in it
+starts a Task Planner conversation that is given what was said there; later messages there go
+to that same conversation. Planner conversations are listed in the sidebar with the runs of
+their plans, and are kept across a restart; a turn a restart cut off is kept to retry.
+
+Its Proposed plan shows:
+
+* the goal, and the full task (what done shows, when to stop, its assumptions);
+* each step's entry, with its repository, version and licence;
+* the workflow that runs it: the steps in order, or one the Designer made from this plan;
+* the connection every step works on, a second connection for a step whose entry takes two,
+  where it runs (this computer, or a saved machine every step can run on), what it works on,
+  and the spending limit;
+* how your approval mode decides.
+
+Adjust plan asks the planner for a change, and a revised plan is a new version. Start run runs
+the plan on the LangGraph host: each step in its own sandbox, then Haskap's checks, then your
+decision. Asking for changes runs the steps again, at most three times. The run has the same
+page as an entry started from its page. A plan revised after you read it is never started
+unseen.
+
+When a turn of the Task Planner cannot finish, the conversation says why where the reply
+would have been, and keeps your message. If your plan has reached its usage limit, it says
+when the limit resets. Retry this saved message answers once it has; until then a retry
+sends nothing. If the plan gave no reset time, Try again allows one attempt. A conversation
+keeps to its model requests (Settings, Execution: Model requests per conversation); at that
+number it pauses before sending, and Approve the larger budget doubles it for that
+conversation. Stop, shown while the planner works, ends the turn; retry it when you are
+ready. While your plan is at a known limit, the conversation box says so and a first
+message waits.
+
+`scripts/live_plan_flow.py <route/model>` checks this flow live, once.
+
+Guests in a planning chat are catalog skills run on a host agent. They advise and give a
+verdict card, and cannot change the task or start a run. Each guest starts cold: it sees
+only the task, the plan, the alternatives, the facts Haskap verified about the project (see
+[Project memory](#project-memory)) and your message, on a model family other than the
+planner's where one is connected. A guest whose plan is at its usage limit says so on its
+card, with when the limit resets in your own time; Retry asks it again once it has, and
+nothing is sent while the limit stands.
+
+## Project memory
+
+Haskap remembers a few things about each project between runs. You see and change all of it in
+Settings, Memory.
+
+**What it keeps:**
+
+* What Haskap checked itself, read from a finished run's own records:
+  * the test command that passed;
+  * the build files it found at the run's start;
+  * the protected paths;
+  * which of its checks passed or failed, and why.
+* Your decisions on a run (approve, reject, ask for changes), with the reason you typed.
+* What you ask the Task Planner to remember. It keeps only your own words, from a message of
+  yours that asks it to remember. You can also add a note in Settings.
+
+It never keeps what an agent says about itself or its work.
+
+Each fact shows:
+
+* where it came from (a run, or a conversation and its message);
+* the commit it was true for;
+* the files it is about.
+
+When one of those files changes, the fact is marked out of date and given to no one. You can
+edit or delete any fact, or say an out-of-date one is still true.
+
+**Who is given it:**
+
+* **The Task Planner** is the only reader. Each step of its plan names the facts it needs, and
+  Haskap adds their text to that step's task.
+* **Guests** (the Critic, the Reviewer) start fresh on purpose, so they get only the facts
+  Haskap checked, never your decisions or notes. Settings, Memory can give them those too.
+* **An entry started from its catalog page** on your project gets a short notes file, in the
+  form it already reads, outside the working copy:
+  * Claude Code: a CLAUDE.md, added with its `--append-system-prompt-file`;
+  * Codex: its own `$CODEX_HOME/AGENTS.md`;
+  * OpenCode: an AGENTS.md named in its `instructions` setting;
+  * any other entry: the notes go before its task.
+
+The notes are never in the change you approve, its candidate or a published branch. Your own
+CLAUDE.md and AGENTS.md are never changed.
+
+**Settings, Memory:**
+
+* memory on or off for the project;
+* on or off for new projects (on by default);
+* what guests get;
+* which kinds of fact are kept;
+* the project's facts.
+
+"Don't use memory for this run" is on each start form, and a planner conversation has "Use
+project memory here". A run started without memory is given nothing, and nothing is kept from
+it.
+
+Memory is kept on this computer, in SQLite in Haskap's data folder (`memory/memory.sqlite3`).
+No model is asked to write or read it. Why no memory engine was adopted is in
+[ROADMAP.md](../ROADMAP.md). `scripts/live_memory.py <route/model>` checks it live with the Task
+Planner, once.
+
+## Extracting an entry's agents
+
+An entry's agents are offered in Designer only once their extraction is complete. To
+extract them, run `.venv/bin/python scripts/extract_entry.py <id> all`. It needs the entry
+installed and bubblewrap, but no model or key.
+
+It writes `adapters/<id>_adapter/extraction/<id>.<entry point>.agentspec.json`, an Open
+Agent Spec document holding:
+
+* the project's prompts;
+* its tools, with full schemas;
+* its model settings;
+* its exact loop and branch conditions;
+* typed inputs and outputs;
+* the repository, commit, licence and notice, and whether anything was modified.
+
+It shows the document is complete by running three things on every case in
+`fidelity.yaml`, which must agree:
+
+* the original entry;
+* an instrumented copy of it, whose `patches/` add only recorder calls, and whose upstream
+  tests must give the same results;
+* the extracted agent.
+
+Every reachable branch must be taken. The result is in `fidelity-report.json`. People only
+ever run the original.
+
+**When an entry's instrumented copy cannot be built** (Codex CLI is Rust), its
+`extraction.yaml` says `method: wire` and why. The extraction then goes like this:
+
+* `scripts/extract_entry.py <id> capture` records the first request the original sends for
+  each model (`wire/`).
+* The spec is built from the source and checked against these captures.
+* The fidelity suite runs the original and the extracted agent against the same scripted
+  model. It compares every request they send (prompts, input items, tools and settings),
+  their exits, their last messages and their files.
+* Branches are read from the original's traffic, and every reachable branch must be taken.
+
+### Running an extracted agent in a workflow
+
+A host workflow runs an extracted agent as an `extracted` step:
+`{type: extracted, entry: <id>, agent: <spec id>, task: ...}`. It runs in its entry's own
+jail, with everything the entry run gives the original: its grant on the run's proxy, its
+one way out, Haskap's check of every command, the run's spending limits, and its outputs
+collected and checked by kind. The step is credited to the entry's pinned version, and the
+run records each file staged into the jail with its sha256.
+
+* mini-swe-agent's agent runs on the entry's own Python, with its own LiteLLM.
+* Codex CLI's agent runs on the system's python3 with Haskap's executor of its turn and three
+  pure-Python libraries (Jinja2, MarkupSafe, PyYAML) copied from Haskap's pinned environment.
+  Its requests stream to the run's proxy. Patches and code-mode scripts run through the
+  pinned binary. Every command, including one inside a script, is checked through Codex's
+  own PreToolUse hook, and the agent does not start without it. Its commands never see the
+  grant token. It writes the entry's `summary` output and its trajectory to the step's
+  `record/` folder.
+
+A workflow cannot change Codex's settings: the step's model is its model.
+
+## Full functionality
+
+Every entry is meant to work with all of its features. Haskap's controls sit at the
+sandbox's walls (files, network, commands, limits), not inside a project. A feature that
+was left out comes back in one of three ways:
+
+* through a declared host, recorded through the run's way out;
+* through the public-web way out (`network.web: public`), for an entry that reads arbitrary
+  public pages;
+* through a pinned, open-source toolchain or data file;
+* through a connection the person makes in Settings: the media connection, or their own key.
+
+These are the only features that stay out, because restoring them would break a rule:
+
+* **Local models beyond a tool's own small built-in ones** (the owner allows those, such as
+  PDFMathTranslate's and Docling's layout models):
+  * goose's local inference;
+  * godogen's GPU asset generation.
+* **Software that is not open source:**
+  * Game Dev Skills' Unity, Unreal, Roblox and Defold skills, and Steam publishing
+    (Steamworks).
+* **Real-world actions nobody can confirm one by one:**
+  * live trading in LEAN or TradingAgents (an algorithm placing orders).
+* **Services used against their terms:**
+  * ppt-master's Edge read-aloud narration (an unofficial use of Microsoft's service);
+  * its browser-impersonating page fetcher (curl_cffi).
+* **What cannot be controlled:**
+  * Gas Town on the ChatGPT plan: Codex's terminal has a `!command` escape that cannot be
+    turned off.
+  * Godot AI's `client_manage`, which writes other AI clients' settings outside the sandbox.
+  * self-updates (Godot AI, text-to-cad's install script), which would replace a pinned
+    program.
+
 ## How an entry is built
 
 Each entry has two folders:
 
 ```
-oss/<id>/                  the upstream source, unmodified, at the pinned commit
+upstream/<id>/                  the upstream source, unmodified, at the pinned commit
   .haskap-upstream.json    repository, commit, tag, licence, and a hash of the whole tree
 adapters/<id>_adapter/
   manifest.yaml            what it is, how it is installed, its entry points, routes, controls
@@ -77,8 +1137,20 @@ adapters/_shared/          what many adapters use
 
 To add one:
 
+A browser is declared in the manifest's `sandbox`: `needs: [browser]` and `browser:` the
+pinned Chrome Headless Shell's path in its installation. The broker starts it with the relay
+for each launch and gives the entry `HASKAP_BROWSER_CDP`, the relay's address in its jail, for
+its CDP client (browser-use's `Browser(cdp_url=...)`).
+
+Web search is declared in the manifest's `network`: `search: haskap` for an entry that needs
+Haskap's search service (it is given `HASKAP_SEARCH_URL` and `HASKAP_SEARCH_TOKEN` through
+`adapters/_shared/search_env.py`), and `hosted_search: true` for one whose Messages or
+Responses requests may ask the provider to search. Either needs `controls.search_cap:
+run-limit`; an entry with neither delivers it as `blocked`. The entry page's support matrix
+says, for each connection, whether it can search there and how.
+
 1. Import the upstream source at an exact commit:
-   `scripts/oss_import.py <id> <repo> <commit> --licence <SPDX> --tag <tag>`.
+   `scripts/upstream_import.py <id> <repo> <commit> --licence <SPDX> --tag <tag>`.
    The tree hash makes any later edit visible; `harness entries check` and the test suite
    check it.
 2. Write a hash-locked lockfile (wheels only; no install scripts run) and the manifest. Every
@@ -91,9 +1163,20 @@ To add one:
 
 ## Open questions
 
-* **Large upstream sources.** Codex's source is 105 MB; committing every entry's source into
-  this repository would make it gigabytes. The owner decides how large sources are kept (in
-  this repository, or a pinned mirror outside it).
+* **Claude Code's sign-in in its sandbox.** On the Claude plan, Claude Code needs its own
+  sign-in, so the folder holding it is in its sandbox, where commands it runs could read it.
+  The sandbox can reach only Anthropic, and a code change is still checked for secrets
+  before it can be approved. This is the same exposure as running Claude Code yourself.
+* **OSV data is live: decided.** OSV-Scanner queries osv.dev at run time through its
+  allow-list (api.osv.dev, api.deps.dev, repo.maven.apache.org). The scanner binary stays
+  pinned.
+* **Large upstream sources: decided.** The repository keeps only each entry's pin record
+  (`upstream/<id>/.haskap-upstream.json`), never the source. `scripts/upstream_restore.py`, or
+  `harness entries install` for a single entry, fetches the source at the pinned commit
+  (only the recorded paths, for a partial import). The source is accepted only when its
+  tree hash equals the record's, so every copy anywhere is the one that was imported. If
+  an upstream repository disappears, Haskap can no longer restore its source; a mirror
+  under Haskap's own name would cover that.
 * A writing step done by an entry still has its step's model describe the commit afterwards
   (how every writing step reports today); that should come from the entry's own outcome.
 

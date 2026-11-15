@@ -322,7 +322,7 @@ def test_a_plan_at_a_limit_is_not_asked_with_or_without_a_reset_time_until_a_per
     at_limit = accounts.limit_state({"kind": "x", "at": time.time(), "reset_at": ahead})
     limited = {**rts, "chatgpt": tw.route("chatgpt", "limited", "The ChatGPT plan is at its usage limit.")}
     limited["chatgpt"] = accounts.Route(**{**vars(limited["chatgpt"]), "limit": at_limit})
-    monkeypatch.setattr("harness.agents.chain.routes_now", lambda: limited)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: limited)
     _, asked, events = _turn(tmp_path, config, [CHATGPT, CLAUDE_SUB],
                              {"chatgpt": _ask("unreachable"), "claude-code": _ask("Claude answered.")})
     assert [r for r, _ in asked] == ["claude-code"], "the plan with a reset ahead was not asked"

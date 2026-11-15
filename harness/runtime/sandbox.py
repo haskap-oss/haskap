@@ -477,7 +477,7 @@ def _in_both(root: Path, rel: Path | str) -> list[Path]:
 #   match under repo is masked, found by walking it without following links or entering .git.
 def untracked_secret_files(repo: Path, patterns: Iterable[str],
                            keep: Iterable[Path | str] = ()) -> list[Path]:
-    from harness.decide.gate import denylisted_paths
+    from harness.checks.gate import denylisted_paths
     from harness.runtime import host_git
 
     patterns = [p for p in patterns if p.strip()]

@@ -14,6 +14,12 @@
 # and come back, open it in another client, lose the connection, retry a failed turn,
 # type while the agent is still answering.
 # Each is checked against what the server recorded, not only against what the page drew.
+# The conversation box sends to the Task Planner (harness.haskap_agents; its client is the
+# stand-in of tests/support/planner_standin.py): a lost first answer resent is one
+# conversation, and text typed while it answers is kept. The earlier Task Planner's
+# conversation page (its working turn, its answer, a failed turn and a rejected key said as
+# before, with no retry of its own now) is reached on purpose through its own routes
+# (tests/support/earlier_planner.py).
 
 from __future__ import annotations
 
@@ -24,7 +30,7 @@ import pytest
 
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
-from tests.support import signin
+from tests.support import earlier_planner, planner_standin, signin
 from tests.support.github_world import FULL, TOKEN
 from tests.support.shots import shots_folder
 
@@ -72,9 +78,11 @@ TYPE = ("{{ const i = document.getElementById('input'); i.value = {text};"
 # with rendered Markdown under the Haskap logo avatar.
 # Also: Enter while an input method composes sends nothing, and the planner line names
 # the model, billing and spending limit the conversation recorded.
-def test_a_turn_is_the_server_s_and_survives_reload_navigation_and_a_second_client(journey, tmp_path):
+def test_a_turn_is_the_server_s_and_survives_reload_navigation_and_a_second_client(journey, tmp_path,
+                                                                                   monkeypatch):
     from tests.support.browser import Page
 
+    planner_standin.install(monkeypatch)
     journey["spec_hold"].write_text("hold")
     page = Page(tmp_path / "chrome")
     try:
@@ -87,10 +95,10 @@ def test_a_turn_is_the_server_s_and_survives_reload_navigation_and_a_second_clie
                 " i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', isComposing: true, bubbles: true}));"
                 # An absence window, deliberately fixed: nothing is sent in it.
                 " await new Promise(r => setTimeout(r, 400));"
-                " if (location.hash.startsWith('#session/')) throw new Error('sent while composing');"
-                " i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));"
-                " await until(() => location.hash.startsWith('#session/'), 10000); return 1")
-        sid = page.js("return location.hash.split('/')[1]")
+                " if (location.hash.startsWith('#session/') || location.hash.startsWith('#planner/'))"
+                " throw new Error('sent while composing'); return 1")
+        # The earlier Task Planner's conversation, started through its own route.
+        sid = earlier_planner.start(page)
         during = page.js("""
             const W = () => document.querySelector('.working-turn');
             await until(() => W() && W().textContent.includes('Read src/paginate.py'), 30000);
@@ -190,15 +198,16 @@ def test_a_turn_is_the_server_s_and_survives_reload_navigation_and_a_second_clie
 
 # A failed turn says the saved message can be retried and was not sent twice; Retry
 # pressed twice makes one retry and one answer, with the message saved once.
-def test_a_failed_turn_keeps_the_message_and_is_retried_once(journey, tmp_path):
+def test_a_failed_turn_keeps_the_message_and_is_retried_once(journey, tmp_path, monkeypatch):
     from tests.support.browser import Page
 
+    planner_standin.install(monkeypatch)
     journey["spec_fail"].write_text("fail")
     page = Page(tmp_path / "chrome")
     try:
         _signed_in(page, journey)
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'")
-                + " document.getElementById('send').click(); return 1")
+        page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
+        earlier_planner.start(page)
         failed = page.js("""
             await until(() => document.getElementById('failed-turn'), 60000);
             const c = document.getElementById('failed-turn');
@@ -207,17 +216,20 @@ def test_a_failed_turn_keeps_the_message_and_is_retried_once(journey, tmp_path):
                     box: document.getElementById('input').value};""")
         sid = page.js("return location.hash.split('/')[1]")
         journey["spec_fail"].unlink()
-        # Pressed twice: one request, one paid turn.
-        page.js("const b = document.getElementById('retry-turn');"
-                " b.click(); b.click();"
-                " await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 60000);"
+        retries = page.js("return document.querySelectorAll('#retry-turn').length")
+        # Retried through its own route, the same request twice: one request, one paid turn.
+        earlier_planner.retry(page, sid, "retry-once")
+        earlier_planner.retry(page, sid, "retry-once")
+        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 60000);"
                 " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 60000); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()
         journey["spec_fail"].unlink(missing_ok=True)
-    assert failed["state"] == "provider_unavailable" and "Retry this saved message" in failed["text"], failed
-    assert "not sent twice" in failed["text"] and "ConversationRunError" not in failed["text"]
+    # The page says what happened and that the conversation goes on with the Task Planner; the
+    # earlier planner's turn is not offered for retry there.
+    assert failed["state"] == "provider_unavailable" and "no longer answers here" in failed["text"], failed
+    assert "ConversationRunError" not in failed["text"] and retries == 0
     assert failed["mine"] == ["Pagination drops the last partial page."] and failed["box"] == ""
     s = _session(journey, sid)
     assert [t["who"] for t in s["turns"]] == ["human", "spec"], "the message was saved twice"
@@ -227,9 +239,11 @@ def test_a_failed_turn_keeps_the_message_and_is_retried_once(journey, tmp_path):
 # A first answer lost on the way back shows the message unsent with its text kept, and
 # resending opens no second conversation; text typed while the agent answers is offered
 # for a new conversation when the conversation finishes.
-def test_a_lost_response_resent_is_one_conversation_and_finished_keeps_your_text(journey, tmp_path):
+def test_a_lost_response_resent_is_one_conversation_and_finished_keeps_your_text(journey, tmp_path,
+                                                                                 monkeypatch):
     from tests.support.browser import Page
 
+    planner = planner_standin.install(monkeypatch)
     page = Page(tmp_path / "chrome")
     try:
         _signed_in(page, journey)
@@ -238,7 +252,7 @@ def test_a_lost_response_resent_is_one_conversation_and_finished_keeps_your_text
         lost = page.js(TYPE.format(text="'Pagination drops the last partial page.'") + """
             const real = window.fetch; let dropped = false;
             window.fetch = async (u, o) => { const r = await real(u, o);
-              if (!dropped && String(u).endsWith('/api/session')) { dropped = true; throw new TypeError('network'); }
+              if (!dropped && String(u).endsWith('/api/agents/planner')) { dropped = true; throw new TypeError('network'); }
               return r; };
             document.getElementById('send').click();
             const U = '[data-part=message] [data-part=send-state][data-state=unsent]';
@@ -246,44 +260,36 @@ def test_a_lost_response_resent_is_one_conversation_and_finished_keeps_your_text
             const shown = {state: document.querySelector(U).dataset.state,
                            box: document.getElementById('input').value};
             document.getElementById('send').click();
-            await until(() => location.hash.startsWith('#session/'), 10000);
+            await until(() => location.hash.startsWith('#planner/planner-'), 10000);
             window.fetch = real;
             return shown;""")
-        sid = page.js("return location.hash.split('/')[1]")
-        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]'), 60000);"
+        cid = page.js("return location.hash.split('/')[1]")
+        page.js("await until(() => document.querySelector('[data-part=np-messages] .np-msg[data-who=planner]'), 60000);"
                 " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 60000); return 1")
-        # Written while the agent is still answering, then the conversation
-        # finishes: the text is kept and offered, never dropped.
-        journey["spec_hold"].write_text("hold")
+        # Written while the planner is still answering, then it finishes: the text is kept.
+        planner.holding.set()
         page.js(TYPE.format(text="'No pages; raise ValueError.'")
                 + " document.getElementById('send').click();"
-                " await until(() => document.querySelector('.working-turn'), 15000);"
+                " await until(() => document.getElementById('send').dataset.mode === 'stop', 15000);"
                 + TYPE.format(text="'Also check an empty list.'") + " return 1")
-        journey["spec_hold"].unlink()
+        planner.holding.clear()
         finished = page.js("""
-            await until(() => !document.getElementById('done').hidden, 60000);
-            const d = document.getElementById('done');
-            return {text: d.textContent, composer: document.getElementById('box').hidden};""")
-        assert "New conversation with what you typed" in finished["text"], finished
-        reuse = page.js("[...document.querySelectorAll('#done button')].find(b => b.textContent.startsWith('New conversation with what you typed')).click();"
-                        " await until(() => document.querySelector('[data-part=welcome] h2'));"
-                        " return document.getElementById('input').value")
+            await until(() => document.querySelectorAll('[data-part=np-messages] .np-msg[data-who=planner]').length === 2, 60000);
+            await until(() => document.getElementById('send').dataset.mode === 'send', 30000);
+            return {box: document.getElementById('input').value, composer: document.getElementById('box').hidden,
+                    send: document.getElementById('send').disabled}""")
         assert not page.errors, page.errors
     finally:
+        planner.holding.clear()
         page.close()
-        journey["spec_hold"].unlink(missing_ok=True)
     assert lost["state"] == "unsent"
     assert lost["box"] == "Pagination drops the last partial page."
-    from harness.decide import spec_session
-    assert len(spec_session.listing(journey["state"].tickets_root)) == 1, "the resend opened another"
-    s = _session(journey, sid)
-    assert [t["text"] for t in s["turns"] if t["who"] == "human"] == [
+    from harness.haskap_agents import planner as new_planner
+    assert len(new_planner.listing()) == 1, "the resend opened another"
+    v = new_planner.get(cid)
+    assert [m["text"] for m in v["messages"] if m["who"] == "person"] == [
         "Pagination drops the last partial page.", "No pages; raise ValueError."]
-    # The ready task's Start is its Proposed plan card in the conversation, not a second action here.
-    assert finished["composer"] is True and "Review task and team" not in finished["text"]
-    assert "This conversation has ended" not in finished["text"], finished
-    assert "Also check an empty list." in finished["text"]
-    assert reuse == "Also check an empty list."
+    assert finished == {"box": "Also check an empty list.", "composer": False, "send": False}, finished
 
 
 # Opened again while the server (or the gateway in front of it) answers only with an error page
@@ -379,18 +385,18 @@ def test_dialogs_and_the_drawer_work_by_keyboard_and_on_a_phone(journey, tmp_pat
 # as an error and not as waiting for an answer, keeps secrets and variable names off the
 # page, shows the detail under Error details, and one explicit retry after the fix
 # answers.
-def test_a_rejected_key_says_so_offers_an_explicit_retry_and_keeps_secrets_out(journey, tmp_path):
+def test_a_rejected_key_says_so_offers_an_explicit_retry_and_keeps_secrets_out(journey, tmp_path,
+                                                                             monkeypatch):
     from tests.support.browser import Page
 
+    planner_standin.install(monkeypatch)
     auth_fail = Path(os.environ["HASKAP_JOURNEY_AUTH_FAIL"])
     auth_fail.write_text("rejected")
     page = Page(tmp_path / "chrome")
     try:
         _signed_in(page, journey)
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'")
-                + " document.getElementById('send').click(); return 1")
-        sid = page.js("await until(() => location.hash.startsWith('#session/'), 10000);"
-                      " return location.hash.split('/')[1]")
+        page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
+        sid = earlier_planner.start(page)
         page.js("await until(() => document.getElementById('failed-turn'), 60000); return 1")
         # Reload after the failure: the same state, read from the server.
         page.goto(journey["base"] + "/#session/" + sid)
@@ -408,23 +414,23 @@ def test_a_rejected_key_says_so_offers_an_explicit_retry_and_keeps_secrets_out(j
         details = page.js("document.getElementById('error-details').click();"
                           " return (await until(() => document.querySelector('.modal'))).innerText")
         page.js("document.querySelector('.modal').remove(); return 1")
-        # The key is corrected (the stand-in's switch), then retried explicitly.
+        # The key is corrected (the stand-in's switch), then retried explicitly, through the
+        # earlier planner's own route.
         auth_fail.unlink()
-        page.js("document.getElementById('retry-turn').click();"
-                " await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 60000); return 1")
+        earlier_planner.retry(page, sid, "retry-key")
+        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 60000); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()
         auth_fail.unlink(missing_ok=True)
     turn = seen["turn"]
-    assert "Anthropic rejected the API key." in turn
-    assert "Update the Anthropic API key, then retry this saved message." in turn
+    assert "Anthropic rejected the API key." in turn and "no longer answers here" in turn
     assert "Manage API key" in turn, "the place that fixes it is one click away"
     # Variable names and file paths are nowhere on the page: the connection to fix is one link away.
     assert "ANTHROPIC_API_KEY" not in turn and ".env" not in turn
     assert "ANTHROPIC_API_KEY" not in details and ".env" not in details
     assert "unavailable" not in turn.lower() and "AuthenticationError" not in turn
-    assert seen["retries"] == 1
+    assert seen["retries"] == 0
     for where in ("header", "hint"):
         assert "Waiting for your answer" not in seen[where], (where, seen[where])
     # Listed as a failed turn (the error state), never as waiting for an answer (warn).

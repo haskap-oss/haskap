@@ -373,6 +373,9 @@ class Ledger:
             if model in self.model_request_max:
                 return self.model_request_max[model], f"the largest request on {model} in this run"
         p = self.prices.price(model) if self.prices is not None else prices.price_of(model)
+        if p is None and str(model).startswith("local/"):
+            # A model on the person's own server (the Local model connection) bills nobody.
+            return 0.0, f"{model} runs on your own server; nothing is billed"
         if p is None:
             from harness.subscription.policy import current
 

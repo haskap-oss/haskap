@@ -1,0 +1,71 @@
+# adapters/_shared/injail/pretooluse_hook.py
+# Purpose: The PreToolUse hook a host agent runs inside its jail (Codex CLI and Claude Code
+#   take the same hook payload: ``tool_name``, ``tool_input.command``, ``cwd``; the OpenHands
+#   SDK's has ``working_dir``): before a shell command (a "Bash" tool, or the tools
+#   HASKAP_SHELL_TOOLS names) runs, asks Haskap's safety check (risk_client, in this hook's
+#   own folder).
+#   Also, before a tool of a skill pack's MCP server that runs code (HASKAP_CODE_TOOLS: {tool
+#   name: the argument holding its code}, set by the host's runner), asks the same check
+#   about that code, shown to it as the Python it is (`python3 -c '<code>'`); a tool whose
+#   code is in another language maps to {"arg", "language"} instead, and GDScript is shown as
+#   the script Godot runs (`godot --headless --script /dev/stdin <<'GDSCRIPT' ...`). Code
+#   that is not text (a list of editor commands) is shown as its JSON.
+#   Exit 0 lets it run; exit 2, with the reason on stderr, blocks it, and the agent shows the
+#   reason to the model. Anything that cannot be decided (unreadable input, no answer) blocks:
+#   the pinned Codex was seen to let a call run on any exit code other than 2, so this never
+#   exits otherwise for a shell command.
+# Used by: adapters/codex_adapter/runner.py (hooks.PreToolUse) and
+#   adapters/claude_code_adapter/runner.py (--settings hooks.PreToolUse). Standard library
+#   only, run with the system python and -I.
+
+import json
+import os
+import shlex
+import sys
+
+
+# Returns: The code a code tool's call runs (``spec``: the argument holding it, or {"arg",
+#   "language"}), as the command line the check is shown.
+def _shown(spec, tool_input: dict) -> str:
+    arg, language = (spec, "python") if isinstance(spec, str) else (spec["arg"], spec["language"])
+    code = tool_input.get(arg)
+    text = code if isinstance(code, str) else json.dumps(code, ensure_ascii=False)
+    if language == "gdscript":
+        return f"godot --headless --script /dev/stdin <<'GDSCRIPT'\n{text}\nGDSCRIPT"
+    return "python3 -c " + shlex.quote(text if code is not None else "")
+
+
+def main() -> int:
+    sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1
+                    else os.path.dirname(os.path.abspath(__file__)))
+    try:
+        from risk_client import ask
+
+        event = json.loads(sys.stdin.read() or "{}")
+        tool = str(event.get("tool_name") or "")
+        code_tools = json.loads(os.environ.get("HASKAP_CODE_TOOLS") or "{}")
+        # The host's shell tools by name: Claude Code's and Codex's "Bash", else as the
+        # runner names them (HASKAP_SHELL_TOOLS: OpenHands' "terminal").
+        shell_tools = json.loads(os.environ.get("HASKAP_SHELL_TOOLS") or '["Bash"]')
+        if tool in code_tools:
+            command = _shown(code_tools[tool], event.get("tool_input") or {})
+        elif tool not in shell_tools:
+            return 0
+        else:
+            command = (event.get("tool_input") or {}).get("command")
+        if isinstance(command, list):
+            command = " ".join(str(c) for c in command)
+        allowed, reason = ask(str(command or ""),
+                              str(event.get("cwd") or event.get("working_dir") or ""))
+    except Exception as exc:  # noqa: BLE001 - every failure blocks
+        print(f"Haskap's safety check could not decide ({type(exc).__name__}); not run.",
+              file=sys.stderr)
+        return 2
+    if allowed:
+        return 0
+    print(f"Haskap's safety check did not allow this command: {reason}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

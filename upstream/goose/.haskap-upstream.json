@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/aaif-goose/goose",
+  "commit": "e62a656f460d6399b34c747014d810727ff70b05",
+  "tag": "v1.59.1",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-15",
+  "tree_sha256": "0f9b32e427643c4a82281606a4c6139902ce9a548e8fef3f3ef69e9acb70462c",
+  "paths": [
+    "Cargo.lock",
+    "Cargo.toml",
+    "LICENSE",
+    "README.md",
+    "crates",
+    "deny.toml"
+  ]
+}

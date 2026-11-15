@@ -1,0 +1,76 @@
+# adapters/bandit_adapter/manifest.yaml
+# Purpose: Bandit ("Check my Python for security mistakes"): PyCQA's security linter for
+#   Python, run from its pinned release's source with its locked dependencies, as a no-model
+#   check whose findings are SARIF.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_code_quality_entries.py.
+schema: 1
+id: bandit
+name: Bandit
+summary: >-
+  A security linter for Python: it checks every Python file of the working copy with all of
+  its plugins (shell injection, unsafe deserialisation, weak cryptography, hard-coded
+  passwords, SQL built from strings and more) and reports each finding with its severity and
+  confidence.
+outcome: Check my Python for security mistakes
+kind: own-client
+upstream:
+  repo: https://github.com/PyCQA/bandit
+  commit: 92ae8b82fb422a639f0ed8d99e96cea769594e08
+  tag: 1.9.4
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: PyCQA and the Bandit contributors
+source:
+  # What runs (bandit/), its build files and licence; its tests and docs are left out.
+  path: upstream/bandit
+install:
+  method: pip-venv
+  # Its dependencies with its sarif extra (requirements.in says how): 12 wheels.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+entry_points:
+  - id: scan
+    summary: Checks every Python file of the working copy with all of Bandit's plugins.
+    argv: [python, -m, bandit]
+    outputs:
+      # SARIF 2.1.0, by Bandit's own formatter (checked by the runner).
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 3600
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_code_quality_entries.py]

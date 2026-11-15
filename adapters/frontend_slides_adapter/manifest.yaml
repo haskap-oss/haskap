@@ -1,0 +1,77 @@
+# adapters/frontend_slides_adapter/manifest.yaml
+# Frontend Slides: Zara Zhang's frontend-slides skill (its plugin copy), run on a host
+# agent.
+# A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
+# upstream/frontend-slides, are offered read-only to a host agent entry, which does the work under the
+# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+schema: 1
+id: frontend-slides
+name: Frontend Slides
+summary: >-
+  Makes an animation-rich slide deck as one HTML file with no dependencies, from an
+  outline or notes, in one of its style presets.
+outcome: Make slides for my talk
+kind: skill-pack
+upstream:
+  repo: https://github.com/zarazhangrui/frontend-slides
+  commit: 9906a34d640d2111f724544cbc50f7f130569ae1
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Zara Zhang
+source:
+  path: upstream/frontend-slides
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - name: frontend-slides
+      path: plugins/frontend-slides/skills/frontend-slides
+      risk: R1
+      note: >-
+        Its PDF export, its Vercel deploy (they need the network) and PowerPoint conversion
+        (it needs python-pptx) do not work in the sandbox; the HTML deck does.
+entry_points:
+  - id: slides
+    summary: Writes the deck as a single HTML file in the working copy.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its skill may try the scripts it bundles (PowerPoint extraction, PDF export, deploy); each command is checked first and the sandbox has no network.
+tests:
+  offline: [tests/entries/test_skill_packs.py]
+  live: [claude_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: slides, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}

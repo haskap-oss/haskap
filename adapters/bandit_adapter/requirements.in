@@ -1,0 +1,9 @@
+# adapters/bandit_adapter/requirements.in
+# Purpose: Bandit's dependencies at the pinned release (with its sarif extra), compiled into
+#   requirements.lock (Bandit itself runs from its pinned source on PYTHONPATH):
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-02-26 \
+#     --no-emit-package bandit requirements.in -o requirements.lock
+#   Each at the newest release on PyPI the day after 1.9.4 (2026-02-25), within its bounds.
+# Used by: maintainers, when the pin moves.
+bandit[sarif]==1.9.4

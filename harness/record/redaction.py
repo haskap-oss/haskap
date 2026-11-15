@@ -150,7 +150,7 @@ _RULES: tuple[tuple[str, re.Pattern, Any], ...] = (
 #   harness.decide.checks.secrets, imported lazily so this module does not import
 #   harness.decide at import time.
 def _shape_rules() -> tuple[tuple[str, re.Pattern], ...]:
-    from harness.decide.checks.secrets import _COMPILED
+    from harness.checks.secrets import _COMPILED
 
     return tuple(_COMPILED)
 

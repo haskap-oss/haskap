@@ -1,0 +1,169 @@
+# adapters/ralph_orchestrator_adapter/manifest.yaml
+# Ralph Orchestrator: a loop that runs CLI coding agents one "hat" (role) at a time, the
+# hats handing off to each other through events. Here it is "Review this change": several
+# reviewer hats each review the change on their own, then a coordinator hat weighs their
+# verdicts into one; and "Build in milestones": its own built-in code-assist hats. Its agents are Haskap's pinned Claude Code or Codex, each with the
+# controls its own adapter gives it (adapters/_shared/host_agents.py).
+schema: 1
+id: ralph-orchestrator
+name: Ralph Orchestrator
+summary: >-
+  An orchestration loop for coding agents, its roles ("hats") handing off through events:
+  several reviewers each review a change independently, from a lens of their own, and a
+  coordinator weighs their verdicts into one report and one verdict; or its own build hats
+  build a request in milestones, each built test-first and reviewed by a fresh-eyes critic.
+outcome: Review this change with several reviewers
+kind: own-client
+upstream:
+  repo: https://github.com/mikeyobrien/ralph-orchestrator
+  commit: 7d36cc76495e2145699d0191d35414f0e9d7a801
+  tag: v2.12.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Mikey O'Brien and the Ralph Orchestrator contributors
+source:
+  path: upstream/ralph-orchestrator
+install:
+  method: release
+  # The project's own builds of v2.12.0 (static for Linux), each sha256 checked against
+  # its published sha256.sum and per-file .sha256 when pinned.
+  release:
+    linux-x64:
+      url: https://github.com/mikeyobrien/ralph-orchestrator/releases/download/v2.12.0/ralph-cli-x86_64-unknown-linux-musl.tar.xz
+      sha256: ce82300b1379f23b770ba6020e75cb74b431dd4e156d7152ac26650b75eba7bc
+      unpack: tar.xz
+      strip: 1
+      size: 8142676
+    linux-arm64:
+      url: https://github.com/mikeyobrien/ralph-orchestrator/releases/download/v2.12.0/ralph-cli-aarch64-unknown-linux-musl.tar.xz
+      sha256: f3aa4ad22a616aae682404f9c3e216a4dcff83a059fdfe4e190a8c836ecfcd83
+      unpack: tar.xz
+      strip: 1
+      size: 6249108
+    darwin-x64:
+      url: https://github.com/mikeyobrien/ralph-orchestrator/releases/download/v2.12.0/ralph-cli-x86_64-apple-darwin.tar.xz
+      sha256: 055dcbc48065ecb04e1d8baac54e37bdc0955c2f183bc84ec5841d724e263c04
+      unpack: tar.xz
+      strip: 1
+      size: 7509740
+    darwin-arm64:
+      url: https://github.com/mikeyobrien/ralph-orchestrator/releases/download/v2.12.0/ralph-cli-aarch64-apple-darwin.tar.xz
+      sha256: ef4dc3298c2d56f1ea15b8ce19bc242b3b02f71d4d60f8b46acace5b9a29e2a1
+      unpack: tar.xz
+      strip: 1
+      size: 6784864
+  program: ralph
+entry_points:
+  - id: review
+    summary: >-
+      Several reviewers each review the change on their own, then a coordinator weighs their
+      verdicts into one report and a verdict: accept, revise or reject, with the findings.
+    argv: [python3, -I, shim/haskap_ralph_review.py]
+    inputs:
+      # What the change is for, so the reviewers can judge whether it does it.
+      - {name: task, kind: task}
+      # The change as a diff file (or a folder of .diff/.patch files). Without it, the
+      # working copy's uncommitted changes, else its last commit.
+      - {name: diff, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+      # {"verdict": "accept|revise|reject", "summary", "findings": [...], "reviewers": [...]}
+      - {name: verdict, kind: data, glob: verdict.json}
+    timeout_s: 3600
+  - id: build
+    summary: >-
+      Builds what the task asks in milestones with Ralph's own code-assist hats: a planner
+      splits it into a task queue, a builder builds each test-first, a fresh-eyes critic
+      reviews each, and a finalizer checks the whole request. A first task line
+      "iterations: N" caps its loop (default 12).
+    argv: [python3, -I, shim/haskap_ralph_build.py]
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+      # Its own plan and progress, as its hats wrote them.
+      - {name: report, kind: report, glob: report.md}
+      # Each iteration of its loop: the hat's agent, model requests and tokens.
+      - {name: loop, kind: data, glob: loop.json}
+    timeout_s: 7200
+    # Its hats all run on the run's one connection: Ralph's own code-assist collection,
+    # run unmodified, gives no hat a backend of its own (its runner refuses a second).
+    max_connections: 1
+    one_connection: >-
+      Ralph's own code-assist hats, run unmodified, all use one backend, so a second
+      connection would have no hat to serve.
+# The agents it starts: the plan's own client on a plan, else the one whose protocol the
+# run's model speaks.
+agents: [claude-code, codex]
+models:
+  # Its agents' protocols: Claude Code's Messages, or Codex's Responses API on a connection
+  # that serves them (adapters/_shared/host_agents.py chooses).
+  protocol: anthropic-messages
+  env: {base_url: ANTHROPIC_BASE_URL, key: ANTHROPIC_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: rehost
+    # A local model's server speaks Chat Completions: its requests are translated, as
+    # for OpenRouter.
+    local: rehost
+    # Claude Code on its own sign-in, through the allow-list gate.
+    claude_sub: native
+    # Codex relayed with the plan's token by Haskap's proxy.
+    chatgpt_sub: native
+    kimi_sub: rehost
+    glm_sub: rehost
+  # A run may hold a second connection, so its reviewers come from two model families: the
+  # coordinator and the first reviewer on the run's own connection's agent, the second
+  # reviewer on the second's (each agent the one that serves its connection, never the same).
+  max_connections: 2
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # The build writes the working copy; the review binds it read-only itself (its runner),
+  # and its reviewers write their findings in the run's scratch.
+  workspace: rw
+  # Claude Code's own sign-in, for its agents on the Claude plan.
+  signin: claude-code
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Each agent's shell commands through its PreToolUse hook. Ralph runs no command of its
+  # own here (no script hats, its lifecycle hooks off).
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Its review reads the working copy read-only and writes only its report and verdict; every command its reviewers run passes Haskap's check.
+    - Its build changes the working copy through Claude Code or Codex, each with its own adapter's controls; every command they run passes Haskap's check, and the change is Haskap's checks' candidate.
+tests:
+  offline: [tests/entries/test_ralph_orchestrator_adapter.py,
+            tests/entries/test_second_connection.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: review, model: claude-code/claude-haiku-5-5, requests: [22, 27], runs: 2,
+     measured: "Claude Code's own count of its turns, one model request each, every hat on one connection: 2 live reviews, 2026-11-14 (with a second connection, chatgpt/gpt-6-luna, the Claude side took 14 and 27 turns and Codex 7 requests)"}
+  - {entry_point: build, model: claude-code/claude-haiku-5-5, requests: [16, 16], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: its code-assist hats (planner 3, builder 3, critic 7, finalizer 3) on scripts/live_entry.py's sandbox test, 2026-11-15"}
+  - {entry_point: review, model: chatgpt/gpt-6-luna, requests: [15, 15], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# The one cell it does not support, on purpose (tests/entries/test_contract.py): its
+# Claude Code agents on the Claude plan, as Claude Code's own.
+exceptions:
+  - connection: claude_sub
+    compute: [remote]
+    reason: >-
+      Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
+      rules let only that program on this computer hold it, so it never goes to a saved
+      machine. Use the Claude plan here, or another connection on a saved machine.

@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import cad_world, signin
+from tests.support import cad_world, earlier_planner, signin
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 
@@ -125,13 +125,32 @@ def _open(ui, tmp_path):
     return page
 
 
-# Types text into the composer and sends it, then waits until `ready` (a JS expression) holds.
+# Sends text to the earlier Task Planner, on purpose through its own routes (the conversation box
+# now sends to the Task Planner of the catalog): a new conversation, or the next message in the
+# open one once its turn has ended; then waits until `ready` (a JS expression) holds.
+# A step's question on a run is answered in the conversation box, which still sends that answer
+# to the run.
 def _say(page, text: str, ready: str, timeout: int = 120) -> None:
-    page.js("await until(() => { const s = document.getElementById('send');"
-            " return s && s.dataset.mode === 'send' && !s.disabled; }, 60000);"
-            f" const i = document.getElementById('input'); i.value = {json.dumps(text)};"
-            " i.dispatchEvent(new Event('input', {bubbles: true}));"
-            " document.getElementById('send').click();"
+    page.js("const s0 = view.kind === 'session' ? sessionData.get(view.id) : null;"
+            " if (s0 && typeof stepQuestion === 'function' && stepQuestion(s0)) {"
+            "   await until(() => { const s = document.getElementById('send');"
+            "     return s && s.dataset.mode === 'send' && !s.disabled; }, 60000);"
+            f"   const i = document.getElementById('input'); i.value = {json.dumps(text)};"
+            "   i.dispatchEvent(new Event('input', {bubbles: true}));"
+            "   document.getElementById('send').click(); }"
+            " else if (view.kind === 'session') {"
+            f" {earlier_planner.IDLE} {earlier_planner.say_js(text)} }}"
+            f" else {{ {earlier_planner.start_js(text)} }}"
+            f" await until(() => {ready}, {timeout * 1000}); return 1", timeout=timeout + 30)
+
+
+# Asks the earlier Task Planner for changes to the open conversation's result waiting for
+# approval, through its own revision route (page/plan.js sendRevision, as its conversation box
+# once sent it); then waits until `ready` holds.
+def _revise(page, text: str, ready: str, timeout: int = 120) -> None:
+    page.js("const t = reviseTarget(sessionData.get(view.id));"
+            f" const x = await sendRevision(t, {json.dumps(text)}, requestId());"
+            " if (!x.ok) throw new Error(JSON.stringify(x));"
             f" await until(() => {ready}, {timeout * 1000}); return 1", timeout=timeout + 30)
 
 
@@ -285,10 +304,13 @@ def test_j8_j9_j12_cad_from_chat_then_a_revision_in_the_same_conversation(cad_ui
         first_model = page.js("return document.querySelector('[data-part=model-view]').innerText")
         _shot(page, "j8-model")
         # The follow-up, in the same conversation.
-        page.js(f"location.hash = '#session/{sid}'; await until(() => document.querySelector('[data-part=revise-hint]'), 60000); return 1")
-        hint = page.js("return document.querySelector('[data-part=revise-hint]').innerText")
-        _say(page, "Move the opening 10 mm towards the left end and increase the clearance to 0.3 mm.",
-             "document.body.innerText.includes('Move the opening and the pin')", timeout=180)
+        # (The conversation box now continues it with the Task Planner of the catalog; the
+        # earlier planner's revision is asked for on purpose through its own route.)
+        page.js(f"location.hash = '#session/{sid}';"
+                " await until(() => sessionData.get(view.id) && reviseTarget(sessionData.get(view.id)), 60000); return 1")
+        hint = page.js("return document.getElementById('hint').innerText")
+        _revise(page, "Move the opening 10 mm towards the left end and increase the clearance to 0.3 mm.",
+                "document.body.innerText.includes('Move the opening and the pin')", timeout=180)
         _shot(page, "j9-conversation")
         rev_id = page.js(f"""await until(() => (sidebarData.runs || []).some(r => r.session_id === {json.dumps(sid)} && r.run_id !== {json.dumps(run_id)}), 120000);
             return (sidebarData.runs || []).find(r => r.session_id === {json.dumps(sid)} && r.run_id !== {json.dumps(run_id)}).run_id""", timeout=150)
@@ -320,7 +342,8 @@ def test_j8_j9_j12_cad_from_chat_then_a_revision_in_the_same_conversation(cad_ui
     views = [json.loads(p.read_text()) for p in (run_dir / "loop").rglob("cad-views.json")]
     assert views and all(v["candidate"]["commit"] == commit for v in views), views
     assert any(c["path"].endswith(".png") for v in views for c in v["captures"])
-    assert "Your message asks for changes" in hint, hint
+    # The conversation box says the conversation goes on with the Task Planner.
+    assert "Task Planner" in hint, hint
     # J9: a revision run of the same lineage, from the reviewed candidate, the source edited.
     rev_dir = runs / rev_id
     start = next(e for e in _audit(rev_dir) if e.get("event") == "run_start")

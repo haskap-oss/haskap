@@ -1,0 +1,117 @@
+# adapters/browser_use_adapter/manifest.yaml
+# browser-use: a browser agent that does a task on websites by writing Python against the
+# browser's DevTools Protocol in a persistent REPL, on Pydantic AI. Here its browser is the
+# pinned Chrome Headless Shell in a jail of its own, which it reaches only through Haskap's
+# browser relay (harness.runtime.browser_relay): every page it opens is checked, counted and
+# recorded, and logins, payments and purchases stop for the person's approval.
+schema: 1
+id: browser-use
+name: browser-use
+summary: >-
+  The open-source browser agent: give it a task and its model does it in a real, headless
+  browser by writing Python in a persistent REPL (browser-harness helpers and raw Chrome
+  DevTools Protocol), reading pages, clicking, typing and filling forms, and answers with
+  what it found or did.
+outcome: Do this on a website for me
+kind: own-client
+upstream:
+  repo: https://github.com/browser-use/browser-use
+  commit: e717df1839a2d7368b108de6694f01e9c659b0de
+  tag: 1.0.5
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Gregor Zunic, Magnus Müller and the Browser Use contributors
+source:
+  path: upstream/browser-use
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Run from the read-only upstream copy (its library, by the adapter's shim); nothing is
+  # built. Its dependencies are exactly the ten its pyproject.toml pins, with what they need:
+  # 59 wheels, every one hash-pinned (requirements.in says how they were compiled).
+  source_use: path
+  data:
+    # Chrome Headless Shell 156.0.8078.4: the same pinned build, URL and sha256 as the
+    # playwright-test, mermaid-cli and axe-core entries' (Linux x86-64); Haskap runs it in a
+    # jail of its own behind the browser relay (sandbox.browser).
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+entry_points:
+  - id: browse
+    summary: Does the task on the websites it names, in a headless browser, and answers with what it found or did.
+    argv: [python, -m, haskap_browser_use_run]
+    inputs:
+      # What to do on which website, optionally after a first line "steps: N" (its model
+      # turns, 25 by default).
+      - {name: task, kind: task}
+    outputs:
+      # Its answer: what it found or did.
+      - {name: answer, kind: document, glob: result.md}
+      # Its own record of the run: status, steps, usage, error, its judge's verdict.
+      - {name: record, kind: data, glob: run.json}
+      # What its browser downloaded (handed on by the run from the browser's own folder).
+      - {name: downloads, kind: data, glob: "downloads/*", required: false}
+    timeout_s: 1800
+models:
+  # Its OpenAI-compatible client (ChatOpenAI with a base_url: Chat Completions) at the proxy
+  # on every connection, re-hosted on the plans; for an Anthropic model on an API key,
+  # Pydantic AI's Anthropic model at the proxy (the runner chooses).
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  # Its jail reaches only the model proxy and the browser relay; the browser reaches the web
+  # through its own way out (public addresses only, ports 80 and 443), never the entry.
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: none
+  # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay).
+  needs: [browser]
+  browser: browser/chrome-headless-shell
+compute:
+  local: true
+  remote: true
+  # Its pinned Chrome Headless Shell is a Linux x86-64 build, so it runs only there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # The Python its model writes runs in its own REPL worker, so no hook can check a cell
+  # before it runs: it runs unchecked inside the sandbox. Every program it (or a cell) starts
+  # is checked at the kernel before it runs, and a refused one fails with "Operation not
+  # permitted"; the jail has no network but the proxy and the relay.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "Acts on public websites: reads pages, clicks, types and fills forms in a headless browser. Every page it opens must be at a public address, counts against the run's page-visit limit and is recorded."
+    - "A login, a payment or a purchase is stopped before it happens and waits for your approval, every time, whatever your approval mode."
+    - "Runs the Python its model writes, unchecked inside the sandbox; every program a cell starts is checked at the kernel first. The browser runs in a jail of its own, reached only through Haskap's relay."
+tests:
+  offline: [tests/entries/test_browser_relay.py, tests/entries/test_browser_use_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: browse, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), re-hosted (one page, 4 agent turns and its judge), 2026-11-15"}
+  - {entry_point: browse, model: chatgpt/gpt-6-luna, requests: [3, 3], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), re-hosted (one page's title, 2 agent turns and its judge), 2026-11-15"}

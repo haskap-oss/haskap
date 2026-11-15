@@ -1,0 +1,7 @@
+{
+  "name": "haskap-lighthouse-ci-entry",
+  "private": true,
+  "dependencies": {
+    "@lhci/cli": "0.16.1"
+  }
+}

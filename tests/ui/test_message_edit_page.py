@@ -12,6 +12,13 @@
 # menu with Edit message. In the editor: the bubble's width, Enter for a new line, Escape cancels,
 # Ctrl+Enter saves; the stopped turn's error card goes once the edited turn starts.
 # HASKAP_TEST_SHOTS names a directory for screenshots (message-edit/).
+# The earlier Task Planner no longer answers: an edit in one of its conversations goes to the Task
+# Planner of the catalog (its client the stand-in of tests/support/planner_standin.py), which
+# continues the conversation from before the edited message, given what was said up to it; the
+# earlier conversation, its turns and its ledger stay as they were, and its planner takes no turn.
+# Its conversations are made and stopped on purpose through its own routes
+# (tests/support/earlier_planner.py). The earlier planner's own edit route (a late answer of a
+# turn it superseded) is checked on that route directly.
 
 from __future__ import annotations
 
@@ -25,8 +32,9 @@ from harness.decide import spec_session
 from harness.runtime import confine
 from harness.subscription import planning_requests
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.support import earlier_planner, planner_standin
 from tests.support.shots import shots_folder
-from tests.ui.test_ui_conversation import TYPE, _signed_in
+from tests.ui.test_ui_conversation import _signed_in
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here"),
@@ -85,6 +93,25 @@ def _shot(page, name: str) -> None:
         page.shot(SHOTS / name)
 
 
+# Counts the Task Planner conversations started (harness.haskap_agents.planner.create), holding
+# each at `gate` before it is made when hold. Returns: (calls, gate).
+def _counted_starts(monkeypatch, hold: bool = False):
+    from harness.haskap_agents import planner
+
+    real, calls, gate = planner.create, [], threading.Event()
+    if not hold:
+        gate.set()
+
+    # Records the request and what it continues, waits at the gate (60 s at most), then makes it.
+    def counted(request, connection, **kw):
+        calls.append({"text": request, "continues": kw.get("continues")})
+        gate.wait(60)
+        return real(request, connection, **kw)
+
+    monkeypatch.setattr(planner, "create", counted)
+    return calls, gate
+
+
 # Counts the server's edit requests, optionally holding each at `gate` before it is handled.
 # Returns: (calls, gate).
 def _counted_edits(journey, monkeypatch, hold: bool = False):
@@ -137,7 +164,7 @@ def _ledger(journey, sid) -> list[str]:
 # Task Planner holds after reading a file. Returns the session id.
 def _stopped_hey(page, journey) -> str:
     journey["spec_hold"].write_text("hold")
-    page.js(TYPE.format(text="'hey'") + " document.getElementById('send').click(); return 1")
+    earlier_planner.start(page, "hey")
     page.js("await until(() => location.hash.startsWith('#session/'), 20000);"
             " await until(() => document.getElementById('send').dataset.mode === 'stop', 30000);"
             " await until(() => (document.querySelector('.working-turn') || {}).textContent?.includes('Read src/paginate.py'), 60000);"
@@ -149,17 +176,20 @@ def _stopped_hey(page, journey) -> str:
     return sid
 
 
-# The interrupted "hey" edited in place and resent: the pencil (desktop) or the message menu
-# (phone) opens an editor at the bubble's width with "hey" in it; Escape cancels with the message
-# unchanged and focus back on the control; Enter makes a new line and sends nothing; Ctrl+Enter
-# saves. The message is replaced (no second one), the error card goes as the edited turn starts,
-# "Sent. Haskap is answering." shows, and the Task Planner takes exactly one new turn, for the
-# edit's operation, sent the new text and not "hey". The ledger keeps every earlier line.
+# The interrupted "hey" edited in place: the pencil (desktop) or the message menu (phone) opens an
+# editor at the bubble's width with "hey" in it, saying the edit goes to the Task Planner; Escape
+# cancels with the message unchanged and focus back on the control; Enter makes a new line and
+# sends nothing; Ctrl+Enter sends. The Task Planner's conversation opens, continuing the earlier
+# one from before "hey" (nothing was said before it) with the new text, sent once; the earlier
+# conversation is unchanged: no edit, no new turn of its planner, its ledger as it was.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_a_stopped_hey_is_edited_in_place_and_resent_once(journey, tmp_path, monkeypatch, size):
+    from harness.haskap_agents import planner as new_planner
     from tests.support.browser import Page
 
     calls, _gate = _counted_edits(journey, monkeypatch)
+    starts, _g2 = _counted_starts(monkeypatch)
+    standin = planner_standin.install(monkeypatch, reply="Which page size do you use?")
     state = journey["state"]
     page = Page(tmp_path / "chrome", *SIZES[size])
     try:
@@ -194,6 +224,8 @@ def test_a_stopped_hey_is_edited_in_place_and_resent_once(journey, tmp_path, mon
                       " const t = document.getElementById('edit-message-text'), r = t.getBoundingClientRect();"
                       " return {value: t.value, width: r.width, body: before.width, height: r.height,"
                       "  focused: document.activeElement === t, save: document.getElementById('edit-save').disabled,"
+                      "  label: document.getElementById('edit-save').textContent,"
+                      "  goes: (document.querySelector('[data-part=edit-goes-to-planner]') || {}).textContent || '',"
                       "  name: document.querySelector('label[for=edit-message-text]').textContent}")
         _shot(page, f"edit-2-edit-mode-{size}.png")
         # Escape: the message as it was, focus back on its control.
@@ -213,14 +245,18 @@ def test_a_stopped_hey_is_edited_in_place_and_resent_once(journey, tmp_path, mon
         newline = page.js("return document.getElementById('edit-message-text').value")
         page.js("const t = document.getElementById('edit-message-text'); t.value = " + json.dumps(NEW)
                 + "; t.dispatchEvent(new Event('input')); return 1")
-        assert calls == []
+        assert calls == [] and starts == []
         _key(page, "Enter", modifiers=2)
-        page.js("await until(() => !document.getElementById('edit-message-text'), 30000);"
-                " await until(() => document.querySelector('[data-part=edit-sent]'), 10000); return 1")
-        saved = page.js(SEEN)
+        page.js("await until(() => location.hash.startsWith('#planner/planner-'), 30000);"
+                " await until(() => document.querySelector('[data-part=np-messages] .np-msg[data-who=planner]'), 60000); return 1")
+        cid = page.js("return location.hash.split('/')[1]")
+        saved = page.js("""return {mine: [...document.querySelectorAll('[data-part=np-messages] .np-msg[data-who=person]')]
+              .map(x => x.querySelector('.np-who').nextSibling.textContent.trim()),
+            continues: (document.querySelector('[data-part=np-continues] a') || {}).getAttribute?.('href') || ''}""")
         _shot(page, f"edit-3-sent-{size}.png")
-        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 90000);"
-                " await until(() => document.getElementById('send').dataset.mode === 'send', 30000); return 1")
+        # The earlier conversation, opened again: as it was, and it says where it goes on.
+        page.js(f"location.hash = '#session/{sid}';"
+                " await until(() => document.getElementById('continued-in'), 30000); return 1")
         answered = page.js(SEEN)
         assert not page.errors, page.errors
         _settled(journey, sid)
@@ -236,95 +272,87 @@ def test_a_stopped_hey_is_edited_in_place_and_resent_once(journey, tmp_path, mon
         assert idle["pencil"] is None and idle["more"] is True and idle["moreName"] == "Message actions", idle
         assert menu == ["Edit message", "Message"], menu
     assert box["value"] == "hey" and box["focused"] is True and box["save"] is True, box
+    assert box["label"] == "Send to the Task Planner" and "continues this conversation" in box["goes"], box
     assert abs(box["width"] - box["body"]) <= 2, box
     assert box["name"] == "Edit your message", box
     assert cancelled["texts"] == ["hey"] and not cancelled["editing"], cancelled
     assert cancelled["focus"] == ("edit-message" if size == "desktop" else "message-actions"), cancelled
     assert newline == "Pagination drops\nthe last partial page.", newline
-    assert len(calls) == 1 and calls[0]["text"] == NEW, calls
-    assert saved["texts"] == [NEW] and saved["failed"] is False and saved["working"] is True, saved
-    assert saved["sent"] == "Sent. Haskap is answering." and saved["edited"] is True, saved
-    assert answered["texts"] == [NEW] and answered["failed"] is False, answered
-    # The server's record: one message, revision 2, the stopped turn kept with the edit.
+    # Sent once, to the Task Planner, continuing from before "hey": nothing of "hey" reached it.
+    assert calls == [] and len(starts) == 1 and starts[0]["text"] == NEW, starts
+    assert starts[0]["continues"]["session"] == sid
+    assert "hey" not in starts[0]["continues"]["transcript"], starts[0]["continues"]
+    assert len(standin.texts) == 1 and NEW in standin.texts[0] and "] hey" not in standin.texts[0]
+    assert saved["mine"] == [NEW] and saved["continues"] == f"#session/{sid}", saved
+    assert new_planner.continuation_of(sid) == cid
+    # The earlier conversation as it was: "hey", stopped, no edit, no new turn of its planner.
+    assert answered["texts"] == ["hey"] and answered["failed"] is True, answered
     s = spec_session.load(state.tickets_root, sid)
-    assert [t.text for t in s.turns if t.who == "human"] == [NEW]
-    assert s.turns[0].rev == 2 and s.edits[0]["previous"]["text"] == "hey"
-    assert s.edits[0]["operation"]["id"] == stopped["turn"]["id"]
-    assert s.edits[0]["operation"]["failure"] == "stopped"
-    assert s.operation["kind"] == "edit" and s.operation["state"] == "completed"
-    assert s.operation["id"] == s.edits[0]["operation"]["superseded_by"]
-    # One new Task Planner turn, sent the new text, not "hey".
-    runs = _planner_runs(journey, sid)
-    assert len(runs) == len(runs_before) + 1 == 2, runs
-    with open(runs[-1] / "audit.jsonl", encoding="utf-8") as fh:
-        assert json.loads(fh.readline())["objective"] == NEW
-    sent = _sent(runs[-1])
-    assert "Pagination drops the last partial page" in sent
-    assert "HUMAN (opening request): hey" not in sent
-    # Its requests are counted in the same ledger, and nothing earlier was removed.
-    after = _ledger(journey, sid)
-    assert after[:len(ledger_before)] == ledger_before and len(after) > len(ledger_before)
+    assert [t.text for t in s.turns if t.who == "human"] == ["hey"] and not s.edits
+    assert s.operation["id"] == stopped["turn"]["id"]
+    assert len(_planner_runs(journey, sid)) == len(runs_before) == 1
+    assert _ledger(journey, sid) == ledger_before
     assert planning_requests.usage(state.tickets_root, sid)["used"] > 0
 
 
-# The latest message already answered with a ready task (no run started from it): after the edit
-# the old answer and the task are gone from the page at once and the edited message's turn shows
-# its progress; the earlier question stays. The server withdrew the task (a run can no longer
-# start from it) and the one new turn was sent the new text, not the old one or its answer.
-def test_an_answered_message_with_a_ready_task_is_edited_and_its_answer_goes(journey, tmp_path):
+# The latest message already answered with a ready task (no run started from it), edited: the
+# Task Planner continues the conversation from before that message, given the first message and
+# the earlier planner's question, not the edited message or the task it led to. The earlier
+# conversation keeps its task (nothing withdrawn) and its planner takes no turn.
+def test_an_answered_message_with_a_ready_task_is_edited_and_its_answer_goes(journey, tmp_path,
+                                                                            monkeypatch):
     from tests.support.browser import Page
 
     state = journey["state"]
+    standin = planner_standin.install(monkeypatch)
     page = Page(tmp_path / "chrome", *SIZES["desktop"])
     try:
         _signed_in(page, journey)
-        page.js(TYPE.format(text=json.dumps(NEW)) + " document.getElementById('send').click();"
-                " await until(() => location.hash.startsWith('#session/'), 20000);"
+        earlier_planner.start(page, NEW)
+        page.js("await until(() => location.hash.startsWith('#session/'), 20000);"
                 " await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 90000);"
-                " await until(() => document.getElementById('send').dataset.mode === 'send', 30000); return 1")
+                " await until(() => !(sessionData.get(view.id) || {}).in_flight, 30000); return 1")
         sid = page.js("return location.hash.split('/')[1]")
         _settled(journey, sid)
-        page.js(TYPE.format(text="'No pages; raise ValueError.'") + " document.getElementById('send').click();"
-                " await until(() => [...document.querySelectorAll('[data-part=message][data-who=agent] .txt')]"
+        earlier_planner.say(page, sid, "No pages; raise ValueError.")
+        page.js("await until(() => [...document.querySelectorAll('[data-part=message][data-who=agent] .txt')]"
                 "   .some(x => x.textContent.includes('Ticket ready.')), 90000); return 1")
         _settled(journey, sid)
         ready = spec_session.load(state.tickets_root, sid)
         assert ready.status == "ready" and ready.ticket_path, ready.status
         task = ready.ticket_path
         runs_before = _planner_runs(journey, sid)
+        starts, _gate = _counted_starts(monkeypatch)
+        standin.holding.set()
         page.js("await until(() => document.getElementById('edit-message'), 20000);"
                 " document.getElementById('edit-message').click();"
                 " await until(() => document.getElementById('edit-message-text'), 5000); return 1")
-        journey["spec_hold"].write_text("hold")
         page.js("const t = document.getElementById('edit-message-text'); t.value = 'Empty lists: one page.';"
                 " t.dispatchEvent(new Event('input')); document.getElementById('edit-save').click();"
-                " await until(() => !document.getElementById('edit-message-text'), 30000);"
-                " await until(() => document.querySelector('.working-turn'), 30000); return 1")
-        during = page.js("return {agent: [...document.querySelectorAll('[data-part=message][data-who=agent]:not([data-state=working]) .txt')].map(x => x.textContent),"
-                         " mine: [...document.querySelectorAll('[data-part=message][data-who=person] .txt')].map(x => x.textContent),"
-                         " working: !!document.querySelector('.working-turn'), thread: document.getElementById('thread').innerText}")
-        _shot(page, "edit-5-answered-task-superseded-desktop.png")
-        journey["spec_hold"].unlink()
+                " await until(() => location.hash.startsWith('#planner/planner-'), 30000);"
+                " await until(() => document.getElementById('send').dataset.mode === 'stop', 30000); return 1")
+        during = page.js("return {mine: [...document.querySelectorAll('[data-part=np-messages] .np-msg[data-who=person]')]"
+                         "  .map(x => x.querySelector('.np-who').nextSibling.textContent.trim()),"
+                         " thread: document.getElementById('thread').innerText}")
+        _shot(page, "edit-5-answered-task-continued-desktop.png")
+        standin.holding.clear()
         page.js("await until(() => document.getElementById('send').dataset.mode === 'send', 90000); return 1")
-        _settled(journey, sid)
         assert not page.errors, page.errors
     finally:
         page.close()
         journey["spec_hold"].unlink(missing_ok=True)
-    assert during["mine"] == [NEW, "Empty lists: one page."] and during["working"] is True, during
-    assert not any("Ticket ready." in a for a in during["agent"]), during
-    assert len(during["agent"]) == 1 and "Two cases it leaves open" in during["agent"][0], during
+    assert during["mine"] == ["Empty lists: one page."] and "Continues" in during["thread"], during
+    [start] = starts
+    before = start["continues"]["transcript"]
+    assert NEW in before and "Two cases it leaves open" in before, before
+    assert "No pages; raise ValueError." not in before and "Ticket ready." not in before, before
+    sent = standin.texts[0]
+    assert sent.endswith("Empty lists: one page.") and "No pages; raise ValueError" not in sent
+    # The earlier conversation keeps its task; its planner took no turn.
     s = spec_session.load(state.tickets_root, sid)
-    [edit] = s.edits
-    assert edit["previous"]["text"] == "No pages; raise ValueError."
-    assert [t["text"] for t in edit["superseded"]] == ["Ticket ready."]
-    assert edit["withdrawn_task"]["path"] == task and s.ticket_versions[-1]["withdrawn"] == "message_edited"
-    assert state.start_run(ticket_path=task)["kind"] == "task_superseded"
-    runs = _planner_runs(journey, sid)
-    assert len(runs) == len(runs_before) + 1, runs
-    sent = _sent(runs[-1])
-    assert "Empty lists: one page." in sent and "No pages; raise ValueError" not in sent
-    assert "Ticket ready." not in sent
+    assert not s.edits and s.ticket_path == task and s.status == "ready"
+    assert [t.text for t in s.turns if t.who == "human"][-1] == "No pages; raise ValueError."
+    assert len(_planner_runs(journey, sid)) == len(runs_before)
 
 
 # Edit while the Task Planner is still answering, with its answer arriving after the edit (its
@@ -381,46 +409,29 @@ def test_a_late_answer_of_a_superseded_turn_never_lands(journey, monkeypatch):
     assert planning_requests.usage(state.tickets_root, sid)["used"] >= 2
 
 
-# Two tabs: this page's editor is open while another tab saves an edit first. Saving here is
-# refused in words, with the current message offered; nothing of this tab's text is saved and no
-# second turn starts. A reload during a save shows the saved edit and its one turn.
-def test_a_stale_tab_gets_a_conflict_and_a_reload_during_save_shows_the_one_edit(
+# An edit sent while the page reloads is one Task Planner conversation: the save is held at the
+# server, the page reloads, the save goes on; the page then shows the earlier conversation as it
+# was, saying where it goes on, and the Task Planner was asked once.
+def test_an_edit_sent_during_a_reload_is_one_task_planner_conversation(
         journey, tmp_path, monkeypatch):
+    from harness.haskap_agents import planner as new_planner
     from tests.support.browser import Page
 
     state = journey["state"]
+    standin = planner_standin.install(monkeypatch)
     page = Page(tmp_path / "chrome", *SIZES["desktop"])
     try:
         _signed_in(page, journey)
         sid = _stopped_hey(page, journey)
         journey["spec_hold"].unlink()
-        view = state.session_view(spec_session.load(state.tickets_root, sid))
+        starts, gate = _counted_starts(monkeypatch, hold=True)
         page.js("await until(() => document.getElementById('edit-message'), 20000);"
                 " document.getElementById('edit-message').click();"
                 " await until(() => document.getElementById('edit-message-text'), 5000);"
-                " const t = document.getElementById('edit-message-text'); t.value = 'from this tab';"
-                " t.dispatchEvent(new Event('input')); return 1")
-        # The other tab saves first.
-        code, _ = state.edit_message(sid, {"message_id": view["edit"]["message_id"], "revision": 1,
-                                           "turn": view["turn"]["id"], "text": "from the other tab",
-                                           "attachments": []}, "req-other-tab-01")
-        assert code == 202
-        page.js("document.getElementById('edit-save').click();"
-                " await until(() => document.querySelector('[data-part=edit-note] [data-kind=conflict]'), 15000); return 1")
-        conflict = page.js("return {said: document.querySelector('[data-part=edit-note]').innerText,"
-                           " current: document.querySelector('[data-part=edit-current]').textContent,"
-                           " text: document.getElementById('edit-message-text').value}")
-        _shot(page, "edit-4-conflict-desktop.png")
-        page.js("document.getElementById('edit-use-current').click(); return 1")
-        adopted = page.js("return {text: document.getElementById('edit-message-text').value,"
-                          " save: document.getElementById('edit-save').disabled}")
-        # Now this tab edits the current version, and reloads while the save is held at the server.
-        calls, gate = _counted_edits(journey, monkeypatch, hold=True)
-        page.js("await until(() => document.getElementById('send').dataset.mode === 'send', 90000);"
-                " const t = document.getElementById('edit-message-text'); t.value = " + json.dumps(NEW)
-                + "; t.dispatchEvent(new Event('input')); document.getElementById('edit-save').click(); return 1")
+                f" const t = document.getElementById('edit-message-text'); t.value = {json.dumps(NEW)};"
+                " t.dispatchEvent(new Event('input')); document.getElementById('edit-save').click(); return 1")
         deadline = time.monotonic() + 15
-        while not calls:
+        while not starts:
             assert time.monotonic() < deadline
             time.sleep(0.05)
         page.js("window.__before_reload = 1; return 1")
@@ -435,22 +446,20 @@ def test_a_stale_tab_gets_a_conflict_and_a_reload_during_save_shows_the_one_edit
                 pass
             assert time.monotonic() < deadline, "the page did not load again"
             time.sleep(0.1)
-        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 90000);"
-                f" await until(() => [...document.querySelectorAll('[data-part=message][data-who=person] .txt')].map(x => x.textContent).join() === {json.dumps(NEW)}, 90000);"
-                " await until(() => document.getElementById('send').dataset.mode === 'send', 90000); return 1")
+        page.js("await until(() => document.getElementById('continued-in'), 60000); return 1")
         reloaded = page.js(SEEN)
         assert not page.errors, page.errors
-        _settled(journey, sid)
+        deadline = time.monotonic() + 30
+        while not standin.texts:
+            assert time.monotonic() < deadline, "the Task Planner was not asked"
+            time.sleep(0.1)
     finally:
         page.close()
         journey["spec_hold"].unlink(missing_ok=True)
-    assert "changed after you opened it" in conflict["said"] and "Your text is kept" in conflict["said"], conflict
-    assert conflict["current"] == "from the other tab" and conflict["text"] == "from this tab", conflict
-    assert adopted == {"text": "from the other tab", "save": True}, adopted
-    assert reloaded["texts"] == [NEW] and reloaded["edited"] is True, reloaded
+    assert reloaded["texts"] == ["hey"] and not reloaded["editing"], reloaded
+    assert len(starts) == 1 and len(standin.texts) == 1 and NEW in standin.texts[0]
+    assert [r["continues"] for r in new_planner.listing()] == [sid]
     s = spec_session.load(state.tickets_root, sid)
-    assert [e["previous"]["text"] for e in s.edits] == ["hey", "from the other tab"]
-    assert [t.text for t in s.turns if t.who == "human"] == [NEW] and s.turns[0].rev == 3
-    assert len(calls) == 1
-    # The stopped turn, the other tab's turn and this one: three Task Planner turns in all.
-    assert len(_planner_runs(journey, sid)) == 3
+    assert [t.text for t in s.turns if t.who == "human"] == ["hey"] and not s.edits
+    # Only the stopped turn: the earlier planner took no other.
+    assert len(_planner_runs(journey, sid)) == 1

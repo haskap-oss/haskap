@@ -118,7 +118,9 @@ def test_the_gate_and_the_scans_read_what_would_ship():
     import ast
 
     src = (ROOT / "harness/pipeline.py").read_text()
-    tree = ast.parse(src)
+    # The automated checks moved to harness/checks/candidate.py: read with it.
+    tree = ast.Module(body=[*ast.parse(src).body, *ast.parse(
+        (ROOT / "harness/checks/candidate.py").read_text()).body], type_ignores=[])
 
     evaluated = next(
         k.value for c in ast.walk(tree) if isinstance(c, ast.Call)

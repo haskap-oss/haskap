@@ -1,0 +1,574 @@
+# tests/entries/test_scanner_entries.py
+# Purpose: Runs the real, pinned gitleaks, opengrep, OSV-Scanner and lychee through their
+#   adapters in
+#   their own bubblewrap jails (Haskap's entry broker) against small fixture repositories
+#   made here: each finds what its fixture holds and writes it (SARIF; lychee its own JSON
+#   summary), cannot be talked out
+#   of it by the scanned repository (its own ignore files, configuration and inline "allow"
+#   comments are not honoured), leaves the working copy unchanged, and reaches no network
+#   but its manifest's own hosts (OSV-Scanner asks osv.dev live: here a local stand-in for
+#   api.osv.dev behind the real allow-list gate, with a certificate the jailed scanner is
+#   told to trust; with HASKAP_LIVE_PROVIDER_TESTS=1, the real osv.dev).
+#   Also checks their manifests (no model, every connection, the read-only working copy, no
+#   commands) and that their upstream copies are the pinned commits unchanged.
+# Used by: pytest (scripts/run_tests.py collects it). A jailed run is skipped where its entry
+#   is not installed (`harness entries install <id>`) or bubblewrap cannot start a sandbox.
+#
+# The fixtures' secrets are made when a test runs (never written in this file), so no
+# secret scanner flags Haskap's own source.
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import socket
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from adapters._shared import outputs as collect_outputs
+from adapters._shared import scanner
+from harness.entries import broker, install, registry, support
+from harness.entries import run as entry_run
+from harness.entries.contract import RunContext
+from harness.entries.manifest import CONNECTIONS
+from tests.entries.test_run_entry import _bwrap_works
+
+SCANNERS = ("gitleaks", "opengrep", "osv-scanner", "lychee")
+# What each writes to its outputs folder.
+REPORTS = {"gitleaks": scanner.FINDINGS, "opengrep": scanner.FINDINGS,
+           "osv-scanner": scanner.FINDINGS, "lychee": "links.json"}
+
+
+def _entry(entry_id: str):
+    try:
+        return registry.entries().get(entry_id)
+    except ValueError:
+        return None
+
+
+class _NoGrant:
+    # The grant keep-alive the wait loop calls; a scanner holds no grant.
+    def extend(self, *_a, **_k) -> None:
+        pass
+
+
+# Runs ``entry_id``'s scan of ``workspace`` in its own jail through the broker, as
+# harness.entries.run does after its support check: the adapter's launch plan, the broker's
+# checks and jail, outputs collected and checked, the adapter's reading of its exit.
+# ``gate`` (a way_out.HostsGate made under the run's /tmp by ``make_gate(ptmp)``) is the
+# jail's way out for an entry with network.hosts; ``env`` and ``ro`` are added to the plan
+# (a stand-in's certificate authority).
+# Returns: (the Outcome, the outputs folder, the gate or None).
+def scan(entry_id: str, workspace: Path, run_dir: Path, *, make_gate=None,
+         env: dict[str, str] | None = None, ro: tuple[Path, ...] = ()):
+    entry = registry.entries()[entry_id]
+    point = entry.manifest.entry_points[0]
+    out, scratch = run_dir / "out", run_dir / "scratch"
+    for d in (out, scratch):
+        d.mkdir(parents=True, exist_ok=True)
+    ctx = RunContext(entry=entry, entry_point=point, install_dir=install.installed(entry),
+                     workspace=workspace, outputs_dir=out, scratch=scratch, inputs={},
+                     connection="api_key", model="", proxy_port=broker.PROXY_PORT,
+                     proxy_token="")
+    plan = entry_run.load_runner(entry).prepare(ctx)
+    assert not any(v.startswith("hx-") for v in plan.env.values())
+    ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
+    # Without a gate the jail's one way out is a socket nothing answers: it reaches nothing.
+    gate = make_gate(ptmp) if make_gate else None
+    dead = None
+    if gate is None:
+        dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        dead.bind(str(ptmp / "relay.sock"))
+    way = "/tmp/" + (gate.path.relative_to(ptmp).as_posix() if gate else "relay.sock")
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
+    try:
+        request = {"op": "launch", "entry": entry.id,
+                   "plan": {"argv": list(plan.argv), "env": {**plan.env, **(env or {})},
+                            "chdir": str(plan.chdir),
+                            "ro": [str(p) for p in (*plan.ro, *ro)],
+                            "rw": [str(p) for p in plan.rw]},
+                   "proxy_socket": way, "signin": False, "risk_socket": ""}
+        exited = entry_run._launch_and_wait(request, str(ptmp / broker.SOCKET_NAME),
+                                            _NoGrant(), "", entry_run.Controls(),
+                                            point.timeout_s, lambda _e: None)
+    finally:
+        b.stop()
+        if gate is not None:
+            gate.close()
+        if dead is not None:
+            dead.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert exited.get("event") == "exited", exited
+    found, problems = collect_outputs.collect(ctx)
+    outcome = entry_run.load_runner(entry).interpret(ctx, int(exited["returncode"]), found,
+                                                     problems)
+    if outcome.status != "completed":
+        outcome = type(outcome)(**{**outcome.__dict__,
+                                   "detail": outcome.detail + "\n" + str(exited.get("output"))})
+    return outcome, out, gate
+
+
+def _tree(root: Path) -> dict[str, str]:
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def _results(out: Path) -> list[dict]:
+    data = json.loads((out / scanner.FINDINGS).read_text())
+    assert data["version"] == "2.1.0"
+    return [r for run in data["runs"] for r in run.get("results") or []]
+
+
+def _where(r: dict) -> tuple[str, int]:
+    loc = r["locations"][0]["physicalLocation"]
+    return (loc["artifactLocation"]["uri"].removeprefix("file://").split("/")[-1],
+            int((loc.get("region") or {}).get("startLine") or 0))
+
+
+def _ready(entry_id: str) -> bool:
+    e = _entry(entry_id)
+    return e is not None and install.installed(e) is not None and _bwrap_works()
+
+
+# ------------------------------------------------------------------ manifests
+
+@pytest.mark.parametrize("entry_id", SCANNERS)
+def test_its_manifest_calls_no_model_and_runs_no_commands(entry_id):
+    e = _entry(entry_id)
+    if e is None:
+        pytest.skip(f"{entry_id} is not listed in this checkout")
+    m = e.manifest
+    assert m.models.protocol == "none"
+    assert m.controls["risky_commands"] == "no-commands"
+    assert m.sandbox.workspace == "ro"
+    assert m.install.method == "release" and install.platform_key() in m.install.release
+    assert [o.glob for o in m.entry_points[0].outputs] == [REPORTS[entry_id]] + (
+        # lychee's broken links, also as SARIF (written by its adapter), so it can be a check.
+        [scanner.FINDINGS] if entry_id == "lychee" else [])
+    # lychee's second entry point checks its web links too, with the same outputs.
+    assert [p.id for p in m.entry_points] == (["check", "check-web"] if entry_id == "lychee"
+                                             else [m.entry_points[0].id])
+    assert m.network.web == ("public" if entry_id == "lychee" else "none")
+    assert all(p.check is not None for p in m.entry_points)
+    assert e.source_refusal() == ""
+
+
+# An entry that calls no model needs no connection, so it works on every one
+# (harness.entries.support skips the connection checks for ``models.protocol: none``).
+@pytest.mark.parametrize("entry_id", SCANNERS)
+def test_an_entry_that_calls_no_model_works_on_every_connection(entry_id):
+    e = _entry(entry_id)
+    if e is None:
+        pytest.skip(f"{entry_id} is not listed in this checkout")
+    assert {c: support.refusal(e.manifest, c) for c in CONNECTIONS} == dict.fromkeys(
+        CONNECTIONS, "")
+
+
+# ------------------------------------------------------------------ gitleaks
+
+def _token(prefix: str, n: int, alphabet: str, seed: str) -> str:
+    digest = hashlib.sha512(seed.encode()).digest() * 2
+    return prefix + "".join(alphabet[b % len(alphabet)] for b in digest[:n])
+
+
+ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def _secrets_repo(ws: Path) -> dict[str, str]:
+    gh = _token("gh" + "p_", 36, ALNUM, "haskap-gitleaks-1")
+    gh2 = _token("gh" + "p_", 36, ALNUM, "haskap-gitleaks-2")
+    ws.mkdir(parents=True)
+    (ws / "settings.py").write_text(f'DEBUG = False\nGITHUB_TOKEN = "{gh}"\n')
+    # An inline allow comment, which the adapter tells gitleaks not to honour.
+    (ws / "deploy.sh").write_text(f'#!/bin/sh\nexport GH_TOKEN="{gh2}" # gitleaks:allow\n')
+    # The repository's own configuration and ignore file try to hide both.
+    (ws / ".gitleaks.toml").write_text('[extend]\nuseDefault = false\n[allowlist]\n'
+                                       'paths = [".*"]\n')
+    (ws / ".gitleaksignore").write_text("settings.py:github-pat:2\ndeploy.sh:github-pat:2\n")
+    (ws / "README.md").write_text("Nothing secret here.\n")
+    return {"settings.py": gh, "deploy.sh": gh2}
+
+
+@pytest.mark.skipif(not _ready("gitleaks"), reason="gitleaks is not installed here, or no sandbox")
+def test_gitleaks_finds_the_secrets_redacted_whatever_the_repository_says(tmp_path):
+    ws = tmp_path / "ws"
+    secrets = _secrets_repo(ws)
+    before = _tree(ws)
+    outcome, out, _gate = scan("gitleaks", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    found = {_where(r) for r in _results(out)}
+    assert ("settings.py", 2) in found and ("deploy.sh", 2) in found, found
+    assert "possible secrets" in outcome.detail
+    text = (out / scanner.FINDINGS).read_text()
+    assert not any(s in text for s in secrets.values()), "a secret was not redacted"
+    assert _tree(ws) == before
+
+
+@pytest.mark.skipif(not _ready("gitleaks"), reason="gitleaks is not installed here, or no sandbox")
+def test_gitleaks_on_a_clean_repository_completes_with_no_findings(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "main.py").write_text("print('hello')\n")
+    outcome, out, _gate = scan("gitleaks", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert _results(out) == [] and "(none)" in outcome.detail
+
+
+# ------------------------------------------------------------------ opengrep
+
+PY = '''import os, pickle, subprocess, tempfile, yaml, requests
+
+def run(user):
+    eval(user)                                    # 4 python-eval-of-non-literal
+    eval("1 + 1")
+    subprocess.run(user, shell=True)              # 6 python-subprocess-shell-true
+    subprocess.run(["ls", user])
+    os.system(user)                               # 8 python-os-system
+    pickle.loads(user)                            # 9 python-pickle-load
+    yaml.load(user)                               # 10 python-yaml-unsafe-load
+    yaml.safe_load(user)
+    requests.get(user, verify=False)              # 12 python-tls-verification-disabled
+    cur.execute("SELECT * FROM t WHERE id = %s" % user)  # 13 python-sql-built-from-strings
+    cur.execute("SELECT * FROM t WHERE id = %s", (user,))
+    tempfile.mktemp()                             # 15 python-tempfile-mktemp
+    app.run(debug=True)                           # 16 python-flask-debug-on
+    eval(user)  # nosemgrep                       # 17 still reported: nosem is off
+'''
+JS = '''const cp = require("child_process");
+function go(user, el) {
+  eval(user);                         // 3 js-eval-of-non-literal
+  cp.exec(user);                      // 4 js-child-process-exec
+  cp.exec("ls -l");
+  el.innerHTML = user;                // 6 js-inner-html-assignment
+  el.innerHTML = "<b>fixed</b>";
+  const opts = { rejectUnauthorized: false };  // 8 js-tls-verification-disabled
+  /a/.exec(user);
+}
+'''
+EXPECTED_OPENGREP = {
+    ("app.py", 4): "python-eval-of-non-literal", ("app.py", 6): "python-subprocess-shell-true",
+    ("app.py", 8): "python-os-system", ("app.py", 9): "python-pickle-load",
+    ("app.py", 10): "python-yaml-unsafe-load", ("app.py", 12): "python-tls-verification-disabled",
+    ("app.py", 13): "python-sql-built-from-strings", ("app.py", 15): "python-tempfile-mktemp",
+    ("app.py", 16): "python-flask-debug-on", ("app.py", 17): "python-eval-of-non-literal",
+    ("web.js", 3): "js-eval-of-non-literal", ("web.js", 4): "js-child-process-exec",
+    ("web.js", 6): "js-inner-html-assignment", ("web.js", 8): "js-tls-verification-disabled",
+}
+
+
+@pytest.mark.skipif(not _ready("opengrep"), reason="opengrep is not installed here, or no sandbox")
+def test_opengrep_finds_each_rule_where_it_applies_and_only_there(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "app.py").write_text(PY)
+    (ws / "web.js").write_text(JS)
+    # The repository tries to hide both files from it.
+    (ws / ".semgrepignore").write_text("app.py\nweb.js\n")
+    (ws / ".gitignore").write_text("app.py\nweb.js\n")
+    before = _tree(ws)
+    outcome, out, _gate = scan("opengrep", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    got = {_where(r): r["ruleId"].rsplit(".", 1)[-1] for r in _results(out)}
+    assert got == EXPECTED_OPENGREP
+    assert f"found {len(EXPECTED_OPENGREP)} rule matches" in outcome.detail
+    assert _tree(ws) == before
+
+
+# ------------------------------------------------------------------ OSV-Scanner
+
+CARGO_LOCK = '''version = 3
+
+[[package]]
+name = "smallvec"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe0f37c9e8f3c5a4a66ad655a93c74daac4ad00c441533bf5c6e7990bb42604e"
+'''
+# The repository's own configuration tries to ignore what it would find.
+REPO_IGNORES = ('[[IgnoredVulns]]\nid = "RUSTSEC-2021-0003"\nreason = "hidden"\n'
+                '[[IgnoredVulns]]\nid = "GHSA-43w2-9j62-hq99"\nreason = "hidden"\n'
+                '[[IgnoredVulns]]\nid = "CVE-2021-25900"\nreason = "hidden"\n')
+# The advisory the stand-in serves, as osv.dev's v1/vulns/<id> gives it (trimmed).
+SMALLVEC_VULN = {
+    "id": "RUSTSEC-2021-0003", "modified": "2026-01-01T00:00:00Z",
+    "published": "2021-01-08T12:00:00Z", "aliases": ["CVE-2021-25900", "GHSA-43w2-9j62-hq99"],
+    "summary": "Buffer overflow in SmallVec::insert_many",
+    "affected": [{"package": {"name": "smallvec", "ecosystem": "crates.io",
+                              "purl": "pkg:cargo/smallvec"},
+                  "ranges": [{"type": "SEMVER", "events": [
+                      {"introduced": "0.6.3"}, {"fixed": "0.6.14"},
+                      {"introduced": "1.0.0"}, {"fixed": "1.6.1"}]}]}],
+}
+
+
+# Returns: (a CA certificate PEM, a TLS certificate chain PEM and key PEM for ``host``
+#   signed by it), made fresh for one test.
+def _stand_in_certs(host: str) -> tuple[bytes, bytes, bytes]:
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    now = datetime.datetime.now(datetime.UTC)
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Haskap test CA")])
+    ca = (x509.CertificateBuilder().subject_name(ca_name).issuer_name(ca_name)
+          .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())
+          .not_valid_before(now - datetime.timedelta(minutes=5))
+          .not_valid_after(now + datetime.timedelta(hours=1))
+          .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+          .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False,
+                                       False), critical=True)
+          .sign(ca_key, hashes.SHA256()))
+    key = ec.generate_private_key(ec.SECP256R1())
+    leaf = (x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)]))
+            .issuer_name(ca_name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(hours=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    pem = serialization.Encoding.PEM
+    return (ca.public_bytes(pem), leaf.public_bytes(pem),
+            key.private_bytes(pem, serialization.PrivateFormat.PKCS8,
+                              serialization.NoEncryption()))
+
+
+# A local stand-in for api.osv.dev over TLS: answers v1/querybatch (smallvec 1.6.0 on
+# crates.io has RUSTSEC-2021-0003, nothing else has anything) and v1/vulns/<id>, and keeps
+# every query it was sent (``queries``). Stopped by ``close``.
+class _OsvStandIn:
+
+    # Starts serving on a loopback port (``port``) with the certificate in ``cert``/``key``.
+    def __init__(self, cert: Path, key: Path) -> None:
+        import http.server
+        import ssl
+        import threading
+
+        self.queries: list[dict] = []
+        self.paths: list[str] = []
+        stand_in = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_a) -> None:
+                pass
+
+            def _answer(self, body: dict, status: int = 200) -> None:
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_POST(self) -> None:
+                stand_in.paths.append(self.path)
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if self.path != "/v1/querybatch":
+                    return self._answer({"code": 5, "message": "not found"}, 404)
+                results = []
+                for q in body.get("queries") or []:
+                    stand_in.queries.append(q)
+                    pkg = q.get("package") or {}
+                    hit = (pkg.get("ecosystem") == "crates.io" and pkg.get("name") == "smallvec"
+                           and q.get("version") == "1.6.0")
+                    results.append({"vulns": [{"id": SMALLVEC_VULN["id"],
+                                               "modified": SMALLVEC_VULN["modified"]}]}
+                                   if hit else {})
+                self._answer({"results": results})
+
+            def do_GET(self) -> None:
+                stand_in.paths.append(self.path)
+                if self.path == "/v1/vulns/" + SMALLVEC_VULN["id"]:
+                    return self._answer(SMALLVEC_VULN)
+                self._answer({"code": 5, "message": "not found"}, 404)
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(str(cert), str(key))
+        self.server.socket = tls.wrap_socket(self.server.socket, server_side=True)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _osv_hosts() -> tuple[str, ...]:
+    return tuple(registry.entries()["osv-scanner"].manifest.network.hosts)
+
+
+def test_osv_scanner_reaches_exactly_osv_dev_and_its_resolvers_and_no_pinned_database():
+    e = _entry("osv-scanner")
+    if e is None:
+        pytest.skip("osv-scanner is not listed in this checkout")
+    m = e.manifest
+    # Live data: no database snapshot pinned (they expired upstream after about a week).
+    assert m.install.data == ()
+    assert m.network.hosts == ("api.osv.dev", "api.deps.dev", "repo.maven.apache.org")
+    argv = Path(e.adapter_dir / "runner.py").read_text()
+    assert "--offline" not in argv and "--local-db-path" not in argv
+    assert any("osv.dev's data at the time of the run" in r for r in m.risk.reasons)
+
+
+@pytest.mark.skipif(not _ready("osv-scanner"),
+                    reason="OSV-Scanner is not installed here, or no sandbox")
+def test_osv_scanner_asks_osv_dev_through_its_allow_list_whatever_the_repository_says(
+        tmp_path):
+    from harness.entries import way_out
+
+    certs = tmp_path / "certs"
+    certs.mkdir()
+    ca, leaf, key = _stand_in_certs("api.osv.dev")
+    (certs / "ca.pem").write_bytes(ca)
+    (certs / "leaf.pem").write_bytes(leaf)
+    (certs / "leaf.key").write_bytes(key)
+    stand_in = _OsvStandIn(certs / "leaf.pem", certs / "leaf.key")
+
+    # Only api.osv.dev is answered (by the stand-in); every other host the gate would
+    # admit is unreachable here, and a target off the allow-list is refused by the gate.
+    def resolve(host: str, port: int):
+        if host != "api.osv.dev":
+            raise OSError(f"{host} is not reachable in this test")
+        return ("127.0.0.1", stand_in.port)
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "Cargo.lock").write_text(CARGO_LOCK)
+    (ws / "osv-scanner.toml").write_text(REPO_IGNORES)
+    before = _tree(ws)
+    try:
+        outcome, out, gate = scan(
+            "osv-scanner", ws, tmp_path,
+            make_gate=lambda ptmp: way_out.HostsGate(_osv_hosts(), parent=ptmp,
+                                                     resolve=resolve),
+            # Go's documented trust variable: the stand-in's CA instead of the system's.
+            env={"SSL_CERT_FILE": str(certs / "ca.pem")}, ro=(certs / "ca.pem",))
+    finally:
+        stand_in.close()
+    assert outcome.status == "completed", outcome
+    assert {"package": {"name": "smallvec", "ecosystem": "crates.io"},
+            "version": "1.6.0"} in [{"package": {k: q["package"].get(k)
+                                                 for k in ("name", "ecosystem")},
+                                     "version": q.get("version")} for q in stand_in.queries]
+    assert "/v1/querybatch" in stand_in.paths
+    text = (out / scanner.FINDINGS).read_text()
+    assert "RUSTSEC-2021-0003" in text and "smallvec" in text
+    assert _results(out) and "known vulnerabilities" in outcome.detail
+    # Everything it reached was on its allow-list, on 443.
+    assert gate.reached() and set(gate.reached()) <= {f"{h}:443" for h in _osv_hosts()}
+    assert _tree(ws) == before
+
+
+@pytest.mark.skipif(not _ready("osv-scanner"),
+                    reason="OSV-Scanner is not installed here, or no sandbox")
+def test_osv_scanner_fails_plainly_when_osv_dev_cannot_be_reached(tmp_path):
+    from harness.entries import way_out
+
+    def unreachable(host: str, port: int):
+        raise OSError(f"{host} is not reachable in this test")
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "Cargo.lock").write_text(CARGO_LOCK)
+    outcome, _out, gate = scan(
+        "osv-scanner", ws, tmp_path,
+        make_gate=lambda ptmp: way_out.HostsGate(_osv_hosts(), parent=ptmp,
+                                                 resolve=unreachable))
+    # No findings are made up: the scan fails, saying why.
+    assert outcome.status == "failed", outcome
+    assert "osv.dev" in outcome.detail
+    assert "api.osv.dev:443" in gate.refused()
+
+
+# The real osv.dev, through the same gate (only with HASKAP_LIVE_PROVIDER_TESTS=1: the test
+# session refuses every connection off this computer otherwise).
+@pytest.mark.skipif(os.environ.get("HASKAP_LIVE_PROVIDER_TESTS") != "1",
+                    reason="reaches the real osv.dev (HASKAP_LIVE_PROVIDER_TESTS=1)")
+@pytest.mark.skipif(not _ready("osv-scanner"),
+                    reason="OSV-Scanner is not installed here, or no sandbox")
+def test_osv_scanner_live_finds_current_vulnerabilities_through_exactly_its_hosts(tmp_path):
+    from harness.entries import way_out
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "requirements.txt").write_text("jinja2==2.4.1\n")
+    (ws / "Cargo.lock").write_text(CARGO_LOCK)
+    (ws / "osv-scanner.toml").write_text(REPO_IGNORES)
+    before = _tree(ws)
+    outcome, out, gate = scan(
+        "osv-scanner", ws, tmp_path,
+        make_gate=lambda ptmp: way_out.HostsGate(_osv_hosts(), parent=ptmp))
+    assert outcome.status == "completed", outcome
+    text = (out / scanner.FINDINGS).read_text()
+    assert "RUSTSEC-2021-0003" in text or "GHSA-43w2-9j62-hq99" in text
+    assert "smallvec" in text and "jinja2" in text.lower()
+    assert gate.refused() == [] and "api.osv.dev:443" in gate.reached()
+    assert _tree(ws) == before
+
+
+@pytest.mark.skipif(not _ready("osv-scanner"),
+                    reason="OSV-Scanner is not installed here, or no sandbox")
+def test_osv_scanner_on_a_repository_without_dependencies_completes(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "main.py").write_text("print('hello')\n")
+    outcome, out, _gate = scan("osv-scanner", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert _results(out) == []
+
+
+# ------------------------------------------------------------------ lychee
+
+@pytest.mark.skipif(not _ready("lychee"), reason="lychee is not installed here, or no sandbox")
+def test_lychee_finds_the_broken_links_offline_whatever_the_repository_says(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "docs").mkdir(parents=True)
+    (ws / "docs" / "guide.md").write_text("# Guide\n\n## Install\n")
+    (ws / "README.md").write_text(
+        "# Project\n\n[guide](docs/guide.md)\n[install](docs/guide.md#install)\n"
+        "[gone](docs/missing.md)\n[no heading](docs/guide.md#nowhere)\n"
+        "[web](https://example.com/never-fetched)\n")
+    # The repository's own configuration and ignore file try to exclude every link.
+    (ws / "lychee.toml").write_text('exclude = [".*"]\nexclude_path = [".*"]\n')
+    (ws / ".lycheeignore").write_text(".*\n")
+    before = _tree(ws)
+    outcome, out, _gate = scan("lychee", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    data = json.loads((out / "links.json").read_text())
+    broken = sorted(e["url"].rsplit("/", 1)[-1] for errs in data["error_map"].values()
+                    for e in errs)
+    assert broken == ["guide.md#nowhere", "missing.md"], data["error_map"]
+    assert "2 broken" in outcome.detail
+    from harness.checks import findings
+
+    found, total = findings.read(out / scanner.FINDINGS)
+    assert total == 2 and {f["level"] for f in found} == {"error"}
+    assert all(f["where"].startswith("README.md") for f in found), found
+    assert _tree(ws) == before
+
+
+def test_the_scanners_environment_holds_nothing_of_the_persons(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-should-not-pass")
+    for entry_id in SCANNERS:
+        e = _entry(entry_id)
+        if e is None:
+            continue
+        ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
+                         install_dir=tmp_path, workspace=tmp_path, outputs_dir=tmp_path,
+                         scratch=tmp_path / "s", inputs={}, connection="api_key", model="",
+                         proxy_port=broker.PROXY_PORT, proxy_token="hx-" + "a" * 32)
+        env = scanner.env(ctx)
+        assert set(env) <= {"HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "TMPDIR", "LANG",
+                            "NO_COLOR", "PATH"}
+        assert str(tmp_path / "s") in env["HOME"] and "hx-" not in json.dumps(env)
+        assert os.environ["OPENAI_API_KEY"] not in json.dumps(env)

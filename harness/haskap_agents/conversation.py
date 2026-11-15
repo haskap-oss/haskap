@@ -1,0 +1,636 @@
+# harness/haskap_agents/conversation.py
+# Purpose: One conversation with one of Haskap's two own agents (the Task Planner or the
+#   Designer): a host agent's session on the chosen connection, given the agent's short
+#   skill file as its instructions and Haskap's MCP tools as its only tools. Keeps the
+#   conversation on disk (messages, questions, task and plan or workflow, guests and their
+#   verdict cards), runs one turn at a time, and checks every action the agent takes
+#   through its tools (harness.haskap_agents.tools) before it is recorded.
+# Used by: harness.haskap_agents.planner, harness.haskap_agents.designer,
+#   harness.haskap_agents.groupchat, tests/haskap_agents.
+#
+# A conversation's session stays open in this process between turns (``_LIVE``), so the
+# host agent keeps its own thread. After a restart, or a failed turn, the next turn opens a
+# new session and gives it the conversation so far as a transcript first. Only one speaker
+# at a time: a turn (the agent's, or a guest's in groupchat) holds the conversation's lock,
+# and another asked for meanwhile is refused (Busy), never queued.
+#
+# A turn that does not finish is kept as the conversation's "stop" (``_stop``), in the
+# person's words, with its text to retry (``retry``): a plan's usage limit (with the
+# provider's reset time when it gave one; while a recorded limit stands, nothing is sent),
+# the conversation's model requests (Settings, Execution's "Model requests per conversation";
+# each turn is bounded by what is left, and ``approve_more`` doubles it), the person's Stop
+# (``request_stop``: the runtime is interrupted, and its session ended if it does not stop),
+# a sign-in to renew, or any other failure. A finished turn clears it.
+#
+# On a connection that is not a plan (an API key, OpenRouter: harness.haskap_agents.gateway)
+# the conversation also keeps to a spending limit of its own (the planning ceiling, or the
+# larger one the person approved, ``approve_more``); at it a turn pauses before sending, as at
+# its model requests. A turn in progress is noted on the record (``pending``) before anything
+# is sent, so a turn a restart cut off is said as stopped, with its message to retry.
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import json
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+from harness.haskap_agents import hosting, tools
+
+SKILLS = Path(__file__).resolve().parent / "skills"
+# The most clarifying questions one conversation may ask (spec-kit's rule).
+MAX_QUESTIONS = 5
+# How long one turn may take.
+TURN_SECONDS = 900.0
+# How long a stopped turn's runtime has to end it before its session is ended.
+STOP_GRACE = 5.0
+# The transcript a new session is given: at most this many messages, and characters.
+HANDOFF_MESSAGES = 40
+HANDOFF_CHARS = 30_000
+_ID = re.compile(r"^[a-z]{1,10}-[0-9a-f]{16}$")
+
+
+# A conversation's request cannot be carried out (unknown id, failed turn, bad answer).
+class AgentError(RuntimeError):
+    pass
+
+
+# Someone is already speaking in the conversation.
+class Busy(AgentError):
+    pass
+
+
+# A turn that did not finish and is kept as the conversation's "stop" (a plan's usage limit,
+# the conversation's request allowance, the person's Stop, or a failure), to retry.
+class TurnStopped(AgentError):
+    pass
+
+
+# How each agent is named to the person.
+AGENT_NAMES = {"planner": "Task Planner", "designer": "Designer"}
+# The failure kinds (harness.subscription.classify) that are a plan's usage limit.
+LIMIT_KINDS = frozenset({"allowance_exhausted", "rate_limited", "rate_limit_unknown"})
+# The most "Approve the larger budget" raises a conversation's request allowance to, and its
+# spending limit through Haskap's proxy (USD).
+MOST_REQUESTS = 10000
+MOST_USD = 200.0
+
+
+# Returns: A skill file's text without its header comment(s).
+def skill(name: str) -> str:
+    text = (SKILLS / name).read_text(encoding="utf-8")
+    return re.sub(r"<!--.*?-->\s*", "", text, flags=re.DOTALL).strip() + "\n"
+
+
+# Returns: The folder conversations are kept in (``root`` when given).
+def store(root: Path | None = None) -> Path:
+    if root is not None:
+        return Path(root)
+    from harness.runtime import private_json
+
+    return private_json.config_dir() / "haskap-agents"
+
+
+def _now() -> float:
+    return round(time.time(), 3)
+
+
+# Process-wide: each conversation's lock, and its open session.
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_MU = threading.Lock()
+_LIVE: dict[str, Conversation] = {}
+# The person's Stop of a turn, by conversation: set while (or just before) its turn runs, and
+# dropped when the turn ends, so a Stop never reaches a later turn.
+_STOPS: dict[str, threading.Event] = {}
+_STOP_MU = threading.Lock()
+
+
+def _lock(cid: str) -> threading.Lock:
+    with _LOCKS_MU:
+        return _LOCKS.setdefault(cid, threading.Lock())
+
+
+# Asks the turn of conversation ``cid`` that runs now to stop: the runtime is interrupted and
+#   the turn ends as stopped, its message kept to retry. ``starting`` says the caller has asked
+#   for a turn that has not taken the conversation yet (it then stops before sending anything).
+# Returns: True when a turn was running or starting (the Stop is taken), else False.
+def request_stop(cid: str, *, starting: bool = False) -> bool:
+    with _STOP_MU:
+        if not (starting or _lock(cid).locked()):
+            return False
+        _STOPS.setdefault(cid, threading.Event()).set()
+        return True
+
+
+# Drops a Stop asked for a turn of ``cid`` that never ran (its start failed).
+def drop_stop(cid: str) -> None:
+    with _STOP_MU:
+        if not _lock(cid).locked():
+            _STOPS.pop(cid, None)
+
+
+# One conversation: its record (``doc``) and, while open, its session and tool server.
+class Conversation:
+    KIND = ""          # "planner" or "designer"
+    SKILL = ""         # its skill file
+    AGENT = ""         # how its messages are marked ("planner", "designer")
+
+    def __init__(self, doc: dict, root: Path | None = None):
+        self.doc = doc
+        self.root = store(root)
+        self.mu = threading.RLock()
+        self.session = None
+        self.server: tools.Server | None = None
+        self._this_turn: dict = {}
+
+    # ---- the record
+
+    @property
+    def id(self) -> str:
+        return self.doc["id"]
+
+    # Returns: A new conversation of this kind on ``connection``, saved.
+    # Errors: hosting.HostUnavailable when the connection cannot host the agent.
+    @classmethod
+    def new(cls, connection: str, root: Path | None = None, **fields) -> Conversation:
+        why = hosting.refusal(connection)
+        if why:
+            raise hosting.HostUnavailable(why)
+        doc = {"version": 1, "id": f"{cls.KIND}-{secrets.token_hex(8)}", "kind": cls.KIND,
+               "created": _now(), "updated": _now(), "connection": connection,
+               "host": hosting.host_of(connection), "state": "open", "messages": [],
+               "guests": [], "cards": [], "suggestions": [],
+               "usage": {"turns": 0, "input_tokens": 0, "output_tokens": 0}}
+        doc.update(fields)
+        conv = cls(doc, root)
+        conv.save()
+        return conv
+
+    # Writes the record (0600, atomically).
+    def save(self) -> None:
+        from harness.runtime import private_json
+
+        with self.mu:
+            self.doc["updated"] = _now()
+            private_json.write_json(self.root / f"{self.id}.json", self.doc)
+
+    # Returns: A copy of the record for a caller, with whether a turn is running now, its model
+    #   requests and, through Haskap's proxy, its spending. A turn noted as in progress that no
+    #   one is running (a restart cut it off) becomes the conversation's stop first.
+    def view(self) -> dict:
+        speaking = _lock(self.id).locked()
+        if not speaking:
+            self._cut_off()
+        with self.mu:
+            out = copy.deepcopy(self.doc)
+        out["speaking"] = speaking
+        out["live"] = self.session is not None
+        out["requests"] = {"used": self.requests_used(), "limit": self.request_allowance()}
+        if hosting.through_gateway(self.doc.get("connection") or ""):
+            from harness.haskap_agents import gateway
+
+            out["spending"] = {"usd": gateway.spending(self.place())["usd"],
+                               "limit": self.spend_allowance()}
+        return out
+
+    # The conversation's folder for a session through Haskap's proxy (its spending ledger, and
+    # each agent's Claude Code directory).
+    def place(self) -> Path:
+        return self.root / f"{self.id}.gateway"
+
+    # Returns: The conversation's spending limit through Haskap's proxy (USD): the larger one
+    #   the person approved, else the planning ceiling (gateway.planning_usd).
+    def spend_allowance(self) -> float:
+        got = self.doc.get("spend_limit")
+        if isinstance(got, int | float) and not isinstance(got, bool) and got > 0:
+            return float(got)
+        from harness.haskap_agents import gateway
+
+        return gateway.planning_usd()
+
+    # A turn noted as in progress (``pending``) while none runs: it was cut off (Haskap was
+    #   stopped or restarted while it ran). It becomes the conversation's stop, its message kept
+    #   to retry, and is said once.
+    def _cut_off(self) -> None:
+        with self.mu:
+            pending = self.doc.get("pending")
+            if not isinstance(pending, dict) or _lock(self.id).locked():
+                return
+            self.doc["pending"] = None
+            stop = self._stop("failed", sent=True,
+                              why="Haskap was stopped while it was answering")
+            self.doc["stop"] = {**stop, "prompt": str(pending.get("prompt") or ""),
+                                "images": list(pending.get("images") or [])}
+            self.add("haskap", stop["error"], stop="failed")
+        with contextlib.suppress(OSError):
+            self.save()
+
+    # Appends a message ``who`` said.
+    def add(self, who: str, text: str, **extra) -> dict:
+        msg = {"who": who, "text": str(text or ""), "at": _now(), **extra}
+        with self.mu:
+            self.doc["messages"].append(msg)
+        return msg
+
+    # ---- what the agent is told
+
+    # Returns: The tools this agent's session is offered (by subclass).
+    def specs(self) -> list[tools.Spec]:
+        raise NotImplementedError
+
+    # Returns: The connection kind entries are judged for (the conversation's own).
+    def connection_kind(self) -> str:
+        from harness.entries import support
+
+        return support.connection_of(hosting.split(self.doc["connection"])[0])
+
+    # Returns: What the agent holds now (its task and plan, or workflow), for a transcript.
+    def holding(self) -> str:
+        return ""
+
+    # Returns: The conversation so far, for a new session (the most recent part).
+    def transcript(self) -> str:
+        lines = []
+        for m in self.doc["messages"][-HANDOFF_MESSAGES:]:
+            who = m["who"]
+            if who == "guest" or m.get("stop"):
+                continue                 # only a guest's card reaches the agent; a stop is Haskap's
+            if who == "card":
+                lines.append(f"[Guest verdict] {m['text']}")
+            else:
+                label = {"person": "Person", "haskap": "Haskap"}.get(who, "You")
+                lines.append(f"[{label}] {m['text']}")
+        text = "\n\n".join(lines)[-HANDOFF_CHARS:]
+        hold = self.holding()
+        return ("This conversation was started earlier; here it is so far.\n\n" + text
+                + (f"\n\nWhat you proposed last:\n{hold}" if hold else "")
+                + "\n\n--- The conversation goes on ---\n\n")
+
+    # Returns: The verdict cards the agent has not been given yet, as text; marks them given.
+    def unseen_cards(self) -> str:
+        out = []
+        with self.mu:
+            for c in self.doc["cards"]:
+                if not c.get("given_to_agent"):
+                    c["given_to_agent"] = True
+                    out.append(card_text(c))
+        return "\n".join(f"[Guest verdict] {t}" for t in out)
+
+    # ---- one turn
+
+    def _open(self, opener) -> bool:
+        if self.session is not None:
+            return False
+        self.server = tools.Server(self.specs())
+        try:
+            self.session = hosting.open_session(self.doc["connection"], skill(self.SKILL),
+                                                self.server.path, opener, place=self.place(),
+                                                limit=self.spend_allowance(), agent=self.KIND)
+        except BaseException:
+            self.server.close()
+            self.server = None
+            raise
+        _LIVE[self.id] = self
+        return True
+
+    # Ends the session (the record stays).
+    def close(self) -> None:
+        s, srv, self.session, self.server = self.session, self.server, None, None
+        _LIVE.pop(self.id, None)
+        if srv is not None:
+            srv.close()
+        if s is not None:
+            with contextlib.suppress(Exception):   # closing never fails the conversation
+                s.close()
+
+    # Returns: How many model requests this conversation may make in all: Settings, Execution's
+    #   "Model requests per conversation" (the Task Planner's allowance, default 100), or the
+    #   larger budget the person approved for it.
+    def request_allowance(self) -> int:
+        got = self.doc.get("request_limit")
+        if isinstance(got, int) and not isinstance(got, bool) and got > 0:
+            return got
+        try:
+            from harness.runtime import request_settings
+
+            return int(request_settings.current().planning)
+        except Exception:  # noqa: BLE001 - unreadable settings: the documented default
+            return 100
+
+    # Returns: The model requests this conversation's turns made so far.
+    def requests_used(self) -> int:
+        return int((self.doc.get("usage") or {}).get("requests") or 0)
+
+    # Returns: Why a turn may not send now, as a stop (see _stop), or None: the person's Stop
+    #   came first, the plan's usage limit stands (nothing is sent to a plan that would refuse
+    #   it), or the conversation used its request allowance.
+    def _held(self, stopping: bool) -> dict | None:
+        if stopping:
+            return self._stop("stopped", sent=False)
+        held = hosting.limit_now(self.doc["connection"])
+        if held is not None:
+            st = held["limit"]
+            return self._stop("plan_limit", sent=False, route=held["route"],
+                              route_name=held["route_name"], reset_at=st.get("reset_at"),
+                              unknown_reset=bool(st.get("unknown_reset")))
+        if self.requests_used() >= self.request_allowance():
+            return self._stop("planning_requests", sent=False)
+        if hosting.through_gateway(self.doc["connection"]):
+            from harness.haskap_agents import gateway
+
+            if gateway.spending(self.place())["usd"] >= self.spend_allowance():
+                return self._stop("planning_spend", sent=False)
+        return None
+
+    # Returns: The stop a turn's failed result ``r`` makes (see _stop).
+    def _stop_of(self, r, stopping: bool) -> dict:
+        fail = (r.get("failure") or {}) if isinstance(r, dict) else {}
+        fail = fail if isinstance(fail, dict) else {"detail": str(fail)}
+        status = r.get("status") if isinstance(r, dict) else ""
+        if stopping or status == "interrupted":
+            return self._stop("stopped", sent=True)
+        kind = str(fail.get("kind") or "")
+        if kind in LIMIT_KINDS:
+            route = hosting.split(self.doc["connection"])[0]
+            from harness import providers
+
+            a = providers.adapter(route)
+            reset = fail.get("reset_at")
+            return self._stop("plan_limit", sent=True, route=route,
+                              route_name=a.name if a else route,
+                              reset_at=reset if isinstance(reset, int | float) else None,
+                              unknown_reset=not isinstance(reset, int | float))
+        if kind == "request_bound" and str(fail.get("code") or "") == "haskapRequestBound":
+            return self._stop("planning_requests", sent=True)
+        if str(fail.get("code") or "") == "haskapPlanningSpend":
+            return self._stop("planning_spend", sent=True)
+        if kind == "auth_expired":
+            route = hosting.split(self.doc["connection"])[0]
+            from harness import providers
+
+            a = providers.adapter(route)
+            return self._stop("plan_auth", sent=True, route=route,
+                              route_name=a.name if a else route,
+                              card=a.card if a else "")
+        why = (fail.get("detail") or fail.get("message") or fail.get("label") or "no detail")
+        return self._stop("failed", sent=True, why=str(why)[:600])
+
+    # Returns: A stop of ``kind`` in the person's words: {"kind", "error" (what happened, one
+    #   sentence), "recovery" (what to do), "sent" (whether the turn reached the provider), "at",
+    #   and the kind's own fields: route, route_name, reset_at, unknown_reset for a plan_limit;
+    #   used and limit for planning_requests; route, route_name, card for plan_auth}.
+    def _stop(self, kind: str, *, sent: bool, why: str = "", **fields) -> dict:
+        who = AGENT_NAMES.get(self.AGENT, self.AGENT)
+        # The plan as a sentence names it ("the ChatGPT plan", but "Kimi Code").
+        name = fields.get("route_name") or "plan"
+        the = "" if fields.get("route") == "kimi-code" else "the "
+        if kind == "plan_limit":
+            error = f"The {who} could not answer: {the}{name} has reached its usage limit."
+            recovery = ("Retry this saved message after the limit resets, or choose another "
+                        f"model for the {who} in Agent profiles."
+                        if not fields.get("unknown_reset") else
+                        f"{(the + name)[:1].upper()}{(the + name)[1:]} did not say when it "
+                        "resets. Choose Try again when you are ready: it allows one attempt, "
+                        "then retry this saved message.")
+        elif kind == "planning_requests":
+            used, limit = self.requests_used(), self.request_allowance()
+            fields.update(used=used, limit=limit, new_limit=min(limit * 2, MOST_REQUESTS))
+            error = (f"The {who} paused before sending: this conversation used {used} of its "
+                     f"{limit} model requests.")
+            recovery = (f"Approve the larger budget ({fields['new_limit']} requests in all, for "
+                        "this conversation only) to retry this saved message, or leave it "
+                        "stopped.")
+        elif kind == "planning_spend":
+            from harness.haskap_agents import gateway
+
+            limit = self.spend_allowance()
+            used = gateway.spending(self.place())["usd"]
+            fields.update(used_usd=round(used, 4), limit_usd=limit,
+                          new_limit_usd=min(limit * 2, MOST_USD))
+            error = (f"The {who} paused before sending: this conversation spent ${used:.2f} of "
+                     f"its ${limit:.2f} spending limit on the connection's key.")
+            recovery = (f"Approve the larger budget (${fields['new_limit_usd']:.2f} in all, for "
+                        "this conversation only) to retry this saved message, or leave it "
+                        "stopped.")
+        elif kind == "stopped":
+            error = f"You stopped the {who}’s turn before it answered."
+            recovery = "Your message is kept. Retry this saved message when you are ready."
+        elif kind == "plan_auth":
+            error = f"The {who} could not answer: {the}{name} needs to be signed in again."
+            recovery = f"Reconnect {the}{name} in Model providers, then retry this saved message."
+        else:
+            error = f"The {who}’s turn did not finish: {why or 'no detail'}"
+            recovery = "Retry this saved message."
+        if not sent and kind != "stopped":
+            recovery += " Nothing was sent."
+        return {"kind": kind, "error": error, "recovery": recovery, "sent": sent, "at": _now(),
+                **fields}
+
+    # Records ``stop`` on the conversation (with the turn's text, ``prompt``, to retry) and a
+    #   Haskap message saying it, closes the session when the turn reached it, and saves.
+    # Errors: TurnStopped, always, with the stop's words.
+    def _stopped(self, stop: dict, prompt: str, images: list[str] | None = None) -> None:
+        if stop["sent"]:
+            self.close()
+        with self.mu:
+            self.doc["pending"] = None
+            self.doc["stop"] = {**stop, "prompt": prompt, "images": list(images or [])}
+        self.add("haskap", stop["error"], stop=stop["kind"])
+        self.save()
+        raise TurnStopped(stop["error"])
+
+    # Runs one turn of the agent with ``text`` (what the person said, already recorded).
+    # Inputs: ``opener`` a session opener (broker.session's signature) or None.
+    # Returns: The view after the turn.
+    # Errors: Busy while another turn runs; TurnStopped (an AgentError) when the turn did not
+    #   finish or was not sent: kept as the conversation's "stop" with ``text`` to retry, and said
+    #   as a Haskap message; the next turn opens a new session.
+    def run(self, text: str, opener=None, images: list[str] | None = None) -> dict:
+        lock = _lock(self.id)
+        if not lock.acquire(blocking=False):
+            raise Busy("Someone is speaking in this conversation; wait for them to finish.")
+        with _STOP_MU:
+            stop_ev = _STOPS.setdefault(self.id, threading.Event())
+        try:
+            held = self._held(stop_ev.is_set())
+            if held is not None:
+                self._stopped(held, text, images)
+            try:
+                fresh = self._open(opener)
+            except hosting.HostUnavailable:
+                raise
+            except Exception as exc:  # noqa: BLE001 - a session that did not open is a stop too
+                fail = getattr(exc, "failure", None)
+                self._stopped(self._stop_of({"status": "failed", "failure": (
+                    fail.view() if hasattr(fail, "view")
+                    else {"detail": f"{type(exc).__name__}: {exc}"})}, False), text, images)
+            spoken = [m for m in self.doc["messages"] if not m.get("stop")]
+            first = fresh and len(spoken) > 1
+            cards = self.unseen_cards()
+            if first:
+                cards = ""          # the transcript already holds every card, in order
+            prompt = ((self.transcript() if first else "") + (cards + "\n\n" if cards else "")
+                      + text)
+            self._this_turn = {"asked": False}
+            left = max(self.request_allowance() - self.requests_used(), 1)
+            if stop_ev.is_set():
+                # Stopped while the session opened: nothing is sent.
+                self._stopped(self._stop("stopped", sent=False), text, images)
+            with self.mu:
+                self.doc["pending"] = {"prompt": text, "images": list(images or []),
+                                       "at": _now()}
+            self.save()
+            done = threading.Event()
+            threading.Thread(target=self._stop_watch, args=(stop_ev, done), daemon=True,
+                             name=f"stop-{self.id}").start()
+            try:
+                r = self.session.turn(text=prompt, images=list(images or []),
+                                      output_schema=None,
+                                      timeout=TURN_SECONDS, cancelled=stop_ev.is_set,
+                                      max_requests=left)
+            except Exception as exc:  # noqa: BLE001 - every failure is recorded and said
+                r = {"status": "failed", "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
+            finally:
+                done.set()
+            with self.mu:
+                usage = self.doc["usage"]
+                usage["requests"] = self.requests_used() + int(
+                    (r.get("requests") if isinstance(r, dict) else 0) or 0)
+                if isinstance(r, dict) and isinstance(r.get("usd"), int | float):
+                    usage["usd"] = round(float(r["usd"]), 6)
+                self.doc["pending"] = None
+            if not (isinstance(r, dict) and r.get("status") == "completed"):
+                # (A turn that completed as Stop was pressed keeps its answer.)
+                self._stopped(self._stop_of(r, stop_ev.is_set()), text, images)
+            u = r.get("usage") or {}
+            with self.mu:
+                usage["turns"] += 1
+                usage["input_tokens"] += int(u.get("input_tokens") or u.get("inputTokens") or 0)
+                usage["output_tokens"] += int(u.get("output_tokens") or u.get("outputTokens")
+                                              or 0)
+                self.doc["stop"] = None
+            self.add(self.AGENT, str(r.get("text") or "").strip())
+            self.after_turn()
+            self.save()
+            return self.view()
+        finally:
+            with _STOP_MU:
+                _STOPS.pop(self.id, None)
+            lock.release()
+
+    # While a turn runs: once the person's Stop (``stop_ev``) is set, the runtime is asked to
+    #   interrupt the turn (the session's ``cancelled``); a turn still running STOP_GRACE
+    #   seconds later (a runtime that missed the interrupt, as one sent while its turn was
+    #   starting) has its session's runtime ended, which ends the turn. Returns once ``done``.
+    def _stop_watch(self, stop_ev: threading.Event, done: threading.Event) -> None:
+        while not done.is_set():
+            if stop_ev.wait(0.2):
+                break
+        if done.is_set() or done.wait(STOP_GRACE):
+            return
+        s = self.session
+        with contextlib.suppress(Exception):   # ending it never fails the conversation
+            (s.cut if hasattr(s, "cut") else s.close)()
+
+    # Runs again the turn kept as the conversation's stop, with its saved text (the person's
+    #   message is not recorded twice).
+    # Returns: The view after the turn.  Errors: AgentError when no turn is waiting to be
+    #   retried; as run.
+    def retry(self, opener=None) -> dict:
+        self._cut_off()
+        stop = self.doc.get("stop") or {}
+        if not stop.get("prompt"):
+            raise AgentError("there is no stopped turn to retry")
+        return self.run(stop["prompt"], opener,
+                        images=[p for p in stop.get("images") or [] if Path(p).is_file()])
+
+    # Approves the larger budget for a conversation paused at its request allowance (twice the
+    #   allowance, at most MOST_REQUESTS), and retries the saved turn.
+    # Returns: The view after the turn.  Errors: AgentError when it is not paused there; as run.
+    def approve_more(self, opener=None) -> dict:
+        stop = self.doc.get("stop") or {}
+        if stop.get("kind") not in ("planning_requests", "planning_spend"):
+            raise AgentError("this conversation is not paused at its model requests or its "
+                             "spending limit")
+        if stop.get("kind") == "planning_spend":
+            with self.mu:
+                self.doc["spend_limit"] = min(self.spend_allowance() * 2, MOST_USD)
+            self.add("haskap", f"You approved the larger budget: ${self.doc['spend_limit']:.2f} "
+                               "in all on the connection's key, for this conversation.",
+                     stop="approved")
+            self.save()
+            return self.retry(opener)
+        with self.mu:
+            self.doc["request_limit"] = min(self.request_allowance() * 2, MOST_REQUESTS)
+        self.add("haskap", f"You approved the larger budget: {self.doc['request_limit']} model "
+                           "requests in all, for this conversation.", stop="approved")
+        self.save()
+        return self.retry(opener)
+
+    # Called after a turn's reply is recorded (by subclass).
+    def after_turn(self) -> None:
+        pass
+
+
+# Returns: A verdict card as one line of text (what the agent is given).
+def card_text(c: dict) -> str:
+    pts = "; ".join(c.get("points") or [])
+    return (f"{c['name']} ({c['verdict']}, on task version {c.get('task_version', 0)}): "
+            f"{c['summary']}" + (f" Points: {pts}" if pts else ""))
+
+
+# Returns: The conversation ``cid`` of class ``cls``: the open one in this process, else
+#   read from the store.
+# Errors: AgentError for an id that is not one, or a record that cannot be read.
+def load(cls, cid: str, root: Path | None = None) -> Conversation:
+    live = _LIVE.get(cid)
+    if live is not None and isinstance(live, cls):
+        return live
+    if not isinstance(cid, str) or not _ID.match(cid) or not cid.startswith(cls.KIND + "-"):
+        raise AgentError(f"{cid!r} is not a {cls.KIND} conversation")
+    path = store(root) / f"{cid}.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise AgentError(f"conversation {cid} cannot be read: {exc}") from None
+    if not isinstance(doc, dict) or doc.get("id") != cid or doc.get("kind") != cls.KIND:
+        raise AgentError(f"conversation {cid} is not one this version reads")
+    return cls(doc, root)
+
+
+# Returns: Every saved conversation of ``kind`` (newest first): id, kind, title, state,
+#   connection, created, updated, speaking (a turn runs in this process now), stop (the kind of
+#   the turn kept to retry, or ""), continues (the earlier conversation it continues, or ""),
+#   runs (the runs started from its plan: [{run_id, at}]).
+def listing(kind: str, root: Path | None = None) -> list[dict]:
+    out = []
+    folder = store(root)
+    for f in folder.glob(f"{kind}-*.json") if folder.is_dir() else ():
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        title = ((doc.get("task") or {}).get("title") or (doc.get("workflow") or {}).get("name")
+                 or str(doc.get("request") or "")[:80])
+        cid = str(doc.get("id") or "")
+        stop = doc.get("stop") if isinstance(doc.get("stop"), dict) else {}
+        if not stop and isinstance(doc.get("pending"), dict) and not _lock(cid).locked():
+            stop = {"kind": "failed"}            # cut off by a restart (Conversation._cut_off)
+        out.append({"id": cid, "kind": doc.get("kind"), "title": title,
+                    "state": doc.get("state"), "connection": doc.get("connection"),
+                    "created": doc.get("created"), "updated": doc.get("updated"),
+                    "speaking": _lock(cid).locked(), "stop": str(stop.get("kind") or ""),
+                    "continues": str((doc.get("continues") or {}).get("session") or ""),
+                    "runs": [{"run_id": str(r.get("run_id") or ""), "at": r.get("at")}
+                             for r in doc.get("runs") or [] if isinstance(r, dict)]})
+    return sorted(out, key=lambda r: -(r.get("updated") or 0))
+
+
+__all__ = ("MAX_QUESTIONS", "AgentError", "Busy", "Conversation", "card_text", "listing",
+           "load", "skill", "store")

@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/ocrmypdf/OCRmyPDF",
+  "commit": "3343116ba204c99c9fee762d538dc1b668711bfb",
+  "tag": "v17.14.1",
+  "licence": "MPL-2.0",
+  "imported": "2026-11-15",
+  "tree_sha256": "6d0e5917f1c36107ca6c3d9461a945a1494871e9f22ac17b18e08a585548076b",
+  "paths": [
+    "LICENSE",
+    "LICENSES",
+    "README.md",
+    "pyproject.toml",
+    "src",
+    "uv.lock"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "repo": "https://github.com/anomalyco/opencode",
+  "commit": "fedc6f208aa2bd54c1019227214568083f6380ad",
+  "tag": "v2.2.7",
+  "licence": "MIT",
+  "imported": "2026-11-14",
+  "tree_sha256": "58793392ae2b3d12e0885a5ee90ded4f925a2ab2785f2c599c016fcb5c8fbb95",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "bun.lock",
+    "package.json",
+    "packages/ai",
+    "packages/cli",
+    "packages/client",
+    "packages/core",
+    "packages/plugin",
+    "packages/protocol",
+    "packages/schema",
+    "packages/server",
+    "packages/tui",
+    "packages/util",
+    "services/site/src/docs/content"
+  ]
+}

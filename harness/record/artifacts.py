@@ -10,10 +10,10 @@ import stat
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
+from harness.entries import kinds
 from harness.record import jsonl
 from harness.record import lineage as run_lineage
 from harness.runtime import anchored
-from harness.workflow import artifacts as kinds
 
 FILE = "artifacts.jsonl"
 SNAPSHOT_DIR = "artifact-versions"

@@ -1,0 +1,118 @@
+# adapters/graphviz_adapter/manifest.yaml
+# Graphviz: renders graphs written in the DOT language to SVG, PNG and PDF, run as itself
+# (its dot program) from the Graphviz project's own pinned build, offline. It calls no
+# model: a graph drawn from a description is an agent step that writes the DOT source,
+# followed by this entry.
+schema: 1
+id: graphviz
+name: Graphviz
+summary: >-
+  The Graphviz graph drawing tools: dot lays out the nodes, edges, clusters and records a
+  DOT source describes (with dot, neato, fdp, sfdp, circo, twopi, osage or patchwork, as
+  the source chooses) and draws them as SVG, PNG and PDF. It runs offline.
+outcome: Draw me a graph
+kind: own-client
+upstream:
+  repo: https://gitlab.com/graphviz/graphviz
+  commit: b2a4eced3016a11a35020ebf8454c762745a4f8c
+  tag: 16.1.1
+  # The Eclipse Public License 2.0: the text of both LICENSE and COPYING at the pinned
+  # commit.
+  licence: EPL-2.0
+  licence_files: [LICENSE, COPYING]
+  authors: AT&T Research Labs and the Graphviz contributors
+source:
+  # Its licence, README, authors and the source of what runs (cmd/dot, lib, plugin, the
+  # build file); its tests, docs, examples and packaging (the rest of its repository)
+  # are left out.
+  path: upstream/graphviz
+install:
+  method: release
+  release:
+    # The Graphviz project's own build for Ubuntu 26.04 (amd64), made by its release
+    # pipeline from the pinned commit and published in its GitLab package registry; the
+    # sha256 is the one GitLab records for the file (package_files' file_sha256). Only its
+    # dot program and libraries are unpacked (usr/bin/dot, usr/lib: the Graphviz libraries
+    # and its plugins, found beside dot through its $ORIGIN run path). Its other libraries
+    # (cairo, pango, expat, ltdl, zlib) are this computer's own.
+    linux-x64:
+      url: https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/ubuntu_26.04_graphviz-16.1.1-cmake.deb
+      sha256: 4e6c0ae10772d90cde73514a3839d4ce981675e89c79536ebf43de12d112131d
+      size: 3074904
+      unpack: deb
+      strip: 1
+      only: [usr/bin/dot, usr/lib]
+  extra:
+    linux-x64:
+      # GTS 0.7.6 (LGPL-2.0-or-later), which Graphviz's neato, fdp, sfdp, circo, twopi,
+      # osage and patchwork layouts need and Ubuntu does not install with it: Ubuntu
+      # 26.04's own build (libgts-0.7-5t64 0.7.6+darcs121130-5.2build2), from Launchpad,
+      # its sha256 the one Launchpad publishes for the file. Its library and copyright
+      # notice land beside Graphviz's libraries.
+      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libgts-0.7-5t64_0.7.6+darcs121130-5.2build2_amd64.deb
+        sha256: 712fe1df17f4d25210635831b98839770db5f2061d606dd90b494b9abdd44bf9
+        size: 163212
+        unpack: deb
+        to: lib
+        strip: 3
+        only:
+          - usr/lib/x86_64-linux-gnu/libgts-0.7.so.5
+          - usr/lib/x86_64-linux-gnu/libgts-0.7.so.5.0.1
+          - usr/share/doc/libgts-0.7-5t64/copyright
+  program: bin/dot
+entry_points:
+  - id: render
+    summary: Draws every DOT source it is given as SVG, PNG and PDF.
+    # dot draws one format per run: the adapter's program runs it per source and format.
+    argv: [python3, -I, shim/haskap_graphviz_render.py]
+    inputs:
+      # The task: when no DOT file is given, the ```dot (or ```graphviz) blocks it holds
+      # are drawn.
+      - {name: task, kind: task, required: false}
+      # A folder of DOT sources (*.dot, *.gv); without it, the DOT files in its workspace.
+      - {name: sources, kind: files, required: false}
+    outputs:
+      # Pictures and PDFs, checked as every result is (the file is what it says, a reviewer
+      # from another model family).
+      - {name: svg, kind: image, glob: "graphs/**/*.svg"}
+      - {name: png, kind: image, glob: "graphs/**/*.png"}
+      - {name: pdf, kind: pdf, glob: "graphs/**/*.pdf"}
+      # Each source: drawn or not, its files, and dot's own words when it was not.
+      - {name: summary, kind: data, glob: render.json}
+    timeout_s: 900
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  # Each dot it runs is also held to this much memory (its address space) by the adapter.
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands: it reads DOT sources and writes pictures, nothing else.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the given DOT sources read-only and writes only its pictures; calls no model, reaches no network and runs no command of its own. The renderer is the exposed part, so it runs in a jail with no network, each dot held to a memory and time limit.
+tests:
+  offline: [tests/entries/test_graphviz_adapter.py]

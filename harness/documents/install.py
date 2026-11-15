@@ -6,7 +6,7 @@
 # What it does, in this order: uv installs the wheels config/documents/readers.txt pins
 # (--require-hashes, wheels only, no dependencies of their own beyond that file) into a
 # temporary folder beside the destination; the interpreter Haskap runs on imports them from
-# there (isolated, without site packages); harness.cad.licences.scan checks every installed
+# there (isolated, without site packages); harness.runtime.licences.scan checks every installed
 # file (declared licences, licence texts, no compiled library, no font); then runtime.json and
 # the marker are written and the folder is renamed into place. The previous state stays until
 # then.
@@ -40,7 +40,7 @@ def _env() -> dict:
 # Returns: The problems of an installed readers folder: the licence scan's, and any compiled
 #   library (the readers are pure Python; one would be a build of something else).
 def scan(home: Path) -> list[str]:
-    from harness.cad import licences
+    from harness.runtime import licences
 
     problems = licences.scan(home)
     for f in sorted(Path(home).rglob("*")):
@@ -100,7 +100,7 @@ def install_documents() -> str:
         if problems:
             raise InstallError("refused: the document readers would hold parts outside the "
                                "declared licence policy: " + "; ".join(problems[:5]))
-        from harness.cad import licences
+        from harness.runtime import licences
 
         licences.write_notices(home)
         (home / runtime.INFO).write_text(json.dumps(

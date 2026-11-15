@@ -1,0 +1,598 @@
+# adapters/lean_adapter/manifest.yaml
+# QuantConnect LEAN: the open-source algorithmic trading engine, run here for one thing only,
+# a backtest: one of the sample strategies LEAN ships, simulated over LEAN's own sample market
+# data (SPY daily bars), on its own pinned engine build. No Docker: the engine is
+# QuantConnect's own NuGet packages of the pinned commit, on Microsoft's .NET runtime. It has
+# no network and no brokerage: nothing is traded. Not financial advice.
+schema: 1
+id: lean
+name: QuantConnect LEAN
+summary: >-
+  QuantConnect's open-source algorithmic trading engine, used to backtest: it simulates one
+  of LEAN's sample strategies (MACD trend following, or buy and hold) on LEAN's own sample
+  SPY daily data and reports its statistics (return, drawdown, Sharpe ratio, orders, fees).
+  Simulation only: no brokerage, no network, no order leaves it. Not financial advice.
+outcome: Backtest a trading strategy on sample market data
+kind: own-client
+upstream:
+  repo: https://github.com/QuantConnect/Lean
+  # The commit QuantConnect's NuGet packages 2.5.18257 were built from (their nuspec's
+  # repository commit); tags 18257 and 18258.
+  commit: 530072ee159c591b31b14e45843bb59226f7ce60
+  tag: "18257"
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: QuantConnect Corporation and contributors
+source:
+  # Its licence, readme, the launcher's configuration (the run's), the sources of the
+  # sample strategies offered, and the notices of its sample equity data. The engine itself
+  # is QuantConnect's own build of this commit (install.data), never built here.
+  path: upstream/lean
+install:
+  method: release
+  # Microsoft's .NET runtime (each sha256 recorded when its download matched Microsoft's
+  # published sha512), then QuantConnect's NuGet packages of LEAN 2.5.18257 and their
+  # dependencies, exactly the set the locked restore of pin/LeanHost.csproj resolves (each
+  # matched nuget.org's published sha512 when pinned): of each, only the folder of
+  # assemblies its net10.0 build uses, flat into lean/, which is what a publish puts beside
+  # the program. Then LEAN's sample data the offered strategies read, from the pinned
+  # commit. Made by pin/pin_release.py; nothing is built or run while installing.
+  release:
+    linux-x64:
+      url: https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-linux-x64.tar.gz
+      sha256: 6fd6f9029008e0985271f3bd285de9efe249e38438cd2ea431e3f8a5b2420815
+      unpack: tar.gz
+      to: dotnet
+    linux-arm64:
+      url: https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-linux-arm64.tar.gz
+      sha256: 1e963b7c51de5fd51fbd8b7059a8e5b7c19351f46fc5cea8723adf2e458cf4b1
+      unpack: tar.gz
+      to: dotnet
+  program: dotnet/dotnet
+  data:
+    - url: https://api.nuget.org/v3-flatcontainer/accord.fuzzy/3.6.0/accord.fuzzy.3.6.0.nupkg
+      sha256: f0f338069ebbafb08a6826da2668e3ef49b4348f044d11d0098744275afb08e9
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/accord.machinelearning/3.6.0/accord.machinelearning.3.6.0.nupkg
+      sha256: ca8c7609bf532f945b9f3be4e427ba18947f3c74e1266866a18a15a3490a581a
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/accord.math/3.6.0/accord.math.3.6.0.nupkg
+      sha256: db674cd0c282c62f9b702c715e8eb7e7e08160c4b621b4feb91c293808543a2d
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/accord.statistics/3.6.0/accord.statistics.3.6.0.nupkg
+      sha256: 13eebe948cb326d3f08c7259a13a95bb190df7d9639200496415a215487bfe6e
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/accord/3.6.0/accord.3.6.0.nupkg
+      sha256: 3118c2b8980e2fbeba89cd9a38e85a3ca9bec9700fa6924669b67bb03397485b
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/asyncio/0.1.69/asyncio.0.1.69.nupkg
+      sha256: 2502aafd4ef53504df3ee52a8fbcf96c02def9dec6d68dc6708f24bd50f1cbaa
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/cloneextensions/1.3.0/cloneextensions.1.3.0.nupkg
+      sha256: cf76670709362d168228f10f789454033117ba8a383a787abcd84d203fcef772
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netcoreapp1.1]
+    - url: https://api.nuget.org/v3-flatcontainer/csvhelper/19.0.0/csvhelper.19.0.0.nupkg
+      sha256: 66459bb46c5a28509f74a50bcefb0e57a12b6709bab482bc13ff62757b89e432
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.1]
+    - url: https://api.nuget.org/v3-flatcontainer/dotnetzip/1.16.0/dotnetzip.1.16.0.nupkg
+      sha256: 465cc790eec3c42bd192bfa0a4cf006ecdf85dba2f9814e65df3bb2ed9c4ef91
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/dynamicinterop/0.9.1/dynamicinterop.0.9.1.nupkg
+      sha256: 201efa740d3e2bfcbfdacfea60bec07d5385d3ee96da15480607fd61d675a096
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/dynamicobj/2.0.0/dynamicobj.2.0.0.nupkg
+      sha256: 78914ec2095fe62636930fb5024aecbf7d5be2c26ae642ef6e1cade57175ae61
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/fasterflect/3.0.0/fasterflect.3.0.0.nupkg
+      sha256: 50ac3bbc8a9910a3878c768c714a89e514a047d1e40870069301c01ec0697426
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard20]
+    - url: https://api.nuget.org/v3-flatcontainer/fsharp.core/8.0.400/fsharp.core.8.0.400.nupkg
+      sha256: c25adc0238ef23962d9c747b9051fcb91500e06a262589aaaf8d4ae4b623086b
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.1]
+    - url: https://api.nuget.org/v3-flatcontainer/giraffe.viewengine.strongname/2.0.0-alpha1/giraffe.viewengine.strongname.2.0.0-alpha1.nupkg
+      sha256: 2a5fdcce0e2c528c36e7a89157c5ee764d1c09b3b56c4c02d1647c81960fd061
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/humanizer.core/2.14.1/humanizer.core.2.14.1.nupkg
+      sha256: 117be88dd74fbbef492a0386f4d4908144df5aad51a4e630eda7710cf28327aa
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/mathnet.numerics/5.0.0/mathnet.numerics.5.0.0.nupkg
+      sha256: 44724254ce8ec6ab8917b9f931b7bfa0d6ee7016e481ee942dc6c07333a0995a
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/mcmaster.extensions.commandlineutils/2.6.0/mcmaster.extensions.commandlineutils.2.6.0.nupkg
+      sha256: 07263b39e19520810729a54c16ce82839d47c67b66ed05791859eac4c90a66cf
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.aspnetcore.html.abstractions/2.2.0/microsoft.aspnetcore.html.abstractions.2.2.0.nupkg
+      sha256: 3b78f4e552c0c164ce5f4432c0f58aea7ab98e74844bdffdce972798d69fb4fc
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.bcl.asyncinterfaces/8.0.0/microsoft.bcl.asyncinterfaces.8.0.0.nupkg
+      sha256: f5a5a68b03092ab2abf68843d4a4aea25dfbcbe8dd0f13c625cb779b6fc1927c
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.1]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.bcl.hashcode/1.1.1/microsoft.bcl.hashcode.1.1.1.nupkg
+      sha256: 80fe99844b238db9b0e9ae3beec9bb52e3af185153c5961f444da42b12bc8e77
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netcoreapp2.1]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.codeanalysis.common/4.8.0/microsoft.codeanalysis.common.4.8.0.nupkg
+      sha256: dc81229d54d9abafda6a331503c5d344edcb4c812dd0fba11b22131892edab3e
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.codeanalysis.csharp.workspaces/4.8.0/microsoft.codeanalysis.csharp.workspaces.4.8.0.nupkg
+      sha256: 58dcdcfba98aab33ef88e23458c7612b2ad6b3cbb7d9b7c68f65f099f2fb6f01
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.codeanalysis.csharp/4.8.0/microsoft.codeanalysis.csharp.4.8.0.nupkg
+      sha256: 3263a75c9bddfdecece543dcab218b9db673e66f9579da517c1fa415979eaa45
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.codeanalysis.visualbasic.workspaces/4.8.0/microsoft.codeanalysis.visualbasic.workspaces.4.8.0.nupkg
+      sha256: ae145f4058c214479e5503919d8f0c486d923d47aeb6cc164fa6d48b1c4fb92e
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.codeanalysis.visualbasic/4.8.0/microsoft.codeanalysis.visualbasic.4.8.0.nupkg
+      sha256: da1f93bd8570814ddb448ed8c9093a4c7b3df4196ba8224180732506ec4aeca3
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.codeanalysis.workspaces.common/4.8.0/microsoft.codeanalysis.workspaces.common.4.8.0.nupkg
+      sha256: 5fc4784a95953bf8298a9e5ead565fe63082c7c117dd5cc846d36b4222c32283
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.dotnet.interactive.documents/1.0.0-beta.24229.4/microsoft.dotnet.interactive.documents.1.0.0-beta.24229.4.nupkg
+      sha256: bd970a2b270390cb654325a2e24db2741de08d0ec6a81c4952db36709a0d6f13
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.dotnet.interactive.formatting/1.0.0-beta.24229.4/microsoft.dotnet.interactive.formatting.1.0.0-beta.24229.4.nupkg
+      sha256: 2427c3702ee4fa9f9e06716232a121259442b9bda2a023c74ba402f0ba51109d
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.dotnet.interactive/1.0.0-beta.24229.4/microsoft.dotnet.interactive.1.0.0-beta.24229.4.nupkg
+      sha256: 847ab1f8a8bda766fc68d8d5460abd2afb71ae67e0fb1da059d7bc0c3de99dcf
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net8.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.io.recyclablememorystream/3.0.1/microsoft.io.recyclablememorystream.3.0.1.nupkg
+      sha256: ba7160ff911c53f5ca25ba1be06b500b8dd87608b95637811acee17e18f8118a
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/microsoft.win32.systemevents/4.7.0/microsoft.win32.systemevents.4.7.0.nupkg
+      sha256: 187c670f53e56f7d862565564afd18e752a0b656fe71d2a03985416194a0545e
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/nacl.net/0.1.13/nacl.net.0.1.13.nupkg
+      sha256: 672f5c90fc6b05c2b2df5836a4a739bb1176da36b2c376666ebbc3056dcc2259
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.1]
+    - url: https://api.nuget.org/v3-flatcontainer/netmq/4.0.1.6/netmq.4.0.1.6.nupkg
+      sha256: 2a99c77daf4b11fec1a414cbc2a5b3e8c185e61c149450a10aaada0ba3f58aeb
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.1]
+    - url: https://api.nuget.org/v3-flatcontainer/newtonsoft.json/13.0.2/newtonsoft.json.13.0.2.nupkg
+      sha256: 112ca3b7f47bcbd743befcf949fb68ce4f9eff73ad9f7f1b39c2c61a1ebd3add
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/nodatime/3.0.5/nodatime.3.0.5.nupkg
+      sha256: ee51ade41f35386c96bc39829eaf94008a22c766c65612a04db2eb5bf5f8786a
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/plotly.net.csharp/0.13.0/plotly.net.csharp.0.13.0.nupkg
+      sha256: 8fa1e6c989edd19d7832e81cd85c7b2e5454d37e8f07f9510a7c3ff29b943872
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/plotly.net.interactive/5.0.0/plotly.net.interactive.5.0.0.nupkg
+      sha256: 44e7f0832cb32e19d1c89869827eebfea0ba872c655c256e911978a6d20e17e3
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.1]
+    - url: https://api.nuget.org/v3-flatcontainer/plotly.net/5.1.0/plotly.net.5.1.0.nupkg
+      sha256: e9bde6a0efbd4529701a4ad726eefac755e5e357c470c23677c03475f54f5414
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/protobuf-net.core/3.1.33/protobuf-net.core.3.1.33.nupkg
+      sha256: 812e069eb948dc77f41fc4a5f9ff2cb754ba3c9787099ac3d4379607294a6db9
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/protobuf-net/3.1.33/protobuf-net.3.1.33.nupkg
+      sha256: 3f8884506bd1cd1ec6252845cfdd947005aa8e92a309006e1f26a659f91d29f2
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/qlnet/1.13.1/qlnet.1.13.1.nupkg
+      sha256: c16e029547040cb0afc87e4edcff978153d0dced8f66d784e2ca2e98271f6ae5
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net8.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.algorithm.csharp/2.5.18257/quantconnect.algorithm.csharp.2.5.18257.nupkg
+      sha256: feb707b79d3d930a778d18729cd56942f7fa96fb0f186977a8a8169579e35e48
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.algorithm.framework/2.5.18257/quantconnect.algorithm.framework.2.5.18257.nupkg
+      sha256: d3e29c71fa7fb9cf4c8c1de58303dc1653866815cd8b33bbce4abf7922fad011
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.algorithm/2.5.18257/quantconnect.algorithm.2.5.18257.nupkg
+      sha256: f4d8010921c31d9a49dc98336a169c8157eb1968c2f60d372ec58ea059c84b01
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.algorithmfactory/2.5.18257/quantconnect.algorithmfactory.2.5.18257.nupkg
+      sha256: 99b03f82c9a4c0f3b7e63b320a3a79bbe491e5cf96161209b794624efcafc206
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.api/2.5.18257/quantconnect.api.2.5.18257.nupkg
+      sha256: 5ec9247b92b5f4f0d29a414f4115bb0c9c113da068f26231e0d1baa89a36ca94
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.brokerages/2.5.18257/quantconnect.brokerages.2.5.18257.nupkg
+      sha256: 5d6fc59e2612c1ad2ac3a9a37a3aa49271914232eb28e289aa35832e3481eeb0
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.common/2.5.18257/quantconnect.common.2.5.18257.nupkg
+      sha256: 75f39962866899b4e08222adf4265726dbf5b5707c32def460155a747d0901dd
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.compression/2.5.18257/quantconnect.compression.2.5.18257.nupkg
+      sha256: 42805da907815b9b5ff8b56369d1ff2dde1e34abbff5a6c35ef6759246042586
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.configuration/2.5.18257/quantconnect.configuration.2.5.18257.nupkg
+      sha256: 8cb5bdb3cbb61f829358a5ec86b7765f2e9f9f7f86784e5bd952eb699df95693
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.downloaderdataprovider.launcher/2.5.18257/quantconnect.downloaderdataprovider.launcher.2.5.18257.nupkg
+      sha256: 3c4f6c0e43ae4661dfafbcbcf0031a02b5a868d78f123b2fdff9a7039b673910
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.indicators/2.5.18257/quantconnect.indicators.2.5.18257.nupkg
+      sha256: 81610de8c70243ebfbb405bd0c9012ad49be2dfb045de015b5d4153894b4261f
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.lean.engine/2.5.18257/quantconnect.lean.engine.2.5.18257.nupkg
+      sha256: 33f112371a1079e7cdb21d4070661c6f37857eb4bbe98529d31b71d75bceccfa
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.lean/2.5.18257/quantconnect.lean.2.5.18257.nupkg
+      sha256: ae24e240ae4081c5f35e254dda6386106a72d95b7a20728340c0eb02564a33d7
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.logging/2.5.18257/quantconnect.logging.2.5.18257.nupkg
+      sha256: 7a5577f05d3015eb4d42e0817068d08dd13b0fd42933f7da53bc98d8906fe5b6
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.messaging/2.5.18257/quantconnect.messaging.2.5.18257.nupkg
+      sha256: a9cd5235c9ddcd862d14dc1786d83247ce62063c19619746974127f5d3620223
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.optimizer.launcher/2.5.18257/quantconnect.optimizer.launcher.2.5.18257.nupkg
+      sha256: aafd2d5178f712a9585113715d0a7eaa8d4f024066a6a27b56386d5e512ba542
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.optimizer/2.5.18257/quantconnect.optimizer.2.5.18257.nupkg
+      sha256: cbdfb891548a45cdbf6aab7ec5b82b53932f09742d0df97b8568daa89ba5356e
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.pythonnet/2.0.69/quantconnect.pythonnet.2.0.69.nupkg
+      sha256: e058596dabf97cdcfe50f9d04e03c3ce02a3b8912e7aab7eeda3757402f96be3
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.queues/2.5.18257/quantconnect.queues.2.5.18257.nupkg
+      sha256: 52a5047e18f329eb24603d53af83f3f4d9262eb3592d7d23c3173a6ec6989e86
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.research/2.5.18257/quantconnect.research.2.5.18257.nupkg
+      sha256: 7aac07d3c91ef2b633d5d6bb98893cc7cf25e56cae0a0a3953474ace2eec5160
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/quantconnect.toolbox/2.5.18257/quantconnect.toolbox.2.5.18257.nupkg
+      sha256: c3cace99c6f0862acf21e77eca2ece1ceea45f40a50a5332898e1c8169db8c06
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net10.0]
+    - url: https://api.nuget.org/v3-flatcontainer/restsharp/106.12.0/restsharp.106.12.0.nupkg
+      sha256: 346cef781c89bc246d1e52360bc77f98bb376a4c8c9bbecd111f13506e87883e
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/sharpziplib/1.3.3/sharpziplib.1.3.3.nupkg
+      sha256: 1d61104ca87d2adc20ff3225d3bf5d0221fea1bd92856140a8b806e9780832be
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.1]
+    - url: https://api.nuget.org/v3-flatcontainer/system.commandline.namingconventionbinder/2.0.0-beta4.22272.1/system.commandline.namingconventionbinder.2.0.0-beta4.22272.1.nupkg
+      sha256: 15fcece755e216b6925f579f4113b523288dada2208bc68e764451cc24fa0c1e
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.commandline/2.0.0-beta4.22272.1/system.commandline.2.0.0-beta4.22272.1.nupkg
+      sha256: cd23be0989cc1fc75e0470c8f431e108f8fbf427b718ecc70b21f5fd3887c5c7
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.componentmodel.composition/6.0.0/system.componentmodel.composition.6.0.0.nupkg
+      sha256: ec9c986ea5a5d4d1d334c256d7683a4ed61f91e988e769ce9d7ece1d6be9ee9b
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.composition.attributedmodel/7.0.0/system.composition.attributedmodel.7.0.0.nupkg
+      sha256: dece760f293627aeaffc1e0b2d81413325e5d08f03143b218c4fac3235b8b9b3
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.composition.convention/7.0.0/system.composition.convention.7.0.0.nupkg
+      sha256: 3783249015d24247052ac11d7127bace6c85c8c985387988d81368df05b17ed9
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.composition.hosting/7.0.0/system.composition.hosting.7.0.0.nupkg
+      sha256: ee589018c69528d654d62593217bea7f4486f333e86d1a0bb16eeaf75e970b73
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.composition.runtime/7.0.0/system.composition.runtime.7.0.0.nupkg
+      sha256: 3a8d41c5218b11399d35c62f9e419d826ec96009d09afd6363480bd23fbe3ddd
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.composition.typedparts/7.0.0/system.composition.typedparts.7.0.0.nupkg
+      sha256: e99ccd764df9a901b7b6d8808b8397ae28656bb2d53fecb67cbddbc78d3fdf6b
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net7.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.drawing.common/4.7.0/system.drawing.common.4.7.0.nupkg
+      sha256: 0f7a86fb101eefc9591ef95ca3d8072b64c400cdfbd24d3d73af92422f3bdc79
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.net.http.winhttphandler/4.4.0/system.net.http.winhttphandler.4.4.0.nupkg
+      sha256: 94ad897bdaf77c10271ae2ddcfdfaa77063b11ef82420311e102bb2e26676928
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.reactive/6.0.0/system.reactive.6.0.0.nupkg
+      sha256: 857075f0eb22507482991177ba701f75411c6d755b1bafe7671732cf5de87bd6
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/net6.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.security.permissions/4.7.0/system.security.permissions.4.7.0.nupkg
+      sha256: 04681730b522e6bc559a60a18c885c5d4c62b098ef94d4e85e5c9a21b531c38d
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netcoreapp3.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.servicemodel.primitives/4.4.0/system.servicemodel.primitives.4.4.0.nupkg
+      sha256: e9f608749a09b35a012f1ff06d7a6eaf86b81cdc9fbc4c98ee494e444383da6c
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netstandard2.0]
+    - url: https://api.nuget.org/v3-flatcontainer/system.windows.extensions/4.7.0/system.windows.extensions.4.7.0.nupkg
+      sha256: c96f86bd0ada9d179aa8fc39645bfe9928c1c90e72d6944b974e492047f7b585
+      unpack: zip
+      to: lean
+      strip: 2
+      only: [lib/netcoreapp3.0]
+    - url: https://raw.githubusercontent.com/QuantConnect/Lean/530072ee159c591b31b14e45843bb59226f7ce60/Data/market-hours/market-hours-database.json
+      sha256: f44effe21e7937a76a426bdb6a0de427b6440160b811b33bb6ed28c0f04ea1f0
+      unpack: file
+      to: data/market-hours/market-hours-database.json
+    - url: https://raw.githubusercontent.com/QuantConnect/Lean/530072ee159c591b31b14e45843bb59226f7ce60/Data/symbol-properties/symbol-properties-database.csv
+      sha256: 53072f5a5ac4ff1b0d6f14a28fb93c43b633c0713635539fda0c2695089e236a
+      unpack: file
+      to: data/symbol-properties/symbol-properties-database.csv
+    - url: https://raw.githubusercontent.com/QuantConnect/Lean/530072ee159c591b31b14e45843bb59226f7ce60/Data/alternative/interest-rate/usa/interest-rate.csv
+      sha256: 1d0e6f2ab20e61a4330e8a38735bc73cde4034e7293a45d23b5ebdc6467f7899
+      unpack: file
+      to: data/alternative/interest-rate/usa/interest-rate.csv
+    - url: https://raw.githubusercontent.com/QuantConnect/Lean/530072ee159c591b31b14e45843bb59226f7ce60/Data/equity/usa/daily/spy.zip
+      sha256: aaa1febad0cb8f91011212c92ff7caac6d4d6415a3b7f73c4b98c438db4274ad
+      unpack: file
+      to: data/equity/usa/daily/spy.zip
+    - url: https://raw.githubusercontent.com/QuantConnect/Lean/530072ee159c591b31b14e45843bb59226f7ce60/Data/equity/usa/factor_files/spy.csv
+      sha256: ad53e292de2e7076ff36721e1dcffd1db0d04fe6813b59aeece8620fb0d4cec1
+      unpack: file
+      to: data/equity/usa/factor_files/spy.csv
+    - url: https://raw.githubusercontent.com/QuantConnect/Lean/530072ee159c591b31b14e45843bb59226f7ce60/Data/equity/usa/map_files/spy.csv
+      sha256: 4765f330a156d4b0c521c094abf9747c4c7ccaf8e10c15ca50db16887d36d3cf
+      unpack: file
+      to: data/equity/usa/map_files/spy.csv
+entry_points:
+  - id: backtest
+    summary: >-
+      Backtests the sample strategy the task names (MACDTrendAlgorithm, SPY 2004 to 2015, by
+      default; or BasicTemplateDailyAlgorithm, SPY in October 2013) on LEAN's sample SPY
+      daily data, and reports its statistics.
+    # A small program of the adapter's (the system's python3, standard library only) runs
+    # LEAN's launcher, then writes the report from LEAN's own result files.
+    argv: [python3, -I, shim/haskap_lean_backtest.py]
+    inputs:
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+      # LEAN's own summary of the backtest: statistics, runtime statistics, performance.
+      - {name: backtest, kind: data, glob: backtest.json}
+    timeout_s: 900
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands: its engine reads the pinned data and writes its results.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  # Simulation only. LEAN can trade live through brokerages; here it cannot: its
+  # environment is always "backtesting" (given on its command line, over its config), its
+  # jail has no network, and it is given no brokerage account or key.
+  tier: R0
+  reasons:
+    - "A backtest on sample data: a simulation that places no order anywhere. Not financial advice."
+tests:
+  offline: [tests/entries/test_lean_adapter.py]

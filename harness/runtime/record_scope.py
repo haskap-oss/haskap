@@ -302,7 +302,7 @@ def saved(tickets_root: Path, session_id: str) -> None:
 # attachment id format, and its record.json binds it to this conversation; unreadable
 # records are skipped.
 def owned_attachments(tickets_root: Path, session) -> list[str]:
-    from harness.decide import attachments
+    from harness.documents import attachments
 
     out: list[str] = []
     root = attachments.root_of(Path(tickets_root))
@@ -439,7 +439,8 @@ class View:
         if self.native:
             self._native_mount(binds)
             return
-        from harness.decide import attachments, spec_session
+        from harness.decide import spec_session
+        from harness.documents import attachments
 
         scope, root, stage = self.scope, self.root, self.stage
         # A bind needs its mount point: the folder, as a writable bind of it
@@ -511,7 +512,8 @@ class View:
         native policy grants their resolved destinations, never the shared root.
         A replaced link cannot grant access to a foreign destination.
         """
-        from harness.decide import attachments, spec_session
+        from harness.decide import spec_session
+        from harness.documents import attachments
         from harness.subscription import planning_requests
 
         root, stage, scope = self.root, self.stage, self.scope
@@ -799,7 +801,7 @@ class View:
     # Returns the host paths the command may hand to a host service (a picture for a plan
     # runtime): its allowed attachment folders.
     def readable_roots(self) -> list[Path]:
-        from harness.decide import attachments
+        from harness.documents import attachments
 
         return [attachments.root_of(self.root) / a for a in self.scope.attachments]
 
@@ -943,7 +945,8 @@ def with_service(view: View, inner=None, *, roots=()):
 # Streams folders and tickets below the top level are not checked; listing errors are
 # ignored.
 def visible_problems(scope: Scope) -> list[str]:
-    from harness.decide import attachments, spec_session
+    from harness.decide import spec_session
+    from harness.documents import attachments
 
     root = Path(scope.tickets_root)
     if not scope.tickets_root or not root.is_dir():

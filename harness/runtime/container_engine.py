@@ -1,0 +1,663 @@
+# harness/runtime/container_engine.py
+# Purpose: A rootless, Haskap-controlled container engine for an entry that starts containers
+#   of its own (Strix, usestrix/strix, which drives a Docker daemon through docker-py): a
+#   subset of the Docker Engine HTTP API, served by Haskap over a Unix socket the entry's
+#   jail sees as its Docker socket (DOCKER_HOST=unix:///run/haskap-docker.sock). Every
+#   container the entry asks for is itself one of Haskap's container sandboxes:
+#   * its image is pinned (only an image whose ref is on the run's allow-list, pulled by
+#     digest and checked layer by layer: harness.runtime.container); an unpinned image, or a
+#     pull of one, is refused;
+#   * it runs as the root of its own bubblewrap jail, an overlay thrown away when it stops;
+#   * it has no network of its own but the run's single way out (the model proxy relay or an
+#     allow-list gate, bound in behind the in-jail forwarder); the entry's own request to add
+#     capabilities, host networking or extra hosts is dropped, not honoured;
+#   * every command the entry runs in it (docker exec) is checked by Haskap's risk check
+#     before it runs, the same check as every entry's;
+#   * it is held to a memory limit (harness.runtime.memory_limit);
+#   * it is torn down when the run ends, whatever the entry did.
+#   A container here is a persistent writable overlay over its pinned image, not a long-lived
+#   process: each ``docker exec`` runs one checked command in a fresh bubblewrap jail on that
+#   overlay, so writes persist across execs and the entry can exec into a "running" container
+#   as it would a real one.
+# Used by: harness.entries.run / broker for an entry whose manifest declares the engine
+#   (sandbox.needs "container-engine"); tests/entries/test_container_engine.py.
+#
+# This serves only what Strix v1.7.1 (docker-py 7.1.0, openai-agents 0.19.0) calls: GET
+# /version and /_ping; GET /images/<ref>/json and POST /images/create (pinned only);
+# POST /containers/create, /start, /kill, DELETE; GET /containers/<id>/json; the exec API
+# (/containers/<id>/exec, /exec/<id>/start with the hijacked multiplexed stream,
+# /exec/<id>/json); and PUT//GET /containers/<id>/archive. Anything else answers 501.
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import re
+import socket
+import tarfile
+import threading
+import uuid
+from dataclasses import dataclass, field
+from http.client import responses as HTTP_REASONS
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from harness.runtime import container, jail, memory_limit
+from harness.runtime.run_env import subprocess_env
+
+# The API version Haskap reports; docker-py uses it verbatim as the path prefix. 1.44 is new
+# enough for Mounts (>= 1.30) and exec WorkingDir (>= 1.35) that Strix sends.
+API_VERSION = "1.44"
+# The entry's own container command (Strix sends "tail -f /dev/null") is ignored: a container
+# here is a persistent overlay, not a keep-alive process; each ``docker exec`` runs on it.
+MAX_BODY = 64 * 1024 * 1024
+# The multiplexed exec stream's frame header: stream (1 stdout, 2 stderr), then a big-endian
+# length (docker/utils/socket.py).
+_STDOUT, _STDERR = 1, 2
+
+
+class EngineError(RuntimeError):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+# One container the engine is holding: its id, the image it is on, the jail it runs in and
+# the process of its agent, and the exec requests outstanding against it.
+@dataclass
+class _Container:
+    cid: str
+    image_ref: str
+    rootfs: Path
+    image_env: dict
+    labels: dict
+    work: Path
+    running: bool = False
+    proc: object = None
+    unit: str = ""
+    watch: object = None
+    exec_specs: dict = field(default_factory=dict)
+    exec_procs: list = field(default_factory=list)
+    binds: list = field(default_factory=list)
+    exposed: tuple = ()
+
+
+# The engine for one entry run. ``images`` maps each allowed image ref to its pinned digest
+# (the manifest's pinned images); ``work_root`` is a writable folder for the containers'
+# overlays and sockets; ``way_out`` is the run's single way out as (socket path, port) bound
+# into every container, or None; ``risk`` checks every exec (a callable
+# (command, cwd) -> (allowed, reason)); ``memory_mb`` is each container's limit; ``emit``
+# records what the engine did.
+class Engine:
+
+    def __init__(self, images: dict[str, str], work_root: Path, *,
+                 way_out: tuple[Path, int] | None = None, risk=None, memory_mb: int = 2048,
+                 emit=None, socket_dir: Path | None = None) -> None:
+        import tempfile
+
+        self.images = dict(images)
+        self.work_root = Path(work_root)
+        self.work_root.mkdir(parents=True, exist_ok=True)
+        self.way_out, self.risk = way_out, risk
+        self.memory_mb, self.emit = memory_mb, (emit or (lambda _e: None))
+        # The socket goes in a short-pathed folder of its own (an AF_UNIX path must be under
+        # ~108 characters), apart from the overlays, which can be anywhere.
+        self._dir = Path(tempfile.mkdtemp(prefix="hce-", dir=socket_dir))
+        os.chmod(self._dir, 0o700)
+        self.path = self._dir / "d.sock"
+        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._srv.bind(str(self.path))
+        os.chmod(self.path, 0o600)
+        self._srv.listen(16)
+        self._lock = threading.Lock()
+        self._containers: dict[str, _Container] = {}
+        self._closed = threading.Event()
+        threading.Thread(target=self._accept, daemon=True, name="container-engine").start()
+
+    # Stops every container still running and removes the socket.
+    def close(self) -> None:
+        self._closed.set()
+        with contextlib.suppress(OSError):
+            self._srv.close()
+        with self._lock:
+            cons = list(self._containers.values())
+            self._containers.clear()
+        for c in cons:
+            self._stop(c)
+            # Its overlay (written as fake-root) is removed the way an image is removed.
+            self._remove(c.work)
+        with contextlib.suppress(OSError):
+            self.path.unlink()
+        with contextlib.suppress(OSError):
+            os.rmdir(self._dir)
+
+    # Removes a container's work tree. An exec's overlay is unmounted as its bwrap's mount
+    # namespace is torn down, which lags the process's exit, so the workdir can be busy for a
+    # moment: this retries briefly.
+    @staticmethod
+    def _remove(work: Path) -> None:
+        import time
+        # Wait until an exec's overlay workdir is not a live overlay mount any more (its
+        # st_dev is the real filesystem's again), so removing it does not race the unmount.
+        ow = work / "overlay-work" / "work"
+        base = work.stat().st_dev if work.exists() else 0
+        for _ in range(100):
+            try:
+                if not ow.exists() or ow.stat().st_dev == base:
+                    break
+            except OSError:
+                pass
+            time.sleep(0.1)
+        for _ in range(20):
+            try:
+                container._rmtree(work)
+                return
+            except Exception:  # noqa: BLE001 - the overlay may still be settling
+                time.sleep(0.1)
+        with contextlib.suppress(Exception):
+            container._rmtree(work)
+
+    # ---- the resolved pinned digest of an image ref, or a refusal -----------------
+
+    # Returns: The pinned digest for ``ref`` (as the entry names it, tag stripped), or raises.
+    def _pin(self, ref: str) -> container.Pin:
+        name = ref.split("@")[0]
+        repo = name.rsplit(":", 1)[0] if ":" in name.rsplit("/", 1)[-1] else name
+        digest = self.images.get(name) or self.images.get(repo)
+        if digest is None:
+            raise EngineError(404, f"no such image: {ref} (only Haskap's pinned images run)")
+        return container.Pin(ref=repo, digest=digest)
+
+    # ---- serving ------------------------------------------------------------------
+
+    def _accept(self) -> None:
+        while not self._closed.is_set():
+            try:
+                conn, _ = self._srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn: socket.socket) -> None:
+        with conn:
+            rf = conn.makefile("rb")
+            try:
+                while True:
+                    req = _read_request(rf)
+                    if req is None:
+                        return
+                    keep = self._dispatch(conn, req)
+                    if not keep:
+                        return
+            except (OSError, EngineError) as exc:
+                if isinstance(exc, EngineError):
+                    with contextlib.suppress(OSError):
+                        _send_json(conn, exc.status, {"message": exc.message})
+
+    # Returns: Whether the connection may carry another request.
+    def _dispatch(self, conn: socket.socket, req: dict) -> bool:
+        method, path, body = req["method"], req["path"], req["body"]
+        p = urlsplit(path)
+        # Strip the /v1.xx prefix docker-py adds.
+        route = re.sub(r"^/v[0-9.]+", "", p.path)
+        q = parse_qs(p.query)
+        try:
+            if route == "/version" and method == "GET":
+                return _send_json(conn, 200, self._version())
+            if route == "/_ping":
+                return _send_text(conn, 200, "OK")
+            if route == "/info" and method == "GET":
+                return _send_json(conn, 200, {"ID": "haskap", "ServerVersion": "haskap",
+                                              "OSType": "linux"})
+            m = re.fullmatch(r"/images/(.+)/json", route)
+            if m and method == "GET":
+                return self._image_json(conn, unquote(m.group(1)))
+            if route == "/images/create" and method == "POST":
+                return self._images_create(conn, q)
+            if route == "/containers/create" and method == "POST":
+                return self._container_create(conn, q, body)
+            m = re.fullmatch(r"/containers/([^/]+)/json", route)
+            if m and method == "GET":
+                return self._container_json(conn, unquote(m.group(1)))
+            m = re.fullmatch(r"/containers/([^/]+)/start", route)
+            if m and method == "POST":
+                return self._container_start(conn, unquote(m.group(1)))
+            m = re.fullmatch(r"/containers/([^/]+)/(kill|stop)", route)
+            if m and method == "POST":
+                return self._container_kill(conn, unquote(m.group(1)))
+            m = re.fullmatch(r"/containers/([^/]+)", route)
+            if m and method == "DELETE":
+                return self._container_delete(conn, unquote(m.group(1)))
+            m = re.fullmatch(r"/containers/([^/]+)/archive", route)
+            if m and method == "PUT":
+                return self._put_archive(conn, unquote(m.group(1)), q, body)
+            if m and method == "GET":
+                return self._get_archive(conn, unquote(m.group(1)), q)
+            m = re.fullmatch(r"/containers/([^/]+)/exec", route)
+            if m and method == "POST":
+                return self._exec_create(conn, unquote(m.group(1)), body)
+            m = re.fullmatch(r"/exec/([^/]+)/start", route)
+            if m and method == "POST":
+                return self._exec_start(conn, unquote(m.group(1)), body)
+            m = re.fullmatch(r"/exec/([^/]+)/json", route)
+            if m and method == "GET":
+                return self._exec_json(conn, unquote(m.group(1)))
+        except EngineError as exc:
+            return _send_json(conn, exc.status, {"message": exc.message})
+        return _send_json(conn, 501, {"message": f"Haskap's container engine does not serve "
+                                                 f"{method} {route}"})
+
+    def _version(self) -> dict:
+        return {"Version": "haskap-1.0", "ApiVersion": API_VERSION, "MinAPIVersion": "1.24",
+                "Os": "linux", "Arch": container._ARCH.get(os.uname().machine,
+                                                           os.uname().machine)}
+
+    def _image_json(self, conn, ref: str) -> bool:
+        pin = self._pin(ref)
+        if container.installed(pin) is None:
+            raise EngineError(404, f"no such image: {ref}")
+        return _send_json(conn, 200, {"Id": pin.digest, "RepoTags": [ref],
+                                      "Config": {"Env": (self._pin_env(pin))}})
+
+    def _pin_env(self, pin) -> list:
+        got = container.installed(pin)
+        return (got[1].get("config") or {}).get("Env") or [] if got else []
+
+    def _images_create(self, conn, q) -> bool:
+        ref = (q.get("fromImage") or [""])[0]
+        tag = (q.get("tag") or [""])[0]
+        full = f"{ref}:{tag}" if tag and "@" not in ref else ref
+        pin = self._pin(full)
+        if container.installed(pin) is None:
+            # Pinned, so pulled by digest and checked (never the tag the entry asked for).
+            container.pull(pin)
+        self.emit({"event": "adapter_control", "control": "container_image", "ref": pin.ref,
+                   "digest": pin.digest})
+        # Docker streams newline-delimited progress; one final status is enough for docker-py.
+        body = json.dumps({"status": f"Pulled {pin.ref}@{pin.digest}"}).encode() + b"\n"
+        return _send_raw(conn, 200, body, "application/json")
+
+    # ---- containers ---------------------------------------------------------------
+
+    def _container_create(self, conn, q, body: bytes) -> bool:
+        doc = _json_body(body)
+        pin = self._pin(str(doc.get("Image") or ""))
+        got = container.installed(pin)
+        if got is None:
+            raise EngineError(404, f"no such image: {doc.get('Image')}")
+        rootfs, image_cfg = got
+        cid = uuid.uuid4().hex
+        work = self.work_root / f"c-{cid[:12]}"
+        (work / "upper").mkdir(parents=True)
+        (work / "overlay-work").mkdir()
+        labels = {k: str(v) for k, v in (doc.get("Labels") or {}).items()}
+        exposed = tuple(sorted(int(k.split("/")[0]) for k in (doc.get("ExposedPorts") or {})
+                               if k.split("/")[0].isdigit()))
+        binds = self._checked_binds(doc.get("HostConfig") or {}, work)
+        c = _Container(cid=cid, image_ref=pin.ref, rootfs=rootfs, image_env=image_cfg,
+                       labels=labels, work=work, binds=binds, exposed=exposed)
+        with self._lock:
+            self._containers[cid] = c
+        self.emit({"event": "adapter_control", "control": "container_created", "id": cid,
+                   "image": pin.ref})
+        return _send_json(conn, 201, {"Id": cid, "Warnings": []})
+
+    # Returns: The bind mounts the entry asked for that are allowed: only sources inside the
+    #   run's writable work root (a mount outside it is dropped, not honoured).
+    def _checked_binds(self, host_config: dict, work: Path) -> list:
+        out = []
+        root = self.work_root.resolve()
+        for m in host_config.get("Mounts") or []:
+            src = Path(str(m.get("Source") or "")).resolve()
+            tgt = str(m.get("Target") or "")
+            if (src == root or root in src.parents) and tgt.startswith("/"):
+                out.append((src, tgt, bool(m.get("ReadOnly"))))
+        for b in host_config.get("Binds") or []:
+            src_s, _, rest = str(b).partition(":")
+            tgt, _, mode = rest.partition(":")
+            src = Path(src_s).resolve()
+            if (src == root or root in src.parents) and tgt.startswith("/"):
+                out.append((src, tgt, "ro" in mode.split(",")))
+        return out
+
+    def _get(self, cid: str) -> _Container:
+        with self._lock:
+            c = self._containers.get(cid)
+        if c is None:
+            raise EngineError(404, f"no such container: {cid}")
+        return c
+
+    def _container_json(self, conn, cid: str) -> bool:
+        c = self._get(cid)
+        ports = {f"{p}/tcp": [{"HostIp": "127.0.0.1", "HostPort": "0"}] for p in c.exposed}
+        return _send_json(conn, 200, {
+            "Id": cid, "Name": "/" + (c.labels.get("strix-run-id") or cid[:12]),
+            "Image": c.image_ref, "Config": {"Labels": c.labels},
+            "State": {"Running": c.running, "Status": "running" if c.running else "created",
+                      "Pid": getattr(c.proc, "pid", 0) or 0, "ExitCode": 0},
+            "NetworkSettings": {"Ports": ports, "Networks": {}}})
+
+    def _container_start(self, conn, cid: str) -> bool:
+        c = self._get(cid)
+        if c.running:
+            return _send_text(conn, 304, "")
+        self._start(c)
+        return _send_text(conn, 204, "")
+
+    def _container_kill(self, conn, cid: str) -> bool:
+        c = self._get(cid)
+        self._stop(c)
+        return _send_text(conn, 204, "")
+
+    def _container_delete(self, conn, cid: str) -> bool:
+        c = self._get(cid)
+        self._stop(c)
+        with self._lock:
+            self._containers.pop(cid, None)
+        self._remove(c.work)
+        self.emit({"event": "adapter_control", "control": "container_removed", "id": cid})
+        return _send_text(conn, 204, "")
+
+    # ---- the jail of a container --------------------------------------------------
+    #
+    # A container is not a long-lived process here: it is a persistent writable overlay layer
+    # (c.work/upper over the pinned image, with c.work/overlay-work) kept until the container
+    # is removed. "start" only makes it runnable; each ``docker exec`` runs one bwrap command
+    # on that overlay, so writes persist across execs as they would in a real container, with
+    # no long-lived process to keep alive. Each exec is held to the memory limit in a scope of
+    # its own and reaches only the run's single way out.
+
+    def _start(self, c: _Container) -> None:
+        if memory_limit.problem():
+            raise EngineError(500, f"a container needs a memory limit: {memory_limit.problem()}")
+        if container.problem():
+            raise EngineError(500, f"containers cannot run here: {container.problem()}")
+        c.running = True
+        self.emit({"event": "adapter_control", "control": "container_started", "id": c.cid,
+                   "image": c.image_ref, "memory_mb": self.memory_mb})
+
+    def _stop(self, c: _Container) -> None:
+        c.running = False
+        for p in list(c.exec_procs):
+            if p.poll() is None:
+                with contextlib.suppress(Exception):
+                    p.terminate()
+                    p.wait(timeout=3)
+                if p.poll() is None:
+                    with contextlib.suppress(Exception):
+                        p.kill()
+
+    # Returns: The bwrap command running ``argv`` in container ``c``'s jail: its pinned image
+    #   with the container's persistent writable overlay as the root, its allowed binds, and
+    #   its one way out (or no network). It is checked as a jail (confine_check.jailed).
+    def _exec_argv(self, c: _Container, argv: list[str], cwd: str, env: dict) -> list[str]:
+        import shutil
+
+        from harness.runtime.confine_check import jailed
+
+        bwrap = shutil.which("bwrap")
+        if not bwrap:
+            raise EngineError(500, "bubblewrap is not installed")
+        root = container.root_for(c.rootfs, "/usr/bin/python3")
+        base = [bwrap, "--unshare-user", "--uid", "0", "--gid", "0",
+                "--overlay-src", str(c.rootfs),
+                "--overlay", str(c.work / "upper"), str(c.work / "overlay-work"), "/",
+                *jail.BASE_FLAGS, *root.after(),
+                *jail.tmpfs(Path(os.path.expanduser("~"))), *jail.setenv("HOME", "/root")]
+        for k, v in container.image_env(c.image_env).items():
+            base += [*jail.setenv(k, v)]
+        for k, v in env.items():
+            base += [*jail.setenv(k, v)]
+        for src, tgt, ro in c.binds:
+            base += [("--ro-bind" if ro else "--bind"), str(src), tgt]
+        # The command is the image's own binary, run directly. With a way out, the host's
+        # forwarder (host python, through the host loader) sets up the relay and then execs
+        # that same image binary.
+        if self.way_out is not None:
+            sock, port = self.way_out
+            fwd = jail.Forward(socket=sock, forwarder=container_forwarder(), port=port,
+                              python=_host_python(), inside="/run/haskap-proxy.sock")
+            base += [*fwd.mounts()]
+            run = root.through_host(fwd.wrap(list(argv)))
+        else:
+            base += ["--unshare-net"]
+            run = list(argv)
+        return jailed([*base, "--chdir", cwd or "/", "--", *run])
+
+    # ---- exec ---------------------------------------------------------------------
+
+    def _exec_create(self, conn, cid: str, body: bytes) -> bool:
+        c = self._get(cid)
+        if not c.running:
+            raise EngineError(409, f"container {cid} is not running")
+        doc = _json_body(body)
+        cmd = [str(a) for a in doc.get("Cmd") or []]
+        if not cmd:
+            raise EngineError(400, "exec needs a command")
+        exec_id = uuid.uuid4().hex
+        c.exec_specs[exec_id] = {
+            "cmd": cmd, "cwd": str(doc.get("WorkingDir") or "/") or "/",
+            "env": _env_list(doc.get("Env")), "tty": bool(doc.get("Tty")),
+            "attach": bool(doc.get("AttachStdout") or doc.get("AttachStderr")),
+            "code": None}
+        return _send_json(conn, 201, {"Id": exec_id})
+
+    def _exec_start(self, conn, exec_id: str, body: bytes) -> bool:
+        c, ex = self._find_exec(exec_id)
+        cwd, cmd = ex["cwd"], ex["cmd"]
+        # Checked by Haskap's risk check before it runs, the same as every entry's command.
+        if self.risk is not None:
+            allowed, reason = self.risk(_shell_join(cmd), cwd)
+            if not allowed:
+                self.emit({"event": "adapter_control", "control": "container_exec_refused",
+                           "id": c.cid, "command": _shell_join(cmd)[:200], "reason": reason})
+                # Docker hijacks the connection, so a refusal is a one-frame stream then close.
+                _send_hijack_head(conn)
+                _write_frame(conn, _STDERR, f"Haskap refused this command: {reason}\n".encode())
+                ex["code"] = 126
+                return False
+        _send_hijack_head(conn)
+        ex["code"] = self._run_exec(c, ex, conn)
+        return False
+
+    # Runs one exec in container ``c``'s jail, one bwrap command on its persistent overlay,
+    # held to the memory limit in a scope of its own, its output framed to ``conn``.
+    def _run_exec(self, c: _Container, ex: dict, conn) -> int:
+        import subprocess
+
+        try:
+            argv = self._exec_argv(c, ex["cmd"], ex["cwd"], ex["env"])
+        except EngineError as exc:
+            _write_frame(conn, _STDERR, (exc.message + "\n").encode())
+            return 126
+        unit = memory_limit.unit_name(f"exec-{c.cid[:6]}")
+        watch = memory_limit.Watch(unit, self.memory_mb)
+        try:
+            p = subprocess.Popen([*memory_limit.argv(self.memory_mb, unit), *argv],
+                                 env={**subprocess_env(harness_tools=False),
+                                      **memory_limit.bus_env()},
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE)
+        except OSError as exc:
+            _write_frame(conn, _STDERR, f"the command could not start: {exc}\n".encode())
+            return 126
+        c.exec_procs.append(p)
+
+        def pump(pipe, stream: int) -> None:
+            for chunk in iter(lambda: pipe.read(1 << 15), b""):
+                _write_frame(conn, stream, chunk)
+
+        threads = [threading.Thread(target=pump, args=(p.stdout, _STDOUT), daemon=True),
+                   threading.Thread(target=pump, args=(p.stderr, _STDERR), daemon=True)]
+        for t in threads:
+            t.start()
+        code = p.wait()
+        for t in threads:
+            t.join(timeout=5)
+        info = watch.ended()
+        if info.get("oom"):
+            self.emit({"event": "adapter_control", "control": "container_oom", "id": c.cid,
+                       "limit_mb": self.memory_mb})
+            _write_frame(conn, _STDERR,
+                         f"the command used more than {self.memory_mb} MB and was ended\n"
+                         .encode())
+        with contextlib.suppress(ValueError):
+            c.exec_procs.remove(p)
+        return code
+
+    def _exec_json(self, conn, exec_id: str) -> bool:
+        _c, ex = self._find_exec(exec_id)
+        return _send_json(conn, 200, {"ID": exec_id, "Running": ex["code"] is None,
+                                      "ExitCode": ex["code"] or 0,
+                                      "ProcessConfig": {"entrypoint": ex["cmd"][0],
+                                                        "arguments": ex["cmd"][1:]}})
+
+    def _find_exec(self, exec_id: str):
+        with self._lock:
+            for c in self._containers.values():
+                if exec_id in c.exec_specs:
+                    return c, c.exec_specs[exec_id]
+        raise EngineError(404, f"no such exec: {exec_id}")
+
+    # ---- archive ------------------------------------------------------------------
+
+    def _put_archive(self, conn, cid: str, q, body: bytes) -> bool:
+        c = self._get(cid)
+        dest = (q.get("path") or ["/"])[0]
+        target = _under_root(c.work / "upper", dest)
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as tar:
+                for member in tar:
+                    if ".." in Path(member.name).parts or member.name.startswith("/"):
+                        continue
+                    tar.extract(member, target, filter="data")
+        except (tarfile.TarError, OSError) as exc:
+            raise EngineError(400, f"the archive could not be unpacked: {exc}") from exc
+        return _send_text(conn, 200, "")
+
+    def _get_archive(self, conn, cid: str, q) -> bool:
+        c = self._get(cid)
+        src = _under_root(c.work / "upper", (q.get("path") or ["/"])[0])
+        if not src.exists():
+            raise EngineError(404, f"no such path: {src}")
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            tar.add(src, arcname=src.name)
+        return _send_raw(conn, 200, buf.getvalue(), "application/x-tar")
+
+
+# ------------------------------------------------------------------ HTTP, minimally
+
+# Returns: The request as {"method", "path", "body"}, or None at the end of the connection.
+def _read_request(rf) -> dict | None:
+    line = rf.readline()
+    if not line:
+        return None
+    parts = line.decode("latin-1").split()
+    if len(parts) < 2:
+        raise EngineError(400, "bad request line")
+    method, path = parts[0], parts[1]
+    length, chunked = 0, False
+    while True:
+        h = rf.readline()
+        if h in (b"\r\n", b"\n", b""):
+            break
+        name, _, value = h.decode("latin-1").partition(":")
+        if name.lower() == "content-length":
+            length = int(value.strip() or 0)
+        elif name.lower() == "transfer-encoding" and "chunked" in value.lower():
+            chunked = True
+    if chunked:
+        body = _read_chunked(rf)
+    else:
+        body = rf.read(length) if length else b""
+    if len(body) > MAX_BODY:
+        raise EngineError(413, "request too large")
+    return {"method": method, "path": path, "body": body}
+
+
+def _read_chunked(rf) -> bytes:
+    out = b""
+    while True:
+        size_line = rf.readline().strip()
+        size = int(size_line.split(b";")[0] or b"0", 16)
+        if size == 0:
+            rf.readline()
+            return out
+        out += rf.read(size)
+        rf.readline()
+
+
+def _send_raw(conn, status: int, body: bytes, ctype: str) -> bool:
+    reason = HTTP_REASONS.get(status, "")
+    head = (f"HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n").encode()
+    conn.sendall(head + body)
+    return True
+
+
+def _send_json(conn, status: int, obj) -> bool:
+    return _send_raw(conn, status, json.dumps(obj).encode(), "application/json")
+
+
+def _send_text(conn, status: int, text: str) -> bool:
+    return _send_raw(conn, status, text.encode(), "text/plain")
+
+
+# The hijacked stream head docker-py expects for an exec it attaches to.
+def _send_hijack_head(conn) -> None:
+    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: "
+                 b"application/vnd.docker.multiplexed-stream\r\n\r\n")
+
+
+def _write_frame(conn, stream: int, data: bytes) -> None:
+    import struct
+    if not data:
+        return
+    conn.sendall(struct.pack(">BxxxL", stream, len(data)) + data)
+
+
+def _json_body(body: bytes) -> dict:
+    try:
+        got = json.loads(body or b"{}")
+    except ValueError as exc:
+        raise EngineError(400, "the body is not JSON") from exc
+    return got if isinstance(got, dict) else {}
+
+
+def _env_list(env) -> dict:
+    out = {}
+    for item in env or []:
+        k, _, v = str(item).partition("=")
+        if k:
+            out[k] = v
+    return out
+
+
+def _shell_join(cmd: list[str]) -> str:
+    import shlex
+    return " ".join(shlex.quote(c) for c in cmd)
+
+
+def _under_root(root: Path, path: str) -> Path:
+    rel = os.path.normpath("/" + path).lstrip("/")
+    dest = (root / rel).resolve()
+    if root.resolve() != dest and root.resolve() not in dest.parents:
+        raise EngineError(400, f"path outside the container: {path}")
+    return dest
+
+
+def _host_python() -> str:
+    for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        if os.access(c, os.X_OK):
+            return c
+    raise EngineError(500, "no host python3 for a container's way out")
+
+
+def container_forwarder() -> Path:
+    from harness.entries.broker import FORWARDER
+
+    return FORWARDER

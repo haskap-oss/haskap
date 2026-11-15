@@ -410,6 +410,13 @@ class ClaudeRuntime:
     def glm(self) -> bool:
         return self.profile.route == "glm-coding"
 
+    # Whether a model Claude Code bills to usage credits is refused before a turn starts: on
+    # the Claude subscription only (harness.haskap_agents.gateway, on Haskap's model proxy,
+    # turns it off: there every request is billed to the connection's key, within its limit).
+    @property
+    def credit_check(self) -> bool:
+        return not self.glm
+
     # The search tool this session (this turn, during one) may be offered and run, or "".
     @property
     def search_tool(self) -> str:
@@ -667,7 +674,7 @@ class ClaudeRuntime:
                  effort: str | None = None, timeout: float = 5400,
                  cancelled=lambda: False, max_requests: int | None = None) -> TurnResult:
         out = TurnResult(turn_id=f"{thread_id}:{time.time_ns()}", status="inProgress")
-        if not self.glm and credit_billed(self.model):
+        if self.credit_check and credit_billed(self.model):
             out.status, out.error = "failed", {
                 "code": "claude_credit_billed", "message":
                 f"Claude Code bills {self.model} in non-interactive mode to usage credits "

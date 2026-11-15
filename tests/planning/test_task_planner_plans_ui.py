@@ -3,17 +3,21 @@
 #   saves the Task Planner on it in Agent profiles, and runs a first message on that plan.
 # Used by: pytest (scripts/run_tests.py collects it); its page helpers are also imported by
 #   tests/providers/test_limit_retry_ui.py.
-# The real UI server, its sandboxed turn and the pinned Codex runtime are the product; the ChatGPT
-# plan's provider is a local stand-in (tests/support/planner_world.py) and no API key exists
-# anywhere in the installation. The journeys run at desktop width, with each state also checked to
-# fit a phone screen. What they check, as a person meets it: before the Task Planner is saved the
-# first message cannot be sent and the composer says which connected plan can run it, with the
-# link to its profile (with nothing connected, it says to connect one first); the profile's picker
-# offers the plan as available and saves it, and the composer then names the model and says the
-# plan is never billed per token; the first message runs on the plan (working with no draft, then
-# the question, then the task for review); a usage limit during a turn is a plain stop naming the
-# plan, its reset time in the browser's own time, the kept message, Retry this saved message and
-# the profile link, and a retry after the reset is answered; a saved Task Planner whose plan is at
+# The real UI server, the Task Planner's session (harness.haskap_agents, opened through the plan
+# session broker) and the pinned Codex runtime are the product; the ChatGPT plan's provider is a
+# local stand-in (tests/support/planner_world.py) and no API key exists anywhere in the
+# installation. On a plan the conversation box plans with the new Task Planner (ROADMAP M12), so a
+# first message opens its conversation (#planner/<id>). The journeys run at desktop width, with
+# each state also checked to fit a phone screen. What they check, as a person meets it: before
+# the Task Planner is saved the first message cannot be sent and the composer says which
+# connected plan can run it, with the link to its profile (with nothing connected, it says to
+# connect one first); the profile's picker offers the plan as available and saves it, and the
+# composer then names the model and says the plan is never billed per token; the first message
+# runs on the plan (working, with Stop, then the multiple-choice question, then the Proposed plan
+# of catalog entries); a usage limit during a turn is a plain stop naming the plan, its reset time
+# in the browser's own time, the kept message, Retry this saved message and the profile link, a
+# retry while the limit stands sends nothing, and a retry after the reset is answered; Stop on a
+# running turn keeps the message and its retry is answered; a saved Task Planner whose plan is at
 # a recorded limit is said before the first message. `HASKAP_TEST_SHOTS` names a directory for
 # screenshots of each step.
 
@@ -29,7 +33,7 @@ from harness.runtime import confine, sandbox
 from tests.support import phone_layout, signin
 from tests.support.browser import CHROME
 from tests.support.plan_standin import needs_codex
-from tests.support.planner_world import ANSWER, OPENING, api, plan_ui_factory
+from tests.support.planner_world import OPENING, PLANNER_QUESTION, api, plan_ui_factory
 from tests.support.shots import shots_folder
 
 CAN, WHY = sandbox.available()
@@ -99,6 +103,37 @@ def send_message(page, text):
             " document.getElementById('send').click(); return 1")
 
 
+# Waits until the page shows the Task Planner's conversation that the first message opened.
+# Returns: its id.
+def planner_opened(page) -> str:
+    return page.js("await until(() => location.hash.startsWith('#planner/planner-')"
+                   " && document.querySelector('[data-part=agent-conversation]'), 60000);"
+                   " return location.hash.split('/')[1]")
+
+
+# Waits until the planner's question is shown, answerable.
+# Returns: its title and options (the recommended one first).
+def question_shown(page) -> dict:
+    return page.js("""const q = await until(() => document.querySelector('[data-part=np-question]')
+            && document.querySelector('[data-part=np-question] button[data-choice]:not([disabled])'), 120000);
+        const s = document.querySelector('[data-part=np-question]');
+        return {title: s.querySelector('h3').innerText,
+                options: [...s.querySelectorAll('button[data-choice]')].map(b => b.innerText)}""")
+
+
+# Reads the turn's stop where the reply would have been.
+# Returns: its text, whether Retry and the profile link are there, the reset line, whether the
+#   message is kept, and the document and window widths.
+def stop_shown(page, kind: str) -> dict:
+    return page.js("""const box = await until(() => document.querySelector('#failed-turn[data-state=""" + kind
+                   + """] [data-part=turn-failure]'), 120000);
+        return {text: box.innerText, retry: !!document.getElementById('retry-turn'),
+                profile: !!document.getElementById('open-planner-profile'),
+                reset: (document.getElementById('plan-reset') || {}).innerText || '',
+                kept: document.querySelector('[data-part=np-messages]').textContent.includes(""" + json.dumps(OPENING) + """),
+                wide: document.documentElement.scrollWidth, win: innerWidth}""")
+
+
 # With only the ChatGPT plan connected and no Task Planner saved, Send waits and the composer links
 # to the profile; saving the plan there lets the first message run on it, with no API asked.
 @pytest.mark.parametrize("size", ["desktop"])
@@ -142,25 +177,45 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         shot(page, f"planner-plan-4-composer-{size}.png")
         assert "Haskap runs on GPT-5.6 Terra" in after["line"] and "Uses your ChatGPT plan" in after["line"]
         assert "Nothing is billed per token" in after["line"] and after["send"] is False
-        # 4. The first message runs on the plan: working without a draft, then the question.
+        # 4. The first message runs on the plan, in the Task Planner's conversation: working
+        # (with Stop), then its multiple-choice question, the recommended option first.
+        plan.hold()
         send_message(page, OPENING)
-        working = page.js("""await until(() => document.querySelector('.working-turn'), 30000);
-            const w = document.querySelector('.working-turn');
-            return {text: w.innerText, draft: !!(w.querySelector('.draft') && !w.querySelector('.draft').hidden)}""")
+        cid = planner_opened(page)
+        working = page.js("""await until(() => document.querySelector('[data-part=agent-conversation]').innerText.includes('Working'), 30000);
+            return {text: document.querySelector('[data-part=agent-conversation]').innerText,
+                    stop: document.getElementById('send').dataset.mode === 'stop',
+                    name: document.getElementById('send').getAttribute('aria-label')}""")
         shot(page, f"planner-plan-5-working-{size}.png")
         phone_layout.at_phone(page, "the planner working on a plan", ("#send",), restore=SIZES[size])
-        assert "Haskap" in working["text"] and working["draft"] is False, "no live draft on a plan"
-        page.js("await until(() => document.body.textContent.includes('return 0 or 1?'), 120000);"
-                " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 30000); return 1")
+        assert "Working" in working["text"] and OPENING in working["text"], working
+        # The composer is its chat box: Stop while it works, and nothing else is sent meanwhile.
+        assert working["stop"] and working["name"] == "Stop generating", working
+        assert "Codex CLI (chatgpt/gpt-5.6-terra)" in working["text"], "where the planner runs"
+        plan.hold(False)
+        q = question_shown(page)
         shot(page, f"planner-plan-6-question-{size}.png")
-        send_message(page, ANSWER)
-        page.js("await until(() => document.getElementById('plan-details'), 120000); return 1")
+        assert "return 0 or 1?" in q["title"] and q["options"][0].startswith(
+            PLANNER_QUESTION["options"][0]["label"] + " (recommended)"), q
+        # 5. The recommended answer: the Proposed plan, made of catalog entries with their credit.
+        page.click("[data-part=np-question] button[data-choice='0']")
+        card = page.js("""await until(() => document.querySelector('#plan-card [data-part=plan-steps]'), 120000);
+            return {steps: document.querySelector('#plan-card [data-part=plan-steps]').innerText,
+                    goal: document.querySelector('#plan-card [data-part=plan-goal]').innerText,
+                    start: !!document.getElementById('plan-start')}""")
         shot(page, f"planner-plan-7-task-ready-{size}.png")
         phone_layout.at_phone(page, "the task ready", (), restore=SIZES[size])
+        assert "Fix total_pages for partial pages" in card["goal"], card
+        assert "mini-swe-agent" in card["steps"] and card["start"], card
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert len(plan.requests()) == 2
+    v = api(ui, "GET", f"/api/agents/c/{cid}")[1]
+    assert v["task"]["questions"][0]["answer"] == PLANNER_QUESTION["options"][0]["label"]
+    assert v["connection"] == "chatgpt/gpt-5.6-terra" and v["stop"] is None, v
+    # Every request reached the plan as the new planner's: Haskap's tools, no answer schema.
+    reqs = plan.requests()
+    assert reqs and all("ask_question" in r["tools"] and not r["schema"] for r in reqs), reqs
     assert ui["isolation"]["provider_standin"].seen == [], "no API provider was asked"
     from harness.providers import accounts
 
@@ -185,7 +240,8 @@ def test_with_nothing_connected_the_composer_says_to_connect_a_model_first(plan_
 
 
 # A usage limit during the first turn is a plain stop naming the plan and its reset time, keeping
-# the message; after the reset, Retry this saved message is answered.
+# the message; a retry while the limit stands sends nothing and says so again; after the reset,
+# Retry this saved message is answered with the planner's question.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_a_limit_during_the_first_turn_is_a_plain_stop_and_the_retry_after_the_reset_answers(
         plan_ui_for, tmp_path, size):
@@ -196,28 +252,64 @@ def test_a_limit_during_the_first_turn_is_a_plain_stop_and_the_retry_after_the_r
     try:
         composer(page)
         send_message(page, OPENING)
-        stop = page.js("""const box = await until(() => document.querySelector('#failed-turn [data-part=turn-failure]'), 120000);
-            return {text: box.innerText, retry: !!document.getElementById('retry-turn'),
-                    profile: !!document.getElementById('open-planner-profile'),
-                    reset: (document.getElementById('plan-reset') || {}).innerText || '',
-                    kept: document.body.textContent.includes(""" + json.dumps(OPENING) + """),
-                    wide: document.documentElement.scrollWidth, win: innerWidth}""")
+        cid = planner_opened(page)
+        stop = stop_shown(page, "plan_limit")
         shot(page, f"planner-plan-9-limit-{size}.png")
-        phone_layout.at_phone(page, "a plan limit in the first turn", ("#send",), restore=SIZES[size])
+        phone_layout.at_phone(page, "a plan limit in the first turn", ("#retry-turn",), restore=SIZES[size])
         assert "ChatGPT plan has reached its usage limit" in stop["text"]
         assert "Retry this saved message" in stop["text"] and stop["retry"] and stop["profile"]
         assert stop["reset"].startswith("Resets "), "the reset time, in the browser's own time"
         assert stop["kept"] and stop["wide"] <= stop["win"]
         assert "harness" not in stop["text"].lower() and "chatgpt" not in stop["text"].split("ChatGPT plan")[0].lower()
+        assert plan.recorded_limit()["reset_at"] == int(reset), "the provider's reset time is kept"
+        # Retried while the limit stands: nothing reaches the plan, and the stop says so.
+        seen = len(plan.requests())
+        page.click("#retry-turn")
+        page.js("await until(() => document.getElementById('failed-turn')"
+                " && document.getElementById('failed-turn').innerText.includes('Nothing was sent'), 60000); return 1")
+        assert len(plan.requests()) == seen, "nothing is sent to a plan at its limit"
         # The reset passes, the provider answers: the same saved message is answered.
         plan.clear()
         plan.expire_limit()
         page.click("#retry-turn")
-        page.js("await until(() => document.body.textContent.includes('return 0 or 1?'), 120000); return 1")
+        q = question_shown(page)
         shot(page, f"planner-plan-10-retried-{size}.png")
+        assert "return 0 or 1?" in q["title"]
         assert page.js("return !document.getElementById('failed-turn')") is True
+        assert not page.errors, page.errors
     finally:
         page.close()
+    v = api(ui, "GET", f"/api/agents/c/{cid}")[1]
+    assert [m["text"] for m in v["messages"] if m["who"] == "person"] == [OPENING], "kept, not sent twice"
+    assert v["stop"] is None and plan.recorded_limit() is None, "the answered turn ends the limit"
+
+
+# Stop on a running turn: the runtime is interrupted, the stop says so and keeps the message, and
+# Retry this saved message is answered.
+def test_stop_on_a_running_turn_keeps_the_message_and_the_retry_answers(plan_ui_for, tmp_path):
+    ui, plan = plan_ui_for("chatgpt")
+    plan.hold()
+    page = open_page(ui, tmp_path, "desktop")
+    try:
+        composer(page)
+        send_message(page, OPENING)
+        cid = planner_opened(page)
+        page.js("(await until(() => document.getElementById('send').dataset.mode === 'stop'"
+                " && document.getElementById('send'), 30000)).click(); return 1")
+        stop = stop_shown(page, "stopped")
+        shot(page, "planner-plan-12-stopped-desktop.png")
+        plan.hold(False)
+        assert "You stopped the Task Planner" in stop["text"] and stop["retry"] and stop["kept"], stop
+        assert page.js("return document.getElementById('send').dataset.mode") == "send"
+        page.click("#retry-turn")
+        q = question_shown(page)
+        assert "return 0 or 1?" in q["title"]
+        assert not page.errors, page.errors
+    finally:
+        plan.hold(False)
+        page.close()
+    v = api(ui, "GET", f"/api/agents/c/{cid}")[1]
+    assert v["stop"] is None and [m["who"] for m in v["messages"]] == ["person", "haskap", "planner"], v["messages"]
 
 
 # A saved Task Planner whose plan is at a recorded limit (from an earlier turn) is said before the
@@ -227,11 +319,17 @@ def test_a_saved_task_planner_whose_plan_is_at_a_known_limit_is_said_before_the_
         plan_ui_for, tmp_path, size):
     ui, plan = plan_ui_for("chatgpt")
     plan.limit(time.time() + 5400)
-    sid = None
-    from tests.support.planner_world import open_conversation, settle
-
-    sid = open_conversation(ui)
-    settle(ui, sid)          # the limit is now on record, with the provider's reset time
+    # An earlier conversation's first turn met the limit: it is on record, with the provider's
+    # reset time.
+    po = api(ui, "GET", "/api/planner")[1]
+    status, out = api(ui, "POST", "/api/agents/planner",
+                      {"request": OPENING, "connection": po["catalog"]["connection"]})
+    assert status == 202, out
+    deadline = time.monotonic() + 120
+    while api(ui, "GET", f"/api/agents/c/{out['id']}")[1].get("speaking"):
+        assert time.monotonic() < deadline, "the turn did not end"
+        time.sleep(0.3)
+    assert plan.recorded_limit(), "the limit is on record"
     page = open_page(ui, tmp_path, size)
     try:
         got = composer(page)

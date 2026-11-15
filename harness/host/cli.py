@@ -1,0 +1,795 @@
+# harness/host/cli.py
+# Purpose: `harness host`: runs a host workflow on this computer through the LangGraph host
+#   (harness.host.graph) with the services a run's supervisor gives its entries (Haskap's
+#   model proxy with the run's budget ledger, the entry broker that starts each entry in
+#   its own jail), and pauses, resumes, checks, converts, imports and exports workflows.
+# Used by: harness.cli (the `host` subcommand), tests/host.
+#
+#   harness host run <workflow> --repo PATH --model ROUTE/MODEL [--second-model ROUTE/MODEL]
+#       [--max-usd N] [--machine NAME]
+#       [--test-command CMD] [--fail-to-pass ID]... [--protected PATH]... [--reviewer R/M]...
+#   harness host resume <run id> [--decision approve|revise|reject --note TEXT] [--max-usd N]
+#       [--machine NAME|local]
+#   harness host estimate <workflow> --model ROUTE/MODEL [--basis runs|tests]
+#   harness host explain <run id> [--level short|detailed|beginner]
+#   harness host pause <run id>          harness host status <run id>
+#   harness host list                    harness host machines
+#   harness host check <workflow>        harness host convert <custom workflow or workflow.json>
+#   harness host import <spec> [-o out]  harness host export <workflow> [-o out] [--json]
+#   harness host publish <run id> status|push|open_pr|mark_ready|merge [--branch B] [--ready]
+#       [--title T --body-file F] [--method M] [--accept-stale-base SHA]
+#       [--acknowledge-unknown WHAT]... [--delete-branch]
+#
+# <workflow> is a host workflow (JSON), an Agent Spec document (YAML or JSON), a custom
+# workflow made of agent and person steps, or a run's saved definition (workflow.json); the
+# last three are converted first (harness.host.agentspec, harness.host.workflow). A run is
+# kept in its own folder under the host runs folder (beside the runs folder): audit.jsonl,
+# proxy.jsonl and host/ (the workflow as run, the checkpoint, the journal, the working copy,
+# each node's folders, status.json; harness.host.runs lists them). The person's repository
+# is read (cloned) and written only by an approved change's branch (harness.host.apply);
+# publishing that branch to GitHub is each step the person's own (harness.host.publish).
+# A run whose steps use a subscription plan is refused before anything starts when that
+# plan cannot run now (plan_refusals: the checks the plan broker's supervisor makes for a
+# sandboxed run); its plan sessions then run in this process, which is the supervisor (the
+# credentials never leave it), with the switch, policy and disconnection checks every plan
+# session makes (harness.subscription.broker.Session). A saved machine a run names (--machine,
+# a node's "machine", or --machine on resume, which moves the steps still to run) must be one
+# that can take entries now (machine_refusal), or nothing starts.
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import yaml
+
+from harness.host import workflow as hw
+
+RUN_FILE = "run.json"
+
+
+# Adds the `host` subcommand to the harness parser's subparsers.
+def add_parser(sub) -> None:
+    h = sub.add_parser("host", help="run a workflow on the LangGraph host, or convert, "
+                                    "import and export host workflows")
+    a = h.add_subparsers(dest="host_action", required=True)
+    r = a.add_parser("run", help="run a host workflow on this computer")
+    r.add_argument("workflow", help="a host workflow, an Agent Spec, a custom workflow or a "
+                                    "run's workflow.json")
+    r.add_argument("--repo", default="", help="the repository the run works on (cloned; "
+                                              "never written)")
+    r.add_argument("--model", required=True, help="route/model the entries' requests use")
+    r.add_argument("--max-usd", type=float, default=5.0,
+                   help="the run's budget ceiling in USD (default 5)")
+    r.add_argument("--max-searches", type=int, default=0, metavar="N",
+                   help="the most web searches its entries may make in all (default: "
+                        "Settings → Web search's searches per run)")
+    r.add_argument("--max-fetches", type=int, default=0, metavar="N",
+                   help="the most web pages its entries may have Haskap open in all "
+                        "(default 10)")
+    r.add_argument("--max-pages", type=int, default=0, metavar="N",
+                   help="the most pages its entries' browsers may visit in all (default 20); "
+                        "the run stops at the next one")
+    r.add_argument("--max-web", type=int, default=0, metavar="N",
+                   help="the most public-web connections each entry that reads web pages "
+                        "itself may make (default 100); the run stops at the next one")
+    r.add_argument("--goal", default="", help="what the run is for, for its records")
+    r.add_argument("--second-model", default="", metavar="ROUTE/MODEL",
+                   help="a second connection's route/model, for the entry steps that take "
+                        "two (Ralph Orchestrator: its second reviewer runs on it, so the "
+                        "reviewers come from two model families); its requests count on the "
+                        "same budget")
+    r.add_argument("--machine", default="",
+                   help="a saved machine (Hosts page) to run its entry steps on; default "
+                        "this computer")
+    r.add_argument("--run-id", default="")
+    r.add_argument("--runs-root", default="", help="where host runs are kept")
+    r.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT,
+                   help="the host agent converted agent steps run as")
+    r.add_argument("--test-command", default="",
+                   help="the test command Haskap's checks run on a code change")
+    r.add_argument("--fail-to-pass", action="append", default=[], metavar="TEST_ID",
+                   help="a test that must fail on the base and pass on the change")
+    r.add_argument("--protected", action="append", default=[], metavar="PATH",
+                   help="a path (glob) the change must not touch")
+    r.add_argument("--reviewer", action="append", default=[], metavar="ROUTE/MODEL",
+                   help="an independent reviewer of the run's results (a code change or "
+                        "any other); only one of another family than their authors reviews "
+                        "them")
+    s = a.add_parser("resume", help="resume a paused or waiting host run")
+    s.add_argument("run_id")
+    s.add_argument("--machine", default=None,
+                   help="the saved machine (Hosts page) its steps still to run go to, or "
+                        "'local' for this computer; default where it ran")
+    s.add_argument("--decision", choices=("approve", "revise", "reject"), default=None)
+    s.add_argument("--note", default="")
+    s.add_argument("--max-usd", type=float, default=None,
+                   help="the run's new allowance in USD (to resume a run paused at it)")
+    s.add_argument("--runs-root", default="")
+    li = a.add_parser("list", help="list the host runs and their states")
+    li.add_argument("--runs-root", default="")
+    a.add_parser("machines", help="list the saved machines and whether entries can run there")
+    p = a.add_parser("pause", help="ask a running host run to pause before its next node")
+    p.add_argument("run_id")
+    p.add_argument("--runs-root", default="")
+    st = a.add_parser("status", help="print a host run's status")
+    st.add_argument("run_id")
+    st.add_argument("--runs-root", default="")
+    ap = a.add_parser("approve-action", help="answer a running host run's browser, stopped "
+                                             "before a login, a payment or a purchase")
+    ap.add_argument("run_id", help="a host run's id, or the folder of another run waiting")
+    ap.add_argument("--decision", choices=("approve", "decline"), required=True)
+    ap.add_argument("--id", default="", help="the approval asked for (default: the one waiting)")
+    ap.add_argument("--runs-root", default="")
+    pb = a.add_parser("publish", help="publish a host run's approved change to GitHub, one "
+                                      "step at a time (each only when you ask for it)")
+    pb.add_argument("run_id")
+    pb.add_argument("step", choices=("status", "push", "open_pr", "mark_ready", "merge"),
+                    help="status (what can be done), push the approved branch, open a pull "
+                         "request, mark it ready for review, or merge it")
+    pb.add_argument("--branch", default="", help="the head branch (default haskap/<run id>)")
+    pb.add_argument("--ready", action="store_true",
+                    help="open the pull request ready for review, not as a draft")
+    pb.add_argument("--title", default="", help="the pull request's title (default: drafted "
+                                                "from the run's records)")
+    pb.add_argument("--body-file", default="", help="a file holding the pull request's "
+                                                    "description (default: drafted)")
+    pb.add_argument("--method", choices=("merge", "squash", "rebase"), default="",
+                    help="the merge method")
+    pb.add_argument("--accept-stale-base", default="", metavar="SHA",
+                    help="publish against this head of the base branch, which moved past the "
+                         "base Haskap's checks ran on")
+    pb.add_argument("--acknowledge-unknown", action="append", default=[],
+                    choices=("required_checks", "required_reviews", "protection"),
+                    help="a merge precondition GitHub does not show, accepted as unknown")
+    pb.add_argument("--delete-branch", action="store_true",
+                    help="delete the head branch after the merge")
+    pb.add_argument("--runs-root", default="")
+    es = a.add_parser("estimate", help="estimate a workflow's model requests (and cost) from "
+                                       "your past runs, else Haskap's tests")
+    es.add_argument("workflow")
+    es.add_argument("--model", required=True, help="route/model its steps would use")
+    es.add_argument("--basis", choices=("runs", "tests"), default=None,
+                    help="your runs first (then Haskap's tests), or Haskap's tests only; "
+                         "default: Settings")
+    es.add_argument("--runs-root", default="")
+    es.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
+    ex = a.add_parser("explain", help="explain why a stopped host run needs you, on a small "
+                                      "model of its connection and on its budget")
+    ex.add_argument("run_id")
+    ex.add_argument("--level", choices=("short", "detailed", "beginner"), default=None,
+                    help="default: Settings")
+    ex.add_argument("--runs-root", default="")
+    c = a.add_parser("check", help="check a workflow; print it as a host workflow")
+    c.add_argument("workflow")
+    c.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
+    v = a.add_parser("convert", help="convert a custom workflow or workflow.json")
+    v.add_argument("workflow")
+    v.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
+    v.add_argument("-o", "--output", default="")
+    i = a.add_parser("import", help="import an Open Agent Spec document")
+    i.add_argument("spec")
+    i.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
+    i.add_argument("-o", "--output", default="")
+    e = a.add_parser("export", help="export a host workflow as Open Agent Spec")
+    e.add_argument("workflow")
+    e.add_argument("--json", action="store_true", help="JSON instead of YAML")
+    e.add_argument("-o", "--output", default="")
+    h.set_defaults(func=cmd_host)
+
+
+# Returns: The host workflow in the file at path, whatever it is (see the header), and the
+#   notes of its conversion.
+# Errors: hw.HostWorkflowError when it cannot be read, converted or checked.
+def load_any(path: Path, host_agent: str = hw.DEFAULT_HOST_AGENT
+             ) -> tuple[hw.HostWorkflow, list[str]]:
+    from harness.host import agentspec
+
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise hw.HostWorkflowError([f"{path} cannot be read: {exc}"]) from exc
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise hw.HostWorkflowError([f"{path} is not JSON or YAML: {exc}"]) from exc
+    if not isinstance(doc, dict):
+        raise hw.HostWorkflowError([f"{path} does not hold a workflow"])
+    if doc.get("component_type"):
+        data, notes = agentspec.import_text(text, host_agent=host_agent)
+    elif doc.get("format") == hw.FORMAT:
+        data, notes = doc, []
+    elif "stages" in doc:
+        data, notes = hw.from_custom(doc, host_agent=host_agent)
+    elif "parameters" in doc:
+        data, notes = hw.from_definition(doc, host_agent=host_agent)
+    else:
+        raise hw.HostWorkflowError([(f"{path} is not a host workflow, an Agent Spec, a custom "
+                                     "workflow or a run's workflow.json")])
+    return hw.parse(data), notes
+
+
+# Returns: The folder host runs are kept in: runs_root when given, else "host-runs" beside
+#   this data folder's runs folder.
+def runs_root(given: str = "") -> Path:
+    if given:
+        return Path(given).expanduser().resolve()
+    from harness.paths import resolve
+
+    return Path(resolve("runs")).parent / "host-runs"
+
+
+# Makes the run's working copy of repo at dest: a clone of a Git repository (its
+# committed state), else a copy of the folder. The repository itself is only read.
+def working_copy(repo: Path, dest: Path) -> None:
+    repo = Path(repo).resolve()
+    if not repo.is_dir():
+        raise ValueError(f"{repo} is not a folder")
+    if (repo / ".git").exists():
+        from harness.runtime.run_env import subprocess_env
+
+        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "clone", "--quiet",
+                        "--no-hardlinks", "--", str(repo), str(dest)],
+                       check=True, capture_output=True, text=True,
+                       env=subprocess_env(harness_tools=False))
+    else:
+        shutil.copytree(repo, dest, symlinks=True)
+
+
+# Returns: Why each subscription plan the workflow's steps, its reviewers or the run's
+#   model use cannot run now, as the plan broker's supervisor finds it for a sandboxed run
+#   (harness.subscription.broker._route_refusal: a provider rule, the plan's runtime not
+#   installed, its sign-in) and as the connections stand (not connected, turned off,
+#   restricted); [] when every one can.
+def plan_refusals(wf: hw.HostWorkflow, settings: dict) -> list[str]:
+    from harness.providers import chain
+    from harness.subscription import broker as plan_broker
+
+    models = {settings["model"], *(settings.get("reviewers") or ()),
+              *([settings["second_model"]] if settings.get("second_model") else [])}
+    for n in wf.nodes:
+        if n.type in ("entry", "agent", "extracted") and n.model:
+            models.add(n.model)
+        if n.type == "check":
+            models.update(n.reviewers)
+    routes = sorted({m.split("/", 1)[0] for m in models
+                     if chain.kind_of(m.split("/", 1)[0]) == "subscription"})
+    if not routes:
+        return []
+    snap = chain.snapshot(routes)
+    out = []
+    for r in routes:
+        why = plan_broker._route_refusal(r)
+        row = snap.get(r) or {}
+        if not why and row.get("state") not in ("ready", "limited"):
+            why = str(row.get("reason") or f"{r} is {row.get('state') or 'not connected'}")
+        if why:
+            out.append(f"{r}: {why}")
+    return out
+
+
+# Returns: The saved machines (Hosts page): [{"id", "label", "ready", "why"}], ready when
+#   entries can run there now (its host key pinned, and its last connection test passed with
+#   bubblewrap and python3); [] when none is saved or they cannot be read.
+def machines() -> list[dict]:
+    try:
+        from harness.runtime import exec_hosts
+
+        hosts = exec_hosts.load()
+    except Exception:  # noqa: BLE001 - unreadable settings: no machine is offered
+        return []
+    out = []
+    for h in hosts:
+        last = h.get("last") or {}
+        caps = set(last.get("capabilities") or ())
+        why = ("its host key is not pinned (Hosts page: Test connection)" if not h.get("pinned")
+               else "" if last.get("state") == "ready" and {"bubblewrap", "python3"} <= caps
+               else "it has not passed its connection test with bubblewrap and python3 (Hosts "
+                    "page: Test connection)")
+        out.append({"id": str(h.get("id") or ""), "label": str(h.get("label") or ""),
+                    "ready": not why, "why": why})
+    return out
+
+
+# Returns: Why saved machine ``name`` (its id or label) cannot take a run's entries now, or "".
+def machine_refusal(name: str) -> str:
+    found = [m for m in machines() if m["id"] == name] or [
+        m for m in machines() if m["label"].casefold() == str(name).casefold()]
+    if not found:
+        return f"no saved machine is named {name!r} (Hosts page)"
+    if len(found) > 1:
+        return f"more than one saved machine is named {name!r}: name it by its id"
+    return f"{name}: {found[0]['why']}" if found[0]["why"] else ""
+
+
+# Returns: Why the machines a run would use cannot take its entries now: ``machine`` (the run's,
+#   "" for this computer) and every node's own; [] when every one can.
+def machine_refusals(wf: hw.HostWorkflow, machine: str) -> list[str]:
+    named = {machine} if machine else set()
+    named |= {n.machine for n in wf.nodes
+              if getattr(n, "machine", None) not in (None, "", "local")}
+    return [w for w in (machine_refusal(m) for m in sorted(named)) if w]
+
+
+# Returns: The subscription accounts the run starts with, by plan route (non-secret
+#   identifiers, as the plan broker's supervisor records them for a run's checks).
+def plan_accounts(wf: hw.HostWorkflow, settings: dict) -> dict:
+    out = {}
+    models = {settings["model"], *(settings.get("reviewers") or ()),
+              str(settings.get("second_model") or "")} | {
+        getattr(n, "model", "") for n in wf.nodes} | {
+        m for n in wf.nodes if n.type == "check" for m in n.reviewers}
+    if any(m.startswith("claude-code/") for m in models):
+        from harness.subscription import claude_signin
+
+        with contextlib.suppress(Exception):
+            out["claude-code"] = str((claude_signin.account() or {}).get("org") or "")
+    return out
+
+
+# The services a host run's entries need, for as long as it drives: the model proxy with a
+# budget ledger (carrying what earlier sessions of the run spent) installed for the run, and
+# the entry broker, its socket named in the environment.
+# Yields: The started proxy.
+@contextlib.contextmanager
+def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searches: int = 0,
+             max_fetches: int = 0, max_pages: int = 0, max_web: int = 0):
+    from harness.entries import broker
+    from harness.host import graph
+    from harness.record.budget import Ledger
+    from harness.runtime import proxy
+
+    ledger = Ledger(run_usd_ceiling=float(max_usd))
+    prior = graph.read_json(run_dir / graph.HOST_DIR / "ledger.json")
+    if isinstance(prior, dict):
+        ledger.carry(prior)
+    sock_dir = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
+    # The run's folder: each entry's folders are under host/, and the kernel-level exec
+    # check's record (harness.runtime.execve_guard) is beside the run's risk-check record.
+    writable = [run_dir]
+    with proxy.egress(runs_root=root, run_id=run_id, ledger=ledger) as p:
+        # The run's search and page-fetch limits, for every search its entries make
+        # (Haskap's search service and a provider's own) and every page they have Haskap
+        # open (harness.entries.search_service), less what earlier sessions of the run used.
+        from harness.entries import search_service
+
+        limit = search_service.run_limit(max_searches or None)
+        done = sum(int(r.get("searches") or (1 if r.get("status") == "searched" else 0))
+                   for r in search_service.searches(run_dir))
+        p.state.search_limit = max(0, limit - done)
+        fetched = sum(1 for r in search_service.searches(run_dir)
+                      if r.get("kind") == "fetch" and r.get("status") in ("fetched", "failed"))
+        p.state.fetch_limit = max(0, min(max_fetches or search_service.FETCH_LIMIT,
+                                         search_service.MAX_LIMIT) - fetched)
+        # The run's page-visit limit for its entries' browsers (harness.runtime.browser_relay):
+        # each entry run is given what is left of it, counted from the run's browser record.
+        from harness.runtime import browser_relay
+
+        p.state.page_limit = max(0, min(max_pages or browser_relay.PAGE_LIMIT,
+                                        browser_relay.MAX_PAGE_LIMIT))
+        # The public-web connections each entry that reads web pages itself may make
+        # (harness.entries.run.WEB_LIMIT unless set).
+        from harness.entries import run as entry_run
+
+        p.state.web_limit = max(0, min(max_web or entry_run.WEB_LIMIT,
+                                       entry_run.MAX_WEB_LIMIT))
+        b = broker.Broker(sock_dir / broker.SOCKET_NAME, private_tmp=Path("/tmp"),
+                          writable=writable).start()
+        old = os.environ.get(broker.SOCKET_ENV)
+        os.environ[broker.SOCKET_ENV] = str(b.path)
+        try:
+            yield p
+        finally:
+            b.stop()
+            if old is None:
+                os.environ.pop(broker.SOCKET_ENV, None)
+            else:
+                os.environ[broker.SOCKET_ENV] = old
+            shutil.rmtree(sock_dir, ignore_errors=True)
+
+
+# Returns: The Host of a run folder's saved settings (host/run.json) with proxy and the
+#   run's audit log.
+def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
+    from harness.host import graph
+
+    ws = settings.get("workspace")
+    repo = settings.get("repo")
+    run = graph.HostRun(run_dir=run_dir, run_id=settings["run_id"], workflow=wf,
+                        route=settings["model"].split("/", 1)[0], model=settings["model"],
+                        record=audit.record, proxy=proxy,
+                        workspace=Path(ws) if ws else None, goal=settings.get("goal", ""),
+                        repo=Path(repo) if repo else None, base=str(settings.get("base") or ""),
+                        tests=str(settings.get("test_command") or ""),
+                        fail_to_pass=tuple(settings.get("fail_to_pass") or ()),
+                        protected=tuple(settings.get("protected") or ()),
+                        reviewers=tuple(settings.get("reviewers") or ()),
+                        machine=str(settings.get("machine") or ""),
+                        second_model=str(settings.get("second_model") or ""))
+    return graph.Host(run)
+
+
+def _print(doc: dict) -> None:
+    print(json.dumps(doc, indent=1, sort_keys=True))
+
+
+# `harness host run`: makes the run folder, its working copy and records, then drives the
+# workflow until it ends, waits for a person, or is paused.
+# Returns: 0 when it ended completed or waits/paused; 1 for another outcome; 2 refused.
+def _run(args) -> int:
+    from harness.host import graph
+    from harness.record import events
+    from harness.record.audit import AuditLog
+
+    if "/" not in args.model:
+        print("--model must be route/model", file=sys.stderr)
+        return 2
+    second = str(getattr(args, "second_model", "") or "")
+    if second and ("/" not in second or second.split("/", 1)[0] == args.model.split("/", 1)[0]):
+        print("--second-model must be route/model on another connection than --model",
+              file=sys.stderr)
+        return 2
+    try:
+        wf, notes = load_any(Path(args.workflow), args.host_agent)
+    except hw.HostWorkflowError as exc:
+        print(f"not running: {exc}", file=sys.stderr)
+        return 2
+    for n in notes:
+        print(f"note: {n}", file=sys.stderr)
+    bad = hw.check_setting_problems(args.fail_to_pass, args.protected, args.reviewer)
+    if bad:
+        print(f"not running: {'; '.join(bad)}", file=sys.stderr)
+        return 2
+    refused = plan_refusals(wf, {"model": args.model, "reviewers": args.reviewer,
+                                 "second_model": second})
+    if refused:
+        print(f"not running: a plan it uses cannot run now: {'; '.join(refused)}",
+              file=sys.stderr)
+        return 2
+    away = machine_refusals(wf, str(getattr(args, "machine", "") or ""))
+    if away:
+        print(f"not running: a saved machine it names cannot take it now: {'; '.join(away)}",
+              file=sys.stderr)
+        return 2
+    root = runs_root(args.runs_root)
+    run_id = args.run_id or time.strftime("host-%Y%m%d-%H%M%S-") + secrets.token_hex(3)
+    run_dir = root / run_id
+    if run_dir.exists():
+        print(f"not running: {run_dir} exists; resume it", file=sys.stderr)
+        return 2
+    audit = AuditLog(root, run_id)
+    host_dir = run_dir / graph.HOST_DIR
+    workspace = None
+    if args.repo:
+        workspace = host_dir / "workspace"
+        try:
+            working_copy(Path(args.repo), workspace)
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            print(f"not running: the working copy cannot be made: {exc}", file=sys.stderr)
+            return 2
+    base = ""
+    if workspace is not None and (workspace / ".git").is_dir():
+        from harness.runtime import host_git
+
+        # Read before any step runs in the copy: the commit every change is judged against.
+        base = host_git.out(workspace, "rev-parse", "HEAD", check=False).strip()
+    settings = {"run_id": run_id, "model": args.model, "max_usd": args.max_usd,
+                "max_searches": int(getattr(args, "max_searches", 0) or 0),
+                "max_fetches": int(getattr(args, "max_fetches", 0) or 0),
+                "max_pages": int(getattr(args, "max_pages", 0) or 0),
+                "max_web": int(getattr(args, "max_web", 0) or 0),
+                "machine": str(getattr(args, "machine", "") or ""),
+                "second_model": second,
+                "goal": args.goal, "repo": str(Path(args.repo).resolve()) if args.repo else "",
+                "workspace": str(workspace) if workspace else "", "base": base,
+                "started": graph._now(), "test_command": args.test_command,
+                "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),
+                "reviewers": list(args.reviewer),
+                "plan_accounts": plan_accounts(wf, {"model": args.model,
+                                                    "reviewers": args.reviewer,
+                                                    "second_model": second}),
+                "allowance": [{"usd": args.max_usd, "at": graph._now()}]}
+    graph.write_json(host_dir / RUN_FILE, settings)
+    audit.record(events.RunStart(objective=args.goal or wf.name, ticket_path="", config="",
+                                 resumed_from="", workflow_sha256=hw.sha256(wf)))
+    print(f"run folder: {run_dir}", file=sys.stderr)
+    with contextlib.suppress(Exception):   # an estimate is words only; it never stops a run
+        from harness.host import estimate
+
+        print("estimate: " + estimate.workflow(wf.dump(), args.model, roots=[root],
+                                               skip=run_id)["words"], file=sys.stderr)
+    with services(run_dir, run_id, root, args.max_usd,
+                  int(getattr(args, "max_searches", 0) or 0),
+                  int(getattr(args, "max_fetches", 0) or 0),
+                  int(getattr(args, "max_pages", 0) or 0),
+                  int(getattr(args, "max_web", 0) or 0)) as p:
+        status = _host(run_dir, settings, wf, p, audit).start()
+    _print(status)
+    return 0 if status.get("outcome", "completed") == "completed" else 1
+
+
+# `harness host estimate`: prints a workflow's estimate (harness.host.estimate) as JSON.
+def _estimate(args) -> int:
+    from harness.host import estimate
+    from harness.runtime import run_help_settings
+
+    try:
+        wf, _notes = load_any(Path(args.workflow), args.host_agent)
+    except hw.HostWorkflowError as exc:
+        print(f"no estimate: {exc}", file=sys.stderr)
+        return 2
+    basis = args.basis or run_help_settings.current()["estimates"]["basis"]
+    _print(estimate.workflow(wf.dump(), args.model, roots=[runs_root(args.runs_root)],
+                             basis=basis))
+    return 0
+
+
+# `harness host explain`: explains why a stopped run needs the person
+# (harness.host.needs_you.explain), with the run's proxy and budget (its ledger carried, and
+# written back with what the explanation cost). Refused while a process drives the run.
+def _explain(args) -> int:
+    from harness.host import graph, needs_you
+    from harness.record.audit import AuditLog
+    from harness.runtime import run_help_settings
+
+    root = runs_root(args.runs_root)
+    run_dir = root / args.run_id
+    settings = graph.read_json(run_dir / graph.HOST_DIR / RUN_FILE)
+    if not isinstance(settings, dict):
+        print(f"no host run {args.run_id} in {root}", file=sys.stderr)
+        return 2
+    if (run_dir / graph.HOST_DIR / graph.LIVE).exists():
+        print(f"{args.run_id} is running; explain it once it stops", file=sys.stderr)
+        return 2
+    chosen = run_help_settings.current()["explain"]
+    if not chosen["enabled"]:
+        print("Explain this is off in Settings", file=sys.stderr)
+        return 2
+    level = args.level or chosen["level"]
+    model = str(settings.get("model") or "")
+    if plan := plan_refusals(hw.parse(graph.read_json(run_dir / graph.HOST_DIR / graph.WORKFLOW)),
+                             {"model": model}):
+        print(f"not explained: its plan cannot run now: {'; '.join(plan)}", file=sys.stderr)
+        return 2
+    audit = AuditLog(root, args.run_id)
+    with services(run_dir, args.run_id, root, float(settings.get("max_usd") or 0),
+                  int(settings.get("max_searches") or 0),
+                  int(settings.get("max_fetches") or 0),
+                  int(settings.get("max_pages") or 0),
+                  int(settings.get("max_web") or 0)) as p:
+        got = needs_you.explain(run_dir, level, proxy=p, model=model, record=audit.record,
+                                run_id=args.run_id)
+        ledger = getattr(getattr(p, "state", None), "ledger", None)
+        if ledger is not None:
+            graph.write_json(run_dir / graph.HOST_DIR / "ledger.json", ledger.summary())
+    _print(got)
+    return 0 if got.get("status") == "explained" else 1
+
+
+# `harness host approve-action`: the person's answer to what a running run's browser asked
+# (harness.entries.browser_approval): a login, a payment or a purchase it was stopped before.
+# Returns: 0 when answered, 2 for no such run or nothing waiting.
+def _approve_action(args) -> int:
+    from harness.entries import browser_approval
+    from harness.host import graph
+
+    run_dir = runs_root(args.runs_root) / args.run_id
+    given = Path(args.run_id)
+    if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file() and given.is_absolute() \
+            and browser_approval.pending(given) is not None:
+        # The folder of a run that is not a host run (`harness entries run`), named whole.
+        run_dir = given
+    elif not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
+        print(f"no host run {args.run_id}", file=sys.stderr)
+        return 2
+    try:
+        got = browser_approval.answer(run_dir, args.id, args.decision, by="owner")
+    except ValueError as exc:
+        print(f"not answered: {exc}", file=sys.stderr)
+        return 2
+    _print(got)
+    return 0
+
+
+# `harness host resume`: drives a run on from its checkpoint, with the person's decision
+# when it waits for one.
+def _resume(args) -> int:
+    from harness.host import graph
+    from harness.record.audit import AuditLog
+
+    root = runs_root(args.runs_root)
+    run_dir = root / args.run_id
+    settings = graph.read_json(run_dir / graph.HOST_DIR / RUN_FILE)
+    saved = graph.read_json(run_dir / graph.HOST_DIR / graph.WORKFLOW)
+    if not isinstance(settings, dict) or saved is None:
+        print(f"no host run {args.run_id} in {root}", file=sys.stderr)
+        return 2
+    try:
+        wf = hw.parse(saved)
+    except hw.HostWorkflowError as exc:
+        print(f"the run's workflow cannot be read: {exc}", file=sys.stderr)
+        return 2
+    from harness.host import runs as host_runs
+    from harness.runtime import pause_request
+
+    live = host_runs.describe(run_dir) or {}
+    if live.get("state") == "running":
+        # A run whose process is alive and holding its entry for a pause: the pause is
+        # withdrawn, and the entry goes on in that same process.
+        if pause_request.pause_requested(run_dir) is None:
+            print(f"{args.run_id} is running; nothing to resume", file=sys.stderr)
+            return 2
+        (run_dir / pause_request.PAUSE_FILE).unlink(missing_ok=True)
+        print(f"{args.run_id}: the pause is withdrawn; the run goes on")
+        return 0
+    audit = AuditLog(root, args.run_id)
+    if args.max_usd is not None:
+        # The person's new allowance for the run (a run paused at its allowance resumes on
+        # it); kept with when it was given.
+        settings["max_usd"] = float(args.max_usd)
+        settings["allowance"] = [*(settings.get("allowance") or ()),
+                                 {"usd": float(args.max_usd), "at": graph._now()}]
+        graph.write_json(run_dir / graph.HOST_DIR / RUN_FILE, settings)
+    moving = getattr(args, "machine", None)
+    if moving is not None:
+        # Where the steps still to run go: a saved machine, or this computer ("local"); kept
+        # with when it was chosen. Finished steps are never run again.
+        target = "" if moving in ("", "local") else str(moving)
+        if target and (why := machine_refusal(target)):
+            print(f"not resumed: {why}", file=sys.stderr)
+            return 2
+        if target != str(settings.get("machine") or ""):
+            settings["machine"] = target
+            settings["machines"] = [*(settings.get("machines") or ()),
+                                    {"machine": target, "at": graph._now()}]
+            graph.write_json(run_dir / graph.HOST_DIR / RUN_FILE, settings)
+    away = machine_refusals(wf, str(settings.get("machine") or ""))
+    if away:
+        print(f"not resumed: a saved machine it names cannot take it now: {'; '.join(away)}",
+              file=sys.stderr)
+        return 2
+    if plan := plan_refusals(wf, settings):
+        print(f"not resumed: a plan it uses cannot run now: {'; '.join(plan)}",
+              file=sys.stderr)
+        return 2
+    decision = ({"decision": args.decision, "note": args.note, "by": "owner"}
+                if args.decision else None)
+    with services(run_dir, args.run_id, root, float(settings.get("max_usd") or 0),
+                  int(settings.get("max_searches") or 0),
+                  int(settings.get("max_fetches") or 0),
+                  int(settings.get("max_pages") or 0),
+                  int(settings.get("max_web") or 0)) as p:
+        try:
+            status = _host(run_dir, settings, wf, p, audit).resume(decision)
+        except graph.HostError as exc:
+            print(f"not resumed: {exc}", file=sys.stderr)
+            return 2
+    _print(status)
+    return 0 if status.get("outcome", "completed") == "completed" else 1
+
+
+# `harness host publish`: one publishing step of a host run's approved change, asked for by
+# the person (harness.host.publish), on the connected GitHub account; "status" prints what can
+# be done, with the pull request as GitHub reports it.
+# Returns: 0 when done, 2 for no such run, 3 when the step was refused (its reason printed).
+def _publish(args: argparse.Namespace) -> int:
+    from harness.github.auth import TokenPlacementError, load_token
+    from harness.github.client import GitHubClient, GitHubError
+    from harness.host import publish
+
+    run_dir = runs_root(args.runs_root) / args.run_id
+    if not (run_dir / "host" / RUN_FILE).is_file() and not (run_dir / "host").is_dir():
+        print(f"no host run {args.run_id}", file=sys.stderr)
+        return 2
+    try:
+        token, _source = load_token()
+    except TokenPlacementError as exc:
+        print(f"not published: {exc}", file=sys.stderr)
+        return 3
+    client = GitHubClient(token, live=True) if token else None
+    v = publish.view(run_dir)
+    if args.step == "status":
+        out = dict(v)
+        if client is not None and v.get("pr"):
+            try:
+                out["live"] = publish.live(run_dir, client, method=args.method)
+            except GitHubError as exc:
+                out["live_error"] = str(exc)
+        _print(out)
+        return 0
+    req = {"action": args.step, "confirm": True, "commit": v.get("commit") or "",
+           "request_id": f"cli-{args.step}-{secrets.token_hex(4)}"}
+    if args.branch:
+        req["branch"] = args.branch
+    if args.accept_stale_base:
+        req["accept_stale_base"] = args.accept_stale_base
+    if args.step == "open_pr":
+        d = v.get("draft") or {}
+        req.update(title=args.title or d.get("title") or "", draft=not args.ready,
+                   body=(Path(args.body_file).read_text(encoding="utf-8") if args.body_file
+                         else d.get("body") or ""))
+    if args.step == "merge":
+        req.update(method=args.method, acknowledge_unknown=list(args.acknowledge_unknown),
+                   delete_branch=bool(args.delete_branch))
+    try:
+        res = publish.act(run_dir, req, client=client, token=token, by="the person (CLI)")
+    except GitHubError as exc:
+        print(f"not done: {exc}", file=sys.stderr)
+        if exc.recovery:
+            print(f"  next: {exc.recovery}", file=sys.stderr)
+        return 3
+    _print({k: res[k] for k in ("action", "repeated", "record")})
+    return 0
+
+
+# `harness host`: dispatches the action.
+# Returns: The exit status.
+def cmd_host(args: argparse.Namespace) -> int:
+    from harness.host import agentspec, graph
+
+    act = args.host_action
+    if act == "run":
+        return _run(args)
+    if act == "resume":
+        return _resume(args)
+    if act == "list":
+        from harness.host import runs
+
+        _print({"runs": runs.list_runs(runs_root(args.runs_root))})
+        return 0
+    if act == "machines":
+        _print({"machines": machines()})
+        return 0
+    if act == "publish":
+        return _publish(args)
+    if act == "estimate":
+        return _estimate(args)
+    if act == "explain":
+        return _explain(args)
+    if act == "approve-action":
+        return _approve_action(args)
+    if act in ("pause", "status"):
+        run_dir = runs_root(args.runs_root) / args.run_id
+        if not (run_dir / graph.HOST_DIR / RUN_FILE).is_file():
+            print(f"no host run {args.run_id}", file=sys.stderr)
+            return 2
+        if act == "pause":
+            from harness.runtime import pause_request
+
+            print(pause_request.request_pause(run_dir))
+            return 0
+        from harness.host import runs
+
+        listed = runs.describe(run_dir) or {}
+        _print({**(listed.get("status") or {}), "state": listed.get("state", "interrupted")})
+        return 0
+    try:
+        if act == "import":
+            data, notes = agentspec.import_text(Path(args.spec).read_text(encoding="utf-8"),
+                                                host_agent=args.host_agent)
+            out = json.dumps(data, indent=1)
+        elif act == "export":
+            wf, notes = load_any(Path(args.workflow))
+            out = agentspec.export(wf, "json" if args.json else "yaml")
+        else:
+            wf, notes = load_any(Path(args.workflow), args.host_agent)
+            out = json.dumps(wf.dump(), indent=1)
+    except (OSError, hw.HostWorkflowError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    for n in notes:
+        print(f"note: {n}", file=sys.stderr)
+    if getattr(args, "output", ""):
+        Path(args.output).write_text(out + "\n", encoding="utf-8")
+    else:
+        print(out)
+    return 0

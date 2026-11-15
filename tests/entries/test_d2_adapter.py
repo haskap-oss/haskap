@@ -1,0 +1,312 @@
+# tests/entries/test_d2_adapter.py
+# Purpose: Runs the real, pinned D2 through its adapter in its own bubblewrap jail (Haskap's
+#   entry broker, its one way out a socket nothing answers): it draws the D2 files of its
+#   workspace or sources folder (or the ```d2 blocks of the task) as SVG and PNG, a source
+#   with layers as one picture per board, names each source it could not draw with d2's own
+#   words and keeps no partial picture of it, reaches no network (an image on the web is not
+#   fetched), and leaves its sources unchanged. Also checks its manifest, that its upstream
+#   copy is the pinned commit unchanged, and the runner's choice of what to draw.
+# Used by: pytest (scripts/run_tests.py collects it). A jailed run is skipped where D2 is not
+#   installed (`harness entries install d2`) or bubblewrap cannot start a sandbox.
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import shutil
+import socket
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from adapters._shared import outputs as collect_outputs
+from harness.entries import broker, install, registry, support
+from harness.entries import run as entry_run
+from harness.entries.contract import RunContext
+from harness.entries.manifest import CONNECTIONS
+from harness.workflow import artifacts
+from tests.entries.test_run_entry import _bwrap_works
+
+GOOD = ("vars: {d2-config: {layout-engine: elk}}\n"
+        "user -> api: request\napi -> db: query\ndb: {shape: cylinder}\n")
+LAYERED = "overview -> detail\nlayers: {\n  zoomed: {\n    a -> b\n  }\n}\n"
+BAD = "x -> \n{{{\n"
+# An icon on the web: d2 must fetch it to bundle it, and the jail has no network.
+REMOTE = "x -> y\ny: {icon: https://icons.terrastruct.com/essentials/087-display.svg}\n"
+
+
+def _entry():
+    try:
+        return registry.entries().get("d2")
+    except ValueError:
+        return None
+
+
+def _ready() -> bool:
+    e = _entry()
+    return e is not None and install.installed(e) is not None and _bwrap_works()
+
+
+needs_d2 = pytest.mark.skipif(not _ready(), reason="D2 is not installed here, or no sandbox")
+
+
+class _NoGrant:
+    # The grant keep-alive the wait loop calls; a renderer holds no grant.
+    def extend(self, *_a, **_k) -> None:
+        pass
+
+
+# Returns: The context of a run of D2's render entry point over ``workspace`` with
+#   ``inputs``, its folders under ``run_dir``.
+def _ctx(workspace: Path, run_dir: Path, inputs: dict[str, Path],
+         installed: Path | None = None) -> RunContext:
+    entry = registry.entries()["d2"]
+    out, scratch = run_dir / "out", run_dir / "scratch"
+    for d in (out, scratch):
+        d.mkdir(parents=True, exist_ok=True)
+    return RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
+                      install_dir=installed or install.installed(entry) or run_dir,
+                      workspace=workspace, outputs_dir=out, scratch=scratch, inputs=inputs,
+                      connection="api_key", model="", proxy_port=broker.PROXY_PORT,
+                      proxy_token="")
+
+
+# Runs D2 over ``workspace`` in its own jail through the broker, as harness.entries.run
+# does after its support check: the adapter's launch plan, the broker's checks and jail,
+# outputs collected and checked, the adapter's reading of its exit.
+# Returns: (the Outcome, the outputs folder).
+def render(workspace: Path, run_dir: Path, inputs: dict[str, Path] | None = None, *,
+           make_gate=None):
+    entry = registry.entries()["d2"]
+    ctx = _ctx(workspace, run_dir, dict(inputs or {}))
+    runner = entry_run.load_runner(entry)
+    plan = runner.prepare(ctx)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxd2-", dir="/tmp"))
+    # Without a gate (``make_gate(ptmp)``, a way_out.HostsGate) its one way out is a socket
+    # nothing answers: it reaches nothing.
+    gate = make_gate(ptmp) if make_gate else None
+    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    dead.bind(str(ptmp / "relay.sock"))
+    way = "/tmp/" + (gate.path.relative_to(ptmp).as_posix() if gate else "relay.sock")
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
+    try:
+        request = {"op": "launch", "entry": entry.id,
+                   "plan": {"argv": list(plan.argv), "env": dict(plan.env),
+                            "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
+                            "rw": [str(p) for p in plan.rw]},
+                   "proxy_socket": way, "signin": False, "risk_socket": ""}
+        exited = entry_run._launch_and_wait(request, str(ptmp / broker.SOCKET_NAME),
+                                            _NoGrant(), "", entry_run.Controls(),
+                                            ctx.entry_point.timeout_s, lambda _e: None)
+    finally:
+        b.stop()
+        dead.close()
+        if gate is not None:
+            gate.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert exited.get("event") == "exited", exited
+    found, problems = collect_outputs.collect(ctx)
+    outcome = runner.interpret(ctx, int(exited["returncode"]), found, problems)
+    return outcome, ctx.outputs_dir, exited
+
+
+def _tree(root: Path) -> dict[str, str]:
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def _summary(out: Path) -> dict:
+    return json.loads((out / "render.json").read_text())
+
+
+# ------------------------------------------------------------------ manifest and source
+
+def test_its_manifest_calls_no_model_and_draws_typed_pictures():
+    e = _entry()
+    assert e is not None, "d2 is not listed in adapters/index.yaml"
+    m = e.manifest
+    assert e.source_refusal() == ""
+    assert m.models.protocol == "none"
+    assert set(m.models.connections.values()) == {"unsupported"}
+    assert m.controls["risky_commands"] == "no-commands"
+    assert m.controls["search_cap"] == "blocked"
+    assert m.network.hosts == ("icons.terrastruct.com",)
+    assert m.sandbox.workspace == "ro"
+    assert m.install.method == "release" and m.install.program == "bin/d2"
+    assert sorted(m.install.release) == ["darwin-arm64", "darwin-x64", "linux-arm64",
+                                         "linux-x64"]
+    assert all("/v0.9.0/" in d.url for d in m.install.release.values())
+    (point,) = m.entry_points
+    assert [(o.name, o.kind) for o in point.outputs] == [
+        ("svg", "image"), ("png", "image"), ("summary", "data")]
+    # The picture kind holds exactly the formats it writes, and a workflow step may declare
+    # it (Haskap's own "diagram" kind is only Haskap's).
+    assert {"svg", "png"} <= set(artifacts.get("image").formats)
+    assert artifacts.step_output_problem("image") == ""
+    assert "png" in artifacts.get("image").formats
+
+
+def test_it_works_on_every_connection_because_it_calls_no_model():
+    m = _entry().manifest
+    assert {c: support.refusal(m, c) for c in CONNECTIONS if c != "local"} == dict.fromkeys(
+        [c for c in CONNECTIONS if c != "local"], "")
+
+
+# ------------------------------------------------------------------ what it draws
+
+def test_it_draws_the_sources_folder_else_the_workspace_else_the_task(tmp_path):
+    ws, src = tmp_path / "ws", tmp_path / "src"
+    ws.mkdir()
+    src.mkdir()
+    (ws / ".git").mkdir()
+    (ws / ".git" / "hidden.d2").write_text(GOOD)
+    task = tmp_path / "task.md"
+    task.write_text("Draw it.\n\n```d2\na -> b\n```\n")
+    runner = entry_run.load_runner(registry.entries()["d2"])
+    # Nothing in the workspace but a hidden folder: the task's block.
+    plan = runner.prepare(_ctx(ws, tmp_path / "r1", {"task": task}))
+    assert plan.argv[plan.argv.index("--task") + 1] == str(task)
+    assert str(task) in map(str, plan.ro)
+    (ws / "a.d2").write_text(GOOD)
+    plan = runner.prepare(_ctx(ws, tmp_path / "r2", {"task": task}))
+    assert plan.argv[plan.argv.index("--sources") + 1] == str(ws)
+    (src / "b.d2").write_text(GOOD)
+    plan = runner.prepare(_ctx(ws, tmp_path / "r3", {"task": task, "sources": src}))
+    assert plan.argv[plan.argv.index("--sources") + 1] == str(src)
+    # Nothing that could hold a key reaches it: its own folders only.
+    assert set(plan.env) == {"HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "TMPDIR", "LANG",
+                             "NO_COLOR", "PATH"}
+    assert plan.argv[0] == "/usr/bin/python3" and plan.argv[1] == "-I"
+
+
+def test_with_nothing_to_draw_it_does_not_start(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Draw me a diagram of the system.\n\n```python\nprint(1)\n```\n")
+    runner = entry_run.load_runner(registry.entries()["d2"])
+    with pytest.raises(ValueError, match="nothing to draw"):
+        runner.prepare(_ctx(ws, tmp_path / "r", {"task": task}))
+    with pytest.raises(ValueError, match="must be a folder"):
+        runner.prepare(_ctx(ws, tmp_path / "r", {"sources": task}))
+
+
+# Returns: The module in file ``name`` of D2's adapter folder.
+def _module(name: str):
+    spec = importlib.util.spec_from_file_location(
+        "haskap_test_" + Path(name).stem, registry.entries()["d2"].adapter_dir / name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_shim_finds_d2_blocks_by_the_runners_rule():
+    shim, runner = _module("shim/haskap_d2_render.py"), _module("runner.py")
+    text = "x\n```d2\na -> b\n```\n\n``` d2\nc -> d\n```\n```d2\n\n```\n```mermaid\ne\n```\n"
+    assert shim.blocks_in(text) == ["a -> b\n", "c -> d\n"]
+    assert shim.FENCE.pattern == runner.FENCE.pattern and shim.FENCE.flags == runner.FENCE.flags
+
+
+# ------------------------------------------------------------------ jailed runs
+
+@needs_d2
+def test_it_draws_every_source_as_svg_and_png_and_each_board_of_a_layered_one(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "sub").mkdir(parents=True)
+    (ws / "system.d2").write_text(GOOD)
+    (ws / "sub" / "layered.d2").write_text(LAYERED)
+    before = _tree(ws)
+    outcome, out, _ = render(ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert outcome.problems == ()
+    assert "drew 2 of 2" in outcome.detail
+    names = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    assert names == ["diagrams/sub/layered/index.png", "diagrams/sub/layered/index.svg",
+                     "diagrams/sub/layered/zoomed.png", "diagrams/sub/layered/zoomed.svg",
+                     "diagrams/system.png", "diagrams/system.svg", "render.json"]
+    svg = (out / "diagrams" / "system.svg").read_text()
+    assert svg.lstrip().startswith("<?xml") and "<svg" in svg and 'data-d2-version="v0.9.0"' in svg
+    assert (out / "diagrams" / "system.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    kinds = sorted({(o.name, o.kind) for o in outcome.outputs})
+    assert kinds == [("png", "image"), ("summary", "data"), ("svg", "image")]
+    assert len([o for o in outcome.outputs if o.name == "svg"]) == 3
+    rows = {r["source"]: r for r in _summary(out)["diagrams"]}
+    assert rows["system.d2"]["status"] == "rendered"
+    assert rows["sub/layered.d2"]["outputs"] == [
+        "diagrams/sub/layered/index.svg", "diagrams/sub/layered/zoomed.svg",
+        "diagrams/sub/layered/index.png", "diagrams/sub/layered/zoomed.png"]
+    assert _tree(ws) == before
+
+
+@needs_d2
+def test_it_draws_the_tasks_d2_blocks_when_given_no_file(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Two views.\n\n```d2\nweb -> api\n```\n\nand\n\n```d2\napi -> db\n```\n")
+    outcome, out, _ = render(ws, tmp_path, {"task": task})
+    assert outcome.status == "completed", outcome
+    assert sorted(p.name for p in (out / "diagrams").iterdir()) == [
+        "diagram-1.png", "diagram-1.svg", "diagram-2.png", "diagram-2.svg"]
+    assert "api" in (out / "diagrams" / "diagram-2.svg").read_text()
+    assert list(ws.iterdir()) == []
+
+
+@needs_d2
+def test_a_source_it_cannot_draw_is_named_and_leaves_no_picture(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "good.d2").write_text(GOOD)
+    (ws / "broken.d2").write_text(BAD)
+    (ws / "remote.d2").write_text(REMOTE)
+    outcome, out, _ = render(ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert "drew 1 of 3" in outcome.detail
+    problems = "\n".join(outcome.problems)
+    assert "broken.d2: not drawn" in problems and "connection missing destination" in problems
+    # Its way out unanswered here: the web icon could not be fetched, so that diagram is not
+    # drawn.
+    assert "remote.d2: not drawn" in problems and "icons.terrastruct.com" in problems
+    pictures = sorted(p.name for p in (out / "diagrams").iterdir())
+    assert pictures == ["good.png", "good.svg"]
+
+
+@needs_d2
+def test_when_nothing_can_be_drawn_it_fails_and_says_why(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "broken.d2").write_text(BAD)
+    outcome, out, _ = render(ws, tmp_path)
+    assert outcome.status == "failed"
+    assert "could not draw any" in outcome.detail
+    assert any("broken.d2" in p for p in outcome.problems)
+    assert not (out / "diagrams").exists() or not any((out / "diagrams").rglob("*.svg"))
+
+
+@pytest.mark.skipif(os.environ.get("HASKAP_LIVE_PROVIDER_TESTS") != "1",
+                    reason="reaches the real icons.terrastruct.com (HASKAP_LIVE_PROVIDER_TESTS=1)")
+@needs_d2
+def test_it_draws_an_icon_from_its_library_through_exactly_its_host(tmp_path):
+    from harness.entries import way_out
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    # An icon its library serves (the one REMOTE names is no longer there: 403).
+    (ws / "remote.d2").write_text("x -> y\ny: {icon: https://icons.terrastruct.com/dev/go.svg}\n")
+    (ws / "elsewhere.d2").write_text("a: {icon: https://example.com/x.svg}\n")
+    gates = []
+
+    def make_gate(ptmp):
+        gates.append(way_out.HostsGate(_entry().manifest.network.hosts, parent=ptmp))
+        return gates[0]
+
+    outcome, out, _ = render(ws, tmp_path, make_gate=make_gate)
+    assert outcome.status == "completed", outcome
+    assert sorted(p.name for p in (out / "diagrams").iterdir()) == ["remote.png", "remote.svg"]
+    assert "<image" in (out / "diagrams" / "remote.svg").read_text()
+    assert "elsewhere.d2: not drawn" in "\n".join(outcome.problems)
+    assert gates[0].reached() == ["icons.terrastruct.com:443"]
+    assert "example.com:443" in gates[0].refused()

@@ -1,0 +1,11 @@
+# adapters/paper_qa_adapter/requirements.in
+# Purpose: PaperQA (paper-qa) and its PDF reader (paper-qa-pypdf) at v2026.08.12: the
+#   project's own release wheels, built by its release from the pinned commit (the test
+#   suite checks they are oss/paper-qa byte for byte, but for the version file the build
+#   writes), with the dependency versions its own lockfile pins (constraints.txt):
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header -c constraints.txt \
+#     requirements.in -o requirements.lock
+# Used by: maintainers, when the pin moves.
+paper-qa==2026.8.12
+paper-qa-pypdf==2026.8.12

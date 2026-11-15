@@ -3,9 +3,9 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_usability_pass.py (TICKET), tests/ui/test_workflow_pages.py (TICKET).
 #
-# The sidebar keeps to the history, the Workflows, Agent profiles, Library and Help pages,
+# The sidebar keeps to the history, the Catalog, Workflows, Agent profiles, Library and Help pages,
 # a compact repository switcher and one Settings entry.
-# Settings has five sections; merged pages use collapsible card groups.
+# Settings has seven sections; merged pages use collapsible card groups.
 # Workflows and Agent profiles are pages of their own, never inside the Settings layout,
 # and the bare #settings address opens Models & usage.
 # Gemini appears nowhere. Keyboard focus moves to the section that opened.
@@ -49,7 +49,7 @@ def _page(journey, tmp_path):
     return page
 
 
-# The sidebar has the Workflows, Agent profiles and Library pages, Help then Settings in a
+# The sidebar has the Catalog, Workflows, Agent profiles and Library pages, Help then Settings in a
 # one-row footer, the repository switcher and no standalone links; the search box stays
 # above the list, and the history scrolls in the rest, still 250px at 560px tall.
 def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_path):
@@ -77,8 +77,8 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
         page.close()
     assert side["gone"] == [], "no standalone links, theme button or history checkbox in the sidebar"
     assert [x for x in side["links"] if "Settings" in x] == ["Settings"]
-    assert side["pages"] == [["Workflows", "#workflows"], ["Agent profiles", "#agent-profiles"],
-                             ["Library", "#library"]]
+    assert side["pages"] == [["Catalog", "#catalog"], ["Workflows", "#workflows"],
+                             ["Agent profiles", "#agent-profiles"], ["Library", "#library"]]
     assert side["foot_links"] == ["nav-help", "nav-settings"], "Help beside Settings, in that order"
     assert "acme/widgets" in side["repo"] and "GitHub @" in side["repo"]
     assert side["foot"] <= 64, side
@@ -154,12 +154,14 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     # The section opens on the provider cards, each with its routes (which cards and routes,
     # in which order, is test_provider_cards_ui's).
     assert ai["routes"] and all(ai["routes"].values()), ai["routes"]
-    # Provider, search, usage and checker groups keep the merged page scannable.
-    assert ai["disclosures"] == 4
+    # Provider, search, usage and checker groups keep the merged page scannable; the Media
+    # keys fold inside the provider group (closed on a phone).
+    assert ai["disclosures"] == 5
     for gone in ("Technical information", "Check model", "Check connection", "Not checked"):
         assert gone not in ai["text"], gone
     # Settings holds settings only: no Library in its section list.
-    assert ai["nav"] == ai["titles"] and len(ai["nav"]) == 5
+    assert ai["nav"] == ai["titles"] and len(ai["nav"]) == 7
+    assert "Approval" in ai["nav"]
     assert "Sources" not in ai["nav"]
     assert ai["current"] == "Models & usage"
     assert ai["cards"] and set(ai["cards"]) == set(ai["routes"]), ai["cards"]

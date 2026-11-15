@@ -132,6 +132,74 @@ def test_proxy_refuses_barred_hosted_tools_and_revoked_grants(monkeypatch):
         assert status == 403 and "grant revoked" in text
 
 
+# While its entry is paused, a request on its grant waits unsent; it goes on when the
+# entry does, and a grant revoked while held is refused, never sent.
+def test_a_held_grants_request_waits_unsent_until_released(monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    from harness.runtime import dispatch_gate
+
+    monkeypatch.setattr(dispatch_gate, "decide",
+                        lambda *a, **k: SimpleNamespace(ok=True, billing="api"))
+    with proxy.Proxy({"ANTHROPIC_API_KEY": "sk-test"}, generations={}) as p:
+        token, gid = p.state.mint(role="entry", entry_id="e", ttl=60, adapter="anthropic")
+        body = json.dumps({"model": "claude-x", "max_tokens": 5,
+                           "messages": [{"role": "user", "content": "hi"}],
+                           "tools": [{"type": "web_search_20250305"}]}).encode()
+        got: list = []
+
+        def post() -> None:
+            req = urllib.request.Request(p.base_url + "/v1/messages", data=body,
+                                         headers={"x-api-key": token,
+                                                  "Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    got.append((r.status, r.read().decode()))
+            except urllib.error.HTTPError as e:
+                got.append((e.code, e.read().decode()))
+
+        assert p.state.hold([gid], True) == 1
+        t = threading.Thread(target=post)
+        t.start()
+        time.sleep(1.0)
+        # Held: nothing answered, nothing counted.
+        assert got == [] and not p.state.calls
+        assert p.state.hold([gid], False) == 1
+        t.join(10)
+        # Released: decided as ever (here refused for its barred tool, as when not held).
+        assert got and got[0][0] == 400
+        p.state.hold([gid], True)
+        t = threading.Thread(target=post)
+        t.start()
+        time.sleep(0.5)
+        p.state.revoke(grant_id=gid)
+        t.join(10)
+        assert got[1][0] == 403 and "grant revoked" in got[1][1]
+
+
+def test_a_held_gate_waits_before_it_connects(tmp_path):
+    import time
+
+    from harness.subscription import zai_gate
+
+    gate = zai_gate.Gate(("api.anthropic.com",), parent=tmp_path)
+    try:
+        gate.held.set()
+        c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        c.connect(str(gate.path))
+        c.sendall(b"CONNECT evil.example:443 HTTP/1.1\r\n\r\n")
+        time.sleep(0.8)
+        # Held: not yet answered (not even refused).
+        assert gate.seen == []
+        gate.held.clear()
+        c.settimeout(10)
+        assert c.recv(64).startswith(b"HTTP/1.1 403")
+        c.close()
+    finally:
+        gate.close()
+
+
 # The relay carries a connection from its Unix socket to a loopback port and back, and
 # closing it removes the socket.
 def test_proxy_socket_relays_to_the_loopback_port(tmp_path):

@@ -50,6 +50,13 @@ def model_family(model: str) -> str:
     # stays unknown even if its model name happens to contain "gpt".
     if segments[0].lower() == "openrouter":
         return _ALIASES.get(_normalise(segments[1]), UNKNOWN_FAMILY) if len(segments) == 3 else UNKNOWN_FAMILY
+    # A local model (the Local model connection) is the family of the weights it runs, read
+    # from its name (harness.providers.local_models.family): never "local", and the unknown
+    # family when its name says none.
+    if segments[0].lower() == "local" and len(segments) > 1:
+        from harness.providers import local_models
+
+        return local_models.family("/".join(segments[1:]))
     # A provider route Haskap declares (harness.providers) names its models'
     # family: Kimi Code's aliases and Kimi Platform's ids are both Moonshot's,
     # whatever the alias looks like. A different route is not a different

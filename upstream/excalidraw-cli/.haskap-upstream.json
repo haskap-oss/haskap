@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/excalidraw/cli",
+  "commit": "d1e716f1aef2c2417772366b3869bbaee7b385c6",
+  "tag": "",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "ae84d3293118b7c23d6d1e2cc4f2a17bef0fb4e2ac4127f34181a71e1c87f3db",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "docs",
+    "package.json",
+    "pnpm-lock.yaml",
+    "src"
+  ]
+}

@@ -1,0 +1,35 @@
+# adapters/shinka_evolve_adapter/requirements.in
+# Purpose: ShinkaEvolve's dependencies as its pyproject.toml declares them (v0.0.8), compiled
+#   into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-14 \
+#     --prerelease allow --overrides overrides.txt requirements.in -o requirements.lock
+#   Everything as it was on PyPI the day after v0.0.8 was released (2026-11-13). Left out:
+#   moviepy (only its lineage animation imports it, which the entry does not make), boto3
+#   (Bedrock, imported nowhere), adjustText and dill (imported nowhere), and its optional
+#   wandb (its W&B logging stays off). Hydra is overridden to a release published as wheels
+#   (overrides.txt says why).
+# Used by: maintainers, when the pin moves. The source itself is run from upstream/shinka-evolve
+#   (source_use: path).
+openai
+numpy
+pandas
+anthropic>=1.9.0
+requests
+pydantic
+backoff
+python-dotenv
+instructor
+python-Levenshtein
+radon
+unidiff
+hydra-core==1.3.2
+matplotlib
+networkx
+seaborn
+scikit-learn
+markdown
+aiofiles
+google-genai>=2.13,<3
+psutil
+httpx>=0.27

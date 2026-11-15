@@ -291,7 +291,7 @@ def aux_routes(rts, research: bool) -> list[Aux]:
     if not found:
         return []
     from harness import providers
-    from harness.research import routes
+    from harness.providers.search import routes
 
     a = providers.adapter(found["route"])
     name = f"{found['name']} API" if a is not None and a.route == providers.API \

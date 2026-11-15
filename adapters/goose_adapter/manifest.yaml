@@ -1,0 +1,98 @@
+# adapters/goose_adapter/manifest.yaml
+# Purpose: goose ("Make this change to my code"): aaif-goose/goose (Block's goose), run as
+#   itself from its project's own release build of v1.59.1, headless, on the run's model.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/goose_adapter/runner.py, tests/entries/test_goose_adapter.py.
+#
+# The build is one program (Rust), checked against the sha256 GitHub records for the release
+# asset; its source at the same commit is in upstream/goose, and every crate its Cargo.lock
+# names is under an open-source licence (checked at crates.io when pinned; THIRD_PARTY_NOTICES).
+# Its build can also run models on this computer (local inference): never used here, its
+# provider is always Haskap's proxy, and its jail has no network to fetch a model.
+schema: 1
+id: goose
+name: goose
+summary: >-
+  An open-source coding agent: it reads the repository, runs commands and edits files with
+  its developer tools until the task is done, on the model you choose.
+outcome: Make this change to my code
+kind: own-client
+upstream:
+  repo: https://github.com/aaif-goose/goose
+  commit: e62a656f460d6399b34c747014d810727ff70b05
+  tag: v1.59.1
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Block, Inc. and the goose contributors
+source:
+  path: upstream/goose
+install:
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/aaif-goose/goose/releases/download/v1.59.1/goose-x86_64-unknown-linux-gnu.tar.gz
+      sha256: 04c08900ab2ae78b8e2f556f1ed535a91b61c080a3ff62e9fd8b280cceb544ef
+      unpack: tar.gz
+      size: 62448338
+    linux-arm64:
+      url: https://github.com/aaif-goose/goose/releases/download/v1.59.1/goose-aarch64-unknown-linux-gnu.tar.gz
+      sha256: e3619b2ebf76dbbe8924561fd748220f289a34671e2757cda1cd833e44194f8e
+      unpack: tar.gz
+      size: 63280232
+    darwin-arm64:
+      url: https://github.com/aaif-goose/goose/releases/download/v1.59.1/goose-aarch64-apple-darwin.tar.gz
+      sha256: 25d703112d5eacd5b5d2e880b4fd85d980de1c9d15ac42af939b9fb22ac895f9
+      unpack: tar.gz
+      size: 56772018
+  program: goose
+entry_points:
+  - id: solve
+    summary: Makes the change the task asks for in the working copy.
+    argv: [goose, run]
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+models:
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Its shell runs commands itself, with no hook of its own Haskap could use: every program
+  # its tree starts is checked at the kernel before it runs.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - It runs shell commands and edits files in the working copy; each program it starts is checked before it runs, and it reaches only Haskap's proxy.
+tests:
+  offline: [tests/entries/test_goose_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: solve, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: scripts/live_entry.py's sandbox test (write a file, try a refused command), its title request included, 2026-11-15"}
+  - {entry_point: solve, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: scripts/live_entry.py's sandbox test (write a file, try a refused command), its title request included, 2026-11-15"}

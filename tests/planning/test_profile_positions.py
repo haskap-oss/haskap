@@ -160,9 +160,8 @@ def test_a_planners_paid_backup_takes_a_turn_only_once_allowed_for_the_conversat
     chain = [{"route": "claude-code", "model": claude}, {"route": "anthropic", "model": api}]
     session = types.SimpleNamespace(planner={"allowance_usd": 5.0, "chain": chain})
     rts = table({"claude-code": "limited"})
-    import harness.agents.chain as chain_mod
 
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
     tried: list = []
     assert spec_mod.next_entry(chain, 0, tried, spec_mod.planner_gate(session, config)) is None
     assert tried[-1]["approval"] is True and tried[0]["approval"] is False

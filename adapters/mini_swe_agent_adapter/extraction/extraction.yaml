@@ -1,0 +1,25 @@
+# adapters/mini_swe_agent_adapter/extraction/extraction.yaml
+# Purpose: How mini-swe-agent is extracted: its observe-only patches, the upstream tests
+#   that show the instrumented clone behaves as upstream, the spec this produces and the
+#   fidelity suite that shows the spec is complete.
+# Used by: harness.extract.clone.load_config, scripts/extract_entry.py, tests/extract.
+schema: 1
+entry: mini-swe-agent
+patches: patches
+builder: build_spec.py
+spec: mini-swe-agent.solve.agentspec.json
+fidelity: fidelity.yaml
+upstream_tests:
+  # Everything the patched files take part in that runs without a container, a network
+  # or an extra package (portkey, swe-rex, docker are not in the entry's environment).
+  paths:
+    - tests/agents
+    - tests/environments/test_local.py
+    - tests/models/test_actions_toolcall.py
+    - tests/models/test_truncation_finish_reason.py
+    - tests/models/test_litellm_model.py
+    - tests/models/test_cache_control.py
+    - tests/models/test_test_models.py
+    - tests/run/test_local.py
+    - tests/run/test_save.py
+  minimum_passed: 200

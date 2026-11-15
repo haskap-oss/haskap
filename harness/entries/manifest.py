@@ -30,14 +30,16 @@ DELIVERY: dict[str, frozenset[str]] = {
     # entry's own session.
     "resume": frozenset({"restart", "session"}),
     # Web search: blocked entirely (no search hosts, provider-hosted search refused), or
-    # through Haskap's search gate and its per-run cap.
-    "search_cap": frozenset({"blocked", "haskap-gate"}),
+    # every search counted and capped by the run's search limit (Haskap's search service,
+    # and the provider's own web_search where the manifest allows it:
+    # harness.entries.search_service).
+    "search_cap": frozenset({"blocked", "run-limit"}),
     # A command's check before it runs: the entry's own pre-tool hooks, a shell or
     # environment class the entry is configured to use, or kernel-level execve audit;
     # "no-commands" for an entry that runs none.
     "risky_commands": frozenset({"hooks", "environment-shim", "execve-audit",
                                  "no-commands"}),
-    # Results are checked by their output kind (harness.workflow.artifacts), the same
+    # Results are checked by their output kind (harness.entries.kinds), the same
     # for every entry.
     "result_checks": frozenset({"by-output-kind"}),
     # The approval mode chosen in Settings decides; real-world actions always ask.
@@ -82,7 +84,8 @@ class Upstream(_Strict):
     @field_validator("commit")
     @classmethod
     def _commit(cls, v: str) -> str:
-        if not _COMMIT.match(v):
+        # "" only for a proprietary binary pinned by its hash (EntryManifest._coherent).
+        if v and not _COMMIT.match(v):
             raise ValueError("upstream.commit must be a full 40-character commit id")
         return v
 
@@ -94,32 +97,151 @@ class Source(_Strict):
     @classmethod
     def _path(cls, v: str) -> str:
         p = Path(v)
-        if p.is_absolute() or ".." in p.parts or not v.startswith("oss/"):
-            raise ValueError("source.path must be oss/<name> inside the checkout")
+        if p.is_absolute() or ".." in p.parts or not v.startswith("upstream/"):
+            raise ValueError("source.path must be upstream/<name> inside the checkout")
         return v
 
 
+# The computers a release is pinned for: operating system and processor
+# (harness.entries.install.platform_key).
+PLATFORMS = ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+# Returns: ``v`` when it is a relative path that stays inside the folder it is relative
+#   to (no "..", not absolute, nothing of Haskap's own marker files).
+def _inside(v: str, what: str) -> str:
+    p = Path(v)
+    if not v or p.is_absolute() or ".." in p.parts or p.parts[0].startswith(".haskap"):
+        raise ValueError(f"{what} must be a relative path inside the installation: {v!r}")
+    return v
+
+
+# One pinned download of a release install: where the project publishes it, its sha256
+# (checked against the project's own published checksums or signature when it was pinned),
+# how it is unpacked and where it lands in the installation. Nothing downloaded is ever run
+# while installing.
+class Download(_Strict):
+    url: str
+    sha256: str
+    # "tar.gz", "tar.xz" and "zip": an archive unpacked into folder ``to`` ("" is the
+    #   installation itself); "deb": a Debian package, its data archive unpacked the same
+    #   way (its control files and scripts are never read or run); "file": kept as it is,
+    #   at path ``to``.
+    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file"]
+    to: str = ""
+    # An archive's leading folders left out when it is unpacked (its one top folder named
+    #   by version and platform), so the program has the same path on every platform.
+    strip: int = Field(default=0, ge=0, le=3)
+    # Only these members of an archive are unpacked (paths as the archive names them,
+    #   before ``strip``), for a download of which an entry uses a small part (one
+    #   platform's export templates of an engine's all-platform bundle); () unpacks all.
+    only: tuple[str, ...] = ()
+    # Its exact size in bytes, checked as it is downloaded (0: not pinned; the sha256 is).
+    size: int = Field(default=0, ge=0)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        if not v.startswith("https://"):
+            raise ValueError("a release download must be an https URL")
+        return v
+
+    @field_validator("sha256")
+    @classmethod
+    def _sha(cls, v: str) -> str:
+        if not _SHA256.match(v):
+            raise ValueError("a release download needs its sha256 (64 lower-case hex digits)")
+        return v
+
+    @model_validator(mode="after")
+    def _where(self) -> Download:
+        if self.unpack == "file" or self.to:
+            _inside(self.to, "a download's 'to'")
+        if self.unpack == "file" and self.strip:
+            raise ValueError("only an archive's folders can be stripped")
+        if self.only:
+            if self.unpack == "file":
+                raise ValueError("only an archive's members can be chosen ('only')")
+            for member in self.only:
+                _inside(member, "a download's 'only' member")
+        return self
+
+
 class Install(_Strict):
-    method: Literal["pip-venv", "npm-ci", "binary"]
-    # pip-venv and npm-ci: the hash-locked lockfile, relative to the adapter folder.
+    # "none": nothing to install, only for a skill pack (its skills are read from its
+    #   pinned source; its host entry is installed on its own).
+    method: Literal["pip-venv", "npm-ci", "binary", "release", "none"]
+    # pip-venv and npm-ci: the hash-locked lockfile, relative to the adapter folder. A
+    #   release may have one too (with ``python``): a Python environment of its own beside
+    #   its downloads, built the same way (an MCP server a pack gives its host).
     lockfile: str = ""
     python: str = ""
     node: str = ""
+    # release: the project's own Node package lock (a package-lock.json in its pinned source,
+    #   beside its package.json), installed with npm ci (every package checked against the
+    #   lock's integrity hashes, no install scripts run) on the pinned Node into the
+    #   installation's node/ folder: a render engine the project's own tools run.
+    node_lockfile: str = ""
     # binary: the config/toolchains.yaml entry whose pinned, hash-checked binary runs.
     toolchain: str = ""
     # pip-venv: how the upstream source itself is used. "package": installed into the
     #   environment (its build backend must be in the lockfile; nothing is fetched to
     #   build it). "path": run from the read-only upstream folder on PYTHONPATH.
     source_use: Literal["package", "path"] = "package"
+    # release: the project's own published build, by platform (PLATFORMS) and the
+    #   program's path in the installation (the same on every platform).
+    release: dict[str, Download] = Field(default_factory=dict)
+    program: str = ""
+    # release, pip-venv and npm-ci: pinned files it needs on every platform (a rule set, a
+    #   database snapshot, a model's weights, fonts), each fetched by URL from a pinned
+    #   revision and checked against its sha256 (and size) into the installation; part of
+    #   the pin, so a changed one is another installation.
+    data: tuple[Download, ...] = ()
+    # More pinned downloads for one platform only, beside its build (a helper program
+    #   the project runs and would otherwise download itself, such as ripgrep).
+    extra: dict[str, tuple[Download, ...]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _complete(self) -> Install:
         if self.method in ("pip-venv", "npm-ci") and not self.lockfile:
             raise ValueError(f"install.method {self.method} needs a lockfile")
+        if self.method == "release" and self.lockfile and not self.python:
+            raise ValueError("a release's Python environment needs a pinned python version")
         if self.method == "pip-venv" and not self.python:
             raise ValueError("install.method pip-venv needs a pinned python version")
         if self.method == "binary" and not self.toolchain:
             raise ValueError("install.method binary needs the toolchain it is pinned in")
+        if self.method == "release":
+            if not self.release:
+                raise ValueError("install.method release needs a download for a platform")
+            unknown = [p for p in self.release if p not in PLATFORMS]
+            if unknown:
+                raise ValueError(f"unknown release platforms {unknown} (known: "
+                                 f"{', '.join(PLATFORMS)})")
+            _inside(self.program, "install.program")
+            unknown = [p for p in self.extra if p not in self.release]
+            if unknown:
+                raise ValueError(f"install.extra names platforms with no release: {unknown}")
+        elif self.release or self.program or self.extra or self.node_lockfile:
+            raise ValueError("release, program, extra and node_lockfile are for "
+                             "install.method release only")
+        elif self.data and self.method not in ("pip-venv", "npm-ci"):
+            raise ValueError("data is for install.method release, pip-venv and npm-ci only")
+        if self.node_lockfile:
+            _inside(self.node_lockfile, "install.node_lockfile")
+            if Path(self.node_lockfile).name != "package-lock.json":
+                raise ValueError("install.node_lockfile names a package-lock.json")
+        for d in self.data:
+            # Beside the environment, never in it: a data file cannot replace what the
+            # lockfile installed.
+            if Path(d.to or ".").parts[:1] in (("venv",), ("node_modules",),
+                                               ("package.json",), ("package-lock.json",)):
+                raise ValueError(f"a data file may not land in {d.to!r}: that is the "
+                                 "installation's own environment")
+            if not d.to and self.method != "release":
+                raise ValueError("a data file names where it lands in the installation "
+                                 "('to')")
         return self
 
 
@@ -132,11 +254,19 @@ class Port(_Strict):
     @field_validator("kind")
     @classmethod
     def _kind(cls, v: str) -> str:
-        from harness.workflow import artifacts
+        from harness.entries import kinds as artifacts
 
         if artifacts.get(v) is None:
             raise ValueError(f"unknown artifact kind {v!r}")
         return v
+
+
+# An entry point that can act as a check of a result or the run's working copy (a host
+# workflow's entry node with "check", harness.host.graph): ``findings`` names its output that
+# holds what it found, a SARIF 2.1.0 log (kind scan-findings), which decides the check by the
+# workflow's severity threshold (harness.checks.findings).
+class PointCheck(_Strict):
+    findings: str
 
 
 class EntryPoint(_Strict):
@@ -144,16 +274,36 @@ class EntryPoint(_Strict):
     summary: str = ""
     argv: tuple[str, ...] = ()
     shim: str = ""
+    # A skill pack's entry point: the id of the entry point of its host entry it runs as,
+    # with the pack's skills offered (harness.entries.packs); its argv and shim are empty.
+    uses: str = ""
     inputs: tuple[Port, ...] = ()
     outputs: tuple[Port, ...]
     timeout_s: int = Field(default=3600, ge=10, le=7 * 24 * 3600)
+    check: PointCheck | None = None
+    # The most connections one run of this entry point takes, when fewer than its entry's
+    # (models.max_connections): an orchestrator's entry point whose agents all run on one
+    # connection (Ralph's build hats), with ``one_connection`` saying why in plain words. The
+    # support rules refuse a second connection for it (harness.entries.support.second_refusal)
+    # and its page says so. None: the entry's own.
+    max_connections: Literal[1, 2] | None = None
+    one_connection: str = ""
 
     @model_validator(mode="after")
     def _one_way_to_start(self) -> EntryPoint:
-        if bool(self.argv) == bool(self.shim):
-            raise ValueError(f"entry point {self.id!r} needs exactly one of argv or shim")
+        if sum(map(bool, (self.argv, self.shim, self.uses))) != 1:
+            raise ValueError(f"entry point {self.id!r} needs exactly one of argv or shim "
+                             "(or, for a skill pack, uses)")
         if not self.outputs:
             raise ValueError(f"entry point {self.id!r} produces nothing")
+        if self.check is not None:
+            port = next((p for p in self.outputs if p.name == self.check.findings), None)
+            if port is None or port.kind != "scan-findings" or not port.required:
+                raise ValueError(f"entry point {self.id!r}: its check's findings must be one "
+                                 "of its required outputs, of kind scan-findings")
+        if (self.max_connections == 1) != bool(self.one_connection.strip()):
+            raise ValueError(f"entry point {self.id!r}: max_connections 1 is declared with "
+                             "one_connection, the plain reason it takes one connection")
         return self
 
 
@@ -168,6 +318,10 @@ class Models(_Strict):
                       "none"]
     env: ModelEnv = ModelEnv()
     connections: dict[str, Route]
+    # How many connections one run of it may hold: 2 for an orchestrator whose agents may
+    # come from two model families (each connection on a grant of its own, both on the run's
+    # one budget: harness.entries.run); 1 for every other entry.
+    max_connections: Literal[1, 2] = 1
 
     @field_validator("connections")
     @classmethod
@@ -180,30 +334,227 @@ class Models(_Strict):
         return v
 
 
+# The hosts of the model providers Haskap connects to. An entry's model requests go only
+# through Haskap's proxy (on its grant, under the run's limits), so no entry may name one
+# of these in network.hosts to reach it directly.
+MODEL_HOSTS = frozenset({
+    "api.openai.com", "chatgpt.com", "api.anthropic.com", "claude.ai", "platform.claude.com",
+    "console.anthropic.com", "openrouter.ai", "api.moonshot.ai", "api.moonshot.cn",
+    "api.kimi.com", "api.kimi.ai", "api.z.ai", "open.bigmodel.cn",
+    "generativelanguage.googleapis.com", "api.mistral.ai", "api.deepseek.com", "api.x.ai",
+    "api.groq.com", "api.together.xyz"})
+# The most hosts one entry may reach besides the model proxy.
+MAX_HOSTS = 32
+
+
 class Network(_Strict):
     models: Literal["proxy-only", "native"] = "proxy-only"
-    search: Literal["none", "haskap-gate"] = "none"
+    # Whether it needs web search: "haskap" for Haskap's search service, reached on a grant
+    # of its own through its one way out (a research entry's retriever); "none" for none.
+    search: Literal["none", "haskap"] = "none"
+    # Whether it reads web pages it names without searching: "haskap" for Haskap's fetch
+    # alone (the search service's fetch, on a grant of its own that may not search,
+    # harness.entries.search_service); search: haskap includes it. A skill pack's need is
+    # its host's run's: the host agent is given Haskap's fetch as a tool.
+    fetch: Literal["none", "haskap"] = "none"
+    # Whether its model requests may ask the provider to search the web itself (OpenAI's
+    # and Anthropic's web_search tools on the run's connection), each search counted against
+    # the run's search limit by Haskap's proxy; refused otherwise.
+    hosted_search: bool = False
+    # The hosts the entry must reach itself (a vulnerability database, a package registry),
+    # each on port 443 only, through the same single way out of its jail as the model proxy
+    # (harness.entries.way_out): an allow-list of exactly these names.
     hosts: tuple[str, ...] = ()
+    # Whether it reads arbitrary public web pages itself ("public": a link checker, a site
+    # audit, a page's own assets), through the same single way out: any public address on
+    # ports 80 and 443 only, by the rules of Haskap's fetch and the browser relay (private,
+    # local, loopback, link-local and metadata addresses refused, each connection, so each
+    # redirect, checked on its own), within the run's web limit, every connection recorded
+    # (harness.entries.way_out). "none" (the default): only its hosts.
+    web: Literal["none", "public"] = "none"
 
+    # Returns: ``v`` when every entry is a plain, distinct host name that is not a model
+    #   provider's. Errors: ValueError naming the problem.
     @field_validator("hosts")
     @classmethod
     def _hosts(cls, v: tuple[str, ...]) -> tuple[str, ...]:
         bad = [h for h in v if not _HOST.match(h)]
         if bad:
             raise ValueError(f"network.hosts must be plain host names: {bad}")
+        if len(set(v)) != len(v):
+            raise ValueError("network.hosts names a host twice")
+        if len(v) > MAX_HOSTS:
+            raise ValueError(f"network.hosts names more than {MAX_HOSTS} hosts")
+        model = sorted(h for h in v if h in MODEL_HOSTS)
+        if model:
+            raise ValueError("network.hosts may not name a model provider's host (model "
+                             f"requests go only through Haskap's proxy): {model}")
+        return v
+
+
+# The hosted media services (images, video, voice, music) an entry reaches through Haskap's
+# proxy (harness.runtime.media_proxy), each on a grant of its own minted for the run
+# (harness.entries.run): the media connections of harness.providers.media_adapters(), and
+# "openai" for OpenAI Images on the OpenAI connection. ``models`` optionally names the
+# priced media models the run pins (default: every priced model of each service).
+class Media(_Strict):
+    services: tuple[str, ...] = ()
+    models: tuple[str, ...] = ()
+
+    # Returns: ``v`` when it names media services Haskap declares, each once.
+    # Errors: ValueError naming the unknown ones.
+    @field_validator("services")
+    @classmethod
+    def _services(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        from harness import providers
+
+        known = {a.id for a in providers.media_adapters()} | {"openai"}
+        unknown = sorted(s for s in v if s not in known)
+        if unknown:
+            raise ValueError(f"media.services {unknown} are not media services Haskap "
+                             f"connects to ({', '.join(sorted(known))})")
+        if len(set(v)) != len(v):
+            raise ValueError("media.services names a service twice")
+        return v
+
+
+_DIGEST =re.compile(r"^sha256:[0-9a-f]{64}$")
+_IMAGE_REF = re.compile(r"^(?P<registry>[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?)/"
+                        r"(?P<repository>[a-z0-9]+([._-]{1,2}[a-z0-9]+)*"
+                        r"(/[a-z0-9]+([._-]{1,2}[a-z0-9]+)*)*)$")
+
+
+# The container image an entry that needs a container runs in (harness.runtime.container):
+# ``ref`` is the registry and repository (no tag), ``digest`` the sha256 of its image index
+# or of its Linux manifest, which pins every layer by its own sha256. ``tag`` is only shown
+# to people; the digest is what is pulled.
+class Image(_Strict):
+    ref: str
+    digest: str
+    tag: str = ""
+
+    # Returns: ``v`` when it is registry/repository. Errors: ValueError otherwise.
+    @field_validator("ref")
+    @classmethod
+    def _ref(cls, v: str) -> str:
+        if not _IMAGE_REF.match(v) or "." not in v.split("/", 1)[0]:
+            raise ValueError("sandbox.image.ref must be registry/repository with no tag "
+                             "(e.g. docker.io/library/python)")
+        return v
+
+    # Returns: ``v`` when it is sha256:<64 hex>. Errors: ValueError otherwise.
+    @field_validator("digest")
+    @classmethod
+    def _digest(cls, v: str) -> str:
+        if not _DIGEST.match(v):
+            raise ValueError("sandbox.image.digest must be sha256:<64 hex digits>")
         return v
 
 
 class Sandbox(_Strict):
     workspace: Literal["rw", "ro", "none"] = "rw"
-    needs: tuple[Literal["display", "container", "gpu"], ...] = ()
+    # What else its sandbox must have (harness.entries.needs): "display", a virtual X
+    # display of its own; "container", its image (``image``) as the jail's root
+    # filesystem; "gpu", the GPU's device nodes (the same as compute.gpu "required");
+    # "browser", a browser in a jail of its own, reached only through Haskap's relay on its
+    # control channel (``browser``; harness.runtime.browser_relay).
+    needs: tuple[Literal["display", "container", "gpu", "container-engine", "browser"],
+                 ...] = ()
+    # The pinned browser an entry that needs one is given (Chrome Headless Shell), as a path
+    # inside its installation; only with that need.
+    browser: str = ""
+    # The plan sign-in an entry that is the plan's own client keeps in its sandbox when it
+    # runs on that plan natively: "claude-code" is Claude Code's own configuration folder
+    # (its sign-in, which Haskap never reads), bound read-write by the broker, which names
+    # the folder itself.
+    signin: Literal["", "claude-code"] = ""
+    # The pinned image of an entry that needs a container; only with that need.
+    image: Image | None = None
+    # The images an entry that starts containers of its own (sandbox.needs
+    # "container-engine") may run, each pinned by digest: Haskap serves the entry a
+    # Docker-compatible socket (harness.runtime.container_engine) that starts only these, as
+    # Haskap's own container sandboxes. Only with that need.
+    engine_images: tuple[Image, ...] = ()
+
+    # Returns: The sandbox, when its needs are distinct and an image is given exactly when
+    #   a container is needed. Errors: ValueError naming the problem.
+    @model_validator(mode="after")
+    def _coherent(self) -> Sandbox:
+        if len(set(self.needs)) != len(self.needs):
+            raise ValueError("sandbox.needs names a need twice")
+        if "container" in self.needs and self.image is None:
+            raise ValueError("an entry that needs a container names its pinned "
+                             "sandbox.image")
+        if self.image is not None and "container" not in self.needs:
+            raise ValueError("sandbox.image is only for an entry that needs a container")
+        if "container-engine" in self.needs and not self.engine_images:
+            raise ValueError("an entry that needs the container engine names its allowed "
+                             "sandbox.engine_images (pinned by digest)")
+        if self.engine_images and "container-engine" not in self.needs:
+            raise ValueError("sandbox.engine_images is only for an entry that needs the "
+                             "container engine")
+        if "container-engine" in self.needs and "container" in self.needs:
+            raise ValueError("an entry runs on a container image itself, or starts "
+                             "containers of its own, not both")
+        if ("browser" in self.needs) != bool(self.browser):
+            raise ValueError("an entry that needs a browser names its pinned sandbox.browser "
+                             "(a path in its installation), and only such an entry does")
+        if self.browser:
+            _inside(self.browser, "sandbox.browser")
+        return self
 
 
 class Compute(_Strict):
     local: bool = True
     remote: bool = False
+    # Whether its jail is given this computer's GPU device nodes: "optional" when there are
+    # any, "required" refused without one (sandbox.needs "gpu" is the same as "required").
     gpu: Literal["none", "optional", "required"] = "none"
     memory_mb: int = Field(default=2048, ge=128)
+    # The most processes and threads its whole jail may have at once (cgroup pids.max), or
+    # None for no limit of its own. With it, the jail runs in a systemd user scope of its own
+    # held to this and to memory_mb (harness.runtime.memory_limit), as a container entry's
+    # does: a fork loop inside it stops there. An orchestrator that starts many programs (Gas
+    # Town's town) declares one.
+    max_tasks: int | None = Field(default=None, ge=16)
+    # The computers it runs on (PLATFORMS), when fewer than its installation's: an entry
+    # installed the same way everywhere (npm-ci, pip-venv) whose pinned files are one
+    # platform's builds (promptfoo's libsql and esbuild, Chrome Headless Shell for Linux
+    # x86-64). A release entry runs on the platforms it has a build for, which this may only
+    # narrow. () for every platform its installation covers. The support rules refuse any
+    # other (harness.entries.support), and its page says where it runs.
+    platforms: tuple[str, ...] = ()
+
+    @field_validator("platforms")
+    @classmethod
+    def _platforms(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        unknown = [p for p in v if p not in PLATFORMS]
+        if unknown or len(set(v)) != len(v):
+            raise ValueError(f"compute.platforms must name platforms once each from "
+                             f"{', '.join(PLATFORMS)} (unknown: {unknown})")
+        return v
+
+
+# One cell of an entry's support matrix (a connection on a compute) its adapter does not
+# support on purpose, with the plain reason its page shows: the only way a cell may be
+# unsupported (tests/entries/test_contract.py holds every listed entry to every other cell,
+# and refuses an exception the adapter would in fact support). The support rules refuse it
+# with this reason (harness.entries.support).
+class SupportException(_Strict):
+    connection: str
+    compute: tuple[Literal["local", "remote"], ...] = ("local", "remote")
+    reason: str
+
+    @model_validator(mode="after")
+    def _sound(self) -> SupportException:
+        if self.connection not in CONNECTIONS:
+            raise ValueError(f"exception names connection {self.connection!r}, not one of "
+                             f"{', '.join(CONNECTIONS)}")
+        if not self.compute or len(set(self.compute)) != len(self.compute):
+            raise ValueError("an exception names its compute (local, remote), each once")
+        if len(self.reason.split()) < 4:
+            raise ValueError("an exception gives its reason in plain words")
+        return self
 
 
 class Risk(_Strict):
@@ -216,24 +567,306 @@ class Tests(_Strict):
     live: tuple[str, ...] = ()
 
 
+# The licence names of a program that may not be copied, only run as published.
+PROPRIETARY = frozenset({"proprietary", "LicenseRef-proprietary"})
+
+# The host agents a skill pack may run on: catalog entries that discover Agent Skills
+# (SKILL.md folders) and are given a pack's skills by their adapters (harness.entries.packs).
+PACK_HOSTS = ("claude-code", "codex", "opencode")
+_TIER_ORDER = ("R0", "R1", "R2", "R3")
+
+
+# One skill a pack offers: a folder of its pinned source holding a SKILL.md (the Agent
+# Skills format), unmodified.
+class PackSkill(_Strict):
+    # The skill's name: its SKILL.md's ``name``, which hosts show and call it by.
+    name: str
+    # Its folder, relative to the pack's source ("." for a repository that is one skill).
+    path: str
+    # What the skill may do, by the tiers of an entry's risk: R0 only instructions and the
+    # files it writes; R1 it also runs scripts it bundles (each command checked first). A
+    # skill that needs the network, an account or a key (R2) or acts in the real world (R3)
+    # is not offered: an entry's sandbox has no network of its own.
+    risk: Literal["R0", "R1"] = "R0"
+    # What of the skill does not work in the sandbox (an optional deploy step), in plain words.
+    note: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", v):
+            raise ValueError(f"skill name {v!r} must be lower-case letters, digits and dashes")
+        return v
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, v: str) -> str:
+        p = Path(v)
+        if not v or p.is_absolute() or ".." in p.parts:
+            raise ValueError(f"a skill's path must be a folder inside the pack's source: {v!r}")
+        return v
+
+
+# A command name a pack's tool is called by on its host's PATH ("godot", "blender").
+_TOOL_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+# An MCP server a pack gives its host (MCP for Blender's), served over stdio by a program of
+# the pack's installation inside the host's jail. In ``args`` and ``env``, "{install}",
+# "{source}" and "{adapter}" are the pack's installation, pinned source and adapter folder.
+class PackMcp(_Strict):
+    # The program, a path in the pack's installation ("venv/bin/python").
+    command: str
+    args: tuple[str, ...] = ()
+    env: dict[str, str] = Field(default_factory=dict)
+    # The only tools of it the host may call (each allowed by name; the rest are refused).
+    tools: tuple[str, ...]
+    # Its tools that run code, by the argument holding the code: Haskap's command check sees
+    #   each call before it runs, as it sees a shell command (the host's pre-tool hook).
+    code_tools: dict[str, str] = Field(default_factory=dict)
+    # The language of that code, which the check is shown it as: Python (`python3 -c ...`,
+    #   MCP for Blender's scripts) or GDScript (a script Godot runs, Godot AI's).
+    code_language: Literal["python", "gdscript"] = "python"
+
+    @model_validator(mode="after")
+    def _sound(self) -> PackMcp:
+        _inside(self.command, "pack.mcp command")
+        if not self.tools or len(set(self.tools)) != len(self.tools):
+            raise ValueError("pack.mcp names the tools its host may call, each once")
+        bad = [t for t in (*self.tools, *self.code_tools)
+               if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t)]
+        if bad:
+            raise ValueError(f"pack.mcp tools {bad} are not tool names")
+        stray = [t for t in self.code_tools if t not in self.tools]
+        if stray:
+            raise ValueError(f"pack.mcp code_tools {stray} are not among its tools")
+        return self
+
+
+# What a pack's env may never set: Haskap's own, where programs and libraries are found, a way
+# out, a key, a token, a model's address.
+_PACK_ENV_REFUSED = frozenset({"PATH", "HOME", "TMPDIR", "SHELL", "USER", "LOGNAME", "PWD",
+                               "BASH_ENV", "ENV", "DISPLAY", "XAUTHORITY", "NODE_OPTIONS"})
+_PACK_ENV_REFUSED_PREFIXES = ("HASKAP_", "LD_", "PYTHON", "CLAUDE", "CODEX", "ANTHROPIC",
+                              "OPENAI", "XDG_", "GIT_", "SSL_", "NO_PROXY")
+_PACK_ENV_REFUSED_SUFFIXES = ("_PROXY", "_KEY", "_TOKEN", "_SECRET", "_BASE_URL", "_URL",
+                              "_HOST", "_PATH")
+
+
+# What a skill pack is: the host agents it runs on (in order of preference) and what it
+# gives them: skills, and for a pack whose instructions run an engine, that engine's pinned
+# programs (``tools``), its MCP servers (``mcp``) and a brief.
+# A writable copy of a pack's pinned source its host works in (a project that writes its own
+# state and output into its own tree): made by Haskap in the run's scratch before the host
+# starts (harness.entries.packs.prepare_workdir), never written back to upstream/.
+class PackWorkdir(_Strict):
+    # The copy's folder name in the run's scratch.
+    name: str
+    # Folders in the copy where folders of the pack's installation are bound read-only in its
+    #   host's jail (its installed packages, such as a render engine's node_modules,
+    #   harness.entries.broker), by the path in the installation.
+    links: dict[str, str] = Field(default_factory=dict)
+    # Files of the adapter folder put over the copy's own (its configuration: limits Haskap
+    #   sets, such as paid tools capped at nothing), by the path in the copy.
+    files: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _paths(self) -> PackWorkdir:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", self.name):
+            raise ValueError("pack.workdir.name must be a plain folder name")
+        for where, what in [*self.links.items(), *self.files.items()]:
+            _inside(where, "a pack.workdir path")
+            _inside(what, "a pack.workdir source")
+        return self
+
+
+class Pack(_Strict):
+    hosts: tuple[str, ...]
+    skills: tuple[PackSkill, ...] = ()
+    # Programs of the pack's own installation (install.method release: the engine its
+    #   instructions run, such as Godot), by the command name its instructions call them by
+    #   ({"godot": "<path in the installation>"}): each is bound read-only into its host's
+    #   jail and found first on its PATH (harness.entries.broker).
+    tools: dict[str, str] = Field(default_factory=dict)
+    # A file in the pack's adapter folder whose text its host is given before the task: how
+    #   the pack is used in Haskap's sandbox and where its outputs go. In it, "{outputs}" is
+    #   the run's outputs folder and "{install}" the pack's installation
+    #   (harness.entries.packs.brief).
+    brief: str = ""
+    # MCP servers it gives its host, by the name the host calls them by (harness.entries.packs
+    #   .mcp_servers; adapters/claude_code_adapter/runner.py).
+    mcp: dict[str, PackMcp] = Field(default_factory=dict)
+    # Settings its tools read from the environment (their own documented switches, such as
+    #   telemetry off), set in its host's jail beside the host's own (harness.entries.broker):
+    #   never one of Haskap's or a control's (_PACK_ENV_REFUSED), never over one the host set.
+    env: dict[str, str] = Field(default_factory=dict)
+    # Its own Python environment in its installation (install.method pip-venv: "venv"), for a
+    #   pack whose scripts its host runs with `python3`: that environment's bin folder is put
+    #   first on its host's PATH (after its tools), so `python3` is the environment's own, with
+    #   its pinned packages (harness.entries.broker). A link to its python would not do: Python
+    #   finds its environment beside the program it was started as.
+    python: str = ""
+    # A writable copy of its pinned source its host works in (PackWorkdir); its brief names it
+    #   "{workdir}".
+    workdir: PackWorkdir | None = None
+
+    @model_validator(mode="after")
+    def _sound(self) -> Pack:
+        if not self.hosts or len(set(self.hosts)) != len(self.hosts):
+            raise ValueError("pack.hosts must name its host entries, each once")
+        unknown = [h for h in self.hosts if h not in PACK_HOSTS]
+        if unknown:
+            raise ValueError(f"pack.hosts {unknown} are not host agents a pack runs on "
+                             f"({', '.join(PACK_HOSTS)})")
+        names = [s.name for s in self.skills]
+        if len(set(names)) != len(names):
+            raise ValueError("pack.skills must name its skills each once")
+        if not names and not self.tools and not self.brief and not self.mcp \
+                and not self.python:
+            raise ValueError("pack.skills must name at least one skill (or the pack gives "
+                             "its host tools and a brief)")
+        bad = [n for n in self.mcp if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", n)]
+        if bad:
+            raise ValueError(f"pack.mcp names {bad} are not server names")
+        for name, path in self.tools.items():
+            if not _TOOL_NAME.match(name):
+                raise ValueError(f"pack.tools: {name!r} is not a command name")
+            _inside(path, f"pack.tools {name}")
+        if self.brief:
+            _inside(self.brief, "pack.brief")
+        if self.python:
+            _inside(self.python, "pack.python")
+        bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
+               or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)
+               or k.endswith(_PACK_ENV_REFUSED_SUFFIXES)]
+        if bad:
+            raise ValueError(f"pack.env may not set {sorted(bad)}: only its tools' own "
+                             "settings, never Haskap's, a path, a proxy, a key or a token")
+        return self
+
+    # The highest risk tier of the skills it offers; a pack whose host runs its tools is R1
+    # at least (each command checked first).
+    @property
+    def tier(self) -> str:
+        tiers = [s.risk for s in self.skills] + (["R1"] if self.tools or self.mcp
+                                                  or self.python else ["R0"])
+        return max(tiers, key=_TIER_ORDER.index)
+
+
+# Model requests one run of an entry point made in Haskap's own tests and live checks, for
+# a cost estimate before a person has runs of their own (harness.host.estimate, labelled
+# "from Haskap's tests"): on which "route/model", how few and how many requests (Haskap's
+# own safety checks of its commands included), over how many runs, and when and how it was
+# measured.
+class Usage(_Strict):
+    entry_point: str
+    model: str
+    requests: tuple[int, int]
+    runs: int = Field(default=1, ge=1)
+    measured: str
+
+    @model_validator(mode="after")
+    def _range(self) -> Usage:
+        lo, hi = self.requests
+        if lo < 0 or hi < lo:
+            raise ValueError("usage requests must be [fewest, most], not negative")
+        if "/" not in self.model:
+            raise ValueError("usage model must be route/model")
+        return self
+
+
 class EntryManifest(_Strict):
     schema_: int = Field(alias="schema")
     id: str
     name: str
     summary: str
     outcome: str
-    kind: Literal["host-agent", "own-client"]
+    # "skill-pack": a set of Agent Skills run on a host agent entry (``pack``), which makes
+    #   its model requests: it has no install of its own (``install.method: none``; a pack
+    #   that gives its host an engine's programs installs them as a release) and no
+    #   ``models`` (its host's), and every entry point ``uses`` one of its host's.
+    kind: Literal["host-agent", "own-client", "skill-pack"]
     upstream: Upstream
-    source: Source
+    # The unmodified upstream copy, upstream/<id>; None only for a proprietary program that may
+    # not be copied (Claude Code), which is pinned by its binary's hash instead
+    # (``install.method: binary``, its version in ``upstream.tag``).
+    source: Source | None = None
     install: Install
     entry_points: tuple[EntryPoint, ...]
-    models: Models
+    # None only for a skill pack, whose host's routes are used.
+    models: Models | None = None
+    # A skill pack's hosts and skills (kind skill-pack only).
+    pack: Pack | None = None
+    # The host-agent entries (PACK_HOSTS) an orchestrator starts as its own sub-agents, each
+    # that entry's pinned binary configured as its own adapter configures it
+    # (adapters/_shared/host_agents.py): their installations are bound read-only into its
+    # jail (harness.entries.broker), and a plan's own client among them lets it use that
+    # plan natively (harness.entries.support). () for every other entry.
+    agents: tuple[str, ...] = ()
     network: Network = Network()
+    # The hosted media services it reaches through the proxy (none for most entries).
+    media: Media = Media()
     sandbox: Sandbox = Sandbox()
     compute: Compute = Compute()
     controls: dict[str, str]
     risk: Risk = Risk()
     tests: Tests = Tests()
+    # What Haskap's own tests measured of its runs (for estimates; () when none).
+    usage: tuple[Usage, ...] = ()
+    # The cells of its support matrix it does not support on purpose, each with its reason
+    # (SupportException); () for an entry that works on every connection and compute.
+    exceptions: tuple[SupportException, ...] = ()
+
+    # Returns: self when each usage names one of its entry points.
+    @model_validator(mode="after")
+    def _usage_points(self) -> EntryManifest:
+        ids = {p.id for p in self.entry_points}
+        bad = sorted({u.entry_point for u in self.usage} - ids)
+        if bad:
+            raise ValueError(f"usage names entry points it does not have: {bad}")
+        return self
+
+    # Returns: self when no cell is excepted twice, a narrowed connection count belongs to an
+    #   entry that takes two, and compute.platforms narrows a release's builds.
+    @model_validator(mode="after")
+    def _declared_limits(self) -> EntryManifest:
+        cells = [(x.connection, c) for x in self.exceptions for c in x.compute]
+        if len(set(cells)) != len(cells):
+            raise ValueError("exceptions name a connection and compute twice")
+        most = self.models.max_connections if self.models is not None else 1
+        for p in self.entry_points:
+            if p.max_connections is not None and p.max_connections >= most:
+                raise ValueError(f"entry point {p.id!r}: max_connections narrows its entry's "
+                                 f"({most}), so it is less")
+        if self.install.method == "release" and self.compute.platforms:
+            extra = [p for p in self.compute.platforms if p not in self.install.release]
+            if extra:
+                raise ValueError(f"compute.platforms {extra} have no release build")
+        return self
+
+    # Returns: The platforms it runs on: compute.platforms, else a release's builds, else
+    #   every platform.
+    @property
+    def platforms(self) -> tuple[str, ...]:
+        if self.compute.platforms:
+            return self.compute.platforms
+        if self.install.method == "release":
+            return tuple(p for p in PLATFORMS if p in self.install.release)
+        return PLATFORMS
+
+    # Returns: The exception for ``connection`` on ``compute``, or None.
+    def exception(self, connection: str, compute: str) -> SupportException | None:
+        return next((x for x in self.exceptions
+                     if x.connection == connection and compute in x.compute), None)
+
+    # Returns: ``v`` when it names host agents (PACK_HOSTS), each once.
+    @field_validator("agents")
+    @classmethod
+    def _agents(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(v)) != len(v) or any(a not in PACK_HOSTS for a in v):
+            raise ValueError(f"agents must name host agents ({', '.join(PACK_HOSTS)}), "
+                             "each once")
+        return v
 
     @field_validator("schema_")
     @classmethod
@@ -263,21 +896,89 @@ class EntryManifest(_Strict):
             raise ValueError("no such delivery mechanism: " + ", ".join(bad))
         return v
 
+    # The exact pin people are shown and runs record: the upstream commit, or for a
+    # binary-pinned program its version.
+    @property
+    def pin(self) -> str:
+        return self.upstream.commit or self.upstream.tag
+
     @model_validator(mode="after")
     def _coherent(self) -> EntryManifest:
-        if self.source.path != f"oss/{self.id}":
-            raise ValueError(f"source.path must be oss/{self.id}")
+        if self.source is None:
+            if self.upstream.licence not in PROPRIETARY or self.install.method != "binary":
+                raise ValueError("only a proprietary program pinned by its binary may have no "
+                                 f"source; others keep it in upstream/{self.id}")
+            if self.upstream.commit or not self.upstream.tag:
+                raise ValueError("a binary-pinned entry names its pinned version in "
+                                 "upstream.tag and no commit")
+        else:
+            if self.source.path != f"upstream/{self.id}":
+                raise ValueError(f"source.path must be upstream/{self.id}")
+            if not self.upstream.commit:
+                raise ValueError("upstream.commit is required with a source copy")
         ids = [e.id for e in self.entry_points]
         if len(ids) != len(set(ids)):
             raise ValueError("entry point ids must be unique")
-        if self.network.search == "haskap-gate" and self.controls["search_cap"] != "haskap-gate":
-            raise ValueError("an entry that searches through the gate delivers search_cap by it")
-        if self.network.search == "none" and self.controls["search_cap"] != "blocked":
+        searches = self.network.search != "none" or self.network.hosted_search
+        if searches and self.controls["search_cap"] != "run-limit":
+            raise ValueError("an entry that searches delivers search_cap by the run's search "
+                             "limit (run-limit)")
+        if not searches and self.controls["search_cap"] != "blocked":
             raise ValueError("an entry without search delivers search_cap as blocked")
-        if self.models.protocol == "none" and any(
+        if self.network.hosted_search and (self.models is None or self.models.protocol not in (
+                "anthropic-messages", "openai-responses")):
+            raise ValueError("network.hosted_search is for an entry whose requests speak "
+                             "Anthropic Messages or the OpenAI Responses API, whose web_search "
+                             "Haskap can cap and count")
+        if self.models is not None and self.models.protocol == "none" and any(
                 r != "unsupported" for r in self.models.connections.values()):
             raise ValueError("an entry that calls no model routes no connection")
+        if self.models is not None and self.models.max_connections > 1 \
+                and len(self.agents) < 2:
+            raise ValueError("only an orchestrator with two host agents (agents) takes a "
+                             "second connection (models.max_connections)")
+        self._pack_coherent()
         return self
+
+    # A skill pack has its hosts' model routes and install, a source of its own, entry
+    # points that each use a host's, and a risk tier no lower than its riskiest skill's; any
+    # other entry has none of a pack's parts.
+    def _pack_coherent(self) -> None:
+        uses = [e.id for e in self.entry_points if e.uses]
+        if self.kind != "skill-pack":
+            if self.pack is not None or self.models is None or uses \
+                    or self.install.method == "none":
+                raise ValueError("pack, entry points that use a host's, install.method none "
+                                 "and a missing models are for a skill pack only; every "
+                                 "other entry routes its own models")
+            return
+        if self.pack is None or self.models is not None or self.source is None:
+            raise ValueError("a skill pack names its hosts and skills (pack), keeps its "
+                             f"source in upstream/{self.id}, and has no models of its own")
+        if self.pack.python and not (self.install.method == "pip-venv" or (
+                self.install.method == "release" and self.install.lockfile)):
+            raise ValueError("a skill pack's pack.python is its own Python environment "
+                             "(install.method pip-venv, or a release with a lockfile)")
+        if self.pack.tools or self.pack.mcp or self.pack.python:
+            # Its tools and servers are its own installation's programs, installed as
+            # pinned: a release (an engine, and the environment its MCP server runs in), or,
+            # for an engine that is Python alone, a hash-locked Python environment, or for one
+            # that is Node packages, npm ci from its lockfile (the Excalidraw CLI).
+            if self.install.method not in ("release", "pip-venv", "npm-ci"):
+                raise ValueError("a skill pack with tools installs them as a release "
+                                 "(install.method: release), a Python environment "
+                                 "(pip-venv) or Node packages (npm-ci)")
+            if self.install.method == "release" and self.install.program not in (
+                    *self.pack.tools.values(), *(s.command for s in self.pack.mcp.values())):
+                raise ValueError("a skill pack's install.program must be one of its tools")
+        elif self.install.method != "none":
+            raise ValueError("a skill pack installs nothing (install.method: none) unless it "
+                             "gives its host tools")
+        if len(uses) != len(self.entry_points):
+            raise ValueError("every entry point of a skill pack uses one of its host's")
+        if _TIER_ORDER.index(self.risk.tier) < _TIER_ORDER.index(self.pack.tier):
+            raise ValueError(f"risk.tier {self.risk.tier} is below its riskiest skill's "
+                             f"({self.pack.tier})")
 
 
 # Returns: The manifest in ``path``, checked.

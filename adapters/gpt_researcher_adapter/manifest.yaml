@@ -1,0 +1,85 @@
+# adapters/gpt_researcher_adapter/manifest.yaml
+# GPT Researcher: plans a research question, gathers context from the web through Haskap's
+# search service (its retriever; every search counted and capped by the run's search limit)
+# and from the documents it is given, and writes a cited report.
+schema: 1
+id: gpt-researcher
+name: GPT Researcher
+summary: >-
+  An autonomous research agent: it plans the questions to answer, searches the web for each
+  through Haskap's search (within your run's search limit) and reads the documents it is
+  given, and writes a report that cites them.
+outcome: Research a question
+kind: own-client
+upstream:
+  repo: https://github.com/assafelovic/gpt-researcher
+  commit: 0957c301ed06c2a5857b834358c7227c739041d4
+  tag: v3.7.0
+  # The repository's LICENSE is Apache-2.0 (its pyproject.toml still says MIT).
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Assaf Elovic and contributors
+source:
+  path: upstream/gpt-researcher
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its command line (cli.py) and the backend it imports live beside the package in the
+  # repository, so it runs from the read-only upstream folder.
+  source_use: path
+entry_points:
+  - id: research
+    summary: Answers the question in a cited report, from the web and the documents it is given.
+    argv: [python, cli.py]
+    inputs:
+      - {name: task, kind: task}
+      # A folder of documents (PDF, text, HTML); without it, the files in its workspace;
+      # with web search, none is needed.
+      - {name: documents, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: "outputs/*.md"}
+    timeout_s: 1800
+models:
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  # Haskap's search service is its retriever (adapters/gpt_researcher_adapter/shim).
+  search: haskap
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  # It runs no commands: it reads documents and calls its model, nothing else.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+tests:
+  offline: [tests/entries/test_gpt_researcher_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: research, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 7,
+     measured: "the proxy's log: 2 live checks and 5 host runs, each a short report from one document, 2026-11-14"}
+  - {entry_point: research, model: chatgpt/gpt-6-luna, requests: [5, 5], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

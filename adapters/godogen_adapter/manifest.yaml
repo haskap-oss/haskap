@@ -1,0 +1,120 @@
+# adapters/godogen_adapter/manifest.yaml
+# Purpose: Godogen ("Turn my idea into a playable game"): htdt/godogen's game-making runtime,
+#   unmodified at the pinned commit in upstream/godogen, run on a host agent with a pinned Godot.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_godogen_adapter.py.
+#
+# Godogen is not a program: it is a publisher (publish.sh) that writes a game repo's
+# instructions (CLAUDE.md, an engine guide, its asset-gen skill) for Claude Code or Codex,
+# which then build the game. So it is a skill pack (harness.entries.packs) that gives its host
+# two more things: the engine its guide runs (Godot 4.7.2, the project's own Linux build and
+# its web export templates, each checked against its pinned sha256, which was checked against
+# Godot's published SHA512-SUMS.txt) as `godot` on the host's PATH, and a brief
+# (brief.md) saying how to publish godogen's runtime with its own publish.sh, what this
+# sandbox lacks, and where the playable web build goes.
+#
+# Not available in the sandbox: godogen's asset generation (godogen_assets needs an NVIDIA
+# GPU; its paid APIs need keys and the network), video capture on hardware Vulkan (stills and
+# software-rendered frames work on the virtual display), Bevy, Babylon.js and three.js
+# (Rust, Node and Chrome are not pinned for it yet), and Godot C# (.NET).
+schema: 1
+id: godogen
+name: Godogen
+summary: >-
+  Turns a game idea into a playable Godot 4 game: the agent writes the project, builds its
+  scenes, checks it runs, and exports a web build you can play.
+outcome: Turn my idea into a playable game
+kind: skill-pack
+upstream:
+  repo: https://github.com/htdt/godogen
+  # The repository has no tags; this is its 2026-10-16 release in CHANGELOG.md.
+  commit: 40542b6c8efbdc40112c2b004fbaa6d67141846d
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE.md]
+  authors: Alex Ermolov and the godogen contributors
+source:
+  path: upstream/godogen
+install:
+  # Godot itself (MIT): the project's own builds, from its release repository.
+  method: release
+  release:
+    linux-x64:
+      # 77.9 MB download, 146 MB unpacked.
+      url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+      sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+      unpack: zip
+      to: bin
+  program: bin/Godot_v4.7.2-stable_linux.x86_64
+  data:
+    # The export templates (1.28 GB download, every platform's); only the web templates
+    # without threads are kept (20 MB), so a build plays in a sandboxed frame with no
+    # cross-origin isolation.
+    - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz
+      sha256: f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011
+      unpack: zip
+      to: templates
+      strip: 1
+      only:
+        - templates/version.txt
+        - templates/web_nothreads_release.zip
+        - templates/web_nothreads_debug.zip
+pack:
+  # Claude Code: godogen's own default host; Codex is its other host upstream. Either is
+  # given Godot on its PATH by the broker and the brief before its task by the run; the
+  # brief publishes godogen's runtime as CLAUDE.md for both (Codex is told to follow it).
+  hosts: [claude-code, codex]
+  tools:
+    godot: bin/Godot_v4.7.2-stable_linux.x86_64
+  brief: brief.md
+entry_points:
+  - id: make-game
+    summary: >-
+      Builds the game the task describes as a Godot 4 project in the working copy and
+      exports a playable web build.
+    # Its host's entry point, run with godogen's runtime published into the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: game, kind: files}
+      - {name: build, kind: game-build, glob: web/index.html}
+      - {name: screenshot, kind: image, glob: screenshot.png, required: false}
+    timeout_s: 5400
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  # A virtual display for Godot to render screenshots and frames on (software OpenGL, or
+  # the GPU when there is one).
+  needs: [display]
+compute:
+  local: true
+  remote: true
+  gpu: optional
+  memory_mb: 4096
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_godogen_adapter.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs Godot and godogen's publish.sh in the sandbox; each command is checked first.
+tests:
+  offline: [tests/entries/test_godogen_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: make-game, model: claude-code/claude-haiku-5-5, requests: [19, 19], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: the smallest game, 2026-11-14"}
+  - {entry_point: make-game, model: chatgpt/gpt-6-luna, requests: [19, 19], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

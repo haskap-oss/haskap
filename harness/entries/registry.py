@@ -25,12 +25,13 @@ INDEX = "index.yaml"
 
 
 # One listed entry: its manifest, its adapter folder (adapters/<id>_adapter) and its
-# upstream folder (oss/<id>).
+# upstream folder (upstream/<id>).
 @dataclass(frozen=True)
 class Entry:
     manifest: manifest_mod.EntryManifest
     adapter_dir: Path
-    source_dir: Path
+    # upstream/<id>; None for a binary-pinned proprietary program (manifest.source None).
+    source_dir: Path | None
 
     @property
     def id(self) -> str:
@@ -38,10 +39,20 @@ class Entry:
 
     # Returns: Why the upstream copy is not the pinned commit unchanged, or "".
     def source_refusal(self) -> str:
+        if self.source_dir is None:
+            # Nothing copied: the pin is the toolchain's hash-checked binary, whose
+            # version must be the one this adapter was tested with.
+            from harness.entries import install
+
+            want = install.declared_version(self.manifest.install.toolchain)
+            if want != self.manifest.upstream.tag:
+                return (f"{self.manifest.name} {self.manifest.upstream.tag} is the version "
+                        f"its adapter was tested with, but {want or 'no version'} is pinned")
+            return ""
         return upstream.refusal(self.source_dir, self.manifest.upstream.commit)
 
 
-# Returns: The folder holding adapters/ and oss/ (the checkout, or ``root`` when given).
+# Returns: The folder holding adapters/ and upstream/ (the checkout, or ``root`` when given).
 def root(override: Path | None = None) -> Path:
     return Path(override) if override is not None else harness_root()
 
@@ -73,6 +84,8 @@ def load_one(entry_id: str, base: Path | None = None) -> Entry:
     m = manifest_mod.load(path)
     if m.id != entry_id:
         raise ValueError(f"{path}: id {m.id!r} is not the listed {entry_id!r}")
+    if m.source is None:
+        return Entry(manifest=m, adapter_dir=adapter_dir, source_dir=None)
     source_dir = r / m.source.path
     try:
         record = upstream.read_record(source_dir)

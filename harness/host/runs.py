@@ -1,0 +1,94 @@
+# harness/host/runs.py
+# Purpose: Reads the host runs kept on this computer for the places runs are listed (the
+#   UI's run list, `harness host list`): each run's status as its folder says it, without
+#   starting, changing or locking anything.
+# Used by: harness.host.cli (`harness host list`), harness.ui (to list host runs), tests/host.
+#
+# A host run's folder (<host runs folder>/<run id>/, harness.host.cli.runs_root):
+#   audit.jsonl            its audit events (run_start, host_*, adapter_*, verdict,
+#                          consensus, gate, approval_mode_applied, host_applied)
+#   proxy.jsonl            every model request its entries made, through Haskap's proxy
+#   host/run.json          how it was started: model, allowance, goal, repository, base,
+#                          check settings
+#   host/workflow.json     the workflow as run (haskap-host/1)
+#   host/status.json       where it stopped: running is not written here (see live.json)
+#   host/live.json         {"pid", "since"} while a process drives it
+#   host/ledger.json       its spend against its allowance
+#   host/checkpoint.json   LangGraph's checkpoint (resume reads it)
+#   host/loop/journal.jsonl  the steps that finished (a crashed run takes them up)
+#   host/workspace/        its copy of the repository, where code changes are made
+#   host/nodes/<node>-<visit>/  each step's folders (outputs, scratch, inputs, workspace)
+#   host/candidates/<id>/  each checked change (harness.host.checks); candidate.json the latest
+#   host/approvals/        the approval mode's decisions; applied.json the branch made
+#   host/changes.json      what changed in the copy, when it ended
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+# A run's state as listed: running (a live process drives it), waiting (for a person's
+# decision), paused (by the owner, or at its allowance: "reason"), ended (with "outcome"),
+# interrupted (no process drives it and it did not stop at a safe point: resume it).
+STATES = ("running", "waiting", "paused", "ended", "interrupted")
+
+
+# Returns: True when process pid is alive on this computer.
+def _alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError, TypeError):
+        return False
+    return True
+
+
+# Returns: One host run's listing: {"run_id", "state", "status" (host/status.json, {} when
+#   none), "workflow" (name), "goal", "model", "repo", "max_usd", "spent_usd", "started"
+#   (run.json's time), "pid" (when running), "applied" (the branch an approved change was
+#   put on, or None), "folder"}; None when the folder is not a host run (it has neither
+#   host/run.json nor host/workflow.json).
+def describe(run_dir: Path) -> dict | None:
+    from harness.host import apply, cli, graph
+
+    host = Path(run_dir) / graph.HOST_DIR
+    settings = graph.read_json(host / cli.RUN_FILE)
+    if not isinstance(settings, dict):
+        if not (host / graph.WORKFLOW).is_file():
+            return None
+        settings = {}       # (started by a program, not `harness host run`)
+    status = graph.read_json(host / graph.STATUS)
+    status = status if isinstance(status, dict) else {}
+    live = graph.read_json(host / graph.LIVE)
+    pid = live.get("pid") if isinstance(live, dict) else None
+    if pid is not None and _alive(pid):
+        state = "running"
+    elif status.get("status") in ("waiting", "paused", "ended"):
+        state = status["status"]
+    else:
+        state = "interrupted"
+    wf = graph.read_json(host / graph.WORKFLOW)
+    ledger = graph.read_json(host / "ledger.json")
+    applied = graph.read_json(host / apply.APPLIED)
+    return {"run_id": Path(run_dir).name, "state": state, "status": status,
+            "workflow": str((wf or {}).get("name") or "") if isinstance(wf, dict) else "",
+            "goal": str(settings.get("goal") or ""), "model": str(settings.get("model") or ""),
+            "repo": str(settings.get("repo") or ""), "max_usd": settings.get("max_usd"),
+            "spent_usd": (ledger or {}).get("usd") if isinstance(ledger, dict) else None,
+            "started": str(settings.get("started") or ""),
+            "pid": pid if state == "running" else None,
+            "applied": applied if isinstance(applied, dict) and applied.get("ok") else None,
+            "folder": str(Path(run_dir))}
+
+
+# Returns: Every host run under root (default: harness.host.cli.runs_root()), newest first
+#   (by run.json's time, then folder name), each as describe() gives it.
+def list_runs(root: Path | None = None) -> list[dict]:
+    from harness.host import cli
+
+    base = Path(root) if root is not None else cli.runs_root()
+    try:
+        dirs = [d for d in base.iterdir() if d.is_dir() and not d.is_symlink()]
+    except OSError:
+        return []
+    out = [r for r in (describe(d) for d in dirs) if r is not None]
+    return sorted(out, key=lambda r: (r["started"], r["run_id"]), reverse=True)

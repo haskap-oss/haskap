@@ -1,0 +1,47 @@
+{
+  "companies": {
+    "AAPL": {
+      "cik": "0000320193",
+      "latest_filing": "2026-11-03",
+      "name": "Apple Inc."
+    },
+    "MSFT": {
+      "cik": "0000789019",
+      "latest_filing": "2026-10-28",
+      "name": "MICROSOFT CORP"
+    },
+    "NVDA": {
+      "cik": "0001045810",
+      "latest_filing": "2026-08-26",
+      "name": "NVIDIA CORP"
+    }
+  },
+  "files": {
+    "CIK0000320193.json.gz": {
+      "kept": "the us-gaap line items TradingAgents' SEC EDGAR vendor reads",
+      "sha256": "311b068ce77be8eab0b2c38207997dd913ca994ec675716c67c7636009ba56d8",
+      "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json",
+      "source_sha256": "f085735b4d08fb116ade18d24247ffabe11df8eb52eae6556b165831f15ef1ad"
+    },
+    "CIK0000789019.json.gz": {
+      "kept": "the us-gaap line items TradingAgents' SEC EDGAR vendor reads",
+      "sha256": "6aa1d39bc990f08aa01020845e633136922c4b950e990b6f2535ee181cbe70ae",
+      "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000789019.json",
+      "source_sha256": "8c1903c041f5c27e86ed15f37debb1f41882b7904bba129ef9edc76478b1e8ea"
+    },
+    "CIK0001045810.json.gz": {
+      "kept": "the us-gaap line items TradingAgents' SEC EDGAR vendor reads",
+      "sha256": "40673a750baaff201d45b4730d1806c7e3af8ce2f6d9bb978aefed63fcda0f7f",
+      "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json",
+      "source_sha256": "19ef503a5770f5660964b3c3aea6937579d9b359da344afe6a9adf59c63d26ff"
+    },
+    "company_tickers.json.gz": {
+      "kept": "the entries of the snapshot's tickers",
+      "sha256": "2b7cb0d49ac206d7e10a956a70f149ebd50c033974b8b242eee1885a3b86c079",
+      "source": "https://www.sec.gov/files/company_tickers.json",
+      "source_sha256": "29e8eee5a85a68e837628b0e9623870af68db41e5427a154d17fe3b1af0a1b9a"
+    }
+  },
+  "licence": "Public domain: works of the US Government (SEC EDGAR)",
+  "retrieved": "2026-11-14"
+}

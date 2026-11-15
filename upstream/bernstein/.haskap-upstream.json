@@ -1,0 +1,27 @@
+{
+  "repo": "https://github.com/sipyourdrink-ltd/bernstein",
+  "commit": "9c27d9977227594dd40dd2820153256c9500421e",
+  "tag": "v3.24.1",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-14",
+  "tree_sha256": "f4188b91efbf1332bf72b1fbbed4597c9f64ac8a42edaf82d11e2bfd2105243b",
+  "paths": [
+    ".mcp.json",
+    ".plugin/plugin.json",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "agents",
+    "commands",
+    "docs/concepts/best-of-n.md",
+    "docs/operations/tournament-runs.md",
+    "pyproject.toml",
+    "rules",
+    "skills",
+    "src",
+    "templates",
+    "tests/contract/contracts",
+    "tests/golden",
+    "tools/verify_audit_receipt.py"
+  ]
+}

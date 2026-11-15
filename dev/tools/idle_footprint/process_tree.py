@@ -1,5 +1,7 @@
+# dev/tools/idle_footprint/process_tree.py
 # Purpose: Measure Linux host-plus-backend process trees without double counting.
 # Used by: local desktop validation; explicit PIDs only, no process-name selection.
+
 from __future__ import annotations
 
 import argparse

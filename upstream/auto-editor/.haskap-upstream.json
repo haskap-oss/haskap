@@ -1,0 +1,21 @@
+{
+  "repo": "https://github.com/WyattBlue/auto-editor",
+  "commit": "1fb5d4939ee2632674d2de117a434622443a0acb",
+  "tag": "31.9.0",
+  "licence": "Unlicense",
+  "imported": "2026-11-15",
+  "tree_sha256": "b08d0f49347c0596fdac3b31aee77e113bd1c7995c8bdbe7e0ba103ee86e50ba",
+  "paths": [
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md",
+    "ae.nimble",
+    "config.nims",
+    "example.mp4",
+    "patches",
+    "resources",
+    "scripts",
+    "skills",
+    "src"
+  ]
+}

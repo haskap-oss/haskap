@@ -1,8 +1,18 @@
 # tests/ui/test_proposed_plan_ui.py
-# Purpose: Checks the Proposed plan card in a ready conversation (harness/ui/page/plan.js), in a
-#   real Chrome at desktop and phone sizes.
+# Purpose: Checks the Proposed plan card (harness/ui/page/plan.js), in a real Chrome at desktop and
+#   phone sizes: the plan flow on the Task Planner of the catalog (a new conversation's request
+#   goes to it when the Task Planner's model is on a plan; its card names the catalog entries with
+#   their credit, the connection, what it works on, the spending limit and how approval goes;
+#   Adjust plan opens the box for the change; Start run opens the run's page on the LangGraph
+#   host, which goes back to the plan), and the card of a conversation started with today's Task
+#   Planner (below).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
+# The plan flow: the planner's client is the fake host sessions of tests/haskap_agents in place of
+# the session broker, and `harness host` is never started (host_spawn records it); nothing reaches
+# a provider.
+#
+# Today's planner's card:
 # A simple task needs nothing set: the card says Goal, Steps, Workflow and Resources, Start is
 # ready, and the agents, models and settings are folded. A paid API route keeps its spending limit
 # in view (never inside a closed disclosure) and Start waits for it, said once. A reviewer that
@@ -282,7 +292,11 @@ def test_start_leaves_a_record_of_the_plan_started(world, tmp_path):
         run_id = page.js("return location.hash.split('/')[1]")
         page.js(f"location.hash = '#session/{sid}';"
                 " await until(() => document.querySelector('[data-part=plan-started]'), 5000); return 1")
-        now = page.js("""await new Promise(r => setTimeout(r, 2500)); const x = document.querySelector('[data-part=plan-started]');
+        # Each read once the run list names the run (its start recorded, which a loaded machine
+        # may take a while to write): the record is then named by its run's name, and stays so.
+        named = ("for (let i = 0; i < 120; i++) { await loadSidebar(); const n = document.querySelector('[data-part=plan-started] b');"
+                 " if (n && n.innerText.startsWith('Started Run ')) break; await new Promise(r => setTimeout(r, 500)); }")
+        now = page.js(named + """ const x = document.querySelector('[data-part=plan-started]');
             if (!x) return {rec: 'none @ ' + location.hash + ' ' + document.getElementById('thread').innerText.slice(-600)};
             return {rec: document.querySelector('[data-part=plan-started]').innerText,
             run: document.querySelector('[data-part=plan-started]').dataset.run,
@@ -290,13 +304,14 @@ def test_start_leaves_a_record_of_the_plan_started(world, tmp_path):
         page.js("window.__beforeReload = true; location.reload(); return 1")
         page.js("await until(() => !window.__beforeReload && "
                 "document.querySelector('[data-part=plan-started]'), 30000); return 1")
-        later = page.js("""await new Promise(r => setTimeout(r, 2500)); const x = document.querySelector('[data-part=plan-started]');
+        later = page.js(named + """ const x = document.querySelector('[data-part=plan-started]');
             return x ? x.innerText : 'none @ ' + location.hash + ' ' + document.getElementById('thread').innerText.slice(-600)""")
         assert not page.errors, page.errors
     finally:
         page.close()
         standin.stop_runs(world)
     assert now["run"] == run_id and not now["card"] and not now["starting"], now
+    assert now["rec"].startswith("Started Run 1:"), now["rec"]
     for words in ("Started", "Build, Review independently", "model requests", "Open the run"):
         assert words in now["rec"], (words, now["rec"])
     assert "subscriptions only" in now["rec"], now["rec"]
@@ -305,29 +320,33 @@ def test_start_leaves_a_record_of_the_plan_started(world, tmp_path):
     assert [r["run_id"] for r in rec] == [run_id] and rec[0]["billing"] == "subscriptions", rec
 
 
-# Adjust plan: the composer opens for the change with three suggestions that only fill the box;
-# Send sends the change with the plan as the card has it (its stack and builders).
+# Adjust plan on a conversation of the earlier Task Planner: the composer opens to continue it with
+# the Task Planner (the earlier planner's change chips and note are gone). The earlier planner's
+# own change route, reached on purpose, still takes the change with the plan as the card has it
+# (its stack and builders).
 def test_adjust_plan_opens_the_change_and_sends_the_plan_as_shown(world, tmp_path):
     state = world["state"]
     sid = _ready(state, ONE)
     page = _open(world, tmp_path, sid, "desktop")
     try:
         page.click("#plan-adjust")
-        page.js("await until(() => document.querySelector('[data-part=adjust-chips]')); return 1")
+        page.js("await new Promise(r => setTimeout(r, 300)); return 1")
         before = page.js("""return {ph: document.getElementById('input').placeholder,
-            chips: [...document.querySelectorAll('[data-part=adjust-chips] button')].map(b => b.innerText),
-            note: document.getElementById('change-task-note').innerText}""")
-        page.js("[...document.querySelectorAll('[data-part=adjust-chips] button')][0].click(); return 1")
-        typed = page.js("return document.getElementById('input').value")
+            chips: document.querySelectorAll('[data-part=adjust-chips] button').length,
+            note: !!document.getElementById('change-task-note'),
+            hint: document.getElementById('hint').innerText}""")
         sent_before = list(world["turns"])
-        page.js("document.getElementById('send').click();"
-                " await until(() => document.querySelector('[data-part=change-marker]'), 30000); return 1")
+        # The earlier planner's change route, with the plan as the card has it (planNow).
+        page.js(f"""const r = await post('/api/session/{sid}/change-task', {{text: 'Use two independent builders.',
+                request_id: requestId(), plan: planNow.get('{sid}')()}});
+            if (!r.session_id) throw new Error(JSON.stringify(r)); drawSession(r, true);
+            await until(() => document.querySelector('[data-part=change-marker]'), 30000); return 1""")
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert before["ph"] == "What should change in the plan?" and "Version 1 stays saved" in before["note"]
-    assert before["chips"] == ["Use two independent builders", "No web research", "Keep it under 40 requests"]
-    assert typed == "Use two independent builders." and sent_before == []
+    assert before["ph"] == "Continue with the Task Planner…" and before["chips"] == 0, before
+    assert not before["note"] and "Task Planner" in before["hint"], before
+    assert sent_before == []
     s = spec_session.load(state.tickets_root, sid)
     assert world["turns"] == [sid]
     assert s.plan_state["stack"] == ["implement", "independent-review"] and s.plan_state["builders"] == 1
@@ -502,3 +521,99 @@ def test_a_task_changed_after_its_run_shows_the_revised_plan_card_with_start(wor
     assert got["wide"] <= got["win"] + 1, got
     view = state.session_view(spec_session.load(state.tickets_root, sid))
     assert view["task_version"] == 2 and view["task_started"] is False, view["task_version"]
+
+
+# ---- The plan flow on the Task Planner of the catalog
+
+# The conversation box's first message goes to the Task Planner of the catalog (its model is on
+# the Claude plan here); its conversation opens with the Proposed plan card: Goal, each step's
+# entry with its credit, the workflow, the connection, what it works on, the spending limit and
+# how approval goes, Start run ready. Adjust plan opens the box for the change. Start run opens the
+# run's page, which names the plan's steps and goes back to the plan; the plan then lists the run.
+# Nothing is wider than a phone.
+def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monkeypatch):
+    from harness.entries import install
+    from harness.haskap_agents import hosting
+    from harness.runtime import child_reaper
+    from harness.subscription import broker
+    from harness.ui import host_runs
+    from tests.haskap_agents.test_haskap_agents import TASK, opener
+    from tests.support.browser import Page
+
+    op, made = opener([[("call", "propose_task", TASK), ("text", "Here is a plan.")]])
+    monkeypatch.setattr(broker, "session", op)
+    state = world["state"]
+    state.host_runs_root = tmp_path / "host-runs"
+    started: list[list[str]] = []
+
+    class _Proc:
+        pid = 999999
+
+        def poll(self):
+            return 0
+
+    state.host_spawn = lambda argv, **kw: (started.append(list(argv)), _Proc())[1]
+    monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
+    monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
+    ref = "claude-code/claude-opus-5-5"
+    monkeypatch.setattr(host_runs, "connections_for", lambda m: [
+        {"ref": ref, "route": "claude-code", "route_name": "Claude", "model": "claude-opus-5-5",
+         "connection": "claude_sub", "connection_name": "Claude plan", "works": True, "why": ""}])
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", **_kw: [ref])
+    host_runs._REQUESTS.clear()
+    from tests.support.standin import FULL, TOKEN
+
+    state.github_connect(TOKEN)
+    assert state.github_select(FULL).get("ok"), "the stand-in repository could not be chosen"
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(host_runs, "_project", lambda st: {"path": str(project), "name": "widgets"})
+    page = Page(tmp_path / "chrome-flow", width=1280, height=900)
+    try:
+        signin.open_signed_in(page, world, "/")
+        page.js("""const i = await until(() => document.getElementById('input'), 30000);
+            await until(() => document.getElementById('planner-catalog'), 30000);
+            i.value = 'Fix my login bug'; i.dispatchEvent(new Event('input', {bubbles: true}));
+            await until(() => !document.getElementById('send').disabled, 30000);
+            document.getElementById('send').click();
+            await until(() => location.hash.startsWith('#planner/planner-')
+              && document.querySelector('#plan-card[data-flow=host] #plan-start'), 60000);
+            await new Promise(r => setTimeout(r, 500)); return 1""", timeout=120)
+        card = page.js("""const c = document.getElementById('plan-card');
+            return {text: c.innerText, start: document.getElementById('plan-start').disabled,
+                    model: document.getElementById('plan-model').value, usd: document.getElementById('plan-usd').value,
+                    links: [...c.querySelectorAll('[data-part=plan-steps] a')].map(a => a.href),
+                    works: [...c.querySelectorAll('[data-part=plan-works] input')].map(i => [i.value, i.checked]),
+                    blocked: document.getElementById('plan-blocked').hidden}""")
+        _shot(page, "host-plan-desktop.png")
+        page.js("document.getElementById('plan-adjust').click(); return 1")
+        adjust = page.js("""const a = document.activeElement;
+            return [a.tagName, a.placeholder, a.id]""")
+        page.size(390, 844)
+        phone = page.js("return [document.documentElement.scrollWidth, innerWidth]")
+        page.size(1280, 900)
+        page.js("document.getElementById('plan-start').click();"
+                " await until(() => location.hash.startsWith('#entryrun/host-')"
+                " && document.querySelector('[data-part=entry-run-steps]'), 30000); return 1")
+        run = page.js("""return {text: document.querySelector('[data-part=entry-run]').innerText,
+            back: document.querySelector('[data-part=entry-run] .back').innerText}""")
+        page.js("document.querySelector('[data-part=entry-run] .back').click();"
+                " await until(() => document.querySelector('#plan-card [data-part=plan-started]'), 30000); return 1")
+        record = page.js("return document.querySelector('#plan-card [data-part=plan-runs]').innerText")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert made and made[0].kw["provider"] and made[0].kw["model"] == "claude-opus-5-5", made[0].kw
+    for k in ("Proposed plan", "Goal", "Fix the login bug", "Steps", "Superpowers", "gitleaks",
+              "Workflow", "Resources", "Spending limit", "LangGraph host", "approval mode",
+              "Start run", "Adjust plan", "Design a workflow from this plan", "Alternative:"):
+        assert k in card["text"], (k, card["text"])
+    assert card["start"] is False and card["blocked"] and card["model"] == ref and card["usd"] == "5"
+    assert any("github.com" in h for h in card["links"]) and card["works"] == [["project", True]]
+    # The change is typed in the composer, the conversation's chat box.
+    assert adjust == ["TEXTAREA", "What should change in the plan?", "input"], adjust
+    assert phone[0] <= phone[1] + 1, phone
+    assert len(started) == 1 and started[0][started[0].index("--model") + 1] == ref
+    assert "Your plan, on the LangGraph host" in run["text"] and "Superpowers" in run["text"]
+    assert "gitleaks" in run["text"] and run["back"] == "← Back to the plan"
+    assert "Started host-" in record and "Open the run" in record

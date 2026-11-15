@@ -11,7 +11,8 @@
 # draft and its files.
 # A cancelled or failed selection keeps the previous state, a failed send keeps
 # everything for another try, and a reload or coming back shows the same. A local
-# checkout needs no GitHub.
+# checkout needs no GitHub. The first message goes to the Task Planner (harness.haskap_agents;
+# its client is the stand-in of tests/support/planner_standin.py), on the project chosen.
 # Needs Chrome, a sandbox and Landlock ABI 6. HASKAP_TEST_SHOTS=<dir> keeps screenshots
 # (stand-in GitHub, fake token and account).
 
@@ -25,7 +26,7 @@ import pytest
 
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
-from tests.support import signin
+from tests.support import planner_standin, signin
 from tests.support.github_world import FULL, TOKEN
 from tests.support.shots import shots_folder
 from tests.ui.test_greetings import catalogue
@@ -176,13 +177,11 @@ def _close_sheet(page):
             " await until(() => !document.querySelector('.modal')); return 1")
 
 
-# Returns the sorted names of the saved planner conversation files, or [] when none have
-# been saved.
+# Returns the ids of the saved Task Planner conversations, or [] when none have been saved.
 def _sessions(journey):
-    from harness.decide import spec_session
+    from harness.haskap_agents import planner
 
-    root = spec_session.sessions_root(journey["state"].tickets_root)
-    return sorted(p.name for p in root.glob("*.jsonl")) if root.exists() else []
+    return sorted(r["id"] for r in planner.listing())
 
 
 # The three steps are repainted in place through connecting GitHub, cancelled, failed
@@ -190,11 +189,13 @@ def _sessions(journey):
 # keeping the draft, the file and focus; the first message then opens the conversation
 # on the chosen repository.
 @pytest.mark.parametrize("size", ["desktop"])
-def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size):
+def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size, monkeypatch):
+    from harness.haskap_agents import conversation
+    from harness.haskap_agents import planner as new_planner
     from tests.support.browser import Page
 
+    standin = planner_standin.install(monkeypatch)
     _world(journey)
-    state = journey["state"]
     page = Page(tmp_path / "chrome", *SIZES[size])
     try:
         signin.open_signed_in(page, journey)
@@ -278,15 +279,17 @@ def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size):
         meta_after_switch = _get(journey, "/api/meta")
 
         # A send that fails keeps the steps, the draft and its file.
-        real_open = state.open_conversation
-        state.open_conversation = lambda *a, **kw: (503, {
-            "error": "The conversation could not be saved.", "recovery": "Send it again.",
-            "kind": "unavailable"})
+        real_create = new_planner.create
+
+        def refused(*a, **kw):
+            raise conversation.AgentError("The conversation could not be saved.")
+
+        new_planner.create = refused
         try:
             page.click("#send")
             page.js("await until(() => !sending, 30000); await new Promise(r => setTimeout(r, 100)); return 1")
         finally:
-            state.open_conversation = real_open
+            new_planner.create = real_create
         not_sent = page.js(STATE)
         sessions_after_failure = _sessions(journey)
         _shot(page, f"{size}-5-send-failed-kept.png")
@@ -310,19 +313,21 @@ def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size):
         # The first message, sent: the conversation takes the page. Its turn
         # is held, so it is still running when the test ends: closing the UI
         # must end it (tests.support.ui_leaks, checked after every test).
-        journey["spec_hold"].write_text("hold")
+        standin.holding.set()
         page.click("#send")
-        page.js("await until(() => location.hash.startsWith('#session/'), 30000);"
-                " await until(() => document.querySelector('[data-part=message][data-who=person]'), 30000); return 1")
+        page.js("await until(() => location.hash.startsWith('#planner/planner-'), 30000);"
+                " await until(() => document.querySelector('[data-part=np-messages] .np-msg[data-who=person]'), 30000); return 1")
         sent = page.js("return {welcome: !!document.querySelector('[data-part=welcome]'),"
                        " steps: document.querySelectorAll('[data-part=first-run-step]').length,"
-                       " mine: [...document.querySelectorAll('[data-part=message][data-who=person] .txt')].map(x => x.textContent),"
-                       " files: [...document.querySelectorAll('[data-part=message][data-who=person] .sent-files button')].map(b => b.textContent),"
-                       " repo: (document.querySelector('#hdrright .hdr-repo') || {}).title || '',"
+                       " mine: [...document.querySelectorAll('[data-part=np-messages] .np-msg[data-who=person]')]"
+                       "   .map(x => x.querySelector('.np-who').nextSibling.textContent.trim()),"
+                       " files: [...document.querySelectorAll('[data-part=np-messages] [data-part=np-files]')].map(b => b.textContent),"
+                       " repo: (document.querySelector('[data-part=np-project]') || {}).title || '',"
                        " draft: document.getElementById('input').value, sid: location.hash.split('/')[1]}")
         _shot(page, f"{size}-7-first-message-sent.png")
         assert not page.errors, page.errors
     finally:
+        standin.holding.clear()
         page.close()
 
     # First visit: three steps, step 1 to take now; nothing to send to yet.
@@ -396,20 +401,21 @@ def test_the_three_steps_stay_until_the_first_message(journey, tmp_path, size):
     # Sent: the conversation, its repository kept as its context.
     assert not sent["welcome"] and sent["steps"] == 0
     assert sent["mine"] == ["Pagination drops the last partial page."] and sent["draft"] == ""
-    assert sent["files"] and sent["files"][0].startswith("notes.txt")
-    assert sent["repo"].startswith(OTHER), sent
-    from harness.decide import spec_session
-
-    session = spec_session.load(journey["state"].tickets_root, sent["sid"])
-    assert Path(session.repo_path).resolve() == Path(meta_after_switch["repo_path"]).resolve()
+    assert sent["files"] == ["Attached: notes.txt"], sent
+    conv = new_planner.get(sent["sid"])
+    assert Path(conv["project"]["path"]).resolve() == Path(meta_after_switch["repo_path"]).resolve()
+    assert sent["repo"] == conv["project"]["path"], sent
+    assert "notes.txt" in standin.texts[0], "the file went with the first message"
 
 
 # Choosing a local checkout completes step 2 without GitHub, puts focus in the composer
 # and sends the task on that checkout.
 @pytest.mark.parametrize("size", ["desktop"])
-def test_a_local_checkout_needs_no_github(journey, tmp_path, size):
+def test_a_local_checkout_needs_no_github(journey, tmp_path, size, monkeypatch):
+    from harness.haskap_agents import planner as new_planner
     from tests.support.browser import Page
 
+    standin = planner_standin.install(monkeypatch)
     checkout = tmp_path / "checkout"
     subprocess.run(["git", "clone", "-q", str(journey["bare"]), str(checkout)], check=True,
                    capture_output=True)
@@ -431,14 +437,15 @@ def test_a_local_checkout_needs_no_github(journey, tmp_path, size):
                 " (await until(() => [...document.querySelectorAll('.modal button')].find(b => b.textContent === 'Understood'), 60000)).click();"
                 " await until(() => !document.querySelector('.modal')); return 1")
         local = page.js(STATE)
-        journey["spec_hold"].write_text("hold")
+        standin.holding.set()
         focused = page.js(FOCUS)
         _shot(page, f"{size}-8-local-checkout-without-github.png")
         page.click("#send")
-        page.js("await until(() => location.hash.startsWith('#session/'), 30000); return 1")
+        page.js("await until(() => location.hash.startsWith('#planner/planner-'), 30000); return 1")
         sid = page.js("return location.hash.split('/')[1]")
         assert not page.errors, page.errors
     finally:
+        standin.holding.clear()
         page.close()
     s1, s2, s3 = local["steps"]
     assert local["same"] and not local["compact"]
@@ -449,7 +456,4 @@ def test_a_local_checkout_needs_no_github(journey, tmp_path, size):
     assert s3["state"] == "current" and local["send"] and local["draft"] == "Count the last partial page."
     assert focused["input"] and focused["step3"] and focused["window"] == 0, focused
     assert _get(journey, "/api/github")["connected"] is False
-    from harness.decide import spec_session
-
-    session = spec_session.load(journey["state"].tickets_root, sid)
-    assert Path(session.repo_path).resolve() == checkout.resolve()
+    assert Path(new_planner.get(sid)["project"]["path"]).resolve() == checkout.resolve()

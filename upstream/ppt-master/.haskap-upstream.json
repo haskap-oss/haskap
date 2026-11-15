@@ -1,0 +1,14 @@
+{
+  "repo": "https://github.com/hugohe3/ppt-master",
+  "commit": "ce92fb43e4ade9c701f4c869e286f13fce743c72",
+  "tag": "v6.9.0",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "d8433c81a91e8c3823c7862fc2b15e11cfef10ff8270e3d81d2f00d0149f6944",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "requirements.txt",
+    "skills/ppt-master"
+  ]
+}

@@ -184,6 +184,14 @@ def bwrap_problems(*, view: bool = True) -> list[str]:
 # shows the host's system places only, host_view.runtime_args).
 def jailed(argv: list[str]) -> list[str]:
     found: list[str] = []
+    # A transparent way out starts bubblewrap from harness.runtime.netjail, which only makes
+    # the jail's network first (python -I netjail.py TCP DNS -- BWRAP ...): what follows it
+    # is checked as any jail.
+    from harness.runtime import netjail
+
+    if (len(argv) > 5 and argv[1:3] == ["-I", netjail.__file__] and argv[5] == "--"):
+        jailed(argv[6:])
+        return argv
     if not argv or Path(argv[0]).name != "bwrap":
         found.append(f"it would start {argv[0] if argv else 'nothing'!r}, not bubblewrap")
     else:

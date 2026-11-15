@@ -46,6 +46,35 @@ class RunContext:
     # The socket its in-jail risk client asks before each command, bound at this path
     # inside the jail ("" when the entry runs no commands).
     risk_socket: str = ""
+    # A skill pack's skills its host offers, read-only (harness.entries.packs.skills): each
+    # skill's name and its folder in the pack's pinned source. () for any other run.
+    skills: tuple[tuple[str, Path], ...] = ()
+    # That pack's id, which names its skills to the host ("" for any other run).
+    pack: str = ""
+    # A grant token for each hosted media service its manifest names (media.services), by
+    # service id; an adapter points its media clients at the proxy with
+    # adapters/_shared/media_env.for_services(model_env.base_url(ctx), ctx.media_tokens).
+    media_tokens: dict[str, str] = field(default_factory=dict)
+    # The run's further connections (an orchestrator whose agents may come from two model
+    # families, manifest models.max_connections), each on a grant of its own: () for most.
+    more: tuple[Connection, ...] = ()
+    # For an entry that needs web search (manifest network.search: haskap): the grant token
+    # its searches carry to Haskap's search service, posted to
+    # adapters/_shared/search_env.url(ctx) on its one way out; "" with search_refusal saying
+    # why when no search connection can be used for the run.
+    search_token: str = ""
+    search_refusal: str = ""
+
+
+
+# One more connection of a run, beside its own (RunContext.connection, model, proxy_token):
+# its connection kind, the model it was given, and its own grant's token.
+@dataclass(frozen=True)
+class Connection:
+
+    connection: str
+    model: str
+    proxy_token: str
 
 
 # What to start inside the entry's jail. ``ro`` and ``rw`` are bound in at the same path;
@@ -59,6 +88,63 @@ class LaunchPlan:
     chdir: Path
     ro: tuple[Path, ...] = ()
     rw: tuple[Path, ...] = ()
+    # On a run with more than one connection: the agent each connection kind is used by
+    # ({"claude_sub": "claude-code"}), for the run's records; {} for most.
+    agents: dict[str, str] = field(default_factory=dict)
+    # Folders inside its ``rw`` (or ``ro``) places it must see empty and can never write
+    # (where a host agent would find skills Haskap does not offer: a working copy's
+    # .agents/skills): each covered with an empty read-only folder after every other bind,
+    # and the jail's own root made read-only, so none can be made outside its binds either
+    # (harness.entries.broker, _covers).
+    hidden: tuple[Path, ...] = ()
+    # Folders inside its ``rw`` places it may read but never change (a skill pack's folder
+    # of links): each bound again read-only after every other bind.
+    sealed: tuple[Path, ...] = ()
+    # The orchestrator's agents that each run in a jail of their own, with only their own
+    # connection's grant and way out (harness.entries.agent_jails): the orchestrator's jail
+    # holds neither, only a relay wrapper that asks Haskap to start one. () for most.
+    agent_jails: tuple[AgentJail, ...] = ()
+    # Names its model client is given for the run's model ({name: the run's model, bare}),
+    # read back as that model by Haskap's proxy on its grant (harness.runtime.proxy.Grant
+    # .model_names): for a client that picks a provider's own address by the model's name.
+    # Only the run's model can be named. {} for most.
+    model_names: dict[str, str] = field(default_factory=dict)
+    # For an entry whose browser runs in a jail of its own (manifest sandbox.needs
+    # "browser"): the folders a page may be given files from (bound read-only in the
+    # browser's jail at the same paths; each among the run's writable places). () for most.
+    browser_uploads: tuple[Path, ...] = ()
+    # For an orchestrator that renders skills for its own agents (host_agents
+    # ``rendered_skills``): the folder, among its ``sealed`` ones, Haskap writes each call's
+    # checked copy into (harness.entries.rendered_skills). None for most.
+    offered_skills: Path | None = None
+    # For an entry whose agents' requests Haskap counts itself through a meter its sessions
+    # report to (harness.entries.meter_service): the most model requests it may make, past
+    # which Haskap stops it. 0 for most.
+    meter_bound: int = 0
+
+
+# One agent an orchestrator starts that runs in a jail of its own (a run with two
+# connections, where each agent may hold only its own): the host entry it is (``host``,
+# "claude-code" or "codex") and the command name the orchestrator runs it by; the
+# connection kind it is on; its pinned binary with the control flags and environment its own
+# adapter gives it on that connection (its grant token among them); what its jail binds
+# (its own adapter's places and the orchestrator's folders it shares: read-only ``ro``,
+# writable ``rw``, ``hidden`` and ``sealed`` covers); and ``workdirs``, the only folders it
+# may be started in (each inside ``ro`` or ``rw``).
+@dataclass(frozen=True)
+class AgentJail:
+
+    host: str
+    command: str
+    connection: str
+    binary: Path
+    flags: tuple[str, ...]
+    env: dict[str, str]
+    ro: tuple[Path, ...] = ()
+    rw: tuple[Path, ...] = ()
+    hidden: tuple[Path, ...] = ()
+    sealed: tuple[Path, ...] = ()
+    workdirs: tuple[Path, ...] = ()
 
 
 # One output the entry produced, as checked and hashed.

@@ -250,7 +250,7 @@ def of_candidate(run_dir, commit: str, tree: str = "") -> list[dict]:
 # Returns: the evidence path "check_logs.jsonl#<log id>", or "" when nothing was written.
 def write_log(run_dir, *, run_id: str, check: str, candidate_id: str, round_no,
               argv: Sequence[str], exit_code: int | None, output: str) -> str:
-    from harness.decide.runner_end import bounded
+    from harness.checks.runner_end import bounded
     from harness.record import rerun_logs
 
     if run_dir is None or not output:

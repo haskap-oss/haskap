@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import signin
+from tests.support import earlier_planner, signin
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 
@@ -225,11 +225,10 @@ def test_journey_c_custom_workflow_used_in_a_new_task_from_the_workflows_page(jo
             return document.getElementById('new-task-workflow').textContent""")
         _shot(page, "c-new-task")
         page.js("const i = document.getElementById('input');"
-                " i.value = 'Pagination drops the last partial page in total_pages.';"
-                " document.getElementById('send').click();"
+                f" {earlier_planner.start_js('Pagination drops the last partial page in total_pages.')}"
                 " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000);"
-                " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 30000);"
-                " i.value = 'No pages; raise ValueError.'; document.getElementById('send').click();"
+                f" {earlier_planner.IDLE}"
+                f" {earlier_planner.say_js('No pages; raise ValueError.')}"
                 " await until(() => document.getElementById('plan-details'), 90000); return 1", timeout=240)
         card = page.js("return document.getElementById('plan-details').closest('.plan-card').innerText")
         _shot(page, "c-plan-card")

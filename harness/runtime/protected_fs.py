@@ -111,7 +111,7 @@ def _ask(msg: dict, timeout: float = 60.0) -> dict:
 #   call is not protected until ensure runs again.
 def ensure(roots: Iterable[Path | str], protected: Iterable[str] | None = None) -> list[str]:
     if protected is None:
-        from harness.decide import protected as registry
+        from harness.checks import protected as registry
 
         protected = registry.current()
     entries = [str(p).strip().strip("/") for p in protected if str(p).strip().strip("/")]

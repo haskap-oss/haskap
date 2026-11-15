@@ -166,7 +166,7 @@ def test_by_keyboard_tab_reaches_each_cards_actions_and_enter_opens_its_workflow
                        " document.getElementById('workflows-heading').focus();"
                        " return Math.round(document.getElementById('workflows-page').getBoundingClientRect().left)")
         order = []
-        for _ in range(5 + 2 * len(_flat_ids())):
+        for _ in range(4 + 2 * len(_flat_ids())):
             page.press("Tab")
             order.append(page.js("return document.activeElement.id"))
         page.js("document.getElementById('view-prepare').focus(); return 1")

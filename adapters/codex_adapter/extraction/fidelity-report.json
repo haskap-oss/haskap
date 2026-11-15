@@ -1,0 +1,456 @@
+{
+  "ok": true,
+  "branch_coverage": "61/61",
+  "missing": [],
+  "forbidden": [],
+  "undeclared": [],
+  "cases": [
+    {
+      "case": "edit-and-finish",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "apply_patch.result:applied",
+        "context.check:below_limit",
+        "exec.output:whole",
+        "exec.result:exited_zero",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:apply_patch",
+        "tool.dispatch:unified_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "hook-blocks",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "hook.pre_tool_use:blocked",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "exec-outcomes",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "exec.output:truncated",
+        "exec.output:whole",
+        "exec.result:exited_nonzero",
+        "exec.result:exited_zero",
+        "exec.start:failed",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "sessions",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "exec.output:whole",
+        "exec.result:exited_zero",
+        "exec.result:running",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "tool.dispatch:write_stdin",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls",
+        "write_stdin.session:known",
+        "write_stdin.session:unknown"
+      ]
+    },
+    {
+      "case": "bad-calls",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:invalid",
+        "tool.dispatch:unified_exec",
+        "tool.dispatch:unsupported",
+        "tool.dispatch:unsupported_custom",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "patches",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "apply_patch.result:verification_failed",
+        "context.check:below_limit",
+        "exec.intercept:apply_patch",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:apply_patch",
+        "tool.dispatch:unified_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "parallel-and-reasoning",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "exec.output:whole",
+        "exec.result:exited_zero",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "retries",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:completed",
+        "model.reply:retry:closed_early",
+        "model.reply:retry:failed_rate_limit",
+        "model.reply:retry:failed_retryable",
+        "model.reply:retry:http_5xx",
+        "model.reply:retry:incomplete_other",
+        "turn.end:completed",
+        "turn.next:final"
+      ]
+    },
+    {
+      "case": "cut-after-call",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "exec.output:whole",
+        "exec.result:exited_zero",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "model.reply:retry:closed_early",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "turn.end:completed",
+        "turn.next:final"
+      ]
+    },
+    {
+      "case": "interrupted",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "model.profile:direct",
+        "model.reply:completed",
+        "model.reply:follow_up:incomplete_interrupted",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "bad-request",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:stop:http_400",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "too-many-requests",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:stop:http_429",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "overloaded",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:retry:http_503_overloaded",
+        "model.reply:stop:http_503_overloaded",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "context-length",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:stop:failed_context_length",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "quota",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:stop:failed_fatal",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "status-exhausted",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:retry:http_status",
+        "model.reply:stop:http_status",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "compaction",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:compact",
+        "context.compaction:retry",
+        "context.compaction:summarised",
+        "exec.output:whole",
+        "exec.result:exited_zero",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "not-offered",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:completed",
+        "output.item:not_offered",
+        "turn.end:completed",
+        "turn.next:final"
+      ]
+    },
+    {
+      "case": "fallback-model",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "exec.output:whole",
+        "exec.result:exited_zero",
+        "hook.pre_tool_use:allowed",
+        "model.profile:fallback",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "tool.dispatch:unsupported_custom",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "code-mode-answer",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "model.profile:code_mode",
+        "model.reply:completed",
+        "model.reply:retry:http_5xx",
+        "turn.end:completed",
+        "turn.next:final"
+      ]
+    },
+    {
+      "case": "code-mode-tools",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "code_mode.script:completed",
+        "context.check:below_limit",
+        "model.profile:code_mode",
+        "model.reply:completed",
+        "tool.dispatch:code_mode_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "code-mode-failures",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "code_mode.script:failed",
+        "code_mode.script:source_invalid",
+        "context.check:below_limit",
+        "model.profile:code_mode",
+        "model.reply:completed",
+        "tool.dispatch:code_mode_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "code-mode-yield-and-wait",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "code_mode.notify:sent",
+        "code_mode.script:completed",
+        "code_mode.script:failed",
+        "code_mode.script:running",
+        "code_mode.script:terminated",
+        "code_mode.wait:live",
+        "code_mode.wait:missing",
+        "context.check:below_limit",
+        "model.profile:code_mode",
+        "model.reply:completed",
+        "tool.dispatch:code_mode_exec",
+        "tool.dispatch:code_mode_wait",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "code-mode-ask",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "model.profile:code_mode",
+        "model.reply:completed",
+        "tool.dispatch:user_input_async",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "server-errors-exhausted",
+      "ok": true,
+      "problems": [],
+      "exit_status": "failed",
+      "arms": [
+        "model.profile:direct",
+        "model.reply:retry:http_5xx",
+        "model.reply:stop:http_5xx",
+        "turn.end:failed"
+      ]
+    },
+    {
+      "case": "code-mode-compaction",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "code_mode.script:completed",
+        "context.check:compact",
+        "context.compaction:summarised",
+        "model.profile:code_mode",
+        "model.reply:completed",
+        "tool.dispatch:code_mode_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    },
+    {
+      "case": "exec-arguments",
+      "ok": true,
+      "problems": [],
+      "exit_status": "completed",
+      "arms": [
+        "context.check:below_limit",
+        "exec.output:truncated",
+        "exec.output:whole",
+        "exec.result:exited_zero",
+        "exec.start:escalation_rejected",
+        "exec.start:unknown_environment",
+        "hook.pre_tool_use:allowed",
+        "model.profile:direct",
+        "model.reply:completed",
+        "tool.arguments:valid",
+        "tool.dispatch:unified_exec",
+        "turn.end:completed",
+        "turn.next:final",
+        "turn.next:tool_calls"
+      ]
+    }
+  ]
+}

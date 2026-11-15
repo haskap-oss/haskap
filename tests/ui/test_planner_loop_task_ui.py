@@ -154,11 +154,14 @@ def test_the_task_view_shows_what_the_loop_holds_fixed_and_change_task_corrects_
             b.click(); return 1""")
 
         # 3. Change task: the correction goes through the planner's conversation.
+        # (Its composer now continues with the Task Planner of the catalog, so the correction is
+        # sent on purpose through the earlier planner's own change route, with the plan as shown.)
         page.click("#setup-change-task")
-        wait(page, "document.getElementById('change-task-note') && !document.getElementById('box').hidden")
-        page.js(f"""const i = document.getElementById('input'); i.value = {json.dumps(CORRECTION)};
-            i.dispatchEvent(new Event('input', {{bubbles: true}})); i.focus(); return 1""")
-        page.js("document.getElementById('send').click(); return 1")
+        wait(page, "location.hash.startsWith('#session/') && !document.getElementById('box').hidden")
+        page.js(f"""const plan = planNow.has({json.dumps(sid)}) ? {{plan: planNow.get({json.dumps(sid)})()}} : {{}};
+            const r = await post('/api/session/' + {json.dumps(sid)} + '/change-task',
+              {{text: {json.dumps(CORRECTION)}, request_id: requestId(), ...plan}});
+            if (!r.session_id) throw new Error(JSON.stringify(r)); drawSession(r, true); return 1""")
         wait(page, "document.querySelector('[data-part=change-marker]')")
         revised = settle(ui, sid)
         assert revised["status"] == "ready" and revised["task_version"] == 2, revised.get("turn")

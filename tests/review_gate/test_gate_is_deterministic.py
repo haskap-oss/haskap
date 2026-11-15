@@ -26,6 +26,13 @@ DETERMINISTIC_ELSEWHERE = {
     # not what a model says about it. It belongs to ui/ by cohesion.
     "ui/reader.py": "the UI view model reads artifacts and must not call a model",
     "workflow/definition.py": "what a run executes is decided by code, never by a model",
+    # Moved out of decide/ for the catalog's host, held to the same rule as before.
+    **{f"checks/{m}.py": "moved from harness/decide, where it was held to this rule"
+       for m in ("gate", "efficacy", "exit_codes", "runner_end", "protected",
+                 "requirement_changes", "review_quality", "test_changes", "deps", "secrets",
+                 "dependency_status")},
+    "checks/candidate.py": "the candidate checks moved from the pipeline: decided by code",
+    "documents/attachments.py": "moved from harness/decide, where it was held to this rule",
 }
 
 DETERMINISTIC_MODULES = tuple(

@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/opengrep/opengrep",
+  "commit": "092c80faa0817840228349f93eff12a50fb9cf6b",
+  "tag": "v1.33.1",
+  "licence": "LGPL-2.1-only",
+  "imported": "2026-11-14",
+  "tree_sha256": "80a71d52a9e5ac59d6f1799038938e08b89d3c803b4d7047ec5b4b9ff9bc847a"
+}

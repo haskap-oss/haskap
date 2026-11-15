@@ -1,5 +1,6 @@
 # tests/planning/test_artifact_kinds.py
-# Purpose: Checks artifact-kind declarations, viewer formats and declaration-driven check/review policy.
+# Purpose: Checks artifact-kind declarations, viewer formats and the check/review policy (the
+#   loop engine's own checks by kind, LOOP_ENGINE_CHECKS).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -12,10 +13,15 @@ REVIEWERS = {"", "code", "cad_view"}
 
 
 def test_every_kind_has_valid_self_declarations():
+    # No kind declares a special check or reviewer: the loop engine's own table holds its
+    # checks (the catalog's host runs the same general checks on every kind).
+    assert set(artifacts.LOOP_ENGINE_CHECKS.values()) <= CHECKS
+    assert set(artifacts.LOOP_ENGINE_REVIEWERS.values()) <= REVIEWERS
+    assert all(artifacts.get(k) is not None for k in artifacts.LOOP_ENGINE_CHECKS)
     for kind in artifacts.kinds().values():
         assert kind.anchor in ANCHORS
-        assert kind.check in CHECKS
-        assert kind.reviewer in REVIEWERS
+        assert not hasattr(kind, "check")
+        assert kind.reviewer in {"", "code"}
         assert not kind.from_ or artifacts.get(kind.from_) is not None
         assert isinstance(kind.live, bool) and isinstance(kind.follows, bool)
         assert artifacts.viewable(kind.id) is (kind.media in artifacts.VIEWER_FORMATS)

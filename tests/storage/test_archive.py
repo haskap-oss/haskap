@@ -532,13 +532,13 @@ def test_ordinary_artifacts_are_not_flagged(tmp_path):
     assert "spans.jsonl" in result.files
 
 
-# Checks in harness/decide/checks/secrets.py that the pattern table is defined once and both
+# Checks in harness/checks/secrets.py that the pattern table is defined once and both
 #   scan_secrets and scan_lines use the shared _match_line.
 def test_both_scanners_share_one_pattern_set():
     import ast
 
     src = (Path(__file__).resolve().parents[2]
-           / "harness/decide/checks/secrets.py").read_text()
+           / "harness/checks/secrets.py").read_text()
     tree = ast.parse(src)
     compiled = [
         n for n in ast.walk(tree)

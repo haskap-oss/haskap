@@ -250,7 +250,7 @@ class AttachmentsConfig(BaseModel):
 
     # Returns: These limits as harness.decide.attachments.Limits.
     def limits(self):
-        from harness.decide.attachments import Limits
+        from harness.documents.attachments import Limits
         return Limits(**self.model_dump())
 
 

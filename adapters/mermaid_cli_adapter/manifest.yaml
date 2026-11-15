@@ -1,0 +1,1252 @@
+# adapters/mermaid_cli_adapter/manifest.yaml
+# Mermaid CLI (mmdc): renders diagrams written in Mermaid to SVG, PNG and PDF, run as itself
+# from its pinned npm release on the pinned Node, drawing in the pinned Chrome Headless
+# Shell; a picture a diagram names on the public web is fetched through Haskap's public-web
+# way out. It calls no model: a diagram drawn from a description is an agent step
+# that writes the Mermaid source, followed by this entry.
+schema: 1
+id: mermaid-cli
+name: Mermaid
+summary: >-
+  The Mermaid command-line renderer (mmdc): it draws the flowcharts, sequence, class,
+  state, entity-relationship, Gantt, pie, mind-map, timeline and other diagrams a Mermaid
+  source describes, with Mermaid's own layout and themes, in a headless Chrome, as SVG, PNG
+  and PDF. A picture a diagram names on the public web is fetched through Haskap's
+  public-web way out.
+outcome: Draw me a diagram in Mermaid
+kind: own-client
+upstream:
+  repo: https://github.com/mermaid-js/mermaid-cli
+  # The commit npm's @mermaid-js/mermaid-cli 12.2.0 was built from (its gitHead; the
+  # 12.2.0 tag).
+  commit: a5372aa93ff4effdc7fe9d91c3371f980c15346e
+  tag: 12.2.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Tyler Long, Mindaugas Laganeckas, Alois Klink and the Mermaid CLI contributors
+source:
+  path: upstream/mermaid-cli
+install:
+  method: release
+  release:
+    # Chrome Headless Shell 156.0.8078.4: the same pinned build as the playwright-test
+    # entry's (Playwright 1.64.1's chromium-headless-shell, revision 1248), from the same
+    # URL with the same sha256 (Google publishes no digest for Chrome for Testing: it is the
+    # one this file had both there and at Google's own storage.googleapis.com/
+    # chrome-for-testing-public/156.0.8078.4/... when pinned). Puppeteer 25.17.0 drives it
+    # (it names 157.0.8103.50 as its own; it speaks to 156 the same way, as the tests show).
+    linux-x64:
+      url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+  # Node 24.21.0, the build config/toolchains.yaml pins and the playwright-test entry uses
+  # (checked against nodejs.org's SHASUMS256.txt): its program and licence only.
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+  # Mermaid CLI 12.2.0 from the npm registry with its whole dependency tree as npm resolves
+  # it (adapters/mermaid_cli_adapter/package-lock.json, made by the pinned npm 11.19.0 with
+  # `npm install --package-lock-only --ignore-scripts --omit=optional`): Mermaid 12.3.0,
+  # Puppeteer 25.17.0 (its peer dependency), and every package they need, each unpacked
+  # where npm would place it (packages/node_modules/...). Optional packages are left out,
+  # as npm ci --omit=optional leaves them (a native canvas for ZenUML, a tidy-tree layout).
+  # Each sha256 is of the tarball whose sha512 matched the lockfile's integrity (the
+  # registry's). No install script runs (Puppeteer's would download a browser).
+  data:
+    - url: https://registry.npmjs.org/@antfu/install-pkg/-/install-pkg-2.1.0.tgz
+      sha256: aca612ba75936c58179a6c7c89fc5e4b71a7b53f26dfc4bd3d3709b3c51b21f4
+      size: 2837
+      unpack: tar.gz
+      to: packages/node_modules/@antfu/install-pkg
+      strip: 1
+    - url: https://registry.npmjs.org/@braintree/sanitize-url/-/sanitize-url-7.1.2.tgz
+      sha256: fd9a220c24c5cdd406433cce1c3db7f09222d8f7977f0fe087aec914e1a63dc0
+      size: 8567
+      unpack: tar.gz
+      to: packages/node_modules/@braintree/sanitize-url
+      strip: 1
+    - url: https://registry.npmjs.org/@chevrotain/cst-dts-gen/-/cst-dts-gen-13.2.0.tgz
+      sha256: c157cd28cf92702c3af7a2634dfb12524cdc38b91243fe1ddcc0b2c09a53c32b
+      size: 8977
+      unpack: tar.gz
+      to: packages/node_modules/@chevrotain/cst-dts-gen
+      strip: 1
+    - url: https://registry.npmjs.org/@chevrotain/gast/-/gast-13.2.0.tgz
+      sha256: 9e30e0bc48ef56a23b8c2138587b39a0805ae9a4679e56f9d8855d95875805eb
+      size: 11724
+      unpack: tar.gz
+      to: packages/node_modules/@chevrotain/gast
+      strip: 1
+    - url: https://registry.npmjs.org/@chevrotain/regexp-to-ast/-/regexp-to-ast-13.2.0.tgz
+      sha256: 7ad58991f3bb9da70513559746faf373103bae4857c4e77fbf4efa1d3bd9ef0b
+      size: 19972
+      unpack: tar.gz
+      to: packages/node_modules/@chevrotain/regexp-to-ast
+      strip: 1
+    - url: https://registry.npmjs.org/@chevrotain/types/-/types-13.2.0.tgz
+      sha256: 3efd6ebce360fc1d22016dc8bfb97fa6b50143d6cf1c4aa0cb7842d0dcda682c
+      size: 23554
+      unpack: tar.gz
+      to: packages/node_modules/@chevrotain/types
+      strip: 1
+    - url: https://registry.npmjs.org/@chevrotain/utils/-/utils-13.2.0.tgz
+      sha256: f80040e4e1e6880a9c404e2ee33cff3329ae455efb3505bd9693cfe5bb5c93b9
+      size: 6528
+      unpack: tar.gz
+      to: packages/node_modules/@chevrotain/utils
+      strip: 1
+    - url: https://registry.npmjs.org/@floating-ui/core/-/core-1.8.0.tgz
+      sha256: c86371bdb19948a71591d36f23ec33d2b54e06503bd5c2e00a2dbbfa389622fd
+      size: 45136
+      unpack: tar.gz
+      to: packages/node_modules/@floating-ui/core
+      strip: 1
+    - url: https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz
+      sha256: b9511cc8fd8898c7c67143ff8dd93a3d427108632c801a546ae72ab1df3cd6a5
+      size: 35146
+      unpack: tar.gz
+      to: packages/node_modules/@floating-ui/dom
+      strip: 1
+    - url: https://registry.npmjs.org/@floating-ui/react/-/react-0.27.20.tgz
+      sha256: 0a915d22d562748f6ad64d768b5dc937c5345def5ba5a8fd43a6fea8eb34174e
+      size: 215147
+      unpack: tar.gz
+      to: packages/node_modules/@floating-ui/react
+      strip: 1
+    - url: https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.9.tgz
+      sha256: c60ae5915affc398222f7c24350069f2e4a3a18dd2ef641bc45ad6e0d4148739
+      size: 10725
+      unpack: tar.gz
+      to: packages/node_modules/@floating-ui/react-dom
+      strip: 1
+    - url: https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.12.tgz
+      sha256: fe0800a3de3d9c819bf63e525bf26080ce692969dda400c715780141a187928f
+      size: 9863
+      unpack: tar.gz
+      to: packages/node_modules/@floating-ui/utils
+      strip: 1
+    - url: https://registry.npmjs.org/@fontsource-variable/recursive/-/recursive-5.3.0.tgz
+      sha256: 88822854c20645271cb62dc51460a6ac3b64bf8243fee9098f9ac2f049120f2b
+      size: 1790204
+      unpack: tar.gz
+      to: packages/node_modules/@fontsource-variable/recursive
+      strip: 1
+    - url: https://registry.npmjs.org/@fontsource/open-sans/-/open-sans-5.3.0.tgz
+      sha256: 95e6dd90f5860d0de22f791b6d802598743762c62e4894bfa26f80b1ea0cf3f5
+      size: 2716883
+      unpack: tar.gz
+      to: packages/node_modules/@fontsource/open-sans
+      strip: 1
+    - url: https://registry.npmjs.org/@fortawesome/fontawesome-free/-/fontawesome-free-7.3.1.tgz
+      sha256: ca4e32843bd81711894385c2466fb19c55cfd32ef3c58830b2d1df7bd42e6571
+      size: 6612227
+      unpack: tar.gz
+      to: packages/node_modules/@fortawesome/fontawesome-free
+      strip: 1
+    - url: https://registry.npmjs.org/@headlessui/react/-/react-2.2.10.tgz
+      sha256: dd939f6a3fdbbc95f03d6cd207f68eb5cb7a22c4d91e9cd0b78e4f2a4795613a
+      size: 252452
+      unpack: tar.gz
+      to: packages/node_modules/@headlessui/react
+      strip: 1
+    - url: https://registry.npmjs.org/@floating-ui/react/-/react-0.26.28.tgz
+      sha256: fbf18aac296e5744407de68d8d776dd01e207e155f5a33e8f38ccc4fe7ab983e
+      size: 174414
+      unpack: tar.gz
+      to: packages/node_modules/@headlessui/react/node_modules/@floating-ui/react
+      strip: 1
+    - url: https://registry.npmjs.org/@headlessui/tailwindcss/-/tailwindcss-0.2.2.tgz
+      sha256: 5ae5c0aba83727abb7a38c33e2024d4aa63776444b0644399c94a371a2c1f41f
+      size: 4002
+      unpack: tar.gz
+      to: packages/node_modules/@headlessui/tailwindcss
+      strip: 1
+    - url: https://registry.npmjs.org/@iconify/types/-/types-2.0.0.tgz
+      sha256: 5f7e04471bc860469083c4678e531de379a74dcf569c2715052e40cc8b25fce4
+      size: 8876
+      unpack: tar.gz
+      to: packages/node_modules/@iconify/types
+      strip: 1
+    - url: https://registry.npmjs.org/@iconify/utils/-/utils-3.1.7.tgz
+      sha256: f668bcbce107043bd2b31577f744d520ba4bae86848aad0f0941b414feea73a7
+      size: 56772
+      unpack: tar.gz
+      to: packages/node_modules/@iconify/utils
+      strip: 1
+    - url: https://registry.npmjs.org/@internationalized/date/-/date-3.12.4.tgz
+      sha256: 809cf9127ad9f7df548ffbd4bf9a33fc352d01347747eaa4eb1d1108c9cbbcc6
+      size: 171899
+      unpack: tar.gz
+      to: packages/node_modules/@internationalized/date
+      strip: 1
+    - url: https://registry.npmjs.org/@internationalized/number/-/number-3.6.9.tgz
+      sha256: 0797dc4a71a887ae2a6a9e52ff927e425b4f202831889c2dd4edfaaa36cc8b51
+      size: 28956
+      unpack: tar.gz
+      to: packages/node_modules/@internationalized/number
+      strip: 1
+    - url: https://registry.npmjs.org/@internationalized/string/-/string-3.2.10.tgz
+      sha256: afe0318df0d4935b882194817c490c5da9d5672f45ff953fa4eb7e722172e90e
+      size: 12568
+      unpack: tar.gz
+      to: packages/node_modules/@internationalized/string
+      strip: 1
+    - url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.2.0.tgz
+      sha256: 5aea6d89f3c54cfdff969430e1bcdc0212459806d74fd450d4a36d3144869a3b
+      size: 28066
+      unpack: tar.gz
+      to: packages/node_modules/@mermaid-js/mermaid-cli
+      strip: 1
+    - url: https://registry.npmjs.org/@mermaid-js/mermaid-zenuml/-/mermaid-zenuml-1.0.1.tgz
+      sha256: ba11f6923af6cbb73d0048d18d4ce30ff748057e43c9e8641b7b5e051f26fe3a
+      size: 8833845
+      unpack: tar.gz
+      to: packages/node_modules/@mermaid-js/mermaid-zenuml
+      strip: 1
+    - url: https://registry.npmjs.org/@mermaid-js/parser/-/parser-2.0.1.tgz
+      sha256: 52a8dd04e0aae47dd2f17989f14cd60301abe81f5d7096305c6fd05fc7d83cc5
+      size: 2019910
+      unpack: tar.gz
+      to: packages/node_modules/@mermaid-js/parser
+      strip: 1
+    - url: https://registry.npmjs.org/@puppeteer/browsers/-/browsers-3.2.7.tgz
+      sha256: 21ba2fe9de4f2cc3c44b16a47fd1eacd0fcb7175265c1061a27e66b993ba719d
+      size: 97956
+      unpack: tar.gz
+      to: packages/node_modules/@puppeteer/browsers
+      strip: 1
+    - url: https://registry.npmjs.org/@react-aria/focus/-/focus-3.22.1.tgz
+      sha256: 4a48b82beda41a4daa90f41e50b3f9dee74c36f6885432ac52d9582b0cc0549d
+      size: 6464
+      unpack: tar.gz
+      to: packages/node_modules/@react-aria/focus
+      strip: 1
+    - url: https://registry.npmjs.org/@react-aria/interactions/-/interactions-3.28.1.tgz
+      sha256: 489eea9ba234fd605c4fc49efe3dea27d50c53d8a792754129725775cc9134e2
+      size: 7265
+      unpack: tar.gz
+      to: packages/node_modules/@react-aria/interactions
+      strip: 1
+    - url: https://registry.npmjs.org/@react-types/shared/-/shared-3.37.0.tgz
+      sha256: 151f2ced8ddbcc9cd8c6893485527f3aa6e607a4e8d8ced6a8e160f68224b297
+      size: 20548
+      unpack: tar.gz
+      to: packages/node_modules/@react-types/shared
+      strip: 1
+    - url: https://registry.npmjs.org/@swc/helpers/-/helpers-0.5.24.tgz
+      sha256: 2b71d8e442125cbbd03acde46127674fbe36a22358440f96181e2c8213e50e32
+      size: 65699
+      unpack: tar.gz
+      to: packages/node_modules/@swc/helpers
+      strip: 1
+    - url: https://registry.npmjs.org/@tanstack/react-virtual/-/react-virtual-3.14.26.tgz
+      sha256: 1c6d0c9c5ec85d51946e074eff195b4ed81f9764e748498cd6d896bd06ecde77
+      size: 10083
+      unpack: tar.gz
+      to: packages/node_modules/@tanstack/react-virtual
+      strip: 1
+    - url: https://registry.npmjs.org/@tanstack/virtual-core/-/virtual-core-3.19.11.tgz
+      sha256: 61e75133db75f5bc1b1656a095e1a92387c0c3b24b5052f2cd9bf00283c5081d
+      size: 169223
+      unpack: tar.gz
+      to: packages/node_modules/@tanstack/virtual-core
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3/-/d3-7.4.3.tgz
+      sha256: 3fd352705678674ffe9022856274f991b20faf6e4f9f74bf7f8eb4b3fcf0c6cc
+      size: 2346
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-array/-/d3-array-3.2.2.tgz
+      sha256: a08744f78ca2ffc4ce3fbdbedb17db9fac85dd1d3d67e33800e2e2d0859da0a0
+      size: 10030
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-array
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-axis/-/d3-axis-3.0.6.tgz
+      sha256: 7316baf6d56ed5cb910111fd245f5ee3dd16b1074391fe1471c04556506bb14b
+      size: 4502
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-axis
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-brush/-/d3-brush-3.0.6.tgz
+      sha256: 480cb4bc0947d6b211de0d874fd5325869b379cffde54bb9db8d6316821a4088
+      size: 4498
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-brush
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-chord/-/d3-chord-3.0.6.tgz
+      sha256: 0962277afebb6f467f0d1faeafd1e2d041d4e898779221a20902bf26476c9a1e
+      size: 4769
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-chord
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-color/-/d3-color-3.1.3.tgz
+      sha256: ca73ea290f4a58c9ae961e0abb5c6a42d7c90cc720cd855758d4b1b636ff6792
+      size: 4453
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-color
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-contour/-/d3-contour-3.0.6.tgz
+      sha256: e76fe597543a6590b6ca93552ed20bdaeb1c94df83764c24c40d7f4f50d37958
+      size: 3952
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-contour
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-delaunay/-/d3-delaunay-6.0.4.tgz
+      sha256: 9be95e09c4ba94e7273133d039346b48e45f3e2e04fb2382a9220f8c381fbbd6
+      size: 4137
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-delaunay
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-dispatch/-/d3-dispatch-3.0.7.tgz
+      sha256: 82516795bb8e4145edb99e0193eee642b005db7ec939f5ebd287e1a2b22f3206
+      size: 2962
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-dispatch
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-drag/-/d3-drag-3.0.7.tgz
+      sha256: 4e8144e5a8b1d065aa9dbee8f7b4abb23c35fa5c957e6145f650bf00824c0244
+      size: 5988
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-drag
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-dsv/-/d3-dsv-3.0.7.tgz
+      sha256: 6ca3213b4cb4053dcda8fa1c5c030ff7dc92de86ffb3c8932160521e8b458257
+      size: 4582
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-dsv
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-ease/-/d3-ease-3.0.2.tgz
+      sha256: 774af5b0978c27bea8048512a103da7ccae1f74dbd45abc066cd6bd2015922cd
+      size: 2840
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-ease
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-fetch/-/d3-fetch-3.0.7.tgz
+      sha256: 36834373583ef2fd6a94fc1d0323beb0fb84f31083fdf6e67bcfaf8bc1f89995
+      size: 3045
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-fetch
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-force/-/d3-force-3.0.10.tgz
+      sha256: 8a44894e1fdb67399826cd1e653e6bdfe10328d26a5551702d60510f571ab96d
+      size: 10124
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-force
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-format/-/d3-format-3.0.4.tgz
+      sha256: b43a1f77a8c98cdf1113bb6a2f2f9c0b3e96c46ceab534200315d2e04398c3e7
+      size: 4410
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-format
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-geo/-/d3-geo-3.1.1.tgz
+      sha256: 4ac1c3003dc2d2544a325771f82c2c2315a0cb0f93ead04f37f7a1529de4eba0
+      size: 13685
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-geo
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-hierarchy/-/d3-hierarchy-3.1.7.tgz
+      sha256: 07760d864b5e74e480baa87f3b66e15df62cc59c1cbc38025076e2599c8fafec
+      size: 7853
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-hierarchy
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-interpolate/-/d3-interpolate-3.0.4.tgz
+      sha256: 1600127c3e338461c6fa93fb88f5438151041f56ec4b40cdbb07c0ab3e5c4217
+      size: 6102
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-interpolate
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-path/-/d3-path-3.1.1.tgz
+      sha256: 183820edea912d644ccfee38570482991eacc7fec71a93fe793d2e75d06c368f
+      size: 2887
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-path
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-polygon/-/d3-polygon-3.0.2.tgz
+      sha256: 2cef4f1bf9b1a536cc53f7eebd95b76ce71108d685ac7d0549c694dfb5841b61
+      size: 2153
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-polygon
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-quadtree/-/d3-quadtree-3.0.6.tgz
+      sha256: 7da5abdf99bb9492deae3e3867f37777c5acf1e8980b5f033349cef7b36665f8
+      size: 3752
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-quadtree
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-random/-/d3-random-3.0.4.tgz
+      sha256: 8b10adb2db30bcbe0626841dab7dfaf14e5858bc166ec7625c503f2fb81b3a37
+      size: 3692
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-random
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-scale/-/d3-scale-4.0.9.tgz
+      sha256: 0b14f6c961064f7890e02991393f88bf35b804737f844da73083535dd0c5c13c
+      size: 16198
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-scale
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-scale-chromatic/-/d3-scale-chromatic-3.1.0.tgz
+      sha256: 76d4a06292f4c308e5e3504a145ab38f9caba3f9b56ff3585b8f07809f85f6d8
+      size: 3381
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-scale-chromatic
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-selection/-/d3-selection-3.0.12.tgz
+      sha256: 0f7766ed092c86906a939c586297d2ad13390822a1b467f4cc2b6ba5b8a244a8
+      size: 13239
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-selection
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-shape/-/d3-shape-3.2.0.tgz
+      sha256: 26b30bf38b74ea54a2baa95c30d641dbf2fc5e2fed27bab4313ff5c1770c59cb
+      size: 17968
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-shape
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-time/-/d3-time-3.0.4.tgz
+      sha256: 5094327f228e2a2d010edb087b920b87a1363fedd2a7836ab012589a8231d313
+      size: 5355
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-time
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-time-format/-/d3-time-format-4.0.3.tgz
+      sha256: 9297fd008937821e938921da6e5f4ef8271bd47524aa62940bf9450bb323fa73
+      size: 4029
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-time-format
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-timer/-/d3-timer-3.0.2.tgz
+      sha256: ecb68f05d34ecabb443cf14de5ef9ab675d5f32f3e6dcadda25ae9191cf5b7ad
+      size: 2485
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-timer
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-transition/-/d3-transition-3.0.9.tgz
+      sha256: c2bb47a6737215473c81785812e5af1c354dbc5a2e0739a554b36fdbb10c30db
+      size: 7602
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-transition
+      strip: 1
+    - url: https://registry.npmjs.org/@types/d3-zoom/-/d3-zoom-3.0.9.tgz
+      sha256: 8588fda0fb1e2838eb9a59909969089d3a48f3fe21af28c48cd24ee9d3d6b830
+      size: 8266
+      unpack: tar.gz
+      to: packages/node_modules/@types/d3-zoom
+      strip: 1
+    - url: https://registry.npmjs.org/@types/geojson/-/geojson-7946.0.16.tgz
+      sha256: 5275058028351e9656972a31295f81b61637c641df6cc13766f48a5fdab1b39e
+      size: 3385
+      unpack: tar.gz
+      to: packages/node_modules/@types/geojson
+      strip: 1
+    - url: https://registry.npmjs.org/@upsetjs/venn.js/-/venn.js-2.0.0.tgz
+      sha256: 23c5da5de5c23351c6c6ed891d6416284c05c618e2774bd55484a4c4bef321e4
+      size: 66162
+      unpack: tar.gz
+      to: packages/node_modules/@upsetjs/venn.js
+      strip: 1
+    - url: https://registry.npmjs.org/@zenuml/core/-/core-3.50.1.tgz
+      sha256: 4564af9d65d8f670c976180ec503411e023e73c92fee2e97b091a98c2fde038b
+      size: 5483535
+      unpack: tar.gz
+      to: packages/node_modules/@zenuml/core
+      strip: 1
+    - url: https://registry.npmjs.org/ansi-regex/-/ansi-regex-6.6.0.tgz
+      sha256: dfb386fd02161f963368be90e9c6616277a66442ce186dd8b953799a91d30c3b
+      size: 4310
+      unpack: tar.gz
+      to: packages/node_modules/ansi-regex
+      strip: 1
+    - url: https://registry.npmjs.org/ansi-styles/-/ansi-styles-6.2.3.tgz
+      sha256: e939cf5138d7a5d4e34100acd0153577b2953305931157a1cfe9faa56383911b
+      size: 5836
+      unpack: tar.gz
+      to: packages/node_modules/ansi-styles
+      strip: 1
+    - url: https://registry.npmjs.org/antlr4/-/antlr4-4.11.0.tgz
+      sha256: 887ee0cdedbe3dea784684318e94caea97850b38c91473d42fe1151802d28c2f
+      size: 107938
+      unpack: tar.gz
+      to: packages/node_modules/antlr4
+      strip: 1
+    - url: https://registry.npmjs.org/aria-hidden/-/aria-hidden-1.2.6.tgz
+      sha256: bb3ff0d0a5b0c4a5ab5e579d79e91fbd41cd1700028ddf91ebd3154b3c13749e
+      size: 5360
+      unpack: tar.gz
+      to: packages/node_modules/aria-hidden
+      strip: 1
+    - url: https://registry.npmjs.org/chalk/-/chalk-6.0.1.tgz
+      sha256: 22a5b05d62a304c950f24dedb466ea07fb4b458e58bb37b2fe2c69ed2c9ba6c3
+      size: 16463
+      unpack: tar.gz
+      to: packages/node_modules/chalk
+      strip: 1
+    - url: https://registry.npmjs.org/chevrotain/-/chevrotain-13.2.0.tgz
+      sha256: ce84df5e0b1e990a5f5f5b2e1b719ac63391489ad28ef6b9ae2703dde1c42233
+      size: 272820
+      unpack: tar.gz
+      to: packages/node_modules/chevrotain
+      strip: 1
+    - url: https://registry.npmjs.org/chromium-bidi/-/chromium-bidi-157.0.8090-0.tgz
+      sha256: 700e74e65c4244e1820fe3bb2392d35e4641d37b423be58ab7dd4b07b8fcb514
+      size: 998413
+      unpack: tar.gz
+      to: packages/node_modules/chromium-bidi
+      strip: 1
+    - url: https://registry.npmjs.org/class-variance-authority/-/class-variance-authority-0.7.1.tgz
+      sha256: a8bcf3309162b18c914f4f2440d0a5b176e3735e0787108b3be2d4ae7f470611
+      size: 6219
+      unpack: tar.gz
+      to: packages/node_modules/class-variance-authority
+      strip: 1
+    - url: https://registry.npmjs.org/cliui/-/cliui-9.0.1.tgz
+      sha256: 26d72549682051eb3e6ae24514ab8d15d21e2d7a54f3a58b0ecb58fe4c5971cd
+      size: 19175
+      unpack: tar.gz
+      to: packages/node_modules/cliui
+      strip: 1
+    - url: https://registry.npmjs.org/string-width/-/string-width-7.2.0.tgz
+      sha256: 3e90901a98cadef6986fe2953e6d181f49730d81c7855776a6337fef93bbf1f3
+      size: 2989
+      unpack: tar.gz
+      to: packages/node_modules/cliui/node_modules/string-width
+      strip: 1
+    - url: https://registry.npmjs.org/clsx/-/clsx-2.1.1.tgz
+      sha256: 6320104b491ca645120e8f99589ce663ff1fb337ba80066719a011bd95320303
+      size: 3936
+      unpack: tar.gz
+      to: packages/node_modules/clsx
+      strip: 1
+    - url: https://registry.npmjs.org/color-name/-/color-name-2.1.1.tgz
+      sha256: 94fd34b8f6b573fd0a4a07f5f029beaf2c8ee9a2b7cd0d47fdd6c95c89b50125
+      size: 2846
+      unpack: tar.gz
+      to: packages/node_modules/color-name
+      strip: 1
+    - url: https://registry.npmjs.org/color-string/-/color-string-2.1.4.tgz
+      sha256: 8d2ce81ed139eaf39d209aa7f494a205b42e8a9b029ff254ed013503b7ddf925
+      size: 3638
+      unpack: tar.gz
+      to: packages/node_modules/color-string
+      strip: 1
+    - url: https://registry.npmjs.org/commander/-/commander-15.1.0.tgz
+      sha256: 308f16a324f6d0c889c1a388858868d84e1b4eb4e2bf856caa001f01c1c55bdf
+      size: 52575
+      unpack: tar.gz
+      to: packages/node_modules/commander
+      strip: 1
+    - url: https://registry.npmjs.org/cose-base/-/cose-base-1.0.3.tgz
+      sha256: a20640fb8c1a2cf226eb9195785e9f714ba1cce1e80cb8f48d131d1bc0909d18
+      size: 22534
+      unpack: tar.gz
+      to: packages/node_modules/cose-base
+      strip: 1
+    - url: https://registry.npmjs.org/cytoscape/-/cytoscape-3.35.0.tgz
+      sha256: 058a81a7534777ea68dc737e9b77bd5b701e00acd9bee246245a576eeeac32e6
+      size: 1406928
+      unpack: tar.gz
+      to: packages/node_modules/cytoscape
+      strip: 1
+    - url: https://registry.npmjs.org/cytoscape-cose-bilkent/-/cytoscape-cose-bilkent-4.1.0.tgz
+      sha256: 9df46b10952452b1d2a5d4cd942f70709a037bc6b7ef25cf1d9fb70be73bb950
+      size: 17457
+      unpack: tar.gz
+      to: packages/node_modules/cytoscape-cose-bilkent
+      strip: 1
+    - url: https://registry.npmjs.org/cytoscape-fcose/-/cytoscape-fcose-2.2.0.tgz
+      sha256: 4e1f30e1821fdd4b66f21043c8ea40a8e2ad0ba75e4ccdd2c24d289cf5595432
+      size: 7604808
+      unpack: tar.gz
+      to: packages/node_modules/cytoscape-fcose
+      strip: 1
+    - url: https://registry.npmjs.org/cose-base/-/cose-base-2.2.0.tgz
+      sha256: 612ec91a30b7f2dc158cca4846eeea1b7f89a97fc672951da3c1932107de6da8
+      size: 45826
+      unpack: tar.gz
+      to: packages/node_modules/cytoscape-fcose/node_modules/cose-base
+      strip: 1
+    - url: https://registry.npmjs.org/layout-base/-/layout-base-2.0.1.tgz
+      sha256: 34165e46d8c4b9d719a592e39a60fa5f7324c21a3edd02733e1116b17013defd
+      size: 175302
+      unpack: tar.gz
+      to: packages/node_modules/cytoscape-fcose/node_modules/layout-base
+      strip: 1
+    - url: https://registry.npmjs.org/d3/-/d3-7.9.2.tgz
+      sha256: f0c1d2c2479907a6e3265370d0fd715f7aef0f561cdd2b415df385ba7df9d1aa
+      size: 236072
+      unpack: tar.gz
+      to: packages/node_modules/d3
+      strip: 1
+    - url: https://registry.npmjs.org/d3-array/-/d3-array-3.2.5.tgz
+      sha256: 90139c20a9a7678badb0ddeb9aafd504c935dc24f5a53c3e61ccf866e4479572
+      size: 28090
+      unpack: tar.gz
+      to: packages/node_modules/d3-array
+      strip: 1
+    - url: https://registry.npmjs.org/d3-axis/-/d3-axis-3.0.1.tgz
+      sha256: 9e888846a98d37ebe1981a10fb3da978df43aa4c49464d8d724ced0166e5aa87
+      size: 4653
+      unpack: tar.gz
+      to: packages/node_modules/d3-axis
+      strip: 1
+    - url: https://registry.npmjs.org/d3-brush/-/d3-brush-3.0.1.tgz
+      sha256: 2582be6cae01e6145e4cd0261903380181c77ed84b688493e6ff1f0797297487
+      size: 15825
+      unpack: tar.gz
+      to: packages/node_modules/d3-brush
+      strip: 1
+    - url: https://registry.npmjs.org/d3-chord/-/d3-chord-3.0.2.tgz
+      sha256: 7d0dcf516d45f67cb6961c57782173a0772c43567e804cb44f6cc80d0f68c996
+      size: 6023
+      unpack: tar.gz
+      to: packages/node_modules/d3-chord
+      strip: 1
+    - url: https://registry.npmjs.org/d3-color/-/d3-color-3.1.1.tgz
+      sha256: a1a3e15ea444d7af2f54c890f24afd07f71d3804852e0cd95de3865529eff607
+      size: 15774
+      unpack: tar.gz
+      to: packages/node_modules/d3-color
+      strip: 1
+    - url: https://registry.npmjs.org/d3-contour/-/d3-contour-4.0.3.tgz
+      sha256: 880dd44c9618e5d30665ba87db2d0ab37a66f3c4ddfd62cff4707653e5295fa7
+      size: 8841
+      unpack: tar.gz
+      to: packages/node_modules/d3-contour
+      strip: 1
+    - url: https://registry.npmjs.org/d3-delaunay/-/d3-delaunay-6.0.6.tgz
+      sha256: 642eef95edb32cba9b7c7d2d6dc0c201fad3f7ce4f9a45c5c13c0f253b8621d1
+      size: 34031
+      unpack: tar.gz
+      to: packages/node_modules/d3-delaunay
+      strip: 1
+    - url: https://registry.npmjs.org/d3-dispatch/-/d3-dispatch-3.0.2.tgz
+      sha256: a7761dc785dd08d6b3c57c92bb245b581cfe36e6a581687142a2b6f3df104b23
+      size: 3704
+      unpack: tar.gz
+      to: packages/node_modules/d3-dispatch
+      strip: 1
+    - url: https://registry.npmjs.org/d3-drag/-/d3-drag-3.0.1.tgz
+      sha256: eba2676ca8fa25c2e75da5db59dafe83b7e830f8bd6729a0994b6560763f6e63
+      size: 6063
+      unpack: tar.gz
+      to: packages/node_modules/d3-drag
+      strip: 1
+    - url: https://registry.npmjs.org/d3-dsv/-/d3-dsv-3.0.2.tgz
+      sha256: aec495582edab68b182e732260b9bdc4661f40cc391e93ca5d62cb303d525550
+      size: 6799
+      unpack: tar.gz
+      to: packages/node_modules/d3-dsv
+      strip: 1
+    - url: https://registry.npmjs.org/commander/-/commander-7.2.0.tgz
+      sha256: cbb0895e31309d01f270ba9e94a0bea386acab0165672f6a1539df8b3a6448f6
+      size: 38162
+      unpack: tar.gz
+      to: packages/node_modules/d3-dsv/node_modules/commander
+      strip: 1
+    - url: https://registry.npmjs.org/d3-ease/-/d3-ease-3.0.2.tgz
+      sha256: 8c9a9f83a8184a22e166eab8f50f66bcf21399fff54410c202548a15fbe44ea9
+      size: 5059
+      unpack: tar.gz
+      to: packages/node_modules/d3-ease
+      strip: 1
+    - url: https://registry.npmjs.org/d3-fetch/-/d3-fetch-3.0.2.tgz
+      sha256: 1cb28e5f5502b329e0b6c1a445c308e9609c0f6b1ce476d3f408f48d0e467dd6
+      size: 3113
+      unpack: tar.gz
+      to: packages/node_modules/d3-fetch
+      strip: 1
+    - url: https://registry.npmjs.org/d3-force/-/d3-force-3.0.1.tgz
+      sha256: 8e6c6ec6c684d1246eed13fc7874c32d830f4bda092877677c4718c86d511238
+      size: 12894
+      unpack: tar.gz
+      to: packages/node_modules/d3-force
+      strip: 1
+    - url: https://registry.npmjs.org/d3-format/-/d3-format-3.1.3.tgz
+      sha256: ea7eb24446771f1c68657185b831b4e0aa157b92adc5b9bb19bbe5cfcb7e30bb
+      size: 14604
+      unpack: tar.gz
+      to: packages/node_modules/d3-format
+      strip: 1
+    - url: https://registry.npmjs.org/d3-geo/-/d3-geo-3.1.2.tgz
+      sha256: e0ffa43f5a2134cf03d2797e985025250d8d3608b1d90336938c9dd4d4b97dc7
+      size: 70075
+      unpack: tar.gz
+      to: packages/node_modules/d3-geo
+      strip: 1
+    - url: https://registry.npmjs.org/d3-hierarchy/-/d3-hierarchy-3.1.3.tgz
+      sha256: d0c3dbb2d2fc5273e03289343b3985fadef07b3968ce53d59c957d3949f9d22a
+      size: 29436
+      unpack: tar.gz
+      to: packages/node_modules/d3-hierarchy
+      strip: 1
+    - url: https://registry.npmjs.org/d3-interpolate/-/d3-interpolate-3.0.2.tgz
+      sha256: cd6a0769a2cef69ae18191750f5ea927c5aefc817e74d4d57866c98642ed0de9
+      size: 13801
+      unpack: tar.gz
+      to: packages/node_modules/d3-interpolate
+      strip: 1
+    - url: https://registry.npmjs.org/d3-path/-/d3-path-3.1.1.tgz
+      sha256: 024de6799bd2b8005f7ce4e3f32eec9cd019d7fc2489776c57b863d07cdb8fb1
+      size: 4903
+      unpack: tar.gz
+      to: packages/node_modules/d3-path
+      strip: 1
+    - url: https://registry.npmjs.org/d3-polygon/-/d3-polygon-3.0.2.tgz
+      sha256: 55d0a0513acecf6a1917d90e1353662a1c4160ef7a42db86b419700a2916aca1
+      size: 4117
+      unpack: tar.gz
+      to: packages/node_modules/d3-polygon
+      strip: 1
+    - url: https://registry.npmjs.org/d3-quadtree/-/d3-quadtree-3.0.2.tgz
+      sha256: 92db92a8f02bd86e25185833f453bb8f179e8a2ff62321461d47627df76ac9c1
+      size: 7715
+      unpack: tar.gz
+      to: packages/node_modules/d3-quadtree
+      strip: 1
+    - url: https://registry.npmjs.org/d3-random/-/d3-random-3.0.2.tgz
+      sha256: 02501fb58a7e50891b0cf1febec6a221dcc98c33d6bd96e95d2244bb439e7adb
+      size: 6083
+      unpack: tar.gz
+      to: packages/node_modules/d3-random
+      strip: 1
+    - url: https://registry.npmjs.org/d3-sankey/-/d3-sankey-0.12.3.tgz
+      sha256: 6bd8cdb143d4088ff38179def70954419868d4b95f136c168ffef2dad004ff22
+      size: 9981
+      unpack: tar.gz
+      to: packages/node_modules/d3-sankey
+      strip: 1
+    - url: https://registry.npmjs.org/d3-array/-/d3-array-2.12.1.tgz
+      sha256: 3795da9bd345fc440b82be032400c538298e021b559ca48342fe9647e44bb86b
+      size: 31975
+      unpack: tar.gz
+      to: packages/node_modules/d3-sankey/node_modules/d3-array
+      strip: 1
+    - url: https://registry.npmjs.org/d3-path/-/d3-path-1.0.9.tgz
+      sha256: 2c10702bad9be578f0827d00e45010ae59cb67165f65462e5c781913a5505db1
+      size: 5697
+      unpack: tar.gz
+      to: packages/node_modules/d3-sankey/node_modules/d3-path
+      strip: 1
+    - url: https://registry.npmjs.org/d3-shape/-/d3-shape-1.3.7.tgz
+      sha256: d19261dad8ff192357db2720d57c1786dbfb8c9f42eafe577cb7c4d5b473fd0e
+      size: 48026
+      unpack: tar.gz
+      to: packages/node_modules/d3-sankey/node_modules/d3-shape
+      strip: 1
+    - url: https://registry.npmjs.org/internmap/-/internmap-1.0.1.tgz
+      sha256: 284029c70c1dd2df59dac1eaa5adb5e8cf8585a01011b86341ba61505eaa4324
+      size: 3578
+      unpack: tar.gz
+      to: packages/node_modules/d3-sankey/node_modules/internmap
+      strip: 1
+    - url: https://registry.npmjs.org/d3-scale/-/d3-scale-4.0.3.tgz
+      sha256: 08acf42ba283a2197ff1f35c2c644fdbbe902cae0a8ba478590e7d2bda6b7838
+      size: 21361
+      unpack: tar.gz
+      to: packages/node_modules/d3-scale
+      strip: 1
+    - url: https://registry.npmjs.org/d3-scale-chromatic/-/d3-scale-chromatic-3.1.1.tgz
+      sha256: 52ff96282fbd5f481bd0ac76f5c1c983f2e005d3dd51614b1982a8b22859b98e
+      size: 16332
+      unpack: tar.gz
+      to: packages/node_modules/d3-scale-chromatic
+      strip: 1
+    - url: https://registry.npmjs.org/d3-selection/-/d3-selection-3.0.1.tgz
+      sha256: d0662f266b67486711eed5a3dabac99b866d9bb944aebd077afddbe2be9e40bd
+      size: 18820
+      unpack: tar.gz
+      to: packages/node_modules/d3-selection
+      strip: 1
+    - url: https://registry.npmjs.org/d3-shape/-/d3-shape-3.2.1.tgz
+      sha256: ed6cec23ab111571064f38e997fe9112d0fe5624629d9190eb227ffdb752d436
+      size: 37503
+      unpack: tar.gz
+      to: packages/node_modules/d3-shape
+      strip: 1
+    - url: https://registry.npmjs.org/d3-time/-/d3-time-3.1.1.tgz
+      sha256: 1a81858956c04d88f06aca5afacc099d241828887d5a52fb4a69db285fdfe394
+      size: 7768
+      unpack: tar.gz
+      to: packages/node_modules/d3-time
+      strip: 1
+    - url: https://registry.npmjs.org/d3-time-format/-/d3-time-format-4.1.1.tgz
+      sha256: 56daddd64407ca6e6631d13e16618e17b077fbd5e2a35df6994206c6dce2650d
+      size: 20848
+      unpack: tar.gz
+      to: packages/node_modules/d3-time-format
+      strip: 1
+    - url: https://registry.npmjs.org/d3-timer/-/d3-timer-3.0.2.tgz
+      sha256: 94b4d053d0061bfb7a3461234a5a14d5b3200e6dbb28d148559ed91ba787661c
+      size: 4129
+      unpack: tar.gz
+      to: packages/node_modules/d3-timer
+      strip: 1
+    - url: https://registry.npmjs.org/d3-transition/-/d3-transition-3.0.2.tgz
+      sha256: 64b03c10295a81208cc1c6185b1cafb4817446d94e3c945fc28b68f959d42726
+      size: 16318
+      unpack: tar.gz
+      to: packages/node_modules/d3-transition
+      strip: 1
+    - url: https://registry.npmjs.org/d3-zoom/-/d3-zoom-3.0.1.tgz
+      sha256: 07d5a89d19dca1c4b996fc60865d8b0da1d8dca8e0f7fa09f49e38e02fd11982
+      size: 14568
+      unpack: tar.gz
+      to: packages/node_modules/d3-zoom
+      strip: 1
+    - url: https://registry.npmjs.org/dagre-d3-es/-/dagre-d3-es-7.0.14.tgz
+      sha256: 488d146fc076978029da937a54628f840dbbcb48e6f95ea79e6c58cc384fe157
+      size: 64093
+      unpack: tar.gz
+      to: packages/node_modules/dagre-d3-es
+      strip: 1
+    - url: https://registry.npmjs.org/dayjs/-/dayjs-1.11.23.tgz
+      sha256: 7da0ff55ddb6d4050b91ea0a11a8e9d92c048305155039387373f20be080e594
+      size: 148204
+      unpack: tar.gz
+      to: packages/node_modules/dayjs
+      strip: 1
+    - url: https://registry.npmjs.org/delaunator/-/delaunator-5.1.0.tgz
+      sha256: d4654ecf8da70c86c3d92805110e7c1cbac97332d6298e04f7572ff1352d81ee
+      size: 13548
+      unpack: tar.gz
+      to: packages/node_modules/delaunator
+      strip: 1
+    - url: https://registry.npmjs.org/devtools-protocol/-/devtools-protocol-0.0.1717327.tgz
+      sha256: 0519309ab4e11b668a7b36b349af1db3ed95612a8246fe7cfc53b59277cb4363
+      size: 559658
+      unpack: tar.gz
+      to: packages/node_modules/devtools-protocol
+      strip: 1
+    - url: https://registry.npmjs.org/dompurify/-/dompurify-3.4.18.tgz
+      sha256: 8b86f79c6481fec23dd81d4de32179422668912ed033c0c47e786a6e70cb3379
+      size: 325179
+      unpack: tar.gz
+      to: packages/node_modules/dompurify
+      strip: 1
+    - url: https://registry.npmjs.org/elkjs/-/elkjs-0.12.1.tgz
+      sha256: 7a017dd56e31e4963ad5c4b9deb3230db5c37edf53a82dc507a8599f2f01122f
+      size: 1724113
+      unpack: tar.gz
+      to: packages/node_modules/elkjs
+      strip: 1
+    - url: https://registry.npmjs.org/emoji-regex/-/emoji-regex-10.6.0.tgz
+      sha256: 9f40e54c0586f30882ece0ee0d22654394b89321e89cb55e8faf12ed8ccff981
+      size: 5610
+      unpack: tar.gz
+      to: packages/node_modules/emoji-regex
+      strip: 1
+    - url: https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.53.2.tgz
+      sha256: 6225104cf8cdbfc28dbc22d64aab556bfeef6fa8ad067623e10f2ea3d24614cd
+      size: 545430
+      unpack: tar.gz
+      to: packages/node_modules/es-toolkit
+      strip: 1
+    - url: https://registry.npmjs.org/escalade/-/escalade-3.2.0.tgz
+      sha256: ba2755afc0e6c6705326711fd218ebe107a527eccbd6485155fde98ed000bee7
+      size: 4483
+      unpack: tar.gz
+      to: packages/node_modules/escalade
+      strip: 1
+    - url: https://registry.npmjs.org/get-caller-file/-/get-caller-file-2.0.5.tgz
+      sha256: 7b13e1c81949ff4c1baae4ac4e34990492d5e8a86dab7e3b90027b1f5126935f
+      size: 2383
+      unpack: tar.gz
+      to: packages/node_modules/get-caller-file
+      strip: 1
+    - url: https://registry.npmjs.org/get-east-asian-width/-/get-east-asian-width-1.7.0.tgz
+      sha256: 371c7b094731ec5848025a7139eb05facc23cf18bd56ed8f755364e4b90ebd35
+      size: 5431
+      unpack: tar.gz
+      to: packages/node_modules/get-east-asian-width
+      strip: 1
+    - url: https://registry.npmjs.org/hachure-fill/-/hachure-fill-0.5.2.tgz
+      sha256: d816b83fea8b39161ef35c46f5080a0a7e406dce39ebf26f1ec8a1daea06a837
+      size: 3314
+      unpack: tar.gz
+      to: packages/node_modules/hachure-fill
+      strip: 1
+    - url: https://registry.npmjs.org/highlight.js/-/highlight.js-11.12.0.tgz
+      sha256: accbfaaab745088609b4eea2bdca2ad62f1f1dd27304e0f8df65cfe0fe042143
+      size: 853791
+      unpack: tar.gz
+      to: packages/node_modules/highlight.js
+      strip: 1
+    - url: https://registry.npmjs.org/html-to-image/-/html-to-image-1.11.13.tgz
+      sha256: 7c18169e02bb9160e9b6fdf3b8399f8b7f588ccb46be67f6c0c23028f91973d9
+      size: 71077
+      unpack: tar.gz
+      to: packages/node_modules/html-to-image
+      strip: 1
+    - url: https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz
+      sha256: 7127ec148f994f031eff658a50dc0629f6010775a8202213b0526ec5e30fc8f4
+      size: 190667
+      unpack: tar.gz
+      to: packages/node_modules/iconv-lite
+      strip: 1
+    - url: https://registry.npmjs.org/import-meta-resolve/-/import-meta-resolve-4.2.0.tgz
+      sha256: 89d5895c64d5b1099df79ba1f6cf3f054fd0265cb5e17acb94de84d46bc01085
+      size: 20839
+      unpack: tar.gz
+      to: packages/node_modules/import-meta-resolve
+      strip: 1
+    - url: https://registry.npmjs.org/internmap/-/internmap-2.0.3.tgz
+      sha256: 39d1936831a4d3f2bd6e088db28a10de4458d823f652c36b2c808bf5b978c48d
+      size: 3608
+      unpack: tar.gz
+      to: packages/node_modules/internmap
+      strip: 1
+    - url: https://registry.npmjs.org/jotai/-/jotai-2.20.3.tgz
+      sha256: 8d9a14c09fa88f2871af276a3e773b98cb14b2986b6c6a2b29fb4b21375e32ed
+      size: 95850
+      unpack: tar.gz
+      to: packages/node_modules/jotai
+      strip: 1
+    - url: https://registry.npmjs.org/katex/-/katex-0.18.10.tgz
+      sha256: ab056aae3031254cdffc64e7b886cdc43c91114b219bd7b1b68e097b8b3da6c2
+      size: 1499173
+      unpack: tar.gz
+      to: packages/node_modules/katex
+      strip: 1
+    - url: https://registry.npmjs.org/khroma/-/khroma-2.1.0.tgz
+      sha256: 8963d209f3a682374d7f7e45e5fa361a58fc060c8528df6656fae0fc7c508110
+      size: 32965
+      unpack: tar.gz
+      to: packages/node_modules/khroma
+      strip: 1
+    - url: https://registry.npmjs.org/layout-base/-/layout-base-1.0.2.tgz
+      sha256: efea1306903d9d043c42c1e7931b2d97b4f519cff04b1347fa308032a52eebab
+      size: 120071
+      unpack: tar.gz
+      to: packages/node_modules/layout-base
+      strip: 1
+    - url: https://registry.npmjs.org/lilconfig/-/lilconfig-3.1.5.tgz
+      sha256: 5f10c46dc1d226f2f1079d5bfdb658e130fcdb1bca049f6d5f1e6e5e379b9da6
+      size: 5252
+      unpack: tar.gz
+      to: packages/node_modules/lilconfig
+      strip: 1
+    - url: https://registry.npmjs.org/lodash-es/-/lodash-es-4.18.1.tgz
+      sha256: b0c810e5cd4cd580ed7b18fc71384b9a80c151dc5c85b1729bd656a49e3f16f8
+      size: 149990
+      unpack: tar.gz
+      to: packages/node_modules/lodash-es
+      strip: 1
+    - url: https://registry.npmjs.org/marked/-/marked-4.3.0.tgz
+      sha256: bc795399d6e7c096521080d66ce6ca96a00875b4bb0df36e0f041815484f633b
+      size: 106122
+      unpack: tar.gz
+      to: packages/node_modules/marked
+      strip: 1
+    - url: https://registry.npmjs.org/mermaid/-/mermaid-12.3.0.tgz
+      sha256: be0684e8d20bfc874df12c0f04927a5c482f57f2200eec54cca52a4583fd4040
+      size: 26280147
+      unpack: tar.gz
+      to: packages/node_modules/mermaid
+      strip: 1
+    - url: https://registry.npmjs.org/marked/-/marked-16.4.2.tgz
+      sha256: f8f87a61f0f9668a675309224c55a9bb96c04592bbf757de5de40af7d2dec872
+      size: 108262
+      unpack: tar.gz
+      to: packages/node_modules/mermaid/node_modules/marked
+      strip: 1
+    - url: https://registry.npmjs.org/mitt/-/mitt-3.0.1.tgz
+      sha256: 2ef69c669574ad5b86fdb8b30aed8c8c1705931f19a68bc4b1b234c6d26d7306
+      size: 6147
+      unpack: tar.gz
+      to: packages/node_modules/mitt
+      strip: 1
+    - url: https://registry.npmjs.org/modern-tar/-/modern-tar-0.8.6.tgz
+      sha256: 01e33277ed2cb17b4f55f3d24c58663eda6b1970c8b1c0f9d9627aea0a4ae75c
+      size: 26236
+      unpack: tar.gz
+      to: packages/node_modules/modern-tar
+      strip: 1
+    - url: https://registry.npmjs.org/p-limit/-/p-limit-7.3.3.tgz
+      sha256: aede2030b82db2457fea89ffceaebcba9877275246fe69de73a78f7b6a2432f7
+      size: 4886
+      unpack: tar.gz
+      to: packages/node_modules/p-limit
+      strip: 1
+    - url: https://registry.npmjs.org/package-manager-detector/-/package-manager-detector-1.9.0.tgz
+      sha256: a576bd69dd069ec7dc8626de773906150c2bb15c7e2e43a6c3aaadccfe386ec4
+      size: 9097
+      unpack: tar.gz
+      to: packages/node_modules/package-manager-detector
+      strip: 1
+    - url: https://registry.npmjs.org/path-data-parser/-/path-data-parser-0.1.0.tgz
+      sha256: 09be555fc313a8e831b55d4cc727699655f5c224fde2d8062f3f52bc9386d3b0
+      size: 7360
+      unpack: tar.gz
+      to: packages/node_modules/path-data-parser
+      strip: 1
+    - url: https://registry.npmjs.org/points-on-curve/-/points-on-curve-0.2.0.tgz
+      sha256: adc00f4d5ae800c315aea316822fb6f8dd4529f76107facbdccf356372e5ddbf
+      size: 5522
+      unpack: tar.gz
+      to: packages/node_modules/points-on-curve
+      strip: 1
+    - url: https://registry.npmjs.org/points-on-path/-/points-on-path-0.2.1.tgz
+      sha256: eb57ddbb156d4e73cbc8d9416e1b666ace0d8abf9dc783f8c934ab63dbae6e44
+      size: 3429
+      unpack: tar.gz
+      to: packages/node_modules/points-on-path
+      strip: 1
+    - url: https://registry.npmjs.org/puppeteer/-/puppeteer-25.17.0.tgz
+      sha256: c6cfa1264229aa700d173cb34bb44e230ab88a073e210f420c54e3f6c3b2023a
+      size: 11698
+      unpack: tar.gz
+      to: packages/node_modules/puppeteer
+      strip: 1
+    - url: https://registry.npmjs.org/puppeteer-core/-/puppeteer-core-25.17.0.tgz
+      sha256: c62a0c2c9b9ce918c5a0e05adcb6e48978c2408572a8a4d75937cef3a18c1692
+      size: 1228506
+      unpack: tar.gz
+      to: packages/node_modules/puppeteer-core
+      strip: 1
+    - url: https://registry.npmjs.org/react/-/react-19.3.1.tgz
+      sha256: 56936913918dcf1f7a6fe58784e79df54b18200a88655ce809cf5e9c4ef871aa
+      size: 26394
+      unpack: tar.gz
+      to: packages/node_modules/react
+      strip: 1
+    - url: https://registry.npmjs.org/react-aria/-/react-aria-3.53.1.tgz
+      sha256: c4d5205a7709e0b4a58068b2ac68aabcad769eec03eb04f95d0ff797ca248324
+      size: 2538820
+      unpack: tar.gz
+      to: packages/node_modules/react-aria
+      strip: 1
+    - url: https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz
+      sha256: 8b49975821eec6311e00d2b3f4b8337923253c876517388a33f9839c61ab262e
+      size: 1410652
+      unpack: tar.gz
+      to: packages/node_modules/react-dom
+      strip: 1
+    - url: https://registry.npmjs.org/react-stately/-/react-stately-3.51.0.tgz
+      sha256: 705c7a204a1af495f2e4c5d9afc25bb1da8e31ecb37233064677a52a6102faf3
+      size: 880902
+      unpack: tar.gz
+      to: packages/node_modules/react-stately
+      strip: 1
+    - url: https://registry.npmjs.org/robust-predicates/-/robust-predicates-3.0.3.tgz
+      sha256: 54952e6a8c9e69e404f9be09bfb92a68482cf77702283399a44a689d67ba661c
+      size: 40820
+      unpack: tar.gz
+      to: packages/node_modules/robust-predicates
+      strip: 1
+    - url: https://registry.npmjs.org/roughjs/-/roughjs-4.6.6.tgz
+      sha256: 373873b2c3f1b7ddba878525c774816057c5818029780c7fba081f06018ba78c
+      size: 32624
+      unpack: tar.gz
+      to: packages/node_modules/roughjs
+      strip: 1
+    - url: https://registry.npmjs.org/rw/-/rw-1.3.3.tgz
+      sha256: 2dcde28200167d3774d1f0f2b66942790c762dc37ad211fb1135959e87fb85fb
+      size: 6737
+      unpack: tar.gz
+      to: packages/node_modules/rw
+      strip: 1
+    - url: https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz
+      sha256: 78812f65ae3b98071ce1c9bacbe0666f4220d0b2753c2a11530eb27df440a3b3
+      size: 12035
+      unpack: tar.gz
+      to: packages/node_modules/safer-buffer
+      strip: 1
+    - url: https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz
+      sha256: 302995d590e3c0a11eeb40d1d0f299c1df1800135d599d85cdd5faeb614f32d6
+      size: 10011
+      unpack: tar.gz
+      to: packages/node_modules/scheduler
+      strip: 1
+    - url: https://registry.npmjs.org/string-width/-/string-width-8.3.0.tgz
+      sha256: b9332abee5a45017221999b9133d77f092b81d0b1d747fc030abe1119a148339
+      size: 4510
+      unpack: tar.gz
+      to: packages/node_modules/string-width
+      strip: 1
+    - url: https://registry.npmjs.org/strip-ansi/-/strip-ansi-7.2.0.tgz
+      sha256: 2fa01de86a5022ef32773abbc4e84a53a1c5d31f5a5cbf03ed2575f10408543f
+      size: 2156
+      unpack: tar.gz
+      to: packages/node_modules/strip-ansi
+      strip: 1
+    - url: https://registry.npmjs.org/stylis/-/stylis-4.4.0.tgz
+      sha256: 95a1c7a5b16c5e7ce8898c1d7d9414255a3b26fd96b7b0cee4c863011df67f0c
+      size: 41621
+      unpack: tar.gz
+      to: packages/node_modules/stylis
+      strip: 1
+    - url: https://registry.npmjs.org/tabbable/-/tabbable-6.5.2.tgz
+      sha256: 322636454a8c03206126b4d77d9a5adfae52c0d2b7cb27cbba585eb7db4093fb
+      size: 97960
+      unpack: tar.gz
+      to: packages/node_modules/tabbable
+      strip: 1
+    - url: https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.0.tgz
+      sha256: 6b1add695cf419b29b82843cdcaaafe49157dc90d4d1772dcc0e7672da538c42
+      size: 167565
+      unpack: tar.gz
+      to: packages/node_modules/tailwind-merge
+      strip: 1
+    - url: https://registry.npmjs.org/tailwindcss/-/tailwindcss-4.3.5.tgz
+      sha256: 3e30a765102ecded1dc1bf50d95de93d94ae0807f86cda155bb2aff4945ebb8b
+      size: 189952
+      unpack: tar.gz
+      to: packages/node_modules/tailwindcss
+      strip: 1
+    - url: https://registry.npmjs.org/tinyexec/-/tinyexec-1.3.1.tgz
+      sha256: 540b804f39c7716c232252085e4d43d9b10e2d89db39faaa1b31ed8cd93e2f1f
+      size: 9187
+      unpack: tar.gz
+      to: packages/node_modules/tinyexec
+      strip: 1
+    - url: https://registry.npmjs.org/ts-dedent/-/ts-dedent-2.3.0.tgz
+      sha256: 65d54d1418fd6fe57e6da83806423c25897a0d09ac906c109ea2d1327fd5acf8
+      size: 6376
+      unpack: tar.gz
+      to: packages/node_modules/ts-dedent
+      strip: 1
+    - url: https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz
+      sha256: 8092ae46b512c361b086443cc1b6ae94bfe2587b75034663e4b89d24ba40670a
+      size: 19229
+      unpack: tar.gz
+      to: packages/node_modules/tslib
+      strip: 1
+    - url: https://registry.npmjs.org/typed-query-selector/-/typed-query-selector-2.12.3.tgz
+      sha256: 615e810b2ecd226e7bd51d6e534cfa2b791892a12375f82c2f68a45ca8e0b3c3
+      size: 6554
+      unpack: tar.gz
+      to: packages/node_modules/typed-query-selector
+      strip: 1
+    - url: https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz
+      sha256: 4f62a44660396a55417322fb0c71c14413b784192e4cd18acfec6bdf3157e359
+      size: 4189
+      unpack: tar.gz
+      to: packages/node_modules/use-sync-external-store
+      strip: 1
+    - url: https://registry.npmjs.org/webdriver-bidi-protocol/-/webdriver-bidi-protocol-1.0.2.tgz
+      sha256: 8987374ba5a686f992a48b8c1d4e76358f0fac49754e30aac45cccff98e0b2c3
+      size: 38892
+      unpack: tar.gz
+      to: packages/node_modules/webdriver-bidi-protocol
+      strip: 1
+    - url: https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-9.0.2.tgz
+      sha256: 0a42a5c5cee0936544691a75aa7aef11620971c961988473f99b5a6540f78e7e
+      size: 4316
+      unpack: tar.gz
+      to: packages/node_modules/wrap-ansi
+      strip: 1
+    - url: https://registry.npmjs.org/string-width/-/string-width-7.2.0.tgz
+      sha256: 3e90901a98cadef6986fe2953e6d181f49730d81c7855776a6337fef93bbf1f3
+      size: 2989
+      unpack: tar.gz
+      to: packages/node_modules/wrap-ansi/node_modules/string-width
+      strip: 1
+    - url: https://registry.npmjs.org/ws/-/ws-8.23.0.tgz
+      sha256: b8bd105a274ae9ca114f8c6ce4d9dbb0c764fe5118ba633c557e1703e297c587
+      size: 35696
+      unpack: tar.gz
+      to: packages/node_modules/ws
+      strip: 1
+    - url: https://registry.npmjs.org/y18n/-/y18n-5.0.8.tgz
+      sha256: d43743bad3a7cb3af5d3b6bf70fd32fe3923ea86e4148109c6dd0126deada769
+      size: 6157
+      unpack: tar.gz
+      to: packages/node_modules/y18n
+      strip: 1
+    - url: https://registry.npmjs.org/yargs/-/yargs-18.2.0.tgz
+      sha256: 44ddd9d39e41a7d73dd794b6d229f2b92fd655d394ef59e2ca34d31df6181d13
+      size: 48841
+      unpack: tar.gz
+      to: packages/node_modules/yargs
+      strip: 1
+    - url: https://registry.npmjs.org/yargs-parser/-/yargs-parser-22.0.0.tgz
+      sha256: 2b640247b9ca6f540c708dfea99bafeae59a46db66f491fb5b6d55fce1614d65
+      size: 21743
+      unpack: tar.gz
+      to: packages/node_modules/yargs-parser
+      strip: 1
+    - url: https://registry.npmjs.org/yocto-queue/-/yocto-queue-1.2.2.tgz
+      sha256: 69e7b1153fcfbc16b2cefb12c7a31b79fa4f0fa2915f77ab8ca8afccac680bae
+      size: 3244
+      unpack: tar.gz
+      to: packages/node_modules/yocto-queue
+      strip: 1
+    - url: https://registry.npmjs.org/zod/-/zod-4.6.7.tgz
+      sha256: 84efd155bed93270286e793fc951be270b536cbd5b0eeb111f0fa3967201d698
+      size: 1141941
+      unpack: tar.gz
+      to: packages/node_modules/zod
+      strip: 1
+  program: packages/node_modules/@mermaid-js/mermaid-cli/src/cli.js
+entry_points:
+  - id: render
+    summary: Draws every Mermaid source it is given as SVG, PNG and PDF.
+    # mmdc draws one picture per run: the adapter's program runs it per source and format.
+    argv: [python3, -I, shim/haskap_mermaid_render.py]
+    inputs:
+      # The task: when no Mermaid file is given, the ```mermaid blocks it holds are drawn.
+      - {name: task, kind: task, required: false}
+      # A folder of Mermaid sources (*.mmd, *.mermaid); without it, the Mermaid files in
+      # its workspace.
+      - {name: sources, kind: files, required: false}
+    outputs:
+      # Pictures and PDFs, checked as every result is (the file is what it says, a reviewer
+      # from another model family).
+      - {name: svg, kind: image, glob: "diagrams/**/*.svg"}
+      - {name: png, kind: image, glob: "diagrams/**/*.png"}
+      - {name: pdf, kind: pdf, glob: "diagrams/**/*.pdf"}
+      # Each source: drawn or not, its files, and mmdc's own words when it was not.
+      - {name: summary, kind: data, glob: render.json}
+    timeout_s: 1800
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+  # A diagram may show a picture from the public web (Mermaid's img shapes and icons), which
+  # its browser fetches to measure and draw: through Haskap's public-web way out (public
+  # addresses on ports 80 and 443, every connection checked, counted against the run's web
+  # limit and recorded).
+  web: public
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands: it reads Mermaid sources and writes pictures; the only programs
+  # it starts are the pinned Node and the pinned Chrome it draws in.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the given Mermaid sources read-only and writes only its pictures; calls no model, reaches only public pages (through Haskap's public-web way out) and runs no command of its own. The renderer (Mermaid in a headless Chrome, at Mermaid's strict security level) is the exposed part, so it runs in the jail, whose only way out is that gate.
+tests:
+  offline: [tests/entries/test_mermaid_cli_adapter.py]

@@ -6,7 +6,8 @@
 # The path line must name the file itself, so a moved or copied file cannot keep a header
 #   that points elsewhere. The checked files are setup.sh, harness/ui/index.html,
 #   harness/runtime/confined_shell, and every .py and .js under harness/ and .py and .sh
-#   under scripts/, except scripts/trial/template/.
+#   under scripts/, except scripts/trial/template/ and third-party files copied unchanged
+#   into a folder that pins them (a PINS.json beside them, such as the UI's three.js).
 
 from __future__ import annotations
 
@@ -32,7 +33,13 @@ def _sources() -> list[Path]:
                          ("scripts", "*.sh"), ("dev", "*.py"), ("dev", "*.sh")):
         out += [p for p in (ROOT / top).rglob(pattern) if "__pycache__" not in p.parts]
     rel = sorted({p.relative_to(ROOT).as_posix() for p in out})
-    return [ROOT / r for r in rel if not r.startswith(NOT_HASKAP)]
+    return [ROOT / r for r in rel if not r.startswith(NOT_HASKAP) and not _pinned_copy(ROOT / r)]
+
+
+# Whether path is a third-party file copied unchanged into a folder that pins its bytes
+# (a PINS.json in that folder or one above it, under the checkout): not Haskap's to annotate.
+def _pinned_copy(path: Path) -> bool:
+    return any((d / "PINS.json").is_file() for d in path.parents if d != ROOT and ROOT in d.parents)
 
 
 # Returns: the header entries of path: the leading comment lines with their comment mark

@@ -234,7 +234,7 @@ def decide(route: str, *, purpose: str = MODEL, auth: Authorization | None = Non
 #   (PAID_SEARCH); for any route, routes.strict_refusal under auth.strict, which refuses a
 #   route whose search can only be stopped after it is sent (SEARCH_STRICT). Else ok.
 def _search(route: str, name: str, billing: str, auth: Authorization, s, state: str) -> Decision:
-    from harness.research import routes, search_policy
+    from harness.providers.search import routes, search_policy
 
     if not auth.search:
         return Decision(False, route, billing, SEARCH_PROHIBITED,
@@ -258,21 +258,22 @@ def _search(route: str, name: str, billing: str, auth: Authorization, s, state: 
 #   paid_search, strict and model are copied in as given.
 # Returns: An Authorization with position = the active chain entry's index (0 when no entry
 #   is active), approved_usd = the billing's allowance_usd (0 when there is no billing),
-#   where = "planner" when chain.interactive judges the active entry the conversation's,
+#   where = "planner" when agent_profiles.interactive judges the active entry the conversation's,
 #   else "run" (also "run" when no entry is active), and in_run when there is a billing
 #   other than a Task Planner conversation's (RunBilling.conversation).
 def for_call(billing=None, *, search: bool = True, paid_search: bool = False,
              strict: bool = False, model: str = "") -> Authorization:
-    from harness.agents import chain
+    from harness.providers import chain
+    from harness.runtime.agent_profiles import interactive
     from harness.subscription import policy
 
     b = billing if billing is not None else policy.BILLING.get()
     act = chain.active()
     position = act.index if act is not None else 0
     approved = float(b.allowance_usd or 0.0) if b is not None else 0.0
-    # The same reading the entry check made (``chain.evaluate``), so an entry
+    # The same reading the entry check made (``harness.agents.chain.evaluate``), so an entry
     # that passed there as the conversation's is not judged here as a run's.
-    where = "planner" if act is not None and chain.interactive(act.agent_id, act.profile) else "run"
+    where = "planner" if act is not None and interactive(act.agent_id, act.profile) else "run"
     return Authorization(position=position, approved_usd=approved, search=search,
                          paid_search=paid_search, strict=strict, model=model, where=where,
                          in_run=b is not None and not getattr(b, "conversation", False))

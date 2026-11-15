@@ -68,6 +68,76 @@ ROUTES = {
 }
 KEY_ENV = {a.id: a.env for a in providers.registry().values() if a.env}
 
+# Plan routes whose requests the proxy relays for a catalog entry that is the plan's own
+# official client (harness.entries.support.NATIVE_CLIENTS: the ChatGPT plan's is the pinned
+# Codex): for each, the paths relayed and the protocol they speak. The plan's token is read,
+# and renewed when due, here at each request (plan_token); it never enters the entry's jail,
+# which holds only its grant token. Only an entry's grant is relayed; Haskap's own sessions
+# on the plan run its runtime as before (harness.subscription.broker).
+PLAN_RELAY = {"chatgpt": {"/responses": wire.OPENAI_RESPONSES}}
+# The Local model connection (harness.providers.local_models): its address is the person's
+# server, read from Settings at each request; its key is optional; it is priced at $0.
+LOCAL = "local"
+
+
+# Returns: The protocol of a request on ``route`` relayed for ``grant`` (PLAN_RELAY), or None
+#   when the grant is not an entry's on a relayed plan, or the path is not one it relays.
+def relayed_protocol(grant, route: str) -> str | None:
+    if grant is None or not grant.entry_id:
+        return None
+    return PLAN_RELAY.get(grant.adapter, {}).get(route.split("?", 1)[0])
+
+
+# How long revoking a re-hosted grant waits for its open plan turn to report its tokens.
+REHOST_SETTLE_SECONDS = 15.0
+# The route of the row revoking a re-hosted grant records for its last plan turn's tokens
+# (an accounting row, not a request it carried).
+REHOST_TURN_END = "/rehost/turn-end"
+# Why the proxy refuses a request on a grant that has ended (refusal_of).
+ENDED_REFUSALS = ("grant revoked", "grant expired")
+
+
+# Returns: The plans re-hosting serves (harness.entries.rehost.PLANS).
+def _rehost_plans() -> dict:
+    from harness.entries import rehost
+
+    return rehost.PLANS
+
+
+# Returns: The paths a re-hosted entry may send (harness.entries.rehost.PATHS).
+def _rehost_paths() -> dict:
+    from harness.entries import rehost
+
+    return rehost.PATHS
+
+
+# Returns: The plan's current access token for relayed plan ``route`` (renewed first when it
+#   is about to expire), or None when nobody is signed in, the sign-in must be made again,
+#   or the token is one a Disconnect revoked.
+def plan_token(route: str) -> str | None:
+    if route != "chatgpt":
+        return None
+    from harness.providers import accounts
+    from harness.runtime import provider_keys
+    from harness.subscription import openai_signin
+
+    try:
+        token = openai_signin.access_token()
+    except (openai_signin.AuthExpired, openai_signin.AuthUnavailable):
+        return None
+    if not token or accounts.credential_stale(route, fingerprint=provider_keys.fingerprint(token)):
+        return None
+    return token
+
+
+# Returns: The API base relayed plan ``route``'s requests go to, or "".
+def plan_base(route: str) -> str:
+    if route != "chatgpt":
+        return ""
+    from harness.subscription import openai_signin
+
+    return openai_signin.api_base()
+
 
 # Returns: The pre-adapter provider for a request path (query ignored) from ROUTES, or
 #   None when the path is not one of them.
@@ -117,6 +187,25 @@ class Grant:
     # The provider-hosted tools (HOSTED_TOOLS names) its requests may ask for, or
     # None to pass every request's tools through as sent (grants outside entries).
     hosted_tools: frozenset[str] | None = None
+    # For an entry re-hosted on a plan (harness.entries.rehost): the plan's connection
+    # kind ("claude_sub", "chatgpt_sub"), whose own runtime answers each request in a
+    # turn; "" otherwise.
+    rehost: str = ""
+    # Whether its entry is paused (ProxyState.hold): a new request on it waits, unsent,
+    # until the entry goes on (or the grant ends). Only entry grants are held.
+    held: bool = False
+    # Names the entry's client is given for the run's own model ({name: model}), read as
+    # that model in each request before anything else is (ProxyState.name_models): for a
+    # client that picks its provider's address by the model's name (AIDE sends any "gpt-*"
+    # to OpenAI's own), so it is given a name that keeps it on Haskap's proxy. Only the
+    # run's model can be named, so a name can never choose another. {} for most.
+    model_names: dict = field(default_factory=dict)
+
+
+# How long a request on a held grant waits before it is refused unsent (its entry stays
+# paused no longer than harness.entries.run.PAUSE_MAX_S, so this is only a backstop).
+HOLD_MAX_S = 6 * 3600.0
+HOLD_POLL_S = 0.25
 
 
 # The provider-hosted tools a request can ask for, by the name Haskap gives each: tools
@@ -208,6 +297,9 @@ class CallRecord:
     # recorded; "" when unknown. And the provider-hosted tools it asked for.
     family: str = ""
     hosted_tools: list[str] = field(default_factory=list)
+    # The web searches the provider ran for it, counted against the run's search limit
+    # (harness.entries.search_service.settle_hosted; 0 for a request that asked for none).
+    searches: int = 0
     # What an error answer was (harness.providers.limits), or None.
     failure: dict | None = None
     # When the request's bytes were written upstream (``time.monotonic``, the
@@ -240,13 +332,20 @@ def truncated(provider: str, doc) -> bool:
 # recorded on the CallRecord; the request is forwarded whatever it is.
 # Returns: "present" when the whole instructions text is in the body's strings;
 #   "altered" when only the first line of UNTRUSTED_CONTENT_DIRECTIVE is; "absent"
-#   when neither is; "" for an unknown role or a body that is not JSON.
+#   when neither is; "" for an unknown role or a body that is not JSON. Only a loop
+#   engine's role has instructions (harness.agents.prompts, read only for one); a catalog
+#   entry's or a host agent's request is not one.
 def instructions_in(role: str, body: bytes) -> str:
-    from harness.agents.prompts import UNTRUSTED_CONTENT_DIRECTIVE, system_prompt
     from harness.models import Role
 
     try:
-        told = system_prompt(Role(role))
+        known = Role(role)
+    except (ValueError, TypeError):
+        return ""
+    from harness.agents.prompts import UNTRUSTED_CONTENT_DIRECTIVE, system_prompt
+
+    try:
+        told = system_prompt(known)
         doc = json.loads(body)
     except (KeyError, ValueError, TypeError):
         return ""
@@ -295,6 +394,9 @@ class ProxyState:
             generations = credentials.generations_for(self._secrets)
         self.generations = dict(generations)
         self._grants: dict[str, Grant] = {}
+        # Each re-hosted entry grant's plan conversations, by grant id and by instructions
+        # (harness.entries.rehost), oldest first.
+        self.rehosted: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
         self.calls: list[CallRecord] = []
         self.log_path = log_path
@@ -356,7 +458,7 @@ class ProxyState:
     def mint(self, *, role: str, builder_id: str | None = None,
              call_id: str = "", adapter: str = "", auth=None,
              note: dict | None = None, entry_id: str = "", ttl: float | None = None,
-             hosted_tools: frozenset[str] | None = None) -> tuple[str, str]:
+             hosted_tools: frozenset[str] | None = None, rehost: str = "") -> tuple[str, str]:
         token = "hx-" + secrets.token_urlsafe(24)
         grant_id = "grant-" + secrets.token_hex(6)
         if entry_id and hosted_tools is None:
@@ -366,9 +468,24 @@ class ProxyState:
                 grant_id=grant_id, role=role, builder_id=builder_id, call_id=call_id,
                 adapter=adapter, auth=auth, note=note, entry_id=entry_id,
                 expires_at=(time.time() + ttl) if ttl is not None else None,
-                hosted_tools=hosted_tools,
+                hosted_tools=hosted_tools, rehost=rehost if entry_id else "",
             )
         return token, grant_id
+
+    # Gives the live grant named ``grant_id`` the names its entry's client is given for the
+    # run's model (Grant.model_names); each must name ``model`` (the run's, bare).
+    # Returns: Whether a live grant was given them.
+    # Errors: ValueError for a name that stands for another model.
+    def name_models(self, grant_id: str, names: dict[str, str], model: str) -> bool:
+        bad = sorted(n for n, m in names.items() if m != model or not n or n == model)
+        if bad:
+            raise ValueError(f"a name for the run's model must stand for {model!r}: {bad}")
+        with self._lock:
+            for g in self._grants.values():
+                if g.grant_id == grant_id and not g.revoked:
+                    g.model_names = dict(names)
+                    return True
+        return False
 
     # Moves the grant named grant_id's expiry to ttl seconds from now (an entry still
     # running). Returns: Whether a live grant was extended (False when unknown or revoked).
@@ -380,18 +497,90 @@ class ProxyState:
                     return True
         return False
 
+    # Holds (``on``) or releases the grants named ``grant_ids``: while an entry is paused,
+    # a new request on its grants waits unsent (``_wait_while_held``).
+    # Returns: How many live grants were changed.
+    def hold(self, grant_ids, on: bool) -> int:
+        n = 0
+        wanted = {g for g in grant_ids if g}
+        with self._lock:
+            for g in self._grants.values():
+                if g.grant_id in wanted and not g.revoked and g.held != on:
+                    g.held = on
+                    n += 1
+        return n
+
     # Revokes the grant named grant_id, or every grant of entry_id. A revoked grant is
     # refused from its next request on; one already sent finishes.
     # Returns: How many grants were revoked.
     def revoke(self, *, grant_id: str = "", entry_id: str = "") -> int:
-        n = 0
+        n, ended = 0, []
         with self._lock:
             for g in self._grants.values():
                 if not g.revoked and ((grant_id and g.grant_id == grant_id)
                                       or (entry_id and g.entry_id == entry_id)):
                     g.revoked = True
                     n += 1
+                    ended += [(g, c) for c in self.rehosted.pop(g.grant_id, {}).values()]
+        for g, conv in ended:
+            # Its plan sessions end with it; a turn still open is cancelled, and the tokens
+            # its runtime reports are recorded on the grant (a client that ended on a tool
+            # call never saw the answer carrying them).
+            usage = conv.close(wait=REHOST_SETTLE_SECONDS)
+            if usage:
+                from harness.entries import rehost
+
+                route = rehost.PLANS.get(conv.connection, ("", ""))[0]
+                a = providers.adapter(route)
+                self.record(CallRecord(
+                    grant_id=g.grant_id, role=g.role, builder_id=g.builder_id,
+                    provider=route, route=REHOST_TURN_END, status=200,
+                    call_id=g.call_id, request_id="req-" + secrets.token_hex(6),
+                    model=f"{a.serves}/{conv.model}" if a is not None and conv.model else "",
+                    usage={"prompt": usage["prompt"], "cache_read": 0, "cache_write": 0,
+                           "output": usage["output"]},
+                    tokens=usage["prompt"] + usage["output"], billing="subscription",
+                    reason="the plan turn's tokens, reported when the entry ended"))
         return n
+
+    # Revokes the grant named grant_id (as revoke does) and says what it carried.
+    # Returns: {"grant_id", "role", "entry_id", "requests", "expired"}: its public name and
+    #   attribution; how many requests the proxy recorded on it by then (its proxy.jsonl
+    #   rows, leaving out requests refused because it had already ended and the accounting
+    #   row of a re-hosted plan turn, REHOST_TURN_END); and whether it had already expired
+    #   (its keep-alive lapsed) when it was revoked. None for a grant this proxy never minted
+    #   or one already revoked.
+    def revoke_grant(self, grant_id: str) -> dict | None:
+        with self._lock:
+            g = next((g for g in self._grants.values() if g.grant_id == grant_id), None)
+            if g is None or g.revoked:
+                return None
+            expired = self.refusal_of(g) == "grant expired"
+        if not self.revoke(grant_id=grant_id):
+            return None
+        with self._lock:
+            n = sum(1 for c in self.calls if c.grant_id == grant_id
+                    and c.route != REHOST_TURN_END and c.reason not in ENDED_REFUSALS)
+        return {"grant_id": g.grant_id, "role": g.role, "entry_id": g.entry_id,
+                "requests": n, "expired": expired}
+
+    # Returns: The re-hosted conversation of ``grant`` for request ``req``'s instructions
+    #   (harness.entries.rehost.Request), made on its first request on the model its client
+    #   asks for; past rehost.MAX_CONVERSATIONS for the grant, its oldest ends.
+    def conversation(self, grant: Grant, req):
+        from harness.entries import rehost
+
+        ended = None
+        with self._lock:
+            convs = self.rehosted.setdefault(grant.grant_id, {})
+            conv = convs.get(req.key)
+            if conv is None:
+                conv = convs[req.key] = rehost.Conversation(grant.rehost, req.model)
+                if len(convs) > rehost.MAX_CONVERSATIONS:
+                    ended = convs.pop(next(iter(convs)))
+        if ended is not None:
+            ended.close()
+        return conv
 
     # Returns: Why ``grant`` is no longer accepted ("grant revoked", "grant expired"), or
     #   "" while it is.
@@ -486,8 +675,10 @@ class ProxyState:
             return self._grants.get(token)
 
     # Returns: The key this proxy holds for the provider route (by the adapter's key
-    #   variable, else KEY_ENV), or None.
+    #   variable, else KEY_ENV), or None; for a relayed plan (PLAN_RELAY) its current token.
     def upstream_key(self, provider: str) -> str | None:
+        if provider in PLAN_RELAY:
+            return plan_token(provider)
         a = providers.adapter(provider)
         return self._secrets.get(a.env if a is not None and a.env else KEY_ENV.get(provider, ""))
 
@@ -623,6 +814,21 @@ def one_output_per_call(doc: Any) -> bool:
     return changed
 
 
+# Returns: ``body`` with its model read as the run's when it names it by one of the names
+#   ``grant``'s entry was given for it (Grant.model_names); ``body`` unchanged otherwise.
+def _named_model(grant: Grant, body: bytes) -> bytes:
+    if not grant.model_names or not body:
+        return body
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return body
+    if not isinstance(doc, dict) or doc.get("model") not in grant.model_names:
+        return body
+    doc["model"] = grant.model_names[doc["model"]]
+    return json.dumps(doc).encode()
+
+
 # Returns: Total tokens in a provider response, cached prompt tokens included
 #   (wire.total_tokens), comparable to the SDK's count on the span; 0 when the body is
 #   not JSON.
@@ -738,9 +944,95 @@ class _Handler(BaseHTTPRequestHandler):
     # Records call with status and reason, then answers the client with that status and a
     # JSON error. The record is written first; a client that has gone is told nothing
     # (OSError ignored).
+    # Answers a re-hosted entry's request with one turn of its plan conversation
+    # (harness.entries.rehost): checked like any request first (provider-hosted tools the
+    # entry is not allowed, the run's request limit, the call's request bound), counted as
+    # plan usage, recorded with the turn's tokens. Nothing is sent to a provider by this
+    # proxy: the plan's own runtime makes the request.
+    def _rehost(self, a, grant: Grant, call: CallRecord) -> None:
+        from harness.entries import rehost
+        from harness.subscription import request_limit
+        from harness.subscription.broker import PlanSessionError
+
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        try:
+            doc = json.loads(body or b"{}")
+        except ValueError:
+            doc = None
+        if not isinstance(doc, dict):
+            return self._reject(400, "the request is not a JSON object", call)
+        if grant.model_names and doc.get("model") in grant.model_names:
+            doc["model"] = grant.model_names[doc["model"]]
+            body = json.dumps(doc).encode()
+        protocol = rehost.PATHS[self.path.split("?", 1)[0]]
+        call.hosted_tools = hosted_tools_in(protocol, body)
+        barred = [t for t in call.hosted_tools if t not in (grant.hosted_tools or frozenset())]
+        if not barred and "web_search" in call.hosted_tools:
+            barred = [("web_search (a provider's own web search does not reach a plan's own "
+                       "client; this entry's searches go through Haskap's search service)")]
+        if barred:
+            return self._reject(400, "provider-hosted tools are not allowed for this entry: "
+                                     + ", ".join(barred), call)
+        try:
+            req = rehost.parse(protocol, doc)
+        except rehost.RehostError as exc:
+            return self._reject(exc.status, str(exc), call)
+        call.billing = "subscription"
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        call.model = f"{a.serves}/{req.model}" if req.model else ""
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        n, bound = self.state.count_subscription_request(grant.call_id)
+        if bound is not None and n > bound:
+            request_limit.untake(call.request_id)
+            return self._reject(400, f"this call reached its bound of {bound} requests on "
+                                     f"{a.name}; not sent", call)
+        conv = self.state.conversation(grant, req)
+        try:
+            with conv.lock:
+                turn = conv.answer(req)
+        except rehost.RehostError as exc:
+            return self._reject(exc.status, str(exc), call)
+        except PlanSessionError as exc:
+            return self._reject(502, f"the plan session did not start: {exc}", call)
+        answer, out, kind = rehost.encode(req, turn)
+        call.status = 200
+        call.answered_model = str(answer.get("model") or "")
+        call.usage = {"prompt": turn.prompt, "cache_read": 0, "cache_write": 0,
+                      "output": turn.output}
+        call.tokens = turn.prompt + turn.output
+        self.state.record(call)
+        with contextlib.suppress(OSError):
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    # Waits while ``grant`` is held (its entry paused), at most HOLD_MAX_S.
+    # Returns: Why the request is refused after all ("" when it may go on).
+    def _wait_while_held(self, grant: Grant) -> str:
+        deadline = time.monotonic() + HOLD_MAX_S
+        while grant.held:
+            why = self.state.refusal_of(grant)
+            if why:
+                return why
+            if time.monotonic() >= deadline:
+                return "the entry stayed paused too long"
+            time.sleep(HOLD_POLL_S)
+        return self.state.refusal_of(grant)
+
     def _reject(self, status: int, reason: str, call: CallRecord) -> None:
         call.status = status
         call.reason = reason
+        if getattr(self, "_hosted_search", None):
+            # Searches taken for it: given back when it was refused unsent.
+            from harness.entries import search_service
+
+            search_service.settle_hosted(self.state, self._hosted_search, call, None)
         self.state.record(call)
         payload = json.dumps({"error": {"message": reason}}).encode()
         # Recorded first: a client that has gone (its call ended) is told nothing.
@@ -758,6 +1050,8 @@ class _Handler(BaseHTTPRequestHandler):
         # end it and wait for its record (``ProxyState.cut_upstream``).
         self.state.busy(True)
         self._held_tokens = ""
+        # The run's searches a provider-hosted web search took (search_service.admit_hosted).
+        self._hosted_search = None
         try:
             self._post()
         finally:
@@ -769,6 +1063,27 @@ class _Handler(BaseHTTPRequestHandler):
 
                 with contextlib.suppress(Exception):   # the hold never ends the handler
                     request_limit.release_tokens(self._held_tokens)
+            self.state.busy(False)
+
+    # A media job's poll and result (GET) and fal's cancel (PUT), and media downloads:
+    # answered by harness.runtime.media_proxy for a media grant, with this thread marked
+    # busy until recorded; any other GET or PUT gets the 501 it always got, unrecorded.
+    def do_GET(self) -> None:
+        self._media("GET")
+
+    def do_PUT(self) -> None:
+        self._media("PUT")
+
+    def _media(self, method: str) -> None:
+        from harness.runtime import media_proxy
+
+        if not media_proxy.claims(self):
+            self.send_error(501, f"Unsupported method ({method!r})")
+            return
+        self.state.busy(True)
+        try:
+            media_proxy.handle(self, method)
+        finally:
             self.state.busy(False)
 
     # Handles one model request end to end.
@@ -791,12 +1106,25 @@ class _Handler(BaseHTTPRequestHandler):
     # Returns: None.
     # Errors: Any other exception from a dependency ends the handler without a record.
     def _post(self) -> None:
+        from harness.entries import search_service
+        from harness.runtime import media_proxy
+
+        if search_service.claims(self):
+            # A web search on an entry's search grant: Haskap's search service, counted
+            # against the run's search limit (harness.entries.search_service).
+            return search_service.handle(self)
+        if media_proxy.claims(self):
+            # A media request (images, video, voice, music) on a media grant: priced,
+            # reserved, sent and charged by harness.runtime.media_proxy.
+            return media_proxy.handle(self, "POST")
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
         route = self.path.split("?", 1)[0]
         if grant is not None and grant.adapter:
             a = providers.adapter(grant.adapter)
-            provider = a.id if a is not None and a.protocol_for(route) else None
+            provider = (a.id if a is not None and (
+                a.protocol_for(route) or relayed_protocol(grant, route)
+                or (grant.rehost and route in _rehost_paths())) else None)
         else:
             a = None
             provider = classify_route(self.path)
@@ -815,6 +1143,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._reject(403, f"route not permitted: {call.route}", call)
             return self._reject(403, "no valid grant presented", call)
         refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            # Its entry is paused: the request waits here, unsent, until it goes on.
+            refusal = self._wait_while_held(grant)
         if refusal:
             # A catalog entry's grant after the entry finished, or past its expiry:
             # refused unread and unsent.
@@ -823,7 +1154,8 @@ class _Handler(BaseHTTPRequestHandler):
             # An unrecognised route, or one its adapter does not speak: the
             # case this refuses on purpose.
             return self._reject(403, f"route not permitted: {call.route}", call)
-        protocol = a.protocol_for(route) or wire.protocol_of(provider)
+        protocol = (a.protocol_for(route) or relayed_protocol(grant, route)
+                    or wire.protocol_of(provider))
         # The one dispatch decision (harness.runtime.dispatch_gate), with the
         # connection as it is now (never a copy): a connection no longer
         # supported, restricted by the provider's rules, turned off or
@@ -836,8 +1168,11 @@ class _Handler(BaseHTTPRequestHandler):
         from harness.runtime import dispatch_gate, switchgate
 
         try:
-            decision = dispatch_gate.decide(a.id, purpose=dispatch_gate.MODEL, auth=grant.auth,
-                                            mode="client")
+            # Sent by the plan's own runtime (a relayed or re-hosted entry's request), or by
+            # a model client through this proxy.
+            decision = dispatch_gate.decide(
+                a.id, purpose=dispatch_gate.MODEL, auth=grant.auth,
+                mode="runtime" if grant.rehost or relayed_protocol(grant, route) else "client")
         except switchgate.Unknown as exc:
             self.state.note_failure(grant.call_id, limits.classify_http(provider, 503, None))
             return self._reject(503, f"{exc}; not sent", call)
@@ -851,13 +1186,32 @@ class _Handler(BaseHTTPRequestHandler):
             # next run, or this run resumed by the person: a new run).
             return self._turned_off(a, grant, call, switchgate.DISCONNECTED)
 
+        if grant.rehost and grant.rehost in _rehost_plans():
+            return self._rehost(a, grant, call)
         key = self.state.upstream_key(provider)
-        if not key:
+        if provider == LOCAL:
+            # A local model's server: its address from Settings, a key only when one is saved.
+            from harness.providers import local_models
+
+            if not local_models.base_url():
+                return self._reject(502, "the local model server is not set up (Settings, "
+                                         "Model providers); not sent", call)
+            key = key or ""
+        elif not key:
             return self._reject(502, f"no upstream key for {provider}", call)
 
         length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length else b""
+        body = _named_model(grant, self.rfile.read(length) if length else b"")
         call.instructions = instructions_in(grant.role, body)
+        # An entry whose client speaks another protocol than the connection (Codex's
+        # Responses API or Claude Code's Messages on OpenRouter): its request is read in
+        # its own protocol (and checked for hosted tools so), then sent as Chat Completions
+        # through this same path, and the answer translated back (harness.entries.rehost).
+        translated = None
+        if grant.rehost:
+            from harness.entries import rehost
+
+            protocol = rehost.PATHS[route]
         if grant.hosted_tools is not None:
             # A catalog entry's request: tools the provider would run itself (its web
             # search, code execution...) are invisible to the sandbox and the network
@@ -868,6 +1222,23 @@ class _Handler(BaseHTTPRequestHandler):
             if barred:
                 return self._reject(400, "provider-hosted tools are not allowed for this "
                                          "entry: " + ", ".join(barred), call)
+            if "web_search" in call.hosted_tools:
+                # Its manifest allows the provider's own web search: capped at what is left
+                # of the run's searches, and counted from the answer.
+                from harness.entries import search_service
+
+                body, self._hosted_search, why = search_service.admit_hosted(
+                    self.state, grant, protocol, provider, body)
+                if why:
+                    return self._reject(400, why, call)
+        if grant.rehost:
+            try:
+                doc = json.loads(body or b"{}")
+                translated = rehost.parse(protocol, doc if isinstance(doc, dict) else {})
+            except (ValueError, rehost.RehostError) as exc:
+                return self._reject(400, f"the request could not be read: {exc}", call)
+            body = json.dumps(rehost.to_chat(translated, doc)).encode()
+            protocol, self.path = wire.OPENAI_CHAT, "/chat/completions"
         if protocol == wire.OPENAI_RESPONSES:
             body = _documented_tool_outputs(body)
         stream, body = _stream_request(protocol, body, not a.reports_stream_usage, a.tool_stream)
@@ -888,6 +1259,8 @@ class _Handler(BaseHTTPRequestHandler):
             request_limit.untake(call.request_id)
             return self._reject(400, refusal, call)
         _dispatched.at = None
+        if self._hosted_search:
+            self._hosted_search["sent"] = True
         try:
             status, out, headers = self._forward(provider, key, body, stream=stream,
                                                  auth=grant.auth)
@@ -896,6 +1269,8 @@ class _Handler(BaseHTTPRequestHandler):
             # Turned off after the check above, before a byte was written: not
             # sent, so what was reserved for it is released at nothing, and so is
             # its request-limit slot.
+            if self._hosted_search:
+                self._hosted_search["sent"] = False
             request_limit.untake(call.request_id)
             if self.state.ledger is not None and not subscription:
                 self.state.ledger.request_done(grant.call_id, call.request_id, 0.0)
@@ -923,8 +1298,17 @@ class _Handler(BaseHTTPRequestHandler):
         if not isinstance(out, bytes):
             return self._relay(out, answer)
         self._account(answer, status, out, headers)
+        kind = "application/json"
+        if translated is not None and status == 200:
+            try:
+                _doc, out, kind = rehost.encode(translated,
+                                                rehost.from_chat(translated, json.loads(out)))
+            except (ValueError, AttributeError, TypeError):
+                out = json.dumps({"error": {"message": "the provider's answer could not be "
+                                                       "translated"}}).encode()
+                status = 502
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(out)))
         wait = (headers.get("Retry-After") if status >= 400 and a is not None
                 and a.forwards_retry_after and headers is not None else None)
@@ -950,7 +1334,7 @@ class _Handler(BaseHTTPRequestHandler):
     #   notes the call's failure as the connection's (chain.turned_off_failure); records the
     #   call.
     def _turned_off(self, a, grant: Grant, call: CallRecord, state: str = "off") -> None:
-        from harness.agents import chain as chain_mod
+        from harness.providers import chain as chain_mod
         from harness.runtime import switchgate
 
         gone = state == switchgate.DISCONNECTED
@@ -977,6 +1361,12 @@ class _Handler(BaseHTTPRequestHandler):
         call, grant = answer.call, answer.grant
         call.status = status
         call.tokens = _extract_usage(out)
+        if getattr(self, "_hosted_search", None):
+            # The provider's own searches: what the answer reports is counted (and charged
+            # below on an API key), the rest given back to the run.
+            from harness.entries import search_service
+
+            search_service.settle_hosted(self.state, self._hosted_search, call, out)
         try:
             doc = json.loads(out)
         except (ValueError, TypeError):
@@ -997,7 +1387,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._reconcile_subscription(answer.protocol, out, call)
         else:
             self._reconcile(answer.provider, grant, out, answer.price, call)
-        from harness.agents import output_allowance
+        from harness.runtime import output_allowance
 
         output_allowance.answered(grant.grant_id, call)
         # Its input and output tokens in the run's ledger (the input
@@ -1194,6 +1584,10 @@ class _Handler(BaseHTTPRequestHandler):
             # a bare name that another provider's model could also have.
             ref = size.model if size.model.startswith(a.serves + "/") else f"{a.serves}/{size.model}"
             price = (snap.models.get(ref) if snap is not None else prices.price_of(ref))
+            if price is None and a.id == LOCAL:
+                # The person's own server bills nobody: $0 a token, and still every request
+                # counted and held to the run's limits.
+                price = prices.OWN_SERVER
             full = ref
         else:
             price = snap.price(size.model, provider) if snap is not None else prices.price_of(
@@ -1219,7 +1613,7 @@ class _Handler(BaseHTTPRequestHandler):
             requested = min(requested, owner)
         # A call with its own output allowance (harness.agents.output_allowance):
         # no more than one answer's limit and than what is left of it.
-        from harness.agents import output_allowance
+        from harness.runtime import output_allowance
 
         allowance = output_allowance.of_grant(grant.grant_id)
         if allowance is not None:
@@ -1242,9 +1636,13 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = (f"this request asks for {', '.join(size.unmodelled)}, which the run's price "
                        "table does not model, so its cost cannot be bounded; not sent")
         elif ledger is not None:
+            hosted = getattr(self, "_hosted_search", None) or {}
             limit, reserved, refusal, waited = ledger.reserve_request(
                 call_id=grant.call_id, request_id=call.request_id,
-                input_usd=size.bound_tokens * rate_in, output_rate=rate_out,
+                # The provider's own searches it may start, at their pinned price.
+                input_usd=size.bound_tokens * rate_in
+                + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0),
+                output_rate=rate_out,
                 requested=requested, minimum=prices.MIN_OUTPUT)
         self.state.record_sent({
             "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
@@ -1387,6 +1785,10 @@ class _Handler(BaseHTTPRequestHandler):
                           "cache_write": usage.cache_write + usage.cache_write_1h,
                           "output": usage.output}
             cost = price.cost(usage) if price is not None else 0.0
+            hosted = getattr(self, "_hosted_search", None)
+            if hosted:
+                # The provider's own searches, at their pinned price (search_service).
+                cost += call.searches * float(hosted.get("price") or 0.0)
             call.calculated_usd = round(cost, 6)
             call.exceeded = bool(call.reserved_usd is not None and cost > call.reserved_usd + 1e-9)
         call.usage_unknown = cost is None
@@ -1434,7 +1836,12 @@ class _Handler(BaseHTTPRequestHandler):
         if region and not official:
             return 403, json.dumps({"error": {"message": f"no endpoint for the region {region!r} "
                                                          "saved with this key; not sent"}}).encode(), None
-        base = UPSTREAM.get(slot) or official
+        base = UPSTREAM.get(slot) or official or plan_base(provider)
+        if not base and provider == LOCAL:
+            # The person's own server, at the address saved in Settings (read now).
+            from harness.providers import local_models
+
+            base = local_models.base_url()
         if local_only() and not is_loopback(base):
             # A local-only process (the demo, isolated development state)
             # whose provider stand-in is named by the loopback-only endpoint
@@ -1495,11 +1902,14 @@ class _Handler(BaseHTTPRequestHandler):
             return exc.code, exc.read(), exc.headers
         except egress_guard.LocalOnlyRefused as exc:
             return 403, json.dumps({"error": {"message": str(exc.reason)}}).encode(), None
-        if stream and resp.status == 200 and "text/event-stream" in (
-                resp.headers.get("Content-Type") or ""):
+        kind = resp.headers.get("Content-Type") or ""
+        if stream and resp.status == 200 and ("text/event-stream" in kind or not kind):
             # Open, for ``_relay`` to pass on as it arrives. An error, or an
             # answer that came back whole although a stream was asked for, is
-            # read whole like any other.
+            # read whole like any other. A streamed answer that names no type
+            # (OpenAI's on a ChatGPT plan, observed 2026-11-14) is still the
+            # stream asked for: read as one, so its usage is counted, and
+            # anything in it that is not an event ends it as garbled.
             return resp.status, resp, resp.headers
         with resp:
             return resp.status, resp.read(), resp.headers

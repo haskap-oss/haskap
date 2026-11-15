@@ -1,0 +1,95 @@
+# adapters/duckdb_adapter/manifest.yaml
+# Purpose: DuckDB ("Ask my data with SQL"): duckdb/duckdb, run as itself from its project's
+#   own release build of v2.0.0, offline. It calls no model.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/duckdb_adapter/runner.py, tests/entries/test_duckdb_adapter.py.
+#
+# The build is one program (its CSV, Parquet and JSON readers built in), checked against the
+# sha256 GitHub records for the release asset; its licence and README at the same commit are
+# in upstream/duckdb. It reads the data read-only and writes only its result; it installs and
+# loads no extension, and its jail has no network.
+schema: 1
+id: duckdb
+name: DuckDB
+summary: >-
+  Runs your SQL over your data files (CSV, Parquet, JSON) in an in-memory database and
+  writes the result as a table. No model.
+outcome: Ask my data with SQL
+kind: own-client
+upstream:
+  repo: https://github.com/duckdb/duckdb
+  # A lightweight tag: the commit itself.
+  commit: d54cbbe3df17e8e5ce68312f483b4155836112aa
+  tag: v2.0.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Stichting DuckDB Foundation
+source:
+  path: upstream/duckdb
+install:
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/duckdb/duckdb/releases/download/v2.0.0/duckdb-cli-linux-amd64.tar.gz
+      sha256: c6507206baf7793c6013dbd82368469a45f20dc0e17a6f92f204602f652ed2bc
+      unpack: tar.gz
+      size: 24424037
+    linux-arm64:
+      url: https://github.com/duckdb/duckdb/releases/download/v2.0.0/duckdb-cli-linux-arm64.tar.gz
+      sha256: 859e1875d2a9515fbb4bf8871061437a14af82320da68c753f094c4b776348fe
+      unpack: tar.gz
+      size: 22306407
+    darwin-arm64:
+      url: https://github.com/duckdb/duckdb/releases/download/v2.0.0/duckdb-cli-osx-arm64.tar.gz
+      sha256: 188a36fe8883ef52e69165a0cbb6031ef679c8e6c448a1ce22951964149b7f96
+      unpack: tar.gz
+      size: 19169633
+  program: duckdb
+entry_points:
+  - id: query
+    summary: >-
+      Runs the SQL the task holds over the data files (the data input, else the working
+      copy), and writes its last statement's rows as result.csv.
+    argv: [duckdb]
+    inputs:
+      # The SQL, such as: SELECT region, sum(amount) FROM 'sales.csv' GROUP BY region;
+      - {name: task, kind: task}
+      # A folder (or a file in it) of CSV, Parquet or JSON files; without it, the working copy.
+      - {name: data, kind: files, required: false}
+    outputs:
+      - {name: result, kind: data, glob: result.csv}
+    timeout_s: 1800
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the data read-only and writes only its result; calls no model, installs no extension, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_duckdb_adapter.py]

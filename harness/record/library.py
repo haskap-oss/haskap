@@ -36,7 +36,7 @@ def _item(path: Path, *, name: str, kind: str, use: dict, sha256: str = "",
           date: str = "") -> dict:
     if not _regular(path):
         return {}
-    from harness.decide.attachments import file_type
+    from harness.documents.attachments import file_type
 
     with path.open("rb") as source:
         head = source.read(65536)

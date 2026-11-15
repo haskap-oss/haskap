@@ -1,0 +1,106 @@
+# adapters/auto_editor_adapter/manifest.yaml
+# Purpose: auto-editor ("Cut the silence out of a video"): WyattBlue/auto-editor, run as
+#   itself from its project's own release build of 31.9.0, offline. It calls no model.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/auto_editor_adapter/runner.py, tests/entries/test_auto_editor_adapter.py.
+#
+# The build is one program (Nim, with its media libraries built in), checked against the
+# sha256 GitHub records for the release asset; its source at the same commit, with its own
+# skills, is kept in upstream/auto-editor. It reads one video given to it, read-only, and
+# writes the edited video to its outputs folder. Its jail has no network: a URL given as
+# its input (which it would download) cannot be reached.
+schema: 1
+id: auto-editor
+name: auto-editor
+summary: >-
+  Cuts the silence and dead air out of a video by its audio loudness (or its motion), with
+  some padding kept around what stays, and writes the edited video. No model.
+outcome: Cut the silence out of a video
+kind: own-client
+upstream:
+  repo: https://github.com/WyattBlue/auto-editor
+  # A lightweight tag: the commit itself.
+  commit: 1fb5d4939ee2632674d2de117a434622443a0acb
+  tag: "31.9.0"
+  licence: Unlicense
+  licence_files: [LICENSE]
+  authors: WyattBlue and the auto-editor contributors
+source:
+  path: upstream/auto-editor
+install:
+  method: release
+  # The project's own builds, each sha256 equal to the digest GitHub records for the release
+  # asset (2026-11-13); one program each, kept as it is.
+  release:
+    linux-x64:
+      url: https://github.com/WyattBlue/auto-editor/releases/download/31.9.0/auto-editor-linux-x86_64
+      sha256: 5a921b1396ebf72e27d4bec106894782b739b30a908bd195d63a42e80524548e
+      unpack: file
+      to: auto-editor
+      size: 48446488
+    linux-arm64:
+      url: https://github.com/WyattBlue/auto-editor/releases/download/31.9.0/auto-editor-linux-aarch64
+      sha256: e317ee25ba0b1ddf6dbfdbbddde1551eafd314ab9060e1dd60de93fd335fd5a7
+      unpack: file
+      to: auto-editor
+      size: 32011208
+    darwin-arm64:
+      url: https://github.com/WyattBlue/auto-editor/releases/download/31.9.0/auto-editor-macos-arm64
+      sha256: 84823f8132a40d1ad072cfaabe432d2a35d1ad022421d7436c51a24bac9e86a5
+      unpack: file
+      to: auto-editor
+      size: 28467752
+  program: auto-editor
+entry_points:
+  - id: cut-silence
+    summary: >-
+      Cuts the silent parts out of the one video given (by default where its audio is
+      quieter than 4%, keeping 0.2 s around what stays) and writes it as edited.mp4.
+    argv: [auto-editor]
+    inputs:
+      # Optional settings, one per line: margin: (padding kept, such as 0.3sec or
+      # 0.2s,1sec), edit: (what counts as active, such as audio:-19dB or motion:0.02),
+      # silent-speed: (speed the quiet parts up instead of cutting them, such as 4).
+      - {name: task, kind: task, required: false}
+      # The video (MP4, MOV, MKV or WebM), or a folder holding exactly one; without it, the
+      # one video in its workspace.
+      - {name: media, kind: files, required: false}
+    outputs:
+      - {name: video, kind: video, glob: edited.mp4}
+    timeout_s: 3600
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  # On a saved machine its installation is shipped and kept by digest, and it runs in the
+  # same jail there (harness.entries.remote).
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads one video read-only and writes only the edited copy; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_auto_editor_adapter.py]

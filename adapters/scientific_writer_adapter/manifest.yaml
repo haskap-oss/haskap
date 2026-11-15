@@ -1,0 +1,105 @@
+# adapters/scientific_writer_adapter/manifest.yaml
+# Scientific Writer: K-Dense's claude-scientific-writer skills for writing papers, grant
+# proposals and literature reviews (a part of the repository: the skills that work offline),
+# run on a host agent.
+# A skill pack (harness.entries.packs): its skills, unmodified at the pinned release in
+# upstream/scientific-writer, are offered read-only to a host agent entry, which does the work
+# under the host's adapter and Haskap's controls. It installs nothing; its connections are its
+# hosts'.
+#
+# Imported in part (scripts/upstream_import.py --keep): 8 skill folders and the licence,
+# 1.2 MB of a 27 MB repository. Offered: 7 of them. scholar-evaluation is kept but not
+# offered: its SKILL.md has no front matter naming it, so a host could not be told when to use
+# it. Not imported: the skills that need a key or the network (research-lookup through
+# Perplexity, generate-image and scientific-schematics through OpenRouter,
+# citation-management, markitdown, paper-2-web), those that need LaTeX or python-pptx
+# (latex-posters, scientific-slides), the medical ones (clinical-decision-support,
+# clinical-reports, treatment-plans) and its document-skills folder.
+schema: 1
+id: scientific-writer
+name: Scientific Writer
+summary: >-
+  Writes scientific papers, grant proposals and literature reviews in full prose, with
+  IMRAD structure, reporting guidelines, venue formatting, hypotheses, critical review and
+  peer review.
+outcome: Write a paper, a grant or a survey
+kind: skill-pack
+upstream:
+  repo: https://github.com/K-Dense-AI/claude-scientific-writer
+  commit: a2cbb1cc004014493dfe3dcd043f8f3a18134f86
+  tag: v2.9.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: K-Dense Inc.
+source:
+  path: upstream/scientific-writer
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - name: scientific-writing
+      path: skills/scientific-writing
+      risk: R0
+      note: >-
+        It asks for research-lookup to find sources, which is not offered: it writes from the
+        sources in the working copy and the task.
+    - {name: research-grants, path: skills/research-grants, risk: R0}
+    - name: literature-review
+      path: skills/literature-review
+      risk: R1
+      note: >-
+        Its database search and citation lookups need the network, which the sandbox does not
+        have: a review is written from the sources given.
+    - name: venue-templates
+      path: skills/venue-templates
+      risk: R1
+      note: Its standard-library template scripts run; compiling LaTeX does not (no TeX here).
+    - {name: peer-review, path: skills/peer-review, risk: R0}
+    - {name: scientific-critical-thinking, path: skills/scientific-critical-thinking, risk: R0}
+    - {name: hypothesis-generation, path: skills/hypothesis-generation, risk: R0}
+entry_points:
+  - id: write
+    summary: Writes or revises a paper, a grant proposal or a literature review in the working copy, following the pack's skills.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Two skills run the standard-library Python scripts they bundle; each command is checked first.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_scientific_writer.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: write, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 2,
+     measured: "Claude Code's own count of its turns: 2 host runs (load the writing skill, write an 80-word abstract), 2026-11-15"}
+  - {entry_point: write, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

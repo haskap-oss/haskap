@@ -462,7 +462,7 @@ def hosts() -> list[str]:
 #   when it is public. Text that is not an IP address is refused too. Delegates to
 #   harness.research.fetch.address_refusal.
 def address_refusal(address: str) -> str:
-    from harness.research.fetch import address_refusal as why
+    from harness.providers.search.fetch import address_refusal as why
 
     return why(address)
 

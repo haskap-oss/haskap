@@ -3,6 +3,9 @@
 #   Planner's turn runs.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
+# The message goes to the Task Planner (harness.haskap_agents), whose conversation the composer
+# is the chat box of; its client is the stand-in of tests/support/planner_standin.py, which
+# holds a turn while the test says and ends it as interrupted when Stop cancels it.
 # Through the real page on the stand-ins (tests/support/standin.py) at desktop size
 # (1440x900); the working and stopped states are also drawn at phone size and must fit
 # (tests/support/phone_layout.py).
@@ -25,10 +28,9 @@ import time
 
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
-from tests.support import phone_layout
+from tests.support import phone_layout, planner_standin
 from tests.support.shots import shots_folder
 from tests.ui.test_ui_conversation import TYPE, _signed_in
 
@@ -144,38 +146,41 @@ def _shot(page, name: str, selector: str | None = None, pad: int = 10) -> None:
         page.call("Page.captureScreenshot", clip=clip)["result"]["data"]))
 
 
-# Wraps the UI state's stop_turn so each stop request is recorded and held at `gate`
-# before the real stop runs, so the stopping state can be inspected.
-# Returns: (calls, gate): the list of session ids received and the threading.Event that
+# Wraps the Task Planner's Stop (harness.haskap_agents.conversation.request_stop) so each stop
+# request is recorded and held at `gate` before the real stop runs, so the stopping state can be
+# inspected.
+# Returns: (calls, gate): the list of conversation ids received and the threading.Event that
 # releases them.
 def _counted_stop(journey, monkeypatch):
-    state = journey["state"]
-    real, calls, gate = state.stop_turn, [], threading.Event()
+    from harness.haskap_agents import conversation
 
-    # Stand-in stop_turn that records the session id, waits for the gate (60 s at most),
-    # then stops the turn.
-    def counted(sid):
-        calls.append(sid)
+    real, calls, gate = conversation.request_stop, [], threading.Event()
+
+    # Stand-in request_stop that records the conversation id, waits for the gate (60 s at
+    # most), then stops the turn.
+    def counted(cid, **kw):
+        calls.append(cid)
         gate.wait(60)
-        return real(sid)
+        return real(cid, **kw)
 
-    monkeypatch.setattr(state, "stop_turn", counted)
+    monkeypatch.setattr(conversation, "request_stop", counted)
     return calls, gate
 
 
-# Returns the UI's session view for session `sid`, loaded from the tickets folder.
-def _view(journey, sid):
-    state = journey["state"]
-    return state.session_view(spec_session.load(state.tickets_root, sid))
+# Returns the Task Planner conversation `cid` as the server has it.
+def _view(journey, cid):
+    from harness.haskap_agents import planner
+
+    return planner.get(cid)
 
 
-# Waits until the running turn shows it is reading src/paginate.py and the control is in
+# Waits until the Task Planner's conversation is open with its turn running and the control is in
 # stop mode.
 # Returns: the CONTROL reading of the control at that moment.
 def _working(page):
-    page.js("const W = () => document.querySelector('.working-turn');"
-            " await until(() => W() && W().textContent.includes('Read src/paginate.py'), 30000);"
-            " await until(() => document.getElementById('send').dataset.mode === 'stop', 10000); return 1")
+    page.js("await until(() => location.hash.startsWith('#planner/planner-'), 30000);"
+            " await until(() => document.querySelector('[data-part=np-messages]'), 30000);"
+            " await until(() => document.getElementById('send').dataset.mode === 'stop', 30000); return 1")
     return page.js(CONTROL)
 
 
@@ -190,6 +195,7 @@ def test_stop_is_the_composer_s_control_while_the_planner_works_and_is_sent_once
     from tests.support.browser import Page
 
     calls, gate = _counted_stop(journey, monkeypatch)
+    planner = planner_standin.install(monkeypatch)
     page = Page(tmp_path / "chrome", *SIZES[size])
     try:
         _signed_in(page, journey)
@@ -199,12 +205,11 @@ def test_stop_is_the_composer_s_control_while_the_planner_works_and_is_sent_once
         _shot(page, f"stop-1-idle-composer-{size}-standin.png", "#composer .box")
         # Sent from the focused control by keyboard (Enter): focus stays on it
         # as it becomes Stop; the turn holds after reading a file.
-        journey["spec_hold"].write_text("hold")
+        planner.holding.set()
         page.js("document.getElementById('send').focus(); return 1")
         _key(page, "Enter")
-        page.js("await until(() => location.hash.startsWith('#session/'), 10000); return 1")
-        sid = page.js("return location.hash.split('/')[1]")
         working = _working(page)
+        sid = page.js("return location.hash.split('/')[1]")
         boxes = page.js(BOXES)
         # Reduced motion: the disc is still.
         _media(page, prefers_reduced_motion="reduce")
@@ -250,24 +255,25 @@ def test_stop_is_the_composer_s_control_while_the_planner_works_and_is_sent_once
         stopped = {**page.js(CONTROL), **page.js("""return {
             box: document.getElementById('input').value,
             files: [...document.querySelectorAll('#files [data-part=attachment] .fname')].map(f => f.textContent),
-            mine: [...document.querySelectorAll('[data-part=message][data-who=person] .txt')].map(x => x.textContent),
+            mine: [...document.querySelectorAll('[data-part=np-messages] .np-msg[data-who=person]')]
+              .map(x => x.querySelector('.np-who').nextSibling.textContent.trim()),
             turn: document.getElementById('failed-turn').dataset.state,
             said: document.getElementById('failed-turn').innerText}""")}
         _shot(page, f"stop-4-stopped-composer-{size}-standin.png", "#composer .box")
         phone_layout.at_phone(page, "a stopped turn", ("#send", "#retry-turn"), restore=SIZES[size])
-        turn = _view(journey, sid)["turn"]
+        turn = _view(journey, sid)["stop"]
         # Tried again, and this time it answers: the arrow comes back.
         page.js("document.getElementById('retry-turn').click();"
                 " await until(() => document.getElementById('send').dataset.mode === 'stop', 30000); return 1")
-        journey["spec_hold"].unlink()
-        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 60000);"
+        planner.holding.clear()
+        page.js("await until(() => document.querySelector('[data-part=np-messages] .np-msg[data-who=planner]'), 60000);"
                 " await until(() => document.getElementById('send').dataset.mode === 'send', 30000); return 1")
         completed = page.js(CONTROL)
         assert not page.errors, page.errors
     finally:
         gate.set()
+        planner.holding.clear()
         page.close()
-        journey["spec_hold"].unlink(missing_ok=True)
     assert idle == {**idle, "mode": "send", "name": "Send", "disabled": False, "arrow": True,
                     "stop": False, "others": 0}, idle
     assert working == {**working, "mode": "stop", "name": "Stop generating", "disabled": False,
@@ -300,17 +306,19 @@ def test_stop_is_the_composer_s_control_while_the_planner_works_and_is_sent_once
                        "focused": True, "arrow": True, "stop": False, "others": 0}, stopped
     assert stopped["box"] == "Also check an empty list." and stopped["files"] == ["notes.txt"], stopped
     assert stopped["mine"] == ["Pagination drops the last partial page."], stopped
-    assert stopped["turn"] == "stopped" and "stopped before the agent answered" in stopped["said"], stopped
-    assert (turn["state"], turn["failure"]) == ("interrupted", "stopped"), turn
-    assert len(calls) == 1
+    assert stopped["turn"] == "stopped" and "stopped the Task Planner’s turn before it answered" in stopped["said"], stopped
+    assert (turn["kind"], turn["sent"]) == ("stopped", True), turn
+    assert turn["prompt"].endswith("Pagination drops the last partial page.")
+    assert len(calls) == 1 and planner.texts[-1] == planner.texts[0]
 
 
 # A turn that fails passes through stop mode and leaves the control as an enabled Send
 # arrow.
-def test_a_failed_turn_brings_the_arrow_back(journey, tmp_path):
+def test_a_failed_turn_brings_the_arrow_back(journey, tmp_path, monkeypatch):
     from tests.support.browser import Page
 
-    journey["spec_fail"].write_text("fail")
+    planner = planner_standin.install(monkeypatch)
+    planner.failing, planner.delay = True, 2.0     # a turn that works a moment, then fails
     page = Page(tmp_path / "chrome", *SIZES["desktop"])
     try:
         _signed_in(page, journey)
@@ -326,7 +334,6 @@ def test_a_failed_turn_brings_the_arrow_back(journey, tmp_path):
         assert not page.errors, page.errors
     finally:
         page.close()
-        journey["spec_fail"].unlink(missing_ok=True)
     assert "stop" in failed["modes"], failed
     assert failed == {**failed, "mode": "send", "name": "Send", "disabled": False, "arrow": True,
                       "stop": False}, failed
@@ -337,16 +344,17 @@ def test_a_failed_turn_brings_the_arrow_back(journey, tmp_path):
 # disc, the focus ring and the name match the light theme: only colours change.
 @pytest.mark.parametrize("size", ["desktop"])
 def test_in_the_dark_the_frame_s_border_stands_out_from_the_composer_and_nothing_else_changes(
-        journey, tmp_path, size):
+        journey, tmp_path, size, monkeypatch):
     from tests.support.browser import Page
 
+    planner = planner_standin.install(monkeypatch)
     page = Page(tmp_path / "chrome", *SIZES[size])
     try:
         _signed_in(page, journey)
         page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
         idle_dark = (_media(page, prefers_color_scheme="dark"), page.js(FRAME))[1]
         _media(page, prefers_color_scheme="light")
-        journey["spec_hold"].write_text("hold")
+        planner.holding.set()
         page.js("document.getElementById('input').focus(); return 1")
         page.press("Enter")
         _working(page)
@@ -383,8 +391,8 @@ def test_in_the_dark_the_frame_s_border_stands_out_from_the_composer_and_nothing
         _media(page, prefers_color_scheme="light", prefers_reduced_motion="no-preference")
         assert not page.errors, page.errors
     finally:
+        planner.holding.clear()
         page.close()
-        journey["spec_hold"].unlink(missing_ok=True)
     assert light["mode"] == dark["mode"] == chosen["mode"] == "stop", (light, dark, chosen)
     # In every theme, chosen by the system or on the page, hovered or not, the frame is one
     # colour on all four sides and reads on the composer (WCAG 1.4.11, 3:1). The colours are

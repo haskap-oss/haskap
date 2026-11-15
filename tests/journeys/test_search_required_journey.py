@@ -63,11 +63,10 @@ def apis(monkeypatch):
 # Returns: The saved session after the turn.
 # Errors: AssertionError when the turn is not ready.
 def _planner_turn(state, tmp_path, monkeypatch):
-    from harness.agents import chain as chain_mod
     from tests.support.planner_world import routes as planner_routes
 
     rts = planner_routes("openai")
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
     repo = tmp_path / "repo"
     (repo / "src").mkdir(parents=True)
     (repo / "src" / "export.py").write_text("def export(rows):\n    return rows\n")

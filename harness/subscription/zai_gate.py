@@ -22,11 +22,15 @@ import shutil
 import socket
 import tempfile
 import threading
+import time
 import uuid
 from pathlib import Path
 
 CONNECT_TIMEOUT = 15.0
 MAX_HEADER = 8192
+# The longest a request waits while the gate is held (its entry paused): a backstop, as
+# an entry stays paused no longer than harness.entries.run.PAUSE_MAX_S.
+HOLD_MAX_S = 6 * 3600.0
 # How many recorded targets to keep: the oldest are dropped past this, with a count
 # of the dropped, so a sandbox cannot grow the record without bound.
 SEEN_MAX = 500
@@ -58,16 +62,18 @@ class Gate:
     # Inputs: ``hosts`` are the only hosts connected, on port 443; ``resolve`` maps
     #   (host, port) to the address actually dialled (tests give a local server; default
     #   the real host); ``admit``, when given, is called per connection and refuses it
-    #   when it returns false.
+    #   when it returns false; ``parent`` is where its folder is made (default /tmp: a
+    #   catalog entry's gate goes in its run's private /tmp, where the broker finds it).
     # Errors: OSError through ``bind``.
-    def __init__(self, hosts: tuple[str, ...], *, resolve=None, admit=None):
+    def __init__(self, hosts: tuple[str, ...], *, resolve=None, admit=None,
+                 parent: Path | None = None):
         self.hosts = frozenset(h.lower() for h in hosts)
         # Whether a new connection may be made now (the connection's switch).
         self.admit = admit
         self.resolve = resolve or (lambda host, port: (host, port))
         # A short path of its own, under /tmp and never under TMPDIR (any
         # depth): a Unix socket's name is limited to 107 bytes.
-        self._dir = Path(tempfile.mkdtemp(prefix="haskap-gate-", dir="/tmp"))
+        self._dir = Path(tempfile.mkdtemp(prefix="haskap-gate-", dir=str(parent or "/tmp")))
         os.chmod(self._dir, 0o700)
         self.path = self._dir / f"{uuid.uuid4().hex[:12]}.sock"
         self.seen: list[dict] = []
@@ -82,7 +88,16 @@ class Gate:
         from harness.runtime import served
 
         self._conns = served.Connections()
+        # Set while its entry is paused (harness.entries.run): a new request waits, unsent,
+        # until it is cleared (at most HOLD_MAX_S).
+        self.held = threading.Event()
         threading.Thread(target=self._serve, daemon=True).start()
+
+    # Waits while the gate is held (its entry paused), at most HOLD_MAX_S.
+    def _wait_while_held(self) -> None:
+        deadline = time.monotonic() + HOLD_MAX_S
+        while self.held.is_set() and not self._stop and time.monotonic() < deadline:
+            time.sleep(0.25)
 
     # Accept loop: one daemon thread per client; returns when the socket is closed.
     def _serve(self) -> None:
@@ -121,6 +136,7 @@ class Gate:
                     return conn.close()
                 buf += chunk
             head, _, rest = buf.partition(b"\r\n\r\n")
+            self._wait_while_held()
             line = head.split(b"\r\n", 1)[0].decode("latin-1")
             parts = line.split(" ")
             if len(parts) < 2 or parts[0].upper() != "CONNECT":

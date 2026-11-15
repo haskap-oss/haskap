@@ -1,0 +1,64 @@
+# adapters/mini_swe_agent_adapter/extraction/patches/04-models-utils-actions_toolcall.patch
+# Purpose: Observe-only patch for the instrumented clone of mini-swe-agent: records tool-call parsing (each format error) and observation padding and role.
+#   Adds recorder calls only (harness.extract.patches checks it).
+# Used by: harness.extract.clone (applied to a temporary copy of oss/mini-swe-agent, never to it).
+--- a/src/minisweagent/models/utils/actions_toolcall.py
++++ b/src/minisweagent/models/utils/actions_toolcall.py
+@@ -7,6 +7,7 @@
+ 
+ from minisweagent.exceptions import FormatError
+ from minisweagent.models.utils.openai_multimodal import expand_multimodal_content
++import hx_observe as _hx
+ 
+ BASH_TOOL = {
+     "type": "function",
+@@ -38,6 +39,7 @@
+     """
+     template_kwargs = template_kwargs or {}
+     if not tool_calls:
++        _hx.arm("model.parse", "no_tool_calls")
+         raise FormatError(
+             {
+                 "role": "user",
+@@ -57,10 +59,13 @@
+         try:
+             args = json.loads(tool_call.function.arguments)
+         except Exception as e:
++            _hx.arm("model.parse", "bad_arguments")
+             error_msg = f"Error parsing tool call arguments: {e}."
+         if tool_call.function.name != "bash":
++            _hx.arm("model.parse", "unknown_tool")
+             error_msg += f"Unknown tool '{tool_call.function.name}'."
+         if not isinstance(args, dict) or "command" not in args:
++            _hx.arm("model.parse", "missing_command")
+             error_msg += "Missing 'command' argument in bash tool call."
+         if error_msg:
+             raise FormatError(
+@@ -73,6 +78,7 @@
+                 }
+             )
+         actions.append({"command": args["command"], "tool_call_id": tool_call.id})
++    _hx.arm("model.parse", "ok")
+     return actions
+ 
+ 
+@@ -87,6 +93,7 @@
+     """Format execution outputs into tool result messages."""
+     not_executed = {"output": "", "returncode": -1, "exception_info": "action was not executed"}
+     padded_outputs = outputs + [not_executed] * (len(actions) - len(outputs))
++    _hx.arm("observation.padding", "padded" if len(outputs) < len(actions) else "all_executed")
+     results = []
+     for action, output in zip(actions, padded_outputs):
+         content = Template(observation_template, undefined=StrictUndefined).render(
+@@ -103,9 +110,11 @@
+             },
+         }
+         if "tool_call_id" in action:
++            _hx.arm("observation.role", "tool")
+             msg["tool_call_id"] = action["tool_call_id"]
+             msg["role"] = "tool"
+         else:
++            _hx.arm("observation.role", "user")
+             msg["role"] = "user"  # human issued commands
+         if multimodal_regex:
+             msg = expand_multimodal_content(msg, pattern=multimodal_regex)

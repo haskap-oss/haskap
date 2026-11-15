@@ -21,6 +21,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from harness.checks import quotes
 from harness.decide.efficacy import is_test_file
 from harness.loop import ledger as ledger_mod
 
@@ -291,10 +292,9 @@ def unsupported_claims(*, claimed_tests: Sequence[str] = (), test_results: Mappi
     return out
 
 
-# Returns lower-cased text with whitespace runs collapsed, for quote and assignment
-# comparison.
-def normalise(text: str) -> str:
-    return re.sub(r"\s+", " ", text or "").strip().lower()
+# Lower-cased text with whitespace runs collapsed, for quote and assignment comparison: the
+# quote check's own (harness.checks.quotes), which the catalog's host uses too.
+normalise = quotes.normalise
 
 
 # ------------------------------------------------------------ repeats

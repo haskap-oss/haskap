@@ -102,7 +102,7 @@ def review_reuse_allowed(scopes: dict, round_no: int, candidate_id: str,
 # run_start. ("", ()) for a run on an objective.
 # Inputs: audit defaults to the run's audit.jsonl.
 def requirement_scope(run_dir: Path, audit: list[dict] | None = None) -> tuple[str, tuple[str, ...]]:
-    from harness.decide.test_changes import normalise_test_id
+    from harness.checks.test_changes import normalise_test_id
 
     audit = audit if audit is not None else _audit(run_dir)
     start = next((e for e in audit if e.get("event") == "run_start"), {})
@@ -251,9 +251,9 @@ def notice(run_dir: Path, live: dict) -> dict | None:
 # Errors: NewerBaseError when the task file cannot be read, decoded or parsed.
 # Reads the task file once; writes nothing.
 def requirements(run_dir: Path, audit: list[dict] | None = None) -> dict:
+    from harness.checks.requirement_changes import ticket_sha256
+    from harness.checks.test_changes import normalise_test_id
     from harness.decide import ticket_doc
-    from harness.decide.requirement_changes import ticket_sha256
-    from harness.decide.test_changes import normalise_test_id
 
     audit = audit if audit is not None else _audit(run_dir)
     start = next((e for e in audit if e.get("event") == "run_start"), {})
@@ -581,7 +581,7 @@ def adopt(args, *, config, run_id: str, copy, definition: dict | None, audit) ->
                 + (f" (its sha256 is {reqs['ticket_sha256'][:12]}, you approved "
                    f"{shown[:12]})" if shown else "")
                 + ". Nothing was started; look at the run page again and approve what it shows")
-    from harness.decide.test_changes import normalise_test_id
+    from harness.checks.test_changes import normalise_test_id
 
     approved_ids = sorted({normalise_test_id(str(i))
                            for i in getattr(args, "requirement_change", None) or ()})

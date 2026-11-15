@@ -1,0 +1,125 @@
+# tests/entries/test_auto_editor_adapter.py
+# Purpose: Checks the auto-editor entry ("Cut the silence out of a video"): its manifest and
+#   pinned source (unchanged, Unlicense, calls no model, reaches no network, runs no command
+#   of its own); its release builds pinned by the digest GitHub records; the settings a task
+#   may give, each a value and never an option; the one video it edits; and, where it is
+#   installed, the real broker and jail: its own example clip (from the pinned source) edited
+#   into a shorter MP4.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import importlib.util
+import shutil
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from harness.entries import broker, install, registry, support
+
+
+def _entry() -> registry.Entry:
+    e = registry.get("auto-editor")
+    assert e is not None, "auto-editor is not listed in adapters/index.yaml"
+    return e
+
+
+def _runner():
+    path = _entry().adapter_dir / "runner.py"
+    spec = importlib.util.spec_from_file_location("haskap_test_auto_editor", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_auto_editor_is_a_tool_that_calls_no_model():
+    e = _entry()
+    m = e.manifest
+    assert m.outcome == "Cut the silence out of a video" and m.kind == "own-client"
+    assert m.upstream.commit == "1fb5d4939ee2632674d2de117a434622443a0acb"
+    assert m.upstream.tag == "31.9.0" and m.upstream.licence == "Unlicense"
+    assert "public domain" in (e.source_dir / "LICENSE").read_text()
+    assert e.source_refusal() == ""
+    assert m.models.protocol == "none" and m.network.hosts == () and m.network.fetch == "none"
+    assert m.controls["risky_commands"] == "no-commands" and m.sandbox.workspace == "ro"
+    assert m.risk.tier == "R0"
+    assert {o.name: (o.kind, o.glob) for o in m.entry_points[0].outputs} == {
+        "video": ("video", "edited.mp4")}
+    b = m.install.release["linux-x64"]
+    assert b.url.endswith("/31.9.0/auto-editor-linux-x86_64") and b.unpack == "file"
+    assert b.sha256 == "5a921b1396ebf72e27d4bec106894782b739b30a908bd195d63a42e80524548e"
+    assert support.refusal(m, "api_key") == ""
+
+
+def test_the_settings_are_values_never_options():
+    r = _runner()
+    assert r.settings("margin: 0.3sec\nedit: audio:-19dB\nsilent-speed: 4\n") == [
+        ("--margin", "0.3sec"), ("--edit", "audio:-19dB"), ("--when-inactive", "speed:4")]
+    assert r.settings("# a note\n\n") == []
+    for bad in ("margin: --output /etc/x", "edit: -o x", "speed: 2", "margin 0.2s",
+                "silent-speed: 4; rm -rf /", "edit: audio\n--debug: x"):
+        with pytest.raises(ValueError):
+            r.settings(bad)
+
+
+def test_it_edits_exactly_one_video(tmp_path):
+    r = _runner()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    ctx = SimpleNamespace(inputs={}, workspace=ws)
+    with pytest.raises(ValueError, match="none was given"):
+        r.video(ctx)
+    (ws / "a.mp4").write_bytes(b"x")
+    assert r.video(ctx) == ws / "a.mp4"
+    (ws / "b.mov").write_bytes(b"x")
+    with pytest.raises(ValueError, match="2 were given"):
+        r.video(ctx)
+    one = tmp_path / "given.webm"
+    one.write_bytes(b"x")
+    assert r.video(SimpleNamespace(inputs={"media": one}, workspace=ws)) == one
+
+
+def _ready() -> bool:
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return install.installed(_entry()) is not None and _bwrap_works()
+
+
+class _Checker:
+    async def check(self, action, **kw):
+        raise AssertionError("auto-editor runs no command to check")
+
+
+# The real broker and jail: its own example clip, given as the media input, edited with a
+# setting from the task; the edited video is an MP4, shorter than the clip.
+@pytest.mark.skipif(not _ready(), reason="auto-editor or bubblewrap is missing")
+def test_the_jail_cuts_the_silence_out_of_its_example_clip(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from harness.workflow import artifacts
+
+    clip = tmp_path / "talk.mp4"
+    shutil.copyfile(_entry().source_dir / "example.mp4", clip)
+    task = tmp_path / "task.md"
+    task.write_text("margin: 0.1sec\n")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "auto-editor", "cut-silence", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=0, provider="", workspace=ws, outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={"task": task, "media": clip},
+            connection="api_key", model="", checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    edited = tmp_path / "out" / "edited.mp4"
+    assert artifacts.check_file("video", edited) == ""
+    assert 0 < edited.stat().st_size < clip.stat().st_size
+    assert _entry().source_refusal() == ""

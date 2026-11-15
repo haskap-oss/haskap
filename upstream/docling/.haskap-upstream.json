@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/docling-project/docling",
+  "commit": "5e600e8d37a11f70b62f795ea1e3ce3a4052e551",
+  "tag": "v2.150.1",
+  "licence": "MIT",
+  "imported": "2026-11-14",
+  "tree_sha256": "e41e5d2e2737db43611563499f2d0152ca7e6a6494e5073f31ac084028771c84",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "docling",
+    "packages/docling-slim",
+    "pyproject.toml"
+  ]
+}

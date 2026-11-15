@@ -1,0 +1,204 @@
+# adapters/ocrmypdf_adapter/manifest.yaml
+# Purpose: OCRmyPDF ("Make a scanned PDF searchable"): ocrmypdf/OCRmyPDF, unmodified at its
+#   v17.14.1 release in upstream/ocrmypdf, with the Tesseract OCR engine pinned, offline. It
+#   calls no model: Tesseract is a classic OCR program run on this computer.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/ocrmypdf_adapter/runner.py, tests/entries/test_ocrmypdf_adapter.py.
+#
+# Installed: its dependencies as hash-locked wheels (pikepdf, pypdfium2 to draw its pages, so
+# no Ghostscript is needed, and the rest); Tesseract 5.5.0 and its libraries (libtesseract5,
+# Leptonica 1.86) as Ubuntu 26.04's own packages, each by its archive's sha256, unpacked (no
+# script run); the language data from tesseract-ocr/tessdata_fast at a pinned commit:
+# English, and the script and orientation data for rotating pages. Tesseract's other
+# libraries (libarchive, Cairo, Pango, ICU) are the system's.
+schema: 1
+id: ocrmypdf
+name: OCRmyPDF
+summary: >-
+  Makes a scanned PDF searchable: it reads each page with the Tesseract OCR engine and adds
+  an invisible text layer, so the PDF can be searched and copied from, and writes the text.
+  No model; English by default, 16 more languages on request.
+outcome: Make a scanned PDF searchable
+kind: own-client
+upstream:
+  repo: https://github.com/ocrmypdf/OCRmyPDF
+  # The commit the annotated tag v17.14.1 points to.
+  commit: 3343116ba204c99c9fee762d538dc1b668711bfb
+  tag: v17.14.1
+  licence: MPL-2.0
+  licence_files: [LICENSE]
+  authors: James R. Barlow and the OCRmyPDF contributors
+source:
+  path: upstream/ocrmypdf
+install:
+  method: release
+  release:
+    linux-x64:
+      url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract-ocr_5.5.0-1build1_amd64.deb
+      sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
+      unpack: deb
+      to: tesseract
+      size: 331084
+  extra:
+    linux-x64:
+      - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/libtesseract5_5.5.0-1build1_amd64.deb
+        sha256: 67a4c0589b2178ea82db69cb83d0fdcee21f3e509b52819fcc359d8461555d6d
+        unpack: deb
+        to: tesseract
+        size: 1382526
+      - url: https://archive.ubuntu.com/ubuntu/pool/universe/l/leptonlib/libleptonica6_1.86.0-1_amd64.deb
+        sha256: 02cf6d56ec1b2b906a4039e93119ba04a56098efb775ca7c5791528a41ec43f0
+        unpack: deb
+        to: tesseract
+        size: 1158536
+  program: tesseract/usr/bin/tesseract
+  data:
+    # tesseract-ocr/tessdata_fast at 87416418 (Apache-2.0): English, and orientation and
+    # script detection (for --rotate-pages); beside Tesseract's own configs in its package's
+    # tessdata folder.
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata
+      sha256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/eng.traineddata
+      size: 4113088
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/osd.traineddata
+      sha256: 9cf5d576fcc47564f11265841e5ca839001e7e6f38ff7f7aacf46d15a96b00ff
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/osd.traineddata
+      size: 10562727
+    # 16 more languages at the same commit (German, French, Spanish, Italian, Portuguese,
+    # Dutch, Polish, Russian, Ukrainian, Turkish, Japanese, Simplified and Traditional
+    # Chinese, Korean, Arabic, Hindi): a task line "language: deu" (or "deu+eng") picks them.
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/deu.traineddata
+      sha256: 19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/deu.traineddata
+      size: 1525436
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/fra.traineddata
+      sha256: ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/fra.traineddata
+      size: 1130365
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/spa.traineddata
+      sha256: 6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/spa.traineddata
+      size: 2294433
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ita.traineddata
+      sha256: b8f89e1e785118dac4d51ae042c029a64edb5c3ee42ef73027a6d412748d8827
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/ita.traineddata
+      size: 2701314
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/por.traineddata
+      sha256: c4932b937207a9514b7514d518b931a99938c02a28a5a5a553f8599ed58b7deb
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/por.traineddata
+      size: 1982756
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/nld.traineddata
+      sha256: ced0e5e046a84c908a6aa7accbef9a232c4a5d9a8276691b81c6ee64d02963f6
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/nld.traineddata
+      size: 6050296
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/pol.traineddata
+      sha256: c4476cdbc0e33d898d32345122b7be1cbf85ace15f920f06c7714756e1ef79b2
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/pol.traineddata
+      size: 4765518
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/rus.traineddata
+      sha256: e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/rus.traineddata
+      size: 3861738
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ukr.traineddata
+      sha256: d59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/ukr.traineddata
+      size: 3825102
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/tur.traineddata
+      sha256: 7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/tur.traineddata
+      size: 4550554
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/jpn.traineddata
+      sha256: 1f5de9236d2e85f5fdf4b3c500f2d4926f8d9449f28f5394472d9e8d83b91b4d
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/jpn.traineddata
+      size: 2471260
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/chi_sim.traineddata
+      sha256: a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/chi_sim.traineddata
+      size: 2469156
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/chi_tra.traineddata
+      sha256: 529c5b5797d64b126065cd55f2bb4c7fd7b15790798091b1ff259941a829330b
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/chi_tra.traineddata
+      size: 2366642
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/kor.traineddata
+      sha256: 6b85e11d9bbf07863b97b3523b1b112844c43e713df8b66418a081fd1060b3b2
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/kor.traineddata
+      size: 1677415
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ara.traineddata
+      sha256: e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/ara.traineddata
+      size: 1432056
+    - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/hin.traineddata
+      sha256: 4c73ffc59d497c186b19d1e90f5d721d678ea6b2e277b719bee4e2af12271825
+      unpack: file
+      to: tesseract/usr/share/tesseract-ocr/5/tessdata/hin.traineddata
+      size: 1122751
+  # Its dependencies (requirements.in says which and how): 29 wheels on Haskap's Python 3.12.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+entry_points:
+  - id: ocr
+    summary: >-
+      Makes the one PDF given (or the one in the working copy) searchable, as
+      searchable.pdf, and writes its text as text.txt.
+    argv: [python, -m, ocrmypdf]
+    inputs:
+      # Optional: "language: eng" (or another whose data is installed; English by default).
+      - {name: task, kind: task, required: false}
+      # The PDF, or a folder holding exactly one.
+      - {name: pdf, kind: files, required: false}
+    outputs:
+      - {name: searchable, kind: pdf, glob: searchable.pdf}
+      - {name: text, kind: document, glob: text.txt}
+    timeout_s: 3600
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads one PDF read-only and writes only the searchable copy and its text; calls no model, reaches no network and runs only its own pinned OCR engine.
+tests:
+  offline: [tests/entries/test_ocrmypdf_adapter.py]

@@ -1,9 +1,9 @@
 # harness/documents/confined.py
-# Purpose: Runs the documents driver confined and bounded, as the CAD tools' runs are (harness.cad.confined).
+# Purpose: Runs the documents driver confined and bounded, on Haskap's confined runner (harness.runtime.confined_driver), as the CAD tools' runs are.
 # Used by: harness.agents.document_tools, tests/documents/.
 #
 # Each request is one new process tree on the interpreter Haskap runs on, isolated and without
-# site packages (-I -S), started through harness.cad.confined.run: Landlock (it writes only
+# site packages (-I -S), started through harness.runtime.confined_driver.run: Landlock (it writes only
 # its own scratch folder and the folders the caller names; it reads nothing of Haskap's data,
 # settings, the home folder, /tmp or other agents' places, sandbox.agent_scope), seccomp with
 # no network, the driver's own CPU, memory, file size and process limits, a wall time and
@@ -17,9 +17,12 @@ import sys
 import threading
 from pathlib import Path
 
-from harness.cad import confined as _confined
-from harness.cad.confined import Limits, Unavailable  # noqa: F401 - the callers' names
 from harness.documents import runtime
+from harness.runtime import confined_driver as _confined
+from harness.runtime.confined_driver import (  # noqa: F401 - the callers' names
+    Limits,
+    Unavailable,
+)
 
 HERE = Path(__file__).resolve().parent
 RESULT_MARK = "HASKAP_DOC_RESULT "

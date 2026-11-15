@@ -1,0 +1,990 @@
+# harness/runtime/browser_relay.py
+# Purpose: The browser relay: a browser Haskap runs for one entry run (manifest sandbox.needs
+#   "browser"), in a jail of its own, and the only way the entry reaches it, a Chrome
+#   DevTools Protocol (CDP) endpoint Haskap serves on the browser's control channel. The
+#   entry drives the browser as it would any browser it was given a CDP address for; every
+#   message passes through the relay, which sees what a way-out proxy cannot (the page behind
+#   an HTTPS host) and holds the browser to Haskap's rules:
+#   * every page navigation (each document a frame loads, redirects included) is checked
+#     against the same public-address rules as Haskap's fetch before it is sent (http and
+#     https only, no credentials in the URL, every address the name resolves to public;
+#     harness.runtime.browser_gate.vetted), each page a tab opens counts against the run's
+#     page-visit limit, and each is recorded with its URL, time and status in the run's
+#     browser.jsonl (beside proxy.jsonl), which the run page shows. A navigation past the
+#     limit is refused and the run is stopped (``on_event`` "browser_limit");
+#   * a login, a payment or a purchase is stopped for the person's approval, every time,
+#     whatever the approval mode: in the page, before it happens (browser_guard.js, in an
+#     isolated world of the relay's own in every frame: a form or button with a filled
+#     password field, card fields filled, a button or link that buys, checks out, places an
+#     order or pays), and on the network, as a backstop for what no event announces (a
+#     request whose body names a password or card field, or a POST to a checkout, order,
+#     payment or purchase address). Either is held, unsent, while ``on_event``
+#     ("browser_approval") asks; ``answer`` sends it on or refuses it. One approval also lets
+#     that action's own requests through for APPROVED_FOR_S seconds;
+#   * the browser's network goes only through its own way out (BrowserGate: public addresses
+#     only, ports 80 and 443), and its jail has no network otherwise; the jail is held to a
+#     memory and process limit of its own (MEMORY_MB, TASKS_MAX);
+#   * downloads land only in the run's downloads folder (Browser.setDownloadBehavior is set by
+#     the relay, and an entry's own setting is held to that folder), each recorded with its
+#     URL, size and sha256 when it ends, one past MAX_DOWNLOAD_BYTES cancelled. The run then
+#     hands them on as outputs, checked by their kind like every output, and the run's safety
+#     check counts them as downloaded this run;
+#   * the entry's CDP commands are checked too: a navigation or new tab to anything but an
+#     http(s) page the rules allow, or about:blank, is refused; so are the commands that would
+#     reach past the browser (exposing the protocol, port tethering, ignoring certificate
+#     errors, closing or crashing the browser, a proxy of a context's own), request
+#     interception of the entry's own (the relay's must be the only one), a file upload or
+#     drop from outside the run's upload folders, and any use of the relay's own world.
+# Used by: harness.entries.broker (one BrowserService per launch whose manifest needs a
+#   browser; its socket bound into the entry's jail, reached through a forwarder there at
+#   http://127.0.0.1:CDP_PORT), tests/entries.
+#
+# The design is not browser-use's: any entry that drives Chrome over CDP (Playwright's MCP
+# server, an agent's own CDP client) is given the same service by declaring the need. The
+# browser is the pinned Chrome Headless Shell the entry's installation holds (manifest
+# sandbox.browser), started with its control channel on a pipe (--remote-debugging-pipe),
+# so no debugging port exists anywhere; the relay is its only client and the entry is one
+# of the relay's. Each entry connection is given a CDP session of its own on the browser
+# target (Target.attachToBrowserTarget); the relay's own sessions (one per page and frame,
+# attached before the page runs a script) never reach the entry.
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+RECORD = "browser.jsonl"
+# Where the entry's jail finds the relay: its socket, and the in-jail forwarder that makes
+# it http://127.0.0.1:CDP_PORT.
+CDP_INSIDE = "/run/haskap-browser.sock"
+FORWARD_INSIDE = "/run/haskap-browser-forward.py"
+CDP_PORT = 9222
+CDP_ENV = "HASKAP_BROWSER_CDP"
+# The pages one run may visit unless it sets its own limit, and the most it may set.
+PAGE_LIMIT = 20
+MAX_PAGE_LIMIT = 200
+MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
+# How long one approval also lets that action's own requests through.
+APPROVED_FOR_S = 30.0
+START_TIMEOUT = 30.0
+# The browser's jail runs in a systemd user scope of its own held to this memory (no swap) and
+# to this many processes and threads (harness.runtime.memory_limit); one that cannot be given
+# them is refused, never started without.
+MEMORY_MB = 3072
+TASKS_MAX = 512
+CALL_TIMEOUT = 30.0
+STOP_GRACE = 5.0
+MAX_MESSAGE = 256 * 1024 * 1024
+WORLD = "haskap-guard"
+BINDING = "__haskapGuard"
+GUARD_JS = Path(__file__).with_name("browser_guard.js")
+# The loopback port the browser's own forwarder listens on inside its jail.
+GATE_PORT = 18080
+# Chrome's options: the control channel on a pipe, no sandbox of its own (it cannot make a
+# user namespace inside Haskap's jail, which confines it instead), every request through the
+# gate with loopback not bypassed, and nothing of its own that calls home.
+CHROME_FLAGS = ("--headless", "--remote-debugging-pipe", "--no-sandbox",
+                "--user-data-dir=/tmp/haskap-browser-profile", "--no-first-run",
+                "--no-default-browser-check", "--disable-dev-shm-usage",
+                "--disable-background-networking", "--disable-component-update",
+                "--disable-sync", "--disable-domain-reliability", "--metrics-recording-only",
+                "--no-pings", "--password-store=basic", "--use-mock-keychain", "--mute-audio",
+                "--disable-features=MediaRouter,OptimizationHints,Translate",
+                f"--proxy-server=http://127.0.0.1:{GATE_PORT}", "--proxy-bypass-list=<-loopback>")
+# The entry's CDP commands refused whole, with why.
+REFUSED = {
+    "Target.exposeDevToolsProtocol": "the protocol is not exposed to pages",
+    "Target.setRemoteLocations": "the browser connects to no other debugging location",
+    "Tethering.bind": "the browser opens no port",
+    "Browser.close": "Haskap closes this browser when the run ends",
+    "Browser.crash": "Haskap closes this browser when the run ends",
+    "Browser.crashGpuProcess": "Haskap closes this browser when the run ends",
+    "Browser.executeBrowserCommand": "the browser's own commands are not run",
+    "Security.setIgnoreCertificateErrors": "certificate errors are never ignored",
+    "Network.setBypassServiceWorker": "",
+}
+REFUSED = {k: v for k, v in REFUSED.items() if v}
+# The entry's commands that may name the relay's own world's context, by parameter.
+_CONTEXT_PARAMS = ("contextId", "executionContextId")
+_NAVIGATIONS = ("Page.navigate", "Target.createTarget")
+# The older request interception, refused like the Fetch domain: the relay's own interception
+# of every page load must be the only one.
+_INTERCEPTION = frozenset({"Network.setRequestInterception",
+                           "Network.continueInterceptedRequest"})
+PASSWORD_FIELD = re.compile(r"(^|[^a-z])(pass(word)?|passwd|pwd|passcode|pin)([^a-z]|$)", re.IGNORECASE)
+CARD_FIELD = re.compile(r"(card.?num|cc.?num|cc-?number|cardnumber|^cvc$|^cvv2?$|^csc$|"
+                        r"security.?code|card.?code|cc-?csc|cc-?exp)", re.IGNORECASE)
+PURCHASE_PATH = re.compile(r"/(checkout|check-out|purchase|place[-_]?order|orders?|payments?|"
+                           r"pay|buy|donate|cart/submit)(/|$|\?|\.)", re.IGNORECASE)
+
+
+class BrowserError(RuntimeError):
+    pass
+
+
+# Returns: Why the browser may not load ``url``, or "": only http and https pages with no
+#   credentials in the URL, at hosts whose every address is public (the local-only rule under
+#   ``local``: loopback only), by the gate's own rules.
+def url_refusal(url: str, *, local: bool) -> str:
+    from harness.runtime.browser_gate import vetted
+
+    try:
+        u = urlsplit(url)
+        port = u.port
+    except ValueError:
+        return "the address cannot be read"
+    scheme = u.scheme.lower()
+    if scheme not in ("http", "https"):
+        return f"only http and https pages are opened, not {scheme or 'this'}:"
+    if u.username is not None or u.password is not None:
+        return "an address with a user name or password in it is not opened"
+    _found, why = vetted(u.hostname or "", port or (443 if scheme == "https" else 80),
+                         local=local)
+    return why
+
+
+# Returns: Why the entry may not navigate a tab to ``url`` (Page.navigate, Target.createTarget),
+#   or "": about:blank, or a page url_refusal allows.
+def navigation_refusal(url: str, *, local: bool) -> str:
+    if url in ("", "about:blank") or url.startswith("about:blank#"):
+        return ""
+    return url_refusal(url, local=local)
+
+
+# Returns: The field names a request body ``body`` names (form-encoded, JSON or multipart),
+#   with whether each has a value: [(name, filled)], at most 200.
+def _fields(body: str) -> list[tuple[str, bool]]:
+    body = body or ""
+    out: list[tuple[str, bool]] = []
+    text = body.strip()
+    if text.startswith(("{", "[")):
+        try:
+            doc = json.loads(text)
+        except ValueError:
+            doc = None
+        todo = [doc]
+        while todo and len(out) < 200:
+            d = todo.pop()
+            if isinstance(d, dict):
+                for k, v in d.items():
+                    out.append((str(k), v not in (None, "", [], {})))
+                    todo.append(v)
+            elif isinstance(d, list):
+                todo.extend(d[:50])
+        return out
+    for name in re.findall(r'name="([^"]{1,200})"', body)[:200]:
+        out.append((name, True))
+    if out:
+        return out
+    with contextlib.suppress(ValueError):
+        out = [(k, bool(v)) for k, v in parse_qsl(body, keep_blank_values=True)[:200]]
+    return out
+
+
+# Returns: "login", "payment", "purchase" or "" for a request the browser is about to send:
+#   one that is not a GET, HEAD or OPTIONS whose body names a password field with a value
+#   (login) or a card field (payment), or that goes to a checkout, order, payment or purchase
+#   address (purchase).
+def sensitive_request(method: str, url: str, body: str) -> str:
+    if (method or "GET").upper() in ("GET", "HEAD", "OPTIONS"):
+        return ""
+    names = _fields(body)
+    if any(filled and CARD_FIELD.search(n) for n, filled in names):
+        return "payment"
+    if any(filled and PASSWORD_FIELD.search(n) for n, filled in names):
+        return "login"
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        path = ""
+    if PURCHASE_PATH.search(path or ""):
+        return "purchase"
+    return ""
+
+
+# Returns: The text of a paused request's body, from its postDataEntries or postData ("" for
+#   none).
+def _body(request: dict) -> str:
+    entries = request.get("postDataEntries")
+    if isinstance(entries, list) and entries:
+        parts = []
+        for e in entries[:64]:
+            raw = (e or {}).get("bytes") if isinstance(e, dict) else None
+            if isinstance(raw, str):
+                with contextlib.suppress(ValueError):
+                    parts.append(base64.b64decode(raw).decode("utf-8", "replace"))
+        return "".join(parts)[:1_000_000]
+    return str(request.get("postData") or "")[:1_000_000]
+
+
+# The run's browser record (browser.jsonl): one JSON row per line, appended, never through a
+# link.
+class Record:
+
+    def __init__(self, path: Path | None, *, entry_id: str = "", launch: str = "") -> None:
+        self.path = Path(path) if path else None
+        self.entry_id, self.launch = entry_id, launch
+        self._lock = threading.Lock()
+
+    # Appends ``row`` with its time, the entry and the launch.
+    def add(self, row: dict) -> None:
+        if self.path is None:
+            return
+        line = json.dumps({"ts": datetime.now(UTC).isoformat(timespec="seconds"),
+                           "entry_id": self.entry_id, "launch": self.launch, **row},
+                          ensure_ascii=False) + "\n"
+        with self._lock, contextlib.suppress(OSError):
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+                         | os.O_CLOEXEC, 0o644)
+            try:
+                os.write(fd, line.encode("utf-8"))
+            finally:
+                os.close(fd)
+
+
+# Returns: The rows of the browser record at ``path`` (oldest first; [] when none).
+def rows(path: Path) -> list[dict]:
+    out = []
+    with contextlib.suppress(OSError):
+        for ln in Path(path).read_text(encoding="utf-8").splitlines():
+            with contextlib.suppress(ValueError):
+                r = json.loads(ln)
+                if isinstance(r, dict):
+                    out.append(r)
+    return out
+
+
+# Returns: The pages the run whose folder is ``run_dir`` visited (each counted page row).
+def pages_visited(run_dir: Path) -> int:
+    return sum(1 for r in rows(Path(run_dir) / RECORD)
+               if r.get("kind") == "page" and r.get("status") == "opened")
+
+
+# Returns: The files the run's browser downloaded, for the safety check's "downloaded this
+#   run" rule: [{"path", "url", "sha256"}] (harness.runtime.risk_checker reads "path").
+def downloads_of(run_dir: Path) -> list[dict]:
+    return [{"path": str(r.get("path") or ""), "url": str(r.get("url") or ""),
+             "sha256": str(r.get("sha256") or "")}
+            for r in rows(Path(run_dir) / RECORD)
+            if r.get("kind") == "download" and r.get("status") in ("completed", "handed_on")
+            and r.get("path")]
+
+
+# One entry connection to the relay: its WebSocket, its session on the browser target, and
+# the sessions it opened since (each with the target it is attached to).
+class _Client:
+
+    def __init__(self, ws) -> None:
+        self.ws = ws
+        self.root = ""
+        self.sessions: dict[str, str] = {}
+        self._lock = threading.Lock()
+        self.closed = False
+
+    # Sends ``msg`` to the entry (ignored once it has gone).
+    def send(self, msg: dict) -> None:
+        if self.closed:
+            return
+        try:
+            with self._lock:
+                self.ws.send(json.dumps(msg))
+        except Exception:  # noqa: BLE001 - a client that went away is dropped
+            self.closed = True
+
+
+# One browser for one entry run (see the module header).
+# Inputs: ``browser`` the pinned Chrome Headless Shell (its folder is bound read-only);
+#   ``record`` the run's browser.jsonl (None for none); ``downloads`` the folder downloads
+#   land in (made here, bound writable); ``uploads`` folders a page may be given files from
+#   (bound read-only at the same paths); ``max_pages`` the pages it may still visit;
+#   ``on_event`` is called with {"event": "browser_approval", ...} and {"event":
+#   "browser_limit", ...}; ``local`` the local-only rule (default harness.paths.local_only);
+#   ``parent`` where its private folder is made (default /tmp).
+class BrowserService:
+
+    def __init__(self, browser: Path, *, record: Path | None, downloads: Path,
+                 uploads: tuple[Path, ...] = (), max_pages: int = PAGE_LIMIT,
+                 on_event=None, entry_id: str = "", local: bool | None = None,
+                 parent: Path | None = None) -> None:
+        if local is None:
+            from harness.paths import local_only
+
+            local = local_only()
+        self.browser = Path(browser)
+        self.local = bool(local)
+        self.downloads = Path(downloads)
+        self.uploads = tuple(Path(u) for u in uploads)
+        self.max_pages = max(0, min(int(max_pages), MAX_PAGE_LIMIT))
+        self.on_event = on_event or (lambda _e: None)
+        self.launch = uuid.uuid4().hex[:12]
+        self.record = Record(record, entry_id=entry_id, launch=self.launch)
+        self.dir = Path(tempfile.mkdtemp(prefix="haskap-browser-", dir=str(parent or "/tmp")))
+        os.chmod(self.dir, 0o700)
+        self.socket = self.dir / "cdp.sock"
+        self.endpoint = uuid.uuid4().hex
+        self.visits = 0
+        self.stopped_why = ""
+        self.gate = None
+        self.proc: subprocess.Popen | None = None
+        self._to = self._from = -1
+        self._lock = threading.Lock()
+        self._wlock = threading.Lock()
+        self._next = 0
+        self._waiting: dict[int, dict] = {}
+        self._own: dict[str, dict] = {}            # the relay's sessions: {sid: targetInfo}
+        self._targets: dict[str, dict] = {}        # every target: {targetId: targetInfo}
+        self._guards: set[tuple[str, int]] = set()  # (targetId, contextId) of its own world
+        self._guard_ids: set[str] = set()          # their uniqueIds
+        self._counted: set[str] = set()            # network ids of the pages counted
+        self._framed: set[str] = set()             # network ids of frames recorded
+        self._answered: set[str] = set()
+        self._downloads: dict[str, dict] = {}
+        self._approvals: dict[str, dict] = {}
+        self._approved_until = 0.0
+        self._clients: set[_Client] = set()
+        self._server = None
+        self._tail: list[bytes] = []
+        self._closed = threading.Event()
+        self.version: dict = {}
+
+    # ------------------------------------------------------------------ the entry's side
+
+    # Returns: The bubblewrap argument groups that give an entry's jail this browser: its
+    #   socket and the forwarder that serves it on loopback.
+    def mounts(self) -> tuple[tuple[str, ...], ...]:
+        from harness.entries.broker import FORWARDER
+
+        return (("--bind", str(self.socket), CDP_INSIDE),
+                ("--ro-bind", str(FORWARDER), FORWARD_INSIDE))
+
+    # Returns: The entry's command ``argv`` started behind the forwarder to the relay, by the
+    #   system ``python``.
+    @staticmethod
+    def wrap(argv: list[str], python: str) -> list[str]:
+        return [python, "-I", FORWARD_INSIDE, str(CDP_PORT), CDP_INSIDE, "--", *argv]
+
+    # Returns: What points the entry's CDP client at the relay.
+    @staticmethod
+    def env() -> dict[str, str]:
+        return {CDP_ENV: f"http://127.0.0.1:{CDP_PORT}"}
+
+    # ------------------------------------------------------------------ starting and stopping
+
+    # Starts the browser's way out, the browser in its jail and the relay's endpoint, and sets
+    # the browser up (targets watched, every page and frame attached before it runs, page
+    # loads intercepted, downloads to the run's folder).
+    # Errors: BrowserError (everything stopped) when the browser does not start or answer.
+    def start(self) -> BrowserService:
+        from harness.runtime.browser_gate import BrowserGate
+
+        try:
+            if not (self.browser.is_file() and os.access(self.browser, os.X_OK)):
+                raise BrowserError(f"the pinned browser is not at {self.browser}")
+            self.downloads.mkdir(parents=True, exist_ok=True)
+            self.gate = BrowserGate(local=self.local, parent=self.dir)
+            from harness.runtime import memory_limit
+
+            why = memory_limit.problem()
+            if why:
+                raise BrowserError(f"the browser runs with a memory limit, and {why}")
+            held = memory_limit.argv(MEMORY_MB, memory_limit.unit_name(
+                f"browser-{self.record.entry_id or 'entry'}"), TASKS_MAX)
+            to_r, self._to = os.pipe()
+            self._from, from_w = os.pipe()
+            try:
+                self.proc = subprocess.Popen(
+                    [*held, *self.argv()], stdin=to_r, stdout=from_w, stderr=subprocess.PIPE,
+                    env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", **memory_limit.bus_env()},
+                    start_new_session=True)
+            finally:
+                os.close(to_r)
+                os.close(from_w)
+            threading.Thread(target=self._read, daemon=True, name="browser-relay").start()
+            threading.Thread(target=self._drain, daemon=True).start()
+            got = self._call("Browser.getVersion", timeout=START_TIMEOUT)
+            if "result" not in got:
+                raise BrowserError("the browser did not answer: " + self.tail())
+            self.version = got["result"]
+            self._setup()
+            self._serve()
+        except BaseException as exc:
+            self.close()
+            if isinstance(exc, BrowserError):
+                raise
+            raise BrowserError(f"the browser could not be started: {exc}") from exc
+        return self
+
+    # Returns: The browser's jail command: no network but its way out (the gate, behind the
+    #   forwarder), its folder read-only, the downloads folder writable and the upload folders
+    #   read-only at their own paths, the control channel on its stdin and stdout as Chrome's
+    #   pipe (descriptors 3 and 4).
+    def argv(self) -> list[str]:
+        from harness.entries.broker import FORWARDER, PROXY_INSIDE, _system_python
+        from harness.runtime import jail
+
+        mounts = [jail.ro(self.browser.parent), jail.rw(self.downloads),
+                  *(jail.ro(u) for u in self.uploads)]
+        forward = jail.Forward(socket=self.gate.path, forwarder=FORWARDER, port=GATE_PORT,
+                               python=_system_python(), inside=PROXY_INSIDE)
+        inner = ["/bin/sh", "-c", 'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null',
+                 str(self.browser), *CHROME_FLAGS]
+        return jail.argv(jail.JailSpec(chdir=Path("/"), mounts=tuple(mounts), forward=forward),
+                         inner, missing=BrowserError(
+                             "bubblewrap (bwrap) is not installed, so the browser cannot be "
+                             "kept in a sandbox of its own"))
+
+    # Returns: The last of what the browser printed.
+    def tail(self) -> str:
+        return b"".join(self._tail).decode("utf-8", "replace").strip()[-800:] or "no answer"
+
+    def _drain(self) -> None:
+        assert self.proc is not None and self.proc.stderr is not None
+        for line in self.proc.stderr:
+            self._tail.append(line)
+            del self._tail[:-20]
+
+    # Holds (True) or releases (False) the browser's way out while its entry is paused.
+    def hold(self, on: bool) -> None:
+        if self.gate is not None:
+            (self.gate.held.set if on else self.gate.held.clear)()
+
+    # Stops the endpoint, the browser and its way out, and removes the private folder; every
+    # approval still waiting is refused (nothing it held is sent).
+    def close(self) -> None:
+        if self._closed.is_set():
+            return
+        self._closed.set()
+        for aid in list(self._approvals):
+            with contextlib.suppress(Exception):
+                self.answer(aid, False, by="the run ended")
+        if self._server is not None:
+            with contextlib.suppress(Exception):
+                self._server.shutdown()
+        for c in list(self._clients):
+            with contextlib.suppress(Exception):
+                c.ws.close()
+        p = self.proc
+        if p is not None and p.poll() is None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(p.pid, 15)
+            try:
+                p.wait(timeout=STOP_GRACE)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(p.pid, 9)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    p.wait(timeout=STOP_GRACE)
+        for fd in (self._to, self._from):
+            if fd >= 0:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+        self._to = self._from = -1
+        if self.gate is not None:
+            self.gate.close()
+        import shutil
+
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    # ------------------------------------------------------------------ the browser's side
+
+    # Sends one message to the browser.
+    def _write(self, msg: dict) -> None:
+        data = json.dumps(msg).encode("utf-8") + b"\0"
+        with self._wlock:
+            if self._to < 0:
+                raise BrowserError("the browser is closed")
+            view = memoryview(data)
+            while view:
+                n = os.write(self._to, view)
+                view = view[n:]
+
+    # Sends the relay's own command, its answer given to ``then`` (or ignored).
+    def _send(self, method: str, params: dict | None = None, session: str = "",
+              then=None) -> None:
+        with self._lock:
+            self._next += 1
+            n = self._next
+            self._waiting[n] = {"own": True, "then": then}
+        msg = {"id": n, "method": method, "params": params or {}}
+        if session:
+            msg["sessionId"] = session
+        with contextlib.suppress(BrowserError, OSError):
+            self._write(msg)
+
+    # Returns: The browser's answer to the relay's own command (waits; never from the reader).
+    def _call(self, method: str, params: dict | None = None, session: str = "",
+              timeout: float = CALL_TIMEOUT) -> dict:
+        done, box = threading.Event(), {}
+
+        def then(msg: dict) -> None:
+            box.update(msg)
+            done.set()
+
+        self._send(method, params, session, then)
+        done.wait(timeout)
+        return box
+
+    # Reads the browser's messages (each ended by a NUL) until it closes.
+    def _read(self) -> None:
+        buf = b""
+        while True:
+            try:
+                data = os.read(self._from, 1 << 20)
+            except OSError:
+                break
+            if not data:
+                break
+            buf += data
+            while b"\0" in buf:
+                raw, _, buf = buf.partition(b"\0")
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                try:
+                    self._dispatch(msg)
+                except Exception:  # noqa: BLE001, S112 - one bad message never ends the relay
+                    continue
+        for c in list(self._clients):
+            with contextlib.suppress(Exception):
+                c.ws.close()
+
+    # Sets the browser up (see start).
+    def _setup(self) -> None:
+        for method, params in (
+                ("Target.setDiscoverTargets", {"discover": True}),
+                ("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
+                                          "flatten": True}),
+                ("Fetch.enable", {"patterns": [
+                    {"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"},
+                    {"urlPattern": "*", "resourceType": "Document", "requestStage": "Response"},
+                    {"urlPattern": "*", "resourceType": "XHR", "requestStage": "Request"},
+                    {"urlPattern": "*", "resourceType": "Fetch", "requestStage": "Request"},
+                    {"urlPattern": "*", "resourceType": "Ping", "requestStage": "Request"},
+                    {"urlPattern": "*", "resourceType": "Other", "requestStage": "Request"}]}),
+                ("Browser.setDownloadBehavior", self._download_setting(
+                    {"behavior": "allowAndName", "eventsEnabled": True}))):
+            got = self._call(method, params)
+            if "result" not in got:
+                raise BrowserError(f"the browser refused {method}: "
+                                   f"{(got.get('error') or {}).get('message') or self.tail()}")
+
+    # Returns: A download setting held to the run's folder: "deny" kept, anything else
+    #   saved by guid in the downloads folder.
+    def _download_setting(self, params: dict) -> dict:
+        out = {k: v for k, v in (params or {}).items() if k in ("eventsEnabled",
+                                                                "browserContextId")}
+        if (params or {}).get("behavior") == "deny":
+            return {**out, "behavior": "deny"}
+        return {**out, "behavior": "allowAndName", "downloadPath": str(self.downloads)}
+
+    # One message from the browser: an answer (to the relay or an entry), or an event (the
+    # relay's own, or an entry's session's).
+    def _dispatch(self, msg: dict) -> None:
+        if "id" in msg:
+            with self._lock:
+                w = self._waiting.pop(msg["id"], None)
+            if w is None:
+                return
+            if w.get("own"):
+                if w.get("then") is not None:
+                    w["then"](msg)
+                return
+            self._answer_client(w, msg)
+            return
+        sid = msg.get("sessionId") or ""
+        if not sid or sid in self._own:
+            self._own_event(sid, msg.get("method") or "", msg.get("params") or {})
+            return
+        for c in list(self._clients):
+            if sid == c.root or sid in c.sessions:
+                self._client_event(c, sid, msg)
+                return
+
+    # ------------------------------------------------------------------ the relay's events
+
+    def _own_event(self, sid: str, method: str, p: dict) -> None:
+        if method in ("Target.targetCreated", "Target.targetInfoChanged"):
+            info = p.get("targetInfo") or {}
+            if info.get("targetId"):
+                self._targets[info["targetId"]] = info
+        elif method == "Target.targetDestroyed":
+            self._targets.pop(p.get("targetId") or "", None)
+        elif method == "Target.attachedToTarget":
+            self._attached(p)
+        elif method == "Target.detachedFromTarget":
+            self._own.pop(p.get("sessionId") or "", None)
+        elif method == "Fetch.requestPaused" and not sid:
+            self._paused(p)
+        elif method == "Runtime.executionContextCreated" and sid:
+            ctx = p.get("context") or {}
+            if ctx.get("name") == WORLD:
+                target = (self._own.get(sid) or {}).get("targetId", "")
+                self._guards.add((target, int(ctx.get("id") or 0)))
+                if ctx.get("uniqueId"):
+                    self._guard_ids.add(str(ctx["uniqueId"]))
+        elif method == "Runtime.bindingCalled" and sid and p.get("name") == BINDING:
+            self._asked_in_page(sid, p)
+        elif method == "Browser.downloadWillBegin":
+            self._download_began(p)
+        elif method == "Browser.downloadProgress":
+            self._download_progress(p)
+
+    # A page, frame or worker the relay attached to (waiting for it): a page or frame is given
+    # the relay's world before it runs, and its own frames are attached the same way; then it
+    # runs.
+    def _attached(self, p: dict) -> None:
+        sid = str(p.get("sessionId") or "")
+        info = p.get("targetInfo") or {}
+        # A session on the browser target is an entry connection's own (_client), never the
+        # relay's.
+        if not sid or info.get("type") == "browser":
+            return
+        self._own[sid] = info
+        if info.get("targetId"):
+            self._targets.setdefault(info["targetId"], info)
+        if info.get("type") in ("page", "iframe"):
+            source = GUARD_JS.read_text(encoding="utf-8")
+            self._send("Runtime.addBinding", {"name": BINDING, "executionContextName": WORLD},
+                       sid)
+            self._send("Runtime.enable", {}, sid)
+            # The page's scripts to evaluate on a new document run only with its Page domain
+            # on, in this session.
+            self._send("Page.enable", {}, sid)
+            self._send("Page.addScriptToEvaluateOnNewDocument",
+                       {"source": source, "worldName": WORLD, "runImmediately": True}, sid)
+            self._send("Target.setAutoAttach", {"autoAttach": True,
+                                                "waitForDebuggerOnStart": True,
+                                                "flatten": True}, sid)
+        self._send("Runtime.runIfWaitingForDebugger", {}, sid)
+
+    # A request the browser paused (Fetch, the browser target): a document's load is checked,
+    # counted when it is a tab's page, and recorded; a request that would log in, pay or buy
+    # is held for the person's approval; the rest go on.
+    def _paused(self, p: dict) -> None:
+        rid = str(p.get("requestId") or "")
+        req = p.get("request") or {}
+        url = str(req.get("url") or "")[:4000]
+        kind = str(p.get("resourceType") or "")
+        net = str(p.get("networkId") or rid)
+        if "responseStatusCode" in p or "responseErrorReason" in p:
+            if kind == "Document" and net in self._counted and net not in self._answered:
+                self._answered.add(net)
+                self.record.add({"kind": "page", "status": "answered", "url": url,
+                                 "request": net,
+                                 "http_status": int(p.get("responseStatusCode") or 0),
+                                 **({"error": str(p["responseErrorReason"])}
+                                    if p.get("responseErrorReason") else {})})
+            self._send("Fetch.continueResponse", {"requestId": rid}, then=lambda m: (
+                self._send("Fetch.continueRequest", {"requestId": rid})
+                if "error" in m else None))
+            return
+        if kind == "Document":
+            frame = str(p.get("frameId") or "")
+            page = (self._targets.get(frame) or {}).get("type") == "page"
+            what = "page" if page else "frame"
+            why = url_refusal(url, local=self.local)
+            if why:
+                self.record.add({"kind": what, "status": "refused", "url": url, "why": why})
+                return self._send("Fetch.failRequest", {"requestId": rid,
+                                                        "errorReason": "BlockedByClient"})
+            if page and net not in self._counted:
+                if self.visits >= self.max_pages:
+                    why = (f"the run's page-visit limit is reached ({self.max_pages} of "
+                           f"{self.max_pages}); this page was not opened and the run is stopped")
+                    self.record.add({"kind": "page", "status": "refused", "url": url,
+                                     "why": why, "limit": self.max_pages})
+                    self._send("Fetch.failRequest", {"requestId": rid,
+                                                     "errorReason": "BlockedByClient"})
+                    if not self.stopped_why:
+                        self.stopped_why = why
+                        self.on_event({"event": "browser_limit", "why": why,
+                                       "limit": self.max_pages})
+                    return
+                self.visits += 1
+                self._counted.add(net)
+                self.record.add({"kind": "page", "status": "opened", "url": url, "request": net,
+                                 "n": self.visits, "limit": self.max_pages})
+            elif not page and net not in self._framed:
+                self._framed.add(net)
+                self.record.add({"kind": "frame", "status": "opened", "url": url, "request": net})
+        action = sensitive_request(str(req.get("method") or "GET"), url, _body(req))
+        if action and time.monotonic() > self._approved_until:
+            return self._ask({"type": "request", "requestId": rid}, action, url,
+                             f"{str(req.get('method') or '').upper()} {url}"[:300], url)
+        self._send("Fetch.continueRequest", {"requestId": rid})
+
+    # An action the page's guard held (its world's binding): asked of the person.
+    def _asked_in_page(self, sid: str, p: dict) -> None:
+        try:
+            doc = json.loads(str(p.get("payload") or "{}"))
+        except ValueError:
+            return
+        if not isinstance(doc, dict) or doc.get("kind") not in ("login", "payment", "purchase"):
+            return
+        target = (self._own.get(sid) or {}).get("targetId", "")
+        if (target, int(p.get("executionContextId") or 0)) not in self._guards:
+            return
+        self._ask({"type": "page", "session": sid, "context": int(p["executionContextId"]),
+                   "guard": int(doc.get("id") or 0)}, str(doc["kind"]),
+                  str(doc.get("url") or "")[:2000], str(doc.get("what") or "")[:300],
+                  str(doc.get("target") or "")[:2000])
+
+    # Holds ``held`` for the person's approval: recorded, and asked through ``on_event``.
+    def _ask(self, held: dict, action: str, url: str, what: str, target: str) -> None:
+        with self._lock:
+            aid = f"b{len(self._approvals) + 1}-{uuid.uuid4().hex[:6]}"
+            self._approvals[aid] = {**held, "action": action, "url": url}
+        row = {"kind": "approval", "status": "asked", "id": aid, "action": action,
+               "url": url, "what": what, "target": target}
+        self.record.add(row)
+        self.on_event({"event": "browser_approval", **{k: v for k, v in row.items()
+                                                       if k not in ("kind", "status")}})
+
+    # The person's answer to approval ``aid``: approved, what it held is sent on (a page's
+    # action done again as it was asked; a held request continued), and the action's own
+    # requests pass for APPROVED_FOR_S seconds; refused, nothing is sent.
+    # Returns: Whether there was such an approval waiting.
+    def answer(self, aid: str, approved: bool, *, by: str = "owner") -> bool:
+        with self._lock:
+            held = self._approvals.pop(str(aid), None)
+        if held is None:
+            return False
+        self.record.add({"kind": "approval", "status": "approved" if approved else "declined",
+                         "id": aid, "action": held["action"], "url": held["url"], "by": by})
+        if approved:
+            self._approved_until = time.monotonic() + APPROVED_FOR_S
+        if held["type"] == "request":
+            if approved:
+                self._send("Fetch.continueRequest", {"requestId": held["requestId"]})
+            else:
+                self._send("Fetch.failRequest", {"requestId": held["requestId"],
+                                                 "errorReason": "BlockedByClient"})
+        else:
+            self._send("Runtime.evaluate", {
+                "expression": f"globalThis.__haskapGuardRelease({held['guard']}, "
+                              f"{'true' if approved else 'false'})",
+                "contextId": held["context"]}, held["session"])
+        return True
+
+    # Returns: The approvals still waiting: [{"id", "action", "url"}].
+    def waiting(self) -> list[dict]:
+        with self._lock:
+            return [{"id": k, "action": v["action"], "url": v["url"]}
+                    for k, v in self._approvals.items()]
+
+    def _download_began(self, p: dict) -> None:
+        guid = str(p.get("guid") or "")
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", guid):
+            return
+        url = str(p.get("url") or "")[:4000]
+        self._downloads[guid] = {"url": url, "name": str(p.get("suggestedFilename") or "")[:200]}
+        self.record.add({"kind": "download", "status": "started", "url": url, "guid": guid,
+                         "name": self._downloads[guid]["name"]})
+
+    def _download_progress(self, p: dict) -> None:
+        guid = str(p.get("guid") or "")
+        d = self._downloads.get(guid)
+        if d is None or d.get("ended"):
+            return
+        state = str(p.get("state") or "")
+        got = max(int(p.get("receivedBytes") or 0), int(p.get("totalBytes") or 0)
+                  if state == "inProgress" else 0)
+        if got > MAX_DOWNLOAD_BYTES:
+            d["ended"] = True
+            self._send("Browser.cancelDownload", {"guid": guid})
+            self.record.add({"kind": "download", "status": "refused", "url": d["url"],
+                             "guid": guid, "why": f"larger than {MAX_DOWNLOAD_BYTES} bytes"})
+            with contextlib.suppress(OSError):
+                (self.downloads / guid).unlink()
+        elif state in ("completed", "canceled"):
+            d["ended"] = True
+            row = {"kind": "download", "status": state, "url": d["url"], "guid": guid,
+                   "name": d["name"]}
+            path = self.downloads / guid
+            if state == "completed" and path.is_file() and not path.is_symlink():
+                h = hashlib.sha256()
+                with open(path, "rb") as f:
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                        h.update(chunk)
+                row.update(path=str(path), bytes=path.stat().st_size, sha256=h.hexdigest())
+            self.record.add(row)
+
+    # ------------------------------------------------------------------ the entry's messages
+
+    # Serves the relay's endpoint on its socket: /json/version (and /json/list) over HTTP,
+    # and the browser endpoint's WebSocket.
+    def _serve(self) -> None:
+        from websockets.datastructures import Headers
+        from websockets.http11 import Response
+        from websockets.sync.server import unix_serve
+
+        def http(connection, request):
+            path = request.path.split("?", 1)[0].rstrip("/")
+            if path.startswith("/devtools/browser/"):
+                if path != f"/devtools/browser/{self.endpoint}":
+                    return connection.respond(404, "no such endpoint\n")
+                return None
+            if path in ("/json/version", "/json/list", "/json"):
+                host = request.headers.get("Host") or f"127.0.0.1:{CDP_PORT}"
+                doc = ({"Browser": self.version.get("product", ""), "Protocol-Version":
+                        self.version.get("protocolVersion", "1.3"),
+                        "User-Agent": self.version.get("userAgent", ""),
+                        "V8-Version": self.version.get("jsVersion", ""),
+                        "webSocketDebuggerUrl": f"ws://{host}/devtools/browser/{self.endpoint}"}
+                       if path == "/json/version" else [])
+                body = json.dumps(doc).encode("utf-8")
+                return Response(200, "OK", Headers([("Content-Type", "application/json"),
+                                                    ("Content-Length", str(len(body)))]), body)
+            return connection.respond(404, "not found\n")
+
+        self._server = unix_serve(self._client, str(self.socket), process_request=http,
+                                  max_size=MAX_MESSAGE, compression=None)
+        os.chmod(self.socket, 0o600)
+        threading.Thread(target=self._server.serve_forever, daemon=True,
+                         name="browser-relay-endpoint").start()
+
+    # Serves one entry connection: its own session on the browser target, then each of its
+    # messages checked and sent on.
+    def _client(self, ws) -> None:
+        c = _Client(ws)
+        got = self._call("Target.attachToBrowserTarget")
+        c.root = str((got.get("result") or {}).get("sessionId") or "")
+        if not c.root:
+            with contextlib.suppress(Exception):
+                ws.close()
+            return
+        with self._lock:
+            self._clients.add(c)
+        try:
+            for raw in ws:
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict):
+                    self._from_client(c, msg)
+        except Exception:  # noqa: BLE001, S110 - the connection ended
+            pass
+        finally:
+            c.closed = True
+            with self._lock:
+                self._clients.discard(c)
+            self._send("Target.detachFromTarget", {"sessionId": c.root})
+
+    # One command from an entry: refused with why (answered at once, nothing sent), or sent on
+    # in its own session, its parameters held to the run's places where they name one.
+    def _from_client(self, c: _Client, msg: dict) -> None:
+        cid = msg.get("id")
+        method = str(msg.get("method") or "")
+        params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+        sid = str(msg.get("sessionId") or "")
+        if sid and sid not in c.sessions:
+            return c.send({"id": cid, "sessionId": sid, "error": {
+                "code": -32001, "message": f"Session with given id not found: {sid}"}})
+        why = self._refusal(c, sid, method, params)
+        if why:
+            self.record.add({"kind": "command", "status": "refused", "method": method[:100],
+                             "why": why})
+            out = {"id": cid, "error": {"code": -32000, "message": f"Haskap refused {method}: {why}"}}
+            if sid:
+                out["sessionId"] = sid
+            return c.send(out)
+        if method in ("Browser.setDownloadBehavior", "Page.setDownloadBehavior"):
+            params = self._download_setting(params)
+            method = "Browser.setDownloadBehavior"
+        with self._lock:
+            self._next += 1
+            n = self._next
+            self._waiting[n] = {"client": c, "id": cid, "method": method, "session": sid,
+                                "params": params}
+        out = {"id": n, "method": method, "params": params, "sessionId": sid or c.root}
+        try:
+            self._write(out)
+        except (BrowserError, OSError):
+            with self._lock:
+                self._waiting.pop(n, None)
+            c.send({"id": cid, "error": {"code": -32000, "message": "the browser is closed"}})
+
+    # Returns: Why the entry's command may not be sent, or "".
+    def _refusal(self, c: _Client, sid: str, method: str, params: dict) -> str:
+        if method in REFUSED:
+            return REFUSED[method]
+        if method in _NAVIGATIONS:
+            return navigation_refusal(str(params.get("url") or ""), local=self.local)
+        if method == "Page.navigateToHistoryEntry":
+            return ""
+        if method == "DOM.setFileInputFiles":
+            for f in params.get("files") or []:
+                p = Path(os.path.normpath(str(f)))
+                if not p.is_absolute() or not any(u == p or u in p.parents for u in self.uploads):
+                    return "a page is given files only from the run's own upload folders"
+            return ""
+        if method.startswith("Fetch.") or method in _INTERCEPTION:
+            return "Haskap intercepts the browser's requests itself"
+        if method == "Target.createBrowserContext" and (params.get("proxyServer")
+                                                        or params.get("proxyBypassList")):
+            return "the browser's way out is Haskap's; a context sets no proxy of its own"
+        if method == "Input.dispatchDragEvent":
+            for f in ((params.get("data") or {}).get("files") or []):
+                p = Path(os.path.normpath(str(f)))
+                if not p.is_absolute() or not any(u == p or u in p.parents for u in self.uploads):
+                    return "a page is given files only from the run's own upload folders"
+            return ""
+        if method in ("Page.createIsolatedWorld", "Page.addScriptToEvaluateOnNewDocument") \
+                and params.get("worldName") == WORLD:
+            return "that world is Haskap's own"
+        if method == "Runtime.addBinding" and (params.get("executionContextName") == WORLD
+                                               or params.get("name") == BINDING):
+            return "that binding is Haskap's own"
+        if method == "Target.detachFromTarget" and params.get("sessionId") and \
+                params["sessionId"] not in c.sessions:
+            return "that session is not this connection's"
+        if method.startswith(("Runtime.", "Debugger.")):
+            target = c.sessions.get(sid, "")
+            for k in _CONTEXT_PARAMS:
+                if k in params and (target, int(params.get(k) or 0)) in self._guards:
+                    return "that context is Haskap's own"
+            if str(params.get("uniqueContextId") or "") in self._guard_ids:
+                return "that context is Haskap's own"
+        return ""
+
+    # The browser's answer to an entry's command, given back under the entry's own id (and
+    # the session it was sent on, unless that was its session on the browser target).
+    def _answer_client(self, w: dict, msg: dict) -> None:
+        c: _Client = w["client"]
+        out = {k: v for k, v in msg.items() if k not in ("id", "sessionId")}
+        out["id"] = w["id"]
+        if w["session"]:
+            out["sessionId"] = w["session"]
+        if w["method"] == "Target.attachToTarget":
+            sid = str((msg.get("result") or {}).get("sessionId") or "")
+            if sid:
+                c.sessions[sid] = str(w["params"].get("targetId") or "")
+        c.send(out)
+
+    # An event of one of the entry's sessions, given to it (its session on the browser target
+    # left out); the sessions its auto-attach opens are its own.
+    def _client_event(self, c: _Client, sid: str, msg: dict) -> None:
+        method = msg.get("method")
+        p = msg.get("params") or {}
+        if method == "Target.attachedToTarget" and p.get("sessionId"):
+            c.sessions[str(p["sessionId"])] = str((p.get("targetInfo") or {}).get("targetId") or "")
+        elif method == "Target.detachedFromTarget":
+            c.sessions.pop(str(p.get("sessionId") or ""), None)
+        out = dict(msg)
+        if sid == c.root:
+            out.pop("sessionId", None)
+        c.send(out)

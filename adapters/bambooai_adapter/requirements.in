@@ -1,0 +1,45 @@
+# adapters/bambooai_adapter/requirements.in
+# Purpose: BambooAI's dependencies, trimmed to what its analyst imports on Haskap's path (its
+#   OpenAI-compatible client and its Anthropic client, its local kernel, its analysis libraries
+#   and Plotly figures),
+#   wheels only, compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-14 \
+#     requirements.in -o requirements.lock
+#   Everything as it was on PyPI the day v2.7.4 was released (2026-11-14).
+# Used by: maintainers, when the pin moves. The source itself is run from upstream/bambooai
+#   (source_use: path).
+#
+# Left out of its declared environment (pyproject.toml), because nothing on this path imports
+# them: its web app (flask, gunicorn), the other providers' clients (google-genai,
+# google-generativeai, groq, mistralai, ollama: each imported only when a seat names that
+# provider, and every seat here is the openai or the anthropic one at Haskap's proxy), its
+# integrations and
+# readers (sweatstack, newspaper3k, lxml_html_clean, pdfplumber, python-docx, openpyxl,
+# cryptography). Plotly is held at 5.24.1 with kaleido 0.2.1, the last pair whose figure export
+# brings its own headless browser in the wheel (Plotly 6 and later need kaleido 1, which looks
+# for a Chrome on the machine).
+openai
+# Its Anthropic client, for an Anthropic model on an API key (every seat on it, at Haskap's proxy
+# through ANTHROPIC_BASE_URL, which the SDK reads): anthropic 2.8.0 (MIT), with docstring-parser
+# (MIT) and opentelemetry-api (Apache-2.0; the tracing API only, which sends nothing without an
+# SDK and exporter, and none is installed).
+anthropic
+tiktoken
+pandas
+numpy
+pyarrow
+matplotlib
+seaborn
+plotly==5.24.1
+kaleido==0.2.1
+statsmodels
+scipy
+scikit-learn
+ipython
+nbformat
+termcolor
+pyyaml
+requests
+httpx
+python-dotenv

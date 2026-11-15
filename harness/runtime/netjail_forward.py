@@ -1,0 +1,253 @@
+# harness/runtime/netjail_forward.py
+# Purpose: Standalone in-jail relay (standard library only, run with the system Python and
+#   -I) of a jail made by harness.runtime.netjail, whose network sends its web connections and
+#   DNS queries here. It serves, each to the jail's one bound Unix socket (the run's gate,
+#   harness.entries.way_out.HostsGate in its public-web mode):
+#   * 127.0.0.1:PORT, joined to the socket as it is (the entry's model client and any client
+#     that uses the proxy, as in every jail);
+#   * 127.0.0.1:TCP_PORT, where the namespace redirects every connection to ports 80 and 443:
+#     the address and port it was made to (SO_ORIGINAL_DST) asked of the gate as a CONNECT,
+#     with the name the client gave (a TLS ClientHello's server name, or an HTTP Host
+#     header, read without consuming it) for the gate's records; the connection is closed
+#     when the gate refuses it;
+#   * 127.0.0.1:DNS_PORT (UDP and TCP), where every DNS query is redirected: an A query's
+#     name asked of the gate (RESOLVE), answered with the public addresses the gate gives, or
+#     refused; any other query is answered with no records.
+#   Then it replaces itself with the command.
+# Used by: harness.runtime.jail (Forward with ``transparent``), harness.runtime.netjail.
+#
+#   python3 -I netjail_forward.py PORT TCP_PORT DNS_PORT SOCKET -- COMMAND [ARGS...]
+
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+
+SO_ORIGINAL_DST = 80
+
+
+def _pipe(a, b):
+    try:
+        while True:
+            data = a.recv(65536)
+            if not data:
+                break
+            b.sendall(data)
+    except OSError:
+        pass
+    finally:
+        for s in (a, b):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+def _gate(path):
+    up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    up.connect(path)
+    return up
+
+
+# Returns: The server name of a TLS ClientHello in ``data``, else "".
+def _sni(data):
+    try:
+        if len(data) < 43 or data[0] != 0x16 or data[5] != 0x01:
+            return ""
+        i = 43
+        i += 1 + data[i]                                    # session id
+        i += 2 + struct.unpack("!H", data[i:i + 2])[0]      # cipher suites
+        i += 1 + data[i]                                    # compression
+        end = i + 2 + struct.unpack("!H", data[i:i + 2])[0]
+        i += 2
+        while i + 4 <= end:
+            kind, size = struct.unpack("!HH", data[i:i + 4])
+            if kind == 0:
+                n = struct.unpack("!H", data[i + 7:i + 9])[0]
+                return data[i + 9:i + 9 + n].decode("ascii", "replace")
+            i += 4 + size
+    except (IndexError, struct.error):
+        pass
+    return ""
+
+
+# Returns: The Host header of a plain HTTP request's start in ``data``, else "".
+def _host(data):
+    head = data.split(b"\r\n\r\n", 1)[0].decode("latin-1", "replace")
+    for line in head.split("\r\n")[1:]:
+        name, _, value = line.partition(":")
+        if name.strip().lower() == "host":
+            return value.strip().rsplit(":", 1)[0] if not value.strip().startswith("[") \
+                else value.strip()
+    return ""
+
+
+def _transparent(conn, path):
+    try:
+        raw = conn.getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
+        port, packed = struct.unpack("!2xH4s8x", raw)
+        ip = socket.inet_ntoa(packed)
+        conn.settimeout(5)
+        try:
+            first = conn.recv(4096, socket.MSG_PEEK)
+        except OSError:
+            first = b""
+        conn.settimeout(None)
+        name = _sni(first) or (_host(first) if port == 80 else "")
+        up = _gate(path)
+        head = f"CONNECT {ip}:{port} HTTP/1.1\r\nHost: {ip}:{port}\r\n"
+        if name and all(c.isalnum() or c in ".-" for c in name):
+            head += f"X-Haskap-Name: {name}\r\n"
+        up.sendall((head + "\r\n").encode("ascii"))
+        answer = b""
+        while b"\r\n\r\n" not in answer:
+            chunk = up.recv(4096)
+            if not chunk:
+                break
+            answer += chunk
+        if not answer.startswith(b"HTTP/1.1 200"):
+            up.close()
+            conn.close()
+            return
+        threading.Thread(target=_pipe, args=(conn, up), daemon=True).start()
+        _pipe(up, conn)
+    except OSError:
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+# Returns: The gate's addresses for ``name`` (public IPv4 only), or None when refused.
+def _resolve(path, name):
+    try:
+        up = _gate(path)
+        up.sendall(f"RESOLVE {name} HTTP/1.1\r\n\r\n".encode("ascii"))
+        got = b""
+        while True:
+            chunk = up.recv(4096)
+            if not chunk:
+                break
+            got += chunk
+        up.close()
+        head, _, body = got.partition(b"\r\n\r\n")
+        if not head.startswith(b"HTTP/1.1 200"):
+            return None
+        return [a for a in json.loads(body or b"[]") if isinstance(a, str)]
+    except (OSError, ValueError):
+        return None
+
+
+# Returns: The DNS answer to ``query`` (a DNS message), asking the gate for an A query.
+def _answer(path, query):
+    if len(query) < 12:
+        return b""
+    qid, _flags, qd = struct.unpack("!HHH", query[:6])
+    i, labels = 12, []
+    try:
+        while query[i]:
+            n = query[i]
+            labels.append(query[i + 1:i + 1 + n].decode("ascii"))
+            i += 1 + n
+        qtype, _qclass = struct.unpack("!HH", query[i + 1:i + 5])
+    except (IndexError, UnicodeDecodeError, struct.error):
+        return struct.pack("!HHHHHH", qid, 0x8181, 0, 0, 0, 0)     # format error
+    question = query[12:i + 5]
+    name = ".".join(labels).rstrip(".").lower()
+    addresses = []
+    rcode = 0
+    if qd == 1 and qtype == 1 and name:
+        got = _resolve(path, name)
+        if got is None:
+            rcode = 5                                               # refused
+        else:
+            addresses = got
+    answers = b"".join(b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 60, 4)
+                       + socket.inet_aton(a) for a in addresses)
+    return (struct.pack("!HHHHHH", qid, 0x8180 | rcode, 1, len(addresses), 0, 0)
+            + question + answers)
+
+
+def _dns_udp(port, path):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", port))
+    while True:
+        query, peer = s.recvfrom(4096)
+        threading.Thread(target=lambda q=query, p=peer: s.sendto(_answer(path, q), p),
+                         daemon=True).start()
+
+
+def _dns_tcp_one(conn, path):
+    try:
+        n = struct.unpack("!H", conn.recv(2))[0]
+        query = b""
+        while len(query) < n:
+            chunk = conn.recv(n - len(query))
+            if not chunk:
+                break
+            query += chunk
+        out = _answer(path, query)
+        conn.sendall(struct.pack("!H", len(out)) + out)
+    except (OSError, struct.error):
+        pass
+    finally:
+        conn.close()
+
+
+def _listen(port):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", port))
+    srv.listen(128)
+    return srv
+
+
+def _accepting(srv, handle):
+    while True:
+        conn, _ = srv.accept()
+        threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+
+def _plain(conn, path):
+    try:
+        up = _gate(path)
+    except OSError:
+        conn.close()
+        return
+    threading.Thread(target=_pipe, args=(conn, up), daemon=True).start()
+    _pipe(up, conn)
+
+
+def _serve(port, tcp, dns, path, ready):
+    plain, trans, dns_tcp = _listen(port), _listen(tcp), _listen(dns)
+    threading.Thread(target=_dns_udp, args=(dns, path), daemon=True).start()
+    threading.Thread(target=_accepting, args=(trans, lambda c: _transparent(c, path)),
+                     daemon=True).start()
+    threading.Thread(target=_accepting, args=(dns_tcp, lambda c: _dns_tcp_one(c, path)),
+                     daemon=True).start()
+    os.write(ready, b"1")
+    os.close(ready)
+    _accepting(plain, lambda c: _plain(c, path))
+
+
+def main():
+    if len(sys.argv) < 7 or sys.argv[5] != "--":
+        raise SystemExit("usage: netjail_forward.py PORT TCP_PORT DNS_PORT SOCKET -- COMMAND")
+    port, tcp, dns, path = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+    command = sys.argv[6:]
+    r, w = os.pipe()
+    if os.fork() == 0:
+        os.close(r)
+        os.setsid()
+        _serve(port, tcp, dns, path, w)
+        os._exit(0)
+    os.close(w)
+    os.read(r, 1)
+    os.close(r)
+    os.execv(command[0], command)
+
+
+if __name__ == "__main__":
+    main()

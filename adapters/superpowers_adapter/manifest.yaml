@@ -1,0 +1,82 @@
+# adapters/superpowers_adapter/manifest.yaml
+# Superpowers: Jesse Vincent's superpowers skills for planning and disciplined building,
+# run on a host agent.
+# A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
+# upstream/superpowers, are offered read-only to a host agent entry, which does the work under the
+# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+#
+# Not offered: the skills that dispatch sub-agents (the hosts' sub-agents are off), manage
+# worktrees or branches (Haskap owns the working copy and the approval), ask a person
+# questions turn by turn (brainstorming), or run plans through the sub-agent skill's
+# scripts (executing-plans).
+schema: 1
+id: superpowers
+name: Superpowers
+summary: >-
+  Writes a step-by-step implementation plan, then builds test-first, debugs
+  systematically, answers review feedback with rigor and verifies before it claims
+  anything is done.
+outcome: Plan this change, then build it test-first
+kind: skill-pack
+upstream:
+  repo: https://github.com/obra/superpowers
+  commit: 22f0b463e7a5e579904dd6211a520321035526f7
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Jesse Vincent
+source:
+  path: upstream/superpowers
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: writing-plans, path: skills/writing-plans, risk: R0}
+    - {name: test-driven-development, path: skills/test-driven-development, risk: R0}
+    - {name: systematic-debugging, path: skills/systematic-debugging, risk: R1}
+    - {name: verification-before-completion, path: skills/verification-before-completion, risk: R0}
+    - {name: receiving-code-review, path: skills/receiving-code-review, risk: R0}
+entry_points:
+  - id: plan-and-build
+    summary: Plans the change the task asks for and builds it in the working copy, following the pack's skills.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - systematic-debugging may run the test-polluter finder it bundles; each command is checked first.
+tests:
+  offline: [tests/entries/test_skill_packs.py]
+  live: [claude_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: plan-and-build, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}

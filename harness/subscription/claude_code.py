@@ -314,42 +314,31 @@ def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = C
     if changed:
         raise Unavailable(changed)
     refuse_outside_standins()
-    bwrap = shutil.which("bwrap")
-    if not bwrap:
-        raise Unavailable("bubblewrap (bwrap) is not installed, so Claude Code cannot be kept "
-                          "in a sandbox of its own; not starting it")
-    user_home = Path(os.path.expanduser("~"))
-    # The host's system places only (harness.runtime.host_view): not all of
-    # /etc, nor anything else of the host.
-    from harness.runtime import host_view
+    from harness.runtime import jail
 
-    cmd = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc",
-           "--unshare-uts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run",
-           *host_view.runtime_args()]
-    cmd += ["--tmpfs", str(user_home)]
+    mounts: list[tuple[str, ...]] = []
     cwd = placeholder_dir(workspace, profile) if workspace is not None else None
     if cwd is not None:
-        cmd += ["--tmpfs", str(cwd)]
-    cmd += ["--ro-bind", str(found["home"]), str(found["home"]),
-            "--bind", str(home(profile)), str(home(profile))]
-    for sock in sockets:
-        cmd += ["--bind", str(sock), str(sock)]
+        mounts.append(jail.tmpfs(cwd))
+    mounts += [jail.ro(found["home"]), jail.rw(home(profile))]
+    mounts += [jail.rw(sock) for sock in sockets]
     s = net if net is not None else (standin() if not profile.confined_network else None)
     if profile.confined_network and s is None:
         raise Unavailable(f"the {profile.route} sandbox has no allow-listed way out, so it is "
                           "not started")
-    inner = [str(found["binary"]), *argv]
+    forward = None
     if s is not None:
-        cmd += ["--unshare-net", "--bind", str(s["socket"]), "/run/haskap-standin.sock",
-                "--ro-bind", str(FORWARD), "/run/haskap-forward.py"]
-        if s.get("ca"):
-            cmd += ["--ro-bind", str(s["ca"]), str(s["ca"])]
-        inner = [system_python(), "-I", "/run/haskap-forward.py", str(STANDIN_PORT),
-                 "/run/haskap-standin.sock", "--", *inner]
-    # Checked as the sandbox it must be, or refused (confine_check.jailed).
-    from harness.runtime.confine_check import jailed
-
-    return jailed([*cmd, "--chdir", str(cwd or work_dir(profile)), "--", *inner])
+        # Its only way out: the forwarder to the allow-list gate's (or the stand-in's)
+        # socket, bound at a fixed path.
+        forward = jail.Forward(socket=Path(s["socket"]), forwarder=FORWARD, port=STANDIN_PORT,
+                               python=system_python(), inside="/run/haskap-standin.sock",
+                               ca=Path(s["ca"]) if s.get("ca") else None)
+    return jail.argv(
+        jail.JailSpec(chdir=Path(cwd or work_dir(profile)), mounts=tuple(mounts),
+                      forward=forward),
+        [str(found["binary"]), *argv],
+        missing=Unavailable("bubblewrap (bwrap) is not installed, so Claude Code cannot be "
+                            "kept in a sandbox of its own; not starting it"))
 
 
 # Runs one short Claude Code command (``--version``, ``auth status``, ``auth

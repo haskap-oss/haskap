@@ -1,5 +1,5 @@
 # tests/cad/test_cad_no_meshes.py
-# Purpose: Checks that Haskap offers no meshes: no CAD tool, export format, artifact kind, install step, reference entry or document offers one, and an export makes only STEP, assembly and drawing files.
+# Purpose: Checks that Haskap's CAD offers no meshes: no CAD tool, export format, CAD artifact kind, install step, reference entry or CAD document offers one (catalog entries such as Blender MCP make their own models), and an export makes only STEP, assembly and drawing files.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The first test reads the tool registry, the artifact kinds, the CAD pins and the documents
 # (no CAD tools needed). The second runs the real CAD tools (the `cad` fixture: skipped without
@@ -41,7 +41,9 @@ def test_no_tool_format_install_step_or_document_offers_a_mesh():
             cad_tools._MEASURE_DESCRIPTION, cad_tools._RENDER_DESCRIPTION,
             cad_reference_tool._DESCRIPTION, cad_view_tool._DESCRIPTION]
     assert not [m.group(0) for d in told for m in MESH_WORDS.finditer(d)]
-    kinds = artifacts.kinds()
+    # Haskap's CAD kinds offer no mesh. A catalog entry's own output (Blender MCP's
+    # `3d-model` for games) is that project's, not a CAD export, and is not covered here.
+    kinds = {k: v for k, v in artifacts.kinds().items() if k.startswith("cad-")}
     assert not [k for k in kinds if "mesh" in k]
     assert not [(k.id, f) for k in kinds.values() for f in k.formats or ()
                 if "." + f in MESH_SUFFIXES]
@@ -50,7 +52,11 @@ def test_no_tool_format_install_step_or_document_offers_a_mesh():
     assert not (ROOT / "config" / "cad" / "mesh.txt").exists()
     install_text = Path(install.__file__).read_text()
     assert not MESH_WORDS.search(install_text), MESH_WORDS.search(install_text)
-    docs = [ROOT / "README.md", ROOT / "THIRD_PARTY_NOTICES.md", *sorted((ROOT / "docs").glob("*.md")),
+    # Every document but the catalog's (docs/entries.md, and THIRD_PARTY_NOTICES.md, which
+    # credits catalog projects such as Blender, whose models are meshes).
+    catalog_docs = {"entries.md"}
+    docs = [ROOT / "README.md",
+            *sorted(d for d in (ROOT / "docs").glob("*.md") if d.name not in catalog_docs),
             *sorted((ROOT / "harness" / "cad" / "recipes").glob("*.md"))]
     found = [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in docs
              for m in MESH_WORDS.finditer(p.read_text())]

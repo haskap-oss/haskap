@@ -1,0 +1,7 @@
+{
+  "name": "haskap-mermaid-entry",
+  "private": true,
+  "dependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0"
+  }
+}

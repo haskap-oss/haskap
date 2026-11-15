@@ -1,0 +1,8 @@
+{
+  "name": "haskap-excalidraw-cli",
+  "private": true,
+  "description": "The Excalidraw CLI at its pinned npm release, installed by npm ci from package-lock.json.",
+  "dependencies": {
+    "@excalidraw/cli": "0.3.0"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "haskap-promptfoo-entry",
+  "private": true,
+  "dependencies": {
+    "promptfoo": "0.125.1",
+    "@libsql/linux-x64-gnu": "0.5.29",
+    "@esbuild/linux-x64": "0.28.2"
+  }
+}

@@ -1,0 +1,1319 @@
+# harness/ui/host_runs.py
+# Purpose: Starting a catalog entry from its page, and the page of such a run: the start form
+#   (the task, documents, what it works on, the connection and model, where it runs, the
+#   spending limit), the run itself as a one-step host workflow (the entry's entry point, then
+#   Haskap's checks, then the person's approval as the approval mode decides) started through
+#   `harness host run`, and the run's page: its state, its events in words, the person's
+#   decision (`harness host resume --decision`), pause, resume and stop, and publishing an
+#   approved change to GitHub step by step, each only when the person asks. A run on the
+#   project is given the project's memory as notes in the form its entry reads (harness.memory.
+#   notes_for, harness.entries.step), unless the person chose not to use memory for it.
+# Used by: harness.ui.entries_routes (the paths below, after the owner's session and the
+#   same-site rule were checked), which also finds a host run's folder here for the Results
+#   viewers (run_dir); harness.ui.plan_runs (a plan's run is started by launch and has the same
+#   page); harness/ui/page/catalog.js and page/entry_run.js.
+#
+# Everything a run does is done by the LangGraph host (harness.host): this module only writes
+# the workflow it runs, copies the person's documents, starts and stops `harness host`
+# processes and reads the run's folder (harness.host.runs.describe, its audit log). The run's
+# folder is the host's (harness.host.cli.runs_root, or UIState.host_runs_root when set); what
+# this window keeps of a start (the workflow file, the documents, the process's output) is in
+# <host runs folder>/.ui/<run id>/, which the host's listing does not read.
+#
+# GET  /api/catalog/<id>/start            the start form
+# POST /api/catalog/<id>/start {task, entry_point, model, second_model, works_on,
+#                               documents, compute, max_usd, memory (false: don't use
+#                               memory for this run), request_id}
+#                                                               starts a run (202 {run_id})
+# GET  /api/entry-runs                    the host runs, newest first
+# GET  /api/entry-runs/<id>               one run's page
+# POST /api/entry-runs/<id>/decide {decision, note}             approve, revise or reject
+# POST /api/entry-runs/<id>/pause         pause before its next step
+# POST /api/entry-runs/<id>/resume {max_usd, compute}           resume a paused or stopped run,
+#                                           its steps still to run on this computer or on a
+#                                           saved machine every one of them can run on
+#                                           (`harness host resume --machine`)
+# POST /api/entry-runs/<id>/stop          end the process running it
+# GET  /api/entry-runs/<id>/publish       where publishing its approved change to GitHub
+#                                           stands, with the pull request as GitHub
+#                                           reports it now (?method= for a merge's checks)
+# POST /api/entry-runs/<id>/publish {action, confirm, commit, ...}  one publishing step
+#                                           the person asked for (harness.host.publish):
+#                                           push, open_pr, mark_ready or merge
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+# A host run id this page accepts: never a dot first (no "." or ".." folder).
+RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+# Where this window keeps what it started, under the host runs folder.
+UI_DIR = ".ui"
+# Limits of a start request.
+MAX_TASK = 20000
+MAX_NOTE = 4000
+MAX_DOCUMENTS = 20
+MAX_USD = 1000.0
+DEFAULT_USD = 5.0
+# The model given to the host for an entry that calls no model: the host admits every step
+# on the run's allowance by a priced model, and such an entry has no way out to use it.
+NO_MODEL = "anthropic/claude-haiku-4-5"
+# The rounds the person may ask for changes before the run ends.
+REVISIONS = 3
+# The events shown on a run's page, at most.
+MAX_EVENTS = 300
+
+# Processes this window started, by run id: (the process, what it does).
+_PROCS: dict[str, tuple[subprocess.Popen, str]] = {}
+# Start requests already answered: request id -> run id.
+_REQUESTS: dict[str, str] = {}
+_LOCK = threading.Lock()
+
+
+# ------------------------------------------------------------------ places
+
+# Returns: The folder host runs are kept in: UIState.host_runs_root when set (tests), else the
+#   host's own (harness.host.cli.runs_root).
+def root_of(state) -> Path:
+    given = getattr(state, "host_runs_root", None)
+    if given:
+        return Path(given)
+    from harness.host import cli
+
+    return cli.runs_root()
+
+
+# Returns: The folder of host run run_id, or None for an id that is not one or no such run.
+def run_dir(state, run_id: str) -> Path | None:
+    if not RUN_ID.match(run_id or ""):
+        return None
+    root = root_of(state)
+    d = root / run_id
+    if d.is_symlink() or not d.is_dir():
+        return None
+    from harness.host import runs
+
+    return d if runs.describe(d) is not None else None
+
+
+# Returns: What this window keeps of run run_id's start.
+def _ui_dir(state, run_id: str) -> Path:
+    return root_of(state) / UI_DIR / run_id
+
+
+# Returns: The JSON at path, or None.
+def _read(path: Path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+# Writes data as JSON at path, making its folder: through the host's own writer
+# (harness.host.graph.write_json: a temporary file, fsync, rename); this module writes no file.
+def _write(path: Path, data) -> None:
+    from harness.host import graph
+
+    graph.write_json(Path(path), data)
+
+
+# ------------------------------------------------------------------ the start form
+
+# Returns: The catalog entry entry_id, or (status, error) when it cannot be read or is not one.
+def _entry(entry_id: str):
+    from harness.ui import entries_routes
+
+    good, bad = entries_routes._entries()
+    if entry_id in bad:
+        return None, (422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"})
+    e = good.get(entry_id)
+    if e is None:
+        return None, (404, {"error": "There is no such entry in the catalog."})
+    return e, None
+
+
+# Returns: Whether entry point p makes a code change (a files or candidate output).
+def _code(p) -> bool:
+    return any(o.kind in ("files", "candidate") for o in p.outputs)
+
+
+# Returns: The name of entry point p's input of documents (a files input), or "".
+def _documents_input(p) -> str:
+    return next((i.name for i in p.inputs if i.kind == "files"), "")
+
+
+# Returns: Every connected model entry e works on here: [{"ref" ("route/model"), "route",
+#   "route_name", "model", "connection", "works", "why"}], connections Haskap cannot use now
+#   left out; [] when none (or the settings cannot be read).
+def connections_for(m) -> list[dict]:
+    from harness import providers
+    from harness.entries import support
+    from harness.ui import entries_routes
+
+    try:
+        from harness.providers import accounts, availability
+
+        routes = accounts.routes()
+    except Exception:  # noqa: BLE001 - unreadable settings: nothing is offered
+        return []
+    out = []
+    for rid, r in routes.items():
+        try:
+            ok = bool(availability.connection_status(r).get("available"))
+            models = availability.route_models(rid) if ok else []
+        except Exception:  # noqa: BLE001 - a connection that cannot be read is not offered
+            models = []
+        if not models:
+            continue
+        conn = support.connection_of(rid)
+        try:
+            why = support.refusal(m, conn, "local")
+        except ValueError as exc:
+            why = str(exc)
+        name = getattr(r.adapter, "card_label", "") or getattr(r.adapter, "name", "") or rid
+        for ref in models:
+            model = providers.split(ref)[1]
+            if not model:
+                continue
+            out.append({"ref": f"{rid}/{model}", "route": rid, "route_name": name,
+                        "model": model, "connection": conn,
+                        "connection_name": entries_routes.CONNECTION_WORDS.get(conn, conn),
+                        "works": not why, "why": why})
+    return out
+
+
+# Returns: The project the UI works on (its target), as {"path", "name"}, or None.
+def _project(state) -> dict | None:
+    try:
+        p = state.target_path()
+    except Exception:  # noqa: BLE001 - no target is no project
+        p = None
+    if p is None or not Path(p).is_dir():
+        return None
+    return {"path": str(Path(p).resolve()), "name": Path(p).name}
+
+
+# Returns: What entry point p can work on, in the order offered: [{"id", "name", "text",
+#   "available", "why"}]: "documents" (files you attach, when it takes some), "project" (the
+#   UI's project, when it reads or changes files), "nothing" (a folder of its own, when it
+#   makes no code change).
+def works_on_options(m, p, project: dict | None) -> list[dict]:
+    out = []
+    if _documents_input(p):
+        out.append({"id": "documents", "name": "Documents you attach",
+                    "text": "Copied into its working folder; your files are never changed.",
+                    "available": True, "why": ""})
+    if m.sandbox.workspace != "none":
+        out.append({"id": "project", "name": (f"Your project ({project['name']})" if project
+                                               else "Your project"),
+                    "text": ("It works on a copy. A change it makes is put on a branch of your "
+                             "project only after Haskap's checks pass and you approve."
+                             if _code(p) else "It reads a copy; your project is never changed."),
+                    "available": project is not None,
+                    "why": "" if project else "Choose a project first (the project picker at "
+                                              "the top)."})
+    if not _code(p) or m.sandbox.workspace == "none":
+        out.append({"id": "nothing", "name": "Nothing else", "available": True, "why": "",
+                    "text": "Only your task: it works in an empty folder of its own."})
+    return out
+
+
+# Returns: (status, GET /api/catalog/<id>/start): what the start form offers for the entry:
+#   {"entry", "name", "installed", "install_command", "needs_model", "entry_points": [{"id",
+#   "summary", "task" ("required" | "optional" | "none"), "documents" (its documents input or
+#   ""), "code", "works_on": [option]}], "connections": [model], "second_connection" (whether
+#   it may also be given a second connection: an orchestrator whose agents may come from two
+#   model families), "compute": [{"id", "name",
+#   "startable", "why"}], "max_usd", "approval" (the mode in words), "blockers": [why it
+#   cannot start now]}.
+def start_form(state, entry_id: str) -> tuple[int, dict]:
+    from harness.ui import entries_routes
+
+    e, err = _entry(entry_id)
+    if err:
+        return err
+    m = e.manifest
+    card = entries_routes.card(e)
+    project = _project(state)
+    points = []
+    for p in m.entry_points:
+        task = next((i for i in p.inputs if i.kind == "task"), None)
+        points.append({"id": p.id, "summary": p.summary,
+                       "task": "none" if task is None else "required" if task.required
+                       else "optional",
+                       "documents": _documents_input(p), "code": _code(p),
+                       "works_on": works_on_options(m, p, project)})
+    needs_model = card["needs_model"]
+    conns = connections_for(m) if needs_model else []
+    compute = []
+    for c in entries_routes.compute_of(m):
+        why = c.get("why") or ""
+        # This computer, or a saved machine the support rules allow (the host run carries
+        # it to every entry step: `harness host run --machine`).
+        compute.append({"id": c["id"], "kind": c["kind"], "name": c["name"],
+                        "startable": c["kind"] in ("this_pc", "saved_machine")
+                        and bool(c.get("available")),
+                        "why": why, "note": c.get("note", "")})
+    blockers = []
+    if not card["installed"]:
+        blockers.append(f"It is not installed on this computer: run {card['install_command']}.")
+    if needs_model and not any(c["works"] for c in conns):
+        blockers.append("None of your connections can run it now: connect one it works on in "
+                        "Settings, Model providers.")
+    if not any(c["startable"] for c in compute):
+        blockers.append("It cannot run on this computer.")
+    try:
+        from harness.runtime import approval_settings
+
+        mode = approval_settings.current()["mode"]
+        approval = approval_settings.MODES[mode][0]
+    except Exception:  # noqa: BLE001 - the host applies the mode itself; this is only words
+        approval = ""
+    return 200, {"entry": m.id, "name": m.name, "installed": card["installed"],
+                 "install_command": card["install_command"], "needs_model": needs_model,
+                 "entry_points": points, "connections": conns,
+                 "second_connection": bool(needs_model and m.models is not None
+                                           and m.models.max_connections > 1),
+                 "compute": compute,
+                 "project": project, "max_usd": DEFAULT_USD, "max_usd_limit": MAX_USD,
+                 "approval": approval, "risk": card["risk"], "blockers": blockers,
+                 "memory": memory_of_start(state, project)}
+
+
+# Returns: What an entry's start form says of project memory for ``project`` (the UI's
+#   project): {"available" (memory is on for it), "facts" (how many current facts it has),
+#   "form" (how a host agent is given them: "notes file"; any other entry: "task")}.
+def memory_of_start(state, project: dict | None) -> dict:
+    if not project:
+        return {"available": False, "facts": 0}
+    try:
+        from harness import memory
+
+        memory.sync(project["path"], root_of(state))
+        n = len(memory.current(project["path"]))
+    except Exception:  # noqa: BLE001 - memory that cannot be read gives nothing, never a stop
+        return {"available": False, "facts": 0}
+    return {"available": memory.settings.is_on(memory.project_key(project["path"])),
+            "facts": n}
+
+
+# ------------------------------------------------------------------ starting a run
+
+# Returns: The one-step host workflow (haskap-host/1) for entry m's entry point p: the entry
+#   (in the run's copy when it has one, else in a folder of its own), then Haskap's checks of
+#   what it made, then the person's decision (as the approval mode decides); asking for changes
+#   runs it again with the person's note, at most REVISIONS times.
+def workflow_of(m, p, task: str, *, shared: bool, model: str, notes: str = "") -> dict:
+    code = _code(p) and shared
+    run = {"id": "run", "type": "entry", "label": m.name, "entry": m.id, "entry_point": p.id,
+           "task": task, "inputs": ["approve"], "workspace": "shared" if shared else "own"}
+    if notes:
+        # Project notes from Haskap's memory, in the form the entry reads (never in the
+        # working copy: harness.entries.step).
+        run["notes"] = notes
+    if model:
+        run["model"] = model
+    nodes = [run,
+             {"id": "check", "type": "check", "label": "Haskap's checks", "of": ["run"],
+              "kinds": ["files"] if code else []},
+             {"id": "approve", "type": "person", "label": "Your decision", "of": ["run"],
+              "question": ("Approve the change?" if code
+                           else f"Keep what {m.name} made?")},
+             {"id": "blocked", "type": "end", "outcome": "external_blocker",
+              "detail": f"{m.name} could not finish: it failed or was stopped."},
+             {"id": "not-passed", "type": "end", "outcome": "external_blocker",
+              "detail": "Haskap's checks of what it made did not pass."},
+             {"id": "rejected", "type": "end", "outcome": "target_unmet",
+              "detail": "You rejected it, or still asked for changes when the rounds were "
+                        "used up."}]
+    edges = [{"from": "run", "to": "check", "when": ["completed"]},
+             {"from": "run", "to": "blocked"},
+             {"from": "check", "to": "approve", "when": ["passed"]},
+             {"from": "check", "to": "not-passed"},
+             {"from": "approve", "to": "end", "when": ["accept"]},
+             {"from": "approve", "to": "run", "when": ["revise"], "max": REVISIONS},
+             {"from": "approve", "to": "rejected"}]
+    return {"format": "haskap-host/1", "name": f"{m.name}: {p.id}",
+            "description": f"{m.name} ({p.id}) started from its catalog page.",
+            "start": "run", "max_steps": 4 * (REVISIONS + 2), "nodes": nodes, "edges": edges}
+
+
+# Copies the attachments att_ids into dest, each as <id>/<its name>, by the attachments'
+# own module (harness.decide.attachments.view_folder, which links or copies them); the host
+# then makes the run's copy of dest.
+# Returns: the attachments' names.
+# Errors: ValueError for an attachment that is not one, is a picture or is still being read.
+def copy_documents(state, att_ids: list[str], dest: Path) -> list[str]:
+    from harness.documents import attachments
+
+    names = []
+    for att_id in dict.fromkeys(att_ids):
+        try:
+            rec = attachments.load(state.tickets_root, att_id)
+        except attachments.AttachmentError as exc:
+            raise ValueError(f"A document could not be found ({exc}); attach it again.") from exc
+        if rec.get("kind") == "image":
+            raise ValueError(f"{rec.get('name')} is a picture; pictures cannot be given as "
+                             "documents yet.")
+        if rec.get("state") not in ("ready", "partial"):
+            raise ValueError(f"{rec.get('name')} is still being read, or could not be read: "
+                             "start again when it is ready, or remove it.")
+        names.append(str(rec.get("name") or att_id))
+    if attachments.view_folder(state.tickets_root, list(dict.fromkeys(att_ids)), dest) is None:
+        raise ValueError("The documents could not be copied for the run.")
+    return names
+
+
+# Starts argv for run_id with its output (stdout and stderr) appended to the run's output
+# file in this window's folder, in a session of its own, and keeps it in _PROCS as kind.
+# Returns: The process.
+def _spawn(state, run_id: str, argv: list[str], kind: str) -> subprocess.Popen:
+    from harness.runtime import child_reaper
+    from harness.runtime.run_env import subprocess_env
+
+    # What it is for, kept in this window's folder for the run (which this makes); its output,
+    # 0600 and never through a link, beside it, as UIState.spawn_run keeps a run's.
+    _write(_ui_dir(state, run_id) / "action.json", {"kind": kind, "at": time.time()})
+    out = _ui_dir(state, run_id) / "output.log"
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 0o600)
+    spawn = getattr(state, "host_spawn", None) or state.popen
+    try:
+        proc = spawn(argv, cwd=str(Path.cwd()), env=subprocess_env(), stdin=subprocess.DEVNULL,
+                     stdout=fd, stderr=fd, start_new_session=True)
+    finally:
+        os.close(fd)
+    child_reaper.watch(proc)
+    with _LOCK:
+        _PROCS[run_id] = (proc, kind)
+    return proc
+
+
+# Returns: The argv of `harness host <args>` with the run's host runs folder.
+def _host_argv(state, *args: str) -> list[str]:
+    return [sys.executable, "-m", "harness.cli", "host", *args,
+            "--runs-root", str(root_of(state))]
+
+
+# Returns: True while a process this window started for run_id still runs.
+def _busy(run_id: str) -> bool:
+    with _LOCK:
+        got = _PROCS.get(run_id)
+    return got is not None and got[0].poll() is None
+
+
+# Returns: (a number, "") from value given as the spending limit, or (None, why not).
+def _usd(value) -> tuple[float | None, str]:
+    if value is None or value == "":
+        return DEFAULT_USD, ""
+    try:
+        usd = float(value)
+    except (TypeError, ValueError):
+        return None, "Give the spending limit as a number of US dollars."
+    if not 0 < usd <= MAX_USD:
+        return None, f"The spending limit must be more than $0 and at most ${MAX_USD:.0f}."
+    return usd, ""
+
+
+# Starts entry entry_id from its page (POST /api/catalog/<id>/start).
+# Inputs: body {"task", "entry_point", "model" ("route/model"; none for an entry that calls no
+#   model), "works_on" ("documents" | "project" | "nothing"), "documents" (attachment ids),
+#   "compute" ("local"), "max_usd", "request_id" (the same request again starts nothing new)}.
+# Returns: (202, {"run_id"}), or (400 | 404 | 409 | 422, {"error"}) when refused: nothing has
+#   started then.
+# Side effects: Writes the workflow and copies the documents into this window's folder for the
+#   run, then starts `harness host run` for it.
+def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
+    if not isinstance(body, dict):
+        return 400, {"error": "The request could not be read."}
+    request_id = str(body.get("request_id") or "")[:128]
+    if repeated(request_id):
+        return 202, {"run_id": repeated(request_id), "repeated": True}
+    status, form = start_form(state, entry_id)
+    if status != 200:
+        return status, form
+    e, _err = _entry(entry_id)
+    m = e.manifest
+    if form["blockers"]:
+        return 409, {"error": form["blockers"][0]}
+    point_id = str(body.get("entry_point") or m.entry_points[0].id)
+    p = next((x for x in m.entry_points if x.id == point_id), None)
+    shown = next((x for x in form["entry_points"] if x["id"] == point_id), None)
+    if p is None or shown is None:
+        return 400, {"error": f"{m.name} has no way of working called {point_id!r}."}
+    task = body.get("task") if isinstance(body.get("task"), str) else ""
+    task = task.strip()
+    if len(task) > MAX_TASK:
+        return 400, {"error": f"The task is longer than {MAX_TASK} characters."}
+    if shown["task"] == "required" and not task:
+        return 400, {"error": "Say what you want it to do."}
+    model = ""
+    if form["needs_model"]:
+        model = str(body.get("model") or "")
+        pick = next((c for c in form["connections"] if c["ref"] == model), None)
+        if pick is None:
+            return 400, {"error": "Choose one of your connections."}
+        if not pick["works"]:
+            return 400, {"error": f"{m.name} does not work on {pick['route_name']}: "
+                                  f"{pick['why']}"}
+    second = str(body.get("second_model") or "")
+    if second:
+        two = next((c for c in form["connections"] if c["ref"] == second), None)
+        if not form.get("second_connection"):
+            return 400, {"error": f"{m.name} takes one connection."}
+        if two is None or not two["works"]:
+            return 400, {"error": "Choose one of your connections it works on as the second."}
+        if two["route"] == pick["route"]:
+            return 400, {"error": "Choose a second connection other than the first."}
+    compute = str(body.get("compute") or "local")
+    where = next((c for c in form["compute"] if c["id"] == compute), None)
+    if where is None or not where["startable"]:
+        return 400, {"error": (where or {}).get("why") or "Choose where it runs."}
+    works = str(body.get("works_on") or "")
+    option = next((o for o in shown["works_on"] if o["id"] == works), None)
+    if option is None or not option["available"]:
+        return 400, {"error": (option or {}).get("why") or "Choose what it works on."}
+    docs = body.get("documents") or []
+    if not isinstance(docs, list) or not all(isinstance(d, str) for d in docs):
+        return 400, {"error": "The documents could not be read."}
+    if docs and works != "documents":
+        return 400, {"error": "Documents are only given when it works on documents you attach."}
+    if works == "documents" and not docs:
+        return 400, {"error": "Attach at least one document."}
+    if len(docs) > MAX_DOCUMENTS:
+        return 400, {"error": f"Attach at most {MAX_DOCUMENTS} documents."}
+    usd, why = _usd(body.get("max_usd"))
+    if usd is None:
+        return 400, {"error": why}
+    run_id = new_run_id()
+    ui = _ui_dir(state, run_id)
+    repo = ""
+    record = {"run_id": run_id, "entry": m.id, "entry_point": p.id, "works_on": works,
+              "model": model, "second_model": second, "compute": compute, "max_usd": usd, "request_id": request_id}
+    # Project memory: notes for a run on the project, unless "don't use memory for this run"
+    # (then nothing is kept from it either: harness.memory.sync passes it over).
+    notes = ""
+    if works == "project" and body.get("memory") is not False and form["memory"]["available"]:
+        from harness import memory
+
+        try:
+            notes = memory.notes_for(form["project"]["path"], task)
+        except Exception:  # noqa: BLE001 - memory that cannot be read gives no notes
+            notes = ""
+    record["memory"] = body.get("memory") is not False and works == "project"
+    record["memory_notes"] = bool(notes)
+    try:
+        # (Makes this window's folder for the run.)
+        _write(ui / "started.json", {**record, "at": time.time(), "prepared": False})
+        if works == "documents":
+            copy_documents(state, docs, ui / "documents")
+            repo = str(ui / "documents")
+        elif works == "project":
+            repo = form["project"]["path"]
+        from harness.host import workflow as hw
+
+        wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes)
+        hw.parse(wf)
+        _write(ui / "workflow.json", wf)
+    except ValueError as exc:
+        return 422, {"error": str(exc)}
+    except OSError as exc:
+        return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
+    goal = (task.splitlines()[0][:200] if task else m.outcome)
+    return launch(state, run_id, record, model=model or NO_MODEL, usd=usd, goal=goal, repo=repo,
+                  second=second, machine=compute if where["kind"] == "saved_machine" else "")
+
+
+# Returns: The run id a start request request_id already started, or "".
+def repeated(request_id: str) -> str:
+    with _LOCK:
+        return _REQUESTS.get(request_id, "") if request_id else ""
+
+
+# Returns: A new host run id.
+def new_run_id() -> str:
+    return time.strftime("host-%Y%m%d-%H%M%S-") + secrets.token_hex(3)
+
+
+# Starts `harness host run` for run_id on the workflow already written in this window's folder
+# for it (workflow.json), as a start from an entry's page or from a plan (harness.ui.plan_runs)
+# does: on model (the run's "route/model"), with the spending limit usd, the goal, the
+# repository repo ("" for none), a second connection and a saved machine when given; record is
+# what started.json keeps (with its "request_id": the same request again starts nothing new).
+# Returns: (202, {"run_id"}) or (500, {"error"}).
+def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: str, repo: str,
+           second: str = "", machine: str = "") -> tuple[int, dict]:
+    ui = _ui_dir(state, run_id)
+    argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
+                      "--max-usd", f"{usd:g}", "--goal", goal, "--run-id", run_id,
+                      *(["--repo", repo] if repo else []),
+                      *(["--second-model", second] if second else []),
+                      *(["--machine", machine] if machine else []))
+    _write(ui / "started.json", {**record, "at": time.time(), "prepared": True})
+    from harness.ui import run_help
+
+    # The estimate shown before Start, kept for estimated against actual on its page.
+    run_help.remember(state, ui, model, second)
+    try:
+        proc = _spawn(state, run_id, argv, "start")
+    except OSError as exc:
+        return 500, {"error": f"The run could not be started: {exc}"}
+    _write(ui / "started.json", {**_read(ui / "started.json"), "pid": proc.pid})
+    request_id = str(record.get("request_id") or "")
+    with _LOCK:
+        if request_id:
+            if len(_REQUESTS) > 512:
+                _REQUESTS.clear()
+            _REQUESTS[request_id] = run_id
+    return 202, {"run_id": run_id}
+
+
+# ------------------------------------------------------------------ a run's page
+
+# What each kind of ending is called.
+END_WORDS = {"completed": "Finished", "target_unmet": "Ended without what you asked for",
+             "external_blocker": "Could not go on", "resources_exhausted": "Ran out of steps"}
+# What each step of the one-step workflow is called; other workflows' steps by their own id.
+STEP_WORDS = {"run": "the entry", "check": "Haskap's checks", "approve": "your decision"}
+
+
+# What each use of a revoked grant is called, and why it ended (adapter_grant_revoked).
+GRANT_USE_WORDS = {"model": "its model access", "second_connection":
+                   "its second connection's model access", "media": "its media service access",
+                   "safety_check": "a safety check's model access",
+                   "review": "a review's model access", "search": "its web search access"}
+GRANT_END_WORDS = {"finished": "it finished", "stopped": "it was stopped",
+                   "failed": "it failed", "expired": "the access had expired"}
+
+
+# Returns: A revoked grant (an adapter_grant_revoked record) in the person's words: what it
+#   was for, its grant id, how many requests it carried and why it ended.
+def grant_words(r: dict) -> str:
+    n = r.get("requests")
+    n = n if isinstance(n, int) else 0
+    use = str(r.get("use") or "")
+    why = str(r.get("reason") or "")
+    ended = ("it was answered" if use == "safety_check" and why == "finished"
+             else GRANT_END_WORDS.get(why, why or "it ended"))
+    return (f"Haskap withdrew {GRANT_USE_WORDS.get(use, 'its access')} for "
+            f"{r.get('entry_id')} ({r.get('grant_id')}) after {n} request"
+            f"{'s' if n != 1 else ''}, because {ended}.")
+
+
+# What each of Haskap's general checks is called on the run page, and how it can end.
+CHECK_LABELS = {"review": "Review by another model family", "quotes": "Quotations",
+                "findings": "Check step", "measure": "Measured again"}
+CHECK_STATUS = {"passed": "Passed", "failed": "Did not pass", "blocked": "Did not pass",
+                "not_reviewed": "Not reviewed"}
+CHECK_ITEMS = 5
+
+
+# Returns: One of Haskap's general checks of a result (a host_result_check record) for the
+#   run page: {"node", "check", "label", "status", "status_words", "detail", "model",
+#   "items" (the first CHECK_ITEMS of what it found, in words: each finding, quotation not
+#   found with its claimed source, scanner finding or measurement), "more" (how many more)}.
+def result_check_view(r: dict) -> dict:
+    check, status = str(r.get("check") or ""), str(r.get("status") or "")
+    items = [i for i in r.get("items") or () if isinstance(i, dict)]
+    if check == "review":
+        lines = [str(i["finding"]) for i in items if i.get("finding")]
+    elif check == "quotes":
+        lines = [f"\"{str(i.get('quote'))[:160]}\" (cited: {i.get('source')}): {i.get('why')}"
+                 for i in items]
+    elif check == "findings":
+        lines = [f"{i.get('level')} {i.get('rule') or '(no rule)'}"
+                 + (f" at {i.get('where')}" if i.get("where") else "")
+                 + (f": {str(i.get('message'))[:200]}" if i.get("message") else "")
+                 for i in items]
+    else:
+        lines = []
+    return {"node": str(r.get("node") or ""), "check": check,
+            "label": CHECK_LABELS.get(check, check), "status": status,
+            "status_words": CHECK_STATUS.get(status, status),
+            "detail": str(r.get("detail") or "")[:1200], "model": str(r.get("model") or ""),
+            "items": [x[:400] for x in lines[:CHECK_ITEMS]],
+            "more": max(0, len(lines) - CHECK_ITEMS)}
+
+
+# Returns: The run's general checks of its results (host_result_check records), the latest
+#   of each check at each check step, in the order they first ran (result_check_view each).
+def result_checks_of(folder: Path) -> list[dict]:
+    from harness.record.jsonl import read_jsonl
+
+    try:
+        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl")
+               if isinstance(r, dict) and r.get("event") == "host_result_check"]
+    except (OSError, ValueError):
+        return []
+    latest: dict[tuple[str, str], dict] = {}
+    for r in raw:
+        latest[(str(r.get("node") or ""), str(r.get("check") or ""))] = result_check_view(r)
+    return list(latest.values())
+
+
+# Returns: An audit event of a host run in the person's words, or "" for one not shown.
+#   calls_model is False for a run of an entry that calls no model (its model is not named).
+def event_words(r: dict, calls_model: bool = True) -> str:
+    ev = r.get("event")
+    node = str(r.get("node") or "")
+    step = STEP_WORDS.get(node, node)
+    if ev == "run_start":
+        return "The run was set up."
+    if ev == "host_started":
+        return "Resumed." if r.get("resumed") else "Started."
+    if ev == "adapter_started":
+        model = str(r.get("model") or "")
+        both = [c for c in r.get("connections") or () if isinstance(c, dict)]
+        if both and calls_model:
+            # Two connections: which agent used which.
+            return (f"{r.get('entry_id')} started in its sandbox, on "
+                    + " and ".join(f"{c.get('model')}" + (f" ({c.get('agent')})"
+                                                          if c.get("agent") else "")
+                                   for c in both) + ".")
+        return (f"{r.get('entry_id')} started in its sandbox"
+                + (f", on {model}" if model and calls_model else "") + ".")
+    if ev == "adapter_control":
+        c = r.get("control")
+        if c == "browser_approval":
+            return (f"Its browser was stopped before {_ACTION_WORDS.get(str(r.get('action')), 'an action')}"
+                    f" on {str(r.get('url') or '')[:300]}; it waits for your approval.")
+        if c == "browser_answer":
+            return (f"You {'approved' if r.get('decision') == 'approve' else 'declined'} "
+                    f"{_ACTION_WORDS.get(str(r.get('action')), 'the action')} on "
+                    f"{str(r.get('url') or '')[:300]}.")
+        words = {"pause": "Paused inside the entry.", "resume": "Resumed inside the entry.",
+                 "stop": "Haskap stopped the entry", "gate_refused":
+                 "Haskap refused a connection it tried to make",
+                 "browser_limit": "Its browser reached the run's page-visit limit",
+                 "hosts_reached": "It connected to the hosts of its own",
+                 "web_reached": "It read public web pages from these sites",
+                 "web_limit": "It reached the run's web limit"
+                 }.get(str(c), f"Control: {c}")
+        why = str(r.get("reason") or "")
+        return words if words.endswith(".") else words + (f": {why}." if why else ".")
+    if ev == "adapter_finished":
+        n = len(r.get("outputs") or [])
+        probs = r.get("problems") or []
+        return (f"{r.get('entry_id')} ended {r.get('status')}: {str(r.get('detail') or '')[:400]}"
+                + f" ({n} result{'s' if n != 1 else ''}"
+                + (f"; {len(probs)} problem{'s' if len(probs) != 1 else ''}" if probs else "")
+                + ").")
+    if ev == "adapter_grant_revoked":
+        return grant_words(r)
+    if ev == "host_step":
+        detail = str(r.get("detail") or "")[:600]
+        if r.get("node_type") == "check":
+            return ("Haskap's checks passed" if r.get("outcome") == "passed"
+                    else "Haskap's checks did not pass") + (f": {detail}." if detail else ".")
+        if r.get("node_type") == "person":
+            return f"Decision: {r.get('outcome')}" + (f" ({detail})." if detail else ".")
+        if r.get("node_type") == "end" or r.get("outcome") == "completed":
+            # (An entry's own ending is said by its adapter_finished event.)
+            return ""
+        return f"Step {step} ended {r.get('outcome')}" + (f": {detail}." if detail else ".")
+    if ev == "host_result_check":
+        # Shown in the run page's checks section (result_checks_of), not as a line here.
+        return ""
+    if ev == "host_paused":
+        reason = r.get("reason")
+        if reason == "person":
+            return f"Waiting for your decision: {r.get('question') or 'approve, revise or reject'}"
+        if reason == "budget":
+            return f"Paused at its spending limit before {step}: {r.get('question')}"
+        return f"Paused by you before {step}."
+    if ev == "host_ended":
+        return (f"{END_WORDS.get(str(r.get('kind')), str(r.get('kind')))}: "
+                f"{str(r.get('detail') or '')[:600]}")
+    if ev == "approval_mode_applied":
+        return f"Your approval mode {r.get('decision')}: {str(r.get('reason') or '')[:400]}"
+    if ev == "host_applied":
+        return f"The change was put on branch {r.get('branch')} of {r.get('repo')}."
+    if ev == "host_published":
+        return {"push": f"You pushed branch {r.get('branch')} to {r.get('repo')}.",
+                "open_pr": f"You opened pull request #{r.get('number')} on {r.get('repo')}.",
+                "mark_ready": f"You marked pull request #{r.get('number')} ready for review.",
+                "merge": f"You merged pull request #{r.get('number')} ({r.get('method')})."
+                }.get(str(r.get("action")), "")
+    return ""
+
+
+# Returns: The web searches the run's entries made, and the pages Haskap opened for them,
+#   oldest first, as the page shows them: [{"at", "kind" (search | fetch), "query" (a
+#   search's) or "url" and "title" (a page's), "status" (searched | fetched | refused |
+#   failed | none), "why", "backend",
+#   "results" ([{"title", "url"}]), "searches" (for a provider's own search: how many it
+#   ran)}], at most MAX_EVENTS (harness.entries.search_service.searches).
+def searches_of(folder: Path) -> list[dict]:
+    from harness.entries import search_service
+
+    out = []
+    for r in search_service.searches(folder)[-MAX_EVENTS:]:
+        results = r.get("results") if isinstance(r.get("results"), list) else [
+            {"title": "", "url": u} for q in r.get("queries") or [] if isinstance(q, dict)
+            for u in q.get("urls") or []]
+        query = str(r.get("query") or "; ".join(str(q.get("query") or "")
+                                               for q in r.get("queries") or []
+                                               if isinstance(q, dict)))
+        if r.get("kind") == "fetch":
+            # A page Haskap opened for an entry (status fetched, refused or failed).
+            out.append({"at": str(r.get("ts") or ""), "kind": "fetch",
+                        "url": str(r.get("url") or "")[:2000],
+                        "title": str(r.get("title") or "")[:300],
+                        "status": str(r.get("status") or ""),
+                        "why": str(r.get("why") or "")[:500], "searches": 0, "results": []})
+            continue
+        out.append({"at": str(r.get("ts") or ""), "kind": "search", "query": query[:500],
+                    "status": str(r.get("status") or ""), "why": str(r.get("why") or "")[:500],
+                    "backend": str(r.get("backend") or ""),
+                    "results": [{"title": str(x.get("title") or "")[:300],
+                                 "url": str(x.get("url") or "")[:2000]}
+                                for x in results[:10] if isinstance(x, dict)],
+                    "searches": int(r.get("searches") or (1 if r.get("status") == "searched"
+                                                          else 0))})
+    return out
+
+
+_ACTION_WORDS = {"login": "a login", "payment": "a payment", "purchase": "a purchase"}
+
+
+# Returns: The pages the run's entries' browsers visited and what else their relay recorded,
+#   oldest first, as the page shows them (harness.runtime.browser_relay's browser.jsonl):
+#   [{"at", "kind" (page | frame | download | approval | command), "status", "url", "why",
+#   "http_status", "n", "limit", "action", "name"}], each page's answer folded into its row,
+#   at most MAX_EVENTS (the latest).
+def browser_of(folder: Path) -> list[dict]:
+    from harness.runtime import browser_relay
+
+    out: list[dict] = []
+    opened: dict[str, dict] = {}
+    for r in browser_relay.rows(Path(folder) / browser_relay.RECORD):
+        kind, status = str(r.get("kind") or ""), str(r.get("status") or "")
+        key = f"{r.get('launch')}:{r.get('request')}"
+        if kind == "page" and status == "answered" and key in opened:
+            opened[key]["http_status"] = int(r.get("http_status") or 0)
+            if r.get("error"):
+                opened[key]["why"] = str(r["error"])[:300]
+            continue
+        if kind == "download" and status in ("started", "handed_on"):
+            continue
+        row = {"at": str(r.get("ts") or ""), "kind": kind, "status": status,
+               "url": str(r.get("url") or "")[:2000], "why": str(r.get("why") or "")[:500],
+               "http_status": 0, "n": int(r.get("n") or 0), "limit": int(r.get("limit") or 0),
+               "action": str(r.get("action") or ""), "name": str(r.get("name") or "")[:200],
+               "method": str(r.get("method") or "")[:100]}
+        if kind == "page" and status == "opened":
+            opened[key] = row
+        out.append(row)
+    return out[-MAX_EVENTS:]
+
+
+# Returns: What the run's browser waits for your approval of, or None: {"id", "action", "url",
+#   "what", "question", "asked_at"} (harness.entries.browser_approval).
+def browser_approval_of(folder: Path) -> dict | None:
+    from harness.entries import browser_approval
+
+    got = browser_approval.pending(folder)
+    if got is None:
+        return None
+    return {"id": str(got.get("id") or ""), "action": str(got.get("action") or ""),
+            "url": str(got.get("url") or ""), "what": str(got.get("what") or ""),
+            "question": browser_approval.question(got), "asked_at": str(got.get("asked_at") or "")}
+
+
+# Returns: The run's events in words, oldest first: [{"at", "event", "text"}], at most
+#   MAX_EVENTS (the latest).
+def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
+    from harness.record.jsonl import read_jsonl
+
+    try:
+        raw = [r for r in read_jsonl(Path(folder) / "audit.jsonl") if isinstance(r, dict)]
+    except (OSError, ValueError):
+        return []
+    out = []
+    for r in raw:
+        text = event_words(r, calls_model)
+        if text:
+            out.append({"at": str(r.get("ts") or ""), "event": str(r.get("event")), "text": text})
+    return out[-MAX_EVENTS:]
+
+
+# Returns: Why `harness host` refused the last action this window started for run_id (it exited
+#   2, refused before anything ran: what it printed last), or "".
+def _refused(state, run_id: str) -> str:
+    with _LOCK:
+        got = _PROCS.get(run_id)
+    if got is None or got[0].poll() != 2:
+        return ""
+    lines = [x for x in _output_tail(state, run_id, 1200).splitlines() if x.strip()]
+    return lines[-1][:600] if lines else "Haskap could not do that."
+
+
+# Returns: The last chars characters of what the run's process printed ("" when none).
+def _output_tail(state, run_id: str, chars: int = 3000) -> str:
+    try:
+        with open(_ui_dir(state, run_id) / "output.log", "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - chars))
+            return fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+# Returns: The entry node of a host workflow's data (the first), or {}.
+def _entry_node(wf) -> dict:
+    nodes = (wf or {}).get("nodes") if isinstance(wf, dict) else None
+    return next((n for n in nodes or [] if isinstance(n, dict) and n.get("type") == "entry"), {})
+
+
+# Returns: (status, GET /api/entry-runs/<id>): {"run_id", "state" (running | waiting | paused
+#   | ended | interrupted | stopped | starting | not_started), "status", "entry" ({"id",
+#   "name", "credit"} or null), "task", "model", "max_usd", "spent_usd", "started", "applied",
+#   "question", "reason", "approval_mode", "events", "changes", "output" (what its process
+#   printed, when it did not start or was interrupted), "can": {"decide", "pause", "resume",
+#   "stop"}, "busy" (a process this window started for it still runs), "refused" (why the
+#   last action started here was refused, or ""), "steps" (its catalog steps: _steps_of),
+#   "plan" (the plan it was started from: _plan_of, or null), "where" (the saved machine its
+#   entry steps run on, {"id", "name"}, or null for this computer), "compute" (where a resume
+#   may run its steps still to run: harness.ui.plan_runs.compute_of_plan, when it can resume),
+#   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
+#   or null before a change was approved)}.
+def view(state, run_id: str) -> tuple[int, dict]:
+    from harness.host import runs
+
+    if not RUN_ID.match(run_id or ""):
+        return 404, {"error": "There is no such run."}
+    folder = root_of(state) / run_id
+    started = _read(_ui_dir(state, run_id) / "started.json")
+    desc = runs.describe(folder) if folder.is_dir() and not folder.is_symlink() else None
+    busy = _busy(run_id)
+    if desc is None:
+        if not isinstance(started, dict) or started.get("prepared") is False:
+            return 404, {"error": "There is no such run."}
+        state_now = "starting" if busy else "not_started"
+        out = {"run_id": run_id, "state": state_now, "status": {}, "events": [],
+               "output": "" if busy else _output_tail(state, run_id), "busy": busy,
+               "can": {"decide": False, "pause": False, "resume": False, "stop": False}}
+        out.update(_entry_view(started.get("entry")), task="", model=started.get("model", ""),
+                   max_usd=started.get("max_usd"), spent_usd=None, started="", applied=None,
+                   question="", reason="", approval_mode={}, changes=None,
+                   steps=_steps_of(_read(_ui_dir(state, run_id) / "workflow.json")),
+                   plan=_plan_of(started))
+        return 200, out
+    status = desc.get("status") or {}
+    wf = _read(folder / "host" / "workflow.json")
+    node = _entry_node(wf)
+    st = desc["state"]
+    stopped = _read(_ui_dir(state, run_id) / "stopped.json")
+    if st != "running" and isinstance(stopped, dict):
+        try:
+            seen = (folder / "host" / "status.json").stat().st_mtime
+        except OSError:
+            seen = 0.0
+        if float(stopped.get("at") or 0) > seen:
+            st = "stopped"
+    reason = str(status.get("reason") or "")
+    changes = _read(folder / "host" / "changes.json")
+    calls = bool(started.get("model")) if isinstance(started, dict) else True
+    can = {"decide": st == "waiting" and reason == "person" and not busy,
+           "pause": st == "running" and not (folder / "pause.json").exists(),
+           # A running run holding its entry for a pause resumes in the same process.
+           "resume": (st in ("paused", "interrupted", "stopped") and not busy)
+           or (st == "running" and (folder / "pause.json").exists()),
+           "stop": st == "running"}
+    out = {"run_id": run_id, "state": st, "status": status, "busy": busy,
+           "task": str(node.get("task") or ""), "model": desc.get("model", ""),
+           "calls_model": calls,
+           "max_usd": desc.get("max_usd"), "spent_usd": desc.get("spent_usd"),
+           "started": desc.get("started", ""), "applied": desc.get("applied"),
+           "question": str(status.get("question") or ""), "reason": reason,
+           "detail": str(status.get("detail") or ""), "outcome": str(status.get("outcome") or ""),
+           "outcome_words": END_WORDS.get(str(status.get("outcome") or ""), ""),
+           "approval_mode": status.get("approval_mode") or {},
+           "not_reviewed": str(status.get("not_reviewed") or ""),
+           "pause_asked": (folder / "pause.json").exists(),
+           "events": events_of(folder, calls), "searches": searches_of(folder),
+           "browser": browser_of(folder),
+           "browser_approval": browser_approval_of(folder) if st == "running" else None,
+           "checks": result_checks_of(folder),
+           "changes": changes if isinstance(changes, dict) else None,
+           "output": _output_tail(state, run_id) if st in ("interrupted", "stopped") else "",
+           "refused": _refused(state, run_id), "can": can}
+    out.update(_entry_view(node.get("entry") or (started or {}).get("entry")))
+    out.update(steps=_steps_of(wf), plan=_plan_of(started))
+    settings = _read(folder / "host" / "run.json")
+    machine = str((settings or {}).get("machine") or "") if isinstance(settings, dict) else ""
+    out["where"] = {"id": machine, "name": _machine_name(machine)} if machine else None
+    out["compute"] = resume_compute(out["steps"]) if can["resume"] and st != "running" else []
+    from harness.ui import run_help
+
+    # The "needs you" card, its explanations, and the estimate against what it used.
+    out.update(run_help.view_parts(state, run_id, folder))
+    out["publish"] = _publish_view(state, folder) if out["applied"] else None
+    return 200, out
+
+
+# Returns: The GitHub repository publishing reaches: a test's stand-in (UIState.github_git),
+#   else GitHub.
+def _git_base(state) -> str:
+    from harness.github.remote import GITHUB_WEB
+
+    return getattr(state, "github_git", None) or GITHUB_WEB
+
+
+# Returns: Where publishing run folder's approved change stands, from its records
+#   (harness.host.publish.view; no network), or None when it cannot be read.
+def _publish_view(state, folder: Path) -> dict | None:
+    from harness.host import publish
+
+    try:
+        return publish.view(folder, git_base=_git_base(state))
+    except Exception as exc:  # noqa: BLE001 - the run page still shows; publishing says why
+        return {"github": False, "why": f"Haskap could not read this run's publishing "
+                                        f"({type(exc).__name__})",
+                "can": dict.fromkeys(publish.ACTIONS, False)}
+
+
+# Returns: The name a saved machine id is shown by (its label on the Hosts page), else the id.
+def _machine_name(machine: str) -> str:
+    from harness.host import cli
+
+    found = next((m for m in cli.machines() if m["id"] == machine), None)
+    return (found or {}).get("label") or machine
+
+
+# Returns: Where a resumed run's steps still to run may go: compute_of_plan of its steps'
+#   entries (this computer, or a saved machine every one can run on); [] when they cannot be
+#   read.
+def resume_compute(steps: list[dict]) -> list[dict]:
+    from harness.ui import entries_routes, plan_runs
+
+    good, _bad = entries_routes._entries()
+    ms = [good[s["entry"]].manifest for s in steps if s.get("entry") in good]
+    if not ms:
+        return []
+    return [c for c in plan_runs.compute_of_plan(ms) if c["kind"] != "gpu_host"]
+
+
+# Returns: The catalog steps of a host workflow's data, in its order: [{"id", "label", "entry",
+#   "name", "credit"}] (entry and extracted nodes; a run started from a plan has one per step).
+def _steps_of(wf) -> list[dict]:
+    nodes = (wf or {}).get("nodes") if isinstance(wf, dict) else None
+    out = []
+    for n in nodes or []:
+        if isinstance(n, dict) and n.get("type") in ("entry", "extracted") and n.get("entry"):
+            e = _entry_view(n.get("entry"))["entry"] or {}
+            out.append({"id": str(n.get("id") or ""), "label": str(n.get("label") or ""),
+                        "entry": str(n["entry"]), "name": e.get("name") or str(n["entry"]),
+                        "credit": e.get("credit")})
+    return out
+
+
+# Returns: The plan a run was started from ({"conversation", "task_version", "workflow"}), as
+#   its start recorded it (harness.ui.plan_runs), or None for a run started from an entry's page.
+def _plan_of(started) -> dict | None:
+    p = (started or {}).get("plan") if isinstance(started, dict) else None
+    if not isinstance(p, dict) or not p.get("conversation"):
+        return None
+    return {"conversation": str(p["conversation"]), "task_version": p.get("task_version"),
+            "workflow": str(p.get("workflow") or "")}
+
+
+# Returns: {"entry": {"id", "name", "credit"} or None} for catalog entry entry_id.
+def _entry_view(entry_id) -> dict:
+    if not entry_id:
+        return {"entry": None}
+    try:
+        from harness.entries import registry
+
+        e = registry.get(str(entry_id))
+    except ValueError:
+        e = None
+    if e is None:
+        return {"entry": {"id": str(entry_id), "name": str(entry_id), "credit": None}}
+    m = e.manifest
+    return {"entry": {"id": m.id, "name": m.name,
+                      "credit": {"repo": m.upstream.repo, "licence": m.upstream.licence,
+                                 "version": m.upstream.tag or m.upstream.commit[:12]}}}
+
+
+# Returns: GET /api/entry-runs: {"runs": [{"run_id", "state", "entry", "goal", "started",
+#   "outcome"}]} for the newest 50 host runs.
+def listing(state) -> dict:
+    from harness.host import runs
+
+    out = []
+    for r in runs.list_runs(root_of(state))[:50]:
+        wf = _read(Path(r["folder"]) / "host" / "workflow.json")
+        entry = _entry_node(wf).get("entry") or ""
+        out.append({"run_id": r["run_id"], "state": r["state"], "entry": entry,
+                    "workflow": r.get("workflow", ""), "goal": r.get("goal", ""),
+                    "started": r.get("started", ""),
+                    "outcome": str((r.get("status") or {}).get("outcome") or "")})
+    return {"runs": out}
+
+
+# ------------------------------------------------------------------ the person's actions
+
+# Gives the person's decision to a run waiting for it (POST /api/entry-runs/<id>/decide).
+# Returns: (202, {"ok"}) once `harness host resume --decision` started; (400 | 404 | 409,
+#   {"error"}) when refused.
+def decide(state, run_id: str, body: dict) -> tuple[int, dict]:
+    code, v = view(state, run_id)
+    if code != 200:
+        return code, v
+    decision = (body or {}).get("decision") if isinstance(body, dict) else None
+    if decision not in ("approve", "revise", "reject"):
+        return 400, {"error": "Choose approve, ask for changes, or reject."}
+    note = (body or {}).get("note")
+    note = note.strip()[:MAX_NOTE] if isinstance(note, str) else ""
+    if decision == "revise" and not note:
+        return 400, {"error": "Say what to change."}
+    if not v["can"]["decide"]:
+        return 409, {"error": "This run is not waiting for your decision now."}
+    _decided(state, run_id, decision, note)
+    _spawn(state, run_id, _host_argv(state, "resume", run_id, "--decision", decision,
+                                     "--note", note), "decide")
+    return 202, {"ok": True}
+
+
+# Keeps the person's decision on run_id and the reason they typed in this window's folder for
+# it (decisions.jsonl), so project memory keeps it with the reason (harness.memory.harvest
+# pairs it with the host's own record of the decision).
+def _decided(state, run_id: str, decision: str, note: str) -> None:
+    import datetime
+
+    ts = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    path = _ui_dir(state, run_id) / "decisions.jsonl"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": ts, "decision": decision, "note": note, "node": ""})
+                     + "\n")
+    except OSError:
+        pass                    # memory only: the decision itself is the host's
+
+
+# Answers what a running run's browser waits for (POST /api/entry-runs/<id>/approve-action,
+# body {"id", "decision": "approve" | "decline"}), the way `harness host approve-action` does
+# (harness.entries.browser_approval): only this, the person's own answer, lets it go on.
+# Returns: (200, {"ok", "words"}) or (400 | 404 | 409, {"error"}).
+def approve_action(state, run_id: str, body: dict) -> tuple[int, dict]:
+    from harness.entries import browser_approval
+
+    code, v = view(state, run_id)
+    if code != 200:
+        return code, v
+    if not v.get("browser_approval"):
+        return 409, {"error": "This run's browser is not waiting for your approval."}
+    decision = str((body or {}).get("decision") or "") if isinstance(body, dict) else ""
+    try:
+        browser_approval.answer(root_of(state) / run_id, str((body or {}).get("id") or ""),
+                                decision, by="owner")
+    except ValueError as exc:
+        return 400, {"error": str(exc)}
+    return 200, {"ok": True, "words": ("Approved: the browser goes on with it."
+                                       if decision == "approve"
+                                       else "Declined: nothing was sent, and the browser goes on "
+                                            "without it.")}
+
+
+# Asks a running run to pause before its next step (POST /api/entry-runs/<id>/pause), the
+# way `harness host pause` does (harness.runtime.pause_request: the host honours it
+# between steps). Returns: (200, {"ok", "words"}) or (404 | 409, {"error"}).
+def pause(state, run_id: str) -> tuple[int, dict]:
+    from harness.runtime import pause_request
+
+    code, v = view(state, run_id)
+    if code != 200:
+        return code, v
+    if not v["can"]["pause"]:
+        return 409, {"error": "This run is not running now."}
+    pause_request.request_pause(root_of(state) / run_id)
+    return 200, {"ok": True, "words": "It pauses when the step running now ends."}
+
+
+# Resumes a paused, interrupted or stopped run (POST /api/entry-runs/<id>/resume), with a new
+# spending limit when given (body {"max_usd"}). Returns: (202, {"ok"}) or (400 | 404 | 409,
+# {"error"}).
+def resume(state, run_id: str, body: dict) -> tuple[int, dict]:
+    code, v = view(state, run_id)
+    if code != 200:
+        return code, v
+    if not v["can"]["resume"]:
+        return 409, {"error": "This run cannot be resumed now."}
+    given = (body or {}).get("max_usd") if isinstance(body, dict) else None
+    extra: list[str] = []
+    if given not in (None, ""):
+        usd, why = _usd(given)
+        if usd is None:
+            return 400, {"error": why}
+        extra = ["--max-usd", f"{usd:g}"]
+    chosen = str((body or {}).get("compute") or "") if isinstance(body, dict) else ""
+    if chosen:
+        where = next((c for c in v.get("compute") or [] if c["id"] == chosen), None)
+        if where is None or not where["startable"]:
+            return 400, {"error": (where or {}).get("why") or "Choose where it runs."}
+        extra += ["--machine", chosen if where["kind"] == "saved_machine" else "local"]
+    _spawn(state, run_id, _host_argv(state, "resume", run_id, *extra), "resume")
+    return 202, {"ok": True}
+
+
+# Returns: True when process pid is `harness host` driving run_id (its command line says so).
+def _drives(pid: int, run_id: str) -> bool:
+    try:
+        argv = Path(f"/proc/{int(pid)}/cmdline").read_bytes().split(b"\0")
+    except (OSError, ValueError):
+        return False
+    return b"host" in argv and (run_id.encode() in argv
+                                or any(a.endswith(f"/{run_id}/workflow.json".encode())
+                                       for a in argv))
+
+
+# Stops a running run (POST /api/entry-runs/<id>/stop): ends the process driving it and
+# everything under it (its entry's whole sandbox), as Stop ends a run's process tree
+# (harness.runtime.run_control.end_tree), and notes when in this window's folder. Its records
+# stay; resuming runs the step that was stopped again.
+# Returns: (202, {"ok"}) or (404 | 409, {"error"}).
+def stop(state, run_id: str) -> tuple[int, dict]:
+    from harness.runtime import run_control
+
+    code, v = view(state, run_id)
+    if code != 200:
+        return code, v
+    if not v["can"]["stop"]:
+        return 409, {"error": "This run is not running now."}
+    from harness.host import runs
+
+    pid = (runs.describe(root_of(state) / run_id) or {}).get("pid")
+    ident = run_control.identify(int(pid)) if pid else None
+    if ident is None or not _drives(int(pid), run_id):
+        return 409, {"error": "The process running it could not be identified, so nothing "
+                              "was stopped."}
+    _write(_ui_dir(state, run_id) / "stopped.json", {"at": time.time(), "pid": int(pid)})
+    threading.Thread(target=run_control.end_tree, args=(ident,),
+                     kwargs={"deadline": time.time() + 10, "leader": True},
+                     name=f"stop-{run_id}", daemon=True).start()
+    return 202, {"ok": True}
+
+
+# ------------------------------------------------------------------ publishing to GitHub
+
+# Returns: (status, GET /api/entry-runs/<id>/publish): {"publish" (harness.host.publish.view),
+#   "live" (the pull request as GitHub reports it now, with every merge precondition for
+#   method: harness.host.publish.live; null before one is opened), "live_error"}.
+def publish_status(state, run_id: str, method: str = "") -> tuple[int, dict]:
+    from harness.github.client import GitHubError
+    from harness.host import publish
+
+    folder = run_dir(state, run_id)
+    if folder is None:
+        return 404, {"error": "There is no such run."}
+    out = {"publish": _publish_view(state, folder), "live": None, "live_error": ""}
+    if (out["publish"] or {}).get("pr"):
+        try:
+            out["live"] = publish.live(folder, state._client(), method=method,
+                                       git_base=_git_base(state))
+        except GitHubError as exc:
+            out["live_error"] = str(exc)
+    return 200, out
+
+
+# Carries out one publishing step the person asked for (POST /api/entry-runs/<id>/publish),
+# on the connected GitHub account (UIState._client and its token), only for a run that is not
+# running and whose change was approved; nothing is done for a step it does not confirm.
+# Returns: (200, {"ok", "words", "publish"}) once done; (400 | 404 | 409, {"error",
+#   "recovery", "kind"}) when refused (nothing was sent for that step).
+def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
+    from harness.github.auth import TokenPlacementError, load_token
+    from harness.github.client import GitHubError
+    from harness.host import publish
+
+    folder = run_dir(state, run_id)
+    if folder is None:
+        return 404, {"error": "There is no such run."}
+    if _busy(run_id):
+        return 409, {"error": "Haskap is still acting on your last choice for this run."}
+    try:
+        client = state._client()
+        token, _source = load_token()
+    except (GitHubError, TokenPlacementError) as exc:
+        return 409, {"error": str(exc), "kind": getattr(exc, "kind", "auth"),
+                     "recovery": getattr(exc, "recovery", "") or "connect GitHub, then retry"}
+    if not token:
+        return 409, {"error": "GitHub is not connected.", "kind": "auth",
+                     "recovery": "connect GitHub (Choose a repository → Connect GitHub)"}
+    try:
+        res = publish.act(folder, body if isinstance(body, dict) else {}, client=client,
+                          token=token, git_base=_git_base(state), by="the person")
+    except GitHubError as exc:
+        return (400 if exc.kind == "input" else 409), {
+            "error": str(exc), "kind": exc.kind, "recovery": exc.recovery}
+    words = {"push": "Pushed to GitHub.", "open_pr": "The pull request is open.",
+             "mark_ready": "It is ready for review.", "merge": "Merged."}[res["action"]]
+    return 200, {"ok": True, "words": words + (" (already done)" if res["repeated"] else ""),
+                 "publish": res["view"]}
+
+
+# ------------------------------------------------------------------ routes
+
+_START = re.compile(r"^/api/catalog/([a-z0-9][a-z0-9-]{1,62})/start$")
+_RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publish|"
+                  r"approve-action))?$")
+
+
+# Answers the GETs this module owns. Returns: True when it answered.
+def get(handler, path: str, query: dict) -> bool:
+    m = _START.match(path)
+    if m:
+        handler._json(*start_form(handler.state, m.group(1)))
+        return True
+    if path == "/api/entry-runs":
+        handler._json(200, listing(handler.state))
+        return True
+    m = _RUN.match(path)
+    if m and not m.group(2):
+        handler._json(*view(handler.state, m.group(1)))
+        return True
+    if m and m.group(2) == "publish":
+        got = query.get("method") if isinstance(query, dict) else ""
+        method = (got[0] if isinstance(got, list) and got else got) or ""
+        handler._json(*publish_status(handler.state, m.group(1),
+                                      method if method in ("merge", "squash", "rebase") else ""))
+        return True
+    return False
+
+
+# Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
+def post(handler, path: str, body: dict) -> bool:
+    m = _START.match(path)
+    if m:
+        handler._json(*start(handler.state, m.group(1), body))
+        return True
+    m = _RUN.match(path)
+    if m and m.group(2):
+        rid, act = m.group(1), m.group(2)
+        if act == "decide":
+            handler._json(*decide(handler.state, rid, body))
+        elif act == "pause":
+            handler._json(*pause(handler.state, rid))
+        elif act == "resume":
+            handler._json(*resume(handler.state, rid, body))
+        elif act == "publish":
+            handler._json(*publish_step(handler.state, rid, body))
+        elif act == "approve-action":
+            handler._json(*approve_action(handler.state, rid, body))
+        else:
+            handler._json(*stop(handler.state, rid))
+        return True
+    return False

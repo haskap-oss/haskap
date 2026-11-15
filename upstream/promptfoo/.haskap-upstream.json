@@ -1,0 +1,14 @@
+{
+  "repo": "https://github.com/promptfoo/promptfoo",
+  "commit": "8569e72ed6cf7737082a6042be8d925e40f9739d",
+  "tag": "0.125.1",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "3a679f10bf3942cfa723ea878611e0092e841e5279b074f5259e4b3427bda133",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "package.json",
+    "src"
+  ]
+}

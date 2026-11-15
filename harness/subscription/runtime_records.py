@@ -768,7 +768,7 @@ def work_of(origin_dir: Path, key_hex: str, rec: dict) -> tuple[bool, bool | Non
     except Exception:  # noqa: BLE001 - unreadable: not known to be kept
         return True, False
     if call.get("round") is None and call.get("candidate_id"):
-        from harness.loop import journal
+        from harness.host import journal
 
         built = (r.get("result") for r in read_jsonl(Path(origin_dir) / journal.FILE)
                  if r.get("event") == "finished") if (Path(origin_dir) / journal.FILE).is_file() \

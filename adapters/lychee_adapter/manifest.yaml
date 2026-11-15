@@ -1,0 +1,109 @@
+# lychee: finds broken links in a working copy's documents, run as itself from its own pinned
+# release build: offline (links between its own files), or with its web links too, through
+# Haskap's public-web way out (network.web: public). It calls no model.
+schema: 1
+id: lychee
+name: lychee
+summary: >-
+  A link checker: it reads the working copy's documents (Markdown, HTML, reStructuredText
+  and others) and reports each broken link: a file or heading in it that does not exist,
+  and, when asked, a web page that cannot be reached (public pages only, within the run's
+  web limit).
+outcome: Check my documentation for broken links
+kind: own-client
+upstream:
+  repo: https://github.com/lycheeverse/lychee
+  commit: 2bba271688c1abb1503097a064e6c3bc1d1b6a9b
+  tag: lychee-v0.24.2
+  licence: Apache-2.0 OR MIT
+  licence_files: [LICENSE-APACHE, LICENSE-MIT]
+  authors: The lychee maintainers
+source:
+  path: upstream/lychee
+install:
+  method: release
+  # The project's own builds (statically linked on Linux), each sha256 checked against the
+  # .sha256 file it publishes beside it when pinned. Each archive's one top folder is named
+  # by platform, so it is left out.
+  release:
+    linux-x64:
+      url: https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz
+      sha256: 73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5
+      unpack: tar.gz
+      strip: 1
+    linux-arm64:
+      url: https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-unknown-linux-musl.tar.gz
+      sha256: 5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535
+      unpack: tar.gz
+      strip: 1
+    darwin-x64:
+      url: https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-apple-darwin.tar.gz
+      sha256: 887503a9cff667d322b8d0892b40bf49976eb9507af8483220a3706cdad55978
+      unpack: tar.gz
+      strip: 1
+    darwin-arm64:
+      url: https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-apple-darwin.tar.gz
+      sha256: c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977
+      unpack: tar.gz
+      strip: 1
+  program: lychee
+entry_points:
+  - id: check
+    summary: Checks every link between the working copy's own files, offline.
+    argv: [lychee, --offline]
+    outputs:
+      # lychee's own JSON summary: totals, and each broken link by the file it is in.
+      - {name: links, kind: data, glob: links.json}
+      # The same broken links as SARIF 2.1.0 (each an error), written by the adapter from
+      # lychee's summary, so it can act as a check.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    check: {findings: findings}
+  - id: check-web
+    summary: >-
+      Checks every link of the working copy's documents, its web links too (public pages
+      only, within the run's web limit).
+    argv: [lychee]
+    outputs:
+      - {name: links, kind: data, glob: links.json}
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+  # Its check-web entry point reads public web pages itself, through Haskap's public-web way
+  # out (public addresses on ports 80 and 443, each connection checked, counted against the
+  # run's web limit and recorded); its check entry point stays offline.
+  web: public
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its report; calls no model and runs no command of its own. Offline, or, checking web links, it reaches public pages only, through Haskap's public-web way out.
+tests:
+  offline: [tests/entries/test_scanner_entries.py]

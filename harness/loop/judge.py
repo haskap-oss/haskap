@@ -466,39 +466,16 @@ async def _reviews_admitted(build, ticket, config, stages, round_no, audit, fail
 # Side effects: records DependencyCheck or StageSkipped; a model request through the stage;
 #   resume_notes.release for the dependency check role after a stage answer.
 async def _dependency_check(build, ticket, stages, checks, audit, round_no) -> None:
-    from harness.decide.checks import dependency_status
-    from harness.decide.checks.deps import dependency_view, reader_of
+    from harness.checks import candidate, dependency_status
     from harness.models import Role
     from harness.record import events
 
-    view = dependency_view(build.gate_diff.patch, reader_of(build))
-    changes = list(view.changes)
-    if view.problems:
-        # Its dependency files cannot be read or contradict each other:
-        # Haskap's own answer, as the build workflow's gate gives it.
-        from harness.pipeline import _dependency_specs
-
-        answer = dependency_status.of_problems(view.problems)
-        checks["dependency_scan"], checks.setdefault("_details", {})["dependency_scan"] = \
-            dependency_status.gate_entry(answer)
-        audit.record(events.DependencyCheck(
-            ticket_id=ticket.id, round=round_no, branch=build.branch,
-            changes=[d.name for d in changes], approved=False, candidate_id=build.candidate_id,
-            specs=_dependency_specs(changes), risk="", findings=list(answer.findings),
-            unknown_packages=list(answer.unknown_packages), notes=[], outcome=answer.outcome))
-        return
-    if not changes:
-        audit.record(events.StageSkipped(ticket_id=ticket.id, round=round_no, stage="dependency_check",
-                                         role=Role.DEPENDENCY_CHECK,
-                                         condition="no dependency manifest changed in the candidate"))
-        return
-    if stages is None or getattr(stages, "dependency_check", None) is None:
-        # Not checked: incomplete, as the build workflow's gate says it.
-        checks["dependency_scan"], checks.setdefault("_details", {})["dependency_scan"] = \
-            dependency_status.gate_entry(None, wired=False)
-        audit.record(events.StageSkipped(ticket_id=ticket.id, round=round_no, stage="dependency_check",
-                                         role=Role.DEPENDENCY_CHECK,
-                                         condition="no dependency-check stage was wired"))
+    # Unreadable dependency files, no manifest changed, or no stage wired: decided with no
+    # model, as the host's candidate checks decide it (harness.checks.candidate).
+    wired = stages is not None and getattr(stages, "dependency_check", None) is not None
+    settled, changes = candidate.dependency_check(build, ticket, checks, audit, round_no,
+                                                  wired=wired)
+    if settled:
         return
     from harness.pipeline import _assessment, _dependency_specs
 

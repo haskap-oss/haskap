@@ -425,6 +425,8 @@ def test_the_repo_owned_denylist_globs_all_match_something(shipped_denylist):
 MUST_BE_PROTECTED = {
     "harness/decide": "the layer that refuses the agent's work; it must not be "
                       "editable by the agent it refuses",
+    "harness/checks": "the gate and the candidate checks moved here from harness/decide, "
+                      "and the result checks: no more editable by the agent than before",
     "vendor": "the SDK is vendored with zero modifications, and that claim is "
               "only true if nothing can modify it",
 }
@@ -444,12 +446,15 @@ def test_every_tracked_file_in_a_protected_tree_is_denylisted(shipped_denylist,
         f"e.g. {unprotected[:3]} — {MUST_BE_PROTECTED[tree]}")
 
 
-# Checks that every module under harness/decide/ (at least 12) is denylisted, so an
-# agent cannot edit the layer that refuses its work.
+# Checks that every module under harness/decide/ (at least 12), and under harness/checks/
+# (the gate and the candidate checks moved there), is denylisted, so an agent cannot edit the
+# layer that refuses its work.
 def test_every_deterministic_module_is_denylisted(shipped_denylist):
     modules = [str(p.relative_to(REPO))
                for p in (REPO / "harness" / "decide").rglob("*.py")]
     assert len(modules) >= 12, f"only {len(modules)} modules found under decide/"
+    modules += [str(p.relative_to(REPO)) for p in (REPO / "harness" / "checks").rglob("*.py")]
+    modules.append("harness/documents/attachments.py")
 
     unprotected = [m for m in modules if not denylisted_paths([m], shipped_denylist)]
     assert not unprotected, f"an agent could edit these: {unprotected}"

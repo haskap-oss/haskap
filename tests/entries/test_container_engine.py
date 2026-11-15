@@ -1,0 +1,203 @@
+# tests/entries/test_container_engine.py
+# Purpose: Haskap's rootless container engine (harness.runtime.container_engine), the
+#   Docker-compatible socket an entry that starts containers of its own (Strix) talks to:
+#   * it serves the version, image, container, exec and archive calls Strix makes, over a
+#     Unix socket, as docker-py expects (status codes, the hijacked multiplexed exec stream);
+#   * only a pinned image runs: an image not on the run's allow-list, or a pull of one, is
+#     refused;
+#   * each container is a Haskap sandbox: its pinned image as the root of its own bubblewrap
+#     jail (an overlay thrown away when it stops), no network of its own, a memory limit, and
+#     every command it runs (docker exec) checked by Haskap's risk check first;
+#   * a container the entry does not remove is still torn down when the run ends.
+# Used by: pytest (scripts/run_tests.py collects it). The jailed lifecycle is skipped where
+#   bubblewrap, a container overlay root or a memory limit is not available here.
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import socket
+import struct
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from harness.runtime import container, container_engine, memory_limit
+from tests.entries.test_needs_jailed import _bash_layer
+from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
+
+# ------------------------------------------------------------------ a raw docker-py-ish client
+
+class _Client:
+    def __init__(self, path: Path) -> None:
+        self.path = str(path)
+
+    def _req(self, method: str, route: str, body: bytes = b"", ctype="application/json"):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(self.path)
+        head = f"{method} /v1.44{route} HTTP/1.1\r\nHost: docker\r\n"
+        if body:
+            head += f"Content-Type: {ctype}\r\nContent-Length: {len(body)}\r\n"
+        head += "\r\n"
+        s.sendall(head.encode() + body)
+        return s
+
+    def call(self, method: str, route: str, obj=None, raw: bytes | None = None, ctype=None):
+        body = raw if raw is not None else (json.dumps(obj).encode() if obj is not None else b"")
+        s = self._req(method, route, body, ctype or "application/json")
+        with s:
+            rf = s.makefile("rb")
+            status = int(rf.readline().split()[1])
+            length = 0
+            while True:
+                h = rf.readline()
+                if h in (b"\r\n", b"\n", b""):
+                    break
+                n, _, v = h.decode().partition(":")
+                if n.lower() == "content-length":
+                    length = int(v.strip())
+            data = rf.read(length) if length else b""
+        try:
+            return status, json.loads(data) if data else None
+        except ValueError:
+            return status, data
+
+    # An exec: create, then start, reading the hijacked multiplexed stream to EOF.
+    def exec_run(self, cid: str, cmd, cwd="/"):
+        st, out = self.call("POST", f"/containers/{cid}/exec",
+                            {"Cmd": cmd, "WorkingDir": cwd, "AttachStdout": True,
+                             "AttachStderr": True})
+        assert st == 201, (st, out)
+        exec_id = out["Id"]
+        s = self._req("POST", f"/exec/{exec_id}/start", json.dumps({"Detach": False}).encode())
+        with s:
+            rf = s.makefile("rb")
+            assert b"200" in rf.readline()
+            while True:
+                h = rf.readline()
+                if h in (b"\r\n", b"\n", b""):
+                    break
+            chunks = {1: b"", 2: b""}
+            while True:
+                hdr = rf.read(8)
+                if len(hdr) < 8:
+                    break
+                stream, n = hdr[0], struct.unpack(">L", hdr[4:])[0]
+                chunks[1 if stream != 2 else 2] += rf.read(n)
+        _st, info = self.call("GET", f"/exec/{exec_id}/json")
+        return info["ExitCode"], chunks[1].decode(), chunks[2].decode()
+
+
+# ------------------------------------------------------------------ pinned image only
+
+def test_an_unpinned_image_or_its_pull_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    monkeypatch.setattr(memory_limit, "problem", lambda: "")
+    eng = container_engine.Engine({}, tmp_path / "work")
+    try:
+        c = _Client(eng.path)
+        assert c.call("GET", "/version")[1]["ApiVersion"] == container_engine.API_VERSION
+        st, out = c.call("GET", "/images/docker.io%2Flibrary%2Fother/json")
+        assert st == 404 and "pinned" in out["message"]
+        st, out = c.call("POST", "/images/create?fromImage=docker.io/library/other&tag=latest")
+        assert st == 404 and "pinned" in out["message"]
+        st, out = c.call("POST", "/containers/create",
+                         {"Image": "docker.io/library/other"})
+        assert st == 404
+    finally:
+        eng.close()
+    assert not eng.path.exists()
+
+
+def test_unserved_calls_answer_501(tmp_path, monkeypatch):
+    monkeypatch.setattr(memory_limit, "problem", lambda: "")
+    eng = container_engine.Engine({}, tmp_path / "work")
+    try:
+        st, out = _Client(eng.path).call("GET", "/networks")
+        assert st == 501 and "does not serve" in out["message"]
+    finally:
+        eng.close()
+
+
+# ------------------------------------------------------------------ a container, jailed
+
+class _Risk:
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    def __call__(self, command: str, cwd: str):
+        self.seen.append(command)
+        ok = "rm -rf" not in command
+        return ok, "fine" if ok else "deletes everything"
+
+
+@pytest.mark.skipif(bool(container.problem()) or bool(memory_limit.problem()),
+                    reason="containers or a memory limit are not available here")
+def test_a_container_is_a_haskap_sandbox_through_the_docker_socket(tmp_path, monkeypatch):
+    layer = _bash_layer(tmp_path / "layer.tar.gz")
+    if layer is None:
+        pytest.skip("no bash and ldd to build a test image from")
+    arch = container._ARCH.get(os.uname().machine, os.uname().machine)
+    reg = _FakeRegistry(layer.read_bytes(), arch=arch)
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref = "docker.io/library/haskap-test"
+    digest = _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    risk = _Risk()
+    events: list[dict] = []
+    eng = container_engine.Engine({ref: digest}, tmp_path / "work", risk=risk,
+                                  memory_mb=256, emit=events.append)
+    c = _Client(eng.path)
+    try:
+        # The image is there; an unpinned one is not.
+        assert c.call("GET", f"/images/{ref.replace('/', '%2F')}/json")[0] == 200
+        st, out = c.call("POST", "/containers/create",
+                         {"Image": ref, "Cmd": ["tail", "-f", "/dev/null"],
+                          "HostConfig": {"CapAdd": ["NET_ADMIN", "NET_RAW"]},
+                          "Labels": {"strix-run-id": "scan-1"},
+                          "ExposedPorts": {"48080/tcp": {}}})
+        assert st == 201, out
+        cid = out["Id"]
+        assert c.call("POST", f"/containers/{cid}/start")[0] == 204
+        st, info = c.call("GET", f"/containers/{cid}/json")
+        assert st == 200 and info["State"]["Running"] is True
+        assert "48080/tcp" in info["NetworkSettings"]["Ports"]
+        # It runs as root of its own user namespace, on the image, with no network of its own.
+        code, out, err = c.exec_run(cid, ["/usr/bin/bash", "-c", "echo $EUID"])
+        assert code == 0 and out.strip() == "0", (out, err)
+        code, out, _ = c.exec_run(cid, ["/usr/bin/bash", "-c", "echo in-a-container"])
+        assert code == 0 and "in-a-container" in out
+        code, _, err = c.exec_run(
+            cid, ["/usr/bin/bash", "-c",
+                  "exec 3<>/dev/tcp/1.1.1.1/80 && echo reached || echo blocked"])
+        assert "blocked" in (_ + err) or code != 0
+        # A refused command never runs in the container.
+        code, _, err = c.exec_run(cid, ["/usr/bin/bash", "-c", "rm -rf /"])
+        assert code == 126 and "Haskap refused" in err
+        assert any("rm -rf" in cmd for cmd in risk.seen)
+        # A file put in, read back by an exec and fetched out.
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            info = tarfile.TarInfo("note.txt")
+            data = b"from the entry\n"
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        assert c.call("PUT", f"/containers/{cid}/archive?path=/root",
+                      raw=buf.getvalue(), ctype="application/x-tar")[0] == 200
+        code, out, _ = c.exec_run(cid, ["/usr/bin/bash", "-c", "echo \"$(</root/note.txt)\""])
+        assert code == 0 and "from the entry" in out
+        st, got = c.call("GET", f"/containers/{cid}/archive?path=/root/note.txt")
+        assert st == 200 and b"from the entry" in got
+        # Its memory limit is recorded for the run.
+        started = [e for e in events if e.get("control") == "container_started"]
+        assert started and started[0]["memory_mb"] == 256
+        refused = [e for e in events if e.get("control") == "container_exec_refused"]
+        assert refused and "rm -rf" in refused[0]["command"]
+    finally:
+        eng.close()
+    # The engine tore the container down with the run (it was never removed by the entry).
+    assert not eng.path.exists()
+    assert not any(p.name.startswith("c-") and (p / "root").exists()
+                   for p in (tmp_path / "work").iterdir())

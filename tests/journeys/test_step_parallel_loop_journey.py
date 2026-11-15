@@ -29,7 +29,7 @@ import pytest
 
 from harness.context.brief import CONTEXT_HEAD
 from harness.runtime import confine, sandbox
-from tests.support import signin
+from tests.support import earlier_planner, signin
 from tests.support.browser import CHROME
 from tests.support.journey_world import Seen, Step, _is_nudge, say
 from tests.support.loop_journeys import done_building, finish_props
@@ -339,11 +339,9 @@ def _plan_and_start(page, wid: str, pid: str, shots: bool) -> tuple[str, str, li
     page.click("#project-new-conversation")
     chips = page.js("""await until(() => document.querySelector('[data-part=new-in-project]') && document.getElementById('new-task-workflow'), 30000);
         return [document.querySelector('[data-part=new-in-project]').textContent, document.getElementById('new-task-workflow').textContent]""")
-    page.js("const i = document.getElementById('input');"
-            " i.value = 'Pagination drops the last partial page in total_pages.';"
-            " i.dispatchEvent(new Event('input', {bubbles: true}));"
-            " document.getElementById('send').click();"
-            " await until(() => document.getElementById('plan-details'), 180000); return 1", timeout=240)
+    # The earlier Task Planner, reached on purpose through its own route.
+    page.js(earlier_planner.start_js('Pagination drops the last partial page in total_pages.')
+            + " await until(() => document.getElementById('plan-details'), 180000); return 1", timeout=240)
     card = page.js("return document.getElementById('plan-details').closest('.plan-card').innerText")
     if shots:
         _shot(page, "plan-card", ".plan-card")

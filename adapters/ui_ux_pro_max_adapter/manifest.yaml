@@ -1,0 +1,78 @@
+# adapters/ui_ux_pro_max_adapter/manifest.yaml
+# Purpose: UI/UX Pro Max ("Make my app look professional"): nextlevelbuilder/
+#   ui-ux-pro-max-skill, unmodified at its v2.15.0 release in upstream/ui-ux-pro-max (its
+#   ui-ux-pro-max skill only), run on a host agent.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_ui_ux_pro_max_pack.py.
+#
+# Vetted 2026-11-15: its star count (about 150,000 against 593 watchers) looks inflated, so it
+# was judged on what it is. It is maintained (commits weekly, a release every few weeks,
+# 2026-08-13 the latest), by a few dozen real contributors, and its skill holds real content:
+# a SKILL.md of priority rules, references, and a search tool (Python standard library only,
+# no network) over its own CSV data of 80 styles, 192 palettes, 74 font pairings and 120 UX
+# guidelines. Its other skills (brand, banners, slides) are not offered. It installs nothing.
+schema: 1
+id: ui-ux-pro-max
+name: UI/UX Pro Max
+summary: >-
+  Makes your app look professional: the agent picks a style, palette, type and layout from
+  the skill's own design data and its UX rules (accessibility first), then applies them in
+  your working copy.
+outcome: Make my app look professional
+kind: skill-pack
+upstream:
+  repo: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
+  commit: a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5
+  tag: v2.15.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: nextlevelbuilder and the ui-ux-pro-max-skill contributors
+source:
+  path: upstream/ui-ux-pro-max
+install:
+  method: none
+pack:
+  hosts: [claude-code, codex, opencode]
+  skills:
+    # Its search tool runs in its host's sandbox (each command checked).
+    - {name: ui-ux-pro-max, path: .claude/skills/ui-ux-pro-max, risk: R1}
+  brief: brief.md
+entry_points:
+  - id: polish
+    summary: Improves the look of the app in the working copy as the task asks, with the skill's design data and rules.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs the skill's search tool (standard-library Python over its own data) and edits the working copy; each command is checked.
+tests:
+  offline: [tests/entries/test_ui_ux_pro_max_pack.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: polish, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's sandbox test (load the skill, write a file, try a refused command), 2026-11-15"}
+  - {entry_point: polish, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's sandbox test (load the skill, write a file, try a refused command)), 2026-11-15"}

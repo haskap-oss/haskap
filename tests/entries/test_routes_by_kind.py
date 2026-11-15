@@ -1,0 +1,231 @@
+# tests/entries/test_routes_by_kind.py
+# Purpose: Every connection Haskap offers that is not connected here (an API key, OpenRouter,
+#   the Kimi Code and GLM Coding plans, a local model), checked offline for one entry of each
+#   kind: a host agent (Claude Code; Codex on an OpenAI key), an entry with a client of its own
+#   (mini-swe-agent), a skill pack (Marketing Skills, on the host it chooses) and an
+#   orchestrator (Bernstein, through the agent it chooses). For each: the support matrix
+#   supports the cell; the entry's own adapter prepares its run, its client pointed at the
+#   proxy with the grant token and no provider key; and a request in that client's own protocol,
+#   on a grant minted as a run mints it (harness.entries.run._model_grant), goes through the real
+#   proxy to the route's stand-in (a provider for a key, OpenRouter's, the local server's; a
+#   plan's own runtime, faked, for a re-hosted plan) and comes back in the client's protocol,
+#   with no key and no grant token where it should not be.
+# Used by: pytest (scripts/run_tests.py collects it). Skipped for an entry not installed here.
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
+
+import pytest
+
+from harness.entries import broker, install, packs, registry, rehost, support
+from harness.entries import run as entry_run
+from harness.entries.contract import RunContext
+from harness.runtime import proxy
+from tests.entries.test_rehost import FakeSession
+from tests.providers.test_openrouter import GOOD as OPENROUTER_KEY
+from tests.providers.test_openrouter import REF as OPENROUTER_MODEL
+
+KEYS = {"ANTHROPIC_API_KEY": "sk-ant-fixture-never-real-0123456789",
+        "OPENAI_API_KEY": "sk-fixture-never-real-0123456789abcd",
+        "OPENROUTER_API_KEY": OPENROUTER_KEY}
+# Each route: (connection kind, provider route, a model on it).
+ROUTES = {
+    "anthropic-key": ("api_key", "anthropic", "anthropic/claude-haiku-4-5"),
+    "openai-key": ("api_key", "openai", "openai/gpt-5.5"),
+    "openrouter": ("openrouter", "openrouter", OPENROUTER_MODEL),
+    "kimi-plan": ("kimi_sub", "kimi-code", "kimi-code/kimi-for-coding"),
+    "glm-plan": ("glm_sub", "glm-coding", "glm-coding/glm-5.3"),
+    "local": ("local", "local", "local/qwen3-coder:30b"),
+}
+# One entry of each kind, on each route (Codex for the OpenAI key: Claude Code speaks only
+# Messages, which an OpenAI key does not).
+KINDS = {"host-agent": "claude-code", "own-client": "mini-swe-agent",
+         "skill-pack": "marketing-skills", "orchestrator": "bernstein"}
+CASES = [(kind, entry_id if not (route == "openai-key" and kind == "host-agent") else "codex",
+          route) for kind, entry_id in KINDS.items() for route in ROUTES]
+
+
+# The stand-in for every provider at once: Messages, Chat Completions and the Responses API,
+# each answered in its own shape; every request is kept.
+class Provider(BaseHTTPRequestHandler):
+    seen: ClassVar[list[dict]] = []
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        Provider.seen.append({"path": self.path, "headers": dict(self.headers), "body": body})
+        if self.path.endswith("/messages"):
+            out = {"id": "m1", "type": "message", "role": "assistant", "model": body["model"],
+                   "content": [{"type": "text", "text": "stand-in ok"}], "stop_reason": "end_turn",
+                   "usage": {"input_tokens": 5, "output_tokens": 2}}
+        elif self.path.endswith("/responses"):
+            out = {"id": "r1", "object": "response", "status": "completed", "model": body["model"],
+                   "output": [{"type": "message", "role": "assistant", "id": "o1",
+                               "content": [{"type": "output_text", "text": "stand-in ok"}]}],
+                   "usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}
+        else:
+            out = {"id": "c1", "object": "chat.completion", "created": 1, "model": body["model"],
+                   "choices": [{"index": 0, "finish_reason": "stop",
+                                "message": {"role": "assistant", "content": "stand-in ok"}}],
+                   "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}}
+        data = json.dumps(out).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        data = json.dumps({"data": [{"id": "qwen3-coder:30b"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def stand_in(monkeypatch):
+    from harness.providers import local_models
+    from harness.runtime import dispatch_gate
+
+    Provider.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    for route, path in (("anthropic", ""), ("openai", "/v1"), ("openrouter", "/api/v1")):
+        monkeypatch.setitem(proxy.UPSTREAM, route, base + path)
+    local_models.save(base + "/v1", ["qwen3-coder:30b"])
+
+    # Each connection is on and allowed; a plan's is a subscription.
+    def decide(route, **_kw):
+        sub = route in ("kimi-code", "glm-coding", "claude-code", "chatgpt")
+        return SimpleNamespace(ok=True, billing="subscription" if sub else "api", state="on",
+                               reason="", code="")
+
+    monkeypatch.setattr(dispatch_gate, "decide", decide)
+    # A plan's own runtime answers each re-hosted turn (faked): it says "stand-in ok".
+    sessions: list[dict] = []
+
+    def conversation(self, grant, req):
+        convs = self.rehosted.setdefault(grant.grant_id, {})
+        if req.key not in convs:
+            def opener(**kw):
+                sessions.append(kw)
+                return FakeSession([("text", "stand-in ok")], kw["tools_socket"]), {}
+            convs[req.key] = rehost.Conversation(grant.rehost, req.model, open_session=opener)
+        return convs[req.key]
+
+    monkeypatch.setattr(proxy.ProxyState, "conversation", conversation)
+    yield sessions
+    srv.shutdown()
+    srv.server_close()
+
+
+def _installed(entry_id: str) -> bool:
+    e = registry.entries().get(entry_id)
+    return e is not None and install.installed(e) is not None
+
+
+# Returns: The entry that makes the run's requests (a pack's chosen host) and its RunContext.
+def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: str):
+    entry, pack = registry.entries()[entry_id], None
+    if entry.manifest.kind == "skill-pack":
+        pack, entry = entry, packs.choose_host(entry, connection, model)
+    for d in ("ws", "out", "scratch"):
+        (tmp_path / d).mkdir(exist_ok=True)
+    task = tmp_path / "task.md"
+    task.write_text("Write hello.txt.\n")
+    return entry, RunContext(
+        entry=entry, entry_point=entry.manifest.entry_points[0],
+        install_dir=install.installed(entry), workspace=tmp_path / "ws",
+        outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={"task": task},
+        connection=connection, model=model, proxy_port=broker.PROXY_PORT, proxy_token=token,
+        risk_socket=broker.RISK_INSIDE, skills=packs.skills(pack) if pack else (),
+        pack=pack.id if pack else "")
+
+
+# Returns: The client protocol of the requests ``entry`` makes on ``ctx``'s run (an
+#   orchestrator's: its chosen agent's).
+def _protocol(entry, ctx) -> str:
+    m = entry.manifest
+    if m.agents:
+        from adapters._shared import host_agents
+
+        return registry.entries()[host_agents.choose(ctx, m.agents)].manifest.models.protocol
+    if m.models.protocol == "litellm":
+        # LiteLLM speaks the provider's own protocol: Messages to Anthropic, Chat Completions
+        # to every other (model_env.litellm_model).
+        return "anthropic-messages" if ctx.model.startswith("anthropic/") else "openai-chat"
+    return m.models.protocol
+
+
+def _request(protocol: str, model: str) -> tuple[str, dict]:
+    bare = model.split("/", 1)[1]
+    if protocol == "anthropic-messages":
+        return "/v1/messages", {"model": bare, "max_tokens": 64,
+                                "messages": [{"role": "user", "content": "hi"}]}
+    if protocol == "openai-responses":
+        return "/responses", {"model": bare, "max_output_tokens": 64, "input": [
+            {"type": "message", "role": "user",
+             "content": [{"type": "input_text", "text": "hi"}]}]}
+    return "/chat/completions", {"model": bare, "max_tokens": 64,
+                                 "messages": [{"role": "user", "content": "hi"}]}
+
+
+@pytest.mark.parametrize("kind,entry_id,route", CASES)
+def test_each_route_works_offline_for_each_kind(stand_in, tmp_path, kind, entry_id, route):
+    if not _installed(entry_id):
+        pytest.skip(f"{entry_id} is not installed here")
+    connection, provider, model = ROUTES[route]
+    listed = registry.entries()[entry_id].manifest
+    assert support.adapter_refusal(listed, connection, "local") == "", (kind, route)
+    with proxy.Proxy(dict(KEYS), generations={}) as p:
+        host = registry.entries()[entry_id]
+        if host.manifest.kind == "skill-pack":
+            host = packs.choose_host(host, connection, model)
+        token, _gid = entry_run._model_grant(host.manifest, p.state, host.id, provider,
+                                            connection, "call-1")
+        entry, ctx = _context(entry_id, connection, model, tmp_path, token)
+        plan = entry_run.load_runner(entry).prepare(ctx)
+        # Its client is pointed at the proxy with the grant token, never a provider key.
+        written = json.dumps(plan.env) + "".join(
+            f.read_text(errors="replace") for f in (tmp_path / "scratch").rglob("*")
+            if f.is_file() and f.stat().st_size < 1 << 20)
+        assert token in written, (kind, route)
+        assert not any(k in written for k in KEYS.values()), (kind, route)
+        path, body = _request(_protocol(entry, ctx), model)
+        req = urllib.request.Request(p.base_url + path, data=json.dumps(body).encode(),
+                                     headers={"Authorization": f"Bearer {token}",
+                                              "x-api-key": token,
+                                              "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            answer = r.read().decode()
+        call = p.state.calls[-1]
+    assert "stand-in ok" in answer, answer
+    assert call.provider == provider and call.status == 200, call
+    if connection in ("kimi_sub", "glm_sub"):
+        # Re-hosted: answered by a turn of the plan's own runtime, which got the request.
+        assert stand_in and call.billing == "subscription"
+        assert not Provider.seen
+        return
+    (sent,) = Provider.seen
+    # The provider got the route's own key (none for a local server started without one),
+    # never the grant token; a client speaking another protocol was translated.
+    headers = {k.lower(): v for k, v in sent["headers"].items()}
+    auth = headers.get("authorization", "") + headers.get("x-api-key", "")
+    assert token not in json.dumps(sent)
+    want = {"anthropic": KEYS["ANTHROPIC_API_KEY"], "openai": KEYS["OPENAI_API_KEY"],
+            "openrouter": OPENROUTER_KEY, "local": ""}[provider]
+    assert (want in auth) if want else auth == "", (route, auth)
+    if provider in ("openrouter", "local"):
+        assert sent["path"].endswith("/chat/completions")

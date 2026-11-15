@@ -1,7 +1,9 @@
+# harness/decide/marked_runner.py
 # Purpose: Run mixed acceptance files inside run_marked_tests' existing confinement.
 # Used by: completeness.marked_argv; executable with only the Python standard library.
 # JavaScript attribution is deliberately file-level: no guessed mapping from JS syntax
 # to runtime names. Raw runner reports and logs stay beside the combined report.
+
 from __future__ import annotations
 
 import os

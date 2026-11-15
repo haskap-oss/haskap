@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/GoogleChrome/lighthouse-ci",
+  "commit": "b0c42f47e6abef0801e90e7ef54e2b22c4c1443f",
+  "tag": "v0.16.1",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-15",
+  "tree_sha256": "52d7237228822b019d4d76510f7413fe6bf2be898038bcb8794005f51f4df071"
+}

@@ -16,6 +16,10 @@
 # The allowance is lowered by writing the ledger's limit line as a lower setting would
 # have (synthetic). HASKAP_TEST_SHOTS names a directory for screenshots (labelled
 # -standin).
+# The conversation box now sends to the Task Planner of the catalog, and the earlier planner's
+# page no longer offers its own budget or retry, so its message and its approval are sent on
+# purpose through its own routes (tests/support/earlier_planner.py); what the page says is
+# checked as before.
 
 from __future__ import annotations
 
@@ -26,7 +30,7 @@ import pytest
 
 from harness.runtime import confine, sandbox
 from harness.subscription import planning_requests, request_ledger
-from tests.support import phone_layout, signin
+from tests.support import earlier_planner, phone_layout, signin
 from tests.support.browser import CHROME
 from tests.support.planner_world import (
     ANSWER,
@@ -108,9 +112,10 @@ def test_the_conversation_shows_its_planning_requests_and_pauses_at_its_allowanc
         with request_ledger.Book(planning_requests.folder(tickets, sid)).tx() as tx:
             tx.append({"op": "limit", "limit": used, "by": "default", "kind": "planning"})
         before = list(first["run_ids"])
-        page.js("const i = document.getElementById('input'); i.value = " + json.dumps(ANSWER) + ";"
-                " i.dispatchEvent(new Event('input')); document.getElementById('send').click(); return 1")
-        wait(page, "document.querySelector('[data-part=planning-approve]')")
+        # The earlier Task Planner's conversation, continued on purpose through its own route (the
+        # conversation box now sends to the Task Planner of the catalog).
+        earlier_planner.say(page, sid, ANSWER)
+        wait(page, "document.querySelector('[data-part=turn-failure]')")
         paused = settle(ui, sid)
         assert paused["turn"]["failure"] == "planning_requests"
         assert paused["run_ids"] == before, "no turn was started"
@@ -118,9 +123,11 @@ def test_the_conversation_shows_its_planning_requests_and_pauses_at_its_allowanc
             return {text: b.innerText, buttons: [...b.querySelectorAll('button')].map(x => x.innerText),
                     W: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth}""")
         assert f"used its planning requests ({used} of {used} model requests)" in box["text"], box
-        assert box["buttons"][:2] == ["Approve the larger budget", "Keep it stopped"], box
-        assert f"allows {2 * used} planning requests in all" in box["text"], box
+        # The earlier planner is not offered more budget on the page: the conversation goes on
+        # with the Task Planner.
+        assert "Approve the larger budget" not in box["buttons"], box
         assert "Retry this saved message" not in box["buttons"], box
+        assert "no longer answers here" in box["text"], box
         assert box["scroll"] <= box["W"], box
         # The conversation's row in the list says it is paused, not failed.
         metas = page.js("await loadSidebar(); return [...document.querySelectorAll('.m')].map(x => x.textContent)")
@@ -128,9 +135,11 @@ def test_the_conversation_shows_its_planning_requests_and_pauses_at_its_allowanc
         _shot(page, f"planning-pause-{size}-standin.png", "#failed-turn")
         phone_layout.at_phone(page, "the planning allowance pause", (), restore=(w, h))
 
-        # Approve: twice the limit, the saved message retried once.
-        page.js("document.querySelector('[data-part=planning-approve]').click(); return 1")
-        wait(page, "!document.querySelector('[data-part=planning-approve]')")
+        # Approve, through the earlier planner's own route: twice the limit, the saved message
+        # retried once.
+        page.js(f"""const r = await post('/api/session/{sid}/planning-requests', {{approve: true, request_id: requestId()}});
+            if (!r.session_id) throw new Error(JSON.stringify(r)); drawSession(r, true); return 1""")
+        wait(page, "!document.querySelector('[data-part=turn-failure]')")
         done = settle(ui, sid)
         assert done["turn"]["state"] == "completed" and len(done["run_ids"]) == len(before) + 1
         u = planning_requests.usage(tickets, sid)

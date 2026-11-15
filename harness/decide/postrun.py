@@ -1771,8 +1771,16 @@ def check_unmetered_spend(
 #   requests are claimed by its run on the audit, not by an agent's span, and charged to the
 #   ledger call it was admitted under (harness.entries.step), not to a span's tokens.
 def entry_grants(audit: Sequence[Mapping]) -> set[str]:
-    return {str(e.get("grant_id")) for e in audit
-            if e.get("event") == "adapter_started" and e.get("grant_id")}
+    out = set()
+    for e in audit:
+        if e.get("event") != "adapter_started":
+            continue
+        # An entry that held a second connection ran on a grant for each.
+        for g in (e.get("grant_id"), *(c.get("grant_id") for c in e.get("connections") or ()
+                                       if isinstance(c, Mapping))):
+            if g:
+                out.add(str(g))
+    return out
 
 
 # Requires every catalog entry run that started to have finished on the record

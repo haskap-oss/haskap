@@ -1,0 +1,116 @@
+# adapters/excalidraw_cli_adapter/manifest.yaml
+# Purpose: Excalidraw ("Draw an editable diagram"): the Excalidraw CLI (excalidraw/cli, the
+#   Excalidraw team's own), its npm release 0.3.0, given to a host agent (Claude Code or
+#   Codex), offline.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_excalidraw_cli_pack.py.
+#
+# Its CLI converts Mermaid to editable .excalidraw scenes and renders scenes to SVG and PNG in
+# a browser it starts: here the pinned Chrome Headless Shell, which it finds on its PATH as
+# `chromium` (a pack may not set a path in its environment). Its Excalidraw+ features need an
+# account and a key and are never given one; its daily update notice is off; its jail has no
+# network, and its brief has it pass --fonts-url with the pinned copy of Excalidraw's fonts
+# (CJK included) that its font mirrors would serve, so nothing is fetched. Installed by npm ci from package-lock.json (the CLI
+# and playwright-core, Apache-2.0), with the same pinned Chrome and Node as the other entries.
+# Source: upstream/excalidraw-cli at the master commit current when 0.3.0 was published (the
+# release's own version-bump commit is not on GitHub).
+schema: 1
+id: excalidraw-cli
+name: Excalidraw
+summary: >-
+  Draws editable diagrams: the agent writes the diagram as Mermaid, Excalidraw's own CLI turns
+  it into an editable .excalidraw scene and renders it as SVG and PNG, offline.
+outcome: Draw an editable diagram
+kind: skill-pack
+upstream:
+  repo: https://github.com/excalidraw/cli
+  commit: d1e716f1aef2c2417772366b3869bbaee7b385c6
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Excalidraw
+source:
+  path: upstream/excalidraw-cli
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    # Excalidraw's own fonts, CJK (Xiaolai) included, from the @excalidraw/excalidraw 0.18.1
+    # npm package (MIT; its fonts SIL OFL-1.1) whose dist/prod/ folder the CLI's font
+    # mirrors copy (its docs/rendering.md, "CJK fonts"): only its fonts folder, read from the
+    # installation with --fonts-url, so Chinese, Japanese and Korean text is drawn in
+    # Excalidraw's hand-drawn font with nothing fetched.
+    - url: https://registry.npmjs.org/@excalidraw/excalidraw/-/excalidraw-0.18.1.tgz
+      sha256: b280d4b364b65cba264c5aa4e7435cc2ce6421eabbbef9765a56997a0fadf534
+      unpack: tar.gz
+      to: excalidraw-fonts
+      strip: 3
+      only: [package/dist/prod/fonts]
+      size: 31234066
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  tools:
+    excalidraw: node_modules/@excalidraw/cli/dist/main.js
+    node: node/bin/node
+    chromium: browser/chrome-headless-shell
+  env:
+    EXCALIDRAW_NO_UPDATE_NOTIFIER: "1"
+    NO_UPDATE_NOTIFIER: "1"
+  brief: brief.md
+entry_points:
+  - id: draw
+    summary: Draws the diagram the task describes as an editable .excalidraw scene, with SVG and PNG renders.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: scene, kind: data, glob: diagram.excalidraw}
+      - {name: picture, kind: image, glob: diagram.svg}
+      - {name: render, kind: image, glob: diagram.png, required: false}
+    timeout_s: 1800
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  # Its pinned Node and Chrome Headless Shell are Linux x86-64 builds, so it runs only
+  # there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 3072
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs the Excalidraw CLI (and the Chrome it starts) in the sandbox; each command is checked, and nothing reaches the network.
+tests:
+  offline: [tests/entries/test_excalidraw_cli_pack.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: draw, model: claude-code/claude-haiku-5-5, requests: [7, 7], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's diagram test (a three-box flowchart as a scene, SVG and PNG; try a refused command), 2026-11-15"}
+  - {entry_point: draw, model: chatgpt/gpt-6-luna, requests: [5, 5], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's diagram test (a three-box flowchart as a scene, SVG and PNG; try a refused command)), 2026-11-15"}

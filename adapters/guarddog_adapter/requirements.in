@@ -1,0 +1,9 @@
+# adapters/guarddog_adapter/requirements.in
+# Purpose: GuardDog's dependencies at the pinned release, compiled into requirements.lock
+#   (GuardDog itself runs from its pinned source on PYTHONPATH):
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-08-13 \
+#     --no-emit-package guarddog requirements.in -o requirements.lock
+#   Each at the newest release on PyPI the day after v3.2.0 (2026-08-12), within its bounds.
+# Used by: maintainers, when the pin moves.
+guarddog==3.2.0

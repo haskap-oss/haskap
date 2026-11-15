@@ -1,0 +1,26 @@
+# config/sandbox_tools.yaml
+# The pinned tools Haskap adds to a catalog entry's sandbox when its manifest needs them
+# (harness.runtime.display). Installed by this user, without root, under the toolchains'
+# install root (sandbox-tools/<name>/<sha256 prefix>/), only after the download's size and
+# sha256 match the pins here; nothing here updates itself, and a new pin is a change to this
+# file. A system copy of the same tool (/usr/bin/Xvfb) is used when no pinned copy is
+# installed, as bubblewrap itself is.
+#
+# xvfb: the X.Org virtual framebuffer X server (xorg-server's Xvfb, MIT/X11 licence) from
+# the Ubuntu 26.04 archive's xvfb package, unpacked from its .deb by `dpkg-deb -x`. It is
+# a build for that release and runs on that release's own X libraries (libxfont2,
+# libpixman, libxau, libxdmcp, libgl1, xkbcomp and the XKB data, which an Ubuntu 26.04
+# desktop already has: Xwayland uses the same). The sha256 and size are the archive's own,
+# from the signed Packages index of resolute-updates/universe (checked by apt against the
+# archive's InRelease signature). Other systems and machines: install the system's Xvfb
+# package (xvfb on Debian and Ubuntu, xorg-x11-server-Xvfb on Fedora).
+xvfb:
+  version: "2:21.1.22-1ubuntu1.3"
+  licence: MIT AND X11
+  distro: {id: ubuntu, version_id: "26.04"}
+  binary: usr/bin/Xvfb
+  x86_64:
+    url: https://us.archive.ubuntu.com/ubuntu/pool/universe/x/xorg-server/xvfb_21.1.22-1ubuntu1.3_amd64.deb
+    sha256: e46d389ef552dfd557df22a49a1071fef2ab499951633e9857ebb763d7ae7d24
+    size: 898880
+  checked: "2026-11-13"          # against resolute-updates/universe/binary-amd64/Packages

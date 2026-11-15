@@ -1,0 +1,109 @@
+# adapters/lighthouse_ci_adapter/manifest.yaml
+# Lighthouse CI: Google's Lighthouse in continuous integration, run unmodified on a static
+# site, or on public pages the task names, in the pinned Chrome Headless Shell: each page's
+# performance, accessibility, best practices and SEO, asserted against its own recommended
+# preset. Its failed assertions
+# are SARIF, so it can act as a check. It calls no model and uploads nothing.
+schema: 1
+id: lighthouse-ci
+name: Lighthouse CI
+summary: >-
+  Runs Lighthouse on every page of a static site in a headless browser and checks the
+  results against its recommended assertions: performance, accessibility, best practices
+  and SEO, each failed assertion with its page and what it measured.
+outcome: Check how my site performs and looks
+kind: own-client
+upstream:
+  repo: https://github.com/GoogleChrome/lighthouse-ci
+  commit: b0c42f47e6abef0801e90e7ef54e2b22c4c1443f
+  tag: v0.16.1
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Google LLC and the Lighthouse CI contributors
+source:
+  path: upstream/lighthouse-ci
+install:
+  # @lhci/cli 0.16.1 (with Lighthouse 13.6.0) from the npm registry with its whole dependency
+  # tree, exactly as package-lock.json pins it (made by the pinned npm with
+  # `npm install --package-lock-only --ignore-scripts --omit=optional`): npm ci checks each
+  # package against its sha512 integrity and runs no install script (none of its 342 has one).
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    # Chrome Headless Shell 156.0.8078.4: the same pinned build, URL and sha256 as the
+    # mermaid-cli, playwright-test and axe-core entries' (Linux x86-64).
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+    # Node 24.21.0, as config/toolchains.yaml pins it: its program and licence only.
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+entry_points:
+  - id: check
+    summary: >-
+      Runs Lighthouse on every page of the site (at most 10), or on the public pages the task
+      names, and asserts the results.
+    argv: [python3, -I, shim/haskap_lhci.py]
+    inputs:
+      # A folder holding the static site; without it, its workspace.
+      - {name: site, kind: files, required: false}
+      # Optional: public pages to check instead, "url: https://…" one a line.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # Each page's category scores.
+      - {name: scores, kind: data, glob: lighthouse.json}
+      # Each failed assertion as SARIF 2.1.0 (the preset's error: error; warn: warning),
+      # so it can act as a check.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+  # Public pages the task names, and what a page loads from the public web: through Haskap's
+  # public-web way out (public addresses on ports 80 and 443, every connection checked,
+  # counted against the run's web limit and recorded). Nothing is uploaded.
+  web: public
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  # Its pinned Node and Chrome Headless Shell are Linux x86-64 builds, so it runs only
+  # there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 3072
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands of a model's: the only programs it starts are the pinned Node (its
+  # static server and Lighthouse) and the pinned Chrome it measures in.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the site read-only and writes only its scores and findings; calls no model, uploads nothing (lhci upload is never run) and reaches only public pages, through Haskap's public-web way out (its own server is on the jail's loopback). The browser is the exposed part, so it runs in the jail, whose only way out is that gate.
+tests:
+  offline: [tests/entries/test_appearance_entries.py]

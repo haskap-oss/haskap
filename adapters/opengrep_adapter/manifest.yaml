@@ -1,0 +1,93 @@
+# opengrep: static analysis by code patterns (the open fork of Semgrep CE), run as itself from
+# its own pinned, signed release build, with a rule set bundled in this adapter. It calls no
+# model.
+schema: 1
+id: opengrep
+name: opengrep
+summary: >-
+  A static analyser: it matches the working copy's code against a pinned set of security
+  rules (Python, JavaScript and TypeScript) and reports each place a rule matches.
+outcome: Check my code for security mistakes
+kind: own-client
+upstream:
+  repo: https://github.com/opengrep/opengrep
+  commit: 092c80faa0817840228349f93eff12a50fb9cf6b
+  tag: v1.33.1
+  licence: LGPL-2.1-only
+  licence_files: [LICENSE, COPYRIGHT]
+  authors: Semgrep Inc. and the opengrep contributors
+source:
+  path: upstream/opengrep
+install:
+  method: release
+  # The project's own builds. It publishes no checksum file: each is signed with Sigstore
+  # (keyless, by its release workflow), and each signature (.sig) was checked against its
+  # certificate (.cert), whose identity is
+  # https://github.com/opengrep/opengrep/.github/workflows/rolling-release.yml@refs/heads/release-v1.33.1
+  # at commit 092c80faa0817840228349f93eff12a50fb9cf6b, when these sha256s were pinned.
+  release:
+    linux-x64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_manylinux_x86
+      sha256: 46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808
+      unpack: file
+      to: opengrep
+    linux-arm64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_manylinux_aarch64
+      sha256: d1433f63a90b8bc0b6ad4b498a13b372b856ce9a754a43484ba4920fe2d76dcf
+      unpack: file
+      to: opengrep
+    darwin-x64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_osx_x86
+      sha256: c3bd18e0d898d44e28419d95dad57c8928bb46ab32889a0ee1f72a87ad9627af
+      unpack: file
+      to: opengrep
+    darwin-arm64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_osx_arm64
+      sha256: a17c1881bb40e3214266a7a291cf4f2ae3bc56c1715628b5712d2ec816bc3e2d
+      unpack: file
+      to: opengrep
+  program: opengrep
+entry_points:
+  - id: scan
+    summary: Matches the working copy against the bundled security rules.
+    argv: [opengrep, scan]
+    outputs:
+      # SARIF 2.1.0 (checked by the runner).
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 3600
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_scanner_entries.py]

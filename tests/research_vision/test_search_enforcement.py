@@ -50,7 +50,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv(ss.ENV, raising=False)
     rts = tw.routes(monkeypatch)
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
     return {"rts": rts, "cfg": tw.config(), "tmp": tmp_path}
 
 

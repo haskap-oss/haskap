@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/earthtojake/text-to-cad",
+  "commit": "337ac4e3c820d37b14eff30f337f82fbf75343c6",
+  "tag": "v0.11.10",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "cf79656aa43cfcd68045c0051bc2dfebe1cf1e4cab5cd2e0dfe1f574394d4393",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "VERSION",
+    "packages",
+    "skills"
+  ]
+}

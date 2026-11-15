@@ -1,0 +1,132 @@
+# adapters/text_to_cad_adapter/manifest.yaml
+# Purpose: text-to-cad ("Design a part"): earthtojake/text-to-cad, unmodified at its v0.11.10
+#   release in upstream/text-to-cad (its packages and skills), run for a host agent (Claude
+#   Code or Codex).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, adapters/claude_code_adapter/runner.py and
+#   adapters/codex_adapter/runner.py (its MCP server), tests/entries/test_text_to_cad_pack.py.
+#
+# text-to-cad is a skill pack that brings an engine. Its usual setup is
+# `curl https://texttocad.dev/install.sh | sh`, which Haskap refuses, so it is installed here
+# as a hash-locked Python environment instead: its library with the CAD kernel (build123d 0.13
+# on OCP 8.0, OpenCASCADE without VTK), its `cad` command and warm CAD server, and its MCP
+# transport, each the project's own wheel of this release (checked byte for byte against the
+# pinned source by its tests). It gives its host:
+# * its `cad` skill (skills/cad), read-only;
+# * the `cad` command on PATH: `cad run` builds a model in its warm server (started inside the
+#   host's jail; this environment carries the kernel, so the server makes no environment of
+#   its own and needs no network), `cad model export` writes STEP, GLB, STL and 3MF, `cad
+#   model snapshot` renders a view with OpenCASCADE, and its manufacturing checks (machining,
+#   sheet, molding, printing) are its own;
+# * its MCP transport (cad-mcp), with its viewer tools only: none runs code;
+# * a brief (brief.md): offline, how to deliver.
+# Its telemetry, version check and automatic updates are off by its own settings
+# (CAD_TELEMETRY=0, DO_NOT_TRACK=1, CAD_UPDATE_CHECK=0, given to its host's jail as pack.env);
+# the jail has no network anyway. Its first `cad doctor` registers the installation in the
+# jail's own state folder (it changes nothing outside it). Haskap adds only its general
+# checks: the files are what they say, a reviewer of another model family looks at the
+# rendered view, and the GLB opens in Haskap's 3D viewer.
+schema: 1
+id: text-to-cad
+name: text-to-cad
+summary: >-
+  Designs physical parts as code: the agent writes a parametric build123d model, builds it
+  in text-to-cad's CAD server, checks whether it can be machined, cut and bent, molded or
+  printed, and exports STEP, GLB and STL with a rendered view.
+outcome: Design a part
+kind: skill-pack
+upstream:
+  repo: https://github.com/earthtojake/text-to-cad
+  # A lightweight tag: the commit itself.
+  commit: 337ac4e3c820d37b14eff30f337f82fbf75343c6
+  tag: v0.11.10
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Thompson Labs LLC
+source:
+  path: upstream/text-to-cad
+install:
+  # Its engine as a hash-locked Python environment (requirements.in says what and why): 69
+  # wheels, OCP's the largest (about 67 MB). Python 3.13 (its floor) is Ubuntu 26.04's.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.13"
+  # Nothing is built from the source: the project's own wheels of this release carry the
+  # code, and the pinned source is what they are checked against.
+  source_use: path
+pack:
+  hosts: [claude-code, codex]
+  skills:
+    # Its model scripts run in its CAD server, and each command its host runs is checked.
+    - {name: cad, path: skills/cad, risk: R1}
+  tools:
+    cad: venv/bin/cad
+  mcp:
+    cad:
+      command: venv/bin/cad-mcp
+      args: []
+      env:
+        CAD_TELEMETRY: "0"
+        DO_NOT_TRACK: "1"
+        CAD_UPDATE_CHECK: "0"
+        # A text host: no inline viewer, nothing opened in a browser.
+        CAD_MCP_PRESENTATION: text
+      tools: [cad_show, cad_view, cad_screenshot]
+  # Its own switches, in its host's jail: no telemetry, no update check or automatic update.
+  env:
+    CAD_TELEMETRY: "0"
+    DO_NOT_TRACK: "1"
+    CAD_UPDATE_CHECK: "0"
+  brief: brief.md
+entry_points:
+  - id: design
+    summary: >-
+      Designs the part the task describes with text-to-cad's CAD skill, checks it for its
+      process when the task names one, and exports STEP, GLB and STL with a rendered view.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # The model script and anything else it wrote in the working copy.
+      - {name: change, kind: files}
+      - {name: model, kind: 3d-model, glob: part.glb}
+      - {name: step, kind: cad-model, glob: part.step}
+      - {name: preview, kind: image, glob: preview.png, required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  # Its snapshots are drawn by OpenCASCADE in OpenGL, on a virtual display of its own
+  # (software OpenGL, or the GPU's when there is one).
+  needs: [display]
+compute:
+  local: true
+  # On a saved machine it runs on its host agent there, with the same controls
+  # (harness.entries.remote); its display, when it needs one, is an Xvfb of its own there.
+  remote: true
+  gpu: none
+  memory_mb: 4096
+# Delivered by its host's adapter, exactly as the host delivers them.
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs `cad run` on the model scripts it writes (Python in text-to-cad's CAD server, inside the sandbox); each command is checked before it runs.
+    - No network, and its telemetry is off by its own settings.
+tests:
+  offline: [tests/entries/test_text_to_cad_pack.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: design, model: claude-code/claude-haiku-5-5, requests: [9, 9], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: a simple L bracket, 2026-11-14"}
+  - {entry_point: design, model: chatgpt/gpt-6-luna, requests: [7, 7], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

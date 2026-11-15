@@ -70,8 +70,12 @@ from harness.loop.calls import (
 )
 from harness.record import events
 from harness.record import rounds as round_numbers
+from harness.runtime.pause_request import (  # noqa: F401 - re-exported
+    PAUSE_FILE,
+    pause_requested,
+    request_pause,
+)
 
-PAUSE_FILE = "pause.json"
 REPLICATION_SEED_OFFSET = 1000
 ARCHIVE = Path("loop") / "archive.jsonl"
 ARTIFACTS = Path("loop") / "artifacts"
@@ -109,26 +113,8 @@ def _sha(data: str | bytes) -> str:
 
 # ------------------------------------------------------------------ pause
 
-# Asks a running loop to pause at its next safe point: writes pause.json atomically (temp
-# file, then os.replace). The engine reads it only between actions.
-# Inputs: by names who asked; it is stored in the file.
-# Returns: the path of pause.json.
-# Errors: OSError through the file writes.
-def request_pause(run_dir: Path, by: str = "owner") -> Path:
-    path = Path(run_dir) / PAUSE_FILE
-    tmp = path.with_name(f".{PAUSE_FILE}.tmp")
-    tmp.write_text(json.dumps({"requested_at": _now(), "by": by}))
-    os.replace(tmp, path)
-    return path
-
-
-# Reads the pause request in run_dir.
-# Returns: the parsed pause.json, or None when there is none or it cannot be read.
-def pause_requested(run_dir: Path) -> dict | None:
-    try:
-        return json.loads((Path(run_dir) / PAUSE_FILE).read_text())
-    except (OSError, ValueError):
-        return None
+# request_pause and pause_requested live in harness.runtime.pause_request (re-exported
+# above), so the LangGraph host's commands need nothing of the loop engine.
 
 
 # ------------------------------------------------------------------ phases

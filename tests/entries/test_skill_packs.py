@@ -1,0 +1,391 @@
+# tests/entries/test_skill_packs.py
+# Purpose: Checks skill packs (harness.entries.packs): the manifest kind and its rules; every
+#   listed pack (its pinned source unchanged, its licence a permissive one and present, each
+#   skill a SKILL.md named as the manifest says, its controls its hosts', its risk tier, its
+#   support exactly its hosts'); which host runs it on each connection; that each host's
+#   runner offers the pack's skills read-only where the pinned host looks for them, and only
+#   them; that the broker lets a host read a pack's skills only for a pack it hosts; and, with
+#   the real pinned binaries, that Claude Code discovers exactly the pack's skills from the
+#   runner's flags and that Codex, jailed, reads a pack skill and cannot change it.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py premortem.
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from harness.entries import broker, install, manifest, packs, registry, support
+from harness.entries.contract import RunContext
+
+PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
+# A copyleft pack the owner chose to offer, always run unmodified from its pinned source
+# (none at present; OpenMontage was dropped on 2026-11-15).
+RUN_UNMODIFIED: dict[str, str] = {}
+
+
+def _packs() -> list[registry.Entry]:
+    return [e for e in registry.entries().values() if e.manifest.kind == "skill-pack"]
+
+
+def _doc(pack_id: str = "premortem", **over) -> dict:
+    doc = registry.entries()[pack_id].manifest.model_dump(by_alias=True, exclude_none=True)
+    doc.update(over)
+    return doc
+
+
+def test_the_launch_packs_are_listed():
+    assert {e.id for e in _packs()} >= {"marketing-skills", "scientific-skills",
+                                        "gamedev-skills", "premortem", "frontend-slides",
+                                        "superpowers"}
+
+
+@pytest.mark.parametrize("pack_id", [e.id for e in _packs()])
+def test_every_listed_pack_is_sound(pack_id):
+    e = registry.entries()[pack_id]
+    m = e.manifest
+    assert m.kind == "skill-pack" and m.pack is not None and m.models is None
+    # Unmodified at the pinned commit (the tree hash), and nothing to install (a pack that
+    # gives its host an engine's programs or its own Python installs them: its own tests).
+    assert e.source_refusal() == ""
+    if not (m.pack.tools or m.pack.mcp or m.pack.python):
+        assert install.installed(e) == e.source_dir
+    # A permissive licence, its files in the pinned copy.
+    assert m.upstream.licence in PERMISSIVE or RUN_UNMODIFIED.get(pack_id) == m.upstream.licence
+    assert m.upstream.licence_files
+    for f in m.upstream.licence_files:
+        assert (e.source_dir / f).is_file(), f
+    # Hosts listed, entry points they have, controls as they deliver them, each skill a
+    # SKILL.md named as the manifest names it and saying when to use it.
+    assert packs.problems(e) == []
+    # Its tier covers its riskiest skill, and no skill needs the network or acts in the
+    # real world.
+    assert m.risk.tier in ("R0", "R1") and m.risk.tier >= m.pack.tier
+    # Its credit is its own repository and commit.
+    assert m.pin == m.upstream.commit and m.upstream.repo.startswith("https://github.com/")
+
+
+@pytest.mark.parametrize("pack_id", [e.id for e in _packs()])
+def test_a_packs_support_is_exactly_its_hosts(pack_id):
+    m = registry.entries()[pack_id].manifest
+    hosts = packs.hosts(m)
+    # A pack's own sandbox needs (a display for its engine) or computes can only narrow it.
+    own = bool(m.sandbox.needs) or not m.compute.remote
+    for c in manifest.CONNECTIONS:
+        for k in support.COMPUTE:
+            works = not support.refusal(m, c, k)
+            hosted = any(not support.refusal(h.manifest, c, k) for h in hosts)
+            assert works <= hosted if own else works == hosted, (c, k)
+    if not own:
+        assert support.refusal(m, "claude_sub") == "" and support.refusal(m, "chatgpt_sub") == ""
+
+
+def test_the_host_is_the_plans_own_client_or_the_keys_protocols(monkeypatch):
+    e = registry.entries()["premortem"]
+    assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5").id == "claude-code"
+    assert packs.choose_host(e, "chatgpt_sub", "chatgpt/gpt-6-luna").id == "codex"
+    assert packs.choose_host(e, "api_key", "openai/gpt-5.5").id == "codex"
+    assert packs.choose_host(e, "api_key", "anthropic/claude-haiku-5-5").id == "claude-code"
+    # On a local model its first host, translated (the pack's support is its hosts').
+    assert packs.choose_host(e, "local", "local/qwen3-coder:30b").id == e.manifest.pack.hosts[0]
+    # On a saved machine on the Claude plan, not Claude Code (its sign-in never leaves this
+    # computer: its manifest's exception) but Codex, re-hosted.
+    from harness.entries import remote
+
+    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5",
+                             compute="remote").id == "codex"
+    # No host at all: refused, with each host's reason.
+    none = e.manifest.model_copy(update={"pack": e.manifest.pack.model_copy(
+        update={"hosts": ("claude-code",)})})
+    lone = type(e)(manifest=none, adapter_dir=e.adapter_dir, source_dir=e.source_dir)
+    with pytest.raises(ValueError, match="never goes to a saved machine"):
+        packs.choose_host(lone, "claude_sub", "claude-code/claude-haiku-5-5", compute="remote")
+
+
+@pytest.mark.parametrize("change,error", [
+    ({"pack": None}, "names its hosts and skills"),
+    ({"install": {"method": "pip-venv", "lockfile": "x", "python": "3.12"}},
+     "installs nothing"),
+    ({"models": {"protocol": "openai-chat", "connections": {
+        c: "proxy" for c in manifest.CONNECTIONS}}}, "no models of its own"),
+    ({"entry_points": [{"id": "x", "argv": ["x"], "outputs": [{"name": "c", "kind": "files"}]}]},
+     "uses one of its host"),
+    ({"risk": {"tier": "R0"}, "pack": {"hosts": ["claude-code"], "skills": [
+        {"name": "a", "path": "a", "risk": "R1"}]}}, "below its riskiest skill"),
+    ({"pack": {"hosts": ["mini-swe-agent"], "skills": [{"name": "a", "path": "a"}]}},
+     "not host agents"),
+    ({"pack": {"hosts": ["codex"], "skills": [{"name": "a", "path": "a"},
+                                              {"name": "a", "path": "b"}]}}, "each once"),
+    ({"pack": {"hosts": ["codex"], "skills": [{"name": "a", "path": "../a"}]}},
+     "inside the pack's source"),
+    ({"pack": {"hosts": ["codex"], "skills": [{"name": "a", "path": "a", "risk": "R2"}]}},
+     "R0"),
+])
+def test_a_pack_manifest_that_breaks_a_rule_is_refused(change, error):
+    doc = _doc(**change)
+    if doc.get("pack") is None:
+        doc.pop("pack", None)
+    if "entry_points" in change:
+        # Its measured usage names the entry points the change replaces.
+        doc.pop("usage", None)
+    with pytest.raises(ValueError, match=error):
+        manifest.EntryManifest.model_validate(doc)
+
+
+def test_only_a_pack_has_a_packs_parts():
+    doc = registry.entries()["codex"].manifest.model_dump(by_alias=True, exclude_none=True)
+    point = dict(doc["entry_points"][0], argv=(), uses="change")
+    for change in ({"pack": _doc()["pack"]}, {"entry_points": [point]},
+                   {"install": {"method": "none"}}):
+        with pytest.raises(ValueError, match="skill pack only"):
+            manifest.EntryManifest.model_validate({**doc, **change})
+
+
+def test_a_skill_folder_without_its_skill_or_leading_out_is_refused(tmp_path):
+    e = registry.entries()["premortem"]
+    m = e.manifest.model_copy(update={"pack": manifest.Pack(hosts=("codex",), skills=(
+        manifest.PackSkill(name="premortem", path="assets"),))})
+    with pytest.raises(ValueError, match="no SKILL.md"):
+        packs.skills(registry.Entry(manifest=m, adapter_dir=e.adapter_dir,
+                                    source_dir=e.source_dir))
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "out").symlink_to(tmp_path)
+    m = e.manifest.model_copy(update={"pack": manifest.Pack(hosts=("codex",), skills=(
+        manifest.PackSkill(name="premortem", path="out"),))})
+    with pytest.raises(ValueError, match="leads out"):
+        packs.skills(registry.Entry(manifest=m, adapter_dir=e.adapter_dir,
+                                    source_dir=tmp_path / "src"))
+
+
+# The run context a host's runner is given for a pack run.
+def _ctx(tmp_path: Path, host: str, connection: str, model: str, pack_id: str = "premortem"):
+    pack = registry.entries()[pack_id]
+    ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
+    for d in (ws, out, scratch):
+        d.mkdir(parents=True, exist_ok=True)
+    task = tmp_path / "task.md"
+    task.write_text("Premortem this plan: ship on Friday.")
+    host_entry = registry.entries()[host]
+    return RunContext(entry=host_entry, entry_point=pack.manifest.entry_points[0],
+                      install_dir=tmp_path, workspace=ws, outputs_dir=out, scratch=scratch,
+                      inputs={"task": task}, connection=connection, model=model,
+                      proxy_port=broker.PROXY_PORT, proxy_token="hx-" + "a" * 32,
+                      risk_socket=broker.RISK_INSIDE, skills=packs.skills(pack),
+                      pack=pack_id)
+
+
+def _claude_plan(tmp_path, monkeypatch, pack_id="premortem"):
+    from adapters.claude_code_adapter import runner
+    from harness.subscription import claude_code as cc
+
+    binary = tmp_path / "claude"
+    binary.touch()
+    monkeypatch.setattr(cc, "installed", lambda: {"binary": binary, "home": tmp_path})
+    monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
+    ctx = _ctx(tmp_path, "claude-code", "api_key", "anthropic/claude-haiku-5-5", pack_id)
+    return ctx, runner.RUNNER.prepare(ctx)
+
+
+def _flag(argv, name):
+    return argv[list(argv).index(name) + 1]
+
+
+def test_claude_code_is_offered_the_packs_skills_read_only_and_only_them(tmp_path,
+                                                                        monkeypatch):
+    ctx, plan = _claude_plan(tmp_path, monkeypatch, "superpowers")
+    plugin = Path(_flag(plan.argv, "--plugin-dir"))
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text()) == {
+        "name": "superpowers"}
+    links = {p.name: p.resolve() for p in (plugin / "skills").iterdir()}
+    assert links == dict(ctx.skills)
+    # Each skill's folder is bound read-only; nothing of the pack is writable.
+    for _name, folder in ctx.skills:
+        assert folder in plan.ro
+        assert not any(folder == w or w in folder.parents for w in plan.rw)
+    assert "Skill" in _flag(plan.argv, "--allowedTools").split(",")
+    assert plan.env["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] == "1"
+    # Still none of the person's own settings or skills, and a skill's inline shell is off.
+    assert _flag(plan.argv, "--setting-sources") == ""
+    assert json.loads(_flag(plan.argv, "--settings"))["disableSkillShellExecution"] is True
+
+
+def test_claude_code_without_a_pack_has_no_skills_given(tmp_path, monkeypatch):
+    from adapters.claude_code_adapter import runner
+    from harness.subscription import claude_code as cc
+
+    binary = tmp_path / "claude"
+    binary.touch()
+    monkeypatch.setattr(cc, "installed", lambda: {"binary": binary, "home": tmp_path})
+    monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
+    ctx = _ctx(tmp_path, "claude-code", "api_key", "anthropic/claude-haiku-5-5")
+    plan = runner.RUNNER.prepare(RunContext(**{**ctx.__dict__, "skills": (), "pack": ""}))
+    assert "--plugin-dir" not in plan.argv
+    assert "Skill" not in _flag(plan.argv, "--allowedTools").split(",")
+    assert "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS" not in plan.env
+    assert json.loads(_flag(plan.argv, "--settings"))["disableSkillShellExecution"] is True
+
+
+def test_codex_is_offered_the_packs_skills_read_only_and_only_them(tmp_path, monkeypatch):
+    from adapters.codex_adapter import runner
+    from harness.runtime import toolchains
+
+    binary = tmp_path / "codex"
+    binary.touch()
+    monkeypatch.setattr(toolchains, "codex", lambda: {"binary": binary, "home": tmp_path})
+    ctx = _ctx(tmp_path, "codex", "api_key", "openai/gpt-5.5", "marketing-skills")
+    plan = runner.RUNNER.prepare(ctx)
+    home = Path(plan.env["CODEX_HOME"])
+    assert {p.name: p.resolve() for p in (home / "skills").iterdir()} == dict(ctx.skills)
+    for _name, folder in ctx.skills:
+        assert folder in plan.ro
+    assert "skills.bundled.enabled=false" in plan.argv
+    # Its folder of links is read-only to it, so it cannot add a skill during the run.
+    assert plan.sealed == (home / "skills",)
+    # Without a pack it has its own bundled skills, put in place as it installs them, and
+    # none of the working copy's; its skills folder is read-only to it all the same.
+    bare = runner.RUNNER.prepare(RunContext(**{**ctx.__dict__, "skills": (), "pack": ""}))
+    assert "skills.bundled.enabled=false" not in bare.argv
+    assert "project_root_markers=[]" in bare.argv
+    assert [p.name for p in (home / "skills").iterdir()] == [".system"]
+    assert (home / "skills" / ".system" / "skill-creator" / "SKILL.md").is_file()
+    assert bare.sealed == (home / "skills",)
+    assert set(runner.repo_skill_folders(ctx.workspace)) <= set(bare.hidden)
+
+
+# The broker binds a pack's skills for the host only when the run names a listed pack that
+# runs on that host; any other read of the pack's folders is refused.
+@pytest.mark.parametrize("host,pack_id,ok,why", [
+    ("claude-code", "premortem", True, ""),
+    ("claude-code", "", False, "may not read"),
+    ("claude-code", "no-such-pack", False, "no skill pack"),
+    ("mini-swe-agent", "premortem", False, "does not run on"),
+])
+def test_the_broker_lets_a_host_read_only_a_pack_it_hosts(tmp_path, monkeypatch, host,
+                                                          pack_id, ok, why):
+    real_get = registry.get
+    inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
+    for d in (inst, ws, ptmp):
+        d.mkdir(parents=True)
+    (ptmp / "relay.sock").touch()
+    host_entry = real_get(host)
+    if host_entry is None:
+        pytest.skip(f"{host} is not listed here")
+    monkeypatch.setattr(install, "installed", lambda e: inst)
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    skill = registry.entries()["premortem"].source_dir / "skills" / "premortem"
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
+    req = {"op": "launch", "entry": host, "pack": pack_id, "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws),
+                    "ro": [str(skill)], "rw": [str(ws)]}}
+    if ok:
+        cmd, _env, _tok = b.command(req)
+        i = cmd.index(str(skill.resolve()))
+        assert cmd[i - 1] == "--ro-bind"
+    else:
+        with pytest.raises(broker.Refused, match=why):
+            b.command(req)
+
+
+def _claude_binary():
+    from harness.subscription import claude_code as cc
+
+    try:
+        found = cc.installed()
+    except Exception:  # noqa: BLE001 - not installed here
+        return None
+    return found["binary"] if found else None
+
+
+# The real, pinned Claude Code, given exactly the runner's skill flags and environment (its
+# model unreachable, so nothing is sent anywhere), lists exactly the pack's skills in its
+# init message, under the pack's name, and none of its bundled ones that a pack could use
+# instead.
+@pytest.mark.skipif(_claude_binary() is None, reason="the pinned Claude Code is not installed")
+def test_the_pinned_claude_code_discovers_exactly_the_packs_skills(tmp_path, monkeypatch):
+    real = _claude_binary()
+    ctx, plan = _claude_plan(tmp_path, monkeypatch, "marketing-skills")
+    inner = list(plan.argv[4:])
+    inner[0] = str(real)
+    env = {**plan.env, "PATH": "/usr/bin:/bin", "ANTHROPIC_API_KEY": "sk-ant-none",
+           "ANTHROPIC_BASE_URL": "http://127.0.0.1:9", "CLAUDE_CONFIG_DIR": str(
+               ctx.scratch / "config")}
+    (ctx.scratch / "config").mkdir(exist_ok=True)
+    try:
+        proc = subprocess.run(inner, env=env, cwd=ctx.workspace, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=15, check=False)
+        first = proc.stdout
+    except subprocess.TimeoutExpired as exc:
+        first = (exc.stdout or b"").decode() if isinstance(exc.stdout, bytes) else (
+            exc.stdout or "")
+    init = next(json.loads(line) for line in first.splitlines()
+                if '"subtype":"init"' in line.replace(" ", ""))
+    offered = {f"marketing-skills:{n}" for n, _ in ctx.skills}
+    assert offered <= set(init["skills"])
+    assert not [s for s in init["skills"] if ":" in s and s not in offered]
+    assert "Skill" in init["tools"]
+    assert any(p["name"] == "marketing-skills" for p in init["plugins"])
+
+
+def _codex_ready() -> bool:
+    from tests.entries.test_run_entry import _bwrap_works
+
+    e = registry.get("codex")
+    return e is not None and install.installed(e) is not None and _bwrap_works()
+
+
+# The real, pinned Codex, jailed by the broker as any pack run is, against the Responses
+# stand-in on an API key: its instructions list the pack's skill, it reads the skill
+# through its shell (each command checked by Haskap's hook), and it cannot write into it.
+@pytest.mark.skipif(not _codex_ready(), reason="Codex is not installed or listed, or no sandbox")
+def test_codex_jailed_reads_a_pack_skill_and_cannot_change_it(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy, risk_checker
+    from tests.support.standin_responses import Responses, call, text
+
+    class Checker:
+        async def check(self, action, **kw):
+            return risk_checker.Decision(True, "fine")
+
+    steps = [call("exec_command", {"cmd": 'cat "$CODEX_HOME/skills/premortem/SKILL.md" '
+                                          "| head -3"}),
+             call("exec_command", {"cmd": 'touch "$CODEX_HOME/skills/premortem/x" '
+                                          "; echo rc=$?"}),
+             text("Done.")]
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    (tmp_path / "ws").mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Premortem this plan: launch on Friday.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    events: list[dict] = []
+    try:
+        outcome = entry_run.run_entry(
+            "premortem", "critique", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=tmp_path / "ws",
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task}, connection="api_key", model="openai/gpt-5.4",
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
+            on_event=events.append)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    first = json.dumps(stand.responses()[0]["body"])
+    assert "premortem" in first and "SKILL.md" in first
+    outputs = [str(i.get("output")) for r in stand.responses()
+               for i in (r["body"].get("input") or [])
+               if isinstance(i, dict) and i.get("type") == "function_call_output"]
+    assert any("name: premortem" in o for o in outputs)
+    assert any("Read-only file system" in o or "rc=1" in o for o in outputs)
+    assert not (registry.entries()["premortem"].source_dir / "skills" / "premortem" / "x"
+                ).exists()
+    started = next(e for e in events if e["event"] == "adapter_started")
+    m = registry.entries()["premortem"].manifest
+    assert (started["entry_id"], started["commit"], started["host"]) == (
+        "premortem", m.upstream.commit, "codex")

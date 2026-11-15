@@ -1,0 +1,82 @@
+# adapters/docling_adapter/manifest.yaml
+# Docling: reads documents (PDF, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc) and
+# writes each as Markdown and as its own structured JSON. Run with no model: it calls none.
+schema: 1
+id: docling
+name: Docling
+summary: >-
+  IBM Research's document converter, now a Linux Foundation AI & Data project: it reads
+  Word, PowerPoint, Excel, HTML, Markdown, CSV and AsciiDoc files with their headings,
+  lists and tables, and the text of PDFs, and writes each as Markdown and as a structured
+  JSON document. Here it runs with no model at all: PDFs are read for the text they hold
+  (no layout, table or OCR model, so a scanned PDF gives nothing and a PDF's reading order
+  and tables are not recovered).
+outcome: Read my documents
+kind: own-client
+upstream:
+  repo: https://github.com/docling-project/docling
+  commit: 5e600e8d37a11f70b62f795ea1e3ce3a4052e551
+  tag: v2.150.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: The Docling contributors (IBM Research)
+source:
+  # Only what is built and its licence (docling/, pyproject.toml, LICENSE, README.md and
+  # the README its build names); its tests and docs (205 MB) are left out.
+  path: upstream/docling
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Built from upstream/docling with hatchling (in the lockfile): docling-slim, the project's
+  # own package without default dependencies, with only its format-pdf, format-office and
+  # format-web extras' dependencies: no torch, no model, no OCR engine.
+  source_use: package
+entry_points:
+  - id: convert
+    summary: Converts every document in the folder to Markdown and Docling's JSON.
+    argv: [python, -m, haskap_docling_convert]
+    inputs:
+      # A folder of documents; without it, the files in its workspace.
+      - {name: documents, kind: files, required: false}
+    outputs:
+      - {name: markdown, kind: document, glob: "documents/**/*.md"}
+      - {name: structure, kind: data, glob: "documents/**/*.json"}
+      # Each document: converted or not, its pages, its outputs, why it failed.
+      - {name: summary, kind: data, glob: conversion.json}
+    timeout_s: 3600
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands: it reads documents and writes files, nothing else.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the given documents read-only and writes only its outputs; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_docling_adapter.py]

@@ -1,0 +1,102 @@
+# adapters/gamedev_skills_adapter/manifest.yaml
+# Game Dev Skills: The awesome-gamedev-agent-skills pack's design, genre and web-engine
+# skills, run on a host agent.
+# A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
+# upstream/gamedev-skills, are offered read-only to a host agent entry, which does the work under the
+# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+#
+# Not offered: the engine skills that need an engine installed (Godot, Unity, Unreal,
+# Roblox, Bevy, Defold), publishing (Steam, itch.io), asset generation (it needs image
+# libraries) and the router (it routes to every skill, most not offered).
+schema: 1
+id: gamedev-skills
+name: Game Dev Skills
+summary: >-
+  Game design and prototyping skills: game feel, level design, game UI, AI, procedural
+  generation, nine genres, design documents, game jams and browser prototypes in Phaser or
+  three.js.
+outcome: Design a game and build a playable prototype
+kind: skill-pack
+upstream:
+  repo: https://github.com/gamedev-skills/awesome-gamedev-agent-skills
+  commit: c6ca6c41c839b68319ffc08430b99ab768debc32
+  tag: ""
+  licence: Apache-2.0
+  licence_files: [LICENSE, NOTICE]
+  authors: Abhishek Barali and the awesome-gamedev-agent-skills contributors
+source:
+  path: upstream/gamedev-skills
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: game-feel, path: skills/disciplines/game-feel, risk: R0}
+    - {name: level-design, path: skills/disciplines/level-design, risk: R0}
+    - {name: game-ui-ux, path: skills/disciplines/game-ui-ux, risk: R0}
+    - {name: game-ai, path: skills/disciplines/game-ai, risk: R0}
+    - {name: procedural-gen, path: skills/disciplines/procedural-gen, risk: R0}
+    - {name: camera-systems, path: skills/disciplines/camera-systems, risk: R0}
+    - {name: physics-tuning, path: skills/disciplines/physics-tuning, risk: R0}
+    - {name: save-systems, path: skills/disciplines/save-systems, risk: R0}
+    - {name: input-systems, path: skills/disciplines/input-systems, risk: R0}
+    - {name: audio-design, path: skills/disciplines/audio-design, risk: R0}
+    - {name: dialogue-systems, path: skills/disciplines/dialogue-systems, risk: R0}
+    - {name: card-game, path: skills/genres/card-game, risk: R0}
+    - {name: fps-shooter, path: skills/genres/fps-shooter, risk: R0}
+    - {name: platformer, path: skills/genres/platformer, risk: R1}
+    - {name: puzzle, path: skills/genres/puzzle, risk: R0}
+    - {name: roguelike, path: skills/genres/roguelike, risk: R0}
+    - {name: rpg, path: skills/genres/rpg, risk: R0}
+    - {name: survival-crafting, path: skills/genres/survival-crafting, risk: R0}
+    - {name: tower-defense, path: skills/genres/tower-defense, risk: R1}
+    - {name: visual-novel, path: skills/genres/visual-novel, risk: R0}
+    - {name: game-docs, path: skills/workflows/game-docs, risk: R1}
+    - {name: game-jam, path: skills/workflows/game-jam, risk: R0}
+    - {name: prototype-fast, path: skills/workflows/prototype-fast, risk: R0}
+    - {name: phaser-core, path: skills/web-engines/phaser-core, risk: R0}
+    - {name: phaser-arcade-physics, path: skills/web-engines/phaser-arcade-physics, risk: R0}
+    - {name: threejs-scene-setup, path: skills/web-engines/threejs-scene-setup, risk: R0}
+entry_points:
+  - id: design
+    summary: Designs a game or builds a playable prototype in the working copy, following the pack's skills.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Three skills run small standard-library Python tuners and checkers they bundle; each command is checked first.
+tests:
+  offline: [tests/entries/test_skill_packs.py]
+  live: [claude_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: design, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}

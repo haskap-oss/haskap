@@ -1,0 +1,374 @@
+# tests/entries/test_godot_ai_adapter.py
+# Purpose: Checks the Godot AI entry ("Build Godot scenes in a live editor"): a skill pack that
+#   gives its host agent (Claude Code or Codex) a pinned Godot editor with Godot AI's plugin,
+#   server and stdio bridge. Its manifest and pinned source (v4.4.1, unchanged, MIT, its
+#   controls its hosts'); Godot pinned to godogen's 4.7.2 download; the server's hash-locked
+#   environment holding exactly the versions the server demands; the server named to each
+#   host with only its offered tools, its telemetry off, and the tools that write scripts or
+#   files checked first by Haskap's hook as GDScript; the shim's project preparation (the
+#   plugin copied, enabled, a project written when there is none) and its private
+#   capability folders; the brief filled in; the broker binding what the server runs from;
+#   and, where it is installed, the real jail and display: the editor adopts the server and
+#   the bridge answers the MCP handshake, builds a scene and saves a rendered picture.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py godot-ai
+#   claude-code/<model> build-scene.
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import shutil
+import socket
+import stat
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from harness.entries import broker, install, packs, registry
+from tests.entries.test_blender_mcp_adapter import _hook, _Risk
+
+HERE = Path(__file__).resolve().parents[2]
+GODOT = "bin/Godot_v4.7.2-stable_linux.x86_64"
+CODE_TOOLS = {"script_create": "content", "script_patch": "new_text",
+              "filesystem_manage": "params", "batch_execute": "commands"}
+# Tools of Godot AI's server the host is never given.
+WITHHELD = ("client_manage", "editor_manage", "custom_manage", "test_run", "test_manage",
+            "editor_reload_plugin", "session_manage")
+
+
+def _entry() -> registry.Entry:
+    e = registry.get("godot-ai")
+    assert e is not None, "godot-ai is not listed in adapters/index.yaml"
+    return e
+
+
+def _shim():
+    path = HERE / "adapters" / "godot_ai_adapter" / "shim" / "serve.py"
+    spec = importlib.util.spec_from_file_location("haskap_test_godot_ai_shim", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_godot_ai_is_a_sound_pack_on_claude_code_or_codex():
+    e = _entry()
+    m = e.manifest
+    assert m.kind == "skill-pack" and m.outcome == "Build Godot scenes in a live editor"
+    assert m.upstream.repo == "https://github.com/hi-godot/godot-ai"
+    assert (m.upstream.tag, m.upstream.commit) == (
+        "v4.4.1", "643c64f3edf984a9668b3043f4d20ebb2bbec6b6")
+    assert m.upstream.licence == "MIT"
+    for f in m.upstream.licence_files:
+        assert "MIT License" in (e.source_dir / f).read_text(), f
+    assert e.source_refusal() == ""
+    for f in ("plugin/addons/godot_ai/plugin.cfg", "src/godot_ai/attach/main.py",
+              "pyproject.toml"):
+        assert (e.source_dir / f).is_file(), f
+    assert 'version="4.4.1"' in (e.source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text()
+    assert m.pack.hosts == ("claude-code", "codex") and packs.problems(e) == []
+    for host in m.pack.hosts:
+        assert m.controls == registry.get(host).manifest.controls
+    assert m.risk.tier == "R1" == m.pack.tier
+    assert m.sandbox.needs == ("display",)
+    outputs = {o.name: (o.kind, o.glob) for o in m.entry_points[0].outputs}
+    assert outputs == {"project": ("files", ""), "screenshot": ("image", "screenshot.png")}
+    assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5").id == \
+        "claude-code"
+    assert packs.choose_host(e, "chatgpt_sub", "chatgpt/gpt-6-luna").id == "codex"
+
+
+def test_its_godot_is_godogens_pinned_472_build():
+    i = _entry().manifest.install
+    g = registry.get("godogen").manifest.install
+    assert i.release["linux-x64"] == g.release["linux-x64"]
+    assert i.program == GODOT and _entry().manifest.pack.tools == {"godot": GODOT}
+    assert (i.lockfile, i.python, i.source_use) == ("requirements.lock", "3.12", "path")
+
+
+def test_its_server_environment_is_hash_locked_at_the_versions_it_demands():
+    text = (_entry().adapter_dir / "requirements.lock").read_text()
+    reqs = [r for r in text.replace("\\\n", " ").splitlines()
+            if r.strip() and not r.lstrip().startswith("#")]
+    assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
+    pinned = {r.split("==")[0].strip(): r.split("==")[1].split()[0] for r in reqs}
+    # The server refuses to start on any other version of these (runtime_dependencies.py).
+    src = (_entry().source_dir / "src/godot_ai/runtime_dependencies.py").read_text()
+    demanded = dict(re.findall(r'"([a-z0-9-]+)": "([0-9.]+)"', src))
+    assert demanded and all(pinned.get(k) == v for k, v in demanded.items()), demanded
+    # Resolved no newer than the release's own dependency cutoff.
+    assert "--exclude-newer 2026-11-03T00:46:44Z" in text
+    assert 'dependency_cutoff="2026-11-03T00:46:44Z"' in (
+        _entry().source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text()
+
+
+def _installed(tmp_path: Path, monkeypatch) -> Path:
+    inst = tmp_path / "inst"
+    (inst / "venv" / "bin").mkdir(parents=True)
+    (inst / "bin").mkdir()
+    (inst / "venv" / "bin" / "python").write_bytes(b"")
+    (inst / GODOT).write_bytes(b"#!/bin/sh\n")
+    monkeypatch.setattr(install, "installed", lambda entry: inst)
+    return inst
+
+
+def test_its_server_is_named_with_only_its_offered_tools_and_no_telemetry(tmp_path,
+                                                                         monkeypatch):
+    inst = _installed(tmp_path, monkeypatch)
+    e = _entry()
+    (name, srv), = packs.mcp_servers(e).items()
+    assert name == "godot" and srv["command"] == str(inst / "venv" / "bin" / "python")
+    assert srv["args"] == ["-I", f"{e.adapter_dir}/shim/serve.py", f"{inst}/{GODOT}",
+                           str(e.source_dir)]
+    assert srv["env"] == {"GODOT_AI_DISABLE_TELEMETRY": "true", "DISABLE_TELEMETRY": "true",
+                          "FASTMCP_CHECK_FOR_UPDATES": "off"}
+    for withheld in WITHHELD:
+        assert withheld not in srv["tools"]
+    assert {"editor_state", "node_create", "scene_save", "editor_screenshot"} <= set(srv["tools"])
+    assert srv["code_tools"] == {t: {"arg": a, "language": "gdscript"}
+                                 for t, a in CODE_TOOLS.items()}
+
+
+def test_claude_code_checks_its_script_writes_with_the_hook(tmp_path, monkeypatch):
+    from tests.entries.test_blender_mcp_adapter import _claude_runner_module
+
+    _installed(tmp_path, monkeypatch)
+    settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}
+    args, code = _claude_runner_module()._pack_mcp(
+        SimpleNamespace(pack="godot-ai", scratch=tmp_path), settings, "HOOK")
+    assert "mcp__godot__editor_state" in args and "mcp__godot__client_manage" not in args
+    assert code == {f"mcp__godot__{t}": {"arg": a, "language": "gdscript"}
+                    for t, a in CODE_TOOLS.items()}
+    assert set(settings["hooks"]["PreToolUse"][-1]["matcher"].split("|")) == set(code)
+
+
+def test_codex_checks_its_script_writes_with_the_hook(tmp_path, monkeypatch):
+    from tests.entries.test_codex_pack_mcp import _plan, _settings
+
+    _installed(tmp_path, monkeypatch)
+    _ctx, plan = _plan(tmp_path, monkeypatch, "godot-ai")
+    got = _settings(plan.argv)
+    assert 'mcp_servers.godot.env.GODOT_AI_DISABLE_TELEMETRY="true"' in got
+    enabled = next(s for s in got if s.startswith("mcp_servers.godot.enabled_tools="))
+    assert '"editor_state"' in enabled and '"client_manage"' not in enabled
+    hooks = next(s for s in got if s.startswith("hooks.PreToolUse="))
+    assert "mcp__godot__batch_execute|mcp__godot__filesystem_manage|" in hooks
+    assert json.loads(plan.env["HASKAP_CODE_TOOLS"])["mcp__godot__script_create"] == {
+        "arg": "content", "language": "gdscript"}
+
+
+@pytest.mark.parametrize("allowed,code", [(True, 0), (False, 2)])
+def test_the_hook_shows_each_script_as_the_gdscript_it_is(tmp_path, allowed, code):
+    risk = _Risk(tmp_path / "r.sock", allowed)
+    tools = {f"mcp__godot__{t}": {"arg": a, "language": "gdscript"}
+             for t, a in CODE_TOOLS.items()}
+    script = "extends Node\nfunc _ready():\n\tprint('hi')\n"
+    got = _hook({"tool_name": "mcp__godot__script_create",
+                 "tool_input": {"path": "res://a.gd", "content": script}, "cwd": "/w"},
+                tmp_path / "r.sock", tools)
+    assert got.returncode == code
+    asked = risk.asked[0]["command"]
+    assert asked.startswith("godot --headless --script /dev/stdin <<'GDSCRIPT'\n")
+    assert script in asked
+    # A list of editor commands is shown as its JSON; a tool that writes nothing is not asked.
+    _hook({"tool_name": "mcp__godot__batch_execute",
+           "tool_input": {"commands": [{"command": "create_node"}]}}, tmp_path / "r.sock",
+          tools)
+    assert '[{"command": "create_node"}]' in risk.asked[1]["command"]
+    got = _hook({"tool_name": "mcp__godot__editor_state", "tool_input": {}},
+                tmp_path / "r.sock", tools)
+    assert got.returncode == 0 and len(risk.asked) == 2
+
+
+def test_the_shim_writes_a_project_with_the_plugin_enabled(tmp_path):
+    shim = _shim()
+    shim.prepare_project(tmp_path, _entry().source_dir)
+    text = (tmp_path / "project.godot").read_text()
+    assert 'enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")' in text
+    assert 'renderer/rendering_method="gl_compatibility"' in text
+    plugin = tmp_path / "addons" / "godot_ai"
+    src = _entry().source_dir / "plugin" / "addons" / "godot_ai"
+    assert (plugin / "plugin.cfg").read_bytes() == (src / "plugin.cfg").read_bytes()
+    assert sorted(p.relative_to(plugin) for p in plugin.rglob("*")) == sorted(
+        p.relative_to(src) for p in src.rglob("*"))
+    assert all(p.stat().st_mode & stat.S_IWUSR for p in plugin.rglob("*"))
+    # A plugin the agent changed is put back as pinned on the next start.
+    (plugin / "plugin.cfg").write_text("changed")
+    shim.prepare_project(tmp_path, _entry().source_dir)
+    assert (plugin / "plugin.cfg").read_bytes() == (src / "plugin.cfg").read_bytes()
+    assert (tmp_path / "project.godot").read_text() == text
+
+
+ENABLED = 'enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")'
+
+
+@pytest.mark.parametrize("before,after", [
+    ('config_version=5\n\n[application]\n\nconfig/name="X"\n',
+     f'config_version=5\n\n[application]\n\nconfig/name="X"\n\n[editor_plugins]\n\n{ENABLED}\n'),
+    ('[editor_plugins]\n\nenabled=PackedStringArray("res://addons/a/plugin.cfg")\n',
+     ('[editor_plugins]\n\nenabled=PackedStringArray("res://addons/a/plugin.cfg", '
+      '"res://addons/godot_ai/plugin.cfg")\n')),
+    ('[editor_plugins]\n\n[rendering]\n', f'[editor_plugins]\n\n{ENABLED}\n\n[rendering]\n'),
+])
+def test_the_shim_enables_the_plugin_in_an_existing_project(before, after):
+    shim = _shim()
+    assert shim.enable_plugin(before) == after
+    assert shim.enable_plugin(after) == after
+
+
+def test_the_shim_keeps_the_capability_record_in_private_folders(tmp_path):
+    shim = _shim()
+    private = tmp_path / "godot-ai"
+    env = shim.child_env(_entry().source_dir, private)
+    for var in ("GODOT_AI_CAPABILITY_DIR", "GODOT_AI_RUNTIME_DIR"):
+        folder = Path(env[var])
+        assert folder.parent == private
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert stat.S_IMODE(private.stat().st_mode) == 0o700
+    assert env["PYTHONPATH"] == str(_entry().source_dir / "src")
+    assert env["PYTHONSAFEPATH"] == "1"
+
+
+def test_the_shim_sees_a_connection_to_the_editors_port():
+    shim = _shim()
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    assert not shim.connected(port)
+    c = socket.create_connection(("127.0.0.1", port))
+    conn, _ = srv.accept()
+    try:
+        assert shim.connected(port)
+    finally:
+        for s in (c, conn, srv):
+            s.close()
+
+
+def test_the_brief_is_filled_in_for_the_run(tmp_path):
+    text = packs.brief(_entry(), tmp_path / "outputs")
+    assert not text.startswith("<!--") and "Used by:" not in text
+    assert f"cp screenshot.png {tmp_path / 'outputs'}/screenshot.png" in text
+    assert 'source="cinematic"' in text and "{outputs}" not in text
+    assert text.rstrip().endswith("## The task")
+
+
+def test_the_broker_binds_what_its_server_runs_from(tmp_path, monkeypatch):
+    inst = _installed(tmp_path, monkeypatch)
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    ws, ptmp = tmp_path / "run" / "ws", tmp_path / "ptmp"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    (ptmp / "relay.sock").touch()
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
+    for host in ("claude-code", "codex"):
+        req = {"op": "launch", "entry": host, "pack": "godot-ai",
+               "proxy_socket": "/tmp/relay.sock",
+               "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],
+                        "rw": [str(ws)]}}
+
+        class Screen:
+            def mounts(self):
+                return ()
+
+            def env(self):
+                return {"DISPLAY": ":99"}
+
+        cmd, env, _tok = b.command(req, display=Screen())
+        pairs = list(zip(cmd, cmd[1:], cmd[2:], strict=False))
+        for d in (_entry().adapter_dir, _entry().source_dir, inst):
+            d = str(d.resolve())
+            assert ("--ro-bind", d, d) in pairs, (host, d)
+        assert ("--symlink", str((inst / GODOT).resolve()),
+                f"{packs.TOOLS_INSIDE}/godot") in pairs
+        assert env["DISPLAY"] == ":99"
+
+
+def _jail_ready() -> bool:
+    from harness.runtime import display
+
+    e = registry.get("godot-ai")
+    return (e is not None and shutil.which("bwrap") is not None
+            and install.installed(e) is not None and display.server() is not None)
+
+
+CLIENT = r'''
+import json, subprocess, sys
+p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def rpc(i, method, params):
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method,
+                              "params": params}) + "\n")
+    p.stdin.flush()
+    while True:
+        m = json.loads(p.stdout.readline())
+        if m.get("id") == i:
+            return m
+rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                      "clientInfo": {"name": "test", "version": "0"}})
+p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+p.stdin.flush()
+calls = [("editor_state", {}),
+         ("scene_manage", {"op": "create", "params": {"path": "res://main.tscn",
+                                                      "root_type": "Node3D",
+                                                      "root_name": "Main"}}),
+         ("node_create", {"type": "MeshInstance3D", "name": "Box", "parent_path": "/Main"}),
+         ("node_set_property", {"path": "/Main/Box", "property": "mesh",
+                                "value": {"__class__": "BoxMesh"}}),
+         ("node_create", {"type": "Camera3D", "name": "Cam", "parent_path": "/Main"}),
+         ("node_set_property", {"path": "/Main/Cam", "property": "position",
+                                "value": {"x": 0, "y": 1, "z": 4}}),
+         ("script_create", {"path": "res://spin.gd",
+                            "content": "extends Node3D\nfunc _process(d):\n\trotate_y(d)\n"}),
+         ("scene_save", {}),
+         ("editor_screenshot", {"source": "cinematic", "include_image": False, "width": 64,
+                                "height": 36, "save_to": "res://screenshot.png"})]
+for n, (name, args) in enumerate(calls, 2):
+    r = rpc(n, "tools/call", {"name": name, "arguments": args})
+    print(json.dumps({"tool": name, "error": r["result"].get("isError"),
+                      "text": r["result"]["content"][0]["text"][:3000]}))
+p.stdin.close()
+p.wait(60)
+'''
+
+
+# The real broker, jail and display: the shim starts Godot AI's server and the pinned editor,
+# whose plugin adopts it, and Godot AI's bridge serves the MCP handshake and the editor's
+# tools; the scene is saved and a rendered picture written, and the pinned source unchanged.
+@pytest.mark.skipif(not _jail_ready(), reason="Godot AI, Xvfb or bubblewrap is not installed")
+def test_the_jail_serves_godot_ai_with_a_live_editor_behind_it(tmp_path):
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws, scratch = run / "ws", run / "scratch"
+    for d in (ws, scratch / "home", ptmp):
+        d.mkdir(parents=True)
+    (scratch / "client.py").write_text(CLIENT)
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    (srv,) = packs.mcp_servers(_entry()).values()
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "claude-code", "pack": "godot-ai", "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/usr/bin/python3", "-I", str(scratch / "client.py"),
+                             srv["command"], *srv["args"]],
+                    "env": {"HOME": str(scratch / "home"), "TMPDIR": str(scratch),
+                            **srv["env"]},
+                    "chdir": str(ws), "ro": [], "rw": [str(ws), str(scratch)]}}
+    screen = b.display_for(req)
+    cmd, env, tok = b.command(req, display=screen)
+    screen.start()
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=300, check=False)
+    finally:
+        screen.close()
+        relay.close()
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    replies = [json.loads(line) for line in proc.stdout.splitlines() if line.startswith("{")]
+    assert replies[0]["tool"] == "editor_state" and len(replies) == 9
+    assert not any(r["error"] for r in replies), replies
+    assert '"godot_version":"4.7.2-stable' in replies[0]["text"]
+    assert (ws / "main.tscn").is_file() and (ws / "spin.gd").is_file()
+    assert (ws / "screenshot.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert _entry().source_refusal() == "", "the jail wrote into the pinned source"

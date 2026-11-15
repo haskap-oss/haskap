@@ -3,9 +3,10 @@
 #   catalog entry, or one of the pinned agent CLIs): an empty home, the host's system
 #   places read-only, only the paths a caller names bound in, and optionally no network
 #   but a forwarder to one Unix socket. Every command is checked by
-#   confine_check.jailed before it is returned.
-# Used by: harness.subscription.codex_runtime (jail_argv); harness.entries (catalog
-#   entries).
+#   confine_check.jailed before it is returned. For a catalog entry that needs a
+#   container, the root is its pinned image instead of the host's places (Root).
+# Used by: harness.subscription.codex_runtime, claude_code and kimi_server (their
+#   jail_argv); harness.entries.broker (catalog entries).
 #
 # The order of the arguments is the caller's: ``mounts`` are added in the order given,
 # after the empty home, so a jail built here is argument for argument the one its caller
@@ -50,6 +51,14 @@ def setenv(name: str, value) -> tuple[str, ...]:
 # ``inside``, and the program started behind ``forwarder`` (a stdlib script, run by the
 # system ``python``), which listens on loopback ``port`` and relays every connection to
 # that socket. ``ca`` is a certificate the program must trust, bound read-only.
+#
+# ``transparent``: for an entry whose tools reach the public web without honouring a proxy
+# setting (manifest network.web: public), the jail's network namespace is made by
+# harness.runtime.netjail before bubblewrap starts (which then makes a user namespace of its
+# own inside it, so the program holds no capability over it): every connection to ports 80
+# and 443 and every DNS query are redirected to the in-jail relay, which takes them to the
+# same socket (``forwarder`` is then harness.runtime.netjail_forward), and nothing else
+# reaches out.
 @dataclass(frozen=True)
 class Forward:
 
@@ -60,31 +69,113 @@ class Forward:
     inside: str = "/run/haskap-forward.sock"
     script_inside: str = "/run/haskap-forward.py"
     ca: Path | None = None
+    transparent: bool = False
 
     # Returns: The bwrap arguments for the way out (in the order the forwarder needs).
     def mounts(self) -> tuple[str, ...]:
-        out = ("--unshare-net", "--bind", str(self.socket), self.inside,
-               "--ro-bind", str(self.forwarder), self.script_inside)
+        if self.transparent:
+            # The namespace is netjail's; bubblewrap's own user namespace inside it maps this
+            # user back to itself.
+            # The host's resolver service is hidden, so every name is looked up through the
+            # in-jail resolver, and so through the gate.
+            out = ("--unshare-user", "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+                   "--tmpfs", "/run/systemd/resolve",
+                   "--bind", str(self.socket), self.inside,
+                   "--ro-bind", str(self.forwarder), self.script_inside)
+        else:
+            out = ("--unshare-net", "--bind", str(self.socket), self.inside,
+                   "--ro-bind", str(self.forwarder), self.script_inside)
         if self.ca is not None:
             out += ro(self.ca)
         return out
 
     # Returns: ``inner`` started behind the forwarder.
     def wrap(self, inner: Sequence[str]) -> list[str]:
+        if self.transparent:
+            return [self.python, "-I", self.script_inside, str(self.port), str(WEB_TCP_PORT),
+                    str(WEB_DNS_PORT), self.inside, "--", *inner]
         return [self.python, "-I", self.script_inside, str(self.port), self.inside,
                 "--", *inner]
+
+    # Returns: The command that makes the jail's network before ``bwrap_argv`` (netjail),
+    #   for a transparent way out; ``bwrap_argv`` itself otherwise.
+    def launcher(self, bwrap_argv: list[str]) -> list[str]:
+        if not self.transparent:
+            return bwrap_argv
+        from harness.runtime import netjail
+
+        return [self.python, "-I", netjail.__file__, str(WEB_TCP_PORT), str(WEB_DNS_PORT),
+                "--", *bwrap_argv]
+
+
+# The in-jail ports a transparent way out's redirections go to (harness.runtime.netjail).
+WEB_TCP_PORT = 18443
+WEB_DNS_PORT = 18053
+
+
+# A container's root filesystem as the jail's root, in place of the host's system places
+# (harness.runtime.container): the unpacked image ``rootfs`` is the lower layer of an
+# overlay whose writable layer is a tmpfs, so what the program writes outside its bound
+# places is gone when the jail ends and the image is never changed. The program runs as
+# root of its own user namespace (this user outside, with no capabilities: bwrap drops
+# them), as a container's programs expect.
+#
+# The forwarder of the way out is the host's own Python, which the image may not have:
+# the host's /usr is bound read-only at ``host_prefix``/usr, and the forwarder is started
+# by the host's dynamic ``loader`` with the host's ``libdirs`` as its library path (an
+# argument to the loader, not the environment), so the program it then starts inherits
+# nothing of the host's.
+@dataclass(frozen=True)
+class Root:
+
+    rootfs: Path
+    loader: str
+    libdirs: tuple[str, ...]
+    host_prefix: str = "/run/haskap-host"
+
+    # Returns: The bwrap arguments that make the image the root; they go before the base
+    #   flags, so /proc, /dev, /tmp and /run are mounted on top of it.
+    def before(self) -> tuple[str, ...]:
+        return ("--unshare-user", "--uid", "0", "--gid", "0",
+                "--overlay-src", str(self.rootfs), "--tmp-overlay", "/")
+
+    # Returns: The bwrap arguments binding the host's /usr at ``host_prefix`` (after the
+    #   base flags' empty /run).
+    def after(self) -> tuple[str, ...]:
+        return ("--ro-bind", "/usr", self.host_prefix + "/usr")
+
+    # Returns: Host path ``path`` (under /usr) as the jail sees it.
+    # Errors: ValueError for a path outside the host's /usr.
+    def host(self, path: str) -> str:
+        real = os.path.realpath(path)
+        if not real.startswith("/usr/"):
+            raise ValueError(f"{path} is not in the host's /usr")
+        return self.host_prefix + real
+
+    # Returns: Host program ``argv`` (its first item a host path under /usr) started by the
+    #   host's dynamic loader inside the container.
+    def through_host(self, argv: Sequence[str]) -> list[str]:
+        libs = ":".join(self.host(d) for d in self.libdirs)
+        return [self.host(self.loader), "--library-path", libs, self.host(argv[0]),
+                *argv[1:]]
 
 
 # What a jail binds and where it starts: ``mounts`` are bwrap argument groups added in
 # order after the empty home (``ro``, ``rw``, ``tmpfs``, ``setenv``); ``chdir`` is the
 # working directory inside; ``forward`` is the network way out, or None to share the
-# host's network as the caller decided.
+# host's network as the caller decided; ``root`` is a container's root filesystem, or None
+# for the host's system places (harness.runtime.host_view); ``root_ro`` makes the jail's
+# own root read-only once everything is mounted (its bound places, /tmp, /run and the
+# empty home keep their own access), so nothing can be made outside them, not even a
+# folder in /etc or beside a bound place.
 @dataclass(frozen=True)
 class JailSpec:
 
     chdir: Path
     mounts: tuple[tuple[str, ...], ...] = field(default_factory=tuple)
     forward: Forward | None = None
+    root: Root | None = None
+    root_ro: bool = False
 
 
 # Returns: ``inner`` inside the jail ``layout`` describes, checked by
@@ -99,15 +190,28 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
     # anything else of the host.
     from harness.runtime import host_view
 
-    cmd = [bwrap, *BASE_FLAGS, *host_view.runtime_args(),
-           *tmpfs(Path(os.path.expanduser("~")))]
+    home = tmpfs(Path(os.path.expanduser("~")))
+    if layout.root is None:
+        cmd = [bwrap, *BASE_FLAGS, *host_view.runtime_args(), *home]
+    else:
+        cmd = [bwrap, *layout.root.before(), *BASE_FLAGS, *layout.root.after(), *home]
     for group in layout.mounts:
         cmd += group
     run = list(inner)
     if layout.forward is not None:
         cmd += layout.forward.mounts()
         run = layout.forward.wrap(run)
+        if layout.root is not None:
+            run = layout.root.through_host(run)
+    if layout.root_ro:
+        # Last: bwrap makes the mount points of everything above on the root first.
+        cmd += ["--remount-ro", "/"]
     # Checked as the sandbox it must be, or refused (confine_check.jailed).
     from harness.runtime.confine_check import jailed
 
-    return jailed([*cmd, "--chdir", str(layout.chdir), "--", *run])
+    full = [*cmd, "--chdir", str(layout.chdir), "--", *run]
+    if layout.forward is not None and layout.forward.transparent:
+        if layout.root is not None:
+            raise ValueError("a transparent way out is not given to a container entry")
+        return jailed(layout.forward.launcher(full))
+    return jailed(full)

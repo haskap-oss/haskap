@@ -3134,13 +3134,36 @@ class RunOrphaned(AuditEvent):
 EVENTS.update({cls.EVENT: cls for cls in (ControlReattached, RunOrphaned)})
 
 
+class ApprovalModeApplied(AuditEvent):
+    """The owner's approval mode (Settings, Approval: harness.runtime.approval_settings)
+    applied to the run once its checks had finished, written by the UI (harness.ui
+    .approval_mode): the mode in force then, the run's risk tier, whether every one of
+    Haskap's checks passed, and what it decided: "approved" (approved for the person,
+    nothing published) or "asked" (left for the person, with why)."""
+
+    EVENT = "approval_mode_applied"
+    mode: Literal["ask", "auto_checks", "full_auto"]
+    decision: Literal["approved", "asked"]
+    risk_tier: Literal["R0", "R1", "R2", "R3"]
+    checks_passed: bool
+    reason: str
+    candidate_commit: str = ""
+
+
+EVENTS.update({ApprovalModeApplied.EVENT: ApprovalModeApplied})
+
+
 # ------------------------------------------------------------------ catalog entries
 
 class AdapterStarted(AuditEvent):
     """A catalog entry (harness.entries) started in its own jail for a loop state: which
     entry, which entry point, at which pinned upstream commit, on which connection and
     model, and the proxy grant its model requests go out on (proxy.jsonl rows with this
-    ``grant_id`` are its)."""
+    ``grant_id`` are its). For a skill pack, the host agent entry it ran on and that
+    host's pin (``host``, ``host_commit``; "" otherwise). For an entry that held a second
+    connection, ``connections``: each connection (the run's own first), its model, its
+    grant and the agent that used it ({"connection", "model", "grant_id", "agent"}); []
+    otherwise."""
 
     EVENT = "adapter_started"
     ticket_id: str
@@ -3151,17 +3174,21 @@ class AdapterStarted(AuditEvent):
     connection: str
     model: str
     grant_id: str
+    host: str = ""
+    host_commit: str = ""
+    connections: list[dict[str, str]] = Field(default_factory=list)
 
 
 class AdapterControl(AuditEvent):
     """A person's or Haskap's control of a running entry: paused, resumed, or stopped
-    (with why)."""
+    (with why); or a connection its jail's allow-list gate refused (gate_refused: the
+    target and why)."""
 
     EVENT = "adapter_control"
     ticket_id: str
     state: str
     entry_id: str
-    control: Literal["pause", "resume", "stop"]
+    control: Literal["pause", "resume", "stop", "gate_refused"]
     reason: str = ""
     grant_id: str
 
@@ -3183,7 +3210,210 @@ class AdapterFinished(AuditEvent):
     grant_id: str
 
 
-EVENTS.update({cls.EVENT: cls for cls in (AdapterStarted, AdapterControl, AdapterFinished)})
+class AdapterGrantRevoked(AuditEvent):
+    """A proxy grant of a catalog entry's run was revoked (harness.runtime.proxy
+    ProxyState.revoke_grant): the grant (its proxy.jsonl rows carry this ``grant_id``), the
+    entry whose run held it, the role the proxy records its requests under
+    (``grant_role``: "entry:<id>", or the safety check's), and what it was for (``use``: the
+    entry's model requests, its second connection's, a hosted media service's, one
+    safety check of a command it ran, its web searches through Haskap's search service
+    (harness.entries.search_service), or one request of a result's review by another model
+    family, harness.checks.review, whose ``entry_id`` names the check node); how many requests the proxy carried on it (requests
+    refused because it had already ended are not counted); and why it ended: the entry
+    finished, was stopped or failed (for a safety check: finished when its request was
+    answered, failed otherwise), or the grant had expired (its keep-alive lapsed) before it
+    was revoked. An entry's grants are revoked before its adapter_finished. Runs recorded
+    before this event existed have none, and are read as they are."""
+
+    EVENT = "adapter_grant_revoked"
+    ticket_id: str
+    state: str
+    entry_id: str
+    grant_id: str
+    grant_role: str
+    use: Literal["model", "second_connection", "media", "safety_check", "review", "search",
+                 "explanation"]
+    requests: int
+    reason: Literal["finished", "stopped", "failed", "expired"]
+
+
+EVENTS.update({cls.EVENT: cls for cls in (AdapterStarted, AdapterControl, AdapterFinished,
+                                          AdapterGrantRevoked)})
+
+
+# ------------------------------------------------------------------ the LangGraph host
+
+class HostStarted(AuditEvent):
+    """A host workflow (harness.host) began, or was resumed (``resumed``), on LangGraph:
+    which workflow (its name and the sha256 of its canonical JSON), where it starts, the
+    bound on its total node runs and the checkpoint thread it keeps its state under."""
+
+    EVENT = "host_started"
+    workflow: str
+    workflow_sha256: str
+    start: str
+    max_steps: int
+    nodes: int
+    thread_id: str
+    resumed: bool = False
+
+
+class HostStep(AuditEvent):
+    """One node of a host workflow ran (or was taken up from the journal, ``taken_up``):
+    its type, which visit of it this was, how it ended (``status``), the outcome its edges
+    were chosen on, the node it went to next (``next``: "" when the run halted there), and
+    its outputs (kind, path relative to the run directory, sha256)."""
+
+    EVENT = "host_step"
+    node: str
+    node_type: Literal["entry", "agent", "extracted", "person", "check", "end"]
+    visit: int
+    status: str
+    outcome: str
+    detail: str = ""
+    next: str = ""
+    taken_up: bool = False
+    outputs: list[dict[str, str]] = Field(default_factory=list)
+
+
+class HostExtracted(AuditEvent):
+    """An extracted agent (harness.host.extracted) is about to run as host node ``node``
+    (its ``visit``): the catalog entry it was extracted from and its id, the spec file and
+    its sha256, the upstream repository, commit, tag and licence, whether anything was
+    modified and where its prompts come from ("extracted, unmodified"), its fidelity
+    result, and the sha256 of each file staged into its jail (the reference executor's and
+    the spec). Its run's adapter_* events follow."""
+
+    EVENT = "host_extracted"
+    node: str
+    visit: int
+    entry_id: str
+    agent: str
+    spec: str
+    spec_sha256: str
+    repo: str
+    commit: str
+    tag: str = ""
+    licence: str
+    modified: bool = False
+    prompts: str
+    fidelity: str = ""
+    staged: dict[str, str] = Field(default_factory=dict)
+
+
+class HostSkillsOffered(AuditEvent):
+    """Host agent node ``node`` (its ``visit``), run as ``agent``, is about to be offered the
+    skills an earlier step wrote into the run's working copy that it names (``named``:
+    names, or a name's beginning and "*"), copied read-only by Haskap
+    (harness.host.workspace_skills): each skill offered ({"name", "kind": skill (a SKILL.md
+    folder) or command (a command's Markdown, offered as a skill), "source": where it was in
+    the working copy}), each file copied ({"skill", "path" (in the copies' folder), "source",
+    "sha256" of the copy offered, "source_sha256" of what it was made from}), and what was
+    in those skills' folders and not offered (``left_out``: settings, hooks, scripts,
+    links...). Its run's adapter_* events follow."""
+
+    EVENT = "host_skills_offered"
+    node: str
+    visit: int
+    agent: str
+    named: list[str]
+    skills: list[dict[str, str]]
+    files: list[dict[str, str]]
+    left_out: list[str] = Field(default_factory=list)
+
+
+class HostPaused(AuditEvent):
+    """A host workflow stopped at a safe point with its state kept: waiting for a person's
+    decision at ``node`` (``reason`` person, with the question), paused by the owner
+    between nodes (``reason`` owner), or before a step its allowance could not admit
+    (``reason`` budget, with why in ``question``: raise the allowance and resume)."""
+
+    EVENT = "host_paused"
+    node: str
+    reason: Literal["person", "owner", "budget"]
+    question: str = ""
+
+
+class HostEnded(AuditEvent):
+    """How a host workflow ended (a loop outcome kind), why, and how many node runs it took."""
+
+    EVENT = "host_ended"
+    kind: LoopOutcomeKind
+    detail: str
+    steps: int
+
+
+class HostApplied(AuditEvent):
+    """An approved code change of a host workflow put into the person's repository as a
+    branch (``branch`` at ``commit``, whose tree is ``tree``; the working tree and the
+    checked-out branch untouched), after Haskap's checks of exactly that change passed;
+    ``by`` is who approved it (the person, or the approval mode)."""
+
+    EVENT = "host_applied"
+    node: str
+    repo: str
+    branch: str
+    commit: str
+    tree: str
+    base: str
+    by: str
+    repeated: bool = False
+
+
+class HostResultCheck(AuditEvent):
+    """One of Haskap's general checks of a result ran at host check node ``node`` (its
+    ``visit``), or an entry ran as a check there (harness.checks): ``check`` is which (the
+    review by another model family, the quote check of a report, an entry's findings, the
+    re-measuring of a measured result); ``status`` how it ended (passed, failed, blocked by
+    the reviewer, or not_reviewed when no model of another family was connected);
+    ``detail`` in plain words; ``model`` the reviewer ("" for none); ``items`` what it found
+    (each finding, quote not found, or measurement), at most 100."""
+
+    EVENT = "host_result_check"
+    node: str
+    visit: int
+    check: Literal["review", "quotes", "findings", "measure"]
+    status: Literal["passed", "failed", "blocked", "not_reviewed"]
+    detail: str = ""
+    model: str = ""
+    items: list[dict[str, str]] = Field(default_factory=list)
+
+
+class HostExplained(AuditEvent):
+    """The person asked "Explain this" of a host run that needed them (harness.host.needs_you):
+    the level asked for (short, detailed, for a beginner), the model that answered on the
+    run's connection ("" when none could), and whether it did (``status``: explained, or
+    failed with ``detail`` saying why)."""
+
+    EVENT = "host_explained"
+    level: str
+    status: Literal["explained", "failed"]
+    model: str = ""
+    detail: str = ""
+
+
+EVENTS.update({cls.EVENT: cls for cls in (HostStarted, HostStep, HostPaused, HostEnded,
+                                          HostApplied, HostExtracted, HostSkillsOffered,
+                                          HostResultCheck, HostExplained)})
+
+
+class HostPublished(AuditEvent):
+    """One publishing step the person asked for on a host run's approved change
+    (harness.host.publish), done: ``action`` push (the final ``commit`` on ``branch`` of
+    GitHub repository ``repo``), open_pr (pull request ``number`` at ``url``), mark_ready
+    or merge (with its ``method``). Never written by an approval mode."""
+
+    EVENT = "host_published"
+    action: Literal["push", "open_pr", "mark_ready", "merge"]
+    repo: str
+    branch: str
+    commit: str
+    number: int = 0
+    url: str = ""
+    method: str = ""
+
+
+EVENTS.update({HostPublished.EVENT: HostPublished})
 
 # A record the registry cannot account for (an unknown name, a missing field, a field this
 # version does not have). Raised, never defaulted: a log this version cannot read is

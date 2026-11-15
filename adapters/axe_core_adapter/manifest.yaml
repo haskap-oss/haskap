@@ -1,0 +1,111 @@
+# adapters/axe_core_adapter/manifest.yaml
+# axe-core: Deque's accessibility rules engine, run unmodified in the pinned Chrome Headless
+# Shell over the pages of the working copy (or of results it is given), or public pages the
+# task names, with what they load from the public web through Haskap's public-web way out.
+# Its findings are SARIF, so it can act as a check. It calls no model.
+schema: 1
+id: axe-core
+name: axe-core
+summary: >-
+  An accessibility testing engine for web pages: it opens each page in a headless browser
+  and checks it against the WCAG rules and best practices, reporting each violation with the
+  elements it found it on and how much it matters.
+outcome: Check how my pages work for everyone (accessibility)
+kind: own-client
+upstream:
+  repo: https://github.com/dequelabs/axe-core
+  commit: e797173108eadfa4355fe06af331791734e1757f
+  tag: v4.14.0
+  licence: MPL-2.0
+  licence_files: [LICENSE]
+  authors: Deque Systems, Inc. and the axe-core contributors
+source:
+  path: upstream/axe-core
+install:
+  # axe-core 4.14.0 and puppeteer-core 25.17.0 from the npm registry with their whole
+  # dependency tree, exactly as package-lock.json pins it (made by the pinned npm with
+  # `npm install --package-lock-only --ignore-scripts --omit=optional`): npm ci checks each
+  # package against its sha512 integrity and runs no install script. puppeteer-core downloads
+  # no browser; the browser is the pinned Chrome Headless Shell below.
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    # Chrome Headless Shell 156.0.8078.4: the same pinned build, URL and sha256 as the
+    # mermaid-cli and playwright-test entries' (Linux x86-64).
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+    # Node 24.21.0, the build config/toolchains.yaml pins and the mermaid-cli and
+    # playwright-test entries use (checked against nodejs.org's SHASUMS256.txt): its program
+    # and licence only, in the installation, which is all its jail reads.
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+entry_points:
+  - id: check
+    summary: >-
+      Checks every page (an HTML file, or a public page the task names) for accessibility
+      violations.
+    argv: [node, shim/haskap_axe.mjs]
+    inputs:
+      # A folder of pages; without it, the HTML files of its workspace.
+      - {name: pages, kind: files, required: false}
+      # Optional: public pages to check instead, "url: https://…" one a line.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # axe-core's own results, page by page.
+      - {name: results, kind: data, glob: axe-results.json}
+      # Each violation as SARIF 2.1.0 (critical and serious: error; moderate: warning;
+      # minor: note), so it can act as a check.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+  # Its pages may be public pages, and may load what they need from the public web: through
+  # Haskap's public-web way out (public addresses on ports 80 and 443, every connection
+  # checked, counted against the run's web limit and recorded).
+  web: public
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  # Its pinned Node and Chrome Headless Shell are Linux x86-64 builds, so it runs only
+  # there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands: it reads pages and writes its findings; the only programs it
+  # starts are the pinned Node and the pinned Chrome it checks in.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the pages read-only and writes only its findings; calls no model and reaches only public pages, through Haskap's public-web way out. The browser is the exposed part, so it runs in the jail, whose only way out is that gate.
+tests:
+  offline: [tests/entries/test_appearance_entries.py]

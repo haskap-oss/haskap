@@ -1,0 +1,96 @@
+# adapters/bernstein_adapter/constraints.txt
+# Purpose: The versions Bernstein's own lockfile (its uv.lock at v3.24.1) pins for its default
+#   dependencies, exported with
+#   uv export --frozen --no-dev --no-hashes --no-emit-project --no-header
+#   (comments dropped), so requirements.lock is the dependency set the project released and
+#   tested.
+# Used by: requirements.in's compile command.
+annotated-doc==0.0.4
+annotated-types==0.7.0
+anyio==4.14.2
+asn1crypto==1.5.1
+attrs==26.1.0
+cbor2==6.1.5
+certifi==2026.10.19
+cffi==2.0.0 ; platform_python_implementation != 'PyPy'
+charset-normalizer==3.4.6
+click==8.5.0
+cryptography==50.0.2
+defusedxml==0.7.1
+fastapi==0.142.2
+googleapis-common-protos==1.73.1
+grpcio==1.84.0
+h11==0.16.0
+httpcore==1.0.9
+httpcore2==2.13.1 ; sys_platform != 'emscripten'
+httpx==0.28.1
+httpx-sse==0.4.3
+httpx2==2.13.1
+httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
+idna==3.20
+jaraco-classes==3.4.0
+jaraco-context==6.1.2
+jaraco-functools==4.4.0
+jeepney==0.9.0 ; sys_platform == 'linux'
+jiter==0.16.0
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+keyring==25.7.0
+linkify-it-py==2.1.0
+lxml==6.1.0
+markdown-it-py==4.0.0
+mcp==1.30.0
+mdit-py-plugins==0.5.0
+mdurl==0.1.2
+more-itertools==11.0.2
+openai==3.29.0
+opentelemetry-api==1.45.1
+opentelemetry-exporter-http-transport==0.66b0
+opentelemetry-exporter-otlp==1.45.0
+opentelemetry-exporter-otlp-common==0.66b0
+opentelemetry-exporter-otlp-proto-common==1.45.0
+opentelemetry-exporter-otlp-proto-grpc==1.45.0
+opentelemetry-exporter-otlp-proto-http==1.45.0
+opentelemetry-proto==1.45.0
+opentelemetry-sdk==1.45.1
+opentelemetry-semantic-conventions==0.66b1
+packaging==26.3
+pillow==13.0.0
+platformdirs==4.9.4
+pluggy==1.6.0
+prometheus-client==0.26.0
+protobuf==7.35.1
+pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+pydantic==2.13.5
+pydantic-core==2.46.5
+pydantic-settings==2.15.0
+pyfiglet==1.0.4
+pygments==2.20.0
+pyjwt==2.15.1
+python-dotenv==1.2.4
+python-frontmatter==1.3.0
+python-multipart==0.0.32
+pywin32==311 ; sys_platform == 'win32'
+pywin32-ctypes==0.2.3 ; sys_platform == 'win32'
+pyyaml==6.0.3
+referencing==0.37.0
+reportlab==5.0.1
+rich==15.0.0
+rpds-py==0.30.0
+secretstorage==3.5.0 ; sys_platform == 'linux'
+setproctitle==1.3.8
+signxml==5.1.0
+sniffio==1.3.1
+sse-starlette==3.5.0
+starlette==1.7.0
+terminaltexteffects==0.15.0
+textual==8.2.8
+truststore==0.10.4 ; sys_platform != 'emscripten'
+typing-extensions==4.15.0
+typing-inspection==0.4.2
+tzdata==2026.5
+uc-micro-py==2.0.0
+urllib3==2.8.0
+uvicorn==0.54.0
+watchdog==6.0.0
+websockets==16.1.1

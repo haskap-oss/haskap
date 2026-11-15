@@ -1,0 +1,27 @@
+{
+  "repo": "https://github.com/DavidAnson/markdownlint-cli2",
+  "commit": "c01a1853c19b175aee6a09f24e2ad9b748c485ad",
+  "tag": "v0.24.1",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "9e22efbf7a6c418a3a04f51e0db9e06dc56a70d1aa4e4475a6766fd243b2a242",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "append-to-array.mjs",
+    "clone-options.mjs",
+    "constants.mjs",
+    "doc",
+    "export-markdownlint-helpers.mjs",
+    "export-markdownlint-promise.mjs",
+    "export-markdownlint.mjs",
+    "formatter-default",
+    "formatter-sarif",
+    "markdownlint-cli2-bin.mjs",
+    "markdownlint-cli2.mjs",
+    "merge-options.mjs",
+    "package.json",
+    "parsers",
+    "schema"
+  ]
+}

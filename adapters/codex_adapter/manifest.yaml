@@ -16,7 +16,7 @@ upstream:
   licence_files: [LICENSE, NOTICE]
   authors: OpenAI
 source:
-  path: oss/codex
+  path: upstream/codex
 install:
   method: binary
   toolchain: codex
@@ -36,7 +36,9 @@ models:
   connections:
     api_key: proxy
     openrouter: rehost
-    local: proxy
+    # A local model's server speaks Chat Completions: its requests are translated, as
+    # for OpenRouter.
+    local: rehost
     claude_sub: rehost
     chatgpt_sub: native
     kimi_sub: rehost
@@ -63,4 +65,11 @@ risk:
   tier: R0
 tests:
   offline: [tests/entries/test_codex_adapter.py]
-  live: [api_key, chatgpt_sub]
+  live: [chatgpt_sub, api_key]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: change, model: chatgpt/gpt-6-luna, requests: [3, 6], runs: 5,
+     measured: "the proxy's log: 4 live checks (scripts/live_entry.py's sandbox test (write a file, try a refused command)) and the extracted agent's host run, 2026-11-14"}
+  - {entry_point: change, model: claude-code/claude-haiku-5-5, requests: [3, 3], runs: 1,
+     measured: "the proxy's log: 1 live check, re-hosted (scripts/live_entry.py's sandbox test (write a file, try a refused command)), 2026-11-14"}

@@ -253,7 +253,7 @@ def _workflow(run_dir: Path, start: dict, audit: list[dict], config_path: Path) 
 # Returns: {"state": "same file", path, sha256}, a state for a run without a ticket file,
 #   or {"refusal": ...}.
 def _ticket(start: dict, given: Path | None = None) -> dict:
-    from harness.decide.requirement_changes import ticket_sha256
+    from harness.checks.requirement_changes import ticket_sha256
     from harness.paths import recorded_file
 
     where = (str(given) if given else

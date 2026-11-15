@@ -562,7 +562,7 @@ def _provenance(f: dict, graph: Mapping) -> list[str]:
 # Returns: The dependency status a view shows: its own `status`, else the status its
 #   `outcome` maps to, else "not checked" (not reached) or "not applicable".
 def _dependency_status_shown(dep: Mapping) -> str:
-    from harness.decide.checks import dependency_status as ds
+    from harness.checks import dependency_status as ds
 
     if dep.get("status"):
         return str(dep["status"])
@@ -574,7 +574,7 @@ def _dependency_status_shown(dep: Mapping) -> str:
 # Returns: Lines where the dependency check's status on a candidate, a card or the gate
 #   differs from the dependency_check record of that round.
 def _dependency(f: dict, view: Mapping, graph: Mapping) -> list[str]:
-    from harness.decide.checks import dependency_status as ds
+    from harness.checks import dependency_status as ds
 
     out: list[str] = []
     recs = f["dependency"]

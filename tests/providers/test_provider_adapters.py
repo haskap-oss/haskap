@@ -327,13 +327,17 @@ def test_the_key_check_lists_kimi_platform_models_and_sends_nothing_for_a_plan(m
 
 
 # Every adapter declares what the proxy and page need: forwarding adapters an
-# https base URL, paths and a credential; others are never handed to the model
+# https base URL (a local model's: the address saved in Settings), paths and a credential; others are never handed to the model
 # client; subscriptions their usage units; one card's adapters never share a
 # route kind or credential; and no subscription model has a per-token price.
 def test_every_adapter_declares_what_the_proxy_and_page_need():
     for a in providers.registry().values():
         assert a.name and a.card and a.route in (providers.API, providers.SUBSCRIPTION)
-        if a.protocols:
+        if a.protocols and a.id == "local":
+            # A local model's server: its address is the person's, saved in Settings and read
+            # at each request (harness.providers.local_models), its key optional.
+            assert a.base_url == "" and a.paths and a.env
+        elif a.protocols:
             assert a.base_url.startswith("https://") and a.paths
             assert a.env, f"{a.id} forwards requests but names no credential"
         else:

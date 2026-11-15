@@ -258,9 +258,9 @@ def test_without_the_cad_tools_nothing_runs(tmp_path, monkeypatch):
 # places are in this test's folder, so the hiding of the temporary folders is left out here.
 def test_a_cad_run_keeps_the_agents_read_scope(cad, tmp_path, monkeypatch):
     from harness.cad import confined
-    from harness.runtime import sandbox
+    from harness.runtime import confined_driver, sandbox
 
-    monkeypatch.setattr(confined, "temp_places", list)
+    monkeypatch.setattr(confined_driver, "temp_places", list)
     run = tmp_path / "run"
     own, other, records = run / "copies" / "own", run / "copies" / "other", run / "records"
     for d in (own / "cad", other, records):

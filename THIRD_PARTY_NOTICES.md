@@ -14,17 +14,58 @@ upstream project's tests, examples, CI configuration and developer files are
 moved to `vendor/openhands-sdk/development/`, which is not part of the release
 archive.
 
-**Catalog entries**, each in `oss/<id>/`, unmodified at the upstream commit its
+**Catalog entries**, each in `upstream/<id>/`, unmodified at the upstream commit its
 `.haskap-upstream.json` records (with a hash of the whole tree, checked before
 every install and by the test suite). Their dependencies are installed from the
 adapter's hash-locked lockfile (`adapters/<id>_adapter/`), each under its own
 licence.
 
-- **mini-swe-agent** v2.4.6, in `oss/mini-swe-agent/`. Copyright (c) 2025
+- **mini-swe-agent** v2.4.6, in `upstream/mini-swe-agent/`. Copyright (c) 2025
   Kilian A. Lieret and Carlos E. Jimenez. MIT License; the full text is in
-  [`oss/mini-swe-agent/LICENSE.md`](oss/mini-swe-agent/LICENSE.md). Source:
+  [`upstream/mini-swe-agent/LICENSE.md`](upstream/mini-swe-agent/LICENSE.md). Source:
   https://github.com/SWE-agent/mini-swe-agent at
   a83fcae82d2a08f0ee0c688f9d137b3566c097f8.
+- **pr-agent** v0.50.0, in `upstream/pr-agent/`. Copyright (c) 2026 The PR Agent. MIT
+  License (its LICENSE was AGPL-3.0 until 2026-05-20 and Apache-2.0 until 2026-07-09; MIT at
+  this release); the full text is in [`upstream/pr-agent/LICENSE`](upstream/pr-agent/LICENSE).
+  Source: https://github.com/The-PR-Agent/pr-agent at
+  e673a02076ce09a4726c3d0c3cc85780e59ca52b. Its 97 locked dependencies are all under
+  open-source licences (MIT, Apache-2.0, BSD, MPL-2.0, PSF-2.0; html2text GPL-3.0-or-later),
+  LiteLLM among them (MIT; no folder named enterprise/ is installed).
+- **OpenHands** software-agent SDK v1.62.0 (openhands-sdk and openhands-tools), in
+  `upstream/openhands/`. Copyright (c) 2026 OpenHands contributors. MIT License; the full text
+  is in [`upstream/openhands/LICENSE`](upstream/openhands/LICENSE). Source:
+  https://github.com/OpenHands/software-agent-sdk at
+  504a88cab0fb48ee5226238ad7b8f1d865fa84a8. Its locked dependencies are all under open-source
+  licences; left out of its installation are func-timeout (published only as a source
+  archive, for the browser tool, which is not offered) and lmnr-claude-code-proxy (a
+  proprietary module Laminar loads only beside the Claude Agent SDK).
+- **goose** v1.59.1, the project's own release builds (downloaded at install, each checked by
+  the sha256 GitHub records), with its source at
+  e62a656f460d6399b34c747014d810727ff70b05 in `upstream/goose/`. Copyright Block, Inc. and the
+  goose contributors. Apache License 2.0; the full text is in
+  [`upstream/goose/LICENSE`](upstream/goose/LICENSE). Every crate its Cargo.lock names was
+  checked at crates.io to be under an open-source licence
+  (`adapters/goose_adapter/crate-licences.jsonl`).
+
+**three.js** 0.184.0 (the 3D viewer of glTF results), in
+`harness/ui/model3d_frame/three-0.184.0/`. Copyright 2010-2026 three.js authors.
+MIT License; the full text is in
+[`harness/ui/model3d_frame/three-0.184.0/LICENSE`](harness/ui/model3d_frame/three-0.184.0/LICENSE).
+Seven files copied unchanged from the npm tarball
+https://registry.npmjs.org/three/-/three-0.184.0.tgz (the integrity that
+`config/cad/viewer/package-lock.json` pins), each pinned by sha256 in
+`PINS.json` beside them and checked before it is served.
+
+**pdf.js** 6.4.299 (the PDF viewer of PDF results), in
+`harness/ui/pdf_frame/pdfjs-6.4.299/`. Copyright Mozilla Foundation. Apache
+License 2.0; the full text is in
+[`harness/ui/pdf_frame/pdfjs-6.4.299/LICENSE`](harness/ui/pdf_frame/pdfjs-6.4.299/LICENSE).
+Two files (`pdf.min.mjs`, `pdf.worker.min.mjs`) copied unchanged from the npm
+tarball https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.4.299.tgz
+(integrity sha512-AVl138zALtfaAPvADulE0PZThbYzCBS79nL4pOSL/6Sm/4AH5A21BD9VHt97OlCuzJuCpmeZtAtkinisF4Vb1g==),
+each pinned by sha256 in `PINS.json` beside them and checked before it is
+served. The package ships no NOTICE file.
 
 **Manrope** (variable font, weights 200 to 800), in `harness/ui/assets/fonts/`.
 Copyright 2018 The Manrope Project Authors. SIL Open Font License 1.1; the
@@ -42,7 +83,7 @@ package declares.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
-| Python packages in `requirements.lock` (194) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
+| Python packages in `requirements.lock` (212) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
 | uv | `config/toolchains.yaml` | github.com/astral-sh/uv releases | Apache-2.0 or MIT |
 | Python 3.12 (when the computer has none) | chosen by uv | python-build-standalone, through uv | Python Software Foundation License, with the licences of its bundled components (`lib/python3.12/LICENSE.txt`) |
 | Node.js | `config/toolchains.yaml` | nodejs.org | MIT, with the licences of its bundled components (`LICENSE` in its folder) |
@@ -55,6 +96,11 @@ package declares.
 | The CAD tools | `config/toolchains.yaml`, `config/cad/requirements.txt` and `config/cad/licences.yaml` | official wheels and npm: see [The CAD tools](#the-cad-tools) | the declared upstream-component policy: see below |
 | The document readers | `config/documents/readers.txt` and `config/cad/licences.yaml` | PyPI wheels: see [The document readers](#the-document-readers) | the same declared policy: see below |
 | git (only where the computer's git is older than 2.45.1) | `config/toolchains.yaml` | kernel.org source tarball, built here | GPL-2.0: see below |
+
+A run of Codex CLI's extracted agent copies three pure-Python packages from
+`requirements.lock` into that run's folder, unchanged: Jinja2 and MarkupSafe
+(BSD-3-Clause) and PyYAML (MIT). Their licences are in their `*.dist-info/`
+folders, as above.
 
 git is GPL-2.0. Haskap uses it only as a separate program that it starts. Where
 the computer's git is too old, `./setup.sh` builds git from the unchanged
@@ -101,7 +147,7 @@ Python, so it needs no Homebrew or system Python. These are inside
 | Component | Version | Source | Licence |
 |---|---|---|---|
 | CPython, as python-build-standalone's relocatable `install_only_stripped` build | `python_runtime` in `config/toolchains.yaml` (3.12.16, release 20261026) | github.com/astral-sh/python-build-standalone releases, checked against the release's `SHA256SUMS` | Python Software Foundation License 2.0 (`python/lib/python3.12/LICENSE.txt`). The build statically links third-party libraries (OpenSSL, SQLite, XZ, zlib, bzip2, libffi, Tcl/Tk and others), each under its own licence; python-build-standalone lists them in the `PYTHON.json` of its full release archives (not in the `install_only` archive). A release build should copy those texts into the app; this development build does not yet |
-| Python packages in `requirements.lock` (194, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
+| Python packages in `requirements.lock` (212, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
 | OpenHands Software Agent SDK packages | `vendor/openhands-sdk` | built from this repository | MIT |
 
 The uv that installs the packages is used at build time only and is not in the
@@ -208,3 +254,468 @@ uses the standard LPPL article class. The bundle also holds third-party fonts
 and packages under their own licences, including LPPL, OFL and permissive
 font licences, which remain with that bundle. No publisher template file is
 vendored into this repository.
+
+## Voice input (installed on request)
+
+Voice input installs, on request:
+
+* sherpa-onnx and sherpa-onnx-core 2.0.1 (Apache-2.0, k2-fsa). These bundle ONNX Runtime
+  (MIT) and ALSA libasound (LGPL-2.1, as an unmodified shared library).
+* OpenAI Whisper base weights (MIT), as exported to ONNX by k2-fsa
+  (huggingface.co/csukuangfj/sherpa-onnx-whisper-base).
+
+The installer checks itself on a clip from LibriSpeech (CC-BY-4.0, Panayotov et al.,
+openslr.org/12), which it downloads; Haskap does not distribute it.
+
+## Catalog entries: research
+
+* **ShinkaEvolve** 0.0.8 (https://github.com/SakanaAI/ShinkaEvolve, commit
+  7ab55d7254d2732b26d9c30dde23ab777de631cb). Copyright Sakana AI. Apache-2.0. Run unmodified
+  from upstream/shinka-evolve, on the wheels `adapters/shinka_evolve_adapter/requirements.lock`
+  pins (Hydra 1.4.0rc3 and OmegaConf 2.4.1rc2 in place of its declared Hydra 1.3.2, whose
+  antlr dependency is published only as source; both BSD-3-Clause). Installed from PyPI, not
+  redistributed. Its W&B logging stays off and it fetches no price table.
+* **promptfoo** 0.125.1 (https://github.com/promptfoo/promptfoo, commit
+  8569e72ed6cf7737082a6042be8d925e40f9739d). Copyright Ian Webster and the promptfoo
+  contributors. MIT. Run unmodified from its npm release with the 685 packages
+  `adapters/promptfoo_adapter/package-lock.json` pins (among them libsql's Linux build, MIT, and
+  esbuild's, MIT). Installed from the npm registry, not redistributed. Its telemetry, update
+  check, sharing and remote generation are off by its own settings.
+
+**GPT Researcher**
+
+* Source: https://github.com/assafelovic/gpt-researcher, commit
+  0957c301ed06c2a5857b834358c7227c739041d4 (v3.7.0).
+* Copyright Assaf Elovic and contributors.
+* Licence: Apache License 2.0 (LICENSE). The project's package metadata says MIT, but its
+  LICENSE file is Apache-2.0.
+* Kept unmodified in upstream/gpt-researcher.
+
+**PaperQA (paper-qa, paper-qa-pypdf)**
+
+* Source: https://github.com/Future-House/paper-qa, commit
+  57e89f7223b0960d5ee5ea048c69e3c47e088572 (v2026.08.12).
+* Copyright FutureHouse.
+* Licence: Apache License 2.0 (LICENSE).
+* Kept unmodified in upstream/paper-qa, and installed from the project's release wheels of that
+  commit.
+
+**BambooAI**
+
+* Source: https://github.com/pgalko/BambooAI, commit
+  2153bf8bf86d73afc264468aa2e7a329b60f0a70 (v2.7.4).
+* Copyright (c) 2023-2026 Palo Galko. Licence: MIT (LICENSE).
+* Kept unmodified in upstream/bambooai (its library, analyst and kernel; its web app and
+  deployment files are not imported).
+* Run on the 81 wheels `adapters/bambooai_adapter/requirements.lock` pins, installed from PyPI by
+  hash and not redistributed, each under its own licence: among them pandas, numpy, scipy,
+  scikit-learn, statsmodels, seaborn and IPython (BSD-3-Clause), matplotlib (its PSF-style
+  licence), Plotly 5.24.1 (MIT), kaleido 0.2.1 (MIT, bundling a Chromium build under its BSD
+  and third-party licences), pyarrow (Apache-2.0), openai (Apache-2.0), tiktoken (MIT), and for
+  its Anthropic client anthropic 2.8.0 (MIT), docstring-parser 0.18.0 (MIT) and
+  opentelemetry-api 1.45.2 (Apache-2.0).
+
+**browser-use 1.0.5**
+
+* Source: https://github.com/browser-use/browser-use, commit
+  e717df1839a2d7368b108de6694f01e9c659b0de (1.0.5).
+* Copyright (c) 2024 Gregor Zunic. Licence: MIT (LICENSE).
+* Kept unmodified in upstream/browser-use (its library, licence, README, MIGRATING.md and
+  pyproject.toml; its examples, tests, static images and Docker files are not imported).
+* Run on the 59 wheels `adapters/browser_use_adapter/requirements.lock` pins, installed from
+  PyPI by hash and not redistributed, each under its own licence (all open source): its
+  browser-harness 0.1.13, cdp-use 1.4.5, fetch-use 0.4.0, genai-prices 0.2.1, pydantic-ai-slim
+  and pydantic-graph 2.66.0, pydantic, mcp and mcp-types 2.3.0, jiter, anyio, attrs, uuid7,
+  pyjwt, jsonschema, referencing, rpds-py, typing-inspection, truststore, urllib3,
+  charset-normalizer, docstring-parser, annotated-types, logfire-api and tiktoken (MIT);
+  anthropic, openai, google-genai, google-auth, opentelemetry-api, requests, tenacity,
+  python-multipart and distro (Apache-2.0); websockets 15.0.1, httpx, httpcore, httpx2,
+  httpcore2, idna, click, pycparser, python-dotenv, starlette, sse-starlette and uvicorn
+  (BSD-3-Clause); pyasn1 and pyasn1-modules (BSD-2-Clause); cryptography (Apache-2.0 OR
+  BSD-3-Clause); certifi (MPL-2.0); cffi (MIT-0); pillow (MIT-CMU); griffelib (ISC); regex
+  (Apache-2.0 AND CNRI-Python); sniffio (MIT OR Apache-2.0); typing-extensions (PSF-2.0);
+  h11 (MIT).
+* Its browser is the catalog's pinned Chrome Headless Shell 156.0.8078.4 (see Playwright Test
+  below: Google's licence terms and its `LICENSE.headless_shell`, run unmodified), downloaded at
+  install and not redistributed.
+* Its telemetry (PostHog, also browser-harness's) and update check are off by its own settings
+  (`ANONYMIZED_TELEMETRY=false`, `BROWSER_USE_NO_UPDATE_CHECK=1`); its jail has no network
+  but Haskap's proxy and browser relay either way.
+
+## The LangGraph host
+
+* LangGraph, langgraph-checkpoint, langgraph-prebuilt, langgraph-sdk, langchain-core,
+  langchain-protocol and langsmith: MIT.
+* pyagentspec (Open Agent Spec): Apache-2.0 OR UPL-1.0.
+* ormsgpack: Apache-2.0 OR MIT.
+* httpx2, httpcore2, xxhash, uuid-utils, jsonpatch, jsonpointer, zstandard and
+  requests-toolbelt: BSD or Apache-2.0.
+  * **zstandard** 0.25.0 (python-zstandard, BSD-3-Clause) also decompresses the zstd-
+    compressed layers of a catalog entry's pinned OCI image (`harness.runtime.container`),
+    so no entry's image needs the system's `zstd`. It is installed from Haskap's own
+    hash-locked `requirements.lock`, pinned by sha256 like every other dependency.
+* truststore: MIT.
+
+LangSmith tracing is never turned on.
+
+## Catalog entries: software checks
+
+* **gitleaks** 8.30.1. Copyright (c) 2019 Zachary Rice. MIT. The release binary is
+  downloaded from github.com/gitleaks/gitleaks at install, not redistributed.
+* **opengrep** 1.33.1. Copyright (C) 2019–2024 Semgrep Inc. and the opengrep contributors.
+  LGPL-2.1-only. Run unmodified from its signed release binary, not redistributed. The
+  corresponding source is at github.com/opengrep/opengrep, commit
+  092c80faa0817840228349f93eff12a50fb9cf6b (also in upstream/opengrep).
+* **OSV-Scanner** 2.7.0. Google LLC. Apache-2.0. It queries osv.dev at run time; no
+  vulnerability data is pinned or redistributed.
+* **lychee** 0.24.2. Copyright (c) 2022 The lychee maintainers. Apache-2.0 OR MIT.
+* **axe-core** 4.14.0. Copyright (c) Deque Systems, Inc. MPL-2.0, run unmodified from its npm
+  release (the corresponding source is at github.com/dequelabs/axe-core, commit
+  e797173108eadfa4355fe06af331791734e1757f, also in upstream/axe-core), with puppeteer-core
+  25.17.0 (Apache-2.0) and the packages `adapters/axe_core_adapter/package-lock.json` pins.
+  Installed from the npm registry, not redistributed.
+* **Lighthouse CI** 0.16.1 (@lhci/cli) with **Lighthouse** 13.6.0. Copyright Google LLC.
+  Apache-2.0, run unmodified from their npm releases with the 342 packages
+  `adapters/lighthouse_ci_adapter/package-lock.json` pins. Installed from the npm registry,
+  not redistributed. Nothing is uploaded (`lhci upload` is never run).
+* Both draw in **Chrome Headless Shell** 156.0.8078.4 and run on **Node** 24.21.0, the same
+  pinned builds as the mermaid-cli entry's (see that entry).
+* **adapters/opengrep_adapter/rules/haskap-security.yaml** is Haskap's own (Apache-2.0). No
+  Semgrep or opengrep community rules are included.
+* **Bandit** 1.9.4. PyCQA and the Bandit contributors. Apache-2.0, run unmodified from its
+  source in upstream/bandit (commit 92ae8b82fb422a639f0ed8d99e96cea769594e08), with the 12
+  wheels `adapters/bandit_adapter/requirements.lock` pins (its sarif extra's sarif-om and
+  jschema-to-python, MIT; stevedore, pbr and PyYAML; rich; all MIT, BSD or Apache-2.0).
+* **markdownlint-cli2** 0.24.1 with **markdownlint-cli2-formatter-sarif** 0.0.5. Copyright
+  David Anson. MIT, run unmodified from their npm releases (source in
+  upstream/markdownlint-cli2, commit c01a1853c19b175aee6a09f24e2ad9b748c485ad) with the 89
+  packages `adapters/markdownlint_cli2_adapter/package-lock.json` pins (markdownlint and
+  markdown-it MIT; the rest MIT, ISC, BSD-2-Clause, BSD-3-Clause, and argparse PSF-2.0).
+  Installed from the npm registry, not redistributed. It runs on the same pinned Node.
+* **Vale** 3.27.0. Copyright Joseph Kato and the Vale contributors. MIT. Its project's own
+  release builds, downloaded at install and checked by sha256, not redistributed; its source
+  is in upstream/vale (commit 4ce91ef208b37f9ac2894766e8cd7b33ffe3baed). The 57 Go modules
+  its build links (read from the binary's build record) are MIT, BSD-2-Clause, BSD-3-Clause
+  or Apache-2.0. Its **Microsoft style** (vale-cli/Microsoft v0.15.2, commit 6ea641c1,
+  Copyright (c) 2018-2019 Joseph Kato, MIT) is downloaded from its release at install, with
+  its licence, as are its **Google** (v0.7.2, MIT), **write-good** (v0.4.1, MIT),
+  **proselint** (v0.3.4, BSD-3-Clause), **Readability** (v0.2.0, MIT) and **alex** (v0.2.3,
+  MIT) styles (vale-cli, Joseph Kato), each with its licence file from the same commit.
+* **GuardDog** 3.2.0. Copyright Datadog, Inc. Apache-2.0; its NOTICE and third-party list are
+  kept in upstream/guarddog (commit 3da172679cb58b1c9a780f9f5d640f855be016dc), from which it
+  runs unmodified. Its YARA rules are its own. Its 33 locked wheels are open source; among
+  them pygit2 (GPL-2.0 with the linking exception; its wheel bundles libgit2, under the same
+  licence, libssh2, BSD-3-Clause, and OpenSSL, Apache-2.0), yara-python (Apache-2.0; it
+  bundles YARA, BSD-3-Clause, and OpenSSL 1.1's libcrypto, under the OpenSSL licence),
+  nono-py (Apache-2.0), boto3 (Apache-2.0) and certifi (MPL-2.0). Installed from PyPI
+  unchanged, not redistributed. The packages it checks are downloaded from their registries
+  at run time into the run's scratch, read and never run, and deleted with it.
+* **mutmut** 3.8.1. Copyright Anders Hovmöller and the mutmut contributors. BSD-3-Clause, run
+  unmodified from its source in upstream/mutmut (commit
+  41353df71526c8309e77521b9342a539dd434479), with the 18 wheels
+  `adapters/mutmut_adapter/requirements.lock` pins (pytest, coverage Apache-2.0, libcst,
+  textual and the rest MIT, BSD or Apache-2.0).
+* **Pynguin** 0.48.0. Copyright the Pynguin contributors. MIT (its docs' files CC-BY-4.0, a
+  few source files Apache-2.0 or BSD-2-Clause, as their SPDX lines say; the texts are in
+  upstream/pynguin/LICENSES), run unmodified from its source in upstream/pynguin (commit
+  a5c25284a432dd915c36088979b5efd9114fa92d), with the 30 wheels
+  `adapters/pynguin_adapter/requirements.lock` pins (pathspec MPL-2.0; the rest MIT, BSD or
+  Apache-2.0). Its optional model features are not installed.
+
+## Catalog entries: skill packs
+
+Each pack is kept unmodified in upstream/<id>, in full or in part as its record lists.
+
+* Marketing Skills: MIT, Copyright (c) 2025 Corey Haines.
+* scientific-agent-skills (part): MIT, Copyright (c) 2025 K-Dense Inc.
+* awesome-gamedev-agent-skills: Apache-2.0, Copyright 2026 Abhishek Barali and
+  contributors. Its NOTICE is kept in `upstream/gamedev-skills/NOTICE`.
+* premortem-skill: MIT, Copyright (c) 2026 premortem-skill contributors.
+* frontend-slides: MIT, Copyright (c) 2025 Zara Zhang.
+* superpowers: MIT, Copyright (c) 2025 Jesse Vincent.
+* claude-scientific-writer v2.9.1 (part): MIT, Copyright (c) 2025 K-Dense Inc.
+* knowledge-work-plugins (part: its legal and finance plugins), commit e91a1345: Apache-2.0,
+  Anthropic, PBC. Kept unmodified in upstream/knowledge-work-legal and
+  upstream/knowledge-work-finance; their connector settings are kept and never used.
+* pm-claude-skills v84.0.0 (part: red-team-review and assumption-audit): MIT, Copyright (c)
+  2026 Mohit Aggarwal.
+* ui-ux-pro-max-skill v2.15.0 (part: its ui-ux-pro-max skill), commit a38d04c3: MIT,
+  Copyright (c) 2024 Next Level Builder. Its search tool uses Python's standard library only.
+
+## Catalog entries: documents and diagrams
+
+**Docling (docling-slim) v2.150.1**
+
+* MIT, the Docling contributors (IBM Research). Run unmodified from `upstream/docling`.
+* Its dependencies:
+  * docling-core and docling-parse: MIT.
+  * pypdfium2: Apache-2.0 or BSD-3-Clause; it bundles PDFium (BSD-3-Clause).
+  * python-docx, python-pptx, openpyxl, beautifulsoup4, marko and pylatexenc: MIT.
+  * lxml, pandas and numpy: BSD-3-Clause.
+  * pillow: MIT-CMU.
+  * hatchling (build only): MIT.
+
+**PDFMathTranslate (pdf2zh) v1.9.11**
+
+* AGPL-3.0, © Byaidu and contributors. Run unmodified as a separate program; its complete
+  source is in `upstream/pdf-math-translate`.
+* Dependencies, from PyPI wheels pinned by hash:
+  * BabelDOC 0.2.33: AGPL-3.0 (funstory-ai).
+  * PyMuPDF 1.25.2: AGPL-3.0 (Artifex).
+* Data:
+  * the DocLayout-YOLO-DocStructBench ONNX export: Apache-2.0 per its model card. It is
+    derived from DocLayout-YOLO (opendatalab), which is AGPL-3.0.
+  * Go Noto Kurrent: Unlicense.
+  * Source Han Serif CN/TW/JP/KR: SIL OFL-1.1, from
+    huggingface.co/datasets/awwaawwa/BabelDOC-Assets.
+
+**D2 v0.9.0**
+
+* MPL-2.0, Terrastruct, Inc. and the D2 contributors. https://github.com/d2lang/d2, commit
+  d5a51743b6d5c00f1ec6f8340003f5d5a6ba4eda.
+* Its project's own release builds are run unmodified, and its program source is in
+  `upstream/d2`.
+* Its bundled fonts and libraries are listed in its own THIRD_PARTY_NOTICES.txt (kept in
+  `upstream/d2`). They include Source Sans Pro and Source Code Pro (SIL OFL-1.1), dagre (MIT)
+  and ELK (EPL-2.0).
+
+**Mermaid CLI 12.2.0**
+
+* MIT, Tyler Long, Mindaugas Laganeckas, Alois Klink and the Mermaid CLI contributors.
+  https://github.com/mermaid-js/mermaid-cli, commit
+  a5372aa93ff4effdc7fe9d91c3371f980c15346e. Its source is fetched into `upstream/mermaid-cli`.
+* Run unmodified from the npm registry with its dependency tree
+  (`adapters/mermaid_cli_adapter/package-lock.json`), including Mermaid 12.3.0 (MIT),
+  Puppeteer 25.17.0 (Apache-2.0), KaTeX (MIT), DOMPurify (MPL-2.0 OR Apache-2.0), ELK.js
+  (EPL-2.0), Font Awesome Free (CC-BY-4.0, OFL-1.1, MIT), Open Sans and Recursive fonts
+  (OFL-1.1). Each package's licence is in its own folder of the installation.
+* It draws in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
+  builds as Playwright Test (see there).
+
+**Graphviz 16.1.1**
+
+* EPL-2.0, AT&T Research Labs and the Graphviz contributors.
+  https://gitlab.com/graphviz/graphviz, commit b2a4eced3016a11a35020ebf8454c762745a4f8c.
+  Its licence and the source of what runs (cmd/dot, lib, plugin) are fetched into
+  `upstream/graphviz`.
+* The project's own Ubuntu 26.04 build is run unmodified (its dot program and libraries).
+* GTS 0.7.6 (LGPL-2.0-or-later, Stephane Popinet and contributors), Ubuntu 26.04's build
+  (libgts-0.7-5t64), is installed beside it for its neato-family layouts; its copyright
+  notice is kept with it.
+
+**Spec Kit v1.4.0**
+
+* MIT, GitHub, Inc. https://github.com/github/spec-kit, commit
+  0019fa14d12f45edabc2cc3176c9168a68bd0f97. What its package is built from is fetched into
+  `upstream/spec-kit`.
+* Its Python dependencies are hash-pinned in `adapters/spec_kit_adapter/requirements.lock`
+  (typer, click, rich, pydantic, mcp and their dependencies; hatchling to build it).
+
+**DuckDB v2.0.0**
+
+* MIT, Copyright Stichting DuckDB Foundation. https://github.com/duckdb/duckdb, commit
+  d54cbbe3df17e8e5ce68312f483b4155836112aa; its licence and README are in `upstream/duckdb`.
+* The project's own command-line release builds are run unmodified (checked by the sha256
+  GitHub records). Its extensions are never installed or loaded.
+
+**OCRmyPDF v17.14.1**
+
+* MPL-2.0, James R. Barlow and the OCRmyPDF contributors. https://github.com/ocrmypdf/OCRmyPDF,
+  commit 3343116ba204c99c9fee762d538dc1b668711bfb. Run unmodified from `upstream/ocrmypdf`
+  (three of its source files are MIT and its release notes CC-BY-SA-4.0, as their SPDX lines
+  say; the licence texts are in `upstream/ocrmypdf/LICENSES`).
+* Its Python dependencies, hash-pinned in `adapters/ocrmypdf_adapter/requirements.lock`:
+  * pikepdf: MPL-2.0 (it bundles QPDF, Apache-2.0).
+  * fpdf2 and img2pdf: LGPL-3.0, installed from PyPI unchanged and imported as libraries.
+  * pypdfium2: Apache-2.0 or BSD-3-Clause; it bundles PDFium (BSD-3-Clause).
+  * uharfbuzz: Apache-2.0. cryptography: Apache-2.0 or BSD-3-Clause. pillow: MIT-CMU.
+    lxml, pycparser: BSD-3-Clause. pygments: BSD-2-Clause. packaging: Apache-2.0 or
+    BSD-2-Clause. typing_extensions: PSF-2.0. The rest (pdfminer.six, pydantic, rich,
+    fonttools, jsonschema and others): MIT.
+* Tesseract 5.5.0 (Apache-2.0, the Tesseract contributors), as Ubuntu's own packages
+  tesseract-ocr and libtesseract5 (5.5.0-1build1), with Leptonica 1.86.0 (BSD-2-Clause,
+  Copyright (C) 2001 Leptonica) as libleptonica6; each package's copyright file is kept with
+  it. Its other libraries are the computer's own.
+* Tesseract's language data from tessdata_fast, commit
+  87416418657359cb625c412a48b6e1d6d41c29bd (English, orientation and 16 more languages):
+  Apache-2.0, Google and the Tesseract contributors.
+
+**Excalidraw CLI 0.3.0**
+
+* MIT, Copyright (c) 2026 Excalidraw. https://github.com/excalidraw/cli; its source is in
+  `upstream/excalidraw-cli` at commit d1e716f1aef2c2417772366b3869bbaee7b385c6 (the master
+  commit when 0.3.0 was published).
+* Run unmodified from the npm registry (`adapters/excalidraw_cli_adapter/package-lock.json`)
+  with playwright-core 1.63.0 (Apache-2.0). Its single-file build bundles the Excalidraw
+  libraries and Mermaid-to-Excalidraw (MIT), @excalidraw/fractional-indexing (CC0-1.0), pako
+  (MIT and Zlib) and other small libraries (MIT, ISC, Apache-2.0), every package its build's
+  lockfile names, checked at npm; and Excalidraw's own fonts, as packaged with it.
+* Excalidraw's fonts folder from the @excalidraw/excalidraw 0.18.1 npm package (MIT,
+  Excalidraw), downloaded at install by its sha256: Xiaolai (its CJK font), Excalifont,
+  Virgil, Nunito, Lilita One, Liberation Sans and Cascadia Code under SIL OFL-1.1, and Comic
+  Shanns under MIT.
+* It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
+  builds as Playwright Test (see there).
+
+## Catalog entries: trading
+
+* **TradingAgents** (https://github.com/TauricResearch/TradingAgents), v0.7.1, commit
+  c4544913a14e. Apache License 2.0, © Tauric Research and contributors. A copy is in
+  upstream/tradingagents.
+* **QuantConnect LEAN** (https://github.com/QuantConnect/Lean), commit 530072ee159c. Apache
+  License 2.0, © QuantConnect Corporation. Selected files are in upstream/lean.
+  * Its NuGet packages 2.5.18257 and their dependencies are downloaded at install, not
+    redistributed. They come under various licences, among them MIT, and LGPL-2.1 for
+    Accord.NET.
+  * Its sample equity data is AlgoSeek's and QuantQuote's (all rights reserved). It is
+    downloaded from the upstream repository at install, not redistributed.
+* **SEC EDGAR company facts** (data.sec.gov, www.sec.gov): US Government works in the
+  public domain, in adapters/tradingagents_adapter/snapshot.
+* **Microsoft .NET runtime** 10.0.15: MIT, downloaded at install.
+
+## Catalog entries: orchestrators
+
+**Bernstein** v3.24.1 (https://github.com/sipyourdrink-ltd/bernstein, commit
+9c27d9977227594dd40dd2820153256c9500421e).
+
+* Copyright Alex Chernysh and contributors. Apache License 2.0; its NOTICE file is kept in
+  upstream/bernstein/NOTICE.
+* Run unmodified from its release wheel. The source import is partial: src, templates and
+  its build inputs.
+* Its 86 dependencies are pinned by hash in adapters/bernstein_adapter/requirements.lock.
+
+## Catalog entries: games and 3D
+
+* **godogen**: © 2026 Alex Ermolov, MIT. Source at upstream/godogen, run unmodified.
+* **MCP for Blender** (formerly blender-mcp): © 2025 Siddharth Ahuja, MIT. Source at
+  upstream/blender-mcp. Its MCP server's Python dependencies are pinned by hash in
+  `adapters/blender_mcp_adapter/requirements.lock`; they include mcp, httpx, pydantic,
+  starlette and uvicorn, under their own MIT, BSD and Apache-2.0 licences.
+* **Godot Engine 4.7.2** and its export templates: © Juan Linietsky, Ariel Manzur and
+  contributors, MIT. Downloaded unmodified from godotengine/godot-builds at install.
+* **Blender 5.2.4**: © Blender Foundation, GPL-2.0-or-later. Downloaded unmodified from
+  download.blender.org at install; not redistributed by Haskap.
+
+## Catalog entries: media
+
+* **kokoro-onnx** 0.6.1 (thewh1teagle): MIT, in `upstream/kokoro-onnx`.
+  * **Kokoro-82M v1.0** weights and voices (hexgrad): Apache-2.0, as the int8 ONNX export
+    from kokoro-onnx's `model-files-v1.1` release.
+  * Installed as wheels and run unmodified, both loaded by kokoro-onnx:
+    espeakng-loader 0.2.4, which bundles espeak-ng (GPL-3.0-or-later), and phonemizer
+    3.6.0 (GPL-3.0).
+  * onnxruntime 1.31.0: MIT.
+* **MoneyPrinterTurbo** v1.3.10 (harry0703): MIT, in `upstream/moneyprinter-turbo` (partial).
+  * Be Vietnam Pro fonts: OFL-1.1.
+  * MoviePy 2.2.1: MIT.
+  * imageio-ffmpeg 0.6.0: BSD-2-Clause. It bundles an FFmpeg 7.0.2 build (GPL, with
+    libx264).
+  * edge-tts 7.3.1: LGPL-3.0, installed but not used.
+  * khatt 0.4.0, with uharfbuzz and freetype-py, as pinned in its own lockfile.
+
+## Catalog entries: host agents and browser testing
+
+* **OpenCode** v2.2.7: MIT, © 2025 opencode. Its release build is run unmodified; its
+  source is kept in part under `upstream/opencode`.
+* **ripgrep** 15.1.0: Unlicense OR MIT, Andrew Gallant. Downloaded at install.
+* **Playwright** (`@playwright/test`, `playwright`, `playwright-core`) 1.64.1: Apache-2.0,
+  © Microsoft Corporation. Its `LICENSE` and `NOTICE` are in `upstream/playwright-test`.
+* **Chrome Headless Shell** 156.0.8078.4 (Chrome for Testing): under Google's licence
+  terms, plus the `LICENSE.headless_shell` shipped in its archive. Downloaded at install,
+  not redistributed.
+* **Node.js** 24.21.0: MIT. Its `LICENSE` is kept in the installation.
+
+**Ralph Orchestrator** v2.12.0 (https://github.com/mikeyobrien/ralph-orchestrator, commit
+7d36cc76495e2145699d0191d35414f0e9d7a801).
+
+* MIT License, Copyright (c) 2025 Ralph Orchestrator Contributors.
+* The source is kept unmodified in upstream/ralph-orchestrator.
+* It runs as the project's own release build, installed as pinned by sha256, which ships
+  the same LICENSE. Its build entry point runs the code-assist hat collection built into that
+  binary, unmodified.
+
+**Gas Town** v1.2.1 (https://github.com/gastownhall/gastown, commit
+319d33a91b2deca59bba6dd26be6b9daf8eaacf6).
+
+* MIT License, Steve Yegge and contributors. Run unmodified, as its release binary.
+* **beads** v1.0.4 (https://github.com/gastownhall/beads): MIT, release binary.
+* **Dolt** v2.7.3 (https://github.com/dolthub/dolt): Apache-2.0, DoltHub. Release binary;
+  its `LICENSES` file is kept in the installation.
+* **tmux** 3.6a (ISC), **libevent-core** 2.1.12 (BSD-3-Clause) and **sqlite3** 3.46.1
+  (public domain): Ubuntu 26.04 packages, downloaded at install, not redistributed.
+
+**Godot AI** (https://github.com/hi-godot/godot-ai) v4.4.1, commit
+643c64f3edf984a9668b3043f4d20ebb2bbec6b6.
+
+* MIT License, Copyright (c) 2025 Godot AI contributors. Kept unmodified in upstream/godot-ai.
+* Its editor plugin (plugin/addons/godot_ai, MIT) is copied unmodified into the user's
+  project at run time.
+* Its server's Python dependencies are installed from PyPI by hash
+  (adapters/godot_ai_adapter/requirements.lock) and are under their own licences.
+* It uses the same pinned Godot Engine 4.7.2 build (MIT) as godogen.
+
+**text-to-cad** (https://github.com/earthtojake/text-to-cad) v0.11.10, commit
+337ac4e3c820d37b14eff30f337f82fbf75343c6.
+
+* MIT License, Copyright (c) 2026 Thompson Labs LLC. Its packages and skills are kept
+  unmodified in upstream/text-to-cad.
+* Its engine is the project's own wheels of the release (cad, cad-server, cad-mcp, MIT),
+  installed from PyPI by hash (adapters/text_to_cad_adapter/requirements.lock), with its
+  dependencies under their own licences, among them:
+  * build123d 0.13.0, Apache-2.0;
+  * OCP 8.0.1.1 (cadquery-ocp-novtk), Apache-2.0, which carries Open CASCADE Technology
+    8.0.1 (LGPL-2.1 with the Open CASCADE exception) and OpenEXR (BSD-3-Clause) as shared
+    libraries, used unmodified;
+  * numpy, scipy, scikit-learn, shapely and matplotlib (BSD-style), ezdxf, lib3mf and
+    pygltflib (MIT or BSD), and uv (MIT or Apache-2.0).
+
+**ppt-master** (https://github.com/hugohe3/ppt-master) v6.9.0, commit
+ce92fb43e4ade9c701f4c869e286f13fce743c72.
+
+* MIT License, Copyright (c) 2025-2026 Hugo He. Its skill (skills/ppt-master, with its own
+  LICENSE and sponsors files) is kept unmodified in upstream/ppt-master.
+* Its scripts' packages are installed from PyPI by hash
+  (adapters/ppt_master_adapter/requirements.lock), under their own licences: python-pptx,
+  PyYAML, openpyxl, markdownify and beautifulsoup4 (MIT); Pillow (MIT-CMU); numpy, lxml and
+  skia-pathops (BSD-3-Clause); XlsxWriter and mammoth (BSD-2-Clause); uharfbuzz
+  (Apache-2.0, with HarfBuzz under its MIT-style licence); its document converters' PyMuPDF
+  1.28.2 (AGPL-3.0, Artifex; installed from PyPI unchanged and imported as a library, not
+  redistributed) and nbconvert with its Jupyter dependencies (BSD-3-Clause, with jinja2,
+  bleach, mistune and the rest under BSD, MIT or Apache-2.0).
+
+**auto-editor** (https://github.com/WyattBlue/auto-editor) 31.9.0, commit
+1fb5d4939ee2632674d2de117a434622443a0acb.
+
+* The Unlicense (public domain dedication), WyattBlue and the auto-editor contributors. Its
+  source at that commit, with its skills and example clip, is kept unmodified in
+  upstream/auto-editor.
+* The project's own release builds are downloaded at install (each checked against the
+  sha256 GitHub records for it), not copied into the repository, and run unmodified. Each
+  build links FFmpeg with x264 and x265 (GPL-2.0-or-later), so a build as a whole is under
+  the GPL; it also carries libvpx, dav1d, SVT-AV1, opus, LAME, zlib, FreeType, FriBidi,
+  HarfBuzz, libunibreak, libass and whisper.cpp under their own licences, as its build file
+  (upstream/auto-editor/ae.nimble) lists them with their sources.
+
+**claude-seo** (https://github.com/AgriciDaniel/claude-seo) v2.6.1, commit
+2e40a5fa6220fc846fcc56d666831fd1315bedc7.
+
+* MIT License, Copyright (c) 2026 agricidaniel. Its scripts and its seo-page skill are kept
+  unmodified in upstream/claude-seo.
+* Its scripts' packages are installed from PyPI by hash
+  (adapters/claude_seo_adapter/requirements.lock), under their own licences: requests,
+  trafilatura, htmldate, courlan, regex and tzdata (Apache-2.0); beautifulsoup4, urllib3,
+  charset-normalizer, pytz and tzlocal (MIT); lxml, lxml-html-clean, babel, dateparser, idna
+  and python-dateutil (BSD-3-Clause); jusText (BSD-2-Clause); certifi (MPL-2.0); tld
+  (MPL-1.1, GPL-2.0 or LGPL-2.1-or-later, used under MPL-1.1).
+
+**AIDE ML** (https://github.com/WecoAI/aideml), v0.2.2, commit
+6568c8bc27af51fe90ac83cdc87eb59512e4f527. MIT License, Copyright Weco AI. Run unmodified;
+its source is fetched at install.
+
+
+## Project memory
+
+Project memory (`harness/memory/`) adds no third-party component: it is Haskap's own code on
+Python's built-in SQLite (public domain). No memory engine, embedding model or other model is
+installed for it. Graphiti, Mem0 and Cognee were evaluated and not adopted (ROADMAP.md, Project
+memory); if one is adopted later, it comes in as a catalog entry with its notices here.

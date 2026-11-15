@@ -76,9 +76,11 @@ def test_every_selectable_model_has_a_complete_record_on_each_connection_that_se
     for rid in cap.route_ids():
         r = cap.route(rid)
         # A router serves several families: its models carry theirs, it has none of its own.
+        # So does a local model's server, whose models are the person's (named in Settings,
+        # none recorded here): each one's family is read from its name.
         families = {model_family(ref) for ref in cap.models_on(rid)}
         assert r.billing in cap.BILLINGS and r.runtime, rid
-        assert r.family or len(families) > 1, rid
+        assert r.family or len(families) > 1 or rid == "local", rid
         assert set(r.modes) == set(cap.MODES), rid
         assert all(v == cap.ELIGIBLE or v.endswith(".") for v in r.modes.values()), rid
         assert r.compaction.threshold in cap.THRESHOLDS and r.compaction.native, rid

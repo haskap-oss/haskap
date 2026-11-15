@@ -1,0 +1,88 @@
+# adapters/markdownlint_cli2_adapter/manifest.yaml
+# Purpose: markdownlint-cli2 ("Check my Markdown"): David Anson's Markdown linter, its npm
+#   release run unmodified on the pinned Node as a no-model check whose findings are SARIF.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_code_quality_entries.py.
+schema: 1
+id: markdownlint-cli2
+name: markdownlint-cli2
+summary: >-
+  A Markdown linter: it checks every Markdown file of the working copy against markdownlint's
+  rules (headings, lists, links, code blocks, spacing, line length and more) and reports each
+  place a rule is broken.
+outcome: Check my Markdown
+kind: own-client
+upstream:
+  repo: https://github.com/DavidAnson/markdownlint-cli2
+  commit: c01a1853c19b175aee6a09f24e2ad9b748c485ad
+  tag: v0.24.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: David Anson
+source:
+  # What its package is built from (its .mjs files, parsers, its default and SARIF
+  # formatters, schema and docs) and its licence; its tests and other formatters are left out.
+  path: upstream/markdownlint-cli2
+install:
+  # markdownlint-cli2 0.24.1 and markdownlint-cli2-formatter-sarif 0.0.5 from the npm
+  # registry with their whole dependency tree, exactly as package-lock.json pins it (made by
+  # the pinned npm with `npm install --package-lock-only --ignore-scripts --omit=optional`):
+  # npm ci checks each package against its sha512 integrity and runs no install script.
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    # Node 24.21.0, the build config/toolchains.yaml pins and the other Node entries use: its
+    # program and licence only, in the installation, which is all its jail reads.
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+entry_points:
+  - id: lint
+    summary: Checks every Markdown file of the working copy against markdownlint's rules.
+    argv: [node, node_modules/markdownlint-cli2/markdownlint-cli2-bin.mjs]
+    outputs:
+      # SARIF 2.1.0, by its own SARIF formatter (checked by the runner).
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  # Its pinned Node is a Linux x86-64 build, so it runs only there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads a copy of the working copy's Markdown and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_code_quality_entries.py]

@@ -6,7 +6,7 @@
 #   hidden).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Each test builds its own adapters/ and oss/ folders in a temporary directory.
+# Each test builds its own adapters/ and upstream/ folders in a temporary directory.
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ BASE = {
     "kind": "own-client",
     "upstream": {"repo": "https://github.com/example/echo", "commit": COMMIT,
                  "tag": "v1.0.0", "licence": "MIT"},
-    "source": {"path": "oss/echo-agent"},
+    "source": {"path": "upstream/echo-agent"},
     "install": {"method": "pip-venv", "lockfile": "requirements.lock", "python": "3.12"},
     "entry_points": [{"id": "run", "argv": ["echo-agent"],
                       "inputs": [{"name": "task", "kind": "task"}],
@@ -103,12 +103,12 @@ def test_output_kinds_must_exist():
 
 def test_search_setting_and_its_control_must_agree():
     with pytest.raises(ValueError, match="search_cap"):
-        manifest.EntryManifest.model_validate(_m(network={"search": "haskap-gate"}))
+        manifest.EntryManifest.model_validate(_m(network={"search": "haskap"}))
 
 
 def test_source_must_be_its_own_oss_folder():
-    with pytest.raises(ValueError, match="oss/echo-agent"):
-        manifest.EntryManifest.model_validate(_m(source={"path": "oss/other"}))
+    with pytest.raises(ValueError, match="upstream/echo-agent"):
+        manifest.EntryManifest.model_validate(_m(source={"path": "upstream/other"}))
     with pytest.raises(ValueError):
         manifest.EntryManifest.model_validate(_m(source={"path": "../outside"}))
 
@@ -123,6 +123,11 @@ def test_an_entry_point_starts_one_way():
     data["entry_points"][0]["shim"] = "shim/run.py"
     with pytest.raises(ValueError, match="exactly one of argv or shim"):
         manifest.EntryManifest.model_validate(data)
+    # A skill pack's third way (uses: its host's entry point) is still only one way.
+    data = _m()
+    data["entry_points"][0]["uses"] = "change"
+    with pytest.raises(ValueError, match="exactly one of argv or shim"):
+        manifest.EntryManifest.model_validate(data)
 
 
 def _checkout(tmp_path, data=None, listed=("echo-agent",)):
@@ -131,7 +136,7 @@ def _checkout(tmp_path, data=None, listed=("echo-agent",)):
     (adapters / "echo_agent_adapter").mkdir(parents=True)
     (adapters / "index.yaml").write_text(yaml.safe_dump({"entries": list(listed)}))
     (adapters / "echo_agent_adapter" / "manifest.yaml").write_text(yaml.safe_dump(data))
-    src = tmp_path / "oss" / "echo-agent"
+    src = tmp_path / "upstream" / "echo-agent"
     (src / "pkg").mkdir(parents=True)
     (src / "pkg" / "main.py").write_text("print('echo')\n")
     (src / "LICENSE").write_text("MIT\n")
@@ -181,9 +186,12 @@ def test_a_new_file_or_a_mode_change_is_found_too(tmp_path):
 def test_support_matrix_names_every_missing_piece():
     m = manifest.EntryManifest.model_validate(_m())
     assert support.refusal(m, "api_key") == ""
-    assert "re-hosting" in support.refusal(m, "claude_sub")
+    # A local model is a connection Haskap has now (harness.providers.local_models).
+    assert support.refusal(m, "local") == ""
     assert "saved machine" in support.refusal(m, "api_key", "remote")
-    assert "not a connection Haskap has yet" in support.refusal(m, "local")
+    # A connection its manifest does not route is refused, named.
+    closed = manifest.EntryManifest.model_validate(_m(models__connections__local="unsupported"))
+    assert "does not work on a local model" in support.refusal(closed, "local")
     assert support.connection_of("chatgpt") == "chatgpt_sub"
     assert support.connection_of("anthropic") == "api_key"
     assert not support.fully_supported(m)
@@ -192,13 +200,21 @@ def test_support_matrix_names_every_missing_piece():
     assert all(set(row) == set(support.COMPUTE) for row in grid.values())
 
 
-def test_support_reports_a_sandbox_need_that_is_not_built():
+# A need this computer cannot give is refused with what is missing; one it can give is
+# supported. Asked of a stand-in for this computer, so the result does not depend on
+# whether Xvfb happens to be installed here.
+def test_support_reports_a_sandbox_need_this_computer_cannot_give(monkeypatch):
+    from harness.runtime import display
+
     m = manifest.EntryManifest.model_validate(_m(sandbox={"needs": ["display"]}))
-    assert "virtual display" in support.refusal(m, "api_key")
+    monkeypatch.setattr(display, "problem", lambda: "needs Xvfb, which is not installed")
+    assert "Xvfb" in support.refusal(m, "api_key")
+    monkeypatch.setattr(display, "problem", lambda: "")
+    assert support.refusal(m, "api_key") == ""
 
 
 def test_the_checkout_index_loads():
     # The real adapters/index.yaml: every listed entry loads and its upstream copy is
-    # unchanged (the tree hash of each oss/<id>).
+    # unchanged (the tree hash of each upstream/<id>).
     for e in registry.entries(registry.root()).values():
         assert e.source_refusal() == "", e.id

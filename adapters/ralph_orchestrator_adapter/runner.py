@@ -1,0 +1,417 @@
+# adapters/ralph_orchestrator_adapter/runner.py
+# Purpose: How Haskap starts Ralph Orchestrator (unmodified, its project's own pinned release
+#   build) for "Review this change", and reads how it ended. Everything Ralph does is set
+#   through its documented configuration (docs/guide/configuration.md, backends.md): a hat
+#   collection of several reviewer hats, each reviewing the change on its own from a lens of
+#   its own and handing off through `ralph emit`, then a coordinator hat that weighs their
+#   verdicts into one report and verdict. Each hat names its backend ("claude" or "codex",
+#   its documented per-hat backend with arguments), which Ralph runs by name from PATH:
+#   Haskap's pinned Claude Code or Codex, through the wrappers that give each the controls
+#   its own adapter gives it (adapters/_shared/host_agents.py). Ralph's own Claude flags
+#   name settings sources (user, project, local), a list of disallowed tools and
+#   --dangerously-skip-permissions; the wrapper drops those, so Claude Code's adapter's own
+#   (no settings files; web search, web fetch and sub-agents off) are the ones that hold. The
+#   hat's arguments give only the per-run model and turn limit.
+#   Ralph's memories, tasks, skills, lifecycle hooks, parallel loops and preflight are off,
+#   and its update check (its only call home) is turned off by its documented variable; its
+#   jail has no way out but the run's anyway.
+#   On a run with a second connection (ctx.more; its manifest's models.max_connections),
+#   the reviewers come from two model families: each connection's agent is the one that
+#   serves it (host_agents.choose: the Claude plan's Claude Code, the ChatGPT plan's Codex),
+#   made ready by its own adapter on that connection's own grant, both wrappers on the same
+#   PATH; the coordinator and the first reviewer run on the run's own connection, the second
+#   reviewer on the second's. Two connections served by the same agent are refused. Then
+#   each agent runs in a jail of its own (harness.entries.agent_jails), with only its own
+#   connection's grant and way out, the change and the working copy read-only and the review
+#   folder; Ralph's own jail holds neither grant and has no way out, and its "claude" and
+#   "codex" only ask Haskap to start the agent there.
+#   The program is shim/haskap_ralph_review.py, which gives the reviewers the change (the
+#   diff given, else the working copy's), starts `ralph run` and checks what it left.
+#   "Build in milestones" (the build entry point) runs Ralph's own built-in code-assist hats,
+#   unmodified (-H builtin:code-assist: a Planner, a test-first Builder, a Fresh-Eyes Critic
+#   and a Finalizer over a task queue of milestones), every hat on the one connection's
+#   agent, in the working copy (writable), by shim/haskap_ralph_build.py.
+# Used by: harness.entries.run (loaded from this file as RUNNER).
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from collections import namedtuple
+from collections.abc import Sequence
+from pathlib import Path
+
+from adapters._shared import host_agents
+from harness.entries.contract import LaunchPlan, Outcome
+
+HERE = Path(__file__).resolve().parent
+SHIM = HERE / "shim" / "haskap_ralph_review.py"
+# The lenses of the reviewers, in the order they review: (hat id, name, what it looks for).
+LENSES = (
+    ("correctness", "Correctness reviewer",
+     ("correctness and regressions: does the change do what the task asks, and could it "
+      "break what worked before (edge cases, error handling, callers, tests)?")),
+    ("safety", "Safety reviewer",
+     ("security and robustness: unsafe input handling, injection, secrets, permissions, "
+      "data loss, resource use, and failure modes")),
+)
+# The most model requests one reviewer's or the coordinator's turn of Claude Code may make.
+MAX_TURNS = 40
+# Iterations beyond one per hat Ralph may take (a hat that forgot to publish, retried).
+SLACK = 2
+# Seconds without output before Ralph stops an agent (its adapters' inactivity timeout).
+INACTIVITY = 900
+# The event that ends the loop, published by the coordinator.
+COMPLETE = "review.complete"
+
+
+# One hat of the review loop: its id, name and lens (none for the coordinator), and the
+# host agent, model and connection kind it runs on. (A named tuple: Haskap loads this file
+# as a module of its own name, which a dataclass cannot be defined in.)
+Hat = namedtuple("Hat", "id title lens host model connection", defaults=("",))
+
+
+# Returns: The reviewers (one per lens, given the hosts in turn) and the coordinator (on the
+#   first host), from ``hosts``: (host agent, model[, connection kind]), in order of
+#   preference.
+def assign(hosts: Sequence[tuple[str, ...]]) -> tuple[list[Hat], Hat]:
+    if not hosts:
+        raise ValueError("no host agent to review with")
+    reviewers = [Hat(i, title, lens, *hosts[n % len(hosts)])
+                 for n, (i, title, lens) in enumerate(LENSES)]
+    return reviewers, Hat("coordinator", "Review coordinator", "", *hosts[0])
+
+
+# Returns: Ralph's per-hat backend for ``hat``: its backend by name and the per-run arguments
+#   Ralph adds after its own (its model; for Claude Code, a turn limit). Everything else of
+#   Claude Code's or Codex's controls is its wrapper's, which drops any of Ralph's own flags
+#   that would replace one (adapters/_shared/host_agents.py, _OVERRIDES).
+def backend(hat: Hat) -> dict:
+    if hat.host == "claude-code":
+        return {"type": "claude", "args": ["--model", hat.model, "--max-turns", str(MAX_TURNS)]}
+    if hat.host == "codex":
+        return {"type": "codex", "args": ["-m", hat.model]}
+    raise ValueError(f"no Ralph backend for {hat.host!r}")
+
+
+# Returns: The reviewer hat's instructions.
+def _review_text(hat: Hat, topic: str) -> str:
+    return f"""## {hat.title.upper()}
+
+You are one of several reviewers of one change, each reviewing it on their own. Your lens:
+{hat.lens}.
+
+1. Read the change in `change.diff` (described in the objective). Its paths are relative to
+   the working copy in `working-copy/`, which is read-only: read any of it you need.
+2. Do not change the working copy or any file outside `.ralph/review/`, and do not read the
+   other reviewers' files there: your review must be your own.
+3. Write your findings to `.ralph/review/{hat.id}.md`: for each, its severity (critical,
+   major or minor), where (file:line), what is wrong, and a concrete fix; then your verdict
+   and why.
+4. Write the same as JSON to `.ralph/review/{hat.id}.json`:
+   {{"verdict": "accept|revise|reject", "findings": [{{"severity": "critical|major|minor",
+   "file": "path", "line": 12, "summary": "what is wrong, and the fix"}}]}}
+   accept: nothing must change first. revise: problems that must be fixed first.
+   reject: the change is wrong or harmful and should not be built on.
+5. Publish: ralph emit "{topic}" "written"
+"""
+
+
+# Returns: The coordinator hat's instructions, naming each reviewer.
+def _coordinate_text(reviewers: Sequence[Hat]) -> str:
+    names = "\n".join(f"- `{r.id}` ({r.lens.split(':')[0]}; {r.host}, {r.model}): "
+                      f"`.ralph/review/{r.id}.json` and `.ralph/review/{r.id}.md`"
+                      for r in reviewers)
+    return f"""## REVIEW COORDINATOR
+
+Several reviewers have each reviewed the change in `change.diff` on their own:
+{names}
+
+Weigh their verdicts into one. Read every reviewer's files; where they disagree, or a finding
+looks doubtful, check it against the change and the working copy (`working-copy/`, read-only).
+- Keep a finding unless the change shows it is wrong; say why you drop one.
+- Merge findings that are the same, naming every reviewer that raised it.
+- The verdict: reject if a reviewer's reject stands; else revise if a critical or major
+  finding stands; else accept. A reviewer with no files counts as missing, not as accepting.
+
+Write `.ralph/review/report.md`: the verdict, a short summary, the findings by severity
+(each with file:line and its reviewers), where the reviewers disagreed and how you decided,
+and the reviewers.
+Write `.ralph/review/verdict.json`:
+{{"verdict": "accept|revise|reject", "summary": "two or three sentences",
+"findings": [{{"severity": "critical|major|minor", "file": "path", "line": 12,
+"summary": "what is wrong, and the fix", "reviewers": ["{reviewers[0].id}"]}}]}}
+Then publish: ralph emit "{COMPLETE}" "verdict: <your verdict>"
+"""
+
+
+# Returns: Ralph's configuration for the review loop: reviewers in turn, each triggered by
+#   the one before, then the coordinator; ``runtime`` its time limit in seconds.
+def config(reviewers: Sequence[Hat], coordinator: Hat, runtime: int) -> dict:
+    hats: dict[str, dict] = {}
+    trigger = "review.start"
+    for r in reviewers:
+        done = f"review.{r.id}.done"
+        hats[f"reviewer_{r.id}"] = {
+            "name": r.title, "description": f"Reviews the change for {r.lens.split(':')[0]}.",
+            "triggers": [trigger], "publishes": [done], "default_publishes": done,
+            "max_activations": 1, "backend": backend(r),
+            "instructions": _review_text(r, done)}
+        trigger = done
+    hats["coordinator"] = {
+        "name": coordinator.title,
+        "description": "Weighs the reviewers' verdicts into one report and verdict.",
+        "triggers": [trigger], "publishes": [COMPLETE], "max_activations": 2,
+        "backend": backend(coordinator), "instructions": _coordinate_text(reviewers)}
+    own = backend(coordinator)
+    return {
+        "event_loop": {"prompt_file": "PROMPT.md", "completion_promise": COMPLETE,
+                       "starting_event": "review.start",
+                       "max_iterations": len(reviewers) + 1 + SLACK,
+                       "max_runtime_seconds": runtime, "idle_timeout_secs": INACTIVITY},
+        # Its own fallback hat (for an event no hat claims) runs on the coordinator's agent
+        # with the same per-run arguments.
+        "cli": {"backend": own["type"], "args": own["args"]},
+        "adapters": {"default": {"timeout": INACTIVITY}},
+        "core": {"scratchpad": {"enabled": False}, "guardrails": [
+            ("This is a read-only review: never change the working copy, and write only "
+             "under .ralph/review/."),
+            ("Every finding names its evidence: a file:line of the change or the working "
+             "copy, or a command's output.")]},
+        "memories": {"enabled": False},
+        "tasks": {"enabled": False},
+        "skills": {"enabled": False},
+        "hooks": {"enabled": False},
+        "features": {"parallel": False, "auto_merge": False, "preflight": {"enabled": False}},
+        "hats": hats,
+    }
+
+
+# Returns: The plan the review program reads: each reviewer and the coordinator.
+def plan_of(reviewers: Sequence[Hat], coordinator: Hat) -> dict:
+    return {"reviewers": [r._asdict() for r in reviewers],
+            "coordinator": coordinator._asdict()}
+
+
+# The build: the most iterations of Ralph's loop (each one hat's turn), unless the task's
+# first line says fewer ("iterations: N", 1 to BUILD_MAX_ITERATIONS).
+BUILD_ITERATIONS = 12
+BUILD_MAX_ITERATIONS = 40
+BUILD_SHIM = HERE / "shim" / "haskap_ralph_build.py"
+
+
+# Returns: (the task without its settings line, the iterations it asks for).
+# Errors: ValueError for an iterations line out of range.
+def build_settings(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    first = lines[0].strip().lower() if lines else ""
+    if first.startswith("iterations:"):
+        try:
+            n = int(first.split(":", 1)[1])
+        except ValueError:
+            raise ValueError("the task's iterations line must give a number") from None
+        if not 1 <= n <= BUILD_MAX_ITERATIONS:
+            raise ValueError(f"iterations must be between 1 and {BUILD_MAX_ITERATIONS}")
+        return "\n".join(lines[1:]).strip(), n
+    return text.strip(), BUILD_ITERATIONS
+
+
+# Returns: Ralph's configuration for the build: its own code-assist hats come from its binary
+#   (-H builtin:code-assist, unmodified); this gives only the backend every hat runs on
+#   (``hat``'s: its model and turn limit), its task queue and memories (which those hats
+#   use), and everything else of its off (skills, lifecycle hooks, parallel loops, preflight).
+def build_config(hat: Hat, runtime: int) -> dict:
+    own = backend(hat)
+    return {
+        "event_loop": {"max_runtime_seconds": runtime, "idle_timeout_secs": INACTIVITY},
+        "cli": {"backend": own["type"], "args": own["args"]},
+        "adapters": {"default": {"timeout": INACTIVITY}},
+        "memories": {"enabled": True},
+        "tasks": {"enabled": True},
+        "skills": {"enabled": False},
+        "hooks": {"enabled": False},
+        "features": {"parallel": False, "auto_merge": False, "preflight": {"enabled": False}},
+    }
+
+
+class _Runner:
+
+    # Returns: The launch of the review or build program with the host agent that serves
+    #   this connection made ready, first on its PATH, and Ralph's configuration written.
+    # Errors: ValueError without a task, or when no host agent serves the connection.
+    def prepare(self, ctx):
+        if ctx.entry_point.id == "build":
+            return self._build(ctx)
+        from harness.entries import install
+
+        task = ctx.inputs.get("task")
+        if task is None:
+            raise ValueError("Ralph's review needs a task: what the change is for")
+        if not Path(task).read_text(encoding="utf-8").strip():
+            raise ValueError("the task is empty")
+        diff = ctx.inputs.get("diff")
+        if diff is not None and not Path(diff).exists():
+            raise ValueError(f"its diff {diff} does not exist")
+        # Each connection's agent, on its own connection, model and grant: the run's own
+        # first (the coordinator's), then a second connection's, if the run holds one.
+        offered = ctx.entry.manifest.agents
+        bin_dir = ctx.scratch / "bin"
+        review = ctx.scratch / "review"
+        # With two connections, each agent runs in a jail of its own holding only its own
+        # connection's grant and way out; Ralph's jail holds neither.
+        apart = bool(ctx.more)
+        hosts, agents = [], []
+        for c in (ctx, *(dataclasses.replace(ctx, connection=x.connection, model=x.model,
+                                             proxy_token=x.proxy_token, more=())
+                         for x in ctx.more)):
+            host = host_agents.choose(c, offered)
+            if any(h.host == host for h in hosts):
+                raise ValueError(
+                    f"both connections would run on {host}: a second connection must be one "
+                    "another of its agents serves (Claude Code on the Claude plan or an "
+                    "Anthropic key; Codex on the ChatGPT plan or an OpenAI key)")
+            # Ralph starts its agents in the review folder.
+            hosts.append(host_agents.prepare(
+                c, host, bin_dir, own_jail=apart,
+                **({"workdirs": (review,)} if host == "codex" else {})))
+            bare = c.model.split("/", 1)[1] if "/" in c.model else c.model
+            agents.append((host, bare, c.connection))
+        reviewers, coordinator = assign(agents)
+        runtime = max(60, ctx.entry_point.timeout_s - 120)
+        cfg = ctx.scratch / "ralph.yml"
+        # JSON is YAML: Ralph reads it as its configuration, the program as its plan.
+        cfg.write_text(json.dumps(config(reviewers, coordinator, runtime), indent=2),
+                       encoding="utf-8")
+        plan = ctx.scratch / "review-plan.json"
+        plan.write_text(json.dumps(plan_of(reviewers, coordinator), indent=2),
+                        encoding="utf-8")
+        program = install.program(ctx.entry, ctx.install_dir)
+        argv = ["/usr/bin/python3", "-I", str(SHIM), "--ralph", str(program),
+                "--config", str(cfg), "--plan", str(plan), "--task", str(task),
+                "--workspace", str(ctx.workspace), "--review", str(ctx.scratch / "review"),
+                "--out", str(ctx.outputs_dir), "--record", str(ctx.scratch / "review.json"),
+                "--timeout", str(runtime + 60)]
+        if diff is not None:
+            argv += ["--diff", str(diff)]
+        shared = HERE.parent / "_shared" / "injail"
+        env = {
+            "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            "TERM": "dumb", "NO_COLOR": "1",
+            "PATH": f"{bin_dir}:{program.parent}:/usr/bin:/bin",
+            # Its documented switch for its update check (its only call home).
+            "RALPH_NO_UPDATE_CHECK": "1",
+            **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+        }
+        (ctx.scratch / "home").mkdir(parents=True, exist_ok=True)
+        review.mkdir(parents=True, exist_ok=True)
+        # The working copy stays read-only, whatever its agents' own adapters would write.
+        keep_out = (ctx.workspace, ctx.outputs_dir)
+        shared_ro = (Path(task), *((Path(diff),) if diff is not None else ()), ctx.workspace)
+        inside = () if apart else hosts
+        ro = [*shared_ro, ctx.install_dir, HERE / "shim", shared,
+              *(p for h in inside for p in h.ro)]
+        rw = [ctx.outputs_dir, ctx.scratch,
+              *(p for h in inside for p in h.rw if p not in keep_out)]
+        # Each agent's own jail: its adapter's places, the change and the working copy
+        # read-only, and the review folder it works in (shared with Ralph and the other
+        # reviewer, as Ralph's hats hand off there).
+        jails = tuple(host_agents.agent_jail(h, conn, ro=shared_ro, rw=(review,),
+                                             keep_out=keep_out, starts=(review,))
+                      for h, (_host, _m, conn) in zip(hosts, agents)) if apart else ()
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch,
+                          ro=tuple(dict.fromkeys(ro)), rw=tuple(dict.fromkeys(rw)),
+                          hidden=tuple(dict.fromkeys(p for h in inside for p in h.hidden)),
+                          # Its agents' wrappers (or relays) are read-only to it and to them.
+                          sealed=tuple(dict.fromkeys((*(p for h in inside for p in h.sealed),
+                                                      bin_dir))),
+                          agents=({conn: host for host, _m, conn in agents}
+                                  if len(agents) > 1 else {}),
+                          agent_jails=jails)
+
+    # Returns: The launch of the build program: Ralph's own code-assist hats in the working
+    #   copy (writable), every hat on the agent that serves this connection, through its
+    #   wrapper with its own adapter's controls, in Ralph's jail.
+    # Errors: ValueError without a task, with a second connection (its hats name no backend
+    #   of their own), or when no host agent serves the connection.
+    def _build(self, ctx):
+        from harness.entries import install
+
+        task = ctx.inputs.get("task")
+        if task is None:
+            raise ValueError("Ralph's build needs a task: what to build")
+        text, iterations = build_settings(Path(task).read_text(encoding="utf-8"))
+        if not text:
+            raise ValueError("the task is empty")
+        if ctx.more:
+            raise ValueError("Ralph's build hats run on one connection: its own code-assist "
+                             "collection gives no hat a backend of its own")
+        bin_dir = ctx.scratch / "bin"
+        host = host_agents.choose(ctx, ctx.entry.manifest.agents)
+        hosted = host_agents.prepare(ctx, host, bin_dir)
+        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        hat = Hat("build", "Build hats", "", host, bare, ctx.connection)
+        runtime = max(60, ctx.entry_point.timeout_s - 120)
+        cfg = ctx.scratch / "ralph.yml"
+        cfg.write_text(json.dumps(build_config(hat, runtime), indent=2), encoding="utf-8")
+        given = ctx.scratch / "build-task.md"
+        given.write_text(text + "\n", encoding="utf-8")
+        program = install.program(ctx.entry, ctx.install_dir)
+        argv = ["/usr/bin/python3", "-I", str(BUILD_SHIM), "--ralph", str(program),
+                "--config", str(cfg), "--task", str(given), "--workspace", str(ctx.workspace),
+                "--state", str(ctx.scratch / "ralph-state"), "--out", str(ctx.outputs_dir),
+                "--record", str(ctx.scratch / "build.json"),
+                "--max-iterations", str(iterations), "--timeout", str(runtime + 60)]
+        env = {
+            "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            "TERM": "dumb", "NO_COLOR": "1",
+            "PATH": f"{bin_dir}:{program.parent}:/usr/bin:/bin",
+            "RALPH_NO_UPDATE_CHECK": "1",
+            **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
+        }
+        (ctx.scratch / "home").mkdir(parents=True, exist_ok=True)
+        ro = [ctx.install_dir, HERE / "shim", HERE.parent / "_shared" / "injail", *hosted.ro]
+        rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch, *hosted.rw]
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch,
+                          ro=tuple(dict.fromkeys(p for p in ro if p not in rw)),
+                          rw=tuple(dict.fromkeys(rw)), hidden=tuple(hosted.hidden),
+                          # Its agent's wrapper is read-only to it and to its sessions.
+                          sealed=(*hosted.sealed, bin_dir))
+
+    # Returns: Completed with the coordinated verdict when the loop left a valid one; failed
+    #   with what the program found otherwise (the loop's stop reason, a missing verdict).
+    #   For the build: completed when Ralph's loop ended on its completion (its exit 0).
+    def interpret(self, ctx, returncode, outputs, problems):
+        if ctx.entry_point.id == "build":
+            record = _record(ctx.scratch / "build.json")
+            its = record.get("iterations") or []
+            if returncode == 0 and not problems:
+                return Outcome(status="completed", outputs=outputs, detail=(
+                    f"Ralph's build hats finished the request in {len(its)} iterations."))
+            why = record.get("why") or f"it exited with status {returncode}"
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"Ralph's build: {why}.")
+        record = _record(ctx.scratch / "review.json")
+        verdict = _record(ctx.outputs_dir / "verdict.json")
+        if returncode == 0 and not problems and verdict.get("verdict"):
+            revs = verdict.get("reviewers") or []
+            on = ", ".join(sorted({f"{r.get('agent')} on {r.get('model')}" for r in revs})) \
+                or "?"
+            return Outcome(status="completed", outputs=outputs, detail=(
+                f"Ralph's review loop: {verdict['verdict']} with "
+                f"{len(verdict.get('findings') or [])} findings, coordinated from "
+                f"{len(revs)} reviewers ({on})."))
+        why = record.get("why") or f"it exited with status {returncode}"
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"Ralph's review loop: {why}.")
+
+
+# Returns: The JSON object at ``path``, or {}.
+def _record(path: Path) -> dict:
+    try:
+        got = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+RUNNER = _Runner()

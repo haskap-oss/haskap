@@ -1,0 +1,114 @@
+# adapters/aide_adapter/manifest.yaml
+# AIDE (AIDE ML): an agent that writes, runs and improves machine-learning code for a task
+# and its data, by a tree search over whole scripts, keeping the best by its validation
+# metric.
+schema: 1
+id: aide
+name: AIDE
+summary: >-
+  Weco AI's machine-learning engineering agent: given data and a goal with its metric, it
+  drafts a solution script, runs it, has its model review the output, then debugs or
+  improves the best one step by step, and keeps the best solution, its journal of every
+  attempt and a report.
+outcome: Build a model for my data
+kind: own-client
+upstream:
+  repo: https://github.com/WecoAI/aideml
+  commit: 6568c8bc27af51fe90ac83cdc87eb59512e4f527
+  tag: v0.2.2
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Weco AI
+source:
+  path: upstream/aide
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Run from the read-only upstream copy (its `aide` command, aide.run:run, by the
+  # adapter's shim); nothing is built. Its declared environment (torch, datasets==2.1.0,
+  # bayespy and about 70 more) is trimmed to what it imports and a CPU-only tabular and
+  # time-series set its scripts may use (requirements.in says what and why): 72 wheels,
+  # every one hash-pinned, no torch; about 140 MB to download, 455 MB installed.
+  source_use: path
+entry_points:
+  - id: experiment
+    summary: >-
+      Writes, runs and improves solution scripts for the task on the data, and keeps the
+      best: best_solution.py in the workspace, its report and its journal.
+    argv: [python, -m, haskap_aide_run]
+    inputs:
+      # What to model and how it is scored (its desc_file), optionally after settings
+      # lines: steps: (improvement steps, default 20), drafts: (first drafts, default 5),
+      # timeout: (seconds each script may run, default 600).
+      - {name: task, kind: task}
+      # A folder of data (CSV, JSON, archives it unpacks); without it, the files in its
+      # workspace.
+      - {name: data, kind: files, required: false}
+    outputs:
+      # Its best solution, put into the workspace as best_solution.py.
+      - {name: solution, kind: files}
+      # Its own report of the attempts and findings, written by its model (report.md); on
+      # a Claude model only (on its OpenAI-compatible client v0.2.2 cannot ask for it: it
+      # sends Chat Completions a Responses API parameter, max_output_tokens).
+      - {name: report, kind: report, glob: "*/report.md", required: false}
+      # Its journal: every attempt's plan, code, output, review and metric (journal.json).
+      - {name: journal, kind: data, glob: "*/journal.json"}
+    timeout_s: 14400
+models:
+  # Its OpenAI client speaks Chat Completions at OPENAI_BASE_URL; a Claude model goes
+  # through its Anthropic client (Messages) at ANTHROPIC_BASE_URL instead; both are the
+  # proxy. A model whose name it would send to OpenAI's or Google's own address (the
+  # ChatGPT plan's, an OpenAI key's) it is given under a name of Haskap's that keeps it on
+  # its OpenAI-compatible client, and the proxy reads that name back as the run's model.
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # It writes its best solution into the workspace; its data is copied into its own
+  # workspace in the run's scratch, where its scripts run.
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # The scripts its model writes run inside its own process (a forked child exec()s each
+  # one), so no hook can check a script before it runs: the scripts themselves run
+  # unchecked inside the sandbox. Every program a script (or AIDE) starts is checked at the
+  # kernel before it runs, and refused ones fail with "Operation not permitted"; the jail
+  # has no network, and its model is reached only through Haskap's proxy.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Runs the Python its model writes, unchecked inside the sandbox (AIDE exec()s each script in its own process, so no check sees a script before it runs); every program a script starts is checked at the kernel first."
+    - Its jail has no network of its own; its model is reached only through Haskap's proxy, on the run's grant and limits.
+    - It reads only the data it is given (copied into its scratch) and writes only its outputs, its scratch and best_solution.py in the workspace.
+tests:
+  offline: [tests/entries/test_aide_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: experiment, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: a tiny task, 2026-11-14"}
+  - {entry_point: experiment, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

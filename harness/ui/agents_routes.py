@@ -1,0 +1,576 @@
+# harness/ui/agents_routes.py
+# Purpose: The API of the new Task Planner, the Designer and the group chat around a planner
+#   conversation (harness.haskap_agents), offered beside today's Task Planner: listing and
+#   starting conversations, posting in the chat box (/invite, /dismiss, @mentions or the
+#   planner), answering a question, inviting and dismissing guests, designing a workflow from a
+#   planner's task, downloading the Designer's workflow, and a turn's stop: Retry, Approve the
+#   larger budget, and Stop on a running turn.
+# Used by: harness.ui.server (Handler.do_GET and _do_post hand these paths here, after the
+#   owner's session and the same-site rule were checked); harness/ui/page/new_planner.js and the
+#   conversation box (index.html: a new conversation's request goes to the Task Planner here).
+#
+# A turn can take up to 15 minutes, so every call that runs one is started in a worker thread
+# and answered at once (202): starting a conversation gives a job to follow until its id is
+# known; anything else is followed by reading the conversation, whose "speaking" says a turn is
+# running and "error" says why the last one this window ran failed. One turn at a time per
+# conversation (harness.haskap_agents' own lock; a second is 409). Errors: AgentError 400 (404
+# for a conversation that does not exist), Busy 409, HostUnavailable 400. Every write is made by
+# harness.haskap_agents; this module writes no file.
+#
+# GET  /api/agents                          conversations, connections, guests
+# POST /api/agents/planner {request, connection, spoken, request_id, attachments,
+#                           acknowledge_partial, workflow, from_session, edit_of}
+#                                           start (202 {job, id}: the conversation is made at
+#                                           once, its first turn runs in the background); the
+#                                           files attached (checked as the earlier planner
+#                                           checked them), one of the person's workflows as its
+#                                           starting point, or an earlier conversation it
+#                                           continues (a later message there goes to the same
+#                                           Task Planner conversation: 202 {job, id, said}); an
+#                                           edit of one of its messages (edit_of) continues it
+#                                           anew from before that message
+# GET  /api/agents/conversations            the sidebar's list: planner conversations
+# GET  /api/agents/c/<id>/plan, POST /api/agents/c/<id>/start    a plan's start form, and its
+#                                           run on the LangGraph host (harness.ui.plan_runs)
+# POST /api/agents/designer {request, connection, planner}       start (202 {job})
+# GET  /api/agents/job/<job>                {state: running|done|failed, id, error}
+# GET  /api/agents/c/<id>                   the view (+ roster for a planner, + error, + the
+#                                           plan's limit now when its stop is a plan_limit)
+# POST /api/agents/c/<id>/say {text, spoken, attachments, acknowledge_partial}
+#                                           chat box (202); files go to the planner, checked
+#                                           as a first message's are
+# POST /api/agents/c/<id>/answer {choice, note}                  answer the question (202)
+# POST /api/agents/c/<id>/invite {guest, connection}             invite a guest (200 view)
+# POST /api/agents/c/<id>/dismiss {guest}                        dismiss a guest (200 view)
+# POST /api/agents/c/<id>/retry                                  retry the stopped turn (202)
+# POST /api/agents/c/<id>/approve-more                           the larger request budget,
+#                                           then the stopped turn retried (202)
+# POST /api/agents/c/<id>/stop              stop the running turn (202; 409 when none runs)
+# POST /api/agents/c/<id>/retry-guest {card}                     ask a guest again whose card
+#                                           says it could not answer (202); nothing is sent
+#                                           while its plan's recorded limit stands
+# GET  /api/agents/c/<id>/workflow          the Designer's haskap-host/1 workflow, to save
+# GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
+#                                           (harness.ui.memory_routes)
+
+from __future__ import annotations
+
+import re
+import secrets
+import threading
+import time
+
+_ID = re.compile(r"^(planner|designer)-[0-9a-f]{16}$")
+_JOB = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+# Jobs that start a conversation: job -> {"state", "id", "error", "at"}; the last error of a
+# background turn, by conversation id.
+_JOBS: dict[str, dict] = {}
+_ERRORS: dict[str, str] = {}
+# Conversations whose turn was asked for and has not finished (it reads as speaking from the
+# moment it is accepted, so a page following it keeps reading until it ends); start requests
+# answered: id -> answer.
+_STARTING: set[str] = set()
+_STARTED: dict[str, dict] = {}
+_MU = threading.Lock()
+# How long a finished job is kept to be read.
+JOB_TTL = 3600.0
+
+
+# Returns: (status, answer) for an error a haskap_agents call raised.
+def _error(exc: Exception) -> tuple[int, dict]:
+    from harness.haskap_agents import conversation, hosting
+
+    if isinstance(exc, conversation.Busy):
+        return 409, {"error": str(exc), "kind": "busy"}
+    if isinstance(exc, hosting.HostUnavailable):
+        return 400, {"error": str(exc), "kind": "host_unavailable"}
+    if isinstance(exc, conversation.AgentError):
+        missing = "cannot be read" in str(exc) or "is not a" in str(exc)
+        return (404 if missing else 400), {"error": str(exc), "kind": "agent"}
+    raise exc
+
+
+# Returns: The module that owns conversation cid (planner or designer).
+def _mod(cid: str):
+    from harness.haskap_agents import designer, planner
+
+    return planner if cid.startswith("planner-") else designer
+
+
+# Runs fn in a worker thread; its failure is kept as cid's last error (or the job's).
+def _background(fn, *, cid: str = "", job: str = "") -> None:
+    def run() -> None:
+        try:
+            _run()
+        finally:
+            with _MU:
+                _STARTING.discard(cid)
+            if cid:
+                from harness.haskap_agents import conversation
+
+                conversation.drop_stop(cid)
+
+    def _run() -> None:
+        try:
+            out = fn()
+            if job:
+                with _MU:
+                    _JOBS[job].update(state="done", id=str((out or {}).get("id") or ""))
+        except Exception as exc:  # noqa: BLE001 - said on the page, never lost
+            from harness.haskap_agents import conversation
+
+            why = str(exc) if isinstance(exc, conversation.AgentError | RuntimeError) \
+                else f"{type(exc).__name__}: {exc}"
+            with _MU:
+                if job:
+                    _JOBS[job].update(state="failed", error=why[:2000])
+                if cid:
+                    _ERRORS[cid] = why[:2000]
+
+    if cid:
+        with _MU:
+            _ERRORS.pop(cid, None)
+            _STARTING.add(cid)
+    threading.Thread(target=run, name=f"agents-{cid or job}", daemon=True).start()
+
+
+# Starts a job for a call that makes a conversation (or runs the first turn of conversation
+# cid, whose failure is then also kept as its last error). Returns: (202, {"job"}).
+def _job(fn, cid: str = "") -> tuple[int, dict]:
+    job = secrets.token_urlsafe(18)
+    now = time.time()
+    with _MU:
+        for k in [k for k, v in _JOBS.items() if v["state"] != "running" and now - v["at"] > JOB_TTL]:
+            _JOBS.pop(k, None)
+        _JOBS[job] = {"state": "running", "id": "", "error": "", "at": now}
+    _background(fn, job=job, cid=cid)
+    return 202, {"job": job}
+
+
+# Returns: GET /api/agents: {"planner": [...], "designer": [...] (newest first), "connections"
+#   (model references usable now), "guests" ([{id, name, does}])}.
+def overview() -> dict:
+    from harness.haskap_agents import designer, groupchat, hosting, planner
+
+    return {"planner": planner.listing(), "designer": designer.listing(),
+            "connections": hosting.connected_refs(paid=True),
+            "guests": [{"id": g.id, "name": g.name, "does": g.does}
+                       for g in groupchat.GUESTS.values()]}
+
+
+# Returns: (status, the conversation's view with "roster" for a planner and "error" (the last
+#   background turn's failure, "" when none)).
+def view(cid: str) -> tuple[int, dict]:
+    from harness.haskap_agents import groupchat
+
+    try:
+        out = _mod(cid).get(cid)
+        if cid.startswith("planner-"):
+            out["roster"] = groupchat.roster(cid)
+            out["memory_state"] = memory_state(out)
+        from harness.haskap_agents import hosting
+
+        if (out.get("stop") or {}).get("kind") == "plan_limit":
+            # The limit as it stands now (a reset passed, a Try again allowed), for the page.
+            out["limit_now"] = hosting.limit_now(out.get("connection") or "")
+        for c in out.get("cards") or []:
+            if (c.get("stop") or {}).get("kind") == "plan_limit" and not c.get("retried"):
+                c["limit_now"] = hosting.limit_now(c.get("connection") or "")
+    except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+        return _error(exc)
+    with _MU:
+        out["error"] = _ERRORS.get(cid, "")
+        if cid in _STARTING:
+            out["speaking"] = True
+    return 200, out
+
+
+# Returns: Where project memory stands in planner conversation view ``v``: {"available" (it
+#   has a project with memory on), "on" (the person did not turn it off here), "given" (how
+#   many facts the planner was given), "project" (its name)}.
+def memory_state(v: dict) -> dict:
+    from harness.memory import settings as memory_settings
+
+    p = v.get("project") if isinstance(v.get("project"), dict) else {}
+    path = str(p.get("path") or "")
+    return {"available": bool(path) and memory_settings.is_on(path),
+            "on": v.get("memory") is not False, "given": len(v.get("memory_given") or []),
+            "project": str(p.get("name") or "")}
+
+
+# Returns: (files, workflow, continues, error) for a start request's body: what the new
+#   conversation starts from (planner.create's arguments, None for each not given), or
+#   error (status, answer) when it is refused; nothing is changed then.
+#   Files: checked as the earlier Task Planner checked them (UIState._sendable:
+#   attachments.check_sendable for the planner: none still being read or failed, a partly
+#   read one only once acknowledged, the per-message limits), given to the agent as reference
+#   material (attachments.for_agent, with its readers), copied read-only for its tools.
+#   An edit of a message of an earlier conversation ("edit_of" with "from_session") may keep the
+#   files that message was sent with (already that conversation's, so not checked or bound again).
+def start_from(state, body: dict):
+    from harness.documents import attachments
+
+    files = workflow = continues = None
+    ids = body.get("attachments") or []
+    ack = body.get("acknowledge_partial") or []
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) \
+            or not isinstance(ack, list):
+        return None, None, None, (400, {"error": "The attached files could not be read."})
+    sid = str(body.get("from_session") or "").strip()
+    edit_of = str(body.get("edit_of") or "").strip()
+    if ids:
+        if edit_of:
+            try:
+                recs = [attachments.load(state.tickets_root, i) for i in dict.fromkeys(ids)]
+            except attachments.AttachmentError as exc:
+                return None, None, None, (422, {"error": str(exc), "kind": "attachment"})
+            if any(r.get("session_id") != sid for r in recs):
+                return None, None, None, (422, {"error": "An edit keeps only the files its message "
+                                                         "was sent with.", "kind": "attachment"})
+            err = None
+        else:
+            recs, err = state._sendable(ids, ack)
+        if err is not None:
+            return None, None, None, err
+        root = state.tickets_root
+        order = [r["id"] for r in recs]
+        pictures = {r["id"]: n for n, r in
+                    enumerate([r for r in recs if r.get("kind") == "image"], 1)}
+
+        def copy(place):
+            attachments.view_folder(root, order, place)
+            attachments.view_pictures(root, list(pictures), place)
+
+        files = {"files": [{"id": r["id"], "name": r.get("name", ""), "kind": r.get("kind", ""),
+                            "path": attachments.view_path(r),
+                            "picture": "1" if r["id"] in pictures else ""} for r in recs],
+                 "text": attachments.for_agent(root, order, pictures=pictures, tools=True,
+                                               readers=attachments.readers_ready()),
+                 "copy": copy, "recs": recs}
+    wid = str(body.get("workflow") or "").strip()
+    if wid:
+        from harness.workflow import custom_workflows as cw
+
+        rec = cw.get(wid)
+        if rec is None or not rec.enabled:
+            return None, None, None, (409, {"error": "That workflow cannot be used: it was "
+                                                     "deleted or turned off.", "kind": "workflow"})
+        steps = []
+        for st in rec.stages:
+            if getattr(st, "type", "") == "agent":
+                what = str(getattr(st, "assignment", "") or "").strip()
+                steps.append(cw._step_word(st) + (f": {what}" if what else ""))
+            else:
+                steps.append(cw.line_of({"stages": [st.model_dump(mode="json")]}))
+        workflow = {"id": rec.id, "name": rec.name, "description": rec.description,
+                    "line": cw.line_of(rec), "steps": steps}
+    if sid:
+        continues = earlier_conversation(state, sid, before=edit_of)
+        if continues is None:
+            return None, None, None, (404, {"error": "That conversation could not be read, or "
+                                                     "it has no such message."})
+    return files, workflow, continues, None
+
+
+# Returns: An earlier Task Planner conversation (harness.decide.spec_session) as the new
+#   Task Planner continues it: {"session", "title", "transcript" (its request, what was said,
+#   and its ready task when it has one)}; None when it cannot be read. With ``before`` (the id
+#   of one of the person's messages, an edit of it), only what was said before that message,
+#   and no task; None when it has no such message.
+def earlier_conversation(state, sid: str, before: str = "") -> dict | None:
+    from harness.decide import spec_session
+    from harness.haskap_agents import conversation
+
+    try:
+        session = spec_session.load(state.tickets_root, sid)
+    except Exception:  # noqa: BLE001 - an unreadable conversation is not continued
+        return None
+    turns = list(session.turns)
+    if before:
+        at = next((i for i, t in enumerate(turns) if t.who == "human"
+                   and spec_session.message_id(t, i) == before), None)
+        if at is None:
+            return None
+        turns = turns[:at]
+    lines = ([f"[The person's request] {session.objective}"]
+             if session.objective and not (before and not turns) else [])
+    for t in turns:
+        if t.who not in ("human", "spec") or not str(t.text or "").strip():
+            continue
+        lines.append(f"[{'Person' if t.who == 'human' else 'Earlier Task Planner'}] {t.text}")
+    if before and not lines:
+        lines = ["(Nothing was said before the message the person edited.)"]
+    if session.ticket_path and not before:
+        from pathlib import Path
+
+        try:
+            task = Path(session.ticket_path).read_text(encoding="utf-8")[:8000]
+            lines.append("[The task it wrote]\n" + task)
+        except OSError:
+            pass
+    title = ""
+    try:
+        from harness.decide import conversations
+
+        title = str((conversations.get(state.tickets_root, sid) or {}).get("title") or "")
+    except Exception:  # noqa: BLE001 - the title is only words
+        title = ""
+    return {"session": sid, "title": title or session.objective[:120],
+            "transcript": "\n\n".join(lines)[-conversation.HANDOFF_CHARS:]}
+
+
+# Returns: GET /api/agents/conversations: {"planner": the Task Planner conversations, newest
+#   first (harness.haskap_agents.conversation.listing), each with "speaking" true also while
+#   its first turn is being started here}.
+def sidebar() -> dict:
+    from harness.haskap_agents import planner
+
+    rows = planner.listing()
+    with _MU:
+        starting = set(_STARTING)
+    for r in rows:
+        if r.get("id") in starting:
+            r["speaking"] = True
+    return {"planner": rows}
+
+
+# Returns: (409, busy) when a turn of cid is running now, else None.
+def _busy(cid: str):
+    status, v = view(cid)
+    if status != 200:
+        return status, v
+    if v.get("speaking"):
+        return 409, {"error": "Someone is speaking in this conversation; wait for them to finish.",
+                     "kind": "busy"}
+    return None
+
+
+# Answers the GETs this module owns. Returns: True when it answered.
+def get(handler, path: str, query: dict) -> bool:
+    from harness.ui import memory_routes, plan_runs
+
+    if plan_runs.get(handler, path, query) or memory_routes.get(handler, path, query):
+        return True
+    if path == "/api/agents":
+        handler._json(200, overview())
+        return True
+    if path == "/api/agents/conversations":
+        handler._json(200, sidebar())
+        return True
+    m = re.match(r"^/api/agents/job/([^/]+)$", path)
+    if m:
+        with _MU:
+            j = dict(_JOBS.get(m.group(1)) or {}) if _JOB.match(m.group(1)) else {}
+        handler._json(200 if j else 404, j or {"error": "no such job"})
+        return True
+    m = re.match(r"^/api/agents/c/([^/]+)(/workflow)?$", path)
+    if m:
+        cid = m.group(1)
+        if not _ID.match(cid):
+            handler._json(404, {"error": "no such conversation"})
+            return True
+        status, v = view(cid)
+        if not m.group(2) or status != 200:
+            handler._json(status, v)
+            return True
+        if not v.get("workflow"):
+            handler._json(404, {"error": "This conversation has no workflow yet."})
+            return True
+        import json
+
+        handler._download(json.dumps(v["workflow"], indent=1).encode(),
+                          f"{cid}-workflow.json", "application/json")
+        return True
+    return False
+
+
+# Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
+def post(handler, path: str, body: dict) -> bool:
+    from harness.haskap_agents import designer, groupchat, planner
+    from harness.ui import memory_routes, plan_runs
+
+    body = body if isinstance(body, dict) else {}
+    if plan_runs.post(handler, path, body) or memory_routes.post(handler, path, body):
+        return True
+    text = lambda k: str(body.get(k) or "").strip()  # one field as text
+    if path == "/api/agents/planner":
+        if not text("request") or not text("connection"):
+            handler._json(400, {"error": "Say what you want done, and choose a connection."})
+            return True
+        req, conn, spoken = text("request"), text("connection"), body.get("spoken") is True
+        rid = text("request_id")[:128]
+        with _MU:
+            again = _STARTED.get(rid) if rid else None
+        if again:
+            handler._json(202, {**again, "repeated": True})
+            return True
+        sid = text("from_session")
+        # An edit of an earlier message starts a new continuation from before it.
+        going = planner.continuation_of(sid) if sid and not text("edit_of") else ""
+        if going:
+            # The earlier conversation is already continued here: what the person says goes on
+            # in that same Task Planner conversation.
+            busy = _busy(going)
+            if busy is not None:
+                handler._json(*busy)
+                return True
+            status, out = _job(lambda: groupchat.post(going, req, spoken=spoken), cid=going)
+            out.update(id=going, said=True)
+            with _MU:
+                _JOBS[out["job"]]["id"] = going
+                if rid:
+                    _STARTED[rid] = dict(out)
+            handler._json(status, out)
+            return True
+        files, workflow, continues, err = start_from(handler.state, body)
+        if err is not None:
+            handler._json(*err)
+            return True
+        try:
+            from harness.ui import host_runs
+
+            project = host_runs._project(handler.state)
+            if project:
+                # What finished runs verified, read into the project's memory first.
+                from harness import memory
+
+                memory.sync(project["path"], host_runs.root_of(handler.state))
+            conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
+                                  continues=continues, project=project)
+        except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+            handler._json(*_error(exc))
+            return True
+        if files and not text("edit_of"):
+            from harness.documents import attachments
+
+            # Sent once: the files are this conversation's now.
+            attachments.bind(handler.state.tickets_root, files["recs"], conv.id,
+                             str(conv.doc["messages"][-1]["at"]))
+        with _MU:
+            _STARTING.add(conv.id)
+        status, out = _job(lambda: planner.first_turn(conv), cid=conv.id)
+        out["id"] = conv.id
+        with _MU:
+            if not _JOBS[out["job"]]["id"]:
+                _JOBS[out["job"]]["id"] = conv.id
+        if rid:
+            with _MU:
+                if len(_STARTED) > 512:
+                    _STARTED.clear()
+                _STARTED[rid] = dict(out)
+        handler._json(status, out)
+        return True
+    if path == "/api/agents/designer":
+        req, conn, src = text("request"), text("connection"), text("planner")
+        if src and not _ID.match(src):
+            handler._json(400, {"error": "That is not a Task Planner conversation."})
+            return True
+        if not conn and src:
+            status, v = view(src)
+            if status != 200:
+                handler._json(status, v)
+                return True
+            conn = v.get("connection") or ""
+        if not conn or not (req or src):
+            handler._json(400, {"error": "Say what you want composed, and choose a connection."})
+            return True
+        handler._json(*_job(lambda: designer.start(req, conn, planner=src)))
+        return True
+    m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
+                 r"retry-guest)$", path)
+    if not m:
+        return False
+    cid, action = m.groups()
+    if not _ID.match(cid):
+        handler._json(404, {"error": "no such conversation"})
+        return True
+    if action == "stop":
+        from harness.haskap_agents import conversation
+
+        status, v = view(cid)
+        if status != 200:
+            handler._json(status, v)
+            return True
+        with _MU:
+            starting = cid in _STARTING
+        if not conversation.request_stop(cid, starting=starting):
+            handler._json(409, {"error": "No turn is running in this conversation.",
+                                "kind": "not_running"})
+            return True
+        handler._json(202, {"stopping": True})
+        return True
+    busy = _busy(cid)
+    if busy is not None:
+        handler._json(*busy)
+        return True
+    is_planner = cid.startswith("planner-")
+    if action == "retry-guest":
+        card = text("card")
+        status, v = view(cid)
+        found = next((c for c in v.get("cards") or [] if c.get("id") == card), None)
+        if not is_planner or found is None or not found.get("failed") or found.get("retried"):
+            handler._json(400, {"error": "There is no guest's turn to retry here.",
+                                "kind": "agent"})
+            return True
+        _background(lambda: groupchat.retry(cid, card), cid=cid)
+        handler._json(202, {"accepted": True})
+        return True
+    if action in ("retry", "approve-more"):
+        status, v = view(cid)
+        stop = v.get("stop") or {}
+        if not stop.get("prompt") or (action == "approve-more" and stop.get("kind") not in (
+                "planning_requests", "planning_spend")):
+            handler._json(400, {"error": "There is no stopped turn to retry here." if
+                                action == "retry" else
+                                "This conversation is not paused at its model requests.",
+                                "kind": "agent"})
+            return True
+        mod = _mod(cid)
+        fn = mod.retry if action == "retry" else mod.approve_more
+        _background(lambda: fn(cid), cid=cid)
+        handler._json(202, {"accepted": True})
+        return True
+    if action == "say":
+        said, spoken = text("text"), body.get("spoken") is True
+        if not said:
+            handler._json(400, {"error": "Say something."})
+            return True
+        if is_planner:
+            files, _w, _c, err = start_from(handler.state, {
+                "attachments": body.get("attachments") or [],
+                "acknowledge_partial": body.get("acknowledge_partial") or []})
+            if err is not None:
+                handler._json(*err)
+                return True
+            if files:
+                from harness.documents import attachments
+
+                # Sent once: the files are this conversation's now.
+                attachments.bind(handler.state.tickets_root, files["recs"], cid, str(time.time()))
+            _background(lambda: groupchat.post(cid, said, spoken=spoken, files=files), cid=cid)
+        else:
+            _background(lambda: designer.say(cid, said), cid=cid)
+        handler._json(202, {"accepted": True})
+        return True
+    if not is_planner:
+        handler._json(400, {"error": "Only a Task Planner conversation has questions and guests."})
+        return True
+    if action == "answer":
+        choice = body.get("choice")
+        if not isinstance(choice, int) or isinstance(choice, bool):
+            handler._json(400, {"error": "Choose one of the options."})
+            return True
+        note = text("note")
+        _background(lambda: planner.answer(cid, choice, note), cid=cid)
+        handler._json(202, {"accepted": True})
+        return True
+    try:
+        if action == "invite":
+            groupchat.invite(cid, text("guest"), connection=text("connection"))
+        else:
+            groupchat.dismiss(cid, text("guest"))
+    except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
+        handler._json(*_error(exc))
+        return True
+    handler._json(*view(cid))
+    return True

@@ -1189,6 +1189,8 @@ ul.team-rows .auth{font-size:12.5px;color:var(--dim)} ul.team-rows .auth.block{c
 .help-subtoc{margin:4px 0 2px;gap:2px} .help-q.help-sub{margin-left:14px} .help-q.help-sub h3{font-size:15.5px}
 .help-links{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
 .pdetails-toggle{display:none}
+.media-fold{display:grid;gap:10px}.media-fold>summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-height:36px}
+.media-fold>summary h3{display:inline;margin:0;font-size:inherit}.media-fold>summary .dim{font-size:13px}
 @media (max-width:560px){.pdetails-toggle{display:inline-flex;align-items:center;min-height:36px;margin:4px 0}
   .proute:not(.open) > .pdetails{display:none}}
 .help-topics{flex-direction:row;flex-wrap:wrap;gap:6px 14px;padding-left:0;list-style:none}
@@ -1633,6 +1635,10 @@ a.aprow:hover,a.aprow:focus-visible{background:color-mix(in srgb,var(--ink) 6%,v
       <a class="brand" id="brand-home" href="#" aria-label="Haskap home" data-part="brand"><span class="mark" aria-hidden="true"></span>Haskap</a>
       <button id="newchat" class="primary">＋  New conversation</button>
       <ul class="mainnav" aria-label="Pages" data-part="main-nav">
+        <li><a href="#catalog" id="nav-catalog"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
+          fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7"
+          height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect
+          x="14" y="14" width="7" height="7" rx="1.5"/></svg>Catalog</a></li>
         <li><a href="#workflows" id="nav-workflows"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
           fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18"
           height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Workflows</a></li>
@@ -2843,7 +2849,10 @@ function rowFor(it, nested, shortcut){
   // Its ⋯ menu, and Shift+F10 on a focused row (page/trash.js).
   // A run of a conversation has the conversation's ⋯ menu (it acts on the conversation); a
   // clarification listed under its conversation keeps its own.
-  if (it.parent && it.kind === 'run') convMenuFor(row, it.parent, false); else convMenuFor(row, it);
+  // (A Task Planner conversation and the runs of its plan have no menu: they are kept by
+  // harness.haskap_agents, not the conversation store the menu acts on.)
+  if (['planner', 'entryrun'].includes(it.kind)) { /* no menu */ }
+  else if (it.parent && it.kind === 'run') convMenuFor(row, it.parent, false); else convMenuFor(row, it);
   // What the row was drawn from (its handlers act on it): patchChildren keeps a row only when this is unchanged.
   try { row._sig = JSON.stringify([it, nested, shortcut], (k, v) => k === 'parent' ? (v || {}).id : k === 'runs' ? (v || []).length : v); }
   catch (e) { row._sig = String(Math.random()); }
@@ -3048,8 +3057,31 @@ function runItem(r){
     session_id: r.session_id || '', conversation_id: r.conversation_id || r.session_id || ''};
 }
 let sidebarData = {runs: [], sessions: []};
+// The Task Planner's conversations as the sidebar last read them (GET /api/agents/conversations).
+let plannerRows = [];
+// Returns the id of the Task Planner conversation that continues earlier conversation sid, or ''.
+function plannerContinuing(sid){ const r = plannerRows.find(x => x.continues === sid); return r ? r.id : ''; }
+// A Task Planner conversation (a /api/agents/conversations row) as a sidebar item, with the runs
+// started from its plan nested under it: {kind: 'planner', id, label, ts, needs, running, dot, st,
+// meta, runs}.
+function plannerItem(r){
+  const iso = t => t ? new Date(t * 1000).toISOString() : '';
+  const asking = r.state === 'asking' && !r.speaking && !r.stop;
+  const word = r.speaking ? 'Task Planner is answering' : r.stop ? 'Stopped: retry when ready'
+    : asking ? 'Waiting for your answer' : r.state === 'proposed' ? 'Plan proposed' : 'Open';
+  const runs = (r.runs || []).map(x => ({kind: 'entryrun', id: x.run_id, label: 'Run ' + x.run_id,
+    ts: iso(x.at), meta: 'Started ' + whenText(iso(x.at)), dot: '', st: '', runs: []}));
+  return {kind: 'planner', id: r.id, label: r.title || 'Task Planner conversation', ts: iso(r.updated || r.created),
+    needs: asking, running: !!r.speaking, dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : r.state === 'proposed' ? 'ok' : '',
+    st: r.speaking ? 'running' : asking ? 'waiting' : '', meta: [word, whenText(iso(r.created))].filter(Boolean).join(' · '),
+    runs: runs.reverse()};
+}
 // What the sidebar was last drawn from (loadSidebar): the answers, what is open and the day.
 let sidebarKey = '';
+// loadSidebar's reads, numbered as they are asked; the newest drawn so far. A read that answers
+// after a newer one was drawn is older than what is shown and is dropped (a poll asked before a run
+// started must not take the run's name back off the page).
+let sidebarAsked = 0, sidebarShown = 0;
 // Needs your attention lists this many rows until Show all is chosen (needsAll).
 const NEEDS_CAP = 5;
 let needsAll = false;
@@ -3059,18 +3091,25 @@ let needsAll = false;
 async function loadSidebar(quiet){
   // /api/conversations is asked here, not through page/projects.js: the first call is made while the
   // page's scripts are still loading, and projSet is called only once the answers are in.
-  const [{runs}, {sessions}, convs] = await Promise.all([api('/api/runs'), api('/api/sessions'),
-    api('/api/conversations').catch(() => null)]);
+  const asked = ++sidebarAsked;
+  const [{runs}, {sessions}, convs, agents] = await Promise.all([api('/api/runs'), api('/api/sessions'),
+    api('/api/conversations').catch(() => null), api('/api/agents/conversations').catch(() => null)]);
+  if (asked < sidebarShown) return;
+  sidebarShown = asked;
   // A background poll that completed after the window hid waits for its next visible refresh.
   if (quiet && document.hidden) return;
   // The poll's read (quiet) draws nothing when the answers and what is open are as last drawn.
-  const k = JSON.stringify([runs, sessions, convs, view.kind, view.id, new Date().toDateString()]);
+  // The Task Planner's conversations (harness.ui.agents_routes sidebar): kept from the last read
+  // when this one failed.
+  if (agents && Array.isArray(agents.planner)) plannerRows = agents.planner;
+  const k = JSON.stringify([runs, sessions, convs, plannerRows, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
   sidebarKey = k;
   projSet(convs);
   sidebarData = {runs: runs || [], sessions: sessions || []};
-  // A finished conversation's next action depends on the runs it led to.
-  if (view.kind === 'session') updateComposer();
+  // A finished conversation's next action depends on the runs it led to; its started plans are
+  // named by their run's name, known now (page/plan.js).
+  if (view.kind === 'session') { updateComposer(); if (typeof startedPlanNames === 'function') startedPlanNames(); }
   paintSidebar(true);
 }
 // Draws the sidebar from sidebarData: jobs in flight, then the conversations with their runs, by
@@ -3101,7 +3140,7 @@ function paintSidebar(notice){
     c.runs.sort((a, b) => (b.number - a.number) || (b.ts || '').localeCompare(a.ts || ''));
     for (const r of c.runs) if ((r.ts || '') > (c.ts || '')) c.ts = r.ts;
   }
-  let all = projDecorate([...convs.values(), ...loose]).filter(it => !it.trashed);
+  let all = projDecorate([...convs.values(), ...loose, ...plannerRows.map(plannerItem)]).filter(it => !it.trashed);
   // A clarification is listed under the conversation it is about (the server's nested_in), as
   // "Clarification"; it keeps its own id, page and menu.
   const shown = new Map(all.map(it => [it.id, it]));
@@ -3619,21 +3658,23 @@ async function openGithub(opts){
 // Three places, one per state of the work: a conversation (session), the
 // task and team before anything runs (setup), and a run with its review.
 // Pages that are not a record, by name alone: Settings, Workflows, Agent
-// profiles, Library and Help. Settings has five sections: Models & usage,
-// Compute, Access & devices, Appearance and System & storage.
+// profiles, Library, the Catalog and Help. Settings has seven sections: Models & usage,
+// Compute, Approval, Memory (page/memory.js), Access & devices, Appearance and System & storage.
+// The Catalog (#catalog, one entry's page at #catalog/<entry id>: page/catalog.js)
+// lists the open-source projects Haskap runs, by what people want to do.
 // Agent profiles (#agent-profiles, one agent's editor at
 // #agent-profiles/<id>) is a page of its own like Workflows, opened from the
 // sidebar, and every screen that needs a profile links to it. Workflows
 // (#workflows, one workflow at #workflows/<id>) is opened from the sidebar
 // too; a task's setup opens it for that task (#workflows?task=<id>), and only
 // then can it change it.
-const SETTINGS_SECTIONS = ['models', 'running', 'access', 'appearance', 'system'];
+const SETTINGS_SECTIONS = ['models', 'running', 'approval', 'memory', 'access', 'appearance', 'system'];
 // Retired hashes open their new section and, where useful, its expanded card.
 const LEGACY_SETTINGS_REDIRECTS = {
   sources: ['models', ''], providers: ['models', ''], search: ['models', 'search'],
   execution: ['models', 'usage'], compute: ['running', 'compute'],
 };
-const PAGE_KINDS = ['settings', 'workflows', 'help', 'profiles', 'library'];
+const PAGE_KINDS = ['settings', 'workflows', 'help', 'profiles', 'library', 'catalog', 'planner', 'entryrun'];
 // Where Settings, Workflows, Agent profiles and Help return to: the last conversation, task or run.
 let workView = {kind: 'none'};
 // The address of view v ('' for the empty page), in the form fromHash reads.
@@ -3644,6 +3685,9 @@ function hashOf(v){
   if (v.kind === 'help') return '#help' + (v.id ? '/' + v.id : '');
   if (v.kind === 'workflows') return '#workflows' + (v.tab ? '/' + v.tab : '') + (v.task ? '?task=' + v.task : '');
   if (v.kind === 'library') return '#library' + (v.id ? '/' + v.id : '');
+  if (v.kind === 'catalog') return '#catalog' + (v.id ? '/' + v.id : '');
+  if (v.kind === 'planner') return '#planner' + (v.id ? '/' + v.id : '');
+  if (v.kind === 'entryrun') return '#entryrun/' + v.id;
   if (v.kind === 'notfound') return v.id;
   return '#' + v.kind + '/' + v.id + (v.tab ? '/' + v.tab : '');
 }
@@ -3674,6 +3718,14 @@ function fromHash(){
   if (hp) return {kind: 'help', id: hp[1] || '', tab: ''};
   const lib = /^#library(?:\/([a-f0-9]+))?$/.exec(location.hash || '');
   if (lib) return {kind: 'library', id: lib[1] || '', tab: ''};
+  const cat = /^#catalog(?:\/([a-z0-9][a-z0-9-]{1,62}))?$/.exec(location.hash || '');
+  if (cat) return {kind: 'catalog', id: cat[1] || '', tab: ''};
+  // The new Task Planner and Designer (page/new_planner.js), beside today's planner.
+  const np = /^#planner(?:\/((?:planner|designer)-[0-9a-f]{16}))?$/.exec(location.hash || '');
+  if (np) return {kind: 'planner', id: np[1] || '', tab: ''};
+  // A run of a catalog entry started from its page (page/entry_run.js).
+  const er = /^#entryrun\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/.exec(location.hash || '');
+  if (er) return {kind: 'entryrun', id: er[1], tab: ''};
   if (location.hash === '#settings') return {kind: 'settings', id: 'models', tab: ''};
   const st = /^#settings\/([a-z]+)(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
   if (st) {
@@ -3683,7 +3735,7 @@ function fromHash(){
     return {kind: 'settings', id: current ? st[1] : old ? old[0] : 'models',
       tab: st[2] || (!current && old ? old[1] : '')};
   }
-  const m = /^#(run|session|setup)\/([A-Za-z0-9_.-]+)(?:\/(run|files|approve|changes|review|activity|graph|preview|board))?$/.exec(location.hash || '');
+  const m = /^#(run|session|setup)\/([A-Za-z0-9_.-]+)(?:\/(run|files|approve|changes|review|activity|graph|preview|board|results))?$/.exec(location.hash || '');
   if (m) return {kind:m[1], id:m[2], tab:m[3] === 'run' ? '' : m[3] || ''};
   // An address of no page (a mistyped or old one): said, with a way back, never the start page
   // silently. A setup link (#setup=...) is read on load (SETUP).
@@ -3785,7 +3837,10 @@ function canonicalHash(){
   const want = hashOf(view);
   if (location.hash !== want) history.replaceState(null, '', want);
 }
-addEventListener('popstate', () => { setNav(false); const was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
+// A popstate while the page is still loading (its later scripts not yet run) draws nothing:
+// startApp reads the address once the page has loaded.
+addEventListener('popstate', () => { if (document.readyState === 'loading') return;
+  setNav(false); const was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
   if (view.kind === 'none' && was !== 'none') newGreeting();
   render(); loadSidebar(); });
 $('#newchat').onclick = () => { if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); $('#input').focus(); };
@@ -3794,6 +3849,7 @@ $('#nav-settings').onclick = e => { e.preventDefault(); open('settings', 'models
 $('#nav-workflows').onclick = e => { e.preventDefault(); open('workflows'); };
 $('#nav-profiles').onclick = e => { e.preventDefault(); open('profiles'); };
 $('#nav-library').onclick = e => { e.preventDefault(); open('library'); };
+$('#nav-catalog').onclick = e => { e.preventDefault(); open('catalog'); };
 $('#nav-help').onclick = e => { e.preventDefault(); open('help'); };
 
 // Each render is numbered: one that a later render has overtaken while it
@@ -3812,7 +3868,8 @@ async function render(){
   // may already be attached while its transition is still finishing.
   const here = {'nav-settings': view.kind === 'settings', 'nav-help': view.kind === 'help',
     'nav-workflows': view.kind === 'workflows',
-    'nav-profiles': view.kind === 'profiles', 'nav-library': view.kind === 'library'};
+    'nav-profiles': view.kind === 'profiles', 'nav-library': view.kind === 'library',
+    'nav-catalog': view.kind === 'catalog' || view.kind === 'entryrun'};
   for (const [id, on] of Object.entries(here)) {
     const a = document.getElementById(id); if (!a) continue;
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
@@ -3828,6 +3885,9 @@ async function render(){
   else if (view.kind === 'setup') await renderSetup(view.id);
   else if (view.kind === 'workflows') await renderWorkflows(view.tab);
   else if (view.kind === 'library') await renderLibrary();
+  else if (view.kind === 'catalog') await renderCatalog(view.id);
+  else if (view.kind === 'planner') await renderNewPlanner(view.id);
+  else if (view.kind === 'entryrun') await renderEntryRun(view.id);
   else if (view.kind === 'settings') await renderSettings(view.id, view.tab);
   else if (view.kind === 'profiles') await renderProfilesPage(view.tab);
   else if (view.kind === 'help') renderHelp(view.id);
@@ -3882,11 +3942,13 @@ function uiLoadError(message, retry){
 }
 
 // ---------------------------------------------------------------- settings
-// Five sections, with collapsible cards inside the merged pages so every former
+// Six sections, with collapsible cards inside the merged pages so every former
 // setting remains reachable without one long scroll.
 const SETTINGS = {
   models: {title: 'Models & usage', lead: 'Connect model providers, choose web search and set usage limits.'},
   running: {title: 'Compute', lead: 'Saved SSH connections and compute resources for measurement work.'},
+  approval: {title: 'Approval', lead: 'What happens when a run finishes and Haskap\u2019s checks on its result are done.'},
+  memory: {title: 'Memory', lead: 'What Haskap remembers about each project, and who it tells.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
   appearance: {title: 'Appearance', lead: 'How Haskap looks, and how it keeps your conversations.'},
   system: {title: 'System & storage', lead: 'Check this installation, manage Haskap and set Library storage.'},
@@ -3972,6 +4034,9 @@ async function renderSettings(section, tab){
   wrap.append(nav, body); $('#thread').append(wrap); $('#chat').scrollTop = 0;
   plannerAt = 0;       // a profile or a connection may change here: the composer asks again
   const draw = {models: drawModelsSettings, running: drawRunningSettings, access: drawAccess, appearance: drawAppearance,
+    approval: async (pg, m, t) => { if (typeof drawApprovalSettings === 'function') await drawApprovalSettings(pg, m, t);
+      if (typeof drawRunHelpSettings === 'function' && m === renderSeq) await drawRunHelpSettings(pg, m); },
+    memory: typeof drawMemorySettings === 'function' ? drawMemorySettings : () => {},
     system: typeof drawSystemSettings === 'function' ? drawSystemSettings : () => {}}[section];
   const loading = uiLoading(body, settingsLoader(section)), loaded = el('div', 'ui-loaded');
   try { await draw(loaded, mine, tab); }
@@ -4057,13 +4122,34 @@ async function drawProviders(page, mine, focusId){
   if (mine !== renderSeq) return;
   if (data.error) { list.append(el('div', 'problem', 'Could not load model providers: ' + data.error)); return; }
   provSeen = {}; provRunning = (data.running || {}).runs || 0;
+  // Media connections (fal.ai, Replicate, ElevenLabs: a key each, no models to choose) are a
+  // group of their own below the model providers.
+  const media = el('div', 'pcards'); media.id = 'media-cards'; media.dataset.part = 'media-cards';
   for (const card of data.cards || []) {
-    const c = el('section', 'pcard'); c.id = 'provider-' + card.id; c.setAttribute('aria-labelledby', 'provider-h-' + card.id); c.dataset.part = 'provider-card';
+    const isMedia = (card.routes || []).length && card.routes.every(isMediaRoute);
+    const c = el('section', 'pcard'); c.id = 'provider-' + card.id; c.setAttribute('aria-labelledby', 'provider-h-' + card.id);
+    c.dataset.part = isMedia ? 'media-card' : 'provider-card';
     const head = el('div', 'phead'); const h = el('h3', null, card.name); h.id = 'provider-h-' + card.id; head.append(h); c.append(head);
+    if (isMedia) for (const n of card.notes || []) c.append(el('p', 'pline dim', n));
     for (const r of card.routes) { c.append(routeCard(r)); provSeen[r.id] = JSON.stringify(r); }
-    list.append(c);
+    // Images from OpenAI need no connection of their own.
+    if (card.id === 'openai') { const n = el('p', 'pline dim', 'Images from OpenAI use this same OpenAI API key.'); n.dataset.part = 'openai-images-note'; c.append(n); }
+    (isMedia ? media : list).append(c);
+  }
+  if (media.children.length) {
+    // Folded on a phone (like each connection's details), open on a wider screen; the person's
+    // choice stands until the page is drawn again.
+    const fold = el('details', 'media-fold'); fold.id = 'media-fold'; fold.dataset.part = 'media-fold';
+    fold.open = !matchMedia('(max-width:560px)').matches;
+    const sum = el('summary'); const h = el('h3', null, 'Media'); h.id = 'media-heading';
+    sum.append(h, el('span', 'dim', ' ' + [...media.querySelectorAll('[data-part=media-card] h3')].map(x => x.textContent).join(', ')));
+    media.setAttribute('aria-labelledby', 'media-heading');
+    fold.append(sum, el('p', 'dim', 'Keys for media entries that make images, video, speech and sound. Each is billed by its provider and counted against your limits.'), media);
+    page.append(fold);
   }
 }
+// Whether route r is a media connection (a key, no models): kind "media", or labelled Media.
+function isMediaRoute(r){ return r.kind === 'media' || r.label === 'Media'; }
 // A provider deep link can focus only after Settings attaches its cards.
 function focusProvider(page, focusId){
   const find = id => page.querySelector('#' + CSS.escape(id));
@@ -4494,6 +4580,51 @@ function keyActions(r, row, msg, redraw){
   }
   return {form};
 }
+// Local model: the address of a server the person runs (llama.cpp's server, Ollama, vLLM) and
+// the models it serves, one a line, and a key only when the server was started with one.
+// Connect, or Save (POST /api/providers/local/setup), saves them and reads the server's model
+// list (no model is called); Refresh model list (POST /api/providers/local/check) reads it again;
+// Disconnect removes all three.
+// Returns {form, pre}.
+function localActions(r, row, msg, redraw){
+  const got = r.local || {address: '', models: []}, pre = [];
+  if (r.connected) { const p = el('p', 'pline'); p.id = 'local-where-' + r.id; p.dataset.part = 'local-where';
+    p.append('Server ', el('code', null, got.address), el('span', 'dim', ' · ' + got.models.length + (got.models.length === 1 ? ' model' : ' models')));
+    if (r.masked) p.append(el('span', 'dim', ' · key '), el('code', null, r.masked));
+    pre.push(p); }
+  const form = el('form', 'pform'); form.autocomplete = 'off'; form.id = 'localform-' + r.id; form.dataset.part = 'local-form';
+  form.hidden = r.connected;
+  const field = (id, text, input) => { const l = el('label', null, text); l.htmlFor = id; input.id = id; return [l, input]; };
+  const addr = el('input'); addr.type = 'url'; addr.placeholder = 'http://127.0.0.1:8080/v1'; addr.value = got.address || ''; addr.spellcheck = false;
+  const models = el('textarea'); models.rows = 3; models.placeholder = 'qwen3-coder:30b'; models.value = (got.models || []).join('\n'); models.spellcheck = false;
+  const key = el('input'); key.type = 'password'; key.autocomplete = 'off'; key.spellcheck = false; key.placeholder = 'Only if the server was started with one';
+  const save = el('button', 'primary', r.connected ? 'Save' : 'Connect'); save.type = 'submit'; save.id = 'local-save';
+  form.append(...field('local-address', 'Server address', addr), ...field('local-models', 'Models it serves, one a line', models),
+    ...field('local-key', 'Key (optional)', key), el('p', 'dim key-help', 'An OpenAI-compatible server on this computer or your network: llama.cpp’s server, Ollama or vLLM. Haskap reads its model list to check it; nothing is billed.'), save);
+  form.onsubmit = async e => { e.preventDefault();
+    save.disabled = true; msg.textContent = 'Saving and asking the server for its models…';
+    const body = {address: addr.value.trim(), models: models.value, ...(key.value.trim() ? {key: key.value.trim()} : {})};
+    const res = await post('/api/providers/local/setup', body).catch(err => ({ok: false, error: String(err)}));
+    key.value = ''; body.key = '';
+    save.disabled = false;
+    if (!res.ok) { msg.textContent = sentence(res.error || 'Not saved.'); return; }
+    const c = res.check || {};
+    await redraw('Saved. ' + (c.ok ? 'The server lists every model named.' : sentence(c.reason || 'The server could not be checked.')));
+    announce('Saved the local model server.'); };
+  if (r.connected) {
+    const ch = el('button', null, 'Change'); ch.type = 'button'; ch.id = 'local-change';
+    ch.setAttribute('aria-expanded', 'false'); ch.setAttribute('aria-controls', form.id);
+    ch.onclick = () => { form.hidden = !form.hidden; ch.setAttribute('aria-expanded', String(!form.hidden)); if (!form.hidden) addr.focus(); };
+    const again = el('button', null, 'Refresh model list'); again.type = 'button'; again.id = 'local-check';
+    again.onclick = async () => { again.disabled = true; msg.textContent = 'Asking the server for its models…';
+      const res = await post('/api/providers/local/check', {}).catch(err => ({ok: false, error: String(err)}));
+      again.disabled = false; const c = res.check || {};
+      msg.textContent = c.ok ? 'The server lists every model named.' : sentence(c.reason || res.error || 'The server could not be checked.'); };
+    row.append(ch, again, disconnectButton(r, redraw, {text: 'Haskap forgets the server’s address, its models and any key saved for it. New turns and runs that need it will not work until you connect it again.',
+      done: 'Disconnected. The server is no longer set up here.'}));
+  }
+  return {form, pre};
+}
 // ChatGPT plan: OpenAI's own page, opened in a new tab from this computer; the page never sees a
 // token. OpenAI's wording on its button and links ("Continue with ChatGPT", "Manage usage"). Adds
 // Sign in (again), another account, Manage usage and Disconnect to row. Returns {pre} (lines shown
@@ -4828,9 +4959,11 @@ const provOpen = new Set();
 // for its kind (Claude, ChatGPT, Kimi Code, or a key), Enable and the Use switch, models, its web
 // search line (page/search.js), usage, unused keys and Learn more. Returns the section.
 function routeCard(r){
-  const c = el('section', 'proute'); c.id = 'route-' + r.id; c.setAttribute('aria-labelledby', 'route-h-' + r.id); c.dataset.part = 'provider-route';
+  const c = el('section', 'proute'); c.id = 'route-' + r.id; c.setAttribute('aria-labelledby', 'route-h-' + r.id);
+  // A media connection (a key, no models: the Media group) is a route of its own kind.
+  c.dataset.part = isMediaRoute(r) ? 'media-route' : 'provider-route';
   const lbl = r.label || (r.route === 'subscription' ? 'Subscription' : 'API');
-  const head = el('div', 'phead'); const h = el('h4', null, /^(API|Subscription)$/.test(lbl) ? lbl + ' · ' + r.name : lbl); h.id = 'route-h-' + r.id;
+  const head = el('div', 'phead'); const h = el('h4', null, /^(API|Subscription|Media)$/.test(lbl) ? lbl + ' · ' + r.name : lbl); h.id = 'route-h-' + r.id;
   // The main status is Available or Unavailable (the server's one judgement of
   // the connection); when unavailable with a short reason (Not connected.,
   // Turned off.), the reason is the one status shown and the Unavailable chip
@@ -4865,7 +4998,8 @@ function routeCard(r){
   c.append(...routeWarnings(r));
   const row = el('div', 'row pactions'); row.id = 'actions-' + r.id;
   const act = r.id === 'claude-code' ? claudeActions(r, row, msg, redraw) : r.id === 'chatgpt' ? chatgptActions(r, row, msg, redraw)
-    : r.id === 'kimi-code' ? kimiActions(r, row, msg, redraw) : keyActions(r, row, msg, redraw);
+    : r.id === 'kimi-code' ? kimiActions(r, row, msg, redraw) : r.id === 'local' ? localActions(r, row, msg, redraw)
+    : keyActions(r, row, msg, redraw);
   // Turned off with its key or sign-in kept: its switch is the one control to turn it back on;
   // nothing to connect again.
   row.append(useSwitch(r));
@@ -5749,7 +5883,11 @@ async function renderWorkflows(item){
   else if (task) { const n = el('p', 'task-note'); n.id = 'workflows-task-note';
     n.append('Choosing workflows for the task you are setting up.');
     page.append(n); }
-  const loaded = el('div', 'ui-loaded'); drawWorkflows(loaded, d, item, ctx); await loading.swap(loaded);
+  // What the page focuses (drawWorkflows, drawWorkflow mark it) is focused once the page is shown:
+  // focus does not take while the content waits behind the loading picture.
+  const loaded = el('div', 'ui-loaded'); drawWorkflows(loaded, d, item, ctx);
+  await loading.swap(loaded, () => { const f = loaded.querySelector('[data-focus-on-show]');
+    if (f) { delete f.dataset.focusOnShow; f.focus({preventScroll: true}); } });
   // Back where the person was on this page.
   $('#chat').scrollTop = item ? 0 : workflowsState.scroll || 0;
 }
@@ -5810,9 +5948,10 @@ function drawWorkflows(page, d, item, ctx){
   // Built-in workflows | My workflows, Create workflow and Import (page/myworkflows.js).
   if (typeof myWorkflowsSwitch === 'function') myWorkflowsSwitch(page, d, {bar, q, status, all, apply}, ctx);
   // Back from one workflow: its View workflow has the focus again.
-  const from = workflowsState.from && document.getElementById('view-' + workflowsState.from);
+  // (Looked for in the page being drawn, which may not be shown yet.)
+  const from = workflowsState.from && page.querySelector('#view-' + CSS.escape(workflowsState.from));
   workflowsState.from = '';
-  if (from) from.focus({preventScroll: true});
+  if (from) { from.dataset.focusOnShow = '1'; from.focus({preventScroll: true}); }
 }
 
 // One workflow's card: its name (marked when in the task's stack), what it
@@ -5915,7 +6054,7 @@ function drawWorkflow(page, d, t, ctx){
   sec.append(team);
   page.append(sec);
   // Opened from its card: the reading starts at its name.
-  if (workflowsState.from === t.id) nm.focus({preventScroll: true});
+  if (workflowsState.from === t.id) { nm.dataset.focusOnShow = '1'; nm.focus({preventScroll: true}); }
 }
 // The text with its first letter in lower case.
 const lower = s => String(s || '').replace(/^./, c => c.toLowerCase());
@@ -6175,13 +6314,25 @@ const HELP = [
     '**Haskap cannot read or change** your balance, auto-reload or Console spend limits. Settings: `console.anthropic.com`.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-openai', sub: true, q: 'OpenAI API', a: [
-    'Billed per token to your OpenAI organization; buy prepaid credits ($5 minimum) before first use. Some models need organization verification first. Each call counts toward the run’s API spending limit.',
+    'Billed per token to your OpenAI organization; buy prepaid credits ($5 minimum) before first use. Some models need organization verification first. Each call counts toward the run’s API spending limit. Images from OpenAI use this same API key.',
     '**Haskap cannot read or change** your balance, auto recharge or spend limits. Settings: `platform.openai.com/settings`.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-openrouter', sub: true, q: 'OpenRouter API', a: [
     'Save an OpenRouter API key in Model providers, then check the connection. Haskap verifies the key separately from the public model list. No model is called during the check.',
     'Haskap can recommend supported models for each role from this connection. You keep control of saved profiles and approve an API spending limit before paid work starts. OpenRouter uses your OpenRouter balance; a ChatGPT or Claude subscription does not pay for these calls.',
     'Requests name an explicit model and enforce the pinned token price ceiling. Review independently still uses a different training family: Claude through OpenRouter and Claude directly are the same family. Paid server tools and automatic model aliases are not used.'],
+   links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-fal', sub: true, q: 'fal.ai (media)', a: [
+    'A key for media entries that make images and video. Save it in Model providers, Media. It has no models to choose: an entry names what it uses.',
+    'Billed to your fal.ai balance. Each call counts toward the run’s approved API spending limit, and Haskap’s checks look at what it made. **Haskap cannot read or change** your fal.ai balance or limits.'],
+   links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-replicate', sub: true, q: 'Replicate (media)', a: [
+    'A key (API token) for media entries that run models on Replicate: images, video and audio. Save it in Model providers, Media. It has no models to choose: an entry names what it uses.',
+    'Billed to your Replicate account. Each call counts toward the run’s approved API spending limit. **Haskap cannot read or change** your Replicate billing or limits.'],
+   links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-elevenlabs', sub: true, q: 'ElevenLabs (media)', a: [
+    'A key for media entries that make speech and sound. Save it in Model providers, Media. It has no models to choose: an entry names what it uses.',
+    'Uses your ElevenLabs plan’s credits. Each call counts toward the run’s approved API spending limit. **Haskap cannot read or change** your ElevenLabs credits or plan.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-kimi', sub: true, q: 'Kimi Platform (API)', a: [
     'Billed per token on the Kimi Open Platform, a separate account from Kimi Code: a key for one does not work on the other. Recharge at least $1 before first use; the total recharged sets your rate-limit tier, and the first tier allows one request at a time. Each call counts toward the run’s API spending limit.',
@@ -6764,6 +6915,8 @@ function renderWelcome(){
   ideas.refreshIdeas = () => { if (ideasChosen !== !!meta.repo_chosen) drawIdeas(); };
   ideas.append(list, more); drawIdeas();
   e.append(ideas);
+  // What else Haskap can do: the catalog's outcome shelves (page/catalog.js), shown once read.
+  if (typeof catalogHomeBlock === 'function') e.append(catalogHomeBlock());
   $('#thread').append(e);
   if (window.HaskapAppearance) window.HaskapAppearance.decorate(e);
   paintSteps();
@@ -6952,7 +7105,9 @@ function restoreEditorFocus(at){
 function openEditor(s, t){
   const shown = [...document.querySelectorAll('#thread [data-part=message][data-who=person] .txt')].pop();
   const files = [...(t.attachments || [])];
-  msgEditing = {sid: s.session_id, message_id: t.message_id, revision: t.revision, turn: (s.turn || {}).id || '',
+  // A conversation of the earlier Task Planner (not one with Designer): the edit goes to the Task
+  // Planner, which continues the conversation from before this message (saveEdit).
+  msgEditing = {sid: s.session_id, earlier: !s.designer, message_id: t.message_id, revision: t.revision, turn: (s.turn || {}).id || '',
     text: t.text, files, base: {text: t.text, files: [...files]}, names: {...(s.attachments || {})}, rid: '',
     state: 'editing', error: null, current: null, blocked: false, node: null, parts: null,
     height: shown ? shown.offsetHeight : 0, focus: true};
@@ -6993,7 +7148,11 @@ function msgEditor(t){
   const cancel = el('button', 'small', 'Cancel'); cancel.type = 'button'; cancel.id = 'edit-cancel'; cancel.onclick = cancelEdit;
   const save = el('button', 'primary small', 'Save and resend'); save.type = 'button'; save.id = 'edit-save'; save.onclick = saveEdit;
   acts.append(hint, cancel, save);
-  box.append(lab, ta, files, note, acts); b.append(box); m.append(b);
+  box.append(lab, ta, files, note, acts);
+  if (ed.earlier) { const w = el('div', 'dim'); w.dataset.part = 'edit-goes-to-planner';
+    w.textContent = 'Sent to the Task Planner, which continues this conversation from before this message. This conversation stays as it is.';
+    box.insertBefore(w, acts); }
+  b.append(box); m.append(b);
   ed.node = m; ed.parts = {ta, save, cancel, note, fit};
   drawFiles(); refreshEditor();
   requestAnimationFrame(() => { fit();
@@ -7008,7 +7167,8 @@ function refreshEditor(){
   const same = ed.text.trim() === ed.base.text.trim() && ed.files.join('\u0000') === ed.base.files.join('\u0000');
   const saving = ed.state === 'saving';
   save.disabled = saving || ed.blocked || !ed.text.trim() || same;
-  save.textContent = saving ? 'Saving…' : 'Save and resend'; save.setAttribute('aria-busy', String(saving));
+  save.textContent = saving ? 'Saving…' : ed.earlier ? 'Send to the Task Planner' : 'Save and resend';
+  save.setAttribute('aria-busy', String(saving));
   cancel.disabled = saving; ta.readOnly = saving;
   note.textContent = '';
   if (!ed.error) return;
@@ -7038,6 +7198,7 @@ async function saveEdit(){
   const ed = msgEditing;
   if (!ed || ed.state === 'saving' || !ed.parts || ed.parts.save.disabled) return;
   ed.rid = ed.rid || requestId(); ed.state = 'saving'; ed.error = null; refreshEditor();
+  if (ed.earlier) return saveEditToPlanner(ed);
   let r;
   try { r = await post('/api/session/' + ed.sid + '/edit', {message_id: ed.message_id, revision: ed.revision,
     turn: ed.turn, text: ed.text.trim(), attachments: ed.files, request_id: ed.rid}); }
@@ -7067,6 +7228,37 @@ async function saveEdit(){
   if (r.kind === 'not_editable') ed.blocked = true;
   if (r.session) drawSession(r.session); else refreshEditor();
   announce('Not saved. ' + (r.error || ''));
+  if (ed.parts) ed.parts.ta.focus({preventScroll: true});
+}
+// An edit in a conversation of the earlier Task Planner, which no longer answers: POST
+// /api/agents/planner with the edited text, the files kept, the conversation and the message
+// (from_session, edit_of), so the Task Planner continues the conversation from before the message.
+// The earlier conversation is not changed. Started: its Task Planner conversation opens; refused:
+// the editor stays open with the text and the reason.
+async function saveEditToPlanner(ed){
+  if (!plannerOpts || plannerStale()) await loadPlanner();
+  const cat = ((plannerOpts || {}).catalog) || {};
+  let r;
+  if (!cat.connection) r = {error: sentence(cat.why || 'The Task Planner has no model yet.'), kind: 'no_planner',
+    recovery: 'Choose the Task Planner’s model in Agent profiles, then send again. Your text is kept.'};
+  else {
+    try { r = await post('/api/agents/planner', {request: ed.text.trim(), connection: cat.connection,
+      from_session: ed.sid, edit_of: ed.message_id, attachments: ed.files, request_id: ed.rid}); }
+    catch (e) { r = {error: 'Could not reach Haskap.', kind: 'network', recovery: 'Your text is kept. Send again; it is sent once.'}; }
+  }
+  if (msgEditing !== ed) return;
+  ed.state = 'editing';
+  if (r.id && !r.error) {
+    msgEditing = null;
+    if (typeof agentViews !== 'undefined' && !agentViews.has(r.id)) agentViews.set(r.id, {id: r.id, speaking: true});
+    open('planner', r.id);
+    announce('Sent. The Task Planner is reading it.');
+    loadSidebar().catch(() => {});
+    return;
+  }
+  if (r.kind !== 'network') ed.rid = '';
+  ed.error = r; refreshEditor();
+  announce('Not sent. ' + (r.error || ''));
   if (ed.parts) ed.parts.ta.focus({preventScroll: true});
 }
 const TURN_DOING = {first: 'Reading the repository and your request', reply: 'Reading your answer',
@@ -7303,15 +7495,22 @@ function failedTurn(s){
   const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
   box.append(el('b', null, t.state === 'interrupted' ? 'The turn was stopped before the agent answered.'
     : t.error || 'The agent’s turn failed.'));
+  // The earlier Task Planner no longer answers (a conversation with Designer still does): its
+  // turn is not retried, and a message continues the conversation with the Task Planner
+  // (updateComposer, the send handler). What happened, where to fix a connection and the error's
+  // details are still shown.
+  const earlier = !s.designer;
   // A plan at a limit that came with no reset time: what can be done is read from the limit as it stands now
   // (the one rule, `limit_help`), not from what was written when the turn failed.
   const stuck = t.failure === 'plan_limit' && !t.reset_at ? (s.limit_help || []).find(x => x.limit && x.limit.unknown_reset) : null;
   const backupHint = ' Or add a backup model for the Task Planner in Agent profiles.';
-  if (stuck) box.append(el('div', null, stuck.name + ' did not say when it resets'
+  if (stuck && !earlier) box.append(el('div', null, stuck.name + ' did not say when it resets'
     + (stuck.limit.retry_granted ? '. One attempt is allowed: retry this saved message.'
       : stuck.limit.cooldown_until ? ', and ' + stuck.limit.attempts + ' tries in a row were refused.'
       : '. Choose Try again when you are ready: it allows one attempt and retries this saved message.') + backupHint));
-  else if (t.recovery && t.failure !== 'planning_requests') box.append(el('div', null, t.recovery));
+  else if (t.recovery && t.failure !== 'planning_requests' && !earlier) box.append(el('div', null, t.recovery));
+  if (earlier) { const n = el('div', 'dim', 'The earlier Task Planner no longer answers here. Send a message to continue this conversation with the Task Planner.');
+    n.dataset.part = 'earlier-planner-retired'; box.append(n); }
   // A plan's limit: when it resets, in this browser's own time.
   if (t.failure === 'plan_limit' && t.reset_at) {
     const when = el('div', 'dim', 'Resets ' + whenText(new Date(t.reset_at * 1000).toISOString()) + '.'); when.id = 'plan-reset';
@@ -7331,11 +7530,11 @@ function failedTurn(s){
   }
   // Paused before sending at the conversation's planning requests (harness.subscription.planning_requests):
   // the run page's choice, Approve the larger budget (twice the limit, then this saved message is retried) or Keep it stopped.
-  if (t.failure === 'planning_requests') { box.append(planningPause(s, t)); b.append(box); m.append(av, b); return m; }
+  if (t.failure === 'planning_requests' && !earlier) { box.append(planningPause(s, t)); b.append(box); m.append(av, b); return m; }
   const r = retryButton(s, 'Retry this saved message', ''); r.id = 'retry-turn';
   // A paid backup can take over only once the person allows paid backups for this conversation
   // (the limit shown before the first message is not that approval): Allow, then this message is retried.
-  if ((t.approval || []).length) {
+  if ((t.approval || []).length && !earlier) {
     const allow = el('button', 'primary', 'Allow paid backups for this conversation'); allow.id = 'allow-paid-backups'; allow.type = 'button';
     // Allow paid backups: POST /api/session/<id>/paid-backups {approve, request_id}; the server then
     // retries this saved message.
@@ -7351,7 +7550,8 @@ function failedTurn(s){
   }
   // A plan at a limit that came with no reset time: Try again lets it take one attempt, and then this
   // message is retried (the attempt is that turn's own call; the click itself sends nothing).
-  if (stuck && stuck.limit.can_retry) {
+  if (earlier) { /* nothing is retried */ }
+  else if (stuck && stuck.limit.can_retry) {
     const ta = tryAgain(stuck.route, stuck.name, stuck.limit, {id: 'turn-try-again', cls: 'primary',
       scope: {session: s.session_id},
       after: async res => { if (res && res.ok) r.click(); }});
@@ -7359,7 +7559,7 @@ function failedTurn(s){
   } else if (stuck) {
     const note = tryAgain(stuck.route, stuck.name, stuck.limit, {id: 'turn-try-again'}); if (note) row.append(note);
   }
-  row.append(r, el('span', 'dim', 'Your message is kept and not sent twice.'));
+  if (!earlier) row.append(r, el('span', 'dim', 'Your message is kept and not sent twice.'));
   const more = el('button', 'link small', 'Error details'); more.id = 'error-details';
   more.onclick = () => openDiagnostics('Error details', [['What failed', t.failure || t.state || ''],
     ['Provider', t.provider || 'unknown'], ['Detail (secrets removed)', t.detail || t.error || ''],
@@ -12873,7 +13073,7 @@ function readableOutput(out){
 // (Graph). The page opens on Activity while a run works, on Approve when it has
 // the Approve tab, else on Files once there is a candidate; after that, the tab
 // is the one you chose.
-const TABS = [['activity', 'Activity'], ['preview', 'Preview'], ['board', 'Board'], ['files', 'Files'], ['review', 'Review'], ['approve', 'Approve'], ['graph', 'Graph']];
+const TABS = [['activity', 'Activity'], ['preview', 'Preview'], ['board', 'Board'], ['results', 'Results'], ['files', 'Files'], ['review', 'Review'], ['approve', 'Approve'], ['graph', 'Graph']];
 // The tab a run opens on: Activity while it works or has no candidate, else Approve when the run has
 // something to approve or its publication is prepared, pushed or published (approveTabCandidate),
 // else Files.
@@ -12939,7 +13139,10 @@ function runTabs(lv, st){
   const w = el('div'); const bar = el('div', 'tabs'); bar.setAttribute('role', 'tablist');
   bar.setAttribute('aria-label', 'Run');
   const hasApprove = !!approveTabCandidate(lv, st), hasPreview = (lv.preview?.artifacts || []).length > 0;
-  const tabs = TABS.filter(([k]) => (k !== 'approve' || hasApprove) && (k !== 'preview' || hasPreview));
+  // Results: what the run's catalog entries made, each in its viewer (page/results.js).
+  const hasResults = Number(lv.results_count || 0) > 0 && typeof resultsPanel === 'function';
+  const tabs = TABS.filter(([k]) => (k !== 'approve' || hasApprove) && (k !== 'preview' || hasPreview)
+    && (k !== 'results' || hasResults));
   const named = tabOf(view.tab, hasApprove);
   if (!tabs.some(([k]) => k === named)) {
     // Fixed once, so a run that finishes while you watch does not move you.
@@ -12961,11 +13164,15 @@ function runTabs(lv, st){
   });
   w.classList.add('run-workspace');
   const status = runHeader(lv, st); status.dataset.appearanceRegion = 'status';
+  // Which approval mode applied to this run, and what it decided (page/approval_modes.js).
+  const modeNote = typeof approvalModeNote === 'function' ? approvalModeNote(lv) : null;
+  if (modeNote) status.append(modeNote);
   const content = el('div', 'run-content'); content.dataset.appearanceRegion = 'tabs';
   content.append(bar, ...Object.values(panels));
   w.append(status, content);
   activityPanel(lv, panels.activity);
   if (hasPreview && typeof previewPanel === 'function') panels.preview.append(previewPanel(lv));
+  if (hasResults) resultsPanel(lv, panels.results);
   if (typeof boardPanel === 'function') boardPanel(lv, panels.board);
   changeTabs(lv, st, panels.files, panels.approve || null);
   reviewTab(lv, st, panels.review);
@@ -13135,8 +13342,16 @@ const drafts = {
   clear(where){ try { localStorage.removeItem(this.key(where)); } catch (e) { /* private window */ } },
 };
 // The draft key of the composer now: the open conversation, else 'new'.
-const whereNow = () => view.kind === 'session' ? view.id : 'new';
+const whereNow = () => view.kind === 'session' || plannerHere() ? view.id : 'new';
+// Whether a Task Planner conversation (#planner/planner-...) is open: the composer is its chat box
+// (page/new_planner.js draws the conversation; agentViews holds what it last read).
+const plannerHere = () => view.kind === 'planner' && /^planner-[0-9a-f]{16}$/.test(view.id || '');
 let sending = false, composerFor = null;
+// Task Planner conversations whose turn was asked to stop here (a second press sends nothing).
+const agentStopping = new Set();
+// The control had the focus when a first message was sent: it gets it back once the Task
+// Planner's conversation is open.
+let refocusSend = false;
 // Turns being stopped here, by conversation: the turn asked to stop, so a
 // second press (or a redraw) sends nothing more until the turn has ended;
 // stopErrors: why a stop was refused, by conversation, shown in the composer hint.
@@ -13151,6 +13366,17 @@ function sendMode(mode){
 // Stop, on the turn that is running: its process and the runtime under it are
 // ended (POST /api/session/<id>/stop); what it saved before is kept.
 async function stopTurn(){
+  if (plannerHere()) {
+    // The Task Planner's turn: interrupted, its message kept to retry (harness.haskap_agents).
+    const cid = view.id;
+    if (agentStopping.has(cid)) return;
+    agentStopping.add(cid); stopErrors.delete(cid); updateComposer(); announce('Stopping.');
+    const r = await post('/api/agents/c/' + cid + '/stop', {}).catch(() => ({error: 'Could not reach Haskap.'}));
+    if (!r.stopping) { agentStopping.delete(cid);
+      if (r.kind !== 'not_running') stopErrors.set(cid, 'Not stopped: ' + (r.error || 'something went wrong')); }
+    if (typeof npRefresh === 'function') npRefresh();
+    updateComposer(); return;
+  }
   const s = view.kind === 'session' ? sessionData.get(view.id) : null;
   if (!s || !s.in_flight || stoppingTurns.has(s.session_id)) return;
   const sid = s.session_id;
@@ -13231,7 +13457,7 @@ function updateComposer(){
   const inp = $('#input'), send = $('#send'), hint = $('#hint'), box = $('#box'), done = $('#done');
   // Only a conversation has a composer. Setting up and running are not
   // conversations; their one decision is on the page.
-  const talking = view.kind === 'none' || view.kind === 'session';
+  const talking = view.kind === 'none' || view.kind === 'session' || plannerHere();
   $('#composer').hidden = !talking;
   if (!talking) return;
   sendMode('send');
@@ -13243,6 +13469,31 @@ function updateComposer(){
     inp.style.height = 'auto'; if (inp.value) inp.style.height = Math.min(200, inp.scrollHeight) + 'px';
     for (const id of draftFiles(where).files) if (!fileRecs.has(id)) watchFile(id);
     drawFiles();
+  }
+  if (plannerHere()) {
+    // A Task Planner conversation: a message goes to the planner (or @mentions a guest, or
+    // /invite), with the files attached to the draft; while a turn runs this control stops it
+    // (POST /api/agents/c/<id>/stop), and the draft and its files are kept.
+    $('#modeopts').hidden = true; $('#planner-line').textContent = ''; $('#planner-change').hidden = true;
+    done.hidden = true; box.hidden = false; hint.textContent = ''; delete hint.dataset.part;
+    const v = (typeof agentViews !== 'undefined' && agentViews.get(view.id)) || {};
+    inp.placeholder = typeof npAdjusting !== 'undefined' && npAdjusting.has(view.id) ? 'What should change in the plan?'
+      : 'Message the planner, @Critic, or /invite Critic';
+    if (v.speaking) {
+      const stopping = agentStopping.has(view.id);
+      send.disabled = false; sendMode(stopping ? 'stopping' : 'stop');
+      send.title = stopping ? 'Stopping this turn…' : 'Stop generating. Your message is kept to retry.';
+      if (stopErrors.has(view.id)) hint.textContent = stopErrors.get(view.id);
+    } else {
+      agentStopping.delete(view.id); stopErrors.delete(view.id);
+      const blocked = filesBlockSend(where);
+      send.disabled = sending || !!blocked || !Object.keys(v).length;
+      if (blocked) hint.textContent = blocked;
+      send.title = 'Send (Enter). Shift+Enter for a new line';
+    }
+    send.setAttribute('aria-busy', String(sending));
+    if (refocusSend && !send.disabled && [document.body, null].includes(document.activeElement)) { refocusSend = false; send.focus(); }
+    return;
   }
   const s = view.kind === 'session' ? sessionData.get(view.id) : null;
   const pr = s && s.planning_requests;
@@ -13276,6 +13527,9 @@ function updateComposer(){
     const ps = po.status || {}, onBackup = pl && ps.available && ps.index > 0;
     if (pl && !metaLoaded) { /* drawn once the server's settings are read */ }
     else if (pl) { line.append(el('span', null, 'Haskap runs on ' + pl.name + (onBackup ? ' (backup ' + ps.index + ')' : '') + '. ' + plannerBilling(pl, po.allowance_usd, po.paid_backups)));
+      // The plan flow on the catalog (harness.ui.plan_runs): said once, before the first message.
+      if ((po.catalog || {}).connection) { const cat = el('span', 'dim', ' It plans with the catalog’s open-source projects; a plan runs under Haskap’s controls.');
+        cat.id = 'planner-catalog'; cat.dataset.part = 'planner-catalog'; line.append(cat); }
       if (onBackup && ps.primary_note) { const pn = el('span', 'dim', ' ' + ps.primary_note + '.'); pn.id = 'planner-primary'; line.append(pn); }
       const ta = planLimit(); if (ta) line.append(' ', ta); }
     else if (plannerOpts) {
@@ -13304,6 +13558,29 @@ function updateComposer(){
   if (!s || s.error) { send.disabled = true; if (s && s.error) box.hidden = true; return; }
   // A clarification whose answer is sent or whose request is closed takes no message (page/clarify.js).
   if (clarificationDone(s, box, done)) return;
+  // A conversation started with the earlier Task Planner (not one with Designer) is kept to read.
+  // A message here continues it with the Task Planner, which is given what was said here (the
+  // send handler: toPlanner); a running step's question is still answered here, for its run.
+  if (!s.designer && !s.in_flight && !(typeof stepQuestion === 'function' && stepQuestion(s))) {
+    changingTask.delete(s.session_id);
+    if (plannerStale()) loadPlanner();
+    const goes = plannerContinuing(s.session_id), cat = ((plannerOpts || {}).catalog) || {};
+    inp.placeholder = goes ? 'Message the Task Planner…' : 'Continue with the Task Planner…';
+    const next = s.status === 'ready' ? nextForTask(s) : null;
+    if (next) { done.hidden = false; const row = el('div', 'row'); const g = el('button', null, next.label); g.id = 'next-action';
+      g.onclick = next.go; row.append(g, el('span', 'dim', next.why)); done.append(row); }
+    const blocked = filesBlockSend(where) || (plannerOpts && !cat.connection ? sentence(cat.why || 'The Task Planner has no model yet.') : '');
+    hint.dataset.part = 'continue-hint';
+    if (blocked) hint.textContent = blocked;
+    else if (goes) { hint.textContent = 'This conversation goes on with the Task Planner. A message here is sent there. ';
+      const a = el('a', null, 'Open it'); a.href = '#planner/' + goes; a.id = 'continued-in';
+      a.onclick = e => { e.preventDefault(); open('planner', goes); }; hint.append(a); }
+    else hint.textContent = 'This conversation was with the earlier Task Planner and is kept to read. A message here continues it with the Task Planner, which reads what was said here.';
+    send.disabled = sending || !!blocked;
+    send.title = 'Send (Enter)';
+    send.setAttribute('aria-busy', String(sending));
+    return;
+  }
   if (s.status === 'ready' && changingTask.has(s.session_id)) {
     // Adjust plan: the same conversation, the same composer; what is sent is the correction the
     // Task Planner revises the plan from, with the plan as it is now (planNow). The chips only
@@ -13602,11 +13879,48 @@ $('#send').onclick = async () => {
   const sentKey = text + '\u0000' + files.join(',');
   const rid = d.rid && d.sentText === sentKey ? d.rid : requestId();
   drafts.set(where, {...d, text: inp.value, rid, sentText: sentKey, files, ack});
+  if (plannerHere()) {
+    // A message in a Task Planner conversation (POST /api/agents/c/<id>/say): the chat box's
+    // own rules (/invite, @mentions, the planner). Accepted: the draft is cleared (text typed
+    // meanwhile is kept) and the conversation followed; refused: the text stays, with why.
+    sending = true; updateComposer();
+    const r = await post('/api/agents/c/' + where + '/say', {text, attachments: files, acknowledge_partial: ack})
+      .catch(() => ({error: 'Could not reach Haskap.'}));
+    sending = false;
+    if (r.accepted) {
+      if (typeof npAdjusting !== 'undefined') npAdjusting.delete(where);
+      if (whereNow() === where && inp.value.trim() === text) { drafts.clear(where); inp.value = ''; inp.style.height = 'auto'; }
+      else { const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => !files.includes(x)), cur.ack); }
+      for (const id of files) fileRecs.delete(id);
+      drawFiles();
+      announce('Sent. The Task Planner is reading it.');
+      const v = agentViews.get(where); if (v) agentViews.set(where, {...v, speaking: true});
+      if (typeof npRefresh === 'function') npRefresh();
+    }
+    updateComposer();
+    if (!r.accepted) { $('#hint').textContent = 'Not sent: ' + sentence(r.error || 'something went wrong') + ' Your text is still in the box.';
+      $('#hint').dataset.part = 'send-refused'; }
+    if (focused && !$('#send').disabled && [document.body, null].includes(document.activeElement)) $('#send').focus();
+    return;
+  }
   const s0 = where === 'new' ? null : sessionData.get(where);
-  const changing = !!(s0 && s0.status === 'ready' && changingTask.has(where));
+  // What is typed here goes to the Task Planner (page/new_planner.js, harness.haskap_agents) on
+  // the connection GET /api/planner "catalog" names: a new conversation's first message with
+  // its files and the workflow of yours chosen for it, and a message in a conversation started
+  // with the earlier Task Planner, which the Task Planner continues with what was said there.
+  // Only a conversation with Designer (page/myworkflows.js) and the answer to a running step's
+  // question (page/plan.js stepQuestion, which goes to that run) go elsewhere.
+  const designing = where === 'new' ? !!(typeof designerNewInBody === 'function' && Object.keys(designerNewInBody()).length)
+    : !!(s0 && s0.designer);
+  const stepAnswer = !designing && where !== 'new' && typeof stepQuestion === 'function' ? stepQuestion(s0) : null;
+  const toPlanner = !designing && !stepAnswer;
+  if (toPlanner && !plannerOpts) await loadPlanner();
+  const catalog = ((plannerOpts || {}).catalog) || {};
+  const catalogConn = toPlanner ? catalog.connection || '' : '';
+  const changing = !toPlanner && !!(s0 && s0.status === 'ready' && changingTask.has(where));
   // A follow-up on a result that waits for approval: a change request for it (page/plan.js).
-  const answering = !changing && typeof stepQuestion === 'function' ? stepQuestion(s0) : null;
-  const revising = !changing && !answering && typeof reviseTarget === 'function' ? reviseTarget(s0) : null;
+  const answering = !changing ? stepAnswer : null;
+  const revising = !toPlanner && !changing && !answering && typeof reviseTarget === 'function' ? reviseTarget(s0) : null;
   sending = true; pendingOut = {where, text, state: 'sending'};
   // The first message: the steps stay above it until the server has it.
   if (where === 'new') paintNewPending();
@@ -13614,7 +13928,18 @@ $('#send').onclick = async () => {
   updateComposer();
   let r;
   try {
-    r = where === 'new'
+    r = toPlanner && !catalogConn
+      // No connection the Task Planner can run on: said here, nothing is sent.
+      ? {error: sentence(catalog.why || 'The Task Planner has no model yet.'), kind: 'no_planner',
+         recovery: 'Your text is still in the box. Choose the Task Planner’s model in Agent profiles, then send it again.'}
+      : catalogConn
+      ? await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
+          attachments: files, acknowledge_partial: ack,
+          workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',
+          from_session: where === 'new' ? '' : where})
+          .then(x => x.id ? {planner_id: x.id} : {error: x.error || 'Not sent.', kind: x.kind || '',
+            recovery: x.recovery || 'Your text and files are still in the box. Send it again.'})
+      : where === 'new'
       ? await post('/api/session', {objective: text, request_id: rid,
           attachments: files, acknowledge_partial: ack, project_id: projNewIn,
           workflow: typeof wfNewInId === 'function' ? wfNewInId() : '',
@@ -13641,6 +13966,24 @@ $('#send').onclick = async () => {
          recovery: 'Your text is still in the box. Check the UI is running, then send it again.'};
   }
   sending = false;
+  if (r.planner_id) {
+    // The Task Planner has it: its conversation is opened, and follows its first turn.
+    pendingOut = null; projNewIn = '';
+    if (where === 'new' && typeof wfNewInDone === 'function') wfNewInDone();
+    if (whereNow() === where && inp.value.trim() === text) { drafts.clear(where); inp.value = ''; inp.style.height = 'auto'; }
+    // The files went with it: the conversation holds them now.
+    else { const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => !files.includes(x)), cur.ack); }
+    for (const id of files) fileRecs.delete(id);
+    drawFiles();
+    // Its first turn runs at once: the composer is its Stop until the conversation is read, and
+    // keeps the focus it had.
+    if (typeof agentViews !== 'undefined' && !agentViews.has(r.planner_id)) agentViews.set(r.planner_id, {id: r.planner_id, speaking: true});
+    refocusSend = focused;
+    updateComposer();
+    if (JSON.stringify(view) === from) open('planner', r.planner_id);
+    announce('Sent. The Task Planner is reading it.');
+    return;
+  }
   if (r.session_id && !r.error) {
     // Saved: the draft is done with, and the conversation is the server's.
     // Only what was sent is cleared: text typed while it was sending is kept.

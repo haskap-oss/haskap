@@ -49,7 +49,7 @@ def test_an_entry_this_build_no_longer_lists_keeps_what_the_run_recorded(monkeyp
 # The library page's read-only list of entries: what each is for, its project and pinned
 # version, whether installed, and every connection's support or what is missing.
 def test_the_library_lists_entries_with_their_support(monkeypatch):
-    from harness.entries import install
+    from harness.entries import install, support
     from harness.entries.manifest import EntryManifest
     from harness.ui import team
     from tests.entries.test_manifest_and_registry import _m
@@ -60,5 +60,8 @@ def test_the_library_lists_entries_with_their_support(monkeypatch):
     monkeypatch.setattr(install, "installed", lambda e: None)
     [row] = team.entries_library()
     assert row["id"] == "echo-agent" and row["installed"] is False
-    assert row["support"]["api_key"] == "" and "re-hosting" in row["support"]["claude_sub"]
+    # A local model is a connection it works on; while a cell is unsupported (here a saved
+    # machine, which its manifest does not declare) it is not a catalog entry.
+    assert row["support"]["api_key"] == "" and row["support"]["local"] == ""
+    assert "saved machine" in support.adapter_refusal(m, "api_key", "remote")
     assert row["catalog"] is False and row["repo"].startswith("https://")

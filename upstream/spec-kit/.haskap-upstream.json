@@ -1,0 +1,21 @@
+{
+  "repo": "https://github.com/github/spec-kit",
+  "commit": "0019fa14d12f45edabc2cc3176c9168a68bd0f97",
+  "tag": "v1.4.0",
+  "licence": "MIT",
+  "imported": "2026-11-14",
+  "tree_sha256": "73f4b32b8dc9d72cb47f3ce3adc5936326e997ab425fe76e164f5f1f12c1e662",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "bundles",
+    "extensions",
+    "presets",
+    "pyproject.toml",
+    "scripts",
+    "spec-driven.md",
+    "src",
+    "templates",
+    "workflows"
+  ]
+}

@@ -65,13 +65,30 @@ def test_the_factory_refuses_an_argument_the_sdk_would_ignore(cls, kwargs):
         roles.sdk(cls, **kwargs)
 
 
+# Returns: The names in SDK_MODELS that the module ``tree`` binds to something else than the
+#   SDK's: a class of its own, or a name imported only from outside the openhands packages.
+def _other_classes(tree) -> set[str]:
+    own, sdk = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            own.add(node.name)
+        elif isinstance(node, ast.ImportFrom):
+            from_sdk = (node.module or "").split(".")[0] == "openhands"
+            for a in node.names:
+                (sdk if from_sdk else own).add(a.asname or a.name)
+    return (own - sdk) & SDK_MODELS
+
+
 # No module under harness/ calls an SDK model class in SDK_MODELS directly by name; each is built
-# through `roles.sdk`, which checks the fields as the model is built.
+# through `roles.sdk`, which checks the fields as the model is built. A class of the same name
+# that is not the SDK's (a module's own Tool, Agent Spec's Agent) is not one.
 def test_every_sdk_model_the_harness_builds_goes_through_the_factory():
     direct = []
     for path in sorted((ROOT / "harness").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text())):
+        tree = ast.parse(path.read_text())
+        other = _other_classes(tree)
+        for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                    and node.func.id in SDK_MODELS):
+                    and node.func.id in SDK_MODELS and node.func.id not in other):
                 direct.append(f"{path.relative_to(ROOT)}:{node.lineno} {node.func.id}(...)")
     assert not direct, "built without the factory's field check: " + "; ".join(direct)

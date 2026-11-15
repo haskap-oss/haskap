@@ -521,6 +521,11 @@ def disconnect(route_id: str, *, cwd: Path | None = None) -> dict:
     out: dict = {"route": a.id, "removed": True, "error": "", "detail": ""}
     from harness.runtime import provider_keys
 
+    if a.id == "local":
+        # The local model server's address and models too (its key, if any, below).
+        from harness.providers import local_models
+
+        local_models.clear()
     if a.id not in ("claude-code", "chatgpt", "kimi-code"):
         # A key route: the key is removed, the route marked and the marker
         # applied everywhere (``provider_keys.delete``, ``mark_disconnected``).
@@ -1372,6 +1377,23 @@ def _key_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> Route:
     return _api_route(a, api_limits.record(a.id, cwd) or {}, offered)
 
 
+# The Local model connection (harness.providers.local_models): connected once its server's
+# address and models are saved in Settings (a key is optional: only for a server started with
+# one), off when the person turned it off; the models it offers are the ones saved.
+def _local_route(a: Adapter, allowed: dict[str, bool]) -> Route:
+    from harness.providers import local_models
+
+    setup = local_models.load()
+    if setup is None:
+        return Route(a, False, False, "not_connected",
+                     "Add your local model server's address and models in Settings, Model "
+                     "providers.", None)
+    offered = frozenset(setup.models)
+    if not allowed.get(a.id, True):
+        return _off(a, offered)
+    return Route(a, True, True, "ready", "", offered)
+
+
 # A connected, permitted API key, ready or refused as its kept record shows, for the
 # whole key or for some models only (``model_limits``).
 def _api_route(a: Adapter, rec: dict, offered: frozenset[str] | None) -> Route:
@@ -1600,6 +1622,8 @@ def routes(cwd: Path | None = None) -> dict[str, Route]:
             out[a.id] = _claude_code_route(a, allowed)
         elif a.id == "glm-coding":
             out[a.id] = _glm_coding_route(a, allowed, cwd)
+        elif a.id == "local":
+            out[a.id] = _local_route(a, allowed)
         elif a.env:
             out[a.id] = _key_route(a, allowed, cwd)
         if a.id in out and a.unsupported:

@@ -1478,6 +1478,39 @@ def _resolve_workflow(args, config, config_path):
         return None, f"the workflow definition cannot run: {exc}"
 
 
+# Returns: The media prices a run pins for the catalog entries its definition names (any
+#   mapping in it with an "entry" id): each entry's media.models, else its media.services
+#   (every priced model of each); () when it names none, or the catalog cannot be read.
+def _entry_media(definition) -> tuple[str, ...]:
+    ids: set[str] = set()
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("entry"), str):
+                ids.add(node["entry"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(definition or {})
+    if not ids:
+        return ()
+    try:
+        from harness.entries import registry
+
+        found = registry.entries()
+    except ValueError:
+        return ()
+    out: set[str] = set()
+    for i in ids:
+        e = found.get(i)
+        if e is not None:
+            out.update(e.manifest.media.models or e.manifest.media.services)
+    return tuple(sorted(out))
+
+
 # Why a run's --api-spending-limit cannot be taken: it is the approval of a team made from
 # the configuration (a --workflow-json team carries the setup page's own), above $0 and at
 # most budget.run_usd.
@@ -1912,7 +1945,8 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
     else:
         # No definition (the run is refused): the configuration's own models.
         priced = sorted({m for spec in config.all_specs() for m in spec.chain()})
-    snapshot = origin_prices or prices_mod.snapshot_for(priced)
+    snapshot = origin_prices or prices_mod.snapshot_for(
+        priced, media=_entry_media(definition))
     ledger.prices = snapshot
     # What happens at the spending threshold (harness.record.checkpoints): the
     # definition says, and checkpoint is its default. An approved addition, applied by
@@ -4494,6 +4528,10 @@ def build_parser() -> argparse.ArgumentParser:
     en.add_argument("entry", nargs="?", default="",
                     help="install: the entry to install")
     en.set_defaults(func=cmd_entries)
+    # `harness host`: workflows on the LangGraph host (harness.host.cli).
+    from harness.host import cli as host_cli
+
+    host_cli.add_parser(sub)
     return parser
 
 
@@ -4519,6 +4557,8 @@ def cmd_entries(args: argparse.Namespace) -> int:
             print(f"  from {m.upstream.repo} {m.upstream.tag or m.upstream.commit[:12]} "
                   f"({m.upstream.licence})")
             print(f"  installed: {'yes' if install.installed(e) else 'no'}")
+            for service, why in support.media_needs(m).items():
+                print(f"  media {service}: {'connected' if not why else why}")
             for c in CONNECTIONS:
                 why = support.refusal(m, c, "local")
                 print(f"  {c}: {'supported' if not why else why}")

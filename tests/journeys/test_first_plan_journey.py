@@ -16,7 +16,7 @@ import pytest
 
 from harness.runtime import confine, sandbox
 from tests.journeys.test_ui_journey import CONNECT_GITHUB, _repo_row
-from tests.support import signin
+from tests.support import earlier_planner, signin
 from tests.support.browser import CHROME
 from tests.support.github_world import FULL, TOKEN
 
@@ -47,12 +47,10 @@ def test_a_first_task_goes_from_description_to_a_started_run_through_the_propose
                 " (await until(() => document.querySelector('[data-part=github-access] [data-part=access-continue]'), 60000)).click();"
                 " return 1")
         page.js("const i = document.getElementById('input');"
-                " i.value = 'Pagination drops the last partial page in total_pages.';"
-                " document.getElementById('send').click();"
+                f" {earlier_planner.start_js('Pagination drops the last partial page in total_pages.')}"
                 " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000); return 1")
-        page.js("await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 30000);"
-                " const i = document.getElementById('input'); i.value = 'No pages; raise ValueError.';"
-                " document.getElementById('send').click();"
+        page.js(f"{earlier_planner.IDLE}"
+                f" {earlier_planner.say_js('No pages; raise ValueError.')}"
                 " await until(() => document.getElementById('plan-start') && document.querySelector('#plan-card [data-part=plan-steps] ol')"
                 " && document.getElementById('wf-allowance'), 120000); return 1", timeout=180)
         card = page.js("""const c = document.getElementById('plan-card'), i = document.getElementById('wf-allowance');

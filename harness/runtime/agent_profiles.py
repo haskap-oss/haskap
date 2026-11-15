@@ -1,7 +1,8 @@
 # harness/runtime/agent_profiles.py
 # Purpose: Each agent profile's saved model chain (a primary and up to five backups), its catalogue definition and its validation.
 # Used by: harness.agents.chain, harness.agents.roles, harness.providers.availability, harness.ui.server,
-#   harness.workflow.definition, and 20 other modules.
+#   harness.workflow.definition, harness.runtime.dispatch_gate (interactive), and 20 other
+#   modules.
 # Every model-driven agent role has one profile, derived from the catalogue
 # (harness/catalog/profiles: name, purpose, engine role, needed capabilities, page section),
 # plus lead variants, the person's custom agents (harness.catalog.custom, section "My
@@ -300,6 +301,29 @@ def base_of(profile_id: str) -> str:
     d = BY_ID.get(profile_id)
     return d.variant_of if d is not None and (d.custom or d.capabilities) and d.variant_of \
         else profile_id
+
+
+# The profiles that judge work as a reviewer does, the Evaluator's included: held to the same
+# independence.
+REVIEWER_PROFILES = frozenset({"reviewer-security", "reviewer-architecture", "lead-reviewer",
+                               "reviewer-helper", "evaluator"})
+
+
+# Tells whether a profile judges work as a reviewer does (REVIEWER_PROFILES), a custom
+# agent by the profile it runs as (base_of). Moved from harness.agents.chain, which
+# re-exports it.
+def reviewer_profile(profile: str) -> bool:
+    return profile in REVIEWER_PROFILES or base_of(profile) in REVIEWER_PROFILES
+
+
+# Tells whether an agent's turns answer a person at the conversation (the Task Planner,
+# agent id "spec", or a profile whose mode is interactive) rather than run unattended. The
+# entry check (harness.agents.chain.evaluate) and the dispatch gate
+# (harness.runtime.dispatch_gate) both ask this. Moved from harness.agents.chain, which
+# re-exports it.
+def interactive(agent_id: str, profile: str = "") -> bool:
+    d = definition(profile)
+    return agent_id == "spec" or (d is not None and d.mode == "interactive")
 
 
 # Raised by save() for a selection that cannot be saved. problems is the validate() list

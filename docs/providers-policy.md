@@ -337,6 +337,69 @@ this question.
 
 Conditions: own use on the owner's own plan; Claude Code unmodified.
 
+## Catalog entries on a plan
+
+A catalog entry ([entries.md](entries.md)) uses a plan only in the ways the sections above
+already rely on: the plan's own client makes every request, signed in as above. There are
+three ways, and Haskap's controls are the same in each (the entry's sandbox, its command
+check, its limits and the checks on its results).
+
+* **The plan's own client as the entry, ChatGPT.** Codex CLI as an entry runs the same
+  pinned, unmodified Codex as `codex exec`. Its requests go to Haskap's proxy on the run's
+  grant, and the proxy sends them to the Responses API with the access token from the Sign
+  in with ChatGPT session above, read when each request is sent. The token is never in
+  Codex's environment or its sandbox. The requests carry Haskap's own user agent, which is
+  the app the person signed in to. Only an entry that is Codex may use the plan this way
+  (`harness.entries.support.NATIVE_CLIENTS`).
+* **The plan's own client as the entry, Claude.** Claude Code as an entry runs the same
+  pinned, unmodified Claude Code binary, signed in with Claude Code's own sign-in in its
+  own folder. Haskap binds that folder into the entry's sandbox and never reads it. The
+  sandbox has no network except an allow-list gate to Anthropic's hosts on port 443, a
+  `CONNECT` proxy whose TLS session is Claude Code's own. Haskap sets no base URL, header or
+  user agent. Usage is read from what Claude Code reports.
+* **Re-hosting, either plan.** An entry whose model client is not the plan's own
+  (mini-swe-agent, Codex on Claude, Claude Code on ChatGPT) is answered by the plan
+  sessions Haskap's own roles already use: `claude -p` on the Claude subscription, and the
+  Codex app-server on the ChatGPT plan. Neither session has any tools of its own. The
+  entry's tools are served to it over MCP, as Haskap's tools are to its own roles. The
+  entry's system prompt is the session's instructions, and each request's new messages are
+  the turn. The plan's own client makes every request; the entry's client talks only to
+  Haskap's proxy.
+
+Fable models stay refused on the Claude subscription. The person starting the run consents
+to the work, as above.
+
+## Haskap's own agents on an API key
+
+On an API key or OpenRouter, the Task Planner, the Designer and a planning chat's guests run
+on the same pinned, unmodified Claude Code as on the Claude plan, set up as Claude Code
+documents for an LLM gateway: `ANTHROPIC_BASE_URL` at Haskap's model proxy and a grant token
+as `ANTHROPIC_AUTH_TOKEN`, in a configuration folder with no sign-in. The key stays in the
+proxy, which sends each request with Haskap's own user agent, as for any request on that key.
+Requests are priced and held to the conversation's spending limit. Kimi Code's membership key
+stays unused here, as above.
+
+## Media services
+
+fal.ai, Replicate and ElevenLabs are pay-per-use API connections, each on its own card
+labelled Media. OpenAI Images use the OpenAI API key connection.
+
+* **Keys:** a media request leaves Haskap only through its proxy, with the key added there.
+  The entry never holds the key.
+* **Spending:** a request is admitted only within the run's approved API spending limit, at
+  its worst-case cost from the pinned media price table.
+* **Refused unsent:**
+  * a model with no price;
+  * a request whose cost cannot be bounded;
+  * a Replicate deployment, which is billed for idle time;
+  * a webhook, which would send output outside Haskap.
+* **Switching off:** turning a media connection off or disconnecting it refuses its next
+  request, as for a model connection.
+* **Output files:** downloaded through the proxy, only from the service's own file hosts,
+  with no key sent.
+* **Prices:** read from each provider's pricing page on 2026-11-13. Where a provider's pages
+  disagree, the higher reading is used and marked provisional.
+
 ## What remains unresolved
 
 | Open question | Who can resolve it | Until then |

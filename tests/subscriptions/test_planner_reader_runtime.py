@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents import chain as chain_mod
 from harness.agents import repository_reader
 from harness.agents import spec as spec_mod
 from harness.config import load_config
@@ -96,7 +95,7 @@ def test_on_the_claude_subscription_the_planner_sends_its_reader_on_the_same_rou
 
     claude.reply = answer
     rts = tw.routes(monkeypatch, connected=("claude-code",))
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
     tickets, runs = tmp_path / "tickets", tmp_path / "runs"
     s = spec_session.Session(session_id=spec_session.new_session_id(),
                              objective="Make the request timeout configurable",

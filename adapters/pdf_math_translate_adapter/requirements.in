@@ -1,0 +1,37 @@
+# adapters/pdf_math_translate_adapter/requirements.in
+# Purpose: PDFMathTranslate's dependencies as its pinned pyproject.toml declares them
+#   ([project].dependencies at v1.9.11), but for its web interface (gradio, gradio_pdf:
+#   imported only by pdf2zh/gui.py, for --interactive, which the adapter never passes),
+#   compiled with overrides.txt into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-30 \
+#     --exclude-newer-package tencentcloud-sdk-python-tmt=2025-07-12 \
+#     --exclude-newer-package tencentcloud-sdk-python-common=2025-07-12 \
+#     --exclude-newer-package bitstring=2025-07-12 \
+#     --overrides overrides.txt requirements.in -o requirements.lock
+#   Three packages are held at the versions of the pinned release's date (2025-07-11), because
+#   later ones break its imports: Tencent's translation SDK dropped TextTranslateRequest
+#   (3.1.x), and bitstring 5 dropped the BitStream babeldoc imports.
+# Used by: maintainers, when the pin moves. The source itself is run from oss/
+#   (source_use: path).
+requests
+pymupdf<1.25.3
+tqdm
+tenacity
+numpy
+ollama
+xinference-client
+deepl
+openai>=1.0.0
+azure-ai-translation-text<=1.0.1
+huggingface_hub
+onnx
+onnxruntime
+opencv-python-headless
+tencentcloud-sdk-python-tmt
+pdfminer-six==20250416
+pikepdf
+peewee>=3.17.8
+fontTools
+babeldoc>=0.1.22, <0.3.0
+rich

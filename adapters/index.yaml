@@ -1,5 +1,65 @@
 # adapters/index.yaml
 # The catalog's entries: the only adapters Haskap loads (harness.entries.registry). Each
-# id has adapters/<id with dashes as underscores>_adapter/manifest.yaml and oss/<id>/.
+# id has adapters/<id with dashes as underscores>_adapter/manifest.yaml and upstream/<id>/.
 entries:
   - mini-swe-agent
+  - codex
+  - claude-code
+  - gpt-researcher
+  - gitleaks
+  - opengrep
+  - osv-scanner
+  - paper-qa
+  - marketing-skills
+  - scientific-skills
+  - gamedev-skills
+  - premortem
+  - frontend-slides
+  - superpowers
+  - lychee
+  - docling
+  - pdf-math-translate
+  - tradingagents
+  - godogen
+  - kokoro-onnx
+  - d2
+  - opencode
+  - moneyprinter-turbo
+  - bernstein
+  - blender-mcp
+  - lean
+  - playwright-test
+  - ralph-orchestrator
+  - godot-ai
+  - aide
+  - gastown
+  - graphviz
+  - mermaid-cli
+  - spec-kit
+  - axe-core
+  - scientific-writer
+  - lighthouse-ci
+  - shinka-evolve
+  - promptfoo
+  - bambooai
+  - text-to-cad
+  - knowledge-work-legal
+  - knowledge-work-finance
+  - plan-critique
+  - ppt-master
+  - claude-seo
+  - auto-editor
+  - pr-agent
+  - goose
+  - openhands
+  - duckdb
+  - ocrmypdf
+  - ui-ux-pro-max
+  - excalidraw-cli
+  - bandit
+  - markdownlint-cli2
+  - vale
+  - guarddog
+  - mutmut
+  - pynguin
+  - browser-use

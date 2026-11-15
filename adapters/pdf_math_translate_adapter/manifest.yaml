@@ -1,0 +1,134 @@
+# adapters/pdf_math_translate_adapter/manifest.yaml
+# PDFMathTranslate (pdf2zh): translates PDFs keeping their layout, formulas, figures and
+# tables, writing a translated copy and a bilingual copy of each.
+schema: 1
+id: pdf-math-translate
+name: PDFMathTranslate
+summary: >-
+  Translates scientific and other PDFs while keeping each page's layout: it finds the
+  page's text blocks, formulas, figures and tables with a layout model, has its model
+  translate the text only, and writes the translation back in place, with a bilingual
+  copy (each original page followed by its translation) beside it.
+outcome: Translate a PDF and keep the layout
+kind: own-client
+upstream:
+  repo: https://github.com/PDFMathTranslate/PDFMathTranslate
+  commit: 0f0618d3303d064d97e7adb77557b21236c6cee0
+  tag: v1.9.11
+  # Strong copyleft: run unmodified, its source (upstream/pdf-math-translate) shipped beside it.
+  licence: AGPL-3.0-only
+  licence_files: [LICENSE]
+  authors: Byaidu and the PDFMathTranslate contributors
+source:
+  path: upstream/pdf-math-translate
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Run from the read-only upstream copy on PYTHONPATH (nothing is built).
+  source_use: path
+  # The files it would download on first use, pinned: each at an exact Hugging Face
+  # revision, with its size and sha256 (the file's Git LFS id), fetched into the
+  # installation's assets/ folder when it is installed, so it never looks for them online
+  # (and its jail has no network).
+  data:
+    # Its page-layout model (DocLayout-YOLO, ONNX export; the export's model card says
+    # Apache-2.0, DocLayout-YOLO itself is AGPL-3.0), given through its --onnx option.
+    - url: https://huggingface.co/wybxc/DocLayout-YOLO-DocStructBench-onnx/resolve/ee7c3d744e5c47c58e267044ac825f95abe69653/doclayout_yolo_docstructbench_imgsz1024.onnx
+      sha256: fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21
+      size: 75324598
+      unpack: file
+      to: assets/doclayout_yolo_docstructbench_imgsz1024.onnx
+    # The fonts its own language table picks (pdf2zh/high_level.py), given through its
+    # NOTO_FONT_PATH setting: Go Noto Kurrent (Unlicense) for most languages, Source Han
+    # Serif (OFL-1.1) for Chinese, Japanese and Korean.
+    - url: https://huggingface.co/datasets/awwaawwa/BabelDOC-Assets/resolve/5f1a97ad776b502f1d967bfd9cc88860761e34fd/fonts/GoNotoKurrent-Regular.ttf
+      sha256: 2f2cee5fbb2403df352ca2005247f6c4faa70f3086ebd31b6c62308b5f2f9865
+      size: 15515760
+      unpack: file
+      to: assets/GoNotoKurrent-Regular.ttf
+    - url: https://huggingface.co/datasets/awwaawwa/BabelDOC-Assets/resolve/5f1a97ad776b502f1d967bfd9cc88860761e34fd/fonts/SourceHanSerifCN-Regular.ttf
+      sha256: 8ba5ec09db04b1d1599edeff3fb5627ca11eaaf85e339e5c32684cb94e806993
+      size: 14047768
+      unpack: file
+      to: assets/SourceHanSerifCN-Regular.ttf
+    - url: https://huggingface.co/datasets/awwaawwa/BabelDOC-Assets/resolve/5f1a97ad776b502f1d967bfd9cc88860761e34fd/fonts/SourceHanSerifTW-Regular.ttf
+      sha256: 53b849ebd349db18bf574e3cbb1307c903cc036b98ff009e3f445632b7e09a7f
+      size: 9486772
+      unpack: file
+      to: assets/SourceHanSerifTW-Regular.ttf
+    - url: https://huggingface.co/datasets/awwaawwa/BabelDOC-Assets/resolve/5f1a97ad776b502f1d967bfd9cc88860761e34fd/fonts/SourceHanSerifJP-Regular.ttf
+      sha256: 3f3ecec06d2cfa6a9eb57469f75c7f551c4281741465e8eb1d6953f22abe453c
+      size: 7748816
+      unpack: file
+      to: assets/SourceHanSerifJP-Regular.ttf
+    - url: https://huggingface.co/datasets/awwaawwa/BabelDOC-Assets/resolve/5f1a97ad776b502f1d967bfd9cc88860761e34fd/fonts/SourceHanSerifKR-Regular.ttf
+      sha256: 140861eba42585f3280a47d4c5199449386b0f986c7ab2c67fd5aa1615bb15d7
+      size: 12459924
+      unpack: file
+      to: assets/SourceHanSerifKR-Regular.ttf
+entry_points:
+  - id: translate
+    summary: >-
+      Translates the PDFs into the language the task names: a translated and a bilingual
+      PDF of each.
+    argv: [python, -m, pdf2zh.pdf2zh]
+    inputs:
+      # Names the target language ("into French", or "to: fr") and optionally the source
+      # ("from German"; English otherwise).
+      - {name: task, kind: task}
+      # A folder of PDFs; without it, the PDFs in its workspace.
+      - {name: documents, kind: files, required: false}
+    outputs:
+      # For each PDF <name>.pdf, in its outputs folder: translated/<name>-mono.pdf (the
+      # translation) and translated/<name>-dual.pdf (each original page followed by its
+      # translation), each checked to be a PDF.
+      - {name: translated, kind: pdf, glob: "translated/*-mono.pdf"}
+      - {name: bilingual, kind: pdf, glob: "translated/*-dual.pdf"}
+    timeout_s: 3600
+models:
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY, model: OPENAI_MODEL}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # It only reads the workspace (its PDFs when no documents folder is given); it writes
+  # its translations into its outputs folder.
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 3072
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs no commands: it reads PDFs, calls its model and writes PDFs, nothing else.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the PDFs given and writes only their translations; sends only their text to the run's model, through Haskap's proxy; runs no command and has no network of its own.
+tests:
+  offline: [tests/entries/test_pdf_math_translate_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: translate, model: claude-code/claude-haiku-5-5, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: a one-page PDF, 2026-11-14"}
+  - {entry_point: translate, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

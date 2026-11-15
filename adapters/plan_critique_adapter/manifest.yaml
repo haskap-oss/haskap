@@ -1,0 +1,76 @@
+# adapters/plan_critique_adapter/manifest.yaml
+# Plan Critique: two skills of pm-claude-skills (red-team-review and assumption-audit), as a skill
+# pack run on a host agent, unmodified at the pinned release in upstream/plan-critique (imported
+# in part: the two skills and the licence). Each is a Critic the Task Planner's group chat can
+# invite, beside Premortem (harness.haskap_agents.groupchat). gsd-core's plan checker and
+# assumptions analyzer were considered and not taken: they are sub-agent definitions of gsd's own
+# phase pipeline (its .planning/ files and gsd-tools commands), not skills that critique a plan
+# on their own.
+schema: 1
+id: plan-critique
+name: Plan Critique
+summary: >-
+  Stress-tests a plan: a red-team review by hostile expert personas with a ranked list of risks and fixes, and an audit of the assumptions it rests on, flipping each to see which would sink it.
+outcome: Red-team my plan
+kind: skill-pack
+upstream:
+  repo: https://github.com/mohitagw15856/pm-claude-skills
+  commit: e0009a385c480fb0b5687e7412df67c7c64f7cee
+  tag: "v84.0.0"
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Mohit Aggarwal
+source:
+  path: upstream/plan-critique
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: red-team-review, path: skills/red-team-review, risk: R0}
+    - {name: assumption-audit, path: skills/assumption-audit, risk: R0}
+entry_points:
+  - id: critique
+    summary: Red-teams the plan the task gives and audits its assumptions, writing the critique in the working copy.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Its skills are instructions only.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_batch3_packs.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: critique, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 1,
+     measured: "Claude Code's own count of its turns: 1 host run (load the skill, red-team a one-line launch plan), 2026-11-15"}
+  - {entry_point: critique, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

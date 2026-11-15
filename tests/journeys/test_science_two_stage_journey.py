@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import signin
+from tests.support import earlier_planner, signin
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 
@@ -177,7 +177,8 @@ def j6(tmp_path_factory):
             return document.getElementById('new-task-workflow').textContent""")
         page.click("#input")
         page.type(ASKED)
-        page.click("#send")
+        # The earlier Task Planner plans it, reached on purpose through its own route.
+        earlier_planner.start(page)
         page.js("await until(() => document.getElementById('plan-details'), 180000); return 1", timeout=240)
         card = page.js("return document.getElementById('plan-details').closest('.plan-card').innerText")
         _shot(page, "j6-plan")

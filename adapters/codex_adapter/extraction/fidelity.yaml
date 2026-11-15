@@ -1,0 +1,327 @@
+# adapters/codex_adapter/extraction/fidelity.yaml
+# Purpose: Codex CLI's fidelity suite (change entry point): cases that together take every
+#   reachable arm of every branch point in its extracted spec. Each case runs the original,
+#   unmodified, in its jail and the extracted spec on the reference executor against the
+#   same model script; every request they send must be the same (in harness.extract.wire's
+#   comparable form), and so must their exits, last messages and files
+#   (harness.extract.fidelity.run_wire_suite).
+# Used by: scripts/extract_entry.py codex fidelity, tests/extract/test_codex_extraction.py.
+#
+# A script entry is one model request: {say, exec: [cmd], calls: [{name, arguments}],
+# custom: [{name, input}], items: [...], think, usage, fault: cut, fail: {code},
+# incomplete: reason} or {status: <HTTP error>, error: {...}}
+# (harness.extract.responses_standin). "$session" is the session a command left running.
+schema: 1
+method: wire
+entry_point: change
+provider: openai
+model: gpt-5.5
+# Haskap's command check, scripted: a command naming forbidden.txt is refused.
+refuse: {contains: forbidden.txt, reason: this file is off limits}
+cases:
+  - id: edit-and-finish
+    summary: A command writes a file, a patch adds another, then the final answer.
+    task: Write a.txt and b.txt.
+    script:
+      - exec: ["printf 'hi\\n' > a.txt && echo made"]
+      - custom: [{name: apply_patch, input: "*** Begin Patch\n*** Add File: b.txt\n+bee\n*** End Patch\n"}]
+      - say: Both files are written.
+    expect: {exit_status: completed, files: {a.txt: "hi\n", b.txt: "bee\n"},
+             last_message: Both files are written.,
+             arms: ["tool.dispatch:unified_exec", "apply_patch.result:applied",
+                    "turn.next:final", "model.profile:direct"]}
+
+  - id: hook-blocks
+    summary: Haskap's check refuses a command through the PreToolUse hook; it never runs.
+    task: Touch the forbidden file.
+    script:
+      - exec: ["touch forbidden.txt"]
+      - say: It was refused.
+    expect: {exit_status: completed, files: {}, arms: ["hook.pre_tool_use:blocked"]}
+
+  - id: exec-outcomes
+    summary: A failing command, a long output cut in its middle, and a missing workdir.
+    task: Run some commands.
+    script:
+      # stdout and stderr are two pipes merged as their output arrives: apart in time, so
+      # their order is the same on every run.
+      - exec: ["echo out; sleep 0.3; echo err >&2; exit 3"]
+      - exec: ["seq 1 30000"]
+      - calls: [{name: exec_command, arguments: {cmd: pwd, workdir: missing}}]
+      - say: Done.
+    expect: {exit_status: completed,
+             arms: ["exec.result:exited_nonzero", "exec.output:truncated", "exec.start:failed"]}
+
+  - id: sessions
+    summary: A command outlasts its yield and keeps running; write_stdin waits for it to end;
+      write_stdin to a session that does not exist.
+    task: Wait for a slow command.
+    script:
+      - calls: [{name: exec_command, arguments: {cmd: "sleep 1; echo slept", yield_time_ms: 250}}]
+      - calls: [{name: write_stdin, arguments: {session_id: $session, chars: ""}}]
+      - calls: [{name: write_stdin, arguments: {session_id: 999, chars: "x"}}]
+      - say: Done.
+    expect: {exit_status: completed,
+             arms: ["exec.result:running", "write_stdin.session:known",
+                    "write_stdin.session:unknown", "tool.dispatch:write_stdin"]}
+
+  - id: bad-calls
+    summary: A tool it does not have, a freeform tool it does not have, arguments that are not
+      JSON, a missing argument and one of the wrong type.
+    task: Make bad calls.
+    script:
+      - calls: [{name: nosuch, arguments: {x: 1}}]
+      - custom: [{name: nosuch_custom, input: "x"}]
+      - calls: [{name: exec_command, arguments: '{"cmd": '}]
+      - calls: [{name: exec_command, arguments: {nocmd: 1}}]
+      - calls: [{name: exec_command, arguments: {cmd: 7}}]
+      - say: Done.
+    expect: {exit_status: completed,
+             arms: ["tool.dispatch:unsupported", "tool.dispatch:unsupported_custom",
+                    "tool.arguments:invalid"]}
+
+  - id: patches
+    summary: A patch for a file that does not exist, a patch that is not one, and a patch run
+      through exec_command as a heredoc (intercepted and applied as apply_patch).
+    task: Patch files.
+    files: {c.txt: "old\n"}
+    script:
+      - custom: [{name: apply_patch, input: "*** Begin Patch\n*** Update File: missing.txt\n@@\n-a\n+b\n*** End Patch\n"}]
+      - custom: [{name: apply_patch, input: "not a patch"}]
+      - exec: ["apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: c.txt\n@@\n-old\n+new\n*** End Patch\nEOF\n"]
+      - say: Done.
+    expect: {exit_status: completed, files: {c.txt: "new\n"},
+             arms: ["apply_patch.result:verification_failed", "exec.intercept:apply_patch"]}
+
+  - id: parallel-and-reasoning
+    summary: Reasoning and a message before a call, then two calls in one response.
+    task: Do two things at once.
+    script:
+      - {think: true, say: "First a look.", exec: ["echo look"]}
+      - exec: ["echo one", "echo two"]
+      - say: Done.
+    expect: {exit_status: completed, arms: ["exec.result:exited_zero", "exec.output:whole"]}
+
+  - id: retries
+    summary: A server error (resent by the transport), a failed stream, a rate limit, a cut
+      stream, an incomplete answer, each retried, then the answer.
+    task: Survive a flaky model.
+    script:
+      - {status: 500}
+      - {fail: {code: server_error, message: boom}}
+      - {fail: {code: rate_limit_exceeded, message: "slow down, try again in 0.01s"}}
+      - {say: partial, fault: cut}
+      - {say: partial, incomplete: max_output_tokens}
+      - say: Done.
+    expect: {exit_status: completed, last_message: Done.,
+             arms: ["model.reply:retry:http_5xx", "model.reply:retry:failed_retryable",
+                    "model.reply:retry:failed_rate_limit", "model.reply:retry:closed_early",
+                    "model.reply:retry:incomplete_other"]}
+
+  - id: cut-after-call
+    summary: The stream is cut after a call; the call still runs, and the request is retried.
+    task: Keep going.
+    script:
+      - {exec: ["echo ran"], fault: cut}
+      - say: Done.
+    expect: {exit_status: completed, arms: ["model.reply:retry:closed_early"]}
+
+  - id: interrupted
+    summary: An answer marked incomplete (interrupted) asks for a follow-up request.
+    task: Continue.
+    script:
+      - {say: "Part one.", incomplete: interrupted}
+      - say: Part two.
+    expect: {exit_status: completed, last_message: Part two.,
+             arms: ["model.reply:follow_up:incomplete_interrupted"]}
+
+  - id: bad-request
+    summary: HTTP 400 is never retried; the turn fails.
+    task: Meet a bad request.
+    script:
+      - {status: 400, error: {message: bad request}}
+    expect: {exit_status: failed, arms: ["model.reply:stop:http_400", "turn.end:failed"]}
+
+  - id: too-many-requests
+    summary: HTTP 429 is never retried; the turn fails.
+    task: Meet a rate limit.
+    script:
+      - {status: 429, error: {message: slow down}}
+    expect: {exit_status: failed, arms: ["model.reply:stop:http_429"]}
+
+  - id: overloaded
+    summary: HTTP 503 server_is_overloaded is resent by the transport four times, then fails.
+    task: Meet an overloaded server.
+    script:
+      - {status: 503, error: {code: server_is_overloaded, message: busy}}
+      - {status: 503, error: {code: server_is_overloaded, message: busy}}
+      - {status: 503, error: {code: server_is_overloaded, message: busy}}
+      - {status: 503, error: {code: server_is_overloaded, message: busy}}
+      - {status: 503, error: {code: server_is_overloaded, message: busy}}
+    expect: {exit_status: failed, arms: ["model.reply:retry:http_503_overloaded",
+                                         "model.reply:stop:http_503_overloaded"]}
+
+  - id: context-length
+    summary: A stream failing with context_length_exceeded ends the turn.
+    task: Overflow.
+    script:
+      - {fail: {code: context_length_exceeded, message: too long}}
+    expect: {exit_status: failed, arms: ["model.reply:stop:failed_context_length"]}
+
+  - id: quota
+    summary: A stream failing with insufficient_quota ends the turn.
+    task: Run out of quota.
+    script:
+      - {fail: {code: insufficient_quota, message: no quota}}
+    expect: {exit_status: failed, arms: ["model.reply:stop:failed_fatal"]}
+
+  - id: status-exhausted
+    summary: HTTP 401 six times, retried five times by the stream policy; then the turn fails.
+    task: Meet a refusing server.
+    script:
+      - {status: 401}
+      - {status: 401}
+      - {status: 401}
+      - {status: 401}
+      - {status: 401}
+      - {status: 401}
+    expect: {exit_status: failed, arms: ["model.reply:retry:http_status",
+                                         "model.reply:stop:http_status"]}
+
+  - id: compaction
+    summary: A response reports a nearly full context window after a call; the history is
+      compacted (the compaction request is retried once) and the turn goes on.
+    task: Work long.
+    script:
+      - exec: ["echo a"]
+        usage: {input_tokens: 250000, output_tokens: 10}
+      - {status: 400, error: {message: compaction hiccup}}
+      - say: SUMMARY OF WORK
+      - say: Done after compaction.
+    expect: {exit_status: completed, last_message: Done after compaction.,
+             arms: ["context.check:compact", "context.compaction:retry",
+                    "context.compaction:summarised"]}
+
+  - id: not-offered
+    summary: An output item it never offered (a local shell call) is kept, not run; the turn
+      ends without a message.
+    task: Answer oddly.
+    script:
+      - items: [{type: local_shell_call, call_id: c9, status: completed,
+                 action: {type: exec, command: [echo, x]}}]
+    expect: {exit_status: completed, last_message: "", arms: ["output.item:not_offered"]}
+
+  - id: fallback-model
+    summary: A model the catalogue does not know gets the fallback profile (no apply_patch).
+    task: Patch something.
+    model: gpt-5.4
+    script:
+      - custom: [{name: apply_patch, input: "*** Begin Patch\n*** Add File: z.txt\n+z\n*** End Patch\n"}]
+      - exec: ["echo hi"]
+      - say: Done.
+    expect: {exit_status: completed, files: {},
+             arms: ["model.profile:fallback", "tool.dispatch:unsupported_custom"]}
+
+  - id: code-mode-answer
+    summary: A code-mode model (the catalogue's default kind) answers after one retry.
+    task: Answer.
+    model: gpt-6.1-sol
+    script:
+      - {status: 502}
+      - say: Done.
+    expect: {exit_status: completed, arms: ["model.profile:code_mode"]}
+
+  - id: code-mode-tools
+    summary: A code-mode script runs a command and applies a patch through its nested tools.
+    task: Use code mode.
+    model: gpt-6.1-sol
+    script:
+      - custom:
+          - name: exec
+            input: "const r = await tools.exec_command({cmd: \"printf 'hi\\\\n' > a.txt && echo made\"});\ntext(r);\nconst p = await tools.apply_patch(\"*** Begin Patch\\n*** Add File: q.txt\\n+q\\n*** End Patch\\n\");\ntext(p);"
+      - say: Done.
+    expect: {exit_status: completed, files: {a.txt: "hi\n", q.txt: "q\n"},
+             arms: ["tool.dispatch:code_mode_exec", "code_mode.script:completed"]}
+
+  - id: code-mode-failures
+    summary: Scripts that fail - a nested command the hook refuses, a thrown error, a nested
+      write_stdin to no session (after reading the clock) - and sources that are not scripts.
+    task: Fail in code mode.
+    model: gpt-6.1-sol
+    script:
+      - custom: [{name: exec, input: "const r = await tools.exec_command({cmd: \"touch forbidden.txt\"});\ntext(r);"}]
+      - custom: [{name: exec, input: "throw new Error(\"bad\")"}]
+      - custom: [{name: exec, input: "const t = await tools.clock__curr_time({});\ntext(typeof t.current_time);\nawait tools.write_stdin({session_id: 4242, chars: \"\"});"}]
+      - custom: [{name: exec, input: "  "}]
+      - custom: [{name: exec, input: "// @exec: {\"nope\": 1}\ntext(1);"}]
+      - say: Done.
+    expect: {exit_status: completed, files: {},
+             arms: ["code_mode.script:failed", "code_mode.script:source_invalid"]}
+
+  - id: code-mode-yield-and-wait
+    summary: A script notifies, one yields and is waited on to completion, one is terminated,
+      and a wait names a cell that does not exist.
+    task: Wait in code mode.
+    model: gpt-6.1-sol
+    script:
+      - custom: [{name: exec, input: "notify(\"note\");\ntext(\"after\");"}]
+      - custom: [{name: exec, input: "// @exec: {\"yield_time_ms\": 300}\nawait new Promise(r => setTimeout(r, 1500));\ntext(\"late\");"}]
+      - calls: [{name: wait, arguments: {cell_id: $cell}}]
+      - custom: [{name: exec, input: "// @exec: {\"yield_time_ms\": 300}\nawait new Promise(r => setTimeout(r, 60000));"}]
+      - calls: [{name: wait, arguments: {cell_id: $cell, terminate: true}}]
+      - calls: [{name: wait, arguments: {cell_id: nope}}]
+      - say: Done.
+    expect: {exit_status: completed,
+             arms: ["code_mode.notify:sent", "code_mode.script:running", "code_mode.wait:live",
+                    "code_mode.wait:missing", "code_mode.script:terminated",
+                    "tool.dispatch:code_mode_wait"]}
+
+  - id: code-mode-ask
+    summary: A code-mode model asks the person a question; headless, it is accepted and never
+      answered.
+    task: Ask something.
+    model: gpt-6.1-sol
+    script:
+      - calls: [{name: request_user_input_async, arguments: {questions: [{title: "Which one?"}]}}]
+      - say: Done.
+    expect: {exit_status: completed, arms: ["tool.dispatch:user_input_async"]}
+
+  - id: server-errors-exhausted
+    summary: HTTP 502 on every attempt - each resent four times by the transport, the stream
+      policy retries five times - then the turn fails.
+    task: Meet a broken gateway.
+    script: [{status: 502}, {status: 502}, {status: 502}, {status: 502}, {status: 502},
+             {status: 502}, {status: 502}, {status: 502}, {status: 502}, {status: 502},
+             {status: 502}, {status: 502}, {status: 502}, {status: 502}, {status: 502},
+             {status: 502}, {status: 502}, {status: 502}, {status: 502}, {status: 502},
+             {status: 502}, {status: 502}, {status: 502}, {status: 502}, {status: 502},
+             {status: 502}, {status: 502}, {status: 502}, {status: 502}, {status: 502}]
+    expect: {exit_status: failed, arms: ["model.reply:stop:http_5xx"]}
+
+  - id: code-mode-compaction
+    summary: A code-mode model's history is compacted mid-turn (its tool list and system
+      prompt come first again).
+    task: Work long in code mode.
+    model: gpt-6.1-sol
+    script:
+      - custom: [{name: exec, input: "text(\"x\")"}]
+        usage: {input_tokens: 250000, output_tokens: 10}
+      - say: SUMMARY OF WORK
+      - say: Done.
+    expect: {exit_status: completed, arms: ["context.check:compact"]}
+
+  - id: exec-arguments
+    summary: Arguments that change how a command runs - an escalation request (refused, as
+      approval is never), an environment that does not exist, a small output budget, a shell
+      of its own, and a PTY.
+    task: Use every exec_command option.
+    script:
+      - calls: [{name: exec_command, arguments: {cmd: echo hi, sandbox_permissions: require_escalated,
+                                                 justification: why}}]
+      - calls: [{name: exec_command, arguments: {cmd: echo hi, environment_id: other}}]
+      - calls: [{name: exec_command, arguments: {cmd: seq 1 400, max_output_tokens: 50}}]
+      - calls: [{name: exec_command, arguments: {cmd: "echo $0", shell: /bin/sh}}]
+      - calls: [{name: exec_command, arguments: {cmd: echo hi, tty: true}}]
+      - say: Done.
+    expect: {exit_status: completed,
+             arms: ["exec.start:escalation_rejected", "exec.start:unknown_environment"]}

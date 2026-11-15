@@ -306,8 +306,8 @@ REGISTRY = "https://registry.npmjs.org/"
 # the system folders, credentials and *_API_KEY removed (run_env.subprocess_env), and only
 # LANG and the TLS and proxy variables passed through. No install script runs.
 # Returns: The CompletedProcess (not checked). Network access.
-def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900
-           ) -> subprocess.CompletedProcess:
+def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
+           optional: bool = False) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
     empty.write_text("")
     empty_global.write_text("")
@@ -319,8 +319,11 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900
                  "no_proxy"):
         if os.environ.get(name):
             env[name] = os.environ[name]
+    # Optional packages are left out unless asked for (``optional``: a lock whose native
+    # builds are this platform's optional packages, as some bundlers' are); npm takes
+    # only those for this platform, each checked against the lock like any other.
     return subprocess.run([str(node_bin / "npm"), "ci", "--ignore-scripts",
-                           "--omit=optional", "--no-audit", "--no-fund",
+                           *([] if optional else ["--omit=optional"]), "--no-audit", "--no-fund",
                            f"--registry={REGISTRY}"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
                           capture_output=True, text=True, timeout=timeout, check=False)
@@ -822,7 +825,68 @@ def install_git() -> str:
     return own_git.install()
 
 
+# Installs voice input's speech engine and model (harness.voice.install), on request only.
+# Returns: A line for the person.
+# Errors: InstallError and the rest through harness.voice.install.install_voice.
+def install_voice() -> str:
+    from harness.voice.install import install_voice as put
+
+    return put()
+
+
+# Installs Haskap's own FFmpeg (config/toolchains.yaml ffmpeg: its build for this machine)
+# unless toolchains.ffmpeg() reports it: the archive downloaded to a temporary folder beside
+# the destination, its size and sha256 checked, then only its bin/ffmpeg program and its
+# licence taken out of it (no link, no other member), the marker written and the folder
+# renamed into place.
+# Returns: A line for the person.
+# Errors: InstallError when the build is not pinned for this machine, the download is not
+#   the pinned one, or it holds no ffmpeg program.
+def install_ffmpeg() -> str:
+    found = toolchains.ffmpeg()
+    decl = toolchains.ffmpeg_decl()
+    if found is not None:
+        return f"FFmpeg {decl['version']} is installed at {found}"
+    if toolchains.is_darwin():
+        _refuse("refused: Haskap's own FFmpeg is pinned for Linux only")
+    _require_pin("ffmpeg", decl)
+    dest = toolchains.ffmpeg_home_dir()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / "ffmpeg.tar.xz"
+        size = 0
+        h = hashlib.sha256()
+        with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
+            for chunk in iter(lambda: resp.read(1 << 20), b""):
+                size += len(chunk)
+                if size > int(decl.get("size") or 0):
+                    _refuse(f"refused: {decl['url']} is larger than its pinned size")
+                h.update(chunk)
+                fh.write(chunk)
+        if size != int(decl.get("size") or 0) or h.hexdigest() != decl["sha256"]:
+            _refuse(f"refused: {archive.name} is not the pinned build (sha256 {h.hexdigest()})")
+        unpacked = Path(tmp) / "unpacked"
+        unpacked.mkdir()
+        taken = set()
+        with tarfile.open(archive, "r:xz") as tar:
+            for member in tar:
+                parts = Path(member.name).parts
+                name = "/".join(parts[1:])
+                if name in ("bin/ffmpeg", "LICENSE.txt") and member.isfile():
+                    with tar.extractfile(member) as src, open(unpacked / Path(name).name,
+                                                              "wb") as out:
+                        shutil.copyfileobj(src, out)
+                    taken.add(name)
+        if "bin/ffmpeg" not in taken:
+            _refuse("refused: the pinned FFmpeg build holds no bin/ffmpeg; nothing was installed")
+        (unpacked / "ffmpeg").chmod(0o755)
+        (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        shutil.rmtree(dest, ignore_errors=True)
+        unpacked.rename(dest)
+    return f"FFmpeg {decl['version']} installed at {dest} (size and sha256 checked)"
+
+
 INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
               "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
               "cad": install_cad, "documents": install_documents, "writing": install_writing,
-              "git": install_git}
+              "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg}

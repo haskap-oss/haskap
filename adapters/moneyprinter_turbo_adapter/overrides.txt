@@ -1,0 +1,9 @@
+# adapters/moneyprinter_turbo_adapter/overrides.txt
+# Purpose: Where requirements.lock departs from the declared metadata, each as the project
+#   itself does or for a reason given: Pillow 13 over MoviePy 2.2.1's Pillow<12 cap (the
+#   project's own security override, requirements-security.txt and uv.lock); ONNX Runtime
+#   1.31.0, the version Kokoro TTS is tested with in its own entry (the project pins 1.24.4
+#   only for faster-whisper, which is not installed here).
+# Used by: requirements.in's compile command.
+pillow==13.0.0
+onnxruntime==1.31.0

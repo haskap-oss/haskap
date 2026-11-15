@@ -3,6 +3,10 @@
 #   Unix socket that answers "may this command run?" with Haskap's RiskChecker (the same
 #   deterministic classifier, model check and durable record every agent's commands go
 #   through). Fails closed: a request it cannot read, or any checker failure, is a "no".
+#   A host the same run already read through Haskap's own fetch is known to the checker's
+#   first-seen-host trigger, and to nothing else (_know_fetched). What the run's browser
+#   downloaded (harness.runtime.browser_relay) counts as downloaded this run, so running one
+#   of those files is checked as running any download is (_downloaded).
 # Used by: harness.entries.run (one service per entry run, bound into the jail for
 #   adapters/_shared/injail/risk_client.py).
 
@@ -33,6 +37,8 @@ class RiskService:
         self.checker = checker
         self.agent = agent
         self.goal = goal
+        # The known hosts the checker was made with (_know_fetched adds the run's fetches).
+        self._made_with = tuple(getattr(checker, "known_hosts", ()) or ())
         self._srv: socket.socket | None = None
         self._loop = asyncio.new_event_loop()
         self._closed = threading.Event()
@@ -69,13 +75,41 @@ class RiskService:
                 return {"allowed": False, "reason": "No command was given to check."}
             action = risk_checker.ActionMetadata(kind="command", command=command[
                 :risk_checker.MAX_COMMAND_CHARS])
+            self._know_fetched()
             fut = asyncio.run_coroutine_threadsafe(
-                self.checker.check(action, goal=self.goal, agent=self.agent), self._loop)
+                self.checker.check(action, goal=self.goal, agent=self.agent,
+                                   downloaded_files=self._downloaded()), self._loop)
             decision = fut.result(timeout=risk_checker.MAX_MODEL_TIMEOUT_SECONDS + 30)
         except Exception as exc:  # noqa: BLE001 - fail closed on anything
             return {"allowed": False,
                     "reason": f"The safety check failed ({type(exc).__name__}); not run."}
         return {"allowed": bool(decision.allowed), "reason": decision.reason}
+
+    # Gives the checker, as known hosts, the hosts this run already fetched through Haskap's
+    # own fetch (search_service.fetched_hosts: this run's record, public addresses, fetched
+    # before now) beside those it was made with. The checker reads known hosts only for its
+    # first-seen-host trigger (risk_checker.classify); every other rule, and a download fed
+    # to a shell, is as before.
+    def _know_fetched(self) -> None:
+        run_dir = getattr(self.checker, "run_dir", None)
+        if run_dir is None or not hasattr(self.checker, "known_hosts"):
+            return
+        from harness.entries import search_service
+
+        fetched = search_service.fetched_hosts(run_dir)
+        if fetched:
+            self.checker.known_hosts = tuple(dict.fromkeys(
+                [*self._made_with, *sorted(fetched)]))
+
+    # Returns: The files this run's browser downloaded ([{"path", ...}], from its record in
+    #   the run's folder; [] without one).
+    def _downloaded(self) -> list[dict]:
+        run_dir = getattr(self.checker, "run_dir", None)
+        if run_dir is None:
+            return []
+        from harness.runtime import browser_relay
+
+        return browser_relay.downloads_of(Path(run_dir))
 
     def _answer(self, conn: socket.socket) -> None:
         with conn:

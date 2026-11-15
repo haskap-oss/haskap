@@ -1,0 +1,17 @@
+{
+  "repo": "https://github.com/QuantConnect/Lean",
+  "commit": "530072ee159c591b31b14e45843bb59226f7ce60",
+  "tag": "18257",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-14",
+  "tree_sha256": "2cd1a12b5db7f0f7542afa5cf3ce7ec35386461d3d4c235cea74efd5eb398138",
+  "paths": [
+    "Algorithm.CSharp/BasicTemplateDailyAlgorithm.cs",
+    "Algorithm.CSharp/MACDTrendAlgorithm.cs",
+    "Data/equity/readme.md",
+    "Data/equity/usa/readme.md",
+    "LICENSE",
+    "Launcher/config.json",
+    "readme.md"
+  ]
+}

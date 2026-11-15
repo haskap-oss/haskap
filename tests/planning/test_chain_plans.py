@@ -194,7 +194,7 @@ def test_a_resumed_run_whose_origin_was_still_on_the_plan_continues_the_plan_ses
                     allowance=False)
     # The provider's limit has passed (what the person is told, and the
     # account's record of it, is the plan's own).
-    monkeypatch.setattr(chain, "routes_now", lambda: _routes_with_plan_ready())
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: _routes_with_plan_ready())
     glm.world.reply = answers
     used: list = []
     out, _ = resumed.call("research", resume_dir=resumed.run_dir / "conversations",

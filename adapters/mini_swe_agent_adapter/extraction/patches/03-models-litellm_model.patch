@@ -1,0 +1,47 @@
+# adapters/mini_swe_agent_adapter/extraction/patches/03-models-litellm_model.patch
+# Purpose: Observe-only patch for the instrumented clone of mini-swe-agent: records the LiteLLM model: tools and settings offered, retries, cost lookup.
+#   Adds recorder calls only (harness.extract.patches checks it).
+# Used by: harness.extract.clone (applied to a temporary copy of oss/mini-swe-agent, never to it).
+--- a/src/minisweagent/models/litellm_model.py
++++ b/src/minisweagent/models/litellm_model.py
+@@ -20,6 +20,7 @@
+ from minisweagent.models.utils.cache_control import set_cache_control
+ from minisweagent.models.utils.openai_multimodal import expand_multimodal_content
+ from minisweagent.models.utils.retry import retry
++import hx_observe as _hx
+ 
+ logger = logging.getLogger("litellm_model")
+ 
+@@ -63,6 +64,7 @@
+ 
+     def _query(self, messages: list[dict[str, str]], **kwargs):
+         try:
++            _hx.offered([BASH_TOOL], self.config.model_kwargs | kwargs, self.config.model_name)
+             return litellm.completion(
+                 model=self.config.model_name,
+                 messages=messages,
+@@ -81,6 +83,7 @@
+     def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
+         for attempt in retry(logger=logger, abort_exceptions=self.abort_exceptions):
+             with attempt:
++                _hx.arm("model.retry", "first_attempt" if attempt.retry_state.attempt_number == 1 else "retry")
+                 response = self._query(self._prepare_messages_for_api(messages), **kwargs)
+         cost_output = self._calculate_cost(response)
+         GLOBAL_MODEL_STATS.add(cost_output["cost"])
+@@ -111,6 +114,7 @@
+             if cost <= 0.0:
+                 raise ValueError(f"Cost must be > 0.0, got {cost}")
+         except Exception as e:
++            _hx.arm("model.cost", "unpriced_ignored" if self.config.cost_tracking == "ignore_errors" else "unpriced_raise")
+             cost = 0.0
+             if self.config.cost_tracking != "ignore_errors":
+                 msg = (
+@@ -123,6 +127,8 @@
+                 )
+                 logger.critical(msg)
+                 raise RuntimeError(msg) from e
++        else:
++            _hx.arm("model.cost", "priced")
+         return {"cost": cost}
+ 
+     def _parse_actions(self, response) -> list[dict]:

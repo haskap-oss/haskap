@@ -1,0 +1,89 @@
+# adapters/pynguin_adapter/manifest.yaml
+# Purpose: Pynguin ("Write unit tests for my Python"): automated unit-test generation for
+#   Python, without a model, run from its pinned release's source with its locked
+#   dependencies. Its tests are added to the working copy (tests/pynguin/) as a code change.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_code_quality_entries.py.
+#
+# MIT at this release (its LICENSE.rst and pyproject.toml at 0.48.0; its docs' files are
+# CC-BY-4.0, a few source files Apache-2.0 or BSD-2-Clause, as their SPDX lines say). Its
+# optional model features (its openai extra) are not installed and never configured.
+schema: 1
+id: pynguin
+name: Pynguin
+summary: >-
+  Writes unit tests for Python code without a model: for each module it searches for inputs
+  that cover as many branches as it can (its DYNAMOSA search), and writes the tests it found
+  as pytest files, with assertions of what the code returned. Added to the working copy under
+  tests/pynguin/.
+outcome: Write unit tests for my Python
+kind: own-client
+upstream:
+  repo: https://github.com/se2p/pynguin
+  commit: a5c25284a432dd915c36088979b5efd9114fa92d
+  tag: 0.48.0
+  licence: MIT
+  licence_files: [LICENSE.rst]
+  authors: The Pynguin contributors (University of Passau)
+source:
+  # What runs (src/), its build file, licence and licence texts; its tests and docs are left
+  # out.
+  path: upstream/pynguin
+install:
+  method: pip-venv
+  # Its dependencies (requirements.in says how): 30 wheels, without its extras.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+entry_points:
+  - id: generate
+    summary: >-
+      Writes unit tests for each module the task names (else the project's own modules) into
+      tests/pynguin/.
+    argv: [python, -m, haskap_pynguin]
+    inputs:
+      # Optional: "module: pkg.mod" lines naming the modules to test, and "seconds: N" (5 to
+      # 600, 60 by default) for each module's search.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # The tests it wrote, in the working copy (tests/pynguin/).
+      - {name: change, kind: files}
+      # Each module's coverage as Pynguin measured it, and the modules it could not test.
+      - {name: report, kind: data, glob: pynguin.json}
+    timeout_s: 3600
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # The code it tests is the project's code: every program it starts is checked at the
+  # kernel before it runs.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Imports and runs the project's code (in a copy of the working copy, with no network) to write tests for it; every program it starts is checked at the kernel first. Its tests are a code change, checked and approved like any other. Calls no model.
+tests:
+  offline: [tests/entries/test_code_quality_entries.py]

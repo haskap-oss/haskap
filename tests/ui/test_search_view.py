@@ -298,8 +298,8 @@ SURFACES = ("harness/ui/index.html", "harness/ui/page/search.js", "harness/ui/se
             "harness/runtime/recommend.py", "harness/runtime/profile_defaults.py",
             "harness/catalog/enforcement.py", "harness/ui/search_activity.py",
             # And the research code, the generated catalogue and the docs.
-            "harness/research/search.py", "harness/research/run.py",
-            "harness/research/routes.py", "harness/research/tools.py",
+            "harness/providers/search/search.py", "harness/research/run.py",
+            "harness/providers/search/routes.py", "harness/research/tools.py",
             "harness/research/__init__.py", "docs/research.md", "docs/providers.md",
             "docs/agents.md", "docs/catalogue.md")
 

@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine, sandbox
+from tests.support import earlier_planner
 
 ROOT = Path(__file__).resolve().parents[2]
 CAN, WHY = sandbox.available()
@@ -333,8 +334,8 @@ def test_the_agent_s_work_is_shown_in_its_own_reply_while_it_runs(existing, tmp_
         out = page.js("""
             // Send is enabled once the page has read the Task Planner's state.
             await until(() => !document.getElementById('send').disabled, 30000);
-            const i = document.getElementById('input'); i.value = 'Add a snake game, held';
-            document.getElementById('send').click();
+            // The earlier Task Planner's conversation, reached on purpose through its own route.
+            """ + earlier_planner.start_js('Add a snake game, held') + """
             const turn = await until(() => document.querySelector('[data-part=message][data-who=agent][data-state=working]'), 30000);
             await until(() => turn.querySelector('[data-part=turn-steps] > li'), 30000);
             return [turn.dataset.who, turn.querySelectorAll('[data-part=turn-steps] > li').length,

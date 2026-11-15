@@ -846,7 +846,10 @@ class _Builder:
                 "name": m.name if m else e.entry_id,
                 "repo": m.upstream.repo if m else "",
                 "version": (m.upstream.tag if m and m.upstream.tag else e.commit[:12]),
-                "commit": e.commit, "licence": m.upstream.licence if m else ""}
+                "commit": e.commit, "licence": m.upstream.licence if m else "",
+                # With a second connection: which agent used which connection and model.
+                **({"connections": [dict(c) for c in e.connections]}
+                   if e.connections else {})}
 
     # Returns node nid, created with every field a node has, updated with kw.
     def _node(self, nid: str, **kw) -> dict:

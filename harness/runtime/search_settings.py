@@ -77,7 +77,7 @@ def available_values(key: str) -> tuple[str, ...]:
 
 # Returns the default per-run search limit (harness.research.routes.MAX_SEARCHES_PER_RUN).
 def _default_limit() -> int:
-    from harness.research import routes
+    from harness.providers.search import routes
 
     return routes.MAX_SEARCHES_PER_RUN
 
@@ -201,7 +201,7 @@ def _read_migrated() -> dict:
 #   or profile entry: that trait's restricted value. Custom agents read their own store instead.
 # A saved_at that is not a number reads as 0. Keys the reader does not know are ignored.
 def _of(doc: dict, source: str = "file") -> Settings:
-    from harness.research import routes
+    from harness.providers.search import routes
 
     doc, _ = _migrate_doc(doc)
     problems: list[str] = []
@@ -356,7 +356,7 @@ def _write(doc: dict) -> None:
 #   every other key, an unusable one included, is written back as it was. With ENV set, the
 #   saved value applies once ENV is removed.
 def save(changes: dict, rts=None) -> dict:
-    from harness.research import routes
+    from harness.providers.search import routes
 
     if not isinstance(changes, dict):
         return {"ok": False, "error": "send the settings as an object"}

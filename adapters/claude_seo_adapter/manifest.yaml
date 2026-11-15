@@ -1,0 +1,132 @@
+# adapters/claude_seo_adapter/manifest.yaml
+# Purpose: claude-seo ("Review a page's SEO"): AgriciDaniel/claude-seo, unmodified at its
+#   v2.6.1 release in upstream/claude-seo (its scripts and its seo-page skill), run for a
+#   host agent (Claude Code or Codex).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_claude_seo_pack.py.
+#
+# claude-seo's scripts fetch pages themselves (requests, with their own DNS pinning) and
+# refuse any proxy that is not a public address, so they cannot be pointed at Haskap's fetch
+# without changing them. What runs here instead is its documented offline mode: the host
+# reads each page through Haskap's fetch, offered to it as a tool (network.fetch: haskap;
+# adapters/_shared/web_tool.py), which saves the page as served and its headers in the
+# working copy, and claude-seo's own checks (page_checks.py, parse_html.py) run on that
+# file with --file. So only its single-page review is offered (seo-page, the one skill with
+# a saved-page mode); its site audits, crawls, browser rendering and API extensions are not.
+# Its scripts' packages are a hash-locked Python environment on Haskap's Python 3.12 (its
+# own launcher would install them unpinned from the network), first on its host's PATH
+# (pack.python). It sends no telemetry (its PRIVACY.md).
+schema: 1
+id: claude-seo
+name: claude-seo
+summary: >-
+  Reviews a page's or a whole site's SEO: for a page, the agent reads it through Haskap and
+  runs claude-seo's own 47 on-page checks and HTML parser on it; for a site, claude-seo's
+  audit crawls it and runs its technical, content, schema, sitemap, AI-search and other
+  checks. Each finding comes with its evidence, and the report says what was not checked.
+outcome: Review my site's SEO
+kind: skill-pack
+upstream:
+  repo: https://github.com/AgriciDaniel/claude-seo
+  # The commit the annotated tag v2.6.1 points to.
+  commit: 2e40a5fa6220fc846fcc56d666831fd1315bedc7
+  tag: v2.6.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: agricidaniel
+source:
+  path: upstream/claude-seo
+install:
+  # Its single-page scripts' packages as a hash-locked Python environment (requirements.in
+  # says which and why): 22 wheels on Haskap's pinned Python 3.12.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Nothing is built from the source: its scripts run from the read-only upstream folder.
+  source_use: path
+pack:
+  hosts: [claude-code, codex]
+  skills:
+    # Its scripts run in its host's sandbox; each command is checked. The site audit and the
+    # specialist skills it runs inline (no sub-agents) that need no account: technical,
+    # content, schema, sitemap, AI search, search experience, hreflang and images. Not
+    # offered: the skills that need a third-party service account (Google, DataForSEO, Moz,
+    # Bing, maps, image generation) and those that need a browser it does not have yet.
+    - {name: seo-page, path: skills/seo-page, risk: R1}
+    - {name: seo-audit, path: skills/seo-audit, risk: R1}
+    - {name: seo-technical, path: skills/seo-technical, risk: R1}
+    - {name: seo-content, path: skills/seo-content, risk: R1}
+    - {name: seo-schema, path: skills/seo-schema, risk: R1}
+    - {name: seo-sitemap, path: skills/seo-sitemap, risk: R1}
+    - {name: seo-geo, path: skills/seo-geo, risk: R1}
+    - {name: seo-sxo, path: skills/seo-sxo, risk: R1}
+    - {name: seo-hreflang, path: skills/seo-hreflang, risk: R1}
+    - {name: seo-images, path: skills/seo-images, risk: R1}
+  python: venv
+  brief: brief.md
+entry_points:
+  - id: audit-page
+    summary: >-
+      Reviews the page the task names with claude-seo's seo-page skill and its own checks,
+      on the page as Haskap fetched it, and writes a report.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # The saved page, its headers and the checks' output in the working copy.
+      - {name: change, kind: files}
+      - {name: report, kind: report, glob: report.md}
+    timeout_s: 1800
+  - id: audit-site
+    summary: >-
+      Audits the site the task names with claude-seo's seo-audit skill: it crawls the site
+      (its own crawler, through Haskap's public-web way out), runs its specialists' checks
+      inline and writes a scored, prioritised report.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its audit folder (the full report, the action plan, its data) in the working copy.
+      - {name: change, kind: files}
+      - {name: report, kind: report, glob: report.md}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # Pages through Haskap's fetch (seo-page's saved-page checks), on the run's page limit;
+  # and its own scripts' crawls and fetches through Haskap's public-web way out (public
+  # addresses on ports 80 and 443, every connection checked, counted against the run's web
+  # limit and recorded; its scripts honour no proxy at a loopback address, and need none).
+  fetch: haskap
+  web: public
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  # On a saved machine it runs on its host agent there, with the same controls
+  # (harness.entries.remote); its display, when it needs one, is an Xvfb of its own there.
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them.
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs claude-seo's Python scripts on pages saved in the working copy; each command is checked before it runs.
+    - It reads public web pages through Haskap's fetch, on the run's page limit, and its scripts reach public pages through Haskap's public-web way out, on the run's web limit; its sandbox has no other way out.
+tests:
+  offline: [tests/entries/test_claude_seo_pack.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: audit-page, model: claude-code/claude-haiku-5-5, requests: [8, 8], runs: 2,
+     measured: "Claude Code's own count of its turns, one model request each, and one page fetched: one page, twice, 2026-11-15"}
+  - {entry_point: audit-page, model: chatgpt/gpt-6-luna, requests: [7, 7], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

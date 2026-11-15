@@ -1,0 +1,1692 @@
+{
+  "component_type": "Flow",
+  "id": "mini-swe-agent.solve",
+  "name": "mini-swe-agent: solve",
+  "description": "mini-swe-agent's loop, exactly: query the model, run its bash commands, until it submits or a limit stops it.",
+  "metadata": {
+    "haskap": {
+      "schema": "haskap.extraction/1",
+      "entry": "mini-swe-agent",
+      "entry_point": "solve",
+      "provenance": {
+        "repo": "https://github.com/SWE-agent/mini-swe-agent",
+        "commit": "a83fcae82d2a08f0ee0c688f9d137b3566c097f8",
+        "tag": "v2.4.6",
+        "licence": "MIT",
+        "authors": "Kilian A. Lieret and Carlos E. Jimenez",
+        "notice": "MIT License\n\nCopyright (c) 2025 Kilian A. Lieret and Carlos E. Jimenez\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+        "modified": false,
+        "modifications": [],
+        "configured_by_adapter": [
+          "agent.mode=yolo (-y)",
+          "agent.confirm_exit=false (--exit-immediately)",
+          "agent.cost_limit=0 (-l 0)",
+          "model.cost_tracking=ignore_errors",
+          "environment class: Haskap's checked local environment"
+        ]
+      },
+      "settings": {
+        "step_limit": {
+          "type": "integer",
+          "default": 0,
+          "path": "agent.step_limit",
+          "set_by": "config/mini.yaml",
+          "description": "Model calls allowed; 0 means no limit."
+        },
+        "cost_limit": {
+          "type": "number",
+          "default": 0,
+          "path": "agent.cost_limit",
+          "set_by": "adapter (-l 0)",
+          "description": "Stop once the summed cost reaches this; 0 means no limit (Haskap's proxy holds the run's limits)."
+        },
+        "wall_time_limit_seconds": {
+          "type": "integer",
+          "default": 0,
+          "path": "agent.wall_time_limit_seconds",
+          "set_by": "upstream default",
+          "description": "Stop once this many whole seconds have passed; 0 means no limit."
+        },
+        "max_consecutive_format_errors": {
+          "type": "integer",
+          "default": 3,
+          "path": "agent.max_consecutive_format_errors",
+          "set_by": "upstream default",
+          "description": "Stop after this many format errors in a row; 0 means no limit."
+        },
+        "timeout": {
+          "type": "integer",
+          "default": 30,
+          "path": "environment.timeout",
+          "set_by": "upstream default",
+          "description": "Seconds a command may run before its process group is killed."
+        },
+        "env": {
+          "type": "object",
+          "default": {
+            "PAGER": "cat",
+            "MANPAGER": "cat",
+            "LESS": "-R",
+            "PIP_PROGRESS_BAR": "off",
+            "TQDM_DISABLE": "1"
+          },
+          "path": "environment.env",
+          "set_by": "config/mini.yaml",
+          "description": "Variables added to every command's environment."
+        },
+        "cwd": {
+          "type": "string",
+          "default": "",
+          "path": "environment.cwd",
+          "set_by": "adapter (the run's workspace)",
+          "description": "Where every command runs."
+        },
+        "cost_tracking": {
+          "type": "string",
+          "default": "ignore_errors",
+          "path": "model.cost_tracking",
+          "set_by": "adapter (MSWEA_COST_TRACKING)",
+          "description": "A call whose cost cannot be found counts as 0."
+        }
+      },
+      "state": {
+        "messages": {
+          "type": "array",
+          "initial": []
+        },
+        "n_calls": {
+          "type": "integer",
+          "initial": 0
+        },
+        "cost": {
+          "type": "number",
+          "initial": 0.0
+        },
+        "elapsed_seconds": {
+          "type": "integer",
+          "initial": 0,
+          "description": "Whole seconds since the agent was made."
+        },
+        "n_consecutive_format_errors": {
+          "type": "integer",
+          "initial": 0
+        },
+        "submitted": {
+          "type": "boolean",
+          "initial": false
+        },
+        "submission": {
+          "type": "string",
+          "initial": ""
+        }
+      },
+      "templates": {
+        "system_template": "You are a helpful assistant that can interact with a computer.\n",
+        "instance_template": "Please solve this issue: {{task}}\n\nYou can execute bash commands and edit files to implement the necessary changes.\n\n## Recommended Workflow\n\nThis workflow should be done step-by-step so that you can iterate on your changes and any possible problems.\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n   Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n- Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n  Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n[Makes bash tool call with {\"command\": \"ls -la\"} as arguments]\n</example_response>\n\n<system_information>\n{{system}} {{release}} {{version}} {{machine}}\n</system_information>\n\n## Useful command examples\n\n### Create a new file:\n\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:\n\n{%- if system == \"Darwin\" -%}\n<important>\nYou are on MacOS. For all the below examples, you need to use `sed -i ''` instead of `sed -i`.\n</important>\n{%- endif -%}\n\n```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n\n```bash\nanything\n```\n",
+        "observation_template": "{%- if output.output | length < 10000 -%}\n{\n  \"returncode\": {{ output.returncode }},\n  \"output\": {{ output.output | tojson }}\n  {%- if output.exception_info %}, \"exception_info\": {{ output.exception_info | tojson }}{% endif %}\n}\n{%- else -%}\n{\n  \"returncode\": {{ output.returncode }},\n  \"output_head\": {{ output.output[:5000] | tojson }},\n  \"output_tail\": {{ output.output[-5000:] | tojson }},\n  \"elided_chars\": {{ output.output | length - 10000 }},\n  \"warning\": \"Output too long.\"\n  {%- if output.exception_info %}, \"exception_info\": {{ output.exception_info | tojson }}{% endif %}\n}\n{%- endif -%}\n",
+        "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you want to end the task, please issue the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`\nwithout any other command.\n{%- endif %}\n"
+      },
+      "template_variables": {
+        "system_template, instance_template": [
+          "every agent setting (AgentConfig and InteractiveAgentConfig fields)",
+          "every environment setting (cwd, env, timeout)",
+          "system, node, release, version, machine (platform.uname of where it runs)",
+          "every process environment variable",
+          "every model setting (LitellmModelConfig fields)",
+          "n_model_calls, model_cost, elapsed_seconds",
+          "task"
+        ],
+        "observation_template": [
+          "output (output, returncode, exception_info)",
+          "and everything the instance template sees"
+        ],
+        "format_error_template": [
+          "error",
+          "actions",
+          "has_tool_calls",
+          "finish_reason"
+        ],
+        "merge_order": "agent settings < environment (config, uname, process environment) < model settings < counters < task; later wins"
+      },
+      "branch_points": [
+        {
+          "id": "agent.limits",
+          "nodes": [
+            "guard"
+          ],
+          "observe": {
+            "site": "agent.limits"
+          },
+          "source": "src/minisweagent/agents/default.py:130",
+          "arms": [
+            {
+              "id": "within",
+              "reachable": true
+            },
+            {
+              "id": "step_limit",
+              "reachable": true
+            },
+            {
+              "id": "cost_limit",
+              "reachable": true
+            },
+            {
+              "id": "wall_time",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "agent.step",
+          "nodes": [
+            "guard",
+            "llm",
+            "parse",
+            "submitted"
+          ],
+          "observe": {
+            "site": "agent.step"
+          },
+          "source": "src/minisweagent/agents/default.py:88",
+          "arms": [
+            {
+              "id": "clean",
+              "reachable": true
+            },
+            {
+              "id": "format_error",
+              "reachable": true
+            },
+            {
+              "id": "interrupt:Submitted",
+              "reachable": true
+            },
+            {
+              "id": "interrupt:LimitsExceeded",
+              "reachable": true
+            },
+            {
+              "id": "interrupt:TimeExceeded",
+              "reachable": true
+            },
+            {
+              "id": "uncaught",
+              "reachable": true
+            },
+            {
+              "id": "interrupt:UserInterruption",
+              "reachable": false,
+              "why": "raised only by a person at a terminal; Haskap runs it headless"
+            }
+          ]
+        },
+        {
+          "id": "agent.format_errors",
+          "nodes": [
+            "format_errors"
+          ],
+          "observe": {
+            "site": "agent.format_errors"
+          },
+          "source": "src/minisweagent/agents/default.py:88",
+          "arms": [
+            {
+              "id": "below_limit",
+              "reachable": true
+            },
+            {
+              "id": "repeated",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "model.parse",
+          "nodes": [
+            "parse"
+          ],
+          "observe": {
+            "site": "model.parse"
+          },
+          "source": "src/minisweagent/models/utils/actions_toolcall.py:30",
+          "arms": [
+            {
+              "id": "ok",
+              "reachable": true
+            },
+            {
+              "id": "no_tool_calls",
+              "reachable": true
+            },
+            {
+              "id": "bad_arguments",
+              "reachable": true
+            },
+            {
+              "id": "unknown_tool",
+              "reachable": true
+            },
+            {
+              "id": "missing_command",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "model.retry",
+          "nodes": [
+            "llm"
+          ],
+          "observe": {
+            "site": "model.retry"
+          },
+          "source": "src/minisweagent/models/litellm_model.py:81",
+          "arms": [
+            {
+              "id": "first_attempt",
+              "reachable": true
+            },
+            {
+              "id": "retry",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "model.cost",
+          "nodes": [
+            "llm"
+          ],
+          "observe": {
+            "site": "model.cost"
+          },
+          "source": "src/minisweagent/models/litellm_model.py:108",
+          "arms": [
+            {
+              "id": "priced",
+              "reachable": true
+            },
+            {
+              "id": "unpriced_ignored",
+              "reachable": true
+            },
+            {
+              "id": "unpriced_raise",
+              "reachable": false,
+              "why": "the adapter sets cost_tracking ignore_errors (MSWEA_COST_TRACKING)"
+            }
+          ]
+        },
+        {
+          "id": "env.execute",
+          "nodes": [
+            "run"
+          ],
+          "observe": {
+            "site": "env.execute"
+          },
+          "source": "src/minisweagent/environments/local.py:24",
+          "arms": [
+            {
+              "id": "ran",
+              "reachable": true
+            },
+            {
+              "id": "exception",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "env.finished",
+          "nodes": [
+            "run"
+          ],
+          "observe": {
+            "site": "env.finished"
+          },
+          "source": "src/minisweagent/environments/local.py:45",
+          "arms": [
+            {
+              "id": "no_marker",
+              "reachable": true
+            },
+            {
+              "id": "marker_nonzero_returncode",
+              "reachable": true
+            },
+            {
+              "id": "submitted",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "observation.padding",
+          "nodes": [
+            "run"
+          ],
+          "observe": {
+            "site": "observation.padding"
+          },
+          "source": "src/minisweagent/models/utils/actions_toolcall.py:79",
+          "arms": [
+            {
+              "id": "all_executed",
+              "reachable": true
+            },
+            {
+              "id": "padded",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "observation.role",
+          "nodes": [],
+          "observe": {
+            "site": "observation.role"
+          },
+          "source": "src/minisweagent/models/utils/actions_toolcall.py:79",
+          "arms": [
+            {
+              "id": "tool",
+              "reachable": true
+            },
+            {
+              "id": "user",
+              "reachable": false,
+              "why": "only commands a person types (human mode); Haskap runs it headless"
+            }
+          ]
+        },
+        {
+          "id": "template.format_error",
+          "nodes": [
+            "parse"
+          ],
+          "observe": {
+            "classify": {
+              "message": {
+                "role": "user",
+                "interrupt_type": "FormatError"
+              },
+              "arms": [
+                [
+                  "truncation",
+                  "^\\s*Your previous response reached the output token limit"
+                ],
+                [
+                  "general",
+                  "^\\s*Tool call error:"
+                ]
+              ]
+            }
+          },
+          "source": "config/mini.yaml: model.format_error_template",
+          "arms": [
+            {
+              "id": "truncation",
+              "reachable": true
+            },
+            {
+              "id": "general",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "template.observation.length",
+          "nodes": [
+            "run"
+          ],
+          "observe": {
+            "classify": {
+              "message": {
+                "role": "tool"
+              },
+              "arms": [
+                [
+                  "long",
+                  "\"warning\": \"Output too long\\.\""
+                ],
+                [
+                  "short",
+                  "\"output\":"
+                ]
+              ]
+            }
+          },
+          "source": "config/mini.yaml: model.observation_template",
+          "arms": [
+            {
+              "id": "short",
+              "reachable": true
+            },
+            {
+              "id": "long",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "template.observation.exception",
+          "nodes": [
+            "run"
+          ],
+          "observe": {
+            "classify": {
+              "message": {
+                "role": "tool"
+              },
+              "arms": [
+                [
+                  "with",
+                  "\"exception_info\":"
+                ],
+                [
+                  "without",
+                  ""
+                ]
+              ]
+            }
+          },
+          "source": "config/mini.yaml: model.observation_template",
+          "arms": [
+            {
+              "id": "without",
+              "reachable": true
+            },
+            {
+              "id": "with",
+              "reachable": true
+            }
+          ]
+        },
+        {
+          "id": "interactive.mode",
+          "nodes": [],
+          "observe": {
+            "site": "interactive.mode"
+          },
+          "source": "src/minisweagent/agents/interactive.py:58",
+          "arms": [
+            {
+              "id": "lm",
+              "reachable": true
+            },
+            {
+              "id": "human",
+              "reachable": false,
+              "why": "the adapter passes -y (yolo)"
+            }
+          ]
+        },
+        {
+          "id": "interactive.limits",
+          "nodes": [],
+          "observe": {
+            "site": "interactive.limits"
+          },
+          "source": "src/minisweagent/agents/interactive.py:58",
+          "arms": [
+            {
+              "id": "time_exceeded",
+              "reachable": true
+            },
+            {
+              "id": "noninteractive_raise",
+              "reachable": true
+            },
+            {
+              "id": "prompt_new_limits",
+              "reachable": false,
+              "why": "its standard input is not a terminal in its jail"
+            }
+          ]
+        },
+        {
+          "id": "interactive.confirm",
+          "nodes": [],
+          "observe": {
+            "site": "interactive.confirm"
+          },
+          "source": "src/minisweagent/agents/interactive.py:165",
+          "arms": [
+            {
+              "id": "skip",
+              "reachable": true
+            },
+            {
+              "id": "ask",
+              "reachable": false,
+              "why": "the adapter passes -y (yolo)"
+            }
+          ]
+        },
+        {
+          "id": "interactive.confirm_exit",
+          "nodes": [],
+          "observe": {
+            "site": "interactive.confirm_exit"
+          },
+          "source": "src/minisweagent/agents/interactive.py:144",
+          "arms": [
+            {
+              "id": "submit",
+              "reachable": true
+            },
+            {
+              "id": "ask_user",
+              "reachable": false,
+              "why": "the adapter passes --exit-immediately"
+            }
+          ]
+        },
+        {
+          "id": "interactive.keyboard_interrupt",
+          "nodes": [],
+          "observe": {
+            "site": "interactive.keyboard_interrupt"
+          },
+          "source": "src/minisweagent/agents/interactive.py:109",
+          "arms": [
+            {
+              "id": "interrupted",
+              "reachable": false,
+              "why": "Haskap stops an entry by ending its jail, never with Ctrl-C"
+            }
+          ]
+        }
+      ],
+      "sub_agents": [],
+      "exit_message": {
+        "role": "exit",
+        "extra": [
+          "exit_status",
+          "submission"
+        ]
+      },
+      "trajectory": "messages in order: system, user, then per turn the assistant message and one tool message per tool call (or one user message on a format error), and last an exit message",
+      "completeness": {
+        "methods": [
+          "declarations: config/mini.yaml",
+          "instrumented clone: patches/*.patch",
+          "code: BASH_TOOL, AgentConfig, LocalEnvironmentConfig, error texts, abort exceptions",
+          "traffic: the stand-in's requests (cross-check only)"
+        ],
+        "fidelity_suite": "fidelity.yaml"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "title": "task",
+      "type": "string",
+      "description": "The task or problem statement."
+    }
+  ],
+  "outputs": [
+    {
+      "title": "exit_status",
+      "type": "string",
+      "description": "How the agent ended.",
+      "examples": [
+        "Submitted",
+        "LimitsExceeded",
+        "TimeExceeded",
+        "RepeatedFormatError",
+        "UnsupportedParamsError",
+        "NotFoundError",
+        "PermissionDeniedError",
+        "ContextWindowExceededError",
+        "AuthenticationError",
+        "<the error's type name>"
+      ]
+    },
+    {
+      "title": "submission",
+      "type": "string",
+      "description": "What the submitting command printed after the marker line ('' unless Submitted)."
+    },
+    {
+      "title": "trajectory",
+      "type": "array",
+      "description": "Every message, as saved in trajectory.traj.json.",
+      "items": {
+        "type": "object"
+      }
+    },
+    {
+      "title": "change",
+      "type": "object",
+      "description": "The changes its commands made to the workspace."
+    }
+  ],
+  "start_node": {
+    "$component_ref": "start"
+  },
+  "nodes": [
+    {
+      "$component_ref": "start"
+    },
+    {
+      "$component_ref": "guard"
+    },
+    {
+      "$component_ref": "llm"
+    },
+    {
+      "$component_ref": "parse"
+    },
+    {
+      "$component_ref": "format_errors"
+    },
+    {
+      "$component_ref": "run"
+    },
+    {
+      "$component_ref": "submitted"
+    },
+    {
+      "$component_ref": "end_submitted"
+    },
+    {
+      "$component_ref": "end_limits"
+    },
+    {
+      "$component_ref": "end_time"
+    },
+    {
+      "$component_ref": "end_repeated"
+    },
+    {
+      "$component_ref": "end_error"
+    }
+  ],
+  "control_flow_connections": [
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "start--next->guard",
+      "name": "start--next->guard",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "start"
+      },
+      "from_branch": null,
+      "to_node": {
+        "$component_ref": "guard"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "guard--default->llm",
+      "name": "guard--default->llm",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "guard"
+      },
+      "from_branch": "default",
+      "to_node": {
+        "$component_ref": "llm"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "guard--step_limit->end_limits",
+      "name": "guard--step_limit->end_limits",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "guard"
+      },
+      "from_branch": "step_limit",
+      "to_node": {
+        "$component_ref": "end_limits"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "guard--cost_limit->end_limits",
+      "name": "guard--cost_limit->end_limits",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "guard"
+      },
+      "from_branch": "cost_limit",
+      "to_node": {
+        "$component_ref": "end_limits"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "guard--wall_time->end_time",
+      "name": "guard--wall_time->end_time",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "guard"
+      },
+      "from_branch": "wall_time",
+      "to_node": {
+        "$component_ref": "end_time"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "llm--next->parse",
+      "name": "llm--next->parse",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "llm"
+      },
+      "from_branch": null,
+      "to_node": {
+        "$component_ref": "parse"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "parse--default->run",
+      "name": "parse--default->run",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "parse"
+      },
+      "from_branch": "default",
+      "to_node": {
+        "$component_ref": "run"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "parse--format_error->format_errors",
+      "name": "parse--format_error->format_errors",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "parse"
+      },
+      "from_branch": "format_error",
+      "to_node": {
+        "$component_ref": "format_errors"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "format_errors--repeated->end_repeated",
+      "name": "format_errors--repeated->end_repeated",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "format_errors"
+      },
+      "from_branch": "repeated",
+      "to_node": {
+        "$component_ref": "end_repeated"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "format_errors--default->guard",
+      "name": "format_errors--default->guard",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "loop": true
+        }
+      },
+      "from_node": {
+        "$component_ref": "format_errors"
+      },
+      "from_branch": "default",
+      "to_node": {
+        "$component_ref": "guard"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "run--next->submitted",
+      "name": "run--next->submitted",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "run"
+      },
+      "from_branch": null,
+      "to_node": {
+        "$component_ref": "submitted"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "submitted--submitted->end_submitted",
+      "name": "submitted--submitted->end_submitted",
+      "description": null,
+      "metadata": {},
+      "from_node": {
+        "$component_ref": "submitted"
+      },
+      "from_branch": "submitted",
+      "to_node": {
+        "$component_ref": "end_submitted"
+      }
+    },
+    {
+      "component_type": "ControlFlowEdge",
+      "id": "submitted--default->guard",
+      "name": "submitted--default->guard",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "loop": true
+        }
+      },
+      "from_node": {
+        "$component_ref": "submitted"
+      },
+      "from_branch": "default",
+      "to_node": {
+        "$component_ref": "guard"
+      }
+    }
+  ],
+  "data_flow_connections": [],
+  "$referenced_components": {
+    "llm_config": {
+      "component_type": "OpenAiCompatibleConfig",
+      "id": "llm_config",
+      "name": "the run's model",
+      "description": "Chosen by the workflow: any chat model that calls tools, reached through Haskap's proxy.",
+      "metadata": {
+        "haskap": {
+          "model": "chosen by the workflow",
+          "client": "LiteLLM completion (OpenAI Chat Completions with tools)",
+          "model_kwargs": {
+            "drop_params": true
+          },
+          "set_cache_control": {
+            "when": "the model name contains anthropic, sonnet, opus or claude",
+            "value": "default_end"
+          },
+          "tool_choice": "not sent (the provider's default, auto)"
+        }
+      },
+      "model_id": null,
+      "url": null,
+      "default_generation_parameters": {}
+    },
+    "bash": {
+      "component_type": "ServerTool",
+      "id": "bash",
+      "name": "bash",
+      "description": "Execute a bash command",
+      "metadata": {
+        "haskap": {
+          "wire_schema": {
+            "type": "function",
+            "function": {
+              "name": "bash",
+              "description": "Execute a bash command",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "description": "The bash command to execute"
+                  }
+                },
+                "required": [
+                  "command"
+                ]
+              }
+            }
+          },
+          "runs": "a new /bin/sh -c subshell per call (subprocess shell=True), in cwd, with the process environment plus env; stderr joined to stdout; its own session, whose whole process group is killed at the timeout",
+          "source": "src/minisweagent/environments/local.py:24"
+        }
+      },
+      "inputs": [
+        {
+          "title": "command",
+          "type": "string",
+          "description": "The bash command to execute"
+        }
+      ],
+      "outputs": [
+        {
+          "title": "output",
+          "type": "string"
+        },
+        {
+          "title": "returncode",
+          "type": "integer"
+        },
+        {
+          "title": "exception_info",
+          "type": "string"
+        }
+      ]
+    },
+    "mini-swe-agent.agent": {
+      "component_type": "Agent",
+      "id": "mini-swe-agent.agent",
+      "name": "mini-swe-agent",
+      "description": "A small coding agent: it runs bash commands in the workspace until it submits.",
+      "metadata": {
+        "haskap": {
+          "provenance": {
+            "repo": "https://github.com/SWE-agent/mini-swe-agent",
+            "commit": "a83fcae82d2a08f0ee0c688f9d137b3566c097f8",
+            "tag": "v2.4.6",
+            "licence": "MIT",
+            "authors": "Kilian A. Lieret and Carlos E. Jimenez",
+            "notice": "MIT License\n\nCopyright (c) 2025 Kilian A. Lieret and Carlos E. Jimenez\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+            "modified": false,
+            "modifications": [],
+            "configured_by_adapter": [
+              "agent.mode=yolo (-y)",
+              "agent.confirm_exit=false (--exit-immediately)",
+              "agent.cost_limit=0 (-l 0)",
+              "model.cost_tracking=ignore_errors",
+              "environment class: Haskap's checked local environment"
+            ]
+          },
+          "loop": "mini-swe-agent.solve",
+          "first_user_message": "instance_template",
+          "templates": {
+            "system_template": "You are a helpful assistant that can interact with a computer.\n",
+            "instance_template": "Please solve this issue: {{task}}\n\nYou can execute bash commands and edit files to implement the necessary changes.\n\n## Recommended Workflow\n\nThis workflow should be done step-by-step so that you can iterate on your changes and any possible problems.\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n   Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n2. The system executes the command(s) in a subshell\n3. You see the result(s)\n4. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n- Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.\n  Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n[Makes bash tool call with {\"command\": \"ls -la\"} as arguments]\n</example_response>\n\n<system_information>\n{{system}} {{release}} {{version}} {{machine}}\n</system_information>\n\n## Useful command examples\n\n### Create a new file:\n\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:\n\n{%- if system == \"Darwin\" -%}\n<important>\nYou are on MacOS. For all the below examples, you need to use `sed -i ''` instead of `sed -i`.\n</important>\n{%- endif -%}\n\n```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n\n```bash\nanything\n```\n",
+            "observation_template": "{%- if output.output | length < 10000 -%}\n{\n  \"returncode\": {{ output.returncode }},\n  \"output\": {{ output.output | tojson }}\n  {%- if output.exception_info %}, \"exception_info\": {{ output.exception_info | tojson }}{% endif %}\n}\n{%- else -%}\n{\n  \"returncode\": {{ output.returncode }},\n  \"output_head\": {{ output.output[:5000] | tojson }},\n  \"output_tail\": {{ output.output[-5000:] | tojson }},\n  \"elided_chars\": {{ output.output | length - 10000 }},\n  \"warning\": \"Output too long.\"\n  {%- if output.exception_info %}, \"exception_info\": {{ output.exception_info | tojson }}{% endif %}\n}\n{%- endif -%}\n",
+            "format_error_template": "{% if finish_reason is defined and (finish_reason == \"length\" or (finish_reason == \"tool_calls\" and not has_tool_calls)) -%}\nYour previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one bash tool call. If you need to think more, do so briefly.\n{%- else -%}\nTool call error:\n\n<error>\n{{error}}\n</error>\n\nHere is general guidance on how to submit correct toolcalls:\n\nEvery response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you want to end the task, please issue the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`\nwithout any other command.\n{%- endif %}\n"
+          }
+        }
+      },
+      "llm_config": {
+        "$component_ref": "llm_config"
+      },
+      "system_prompt": "You are a helpful assistant that can interact with a computer.\n",
+      "tools": [
+        {
+          "$component_ref": "bash"
+        }
+      ],
+      "inputs": [
+        {
+          "title": "task",
+          "type": "string",
+          "description": "The task or problem statement."
+        }
+      ],
+      "outputs": [
+        {
+          "title": "exit_status",
+          "type": "string",
+          "description": "How the agent ended.",
+          "examples": [
+            "Submitted",
+            "LimitsExceeded",
+            "TimeExceeded",
+            "RepeatedFormatError",
+            "UnsupportedParamsError",
+            "NotFoundError",
+            "PermissionDeniedError",
+            "ContextWindowExceededError",
+            "AuthenticationError",
+            "<the error's type name>"
+          ]
+        },
+        {
+          "title": "submission",
+          "type": "string",
+          "description": "What the submitting command printed after the marker line ('' unless Submitted)."
+        },
+        {
+          "title": "trajectory",
+          "type": "array",
+          "description": "Every message, as saved in trajectory.traj.json.",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "title": "change",
+          "type": "object",
+          "description": "The changes its commands made to the workspace."
+        }
+      ]
+    },
+    "start": {
+      "component_type": "StartNode",
+      "id": "start",
+      "name": "start",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "init_messages",
+          "start_clock": true,
+          "messages": [
+            {
+              "role": "system",
+              "template": "system_template"
+            },
+            {
+              "role": "user",
+              "template": "instance_template"
+            }
+          ],
+          "source": "src/minisweagent/agents/default.py:88"
+        }
+      },
+      "inputs": [
+        {
+          "title": "task",
+          "type": "string",
+          "description": "The task or problem statement."
+        }
+      ],
+      "outputs": [
+        {
+          "title": "task",
+          "type": "string",
+          "description": "The task or problem statement."
+        }
+      ]
+    },
+    "guard": {
+      "component_type": "BranchingNode",
+      "id": "guard",
+      "name": "limits",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "guard",
+          "source": "src/minisweagent/agents/default.py:130",
+          "rules": [
+            {
+              "branch": "step_limit",
+              "when": "0 < step_limit <= n_calls"
+            },
+            {
+              "branch": "cost_limit",
+              "when": "0 < cost_limit <= cost"
+            },
+            {
+              "branch": "wall_time",
+              "when": "0 < wall_time_limit_seconds <= elapsed_seconds"
+            }
+          ],
+          "records": {
+            "default": [
+              [
+                "agent.limits",
+                "within"
+              ]
+            ],
+            "step_limit": [
+              [
+                "agent.limits",
+                "step_limit"
+              ],
+              [
+                "agent.step",
+                "interrupt:LimitsExceeded"
+              ]
+            ],
+            "cost_limit": [
+              [
+                "agent.limits",
+                "cost_limit"
+              ],
+              [
+                "agent.step",
+                "interrupt:LimitsExceeded"
+              ]
+            ],
+            "wall_time": [
+              [
+                "agent.limits",
+                "wall_time"
+              ],
+              [
+                "agent.step",
+                "interrupt:TimeExceeded"
+              ]
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "mapping": {
+        "step_limit": "step_limit",
+        "cost_limit": "cost_limit",
+        "wall_time": "wall_time"
+      }
+    },
+    "llm": {
+      "component_type": "LlmNode",
+      "id": "llm",
+      "name": "model turn",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "llm_turn",
+          "conversation": "messages",
+          "tools": [
+            "bash"
+          ],
+          "count": "n_calls",
+          "add_cost_to": "cost",
+          "source": "src/minisweagent/models/litellm_model.py:81",
+          "cost": {
+            "unpriced": "counts as 0 (cost_tracking ignore_errors)",
+            "records": "model.cost"
+          },
+          "retry": {
+            "client": {
+              "max_retries": 2,
+              "on_status": [
+                408,
+                409,
+                429
+              ],
+              "on_status_at_least": 500,
+              "note": "the OpenAI client inside LiteLLM, short backoff"
+            },
+            "agent": {
+              "max_attempts": 10,
+              "abort_on": [
+                "UnsupportedParamsError",
+                "NotFoundError",
+                "PermissionDeniedError",
+                "ContextWindowExceededError",
+                "AuthenticationError"
+              ],
+              "wait": {
+                "exponential": {
+                  "multiplier": 1,
+                  "min": 4,
+                  "max": 60
+                }
+              },
+              "records": "model.retry",
+              "source": "src/minisweagent/models/utils/retry.py:9"
+            }
+          },
+          "errors": {
+            "by_status": {
+              "400": "BadRequestError",
+              "401": "AuthenticationError",
+              "403": "PermissionDeniedError",
+              "404": "NotFoundError",
+              "408": "Timeout",
+              "422": "UnprocessableEntityError",
+              "429": "RateLimitError",
+              "500": "InternalServerError",
+              "503": "ServiceUnavailableError"
+            },
+            "otherwise": "APIError",
+            "records": [
+              [
+                "agent.step",
+                "uncaught"
+              ]
+            ]
+          },
+          "on_error": "end_error"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "title": "response",
+          "type": "object"
+        }
+      ],
+      "llm_config": {
+        "$component_ref": "llm_config"
+      },
+      "prompt_template": ""
+    },
+    "parse": {
+      "component_type": "BranchingNode",
+      "id": "parse",
+      "name": "tool calls well formed?",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "parse_tool_calls",
+          "tools": {
+            "bash": {
+              "required": [
+                "command"
+              ]
+            }
+          },
+          "source": "src/minisweagent/models/utils/actions_toolcall.py:30",
+          "errors": {
+            "no_tool_calls": "No tool calls found in the response. Every response MUST include at least one tool call.",
+            "bad_arguments": "Error parsing tool call arguments: {error}.",
+            "unknown_tool": "Unknown tool '{name}'.",
+            "missing_argument": "Missing 'command' argument in bash tool call."
+          },
+          "template": "format_error_template",
+          "template_variables": [
+            "error",
+            "actions",
+            "has_tool_calls",
+            "finish_reason"
+          ],
+          "records_into": "model.parse",
+          "on_ok": "append the assistant message with its parsed actions",
+          "on_format_error": "the assistant message is not kept; its cost is",
+          "records": {
+            "format_error": [
+              [
+                "agent.step",
+                "format_error"
+              ]
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "mapping": {
+        "format_error": "format_error"
+      }
+    },
+    "format_errors": {
+      "component_type": "BranchingNode",
+      "id": "format_errors",
+      "name": "too many format errors?",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "count_format_error",
+          "counter": "n_consecutive_format_errors",
+          "source": "src/minisweagent/agents/default.py:88",
+          "rules": [
+            {
+              "branch": "repeated",
+              "when": "0 < max_consecutive_format_errors <= n_consecutive_format_errors"
+            }
+          ],
+          "records": {
+            "repeated": [
+              [
+                "agent.format_errors",
+                "repeated"
+              ]
+            ],
+            "default": [
+              [
+                "agent.format_errors",
+                "below_limit"
+              ]
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "mapping": {
+        "repeated": "repeated"
+      }
+    },
+    "run": {
+      "component_type": "ToolNode",
+      "id": "run",
+      "name": "run the commands",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "run_tool_calls",
+          "observation_template": "observation_template",
+          "source": "src/minisweagent/agents/interactive.py:124",
+          "marker": "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT",
+          "submitted_when": "the output, leading whitespace removed, has the marker as its first line (stripped) and the command returned 0",
+          "submission": "the rest of that output after its first line",
+          "stop_after_submission": true,
+          "submitting_output_kept": false,
+          "not_executed": {
+            "output": "",
+            "returncode": -1,
+            "exception_info": "action was not executed"
+          },
+          "exception_info": "An error occurred while executing the command: {error}",
+          "timeout_error": "Command '{command}' timed out after {timeout} seconds",
+          "records_into": {
+            "execute": "env.execute",
+            "finished": "env.finished",
+            "padding": "observation.padding"
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "tool": {
+        "$component_ref": "bash"
+      }
+    },
+    "submitted": {
+      "component_type": "BranchingNode",
+      "id": "submitted",
+      "name": "submitted?",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "check_submitted",
+          "rules": [
+            {
+              "branch": "submitted",
+              "when": "submitted"
+            }
+          ],
+          "effects": {
+            "default": {
+              "n_consecutive_format_errors": 0
+            }
+          },
+          "records": {
+            "submitted": [
+              [
+                "agent.step",
+                "interrupt:Submitted"
+              ]
+            ],
+            "default": [
+              [
+                "agent.step",
+                "clean"
+              ]
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "mapping": {
+        "submitted": "submitted"
+      }
+    },
+    "end_submitted": {
+      "component_type": "EndNode",
+      "id": "end_submitted",
+      "name": "end_submitted",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "exit",
+          "exit_status": "Submitted",
+          "content": "{submission}",
+          "process_exit": "0",
+          "haskap_outcome": "completed"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "title": "exit_status",
+          "type": "string",
+          "description": "How the agent ended.",
+          "examples": [
+            "Submitted",
+            "LimitsExceeded",
+            "TimeExceeded",
+            "RepeatedFormatError",
+            "UnsupportedParamsError",
+            "NotFoundError",
+            "PermissionDeniedError",
+            "ContextWindowExceededError",
+            "AuthenticationError",
+            "<the error's type name>"
+          ]
+        },
+        {
+          "title": "submission",
+          "type": "string",
+          "description": "What the submitting command printed after the marker line ('' unless Submitted)."
+        },
+        {
+          "title": "trajectory",
+          "type": "array",
+          "description": "Every message, as saved in trajectory.traj.json.",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "title": "change",
+          "type": "object",
+          "description": "The changes its commands made to the workspace."
+        }
+      ],
+      "branch_name": "Submitted"
+    },
+    "end_limits": {
+      "component_type": "EndNode",
+      "id": "end_limits",
+      "name": "end_limits",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "exit",
+          "exit_status": "LimitsExceeded",
+          "content": "LimitsExceeded",
+          "process_exit": "0",
+          "haskap_outcome": "completed"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "title": "exit_status",
+          "type": "string",
+          "description": "How the agent ended.",
+          "examples": [
+            "Submitted",
+            "LimitsExceeded",
+            "TimeExceeded",
+            "RepeatedFormatError",
+            "UnsupportedParamsError",
+            "NotFoundError",
+            "PermissionDeniedError",
+            "ContextWindowExceededError",
+            "AuthenticationError",
+            "<the error's type name>"
+          ]
+        },
+        {
+          "title": "submission",
+          "type": "string",
+          "description": "What the submitting command printed after the marker line ('' unless Submitted)."
+        },
+        {
+          "title": "trajectory",
+          "type": "array",
+          "description": "Every message, as saved in trajectory.traj.json.",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "title": "change",
+          "type": "object",
+          "description": "The changes its commands made to the workspace."
+        }
+      ],
+      "branch_name": "LimitsExceeded"
+    },
+    "end_time": {
+      "component_type": "EndNode",
+      "id": "end_time",
+      "name": "end_time",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "exit",
+          "exit_status": "TimeExceeded",
+          "content": "TimeExceeded",
+          "process_exit": "0",
+          "haskap_outcome": "completed"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "title": "exit_status",
+          "type": "string",
+          "description": "How the agent ended.",
+          "examples": [
+            "Submitted",
+            "LimitsExceeded",
+            "TimeExceeded",
+            "RepeatedFormatError",
+            "UnsupportedParamsError",
+            "NotFoundError",
+            "PermissionDeniedError",
+            "ContextWindowExceededError",
+            "AuthenticationError",
+            "<the error's type name>"
+          ]
+        },
+        {
+          "title": "submission",
+          "type": "string",
+          "description": "What the submitting command printed after the marker line ('' unless Submitted)."
+        },
+        {
+          "title": "trajectory",
+          "type": "array",
+          "description": "Every message, as saved in trajectory.traj.json.",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "title": "change",
+          "type": "object",
+          "description": "The changes its commands made to the workspace."
+        }
+      ],
+      "branch_name": "TimeExceeded"
+    },
+    "end_repeated": {
+      "component_type": "EndNode",
+      "id": "end_repeated",
+      "name": "end_repeated",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "exit",
+          "exit_status": "RepeatedFormatError",
+          "content": "RepeatedFormatError",
+          "process_exit": "0",
+          "haskap_outcome": "completed"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "title": "exit_status",
+          "type": "string",
+          "description": "How the agent ended.",
+          "examples": [
+            "Submitted",
+            "LimitsExceeded",
+            "TimeExceeded",
+            "RepeatedFormatError",
+            "UnsupportedParamsError",
+            "NotFoundError",
+            "PermissionDeniedError",
+            "ContextWindowExceededError",
+            "AuthenticationError",
+            "<the error's type name>"
+          ]
+        },
+        {
+          "title": "submission",
+          "type": "string",
+          "description": "What the submitting command printed after the marker line ('' unless Submitted)."
+        },
+        {
+          "title": "trajectory",
+          "type": "array",
+          "description": "Every message, as saved in trajectory.traj.json.",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "title": "change",
+          "type": "object",
+          "description": "The changes its commands made to the workspace."
+        }
+      ],
+      "branch_name": "RepeatedFormatError"
+    },
+    "end_error": {
+      "component_type": "EndNode",
+      "id": "end_error",
+      "name": "end_error",
+      "description": null,
+      "metadata": {
+        "haskap": {
+          "op": "exit",
+          "exit_status": "{error_type}",
+          "content": "{error}",
+          "process_exit": "nonzero",
+          "haskap_outcome": "failed"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "title": "exit_status",
+          "type": "string",
+          "description": "How the agent ended.",
+          "examples": [
+            "Submitted",
+            "LimitsExceeded",
+            "TimeExceeded",
+            "RepeatedFormatError",
+            "UnsupportedParamsError",
+            "NotFoundError",
+            "PermissionDeniedError",
+            "ContextWindowExceededError",
+            "AuthenticationError",
+            "<the error's type name>"
+          ]
+        },
+        {
+          "title": "submission",
+          "type": "string",
+          "description": "What the submitting command printed after the marker line ('' unless Submitted)."
+        },
+        {
+          "title": "trajectory",
+          "type": "array",
+          "description": "Every message, as saved in trajectory.traj.json.",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "title": "change",
+          "type": "object",
+          "description": "The changes its commands made to the workspace."
+        }
+      ],
+      "branch_name": "{error_type}"
+    }
+  },
+  "agentspec_version": "25.4.1"
+}

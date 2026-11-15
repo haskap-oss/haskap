@@ -1,0 +1,28 @@
+# adapters/ppt_master_adapter/requirements.in
+# Purpose: What ppt-master's scripts need to make a native PowerPoint deck offline, compiled
+#   into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-09 \
+#     requirements.in -o requirements.lock
+#   Taken from its skills/ppt-master/requirements.txt (v6.9.0, 2026-11-08), each at the newest
+#   release on PyPI the day after: SVG to PPTX (python-pptx, XlsxWriter, skia-pathops,
+#   uharfbuzz), template registration (PyYAML), pictures (Pillow, numpy) and the offline
+#   document converters (Word, HTML, Excel, notebooks with nbconvert, and PDFs with PyMuPDF,
+#   AGPL-3.0, installed unchanged; its 1.x line, since 2.x requires pymupdf-layout, a local
+#   layout model, which an entry may not run). Left out: what reaches the network (edge-tts narration,
+#   google-genai pictures, requests and curl_cffi page fetching) and its local web editor
+#   (flask). A script that needs one of them says so and stops.
+# Used by: maintainers, when the pin moves.
+python-pptx
+XlsxWriter
+skia-pathops
+uharfbuzz
+PyYAML
+Pillow
+numpy
+mammoth
+markdownify
+beautifulsoup4
+openpyxl
+nbconvert
+PyMuPDF<2

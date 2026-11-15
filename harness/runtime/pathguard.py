@@ -66,8 +66,8 @@ for _candidate in _HERE.parents:
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from harness.checks.gate import denylisted_paths
 from harness.config import load_config
-from harness.decide.gate import denylisted_paths
 
 _CONFIG_ENV = "HARNESS_CONFIG"
 # Set for roles whose workspace is a sealed sandbox (reviewers). Any path that

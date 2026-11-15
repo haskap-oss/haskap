@@ -1,0 +1,328 @@
+# tests/entries/test_mermaid_cli_adapter.py
+# Purpose: Runs the real, pinned Mermaid CLI (mmdc on the pinned Node, drawing in the pinned
+#   Chrome Headless Shell) through its adapter in its own bubblewrap jail (Haskap's entry
+#   broker, no network: it calls no model): it draws the Mermaid files of its workspace or
+#   sources folder (or the ```mermaid blocks of the task) as SVG, PNG and PDF, names each
+#   source it could not draw with Mermaid's own words and keeps no partial file of it,
+#   reaches no network (an image on the web is not fetched), leaves no browser running and
+#   leaves its sources unchanged. Also checks its manifest (the same Chrome and Node pins as
+#   the playwright-test entry; every package of its lockfile pinned where npm places it),
+#   its pinned upstream copy and the runner's choice of what to draw.
+# Used by: pytest (scripts/run_tests.py collects it). A jailed run is skipped where Mermaid
+#   is not installed (`harness entries install mermaid-cli`) or bubblewrap cannot start a
+#   sandbox.
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import shutil
+import socket
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from adapters._shared import outputs as collect_outputs
+from harness.entries import broker, install, registry, support
+from harness.entries import run as entry_run
+from harness.entries.contract import RunContext
+from harness.entries.manifest import CONNECTIONS
+from tests.entries.test_run_entry import _bwrap_works
+
+ENTRY = "mermaid-cli"
+GOOD = "flowchart LR\n  user[User] -->|request| api[API]\n  api --> db[(Database)]\n"
+SEQUENCE = "sequenceDiagram\n  Alice->>Bob: Hello Bob\n  Bob-->>Alice: Hi Alice\n"
+BAD = "graph TD\n  A --> \n  {{{\n"
+# An image on the web: Mermaid must fetch it to measure it, and the jail has no network.
+REMOTE = ('flowchart TD\n  A@{ img: "https://mermaid.js.org/mermaid-logo.svg", label: "Logo",'
+          ' pos: "t", h: 60 }\n  A --> B[Next]\n')
+
+
+def _entry():
+    try:
+        return registry.entries().get(ENTRY)
+    except ValueError:
+        return None
+
+
+def _ready() -> bool:
+    e = _entry()
+    return e is not None and install.installed(e) is not None and _bwrap_works()
+
+
+needs_mermaid = pytest.mark.skipif(not _ready(),
+                                   reason="Mermaid is not installed here, or no sandbox")
+
+
+class _NoGrant:
+    # The grant keep-alive the wait loop calls; a renderer holds no grant.
+    def extend(self, *_a, **_k) -> None:
+        pass
+
+
+# Returns: The context of a run of Mermaid's render entry point over ``workspace`` with
+#   ``inputs``, its folders under ``run_dir``.
+def _ctx(workspace: Path, run_dir: Path, inputs: dict[str, Path],
+         installed: Path | None = None) -> RunContext:
+    entry = registry.entries()[ENTRY]
+    out, scratch = run_dir / "out", run_dir / "scratch"
+    for d in (out, scratch):
+        d.mkdir(parents=True, exist_ok=True)
+    return RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
+                      install_dir=installed or install.installed(entry) or run_dir,
+                      workspace=workspace, outputs_dir=out, scratch=scratch, inputs=inputs,
+                      connection="api_key", model="", proxy_port=broker.PROXY_PORT,
+                      proxy_token="")
+
+
+# Returns: The pids of pinned Chrome Headless Shell processes running now.
+def _browsers() -> set[str]:
+    done = subprocess.run(["pgrep", "-f", "entries/mermaid-cli/.*/chrome-headless-shell"],
+                          capture_output=True, text=True, check=False)
+    return set(done.stdout.split())
+
+
+# Runs Mermaid over ``workspace`` in its own jail through the broker, as
+# harness.entries.run does after its support check: the adapter's launch plan, the broker's
+# checks and jail, outputs collected and checked, the adapter's reading of its exit.
+# Returns: (the Outcome, the outputs folder, the broker's exit event).
+def render(workspace: Path, run_dir: Path, inputs: dict[str, Path] | None = None):
+    entry = registry.entries()[ENTRY]
+    ctx = _ctx(workspace, run_dir, dict(inputs or {}))
+    runner = entry_run.load_runner(entry)
+    plan = runner.prepare(ctx)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxmm-", dir="/tmp"))
+    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    dead.bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
+    try:
+        request = {"op": "launch", "entry": entry.id,
+                   "plan": {"argv": list(plan.argv), "env": dict(plan.env),
+                            "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
+                            "rw": [str(p) for p in plan.rw]},
+                   "proxy_socket": "/tmp/relay.sock", "signin": False, "risk_socket": ""}
+        exited = entry_run._launch_and_wait(request, str(ptmp / broker.SOCKET_NAME),
+                                            _NoGrant(), "", entry_run.Controls(),
+                                            ctx.entry_point.timeout_s, lambda _e: None)
+    finally:
+        b.stop()
+        dead.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert exited.get("event") == "exited", exited
+    found, problems = collect_outputs.collect(ctx)
+    outcome = runner.interpret(ctx, int(exited["returncode"]), found, problems)
+    return outcome, ctx.outputs_dir, exited
+
+
+def _tree(root: Path) -> dict[str, str]:
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def _summary(out: Path) -> dict:
+    return json.loads((out / "render.json").read_text())
+
+
+# Returns: The module in file ``name`` of Mermaid's adapter folder.
+def _module(name: str):
+    spec = importlib.util.spec_from_file_location(
+        "haskap_test_mm_" + Path(name).stem, registry.entries()[ENTRY].adapter_dir / name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# ------------------------------------------------------------------ manifest and source
+
+def test_its_manifest_calls_no_model_and_draws_typed_pictures():
+    e = _entry()
+    assert e is not None, "mermaid-cli is not listed in adapters/index.yaml"
+    m = e.manifest
+    assert e.source_refusal() == ""
+    assert m.upstream.licence == "MIT" and m.upstream.tag == "12.2.0"
+    assert m.models.protocol == "none"
+    assert set(m.models.connections.values()) == {"unsupported"}
+    assert m.controls["risky_commands"] == "no-commands"
+    assert m.controls["search_cap"] == "blocked" and m.network.hosts == ()
+    assert m.sandbox.workspace == "ro"
+    assert m.install.method == "release"
+    assert m.install.program == "packages/node_modules/@mermaid-js/mermaid-cli/src/cli.js"
+    (point,) = m.entry_points
+    assert [(o.name, o.kind) for o in point.outputs] == [
+        ("svg", "image"), ("png", "image"), ("pdf", "pdf"), ("summary", "data")]
+
+
+def test_it_pins_the_same_chrome_and_node_as_playwright_test():
+    mine, theirs = _entry().manifest.install, registry.entries()["playwright-test"].manifest.install
+    assert sorted(mine.release) == ["linux-x64"]
+    assert mine.release["linux-x64"] == theirs.release["linux-x64"]
+    assert mine.extra["linux-x64"] == theirs.extra["linux-x64"]
+
+
+def test_every_package_of_its_lockfile_is_pinned_where_npm_places_it():
+    e = _entry()
+    lock = json.loads((e.adapter_dir / "package-lock.json").read_text())
+    pkgs = lock["packages"]
+    assert pkgs[""]["dependencies"] == {"@mermaid-js/mermaid-cli": e.manifest.upstream.tag}
+    assert pkgs["node_modules/@mermaid-js/mermaid-cli"]["version"] == e.manifest.upstream.tag
+    wanted = {f"packages/{k}": v["resolved"] for k, v in pkgs.items()
+              if k and not v.get("optional") and not v.get("dev")}
+    data = {d.to: d for d in e.manifest.install.data}
+    assert {to: d.url for to, d in data.items()} == wanted
+    assert all(d.unpack == "tar.gz" and d.strip == 1 and d.size > 0 for d in data.values())
+    assert all(u.startswith("https://registry.npmjs.org/") for u in wanted.values())
+    # Puppeteer is there (Mermaid CLI's peer dependency); no install script is ever run.
+    assert "packages/node_modules/puppeteer" in data
+    assert "packages/node_modules/mermaid" in data
+
+
+def test_it_works_on_every_connection_because_it_calls_no_model():
+    m = _entry().manifest
+    wanted = [c for c in CONNECTIONS if c != "local"]
+    assert {c: support.refusal(m, c) for c in wanted} == dict.fromkeys(wanted, "")
+
+
+# ------------------------------------------------------------------ what it draws
+
+def test_it_draws_the_sources_folder_else_the_workspace_else_the_task(tmp_path):
+    ws, src = tmp_path / "ws", tmp_path / "src"
+    ws.mkdir()
+    src.mkdir()
+    (ws / ".git").mkdir()
+    (ws / ".git" / "hidden.mmd").write_text(GOOD)
+    task = tmp_path / "task.md"
+    task.write_text("Draw it.\n\n```mermaid\ngraph TD; a-->b\n```\n")
+    installed = tmp_path / "install"
+    for rel in ("packages/node_modules/@mermaid-js/mermaid-cli/src/cli.js", "node/bin/node",
+                "browser/chrome-headless-shell"):
+        (installed / rel).parent.mkdir(parents=True, exist_ok=True)
+        (installed / rel).write_text("")
+    runner = entry_run.load_runner(registry.entries()[ENTRY])
+    ctx = _ctx(ws, tmp_path / "r1", {"task": task}, installed)
+    plan = runner.prepare(ctx)
+    assert plan.argv[plan.argv.index("--task") + 1] == str(task)
+    assert str(task) in map(str, plan.ro)
+    assert plan.argv[plan.argv.index("--node") + 1] == str(installed / "node/bin/node")
+    # Puppeteer is given the pinned browser, a pipe, and no other option.
+    config = Path(plan.argv[plan.argv.index("--puppeteer") + 1])
+    assert config.parent == ctx.scratch
+    assert json.loads(config.read_text()) == {
+        "executablePath": str(installed / "browser/chrome-headless-shell"), "pipe": True,
+        "args": ["--no-sandbox"]}
+    (ws / "a.mermaid").write_text(GOOD)
+    plan = runner.prepare(_ctx(ws, tmp_path / "r2", {"task": task}, installed))
+    assert plan.argv[plan.argv.index("--sources") + 1] == str(ws)
+    (src / "b.mmd").write_text(GOOD)
+    plan = runner.prepare(_ctx(ws, tmp_path / "r3", {"task": task, "sources": src}, installed))
+    assert plan.argv[plan.argv.index("--sources") + 1] == str(src)
+    # Nothing that could hold a key reaches it: its own folders only.
+    assert set(plan.env) == {"HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "TMPDIR", "LANG",
+                             "NO_COLOR", "PATH"}
+    assert plan.argv[0] == "/usr/bin/python3" and plan.argv[1] == "-I"
+    # No Mermaid configuration is passed: Mermaid's default, strict security level holds.
+    assert not {"-c", "--configFile", "-C", "--cssFile"} & set(plan.argv)
+
+
+def test_with_nothing_to_draw_it_does_not_start(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Draw me a diagram of the system.\n\n```dot\ndigraph { a -> b }\n```\n")
+    runner = entry_run.load_runner(registry.entries()[ENTRY])
+    with pytest.raises(ValueError, match="nothing to draw"):
+        runner.prepare(_ctx(ws, tmp_path / "r", {"task": task}))
+    with pytest.raises(ValueError, match="must be a folder"):
+        runner.prepare(_ctx(ws, tmp_path / "r", {"sources": task}))
+
+
+def test_the_shim_finds_mermaid_blocks_by_the_runners_rule_and_names_without_clashes():
+    shim, runner = _module("shim/haskap_mermaid_render.py"), _module("runner.py")
+    text = ("x\n```mermaid\ngraph TD; a-->b\n```\n\n``` mermaid\npie\n```\n```mermaid\n\n```\n"
+            "```d2\ne\n```\n")
+    assert shim.blocks_in(text) == ["graph TD; a-->b\n", "pie\n"]
+    assert shim.FENCE.pattern == runner.FENCE.pattern and shim.FENCE.flags == runner.FENCE.flags
+    assert shim.SUFFIXES == runner.SUFFIXES
+    assert shim.names_for(["a.mmd", "a.mermaid", "sub/b.mmd"]) == {
+        "a.mmd": "a.mmd", "a.mermaid": "a.mermaid", "sub/b.mmd": "sub/b"}
+
+
+# ------------------------------------------------------------------ jailed runs
+
+@needs_mermaid
+def test_it_draws_every_source_as_svg_png_and_pdf(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "sub").mkdir(parents=True)
+    (ws / "system.mmd").write_text(GOOD)
+    (ws / "sub" / "hello.mermaid").write_text(SEQUENCE)
+    before = _tree(ws)
+    running = _browsers()
+    outcome, out, _ = render(ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert outcome.problems == ()
+    assert "drew 2 of 2" in outcome.detail
+    names = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    assert names == ["diagrams/sub/hello.pdf", "diagrams/sub/hello.png",
+                     "diagrams/sub/hello.svg", "diagrams/system.pdf", "diagrams/system.png",
+                     "diagrams/system.svg", "render.json"]
+    svg = (out / "diagrams" / "system.svg").read_text()
+    assert "<svg" in svg and "Database" in svg and "request" in svg
+    assert "Hello Bob" in (out / "diagrams" / "sub" / "hello.svg").read_text()
+    assert (out / "diagrams" / "system.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert (out / "diagrams" / "system.pdf").read_bytes().startswith(b"%PDF-")
+    kinds = sorted({(o.name, o.kind) for o in outcome.outputs})
+    assert kinds == [("pdf", "pdf"), ("png", "image"), ("summary", "data"), ("svg", "image")]
+    rows = {r["source"]: r for r in _summary(out)["diagrams"]}
+    assert rows["sub/hello.mermaid"]["outputs"] == [
+        "diagrams/sub/hello.svg", "diagrams/sub/hello.png", "diagrams/sub/hello.pdf"]
+    assert _tree(ws) == before
+    # Every browser it started ended with it.
+    assert _browsers() <= running
+
+
+@needs_mermaid
+def test_it_draws_the_tasks_mermaid_blocks_when_given_no_file(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Two views.\n\n```mermaid\nflowchart LR\n  web --> api\n```\n\nand\n\n"
+                    "```mermaid\npie title Share\n  \"api\" : 3\n  \"db\" : 1\n```\n")
+    outcome, out, _ = render(ws, tmp_path, {"task": task})
+    assert outcome.status == "completed", outcome
+    assert sorted(p.name for p in (out / "diagrams").iterdir()) == [
+        "diagram-1.pdf", "diagram-1.png", "diagram-1.svg",
+        "diagram-2.pdf", "diagram-2.png", "diagram-2.svg"]
+    assert "Share" in (out / "diagrams" / "diagram-2.svg").read_text()
+    assert list(ws.iterdir()) == []
+
+
+@needs_mermaid
+def test_a_source_it_cannot_draw_is_named_and_leaves_no_file(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "good.mmd").write_text(GOOD)
+    (ws / "broken.mmd").write_text(BAD)
+    (ws / "remote.mmd").write_text(REMOTE)
+    outcome, out, _ = render(ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert "drew 1 of 3" in outcome.detail
+    problems = "\n".join(outcome.problems)
+    assert "broken.mmd: not drawn" in problems and "Parse error on line 3" in problems
+    # No network: the image on the web could not be fetched, so that diagram is not drawn.
+    assert "remote.mmd: not drawn" in problems
+    assert sorted(p.name for p in (out / "diagrams").iterdir()) == [
+        "good.pdf", "good.png", "good.svg"]
+
+
+@needs_mermaid
+def test_when_nothing_can_be_drawn_it_fails_and_says_why(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "broken.mmd").write_text(BAD)
+    outcome, out, _ = render(ws, tmp_path)
+    assert outcome.status == "failed"
+    assert "could not draw any" in outcome.detail
+    assert any("broken.mmd" in p and "Parse error" in p for p in outcome.problems)
+    assert not (out / "diagrams").exists() or not any((out / "diagrams").rglob("*.svg"))

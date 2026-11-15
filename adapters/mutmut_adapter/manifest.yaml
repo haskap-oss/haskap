@@ -1,0 +1,82 @@
+# adapters/mutmut_adapter/manifest.yaml
+# Purpose: mutmut ("How good are my tests?"): mutation testing for Python, run from its pinned
+#   release's source with its locked dependencies. It makes many small deliberate bugs in the
+#   project's code and runs the project's own tests against each; its result is a score (how
+#   many the tests caught) and a report of the ones they missed, for writing tests first.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_code_quality_entries.py.
+schema: 1
+id: mutmut
+name: mutmut
+summary: >-
+  Mutation testing for Python: it makes small deliberate bugs (mutants) in the project's code,
+  runs the project's own tests against each, and reports a mutation score (how many the tests
+  caught) with each mutant they missed, as a diff, so the tests worth writing are plain.
+outcome: How good are my tests?
+kind: own-client
+upstream:
+  repo: https://github.com/boxed/mutmut
+  commit: 41353df71526c8309e77521b9342a539dd434479
+  tag: 3.8.1
+  licence: BSD-3-Clause
+  licence_files: [LICENSE]
+  authors: Anders Hovmöller and the mutmut contributors
+source:
+  # What runs (src/), its build file, licence, authors and docs; its tests and sample
+  # projects are left out.
+  path: upstream/mutmut
+install:
+  method: pip-venv
+  # Its dependencies (requirements.in says how): 18 wheels, pytest among them.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+entry_points:
+  - id: score
+    summary: >-
+      Runs the project's tests against mutants of its code and reports the mutation score and
+      the mutants the tests missed.
+    argv: [python, -m, haskap_mutmut]
+    outputs:
+      # The score, mutmut's counts and each mutant's status.
+      - {name: score, kind: data, glob: mutation.json}
+      # The score and each mutant the tests missed, as a diff.
+      - {name: report, kind: document, glob: mutation-report.md}
+    timeout_s: 3600
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # The working copy is read; mutmut works in a copy of it in its scratch.
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # The project's tests are the project's code: every program they start is checked at the
+  # kernel before it runs.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Runs the project's own tests (its code) many times, in a copy of the working copy, with no network; every program they start is checked at the kernel first. Calls no model.
+tests:
+  offline: [tests/entries/test_code_quality_entries.py]

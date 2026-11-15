@@ -641,7 +641,7 @@ def test_a_sandboxed_run_reads_the_switch_from_its_supervisor_never_a_copy(here,
     snap = {r: {"connected": True, "permitted": True, "state": "ready", "reason": "",
                 "switch": True, "offered": None} for r in ("anthropic", "kimi")}
     monkeypatch.setenv(chain.CHAIN_ROUTES_ENV, json.dumps(snap))
-    monkeypatch.setattr(chain, "_live", None)
+    monkeypatch.setattr("harness.providers.chain._live", None)
     d = Path(tempfile.mkdtemp(prefix="sw-"))
     svc = switchgate.Service(d / "s.sock", "key-of-this-run")
     monkeypatch.setenv(sandbox.MARKER, "1")

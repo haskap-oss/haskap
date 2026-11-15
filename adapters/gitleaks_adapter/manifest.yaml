@@ -1,0 +1,85 @@
+# gitleaks: finds secrets (keys, tokens, passwords) committed into a working copy, run as
+# itself from its own pinned release build. It calls no model.
+schema: 1
+id: gitleaks
+name: gitleaks
+summary: >-
+  A secrets scanner: it reads every file of the working copy and reports each key, token
+  or password it recognises, by its own default rules, with the secret itself redacted.
+outcome: Check my code for leaked secrets
+kind: own-client
+upstream:
+  repo: https://github.com/gitleaks/gitleaks
+  commit: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e
+  tag: v8.30.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Zachary Rice and the gitleaks contributors
+source:
+  path: upstream/gitleaks
+install:
+  method: release
+  # The project's own builds, each sha256 checked against its published
+  # gitleaks_8.30.1_checksums.txt when pinned.
+  release:
+    linux-x64:
+      url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+      sha256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      unpack: tar.gz
+    linux-arm64:
+      url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz
+      sha256: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+      unpack: tar.gz
+    darwin-x64:
+      url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_x64.tar.gz
+      sha256: dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709
+      unpack: tar.gz
+    darwin-arm64:
+      url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz
+      sha256: b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
+      unpack: tar.gz
+  program: gitleaks
+entry_points:
+  - id: scan
+    summary: Scans every file of the working copy for secrets.
+    argv: [gitleaks, dir]
+    outputs:
+      # SARIF 2.1.0 (checked by the runner).
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_scanner_entries.py]

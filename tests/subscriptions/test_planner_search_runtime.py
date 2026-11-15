@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents import chain as chain_mod
 from harness.agents import spec as spec_mod
 from harness.config import load_config
 from harness.decide import spec_session, ticket_doc
@@ -110,7 +109,7 @@ def _turn(claude, tmp_path, monkeypatch, objective, *, prior=0):
 
     claude.reply = answer
     rts = tw.routes(monkeypatch, connected=("claude-code",))
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
     repo = tmp_path / "repo"
     (repo / "src").mkdir(parents=True)
     (repo / "requirements.txt").write_text("httpx==0.27.0\n")

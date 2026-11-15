@@ -1,0 +1,9 @@
+{
+  "name": "haskap-markdownlint-cli2-entry",
+  "private": true,
+  "description": "markdownlint-cli2 and its SARIF formatter at their pinned npm releases, installed by npm ci from package-lock.json.",
+  "dependencies": {
+    "markdownlint-cli2": "0.24.1",
+    "markdownlint-cli2-formatter-sarif": "0.0.5"
+  }
+}

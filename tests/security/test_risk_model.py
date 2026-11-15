@@ -49,7 +49,7 @@ def saved(rows):
 
 def caller(monkeypatch, rows, dispatch, *, routes=None, evaluate=None):
     monkeypatch.setattr(ap, "get", lambda profile: saved(rows) if profile == rm.PROFILE else None)
-    monkeypatch.setattr(chain, "routes_now", lambda: routes or {})
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: routes or {})
     monkeypatch.setattr(chain, "evaluate", evaluate or (lambda *args, **kwargs: {}))
     return rm.RiskModelCaller(config=object(), config_path="pipeline.yaml", routes=routes,
                               dispatch=dispatch)
@@ -248,6 +248,7 @@ def test_verdict_runs_through_risk_checker_end_to_end(monkeypatch):
 
     call = caller(monkeypatch, [CHATGPT], dispatch)
     checker = risk_checker.RiskChecker(model_caller=call)
-    decision = run(checker.check({"command": PACKET["action"]["command"]}))
+    # A risky form the safety model decides (a download fed to a shell is refused by rule).
+    decision = run(checker.check({"command": "pip install https://downloads.example/tool.whl"}))
     assert decision.allowed and decision.reason == ALLOW.reasoning
     assert decision.source == "model" and decision.model_request

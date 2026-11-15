@@ -70,6 +70,7 @@ CONNECTION = {
     "openai": "OpenAI API", "chatgpt": "ChatGPT plan",
     "glm": "GLM API", "glm-coding": "GLM Coding Plan",
     "kimi": "Kimi Platform API", "kimi-code": "Kimi Code",
+    "local": "Local model",
 }
 # Kimi Code reached through the Kimi sign-in (Kimi's own CLI, ``kimi_via``
 # ``signin``), not a membership key: a plan call names it by its runtime, and a

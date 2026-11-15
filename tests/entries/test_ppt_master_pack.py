@@ -1,0 +1,248 @@
+# tests/entries/test_ppt_master_pack.py
+# Purpose: Checks the ppt-master entry ("Make a slide deck"): a skill pack that brings its own
+#   Python environment. Its manifest and pinned source (unchanged, MIT, its controls its
+#   hosts'); its scripts' packages as hash-locked wheels on Haskap's Python 3.12, with what
+#   reaches the network and PyMuPDF (AGPL) left out; its environment's bin first on its host's
+#   PATH (pack.python, which only a pack with its own Python environment may name); its brief;
+#   and, where it is installed, the pinned Codex in the real jail against a stand-in model:
+#   ppt-master's own integrity check, project, SVG checker and exporter make a deck, which is a
+#   `deck` result Haskap's preview draws.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py ppt-master
+#   claude-code/<model> make-deck.
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from harness.entries import broker, install, manifest, packs, registry
+
+
+def _entry() -> registry.Entry:
+    e = registry.get("ppt-master")
+    assert e is not None, "ppt-master is not listed in adapters/index.yaml"
+    return e
+
+
+def _doc(**over) -> dict:
+    doc = _entry().manifest.model_dump(by_alias=True, exclude_none=True)
+    doc.update(over)
+    return doc
+
+
+def test_ppt_master_is_a_sound_pack_on_claude_code_or_codex():
+    e = _entry()
+    m = e.manifest
+    assert m.kind == "skill-pack" and m.outcome == "Make a slide deck"
+    assert m.upstream.repo == "https://github.com/hugohe3/ppt-master"
+    assert m.upstream.commit == "ce92fb43e4ade9c701f4c869e286f13fce743c72"
+    assert m.upstream.tag == "v6.9.0" and m.upstream.licence == "MIT"
+    for f in ("LICENSE", "skills/ppt-master/LICENSE"):
+        assert "Hugo He" in (e.source_dir / f).read_text()
+    assert e.source_refusal() == ""
+    assert packs.problems(e) == []
+    for host in m.pack.hosts:
+        assert m.controls == registry.get(host).manifest.controls
+    assert m.risk.tier == "R1" == m.pack.tier and m.network.models == "proxy-only"
+    assert m.pack.python == "venv" and m.pack.tools == {} and m.pack.mcp == {}
+    outputs = {o.name: (o.kind, o.glob) for o in m.entry_points[0].outputs}
+    assert outputs == {"change": ("files", ""), "deck": ("deck", "deck.pptx")}
+
+
+def test_its_environment_is_hash_locked_with_its_converters_and_leaves_out_the_network():
+    e = _entry()
+    assert (e.manifest.install.method, e.manifest.install.python) == ("pip-venv", "3.12")
+    text = (e.adapter_dir / "requirements.lock").read_text().replace("\\\n", " ")
+    reqs = [r for r in text.splitlines() if r.strip() and not r.lstrip().startswith("#")]
+    assert reqs and all("==" in r and "--hash=sha256:" in r for r in reqs)
+    names = {r.split("==")[0] for r in reqs}
+    assert {"python-pptx", "skia-pathops", "uharfbuzz", "pyyaml", "pillow"} <= names
+    # Its PDF and notebook converters (PyMuPDF 1.x: 2.x brings a local layout model).
+    assert {"pymupdf", "nbconvert"} <= names
+    assert next(r for r in reqs if r.startswith("pymupdf==")).startswith("pymupdf==1.")
+    for left_out in ("pymupdf-layout", "onnxruntime", "edge-tts", "google-genai", "requests",
+                     "curl-cffi", "flask"):
+        assert left_out not in names, left_out
+
+
+def test_its_pdf_converter_runs_offline(tmp_path):
+    import subprocess
+
+    from harness.entries import install
+
+    inst = install.installed(_entry())
+    if inst is None:
+        pytest.skip("ppt-master is not installed here")
+    python = inst / "venv" / "bin" / "python"
+    pdf = tmp_path / "notes.pdf"
+    make = ("import fitz, sys; d = fitz.open(); p = d.new_page(); "
+            "p.insert_text((72, 72), 'Haskap berries ripen in early summer.'); "
+            "d.save(sys.argv[1])")
+    subprocess.run([str(python), "-I", "-c", make, str(pdf)], check=True, timeout=60)
+    script = _entry().source_dir / "skills/ppt-master/scripts/source_to_md/pdf_to_md.py"
+    proc = subprocess.run([str(python), "-B", str(script), str(pdf)], cwd=tmp_path,
+                          capture_output=True, text=True, timeout=120, check=False,
+                          env={"PATH": f"{python.parent}:/usr/bin:/bin", "HOME": str(tmp_path)})
+    assert proc.returncode == 0, proc.stderr[-1500:]
+    made = [p for p in tmp_path.rglob("*.md")]
+    assert made and "Haskap berries" in made[0].read_text(), (made, proc.stdout[-500:])
+
+
+@pytest.mark.parametrize("change,error", [
+    ({"python": "../venv"}, "pack.python"),
+    ({"python": "/venv"}, "pack.python"),
+])
+def test_pack_python_must_be_inside_the_installation(change, error):
+    with pytest.raises(ValueError, match=error):
+        manifest.EntryManifest.model_validate(_doc(pack=dict(_doc()["pack"], **change)))
+
+
+def test_only_a_pack_with_its_own_python_environment_may_name_one():
+    install_doc = dict(_doc()["install"], method="none")
+    for k in ("lockfile", "python", "source_use"):
+        install_doc.pop(k, None)
+    with pytest.raises(ValueError, match="pack.python"):
+        manifest.EntryManifest.model_validate(_doc(install=install_doc))
+
+
+def _installed(tmp_path: Path, monkeypatch) -> Path:
+    inst = tmp_path / "inst"
+    (inst / "venv" / "bin").mkdir(parents=True)
+    (inst / "venv" / "bin" / "python3").write_bytes(b"")
+    interp = tmp_path / "interp"
+    (interp / "bin").mkdir(parents=True)
+    (inst / "venv" / "pyvenv.cfg").write_text(f"home = {interp / 'bin'}\n")
+    monkeypatch.setattr(install, "installed", lambda entry: inst)
+    return inst
+
+
+def test_the_broker_puts_its_python_first_with_its_interpreter_and_skill(tmp_path, monkeypatch):
+    inst = _installed(tmp_path, monkeypatch)
+    ws, ptmp = tmp_path / "run" / "ws", tmp_path / "ptmp"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    (ptmp / "relay.sock").touch()
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
+    req = {"op": "launch", "entry": "codex", "pack": "ppt-master",
+           "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],
+                    "rw": [str(ws)]}}
+    cmd, env, _tok = b.command(req)
+    pairs = list(zip(cmd, cmd[1:], cmd[2:], strict=False))
+    real = str(inst.resolve())
+    assert ("--ro-bind", real, real) in pairs
+    interp = str((tmp_path / "interp").resolve())
+    assert ("--ro-bind", interp, interp) in pairs
+    src = str(_entry().source_dir.resolve())
+    assert ("--ro-bind", src, src) in pairs
+    assert env["PATH"].split(":")[0] == f"{real}/venv/bin"
+    # A host run without the pack gets none of it.
+    _cmd, bare, _tok = b.command({**req, "pack": ""})
+    assert f"{real}/venv/bin" not in bare["PATH"]
+
+
+def test_a_missing_environment_is_refused(tmp_path, monkeypatch):
+    inst = _installed(tmp_path, monkeypatch)
+    (inst / "venv" / "bin" / "python3").unlink()
+    with pytest.raises(ValueError, match="Python environment"):
+        packs.tools(_entry())
+
+
+def test_the_brief_says_quick_offline_and_where_the_deck_goes(tmp_path, monkeypatch):
+    _installed(tmp_path, monkeypatch)
+    text = packs.brief(_entry(), tmp_path / "out")
+    assert "<!--" not in text and "{outputs}" not in text and "{source}" not in text
+    for said in ("Quick", "No network", f"{_entry().source_dir}/skills/ppt-master",
+                 f"-o {tmp_path}/out/deck.pptx", "do not install anything"):
+        assert said in text, said
+
+
+def _ready() -> bool:
+    from harness.runtime import toolchains
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return (install.installed(_entry()) is not None and toolchains.codex() is not None
+            and _bwrap_works())
+
+
+# Haskap's check, standing in: allows everything, keeping what it was shown.
+class Checker:
+    asked: ClassVar[list[str]] = []
+
+    async def check(self, action, **kw):
+        from harness.runtime import risk_checker
+
+        Checker.asked.append(action.command)
+        return risk_checker.Decision(True, "fine")
+
+
+SLIDE = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" '
+         'height="720"><rect x="0" y="0" width="1280" height="720" fill="#102040"/>'
+         '<rect x="80" y="420" width="400" height="12" fill="#FF8800"/>'
+         '<text x="80" y="360" font-family="Arial" font-size="72" font-weight="bold" '
+         'fill="#FFFFFF">Haskap berries</text></svg>')
+
+
+# The real broker and jail, the pinned Codex against the Responses stand-in, which runs what
+# the brief and the Quick route say: the skill's integrity check, its project, one slide, its
+# final check and its exporter, with `python3` the pack's own.
+@pytest.mark.skipif(not _ready(), reason="Codex, ppt-master or bubblewrap is missing")
+def test_codex_jailed_makes_a_deck_with_ppt_masters_own_scripts(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from harness.workflow import artifacts
+    from tests.support.standin_responses import Responses, call, text
+
+    out, ws = tmp_path / "out", tmp_path / "ws"
+    ws.mkdir()
+    (ws / "slide.svg").write_text(SLIDE)
+    sd = f"{_entry().source_dir}/skills/ppt-master"
+    build = (f'S="{sd}"; command -v python3; python3 "$S/scripts/attribution_guard.py" '
+             f'&& echo guard-ok; python3 "$S/scripts/project_manager.py" init demo '
+             f'--quick-generate >/dev/null; P=$(ls -d projects/demo_*); cp slide.svg '
+             f'"$P/svg_output/01_cover.svg"; python3 "$S/scripts/svg_quality_checker.py" "$P" '
+             f'--quick-generate --canonical-authoring --stage final --json >/dev/null; '
+             f'python3 "$S/scripts/svg_to_pptx.py" "$P" --quick-generate --no-notes '
+             f'-o {out}/deck.pptx >/dev/null; echo "rc=$?"')
+    steps = [call("exec_command", {"cmd": build, "yield_time_ms": 120000}),
+             text("Done: one slide, deck.pptx.")]
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    task = tmp_path / "task.md"
+    task.write_text("Make a one-slide deck titled Haskap berries.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                      writable=[tmp_path]).start()
+    Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "ppt-master", "make-deck", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=out,
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+            model="openai/gpt-5.4", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    first = stand.responses()[0]["body"]
+    results = [i for r in stand.responses() for i in (r["body"].get("input") or [])
+               if isinstance(i, dict) and i.get("type") == "function_call_output"]
+    said = str(results[-1].get("output")) if results else ""
+    assert outcome.status == "completed", (outcome, said[-2000:])
+    inst = str(install.installed(_entry()).resolve())
+    assert f"{inst}/venv/bin/python3" in said and "guard-ok" in said and "rc=0" in said, \
+        said[-2000:]
+    assert "Quick" in str(first) and "/ppt-master/SKILL.md" in str(first)
+    deck = out / "deck.pptx"
+    assert artifacts.check_file("deck", deck) == ""
+    assert {o.name: o.kind for o in outcome.outputs}.get("deck") == "deck"
+    from harness.documents import deck_preview
+
+    got = deck_preview.handle({"path": str(deck), "out": str(tmp_path / "prev")})
+    assert got["ok"] and got["slides"][0]["text"] == "Haskap berries"
+    assert any("svg_to_pptx.py" in c for c in Checker.asked)
+    assert _entry().source_refusal() == "", "the jail wrote into the pinned source"

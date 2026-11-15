@@ -1,0 +1,104 @@
+# adapters/shinka_evolve_adapter/manifest.yaml
+# ShinkaEvolve: Sakana AI's evolutionary program search. Given your evaluator (evaluate.py)
+# and a first program (initial.py), its model proposes changes generation by generation, each
+# scored by your evaluator, and it keeps the best. Haskap re-measures the best program's
+# claimed score with the same evaluator afterwards (a check's measure).
+schema: 1
+id: shinka-evolve
+name: ShinkaEvolve
+summary: >-
+  An evolutionary search over programs: starting from your program and your evaluator, a
+  model proposes edits generation by generation, each scored by your evaluator, and the best
+  program and its score are kept.
+outcome: Improve a measured result
+kind: own-client
+upstream:
+  repo: https://github.com/SakanaAI/ShinkaEvolve
+  commit: 7ab55d7254d2732b26d9c30dde23ab777de631cb
+  tag: v0.0.8
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Sakana AI
+source:
+  path: upstream/shinka-evolve
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Run from the read-only upstream copy (its `shinka_run`, python -m shinka.cli.run);
+  # nothing is built. Its declared dependencies as wheels (requirements.in says which are
+  # left out and why, and overrides.txt why Hydra is 1.4.0rc3): 89 wheels, every one
+  # hash-pinned.
+  source_use: path
+entry_points:
+  - id: evolve
+    summary: >-
+      Evolves your program against your evaluator and keeps the best: evolved.<ext> in the
+      workspace and its score in best.json. First task lines may give "generations: N"
+      (default 10, at most 100) and "max_cost: X" (its own cap in USD, default 1).
+    argv: [python, -I, shim/haskap_shinka_run.py]
+    inputs:
+      # What to improve, and what matters (its task system message).
+      - {name: task, kind: task}
+      # A folder holding evaluate.py and initial.<ext>; without it, its workspace.
+      - {name: program, kind: files, required: false}
+    outputs:
+      # Its best program, put into the workspace as evolved.<ext>.
+      - {name: solution, kind: files}
+      # {"combined_score", "metrics", "program", "generations_run"}: the claim a check's
+      # measure reads ({"output": "best", "key": "combined_score"}).
+      - {name: best, kind: data, glob: best.json}
+      - {name: report, kind: report, glob: report.md}
+    timeout_s: 7200
+models:
+  # Its "local/<model>@<url>" OpenAI-compatible connection: Chat Completions at the proxy.
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: LOCAL_OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # It writes its best program into the workspace; its task folder is copied into its own
+  # scratch, where its programs and your evaluator run.
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # The programs its model writes and your evaluator run as its own child processes, so no
+  # hook sees them first: every program it (or one of them) starts is checked at the kernel
+  # before it runs, and refused ones fail with "Operation not permitted"; the jail has no
+  # network, and its model is reached only through Haskap's proxy.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Runs the programs its model writes, scored by your evaluator, inside the sandbox; every program they start is checked at the kernel first."
+    - Its jail has no network of its own; its model is reached only through Haskap's proxy, on the run's grant, spending limit and request bound, beside its own cost cap.
+    - It reads only the task folder it is given (copied into its scratch) and writes only its outputs, its scratch and evolved.<ext> in the workspace.
+tests:
+  offline: [tests/entries/test_shinka_evolve_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: evolve, model: claude-code/claude-haiku-5-5, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: 2 generations (the first is your own program) on a toy evaluator, re-hosted, 2026-11-15"}
+  - {entry_point: evolve, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

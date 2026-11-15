@@ -1,0 +1,448 @@
+# adapters/ai_scientist_v3_adapter/manifest.yaml
+# AI-Scientist-v3 (the Agentic Scientist): it turns a task (its evaluator and a seed program)
+# into an exploratory study: ideas, experiments, baselines and ablations, a sealed final
+# evaluation, post-hoc analyses and a paper, every stage driven by a coding agent. Here its
+# agents are Haskap's pinned Claude Code through its own Headless CLI (pinned below), each with
+# the controls Claude Code's own adapter gives it (adapters/_shared/host_agents.py).
+schema: 1
+id: ai-scientist-v3
+name: AI-Scientist-v3
+summary: >-
+  The Agentic Scientist: from a task with an evaluator, coding agents propose ideas, run and
+  evaluate experiments, iterate toward a stronger program, then run baselines and ablations, a
+  sealed final evaluation and post-hoc analyses, and write the paper with its references,
+  every stage kept in one run folder.
+outcome: Run an exploratory study
+kind: own-client
+upstream:
+  repo: https://github.com/SakanaAI/AI-Scientist-v3
+  # Its main branch at the pin (it has no tags or releases).
+  commit: df8313889a004f8a44a472e19a833cd547bb828a
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Robert Tjarko Lange, Luca Grillotti, Yutaro Yamada, Rujikorn Charakorn (Sakana AI)
+source:
+  path: upstream/ai-scientist-v3
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Run from the read-only upstream copy (its `agsci` command's module, src.agsci.main); its
+  # declared dependencies are hash-locked (requirements.in says how).
+  source_use: path
+  data:
+    # Node 24.21.0 for its Headless CLI, the build config/toolchains.yaml pins (checked
+    # against nodejs.org's SHASUMS256.txt): its program and licence only.
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    # Headless CLI (@roberttlange/headless, Apache-2.0) at the commit AI-Scientist-v3 pins it to
+    # (npx -y git+https://github.com/RobertTLange/headless-cli.git#93cd9b06...), newer than any
+    # npm release: its source tree, run from its TypeScript by its own pinned tsx.
+    - url: https://codeload.github.com/RobertTLange/headless-cli/tar.gz/93cd9b06b85f848af1308c41e018991b33907c5e
+      sha256: 0bfe8aa8677303f1e9bf6c033f3b2bcdcf91f275fe77da3a7a4cb84646468386
+      size: 808230
+      unpack: tar.gz
+      to: headless
+      strip: 1
+    # Its dependencies exactly as its package-lock.json pins them (each sha256 is of the
+    # tarball whose sha512 matched the lockfile's integrity), its optional native packages
+    # left out, and of its development tools only tsx with esbuild (and esbuild's Linux x86-64
+    # build), which run its TypeScript; each where npm would place it.
+    - url: https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-0.21.0.tgz
+      sha256: f19a8134c9060c3673bd58293597c6dd34004c626c7ecc09ef281af367f683f2
+      size: 143695
+      unpack: tar.gz
+      to: headless/node_modules/@agentclientprotocol/sdk
+      strip: 1
+    - url: https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.1.tgz
+      sha256: 9ed00ab5330c94386f3273eda99a1fb0e8f37cfd6cb5270e4ad2fe3527da3546
+      size: 4728498
+      unpack: tar.gz
+      to: headless/node_modules/@esbuild/linux-x64
+      strip: 1
+    - url: https://registry.npmjs.org/@grpc/grpc-js/-/grpc-js-1.14.4.tgz
+      sha256: f628897b6f550d0309b76c0ae2d33470d5b9ac840d71f9da3c10e54b9d6ee086
+      size: 436456
+      unpack: tar.gz
+      to: headless/node_modules/@grpc/grpc-js
+      strip: 1
+    - url: https://registry.npmjs.org/@grpc/proto-loader/-/proto-loader-0.8.0.tgz
+      sha256: 94a71bc644d05256cb4a993e9c3d73f3d73f8ae9ab0456d4ec1e103fc496eb1d
+      size: 27023
+      unpack: tar.gz
+      to: headless/node_modules/@grpc/proto-loader
+      strip: 1
+    - url: https://registry.npmjs.org/@js-sdsl/ordered-map/-/ordered-map-4.4.2.tgz
+      sha256: 445977543e62c08dbeb285a177b05d484485bcd4fda80ad5014d29c454f47476
+      size: 83958
+      unpack: tar.gz
+      to: headless/node_modules/@js-sdsl/ordered-map
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/aspromise/-/aspromise-1.1.2.tgz
+      sha256: 0041878b8209f2fa4bcc5e0666355ebc96ff97f360c3054ffe83dbb78ee1c119
+      size: 2595
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/aspromise
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/base64/-/base64-1.1.2.tgz
+      sha256: d67e6ee6e1445512478cdfc34c12144f579bdd9f06529eef3ef8d88f84031a6a
+      size: 3245
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/base64
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/codegen/-/codegen-2.0.5.tgz
+      sha256: 20bafed1221bcba23a2450a841998edaef9a56bc2101d6e38c2117dd58a13a01
+      size: 3698
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/codegen
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/eventemitter/-/eventemitter-1.1.1.tgz
+      sha256: 5536b98cb7062e771c1dadd1828e352ebe40034f1480836f21c776ec372a797c
+      size: 3411
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/eventemitter
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/fetch/-/fetch-1.1.1.tgz
+      sha256: 54481d9c62debce1c38b0239f2358eeb3b73f7bb1ba3105bd6123fd81b8b7268
+      size: 4454
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/fetch
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/float/-/float-1.0.2.tgz
+      sha256: 20b3d612d53281b754602d52a8e6a6e09032169d5399e515f6f5e8b7d3de712d
+      size: 6036
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/float
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/path/-/path-1.1.2.tgz
+      sha256: cc364ee910173c36d5734535a2bb53b8e7e86d2d219f27218158ab3f3dca328c
+      size: 2699
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/path
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/pool/-/pool-1.1.0.tgz
+      sha256: f721dbd27282d2c7d1c2bf1ae9f7a03cc3ef9cf882fe469a32c14d1dae732703
+      size: 2559
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/pool
+      strip: 1
+    - url: https://registry.npmjs.org/@protobufjs/utf8/-/utf8-1.1.1.tgz
+      sha256: 46ea4e6d025995a9e0a1ae98b4371e03179827d6dc09a7a0d4263a9b864673ef
+      size: 10234
+      unpack: tar.gz
+      to: headless/node_modules/@protobufjs/utf8
+      strip: 1
+    - url: https://registry.npmjs.org/@types/node/-/node-22.19.17.tgz
+      sha256: 4a370257b25f086131f818f435a83527303ceba524b30233a5eda8c9aafafbb0
+      size: 445143
+      unpack: tar.gz
+      to: headless/node_modules/@types/node
+      strip: 1
+    - url: https://registry.npmjs.org/abort-controller-x/-/abort-controller-x-0.5.0.tgz
+      sha256: dda9711ccf10863639fe512275cd33c22437100926c6ccfb58fd1a801d48ef28
+      size: 31255
+      unpack: tar.gz
+      to: headless/node_modules/abort-controller-x
+      strip: 1
+    - url: https://registry.npmjs.org/ansi-regex/-/ansi-regex-5.0.1.tgz
+      sha256: 0e0eadcdaada805db5d85b53ad5cdca0760b996ee199ec9658e7b34aa6c8e0d9
+      size: 2768
+      unpack: tar.gz
+      to: headless/node_modules/ansi-regex
+      strip: 1
+    - url: https://registry.npmjs.org/ansi-styles/-/ansi-styles-4.3.0.tgz
+      sha256: 2c539a46d85ab6033183997434d2d9a5ca2ceefc12b4db9022f564784cd7987f
+      size: 5849
+      unpack: tar.gz
+      to: headless/node_modules/ansi-styles
+      strip: 1
+    - url: https://registry.npmjs.org/cbor-x/-/cbor-x-1.6.4.tgz
+      sha256: a9ef5d588f22b36879b648915d3f2e12c605f5fc6a7689b76f3e87e76072435a
+      size: 419114
+      unpack: tar.gz
+      to: headless/node_modules/cbor-x
+      strip: 1
+    - url: https://registry.npmjs.org/cliui/-/cliui-8.0.1.tgz
+      sha256: defad1e25e8a349ea9cdd1066abf5e1e762f7f909de72bdca67bb35f77468c8d
+      size: 7907
+      unpack: tar.gz
+      to: headless/node_modules/cliui
+      strip: 1
+    - url: https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz
+      sha256: 920fa43538c019a085dbbf04cb6f72cc337624e5f5217519f0e7b2ef784e7ce1
+      size: 8996
+      unpack: tar.gz
+      to: headless/node_modules/color-convert
+      strip: 1
+    - url: https://registry.npmjs.org/color-name/-/color-name-1.1.4.tgz
+      sha256: 507b7c4461e8eb941355af9a59e9a7e02cd0e7c6176b48d1809766344f3f1708
+      size: 2868
+      unpack: tar.gz
+      to: headless/node_modules/color-name
+      strip: 1
+    - url: https://registry.npmjs.org/emoji-regex/-/emoji-regex-8.0.0.tgz
+      sha256: b5ccd9fbfb08098eefbeb6b6b4b40db6db3acf9243e327e039925aa8661cb107
+      size: 6664
+      unpack: tar.gz
+      to: headless/node_modules/emoji-regex
+      strip: 1
+    - url: https://registry.npmjs.org/esbuild/-/esbuild-0.28.1.tgz
+      sha256: eb8ef756f8299d16d5c8b35678606d715ba29923f500db7b37c181310eed40a5
+      size: 34131
+      unpack: tar.gz
+      to: headless/node_modules/esbuild
+      strip: 1
+    - url: https://registry.npmjs.org/escalade/-/escalade-3.2.0.tgz
+      sha256: ba2755afc0e6c6705326711fd218ebe107a527eccbd6485155fde98ed000bee7
+      size: 4483
+      unpack: tar.gz
+      to: headless/node_modules/escalade
+      strip: 1
+    - url: https://registry.npmjs.org/get-caller-file/-/get-caller-file-2.0.5.tgz
+      sha256: 7b13e1c81949ff4c1baae4ac4e34990492d5e8a86dab7e3b90027b1f5126935f
+      size: 2383
+      unpack: tar.gz
+      to: headless/node_modules/get-caller-file
+      strip: 1
+    - url: https://registry.npmjs.org/graceful-fs/-/graceful-fs-4.2.11.tgz
+      sha256: 3961374aa161e6fed80d6f4b6aaf2fb7eafd2c9e5be34e865b375f0114dd099c
+      size: 9804
+      unpack: tar.gz
+      to: headless/node_modules/graceful-fs
+      strip: 1
+    - url: https://registry.npmjs.org/is-fullwidth-code-point/-/is-fullwidth-code-point-3.0.0.tgz
+      sha256: 6f415dae5dc6070f1b42daee6165eab941a97101982305facc8bafdaf300bc4a
+      size: 2169
+      unpack: tar.gz
+      to: headless/node_modules/is-fullwidth-code-point
+      strip: 1
+    - url: https://registry.npmjs.org/lodash.camelcase/-/lodash.camelcase-4.3.0.tgz
+      sha256: 5062d835a19e11cf61e255b6476f232e874238dc87dbe68cd2cc2dd88be0674d
+      size: 6993
+      unpack: tar.gz
+      to: headless/node_modules/lodash.camelcase
+      strip: 1
+    - url: https://registry.npmjs.org/long/-/long-5.3.2.tgz
+      sha256: 68033e466773df7d52c9e59341bb729d83716cd920c56460395724456d646b26
+      size: 26736
+      unpack: tar.gz
+      to: headless/node_modules/long
+      strip: 1
+    - url: https://registry.npmjs.org/modal/-/modal-0.7.4.tgz
+      sha256: 21d4561ad67ef2d8bee13f8c9a35e00058169d5cfdc30592987f3fefe80fda47
+      size: 397414
+      unpack: tar.gz
+      to: headless/node_modules/modal
+      strip: 1
+    - url: https://registry.npmjs.org/nice-grpc/-/nice-grpc-2.1.16.tgz
+      sha256: e61990e27e2a27b1b4c557b317f15df10ab82818af370dc481bfbd919dd88527
+      size: 36443
+      unpack: tar.gz
+      to: headless/node_modules/nice-grpc
+      strip: 1
+    - url: https://registry.npmjs.org/nice-grpc-common/-/nice-grpc-common-2.0.3.tgz
+      sha256: cee90c4d56f37a23b8328958c36fbbec7d752f5f928f0fa3907096cc7fde72e7
+      size: 15324
+      unpack: tar.gz
+      to: headless/node_modules/nice-grpc-common
+      strip: 1
+    - url: https://registry.npmjs.org/proper-lockfile/-/proper-lockfile-4.1.2.tgz
+      sha256: fd78914ba57caecbedbb928fb369510b01fa32e1c0fbca7b63ca16623a7a8968
+      size: 8728
+      unpack: tar.gz
+      to: headless/node_modules/proper-lockfile
+      strip: 1
+    - url: https://registry.npmjs.org/protobufjs/-/protobufjs-7.6.5.tgz
+      sha256: d66b08d136ab07e52694180a739dede31d90e551b9e96fd8838f9c4afa7ff86f
+      size: 638818
+      unpack: tar.gz
+      to: headless/node_modules/protobufjs
+      strip: 1
+    - url: https://registry.npmjs.org/require-directory/-/require-directory-2.1.1.tgz
+      sha256: 703bee0844360383fe4a8792d4a5a562647426a053e7597a1d272ac554f386c8
+      size: 4372
+      unpack: tar.gz
+      to: headless/node_modules/require-directory
+      strip: 1
+    - url: https://registry.npmjs.org/retry/-/retry-0.12.0.tgz
+      sha256: df61c6d197aadc6ab17b489103533bbb0223413558d4222411c162155c30b428
+      size: 10431
+      unpack: tar.gz
+      to: headless/node_modules/retry
+      strip: 1
+    - url: https://registry.npmjs.org/signal-exit/-/signal-exit-3.0.7.tgz
+      sha256: 439623fa6aab91600615ec757eaa137fcab40d3b35dda38df7444c15678f20a8
+      size: 3851
+      unpack: tar.gz
+      to: headless/node_modules/signal-exit
+      strip: 1
+    - url: https://registry.npmjs.org/smol-toml/-/smol-toml-1.6.1.tgz
+      sha256: 5e51dd5039cee5ff40166b44f9e5fbc72a9014ab4bab102a27af62632fd07b45
+      size: 19778
+      unpack: tar.gz
+      to: headless/node_modules/smol-toml
+      strip: 1
+    - url: https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz
+      sha256: adbb4fb1b26e8069af99adff0079369c93f17cf887b91086691d671ddbd52934
+      size: 2383
+      unpack: tar.gz
+      to: headless/node_modules/string-width
+      strip: 1
+    - url: https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz
+      sha256: 9bdb75d0bff49f156dd8c3bcb0e06b3fa96c3d88ddd4c342a4345866a40c08ca
+      size: 2041
+      unpack: tar.gz
+      to: headless/node_modules/strip-ansi
+      strip: 1
+    - url: https://registry.npmjs.org/ts-error/-/ts-error-1.0.6.tgz
+      sha256: 0134b5d1f3ec6df847bdd273da9f653419c7f70c4d4cb419658e74b3336ef92a
+      size: 7717
+      unpack: tar.gz
+      to: headless/node_modules/ts-error
+      strip: 1
+    - url: https://registry.npmjs.org/tsx/-/tsx-4.22.4.tgz
+      sha256: af3ed3f8f7a536c7d304d44f1350a0c354e991fd3d68329be9e5850f426e3b02
+      size: 182827
+      unpack: tar.gz
+      to: headless/node_modules/tsx
+      strip: 1
+    - url: https://registry.npmjs.org/undici-types/-/undici-types-6.21.0.tgz
+      sha256: cfa1a9a5e18988850e548f4f6b629c58da32dc32bebb116e58ea301e516fd16d
+      size: 21020
+      unpack: tar.gz
+      to: headless/node_modules/undici-types
+      strip: 1
+    - url: https://registry.npmjs.org/uuid/-/uuid-14.0.0.tgz
+      sha256: ca468c168ec7f2021f6a98041e943443b29e67e0e0ff5b4c1caca17c6efa9870
+      size: 15346
+      unpack: tar.gz
+      to: headless/node_modules/uuid
+      strip: 1
+    - url: https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-7.0.0.tgz
+      sha256: 0795b3510bd2e938f6a415396de3d4f58fd76ef1f8249a07196444eaf85ca42f
+      size: 4317
+      unpack: tar.gz
+      to: headless/node_modules/wrap-ansi
+      strip: 1
+    - url: https://registry.npmjs.org/y18n/-/y18n-5.0.8.tgz
+      sha256: d43743bad3a7cb3af5d3b6bf70fd32fe3923ea86e4148109c6dd0126deada769
+      size: 6157
+      unpack: tar.gz
+      to: headless/node_modules/y18n
+      strip: 1
+    - url: https://registry.npmjs.org/yargs/-/yargs-17.7.2.tgz
+      sha256: 48ec935f10b5d760620a2670fcb2e237a7dee58a1bd4a53f1908dd7dcb83aec9
+      size: 65691
+      unpack: tar.gz
+      to: headless/node_modules/yargs
+      strip: 1
+    - url: https://registry.npmjs.org/yargs-parser/-/yargs-parser-21.1.1.tgz
+      sha256: 342b7d527d4a72265b64f27711517349c3c05ee302ab3b8c7452f0bfbe709151
+      size: 28613
+      unpack: tar.gz
+      to: headless/node_modules/yargs-parser
+      strip: 1
+    - url: https://registry.npmjs.org/zod/-/zod-4.4.3.tgz
+      sha256: ee38f17f533fd500610685a483ae2f413c26f4eb33a51684314563c8d60f279c
+      size: 759588
+      unpack: tar.gz
+      to: headless/node_modules/zod
+      strip: 1
+    # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256): TeX Live's
+    # pdflatex, bibtex and latexmk with the LaTeX packages its paper template needs (fancyhdr,
+    # eso-pic, natbib, psnfss's times, hyperref, caption...), unpacked rootless, used offline.
+    - url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
+      sha256: 50e68059058db770a28bcca44d5a323cb57fc10d470017c858404aafeaac9dd7
+      size: 151918900
+      unpack: tar.xz
+      to: tex
+      strip: 1
+entry_points:
+  - id: study
+    summary: >-
+      Runs an exploratory study of the task: ideas, experiments, baselines and ablations, a
+      sealed final evaluation, post-hoc analyses and a paper with its references.
+    argv: [python, -m, haskap_agsci_run]
+    inputs:
+      # What to study, optionally after settings lines ("ideas: 2", "replications: 1",
+      # "analyses: 1", "paper: off", "example: circpack" for its own circle-packing task).
+      - {name: task, kind: task}
+      # A task folder in its own layout (task.md, evaluate.py, a seed program_0/...); without
+      # it, the example the task names, else a task drafted from the task's words.
+      - {name: study, kind: files, required: false}
+    outputs:
+      # Its paper (PDF) and its LaTeX source, when its paper phase ran.
+      - {name: paper, kind: pdf, glob: "study/**/paper/paper.pdf", required: false}
+      - {name: manuscript, kind: latex-source, glob: "study/**/paper/paper.tex", required: false}
+      # Haskap's record of the run: each phase's state, the winner's score, where things are.
+      - {name: record, kind: data, glob: run.json}
+      # Its own summary of what it found, phase by phase.
+      - {name: summary, kind: document, glob: summary.md}
+    timeout_s: 21600
+# Its agents: Haskap's pinned Claude Code, through its pinned Headless CLI.
+agents: [claude-code]
+models:
+  # Claude Code's Messages, on every connection: through the proxy on an Anthropic key,
+  # translated on OpenRouter and a local model, its own sign-in on the Claude plan, and
+  # re-hosted on the other plans.
+  protocol: anthropic-messages
+  env: {base_url: ANTHROPIC_BASE_URL, key: ANTHROPIC_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: rehost
+    local: rehost
+    claude_sub: native
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+  # Its paper's literature search (its retrieve-references skill's scripts and paper.sh)
+  # reaches Semantic Scholar's and OpenAlex's APIs itself: exactly these hosts, on 443,
+  # through the run's single way out, every connection recorded (hosts.jsonl). Google Scholar
+  # (its `scholarly` fallback, which scrapes) is not on the list.
+  hosts: [api.semanticscholar.org, api.openalex.org]
+sandbox:
+  workspace: none
+  # Claude Code's own sign-in, for its agents on the Claude plan.
+  signin: claude-code
+compute:
+  local: true
+  remote: true
+  # Its Headless CLI's esbuild and its TinyTeX are Linux x86-64 builds.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 8192
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Its agents' every shell command through Claude Code's PreToolUse hook (Headless's
+  # --allow yolo is dropped by the wrapper); the commands agsci runs itself (its evaluators,
+  # git, pdflatex) are its own code, inside the jail.
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Its agents write and run programs and evaluators in its sandbox; every shell command they run is checked first."
+    - "Its literature search reaches only Semantic Scholar's and OpenAlex's APIs, through the run's way out, each connection recorded."
+    - "The skills it writes for its agents are checked before they are offered, and offered read-only; each file is recorded with its sha256."
+tests:
+  offline: [tests/entries/test_ai_scientist_adapter.py]
+# The one cell it does not support, on purpose (tests/entries/test_contract.py): its
+# Claude Code agents on the Claude plan, as Claude Code's own.
+exceptions:
+  - connection: claude_sub
+    compute: [remote]
+    reason: >-
+      Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
+      rules let only that program on this computer hold it, so it never goes to a saved
+      machine. Use the Claude plan here, or another connection on a saved machine.

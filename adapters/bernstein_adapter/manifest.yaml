@@ -1,0 +1,111 @@
+# adapters/bernstein_adapter/manifest.yaml
+# Bernstein: an orchestrator of CLI coding agents with no model in its coordination loop. Here
+# it is "Builders compete": several agents attempt the same task, each in its own git
+# worktree, and the attempt that scores best on the tests (then Bernstein's review) wins.
+# Its agents are Haskap's pinned Claude Code or Codex, each with the controls its own adapter
+# gives it (adapters/_shared/host_agents.py).
+schema: 1
+id: bernstein
+name: Bernstein
+summary: >-
+  An orchestrator of coding agents: here, several agents attempt the same task at once in
+  separate worktrees, each attempt is scored mostly on the tests and then reviewed, and the
+  best one's change is kept.
+outcome: Builders compete
+kind: own-client
+upstream:
+  repo: https://github.com/sipyourdrink-ltd/bernstein
+  commit: 9c27d9977227594dd40dd2820153256c9500421e
+  tag: v3.24.1
+  licence: Apache-2.0
+  licence_files: [LICENSE, NOTICE]
+  authors: Alex Chernysh and the Bernstein contributors
+source:
+  path: upstream/bernstein
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its release wheel of this commit (hash-locked; the test suite checks it is upstream/bernstein
+  # byte for byte): nothing is built.
+  source_use: path
+entry_points:
+  - id: compete
+    summary: >-
+      Several agents attempt the task at once, each in its own worktree; the best attempt
+      (tests first, then a review) is kept in the working copy.
+    argv: [python, -m, haskap_bernstein_compete]
+    inputs:
+      - {name: task, kind: task}
+      # The command that tests an attempt, run in its worktree (exit 0 passes), checked by
+      # Haskap's safety check first. Without it attempts are scored by the review alone.
+      - {name: tests, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: scores, kind: data, glob: compete.json}
+    timeout_s: 5400
+# The agents it starts: the plan's own client on a plan, else the one whose protocol the
+# run's model speaks.
+agents: [claude-code, codex]
+models:
+  # Its agents' protocols: Claude Code's Messages, or Codex's Responses API on a connection
+  # that serves them (adapters/_shared/host_agents.py chooses).
+  protocol: anthropic-messages
+  env: {base_url: ANTHROPIC_BASE_URL, key: ANTHROPIC_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: rehost
+    # A local model's server speaks Chat Completions: its requests are translated, as
+    # for OpenRouter.
+    local: rehost
+    # Claude Code on its own sign-in, through the allow-list gate.
+    claude_sub: native
+    # Codex relayed with the plan's token by Haskap's proxy.
+    chatgpt_sub: native
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  # Claude Code's own sign-in, for its agents on the Claude plan.
+  signin: claude-code
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Each agent's shell commands through its PreToolUse hook; the test command through the
+  # same check before Bernstein runs it.
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - runs the person's test command in each attempt's worktree, after Haskap's check
+tests:
+  offline: [tests/entries/test_bernstein_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: compete, model: claude-code/claude-haiku-5-5, requests: [19, 19], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: two attempts (11 and 8) on a one-line task, 2026-11-14"}
+  - {entry_point: compete, model: chatgpt/gpt-6-luna, requests: [9, 9], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# The one cell it does not support, on purpose (tests/entries/test_contract.py): its
+# Claude Code agents on the Claude plan, as Claude Code's own.
+exceptions:
+  - connection: claude_sub
+    compute: [remote]
+    reason: >-
+      Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
+      rules let only that program on this computer hold it, so it never goes to a saved
+      machine. Use the Claude plan here, or another connection on a saved machine.

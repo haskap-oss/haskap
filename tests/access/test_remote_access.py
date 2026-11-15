@@ -405,10 +405,12 @@ def test_pc2_uses_haskap_through_the_gateway_and_survives_disconnects(journey, g
         # Connect GitHub and pick the repository from PC 2, then send a message.
         from tests.ui.test_ui_conversation import _signed_in_here
         _signed_in_here(page)
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'")
-                + " document.getElementById('send').click(); return 1")
-        sid = page.js("await until(() => location.hash.startsWith('#session/'), 15000);"
-                      " return location.hash.split('/')[1]")
+        # The earlier Task Planner's conversation, reached on purpose through its own route (the
+        # conversation box now sends to the Task Planner of the catalog).
+        from tests.support import earlier_planner
+
+        page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
+        sid = earlier_planner.start(page)
     finally:
         page.quit()            # PC 2 goes away while the agent works on PC 1
 

@@ -1,0 +1,13 @@
+{
+  "repo": "https://github.com/mohitagw15856/pm-claude-skills",
+  "commit": "e0009a385c480fb0b5687e7412df67c7c64f7cee",
+  "tag": "v84.0.0",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "5bbf4e067d1f58082e8ed2db7ee851acdc078650f8014017166ed65f318b1b8c",
+  "paths": [
+    "LICENSE",
+    "skills/assumption-audit",
+    "skills/red-team-review"
+  ]
+}

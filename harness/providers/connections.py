@@ -184,6 +184,13 @@ def _models(r: accounts.Route, rts: dict) -> list[dict]:
 
     if not r.connected:
         return []
+    if r.adapter.id == "local":
+        # The person's own server's models, as named in Settings (no record of them here):
+        # usable whenever the connection is.
+        return [{"id": providers.split(ref)[1], "ref": ref, "name": providers.split(ref)[1],
+                 "available": r.usable, "state": "Available" if r.usable else "Unavailable",
+                 "reason": "" if r.usable else (r.reason or "Unavailable.")}
+                for ref in availability.route_models("local")]
     out = []
     for ref in availability.route_models(r.adapter.id):
         a = availability.of({"route": r.adapter.id, "model": ref}, NO_ROLE, rts=rts)
@@ -449,6 +456,12 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
             opts = key_options(a, provider_keys.settings(a.id))
             if opts:
                 out["key_options"] = opts
+    if a.id == "local":
+        # Its server's address and models as saved (never a key), for the card's form.
+        from harness.providers import local_models
+
+        setup = local_models.load()
+        out["local"] = (setup.view() if setup is not None else {"address": "", "models": []})
     # What the provider's rules keep Haskap from doing on this connection
     # (harness.providers.route_policy, docs/providers-policy.md): the whole
     # connection, or one way into it (a membership key sent by Haskap's own

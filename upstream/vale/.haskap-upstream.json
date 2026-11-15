@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/vale-cli/vale",
+  "commit": "4ce91ef208b37f9ac2894766e8cd7b33ffe3baed",
+  "tag": "v3.27.0",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "97ad17c40592cb31acd260ff27cd7a9edcdb97e832380380282d9229123c40bc",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "cmd",
+    "go.mod",
+    "go.sum",
+    "internal"
+  ]
+}

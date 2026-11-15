@@ -1,0 +1,157 @@
+# adapters/vale_adapter/manifest.yaml
+# Purpose: Vale ("Check the writing in my docs"): a prose linter, its project's own release
+#   build run unmodified with its own rules and the pinned Microsoft style, as a no-model
+#   check whose findings are SARIF.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_code_quality_entries.py.
+#
+# Every Go module its build links (57, read from the binary's own build record) is under an
+# open-source licence: MIT, BSD-2-Clause, BSD-3-Clause or Apache-2.0 (checked at deps.dev and
+# each module's licence file).
+schema: 1
+id: vale
+name: Vale
+summary: >-
+  A prose linter for docs: it checks every Markdown and text file of the working copy against
+  Vale's own rules and the Microsoft Writing Style Guide's (wordiness, first person, passive
+  voice, contractions, jargon, headings, spelling and more) and reports each alert with how
+  much it matters.
+outcome: Check the writing in my docs
+kind: own-client
+upstream:
+  repo: https://github.com/vale-cli/vale
+  commit: 4ce91ef208b37f9ac2894766e8cd7b33ffe3baed
+  tag: v3.27.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Joseph Kato and the Vale contributors
+source:
+  # Its program's source (cmd, internal, go.mod, go.sum) and licence; its tests' data,
+  # grammars' sources and CI files are left out.
+  path: upstream/vale
+install:
+  method: release
+  # The project's own builds, each checked by the sha256 GitHub records for it (and its
+  # vale_3.27.0_checksums.txt).
+  release:
+    linux-x64:
+      url: https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_Linux_64-bit.tar.gz
+      sha256: c80d62f6bce87b81843ac5b512a26e63213927b957adba0a64fc594570da2000
+      unpack: tar.gz
+    linux-arm64:
+      url: https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_Linux_arm64.tar.gz
+      sha256: dcaee812fd892c5750702d16ed348a1f7113be57c73cf36fe9e016c789cae6e2
+      unpack: tar.gz
+    darwin-x64:
+      url: https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_macOS_64-bit.tar.gz
+      sha256: 0288ab603ee6d67240ac5b97e67b0915efcfc28bb33f212a885110a2a5a6e2bc
+      unpack: tar.gz
+    darwin-arm64:
+      url: https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_macOS_arm64.tar.gz
+      sha256: 91bcd6352a832e5995a61dde73ee6367c5006669c6efa4091e0404ec8d7dd7e3
+      unpack: tar.gz
+  program: vale
+  data:
+    # The Microsoft style for Vale (vale-cli/Microsoft v0.15.2, commit 6ea641c1, MIT, Joseph
+    # Kato), its release's own package, with its licence; into styles/Microsoft.
+    - url: https://github.com/vale-cli/Microsoft/releases/download/v0.15.2/Microsoft.zip
+      sha256: c696d462128a4440b66d0ca1e8f2de38660209a3134d1ba7ea55ac1a75b7a2b6
+      unpack: zip
+      to: styles
+      size: 26413
+    # Vale's other open style packages, each its release's own package at a pinned tag, and
+    # its licence from the same commit where the package holds none: Google (v0.7.2, a52f6676,
+    # MIT), write-good (v0.4.1, 90c06e68, MIT), proselint (v0.3.4, f27b5e77, BSD-3-Clause),
+    # Readability (v0.2.0, 20b367bc, MIT) and alex (v0.2.3, 907c9927, MIT). The task picks
+    # them ("styles: Google, write-good"); the Microsoft style is the default.
+    - url: https://github.com/vale-cli/Google/releases/download/v0.7.2/Google.zip
+      sha256: c1f61ae1c4cee3f2c2ffb2912fbbdff48a02c0e47e114dfd6435b15438171d97
+      unpack: zip
+      to: styles
+      size: 19717
+    - url: https://github.com/vale-cli/write-good/releases/download/v0.4.1/write-good.zip
+      sha256: 2960ef10861ddc7dc76292a4967eb3789bf05ca24f862042f6d15f53332887f0
+      unpack: zip
+      to: styles
+      size: 11736
+    - url: https://raw.githubusercontent.com/vale-cli/write-good/90c06e68dc5b6dddbc06c5961d94ba56a96b60d4/LICENSE
+      sha256: b9bb0975e308708b97e4a30c7665c815fe4bd3a1de2ed04d35c0eef03d4eaa69
+      unpack: file
+      to: styles/write-good/LICENSE
+      size: 1066
+    - url: https://github.com/vale-cli/proselint/releases/download/v0.3.4/proselint.zip
+      sha256: 48b1fb481ba44f6505d44346b283f6cdc74efd234f913bbdb09bf34420fab81c
+      unpack: zip
+      to: styles
+      size: 25607
+    - url: https://raw.githubusercontent.com/vale-cli/proselint/f27b5e776bdeeb96adfc53eacfde425bb05e8c7e/LICENSE
+      sha256: b1f23c552b813bb86d87ed697d895a5e03bf80a3882f9ffd87fcdeb176f103c0
+      unpack: file
+      to: styles/proselint/LICENSE
+      size: 1517
+    - url: https://github.com/vale-cli/Readability/releases/download/v0.2.0/Readability.zip
+      sha256: cf8790677bb2ef86458c1d1dbd6e646fd8063c0e9621f81141e5cd85e5e41f81
+      unpack: zip
+      to: styles
+      size: 4805
+    - url: https://github.com/vale-cli/alex/releases/download/v0.2.3/alex.zip
+      sha256: 44014c7f63d4a8bce86788e074edb80333a9b6eba07e5dd27b24823b69eed50b
+      unpack: zip
+      to: styles
+      size: 16590
+    - url: https://raw.githubusercontent.com/vale-cli/alex/907c9927473d1d66e7ddec9abd72d86e3d8103c5/LICENSE
+      sha256: 08fb0509895870677046735e0827597e0ae7fe805e00697a86a93711cbb178a1
+      unpack: file
+      to: styles/alex/LICENSE
+      size: 1066
+entry_points:
+  - id: lint
+    summary: >-
+      Checks every Markdown and text file of the working copy against Vale's rules and the
+      Microsoft style.
+    argv: [vale]
+    inputs:
+      # Optional: "styles: Google, write-good" (any of Microsoft, Google, write-good,
+      # proselint, Readability and alex; Microsoft by default). Vale's own rules always apply.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # Vale's own JSON report.
+      - {name: report, kind: data, glob: vale.json}
+      # Each alert as SARIF 2.1.0 (written by its adapter), so it can act as a check.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads a copy of the working copy's prose and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_code_quality_entries.py]

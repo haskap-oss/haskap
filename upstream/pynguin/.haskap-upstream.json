@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/se2p/pynguin",
+  "commit": "a5c25284a432dd915c36088979b5efd9114fa92d",
+  "tag": "0.48.0",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "e6ec165eab1a2f6786c795f279ed05901e34d0a5f9bcd6ca353ea19da527bdd4",
+  "paths": [
+    "LICENSE.rst",
+    "LICENSES",
+    "README.md",
+    "pyproject.toml",
+    "src"
+  ]
+}

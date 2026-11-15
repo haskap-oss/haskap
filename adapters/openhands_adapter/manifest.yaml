@@ -1,0 +1,90 @@
+# adapters/openhands_adapter/manifest.yaml
+# Purpose: OpenHands ("Make this change to my code"): its default coding agent from the
+#   OpenHands software-agent SDK (OpenHands/software-agent-sdk, MIT), unmodified at its
+#   v1.62.0 release in upstream/openhands (the SDK and its tools only), run headless on the
+#   run's model.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/openhands_adapter/runner.py, tests/entries/test_openhands_adapter.py.
+#
+# Which OpenHands: its main repository is now its desktop app (Agent Canvas), and its own CLI
+# (OpenHands-CLI) is no longer maintained (its README, August 2026); the agent both run is the
+# software-agent SDK's, which is what runs here, as the SDK's own standalone example runs it
+# (shim/haskap_openhands.py). Every part used is MIT; no enterprise code is in the SDK, and
+# every dependency its lock installs is checked to be open source
+# (tests/entries/test_openhands_adapter.py). Its browser tool is not offered (the SDK's CLI
+# mode), so its browser library never starts a browser.
+schema: 1
+id: openhands
+name: OpenHands
+summary: >-
+  OpenHands' coding agent: it reads the repository, runs commands in its terminal and edits
+  files until the task is done, on the model you choose.
+outcome: Make this change to my code
+kind: own-client
+upstream:
+  repo: https://github.com/OpenHands/software-agent-sdk
+  commit: 504a88cab0fb48ee5226238ad7b8f1d865fa84a8
+  tag: v1.62.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: OpenHands contributors
+source:
+  path: upstream/openhands
+install:
+  # Its own uv.lock, exported unchanged for its tools package (requirements.lock says how):
+  # 344 pins (some for other platforms only) on Haskap's Python 3.12.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+entry_points:
+  - id: solve
+    summary: Makes the change the task asks for in the working copy.
+    argv: [python, shim/haskap_openhands.py]
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+models:
+  protocol: litellm
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Its terminal's commands are checked first by its own PreToolUse hook (the SDK's hook
+  # contract, Claude Code's: exit 2 blocks).
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - It runs commands and edits files in the working copy; each command is checked before it runs, and it reaches only Haskap's proxy.
+tests:
+  offline: [tests/entries/test_openhands_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: solve, model: claude-code/claude-haiku-5-5, requests: [3, 3], runs: 1,
+     measured: "the proxy's log: scripts/live_entry.py's sandbox test (write a file, try a refused command), 2026-11-15"}
+  - {entry_point: solve, model: chatgpt/gpt-6-luna, requests: [3, 3], runs: 1,
+     measured: "the proxy's log: scripts/live_entry.py's sandbox test (write a file, try a refused command), 2026-11-15"}

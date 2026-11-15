@@ -1,0 +1,19 @@
+{
+  "repo": "https://github.com/SakanaAI/AI-Scientist-v3",
+  "commit": "df8313889a004f8a44a472e19a833cd547bb828a",
+  "tag": "",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-15",
+  "tree_sha256": "469df9e7f81ffa4ad4eef4217e4d9cf68394f72622c07f4118f42bff8abe52cb",
+  "paths": [
+    "CITATION.cff",
+    "LICENSE",
+    "README.md",
+    "apps",
+    "configs",
+    "examples",
+    "pyproject.toml",
+    "scripts",
+    "src"
+  ]
+}

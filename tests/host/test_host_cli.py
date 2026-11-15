@@ -1,0 +1,135 @@
+# tests/host/test_host_cli.py
+# Purpose: Checks `harness host` through harness.cli.main: a run on a Git repository is
+#   made in its own folder with a clone of it (the repository is never written), runs with
+#   the real model proxy, budget ledger and entry broker around stand-in entries
+#   (tests/host/host_world.py), runs Haskap's candidate checks of its change with the
+#   settings given, waits for the person, reports its status, is listed, and is resumed
+#   with the decision to completion, the approved change a branch of the repository; a run
+#   on a plan that cannot run now is refused before anything starts; a resume can raise the
+#   allowance; check, convert, export and import print workflows.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import subprocess
+
+from harness.cli import main
+from harness.host import workflow as hw
+from harness.record import events
+from harness.record.audit import AuditLog
+from tests.host.host_world import (
+    APP,
+    FIXED,
+    MODEL,
+    REVIEWER,
+    TEST,
+    TEST_COMMAND,
+    TEST_ID,
+    World,
+    act,
+    git_repo,
+)
+
+WORKFLOW = {"format": hw.FORMAT, "name": "Change and approve", "start": "code",
+            "nodes": [{"id": "code", "type": "agent", "agent": "claude-code",
+                       "task": "Greet twice."},
+                      {"id": "check", "type": "check", "of": ["code"], "kinds": ["files"]},
+                      {"id": "approve", "type": "person", "question": "Ship it?",
+                       "of": ["code"]},
+                      {"id": "no", "type": "end", "outcome": "external_blocker"}],
+            "edges": [{"from": "code", "to": "check", "when": ["completed"]},
+                      {"from": "code", "to": "no"},
+                      {"from": "check", "to": "approve", "when": ["passed"]},
+                      {"from": "check", "to": "no"},
+                      {"from": "approve", "to": "end", "when": ["accept"]},
+                      {"from": "approve", "to": "no"}]}
+
+
+CHECKS = ["--test-command", TEST_COMMAND, "--fail-to-pass", TEST_ID, "--protected",
+          "tests/**", "--reviewer", REVIEWER]
+
+
+def test_a_host_run_waits_for_the_person_and_resumes_to_the_end(tmp_path, monkeypatch, capsys):
+    w = World(tmp_path / "world", monkeypatch)
+    w.script = {"claude-code": lambda n: act(workspace={"app.py": FIXED})}
+    repo = git_repo(tmp_path / "repo", {"app.py": APP, "tests/test_app.py": TEST})
+    wf = tmp_path / "wf.json"
+    wf.write_text(json.dumps(WORKFLOW))
+    root = tmp_path / "host-runs"
+    rc = main(["host", "run", str(wf), "--repo", str(repo), "--model", MODEL,
+               "--runs-root", str(root), "--run-id", "host-cli", "--max-usd", "2", *CHECKS])
+    status = json.loads(capsys.readouterr().out)
+    assert rc == 0 and status["status"] == "waiting" and status["node"] == "approve", status
+    # The entry ran in the run's clone; the repository is unchanged.
+    assert w.calls[0]["workspace"] == root / "host-cli" / "host" / "workspace"
+    assert (repo / "app.py").read_text() == APP
+    settings = json.loads((root / "host-cli" / "host" / "run.json").read_text())
+    assert settings["base"] and settings["reviewers"] == [REVIEWER]
+    assert main(["host", "list", "--runs-root", str(root)]) == 0
+    listed = json.loads(capsys.readouterr().out)["runs"]
+    assert [(r["run_id"], r["state"]) for r in listed] == [("host-cli", "waiting")]
+    # Its call went through the run's real proxy and ledger (admitted and settled).
+    assert w.calls[0]["call_id"].startswith("entry-claude-code-")
+    assert main(["host", "status", "host-cli", "--runs-root", str(root)]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "waiting"
+    assert main(["host", "resume", "host-cli", "--runs-root", str(root)]) == 2
+    capsys.readouterr()
+    rc = main(["host", "resume", "host-cli", "--runs-root", str(root),
+               "--decision", "approve", "--note", "fine", "--max-usd", "3"])
+    status = json.loads(capsys.readouterr().out)
+    assert rc == 0 and status["outcome"] == "completed" and status["change_count"] == 1
+    # Approved: the checked change is a branch of the repository; its files are untouched.
+    assert status["applied"]["branch"] == "haskap/host-cli"
+    assert subprocess.run(["git", "-C", str(repo), "show", "haskap/host-cli:app.py"],
+                          capture_output=True, text=True, check=True).stdout == FIXED
+    assert (repo / "app.py").read_text() == APP
+    evs = events.parse_all(AuditLog(root, "host-cli").entries())
+    assert isinstance(evs[0], events.RunStart) and isinstance(evs[-1], events.HostEnded)
+    assert json.loads((root / "host-cli" / "host" / "ledger.json").read_text())[
+        "usd_ceiling"] == 3.0
+    assert [a["usd"] for a in json.loads((root / "host-cli" / "host" / "run.json")
+                                         .read_text())["allowance"]] == [2.0, 3.0]
+    assert w.ran("claude-code") == 1
+
+
+def test_a_run_on_a_plan_that_cannot_run_now_is_refused_before_it_starts(
+        tmp_path, monkeypatch, capsys):
+    from harness.providers import chain
+    from harness.subscription import broker as plan_broker
+
+    monkeypatch.setattr(plan_broker, "_route_refusal", lambda r: "")
+    monkeypatch.setattr(chain, "snapshot", lambda ids=None: {
+        r: {"state": "not_connected", "reason": f"{r} is not connected"} for r in ids or ()})
+    wf = tmp_path / "wf.json"
+    wf.write_text(json.dumps(WORKFLOW))
+    root = tmp_path / "host-runs"
+    rc = main(["host", "run", str(wf), "--model", "claude-code/claude-haiku-5-5",
+               "--runs-root", str(root), "--reviewer", "chatgpt/gpt-6-luna"])
+    err = capsys.readouterr().err
+    assert rc == 2 and "chatgpt is not connected" in err and "claude-code is not" in err
+    assert not root.exists() or not any(root.iterdir())
+
+
+def test_check_convert_export_and_import_print_workflows(tmp_path, capsys):
+    wf = tmp_path / "wf.json"
+    wf.write_text(json.dumps(WORKFLOW))
+    assert main(["host", "check", str(wf)]) == 0
+    assert json.loads(capsys.readouterr().out)["start"] == "code"
+    spec = tmp_path / "wf.yaml"
+    assert main(["host", "export", str(wf), "-o", str(spec)]) == 0
+    assert "component_type: Flow" in spec.read_text()
+    assert main(["host", "import", str(spec)]) == 0
+    assert hw.parse(json.loads(capsys.readouterr().out)).dump() == hw.parse(WORKFLOW).dump()
+    # A spec runs as given too: `check` reads it as a host workflow.
+    assert main(["host", "check", str(spec)]) == 0
+    capsys.readouterr()
+    custom = tmp_path / "custom.json"
+    custom.write_text(json.dumps({"name": "c", "stages": [
+        {"type": "agent", "id": "build", "agent": "builder", "assignment": "Do it."}]}))
+    assert main(["host", "convert", str(custom), "--host-agent", "codex"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["nodes"][0]["agent"] == "codex"
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({**WORKFLOW, "start": "nowhere"}))
+    assert main(["host", "check", str(bad)]) == 2

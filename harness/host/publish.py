@@ -1,0 +1,862 @@
+# harness/host/publish.py
+# Purpose: Publishing an approved change of a host run (an entry run, a plan run, a Designer
+#   workflow on the LangGraph host) to GitHub, each step the person's own explicit request
+#   from the run page or `harness host publish`: push the approved branch, open a pull
+#   request whose description says what was asked, which catalog entries did the work (with
+#   their credit and pinned versions), what Haskap's checks found and what it cost, mark it
+#   ready for review, and merge it where a loop run's Git stages would allow the merge.
+# Used by: harness.ui.host_runs (the run page's publishing actions), harness.host.cli
+#   (`harness host publish`), tests/host/test_publish.py.
+#
+# What it enforces, the rules of a loop run's Git stages (harness.github.stages) by the same
+# code where it can be shared (harness.github.publishing, client, identity, remote, branches):
+#   * Never on its own. Nothing here runs unless the person asks for that one step; the
+#     approval mode (harness.host.apply.mode_decision) never publishes, and under an
+#     automatic mode a project with a GitHub origin is left for the person to approve.
+#   * Only what was approved and checked. The change is the branch an approval made
+#     (host/applied.json), holding the candidate Haskap's checks passed (host/candidate.json),
+#     its frozen commit unchanged; anything else is refused.
+#   * The final commit is made by `git commit-tree` from the checked tree, with the run's
+#     base as its parent, in a commit store Haskap owns (host/publish/commits.git), by the
+#     connected GitHub account (harness.github.identity: never made up, never from git
+#     config), at a time fixed by the first request, so its id is known before it exists and
+#     a retry makes the same commit. Its tree, parent, message and author are read back.
+#   * Pushed by object id, never with a force flag or a "+" refspec, hooks off, the token only
+#     in git's environment. A branch on GitHub holding other work is never overwritten. The
+#     default branch is never the head branch.
+#   * The base branch must hold the run's base; when it has moved on, publishing waits for the
+#     person to accept exactly the head it moved to (the checks say nothing about the new
+#     commits).
+#   * An open pull request on the branch is adopted only when it is this run's (same head
+#     commit, base and repository; harness.github.publishing.pr_not_ours); a pull request is
+#     never opened twice. Its title and description are exactly the ones the person saw.
+#   * A merge is refused unless every precondition a loop run's merge needs holds
+#     (harness.github.publishing.preconditions: open, at the approved head, not a draft, no
+#     conflicts, checks complete and passing, the required reviews, GitHub's rules) and the
+#     method is allowed; what GitHub does not show is refused unless the person acknowledges
+#     exactly that; GitHub is sent the approved head as the merge's sha. No administrator
+#     bypass, no automatic merge, the branch kept unless the person asks to delete it.
+#   * Journaled: every request and step is appended to host/publish/journal.jsonl, and each
+#     completed step is a host_published event in the run's audit log. A repeated request id
+#     returns what it did; a retry after a failure reuses what exists (the stored commit, the
+#     pushed branch, the open pull request).
+#
+# Files, in the run's host folder:
+#   publish/journal.jsonl  every request and step, in order
+#   publish/commits.git    the commit store: the final commit pushed to GitHub
+#   publish/lock           held while one request is carried out
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+from harness.github import branches
+from harness.github import identity as git_identity
+from harness.github.auth import git_auth_env, redact
+from harness.github.client import GitHubError, merge_methods
+from harness.github.publishing import (
+    MERGE_METHODS,
+    MERGE_WORDS,
+    PublishRefused,
+    commit_message_of,
+    freshness,
+    pr_not_ours,
+    preconditions,
+    predicted_commit,
+    push_failed,
+    read_pr,
+    refuse,
+)
+from harness.github.remote import GITHUB_WEB, git_url, repo_of
+from harness.runtime import host_git
+
+HOST_DIR = "host"
+PUBLISH = "publish"
+JOURNAL = "journal.jsonl"
+STORE = "commits.git"
+ACTIONS = ("push", "open_pr", "mark_ready", "merge")
+# GitHub's limits on a pull request's title and body.
+MAX_TITLE = 256
+MAX_BODY = 65536
+# The most of the task, of each check's words and of the files list the description holds.
+TASK_CHARS = 3000
+DETAIL_CHARS = 400
+MAX_FILES = 60
+_SHA = re.compile(r"[0-9a-f]{40}")
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+# The journal record that says each action is done.
+FINAL_EVENT = {"push": "pushed", "open_pr": "pr_opened", "mark_ready": "pr_marked_ready",
+               "merge": "merged"}
+# The words of each step a journal records as done, for the page.
+DONE_WORDS = {"pushed": "pushed", "pr_opened": "pull request opened",
+              "pr_marked_ready": "marked ready for review", "merged": "merged"}
+
+
+# ------------------------------------------------------------------ reading the run
+
+# Returns: The JSON at path, or None.
+def _read(path: Path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+# Returns: The run's publishing folder (made when missing).
+def _folder(run_dir: Path) -> Path:
+    d = Path(run_dir) / HOST_DIR / PUBLISH
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+# Returns: Every journal record of the run, oldest first ([] when none).
+def journal(run_dir: Path) -> list[dict]:
+    p = Path(run_dir) / HOST_DIR / PUBLISH / JOURNAL
+    out = []
+    try:
+        lines = p.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    for ln in lines:
+        with contextlib.suppress(ValueError):
+            r = json.loads(ln)
+            if isinstance(r, dict):
+                out.append(r)
+    return out
+
+
+# Appends one record to the run's journal (with its time), fsynced.
+def _append(run_dir: Path, rec: dict) -> dict:
+    rec = {"ts": datetime.now(UTC).isoformat(timespec="seconds"), **rec}
+    p = _folder(run_dir) / JOURNAL
+    fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 0o600)
+    try:
+        os.write(fd, (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return rec
+
+
+# Holds the run's publishing lock while one request is carried out.
+# Errors: PublishRefused ("busy") when another request holds it.
+@contextlib.contextmanager
+def _locked(run_dir: Path):
+    p = _folder(run_dir) / "lock"
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise refuse("another publishing step of this run is under way", "busy",
+                         "wait for it to finish") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+# Returns: The audit records of the run ([] when unreadable).
+def _audit(run_dir: Path) -> list[dict]:
+    out = []
+    try:
+        lines = (Path(run_dir) / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    for ln in lines:
+        with contextlib.suppress(ValueError):
+            r = json.loads(ln)
+            if isinstance(r, dict):
+                out.append(r)
+    return out
+
+
+# Returns: What publishing needs of a host run's folder: {"run_id", "settings" (run.json),
+#   "applied" (applied.json, the approved branch), "candidate" (candidate.json, the checked
+#   change), "checks" (the candidate's checks.json), "status" (status.json)}.
+# Errors: PublishRefused ("not_applied") when no approved change was put on a branch, or the
+#   checked candidate is not the approved one.
+def facts(run_dir: Path) -> dict:
+    run_dir = Path(run_dir)
+    host = run_dir / HOST_DIR
+    applied = _read(host / "applied.json")
+    if not isinstance(applied, dict) or not applied.get("ok"):
+        raise refuse("this run has no approved change on a branch to publish", "not_applied",
+                     "approve the change first; it is then put on the branch "
+                     f"haskap/{run_dir.name}")
+    cand = _read(host / "candidate.json")
+    if not isinstance(cand, dict) or cand.get("commit") != applied.get("commit") \
+            or cand.get("tree") != applied.get("tree"):
+        raise refuse("the approved branch does not hold the change Haskap last checked",
+                     "candidate_changed", "check and approve the change again")
+    checks = _read(Path(str(cand.get("folder") or "/nonexistent")) / "checks.json")
+    settings = _read(host / "run.json")
+    status = _read(host / "status.json")
+    return {"run_id": run_dir.name, "settings": settings if isinstance(settings, dict) else {},
+            "applied": applied, "candidate": cand,
+            "checks": checks if isinstance(checks, dict) else {},
+            "status": status if isinstance(status, dict) else {}}
+
+
+# Returns: "" when the approved change can be published as it stands, else why not: the run
+#   still running, its candidate's frozen commit moved, the approved branch moved in the
+#   person's repository.
+def _not_publishable(run_dir: Path, f: dict) -> str:
+    live = _read(Path(run_dir) / HOST_DIR / "live.json")
+    if isinstance(live, dict) and live.get("pid"):
+        with contextlib.suppress(OSError, ValueError, TypeError):
+            os.kill(int(live["pid"]), 0)
+            return "the run is still running; publish once it has stopped or ended"
+    cand, applied = f["candidate"], f["applied"]
+    tip = host_git.run(cand.get("frozen") or "/nonexistent", "rev-parse", "--verify",
+                       "--quiet", "refs/frozen/candidate^{commit}")
+    if tip.returncode != 0 or tip.stdout.strip() != cand["commit"]:
+        return "the checked candidate's commit cannot be read as it was checked"
+    if not cand.get("gate_passed"):
+        return "Haskap's checks of the change did not pass"
+    repo = Path(str(applied.get("repo") or "/nonexistent"))
+    now = host_git.run_confined(repo, "rev-parse", "--verify", "--quiet",
+                                f"refs/heads/{applied['branch']}^{{commit}}").stdout.strip()
+    if now != applied["commit"]:
+        return (f"the branch {applied['branch']} in {repo} is no longer at the approved "
+                f"commit {applied['commit'][:12]}")
+    return ""
+
+
+# Returns: The "owner/name" of the GitHub repository the run's repository comes from (its
+#   origin, harness.github.remote.repo_of), or None for one with no GitHub origin.
+def destination(f: dict, git_base: str = GITHUB_WEB) -> str | None:
+    repo = f["applied"].get("repo") or f["settings"].get("repo")
+    return repo_of(Path(repo), base=git_base) if repo else None
+
+
+# Returns: Whether the person's repository at repo has a GitHub origin (harness.host.apply
+#   asks before an approval mode approves for the person).
+def has_github_origin(repo, git_base: str = GITHUB_WEB) -> bool:
+    try:
+        return bool(repo and repo_of(Path(repo), base=git_base))
+    except (OSError, ValueError):
+        return False
+
+
+# ------------------------------------------------------------------ the description
+
+# Returns: text with GitHub's @mentions and #references neutralised and control characters
+#   removed (an untrusted text in a pull request must not notify anyone), on one line when
+#   one_line.
+def _plain(text: str, one_line: bool = False) -> str:
+    s = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", str(text or ""))
+    s = s.replace("@", "@\u200b")
+    if one_line:
+        s = " ".join(s.split())
+    return s
+
+
+# Returns: text as a fenced block GitHub shows verbatim (no mention, link or markup in it
+#   is acted on): a fence longer than any run of backticks in it.
+def _fenced(text: str) -> str:
+    runs = [len(m) for m in re.findall(r"`+", text)]
+    fence = "`" * max(3, (max(runs) + 1) if runs else 3)
+    return f"{fence}text\n{text.rstrip()}\n{fence}"
+
+
+# Returns: The catalog entries the run's steps ran, in the order they first started, each
+#   {"id", "name", "repo", "version", "commit", "licence", "connection", "model", "host"}:
+#   from the run's adapter_started events and the entries' pinned manifests.
+def credits(run_dir: Path) -> list[dict]:
+    from harness.entries import registry
+
+    seen: dict[str, dict] = {}
+    for r in _audit(run_dir):
+        if r.get("event") != "adapter_started" or not r.get("entry_id"):
+            continue
+        eid = str(r["entry_id"])
+        if eid in seen:
+            continue
+        try:
+            m = registry.get(eid).manifest
+            row = {"name": m.name, "repo": m.upstream.repo, "licence": m.upstream.licence,
+                   "version": m.upstream.tag or (m.upstream.commit or "")[:12]}
+        except (ValueError, AttributeError):
+            row = {"name": eid, "repo": "", "licence": "", "version": ""}
+        seen[eid] = {"id": eid, **row, "commit": str(r.get("commit") or ""),
+                     "connection": str(r.get("connection") or ""),
+                     "model": str(r.get("model") or ""), "host": str(r.get("host") or "")}
+    return list(seen.values())
+
+
+# Returns: What the run cost: {"usd" (spent against its allowance), "max_usd", "requests"
+#   (model requests answered), "models" ({model: requests}), "plan_requests" (those on a
+#   subscription plan, which cost no dollars), "searches"}.
+def cost(run_dir: Path, f: dict) -> dict:
+    ledger = _read(Path(run_dir) / HOST_DIR / "ledger.json")
+    usd = ledger.get("usd") if isinstance(ledger, dict) else None
+    models: dict[str, int] = {}
+    plan = n = 0
+    try:
+        lines = (Path(run_dir) / "proxy.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for ln in lines:
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        if not isinstance(r, dict) or int(r.get("status") or 0) != 200 or not r.get("model"):
+            continue
+        n += 1
+        models[str(r["model"])] = models.get(str(r["model"]), 0) + 1
+        plan += r.get("billing") == "subscription"
+    searches = 0
+    with contextlib.suppress(OSError):
+        searches = sum(1 for ln in (Path(run_dir) / "searches.jsonl").read_text(
+            encoding="utf-8").splitlines() if '"status": "searched"' in ln)
+    return {"usd": usd if isinstance(usd, int | float) else None,
+            "max_usd": f["settings"].get("max_usd"), "requests": n, "models": models,
+            "plan_requests": plan, "searches": searches}
+
+
+# Returns: What Haskap's checks of the approved change found, in order: [{"check", "passed",
+#   "words"}] from its gate findings, then each independent review [{"check": "<role>
+#   review", "passed", "words"}].
+def findings(f: dict) -> list[dict]:
+    out = []
+    for x in f["checks"].get("findings") or []:
+        if not isinstance(x, dict) or x.get("check") == "human_approval":
+            continue
+        detail = str(x.get("detail") or "").split(" — ")[0]
+        out.append({"check": str(x.get("check") or ""), "passed": bool(x.get("passed")),
+                    "words": detail[:DETAIL_CHARS]})
+    for role, r in (f["checks"].get("reviews") or {}).items():
+        if not isinstance(r, dict):
+            continue
+        verdict = r.get("verdict")
+        out.append({"check": f"{role.replace('_', ' ')}", "passed": verdict == "pass",
+                    "words": (f"{verdict} by {r.get('model')} ({r.get('family')})" if verdict
+                              else f"no verdict: {r.get('missing') or 'none given'}")})
+    return out
+
+
+# Returns: The pull request's title and description, and the final commit's message, from the
+#   run's records: {"title", "body", "commit_message"}.
+def draft(run_dir: Path, f: dict | None = None) -> dict:
+    f = f or facts(run_dir)
+    goal = str(f["settings"].get("goal") or "").strip()
+    if not goal:
+        wf = _read(Path(run_dir) / HOST_DIR / "workflow.json")
+        nodes = wf.get("nodes") if isinstance(wf, dict) else None
+        goal = next((str(n.get("task") or "") for n in nodes or []
+                     if isinstance(n, dict) and n.get("task")), "")
+    first = next((ln.strip() for ln in goal.splitlines() if ln.strip()), "")
+    first = re.sub(r"^[#>*\-\s]+", "", first)
+    title = _plain(first, one_line=True)[:72].rstrip() or f"Changes from Haskap run {f['run_id']}"
+    who = credits(run_dir)
+    spent = cost(run_dir, f)
+    found = findings(f)
+    parts = ["## What was asked", _fenced(_plain(goal)[:TASK_CHARS] or "(no task was given)")]
+    parts.append("## Who did the work")
+    if who:
+        rows = []
+        for c in who:
+            name = f"[{_plain(c['name'], True)}]({c['repo']})" if c["repo"] else _plain(c["name"])
+            pin = ", ".join(x for x in (c["version"] and f"{c['version']}",
+                                        c["commit"] and f"commit `{c['commit'][:12]}`",
+                                        c["licence"]) if x)
+            on = f" on {_plain(c['model'], True)}" if c["model"] else ""
+            rows.append(f"- {name} ({pin}), run unmodified in its own sandbox{on}")
+        parts.append("\n".join(rows))
+    else:
+        parts.append("No catalog entry is recorded for this run.")
+    parts.append("## What Haskap's checks found")
+    rows = [f"- {'Passed' if x['passed'] else 'Did not pass'}: {_plain(x['check'], True)}"
+            + (f" — {_plain(x['words'], True)}" if x["words"] else "") for x in found]
+    parts.append("\n".join(rows) if rows else "No check results are recorded.")
+    by = _plain(str(f["applied"].get("by") or "the person"), True)
+    parts.append(f"Approved by {by}. The commit's tree is exactly the one these checks ran on.")
+    files = list(f["checks"].get("files_changed") or [])
+    if files:
+        shown = ", ".join(f"`{_plain(str(p), True)}`" for p in files[:MAX_FILES])
+        more = f" and {len(files) - MAX_FILES} more" if len(files) > MAX_FILES else ""
+        parts.append(f"Files changed: {shown}{more}.")
+    parts.append("## Cost")
+    money = (f"${spent['usd']:.2f}" if isinstance(spent["usd"], int | float) else "not recorded")
+    limit = (f" of a ${float(spent['max_usd']):.2f} spending limit"
+             if isinstance(spent["max_usd"], int | float) else "")
+    lines = [f"- Spent {money}{limit}."]
+    if spent["requests"]:
+        each = ", ".join(f"{n} on {_plain(m, True)}" for m, n in sorted(spent["models"].items()))
+        plan = (f" ({spent['plan_requests']} on a subscription plan's usage, at no dollar cost)"
+                if spent["plan_requests"] else "")
+        lines.append(f"- {spent['requests']} model request"
+                     f"{'' if spent['requests'] == 1 else 's'}: {each}{plan}.")
+    if spent["searches"]:
+        lines.append(f"- {spent['searches']} web search{'' if spent['searches'] == 1 else 'es'}"
+                     ", within the run's search limit.")
+    parts.append("\n".join(lines))
+    parts.append(f"<sub>Haskap run `{f['run_id']}`. Every entry ran under the same controls: "
+                 "a sandbox, a check before every command, the run's spending limit and the "
+                 "person's approval.</sub>")
+    body = "\n\n".join(parts)[:MAX_BODY]
+    names = ", ".join(c["name"] for c in who) or "Haskap's catalog"
+    message = (f"{title}\n\nMade by {_plain(names, True)}, run unmodified under Haskap's "
+               f"controls, and checked by Haskap before it was approved (run {f['run_id']}).")
+    return {"title": title[:MAX_TITLE], "body": body, "commit_message": message}
+
+
+# Returns: sha256 hex of a pull request's title and body as the person saw them.
+def text_sha256(title: str, body: str) -> str:
+    return hashlib.sha256(json.dumps({"title": title, "body": body}, sort_keys=True,
+                                     ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+# ------------------------------------------------------------------ the state, for the page
+
+# Returns: The latest record of event in the journal (matching every key in where), or None.
+def _last(records: list[dict], event: str, **where) -> dict | None:
+    return next((r for r in reversed(records) if r.get("event") == event
+                 and all(r.get(k) == v for k, v in where.items())), None)
+
+
+# Returns: Where the run's publishing stands, from its records only (no network): {"github"
+#   (whether its repository has a GitHub origin), "repo", "why" (why nothing can be
+#   published, or ""), "branch", "commit" (the approved one), "final_commit", "pushed",
+#   "pr" ({"number", "url", "draft", "state"} or None), "merged" ({"number", "method",
+#   "sha"} or None), "draft" (the pull request's title and body: draft()), "text_sha256",
+#   "methods" (the merge methods, in GitHub's words), "done" (the steps done, in words),
+#   "last_failure" ({"action", "error", "kind", "recovery"} or None), "can" ({"push",
+#   "open_pr", "mark_ready", "merge"})}.
+def view(run_dir: Path, *, git_base: str = GITHUB_WEB) -> dict:
+    try:
+        f = facts(run_dir)
+    except PublishRefused as exc:
+        return {"github": False, "why": str(exc), "can": dict.fromkeys(ACTIONS, False)}
+    full = destination(f, git_base)
+    records = journal(run_dir)
+    pushed = _last(records, "pushed")
+    pr = _last(records, "pr_opened")
+    ready = _last(records, "pr_marked_ready")
+    merged = _last(records, "merged")
+    failed = next((r for r in reversed(records) if r.get("event") in
+                   ("failed", "pushed", "pr_opened", "pr_marked_ready", "merged")), None)
+    why = "" if full else ("this project has no GitHub origin, so its change stays on the "
+                           f"local branch {f['applied']['branch']}")
+    why = why or _not_publishable(run_dir, f)
+    d = draft(run_dir, f)
+    pr_view = None
+    if pr:
+        pr_view = {"number": pr.get("number"), "url": pr.get("url"),
+                   "draft": bool(pr.get("draft")) and not ready, "state": "open"}
+        if merged:
+            pr_view["state"] = "merged"
+    ok = not why
+    out = {"github": bool(full), "repo": full or "", "why": why,
+           "branch": (pushed or {}).get("branch") or f["applied"]["branch"],
+           "commit": f["applied"]["commit"], "base": str(f["candidate"].get("base") or ""),
+           "final_commit": str((pushed or _last(records, "prepared") or {}).get("final_commit")
+                               or ""),
+           "pushed": bool(pushed), "pr": pr_view,
+           "merged": ({"number": merged.get("number"), "method": merged.get("method"),
+                       "sha": merged.get("merge_sha")} if merged else None),
+           "draft": d, "text_sha256": text_sha256(d["title"], d["body"]),
+           "methods": [{"id": m, "words": MERGE_WORDS[m]} for m in MERGE_METHODS],
+           "done": [DONE_WORDS[r["event"]] for r in records if r.get("event") in DONE_WORDS],
+           "last_failure": ({k: failed.get(k) for k in ("action", "error", "kind", "recovery",
+                                                        "base_head")}
+                            if failed and failed.get("event") == "failed" else None)}
+    out["can"] = {"push": ok and not pushed,
+                  "open_pr": ok and not pr,
+                  "mark_ready": ok and bool(pr_view and pr_view["draft"] and not merged),
+                  "merge": ok and bool(pr_view and not pr_view["draft"] and not merged)}
+    return out
+
+
+# Returns: The pull request as GitHub reports it now, with every merge precondition
+#   (harness.github.publishing.read_pr, preconditions) for method, or None when no pull
+#   request was opened. Network: reads GitHub.
+def live(run_dir: Path, client, *, method: str = "", git_base: str = GITHUB_WEB) -> dict | None:
+    records = journal(run_dir)
+    pr = _last(records, "pr_opened")
+    if pr is None:
+        return None
+    f = facts(run_dir)
+    full = destination(f, git_base)
+    read = read_pr(client, full, int(pr["number"]))
+    methods = merge_methods(client.repo(full))
+    pre = preconditions(read["raw"], str(pr.get("head_sha") or ""), method, methods,
+                        read["checks"], read["reviews"])
+    return {"pr": read["pr"], "checks": read["checks"], "reviews": read["reviews"],
+            "preconditions": pre, "methods": methods}
+
+
+# ------------------------------------------------------------------ carrying out a request
+
+# Returns: The request's id: its own when it is one (_REQUEST_ID), else a new one.
+def _request_id(req: dict) -> str:
+    rid = str(req.get("request_id") or "")
+    return rid if _REQUEST_ID.match(rid) else f"req-{int(time.time() * 1000)}-{os.getpid()}"
+
+
+# Returns: The run's commit store, a bare repository Haskap owns (made when missing).
+# Errors: PublishRefused ("internal") when it cannot be made.
+def commit_store(run_dir: Path) -> Path:
+    store = _folder(run_dir) / STORE
+    if not (store / "HEAD").is_file():
+        out = host_git.run(store.parent, "init", "-q", "--bare", str(store))
+        if out.returncode:
+            raise refuse(f"could not create the commit store: {out.stderr.strip()[:200]}",
+                         "internal", "check the disk, then try again")
+    if store.is_symlink() or not store.is_dir():
+        raise refuse("the commit store is not a folder Haskap made", "internal",
+                     "remove host/publish/commits.git, then try again")
+    return store
+
+
+# Makes the final commit in the commit store, or finds it there: the checked tree, the run's
+# base as its parent, the message, by the connected account at the time the first request
+# fixed. Read back and checked.
+# Returns: The prepared record ({"final_commit", "identity", "epoch", "message", "parent",
+#   "tree"}).
+# Errors: PublishRefused: "no_identity", "identity_changed", "approval_mismatch",
+#   "tree_mismatch", "internal".
+def _prepare(run_dir: Path, f: dict, viewer, records: list[dict]) -> dict:
+    cand, applied = f["candidate"], f["applied"]
+    done = _last(records, "prepared", commit=applied["commit"])
+    ident = git_identity.require((done or {}).get("identity"), viewer)
+    if done is None:
+        d = draft(run_dir, f)
+        epoch = int(time.time())
+        message = commit_message_of(d["commit_message"])
+        parent = str(cand.get("base") or "")
+        if not _SHA.fullmatch(parent):
+            raise refuse("the run's base commit is not recorded, so the change cannot be put "
+                         "on it", "internal", "run the task again on a Git repository")
+        final = predicted_commit(applied["tree"], parent, message, ident, epoch)
+        done = {"event": "prepared", "commit": applied["commit"], "tree": applied["tree"],
+                "parent": parent, "message": message, "identity": ident, "epoch": epoch,
+                "final_commit": final}
+    store = commit_store(run_dir)
+    final = done["final_commit"]
+    have = git_identity.commit_facts(store, final)
+    if not have:
+        keep = f"refs/haskap/candidates/{applied['commit']}"
+        got = host_git.run(store, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                           "--end-of-options", str(cand["frozen"]),
+                           f"refs/frozen/candidate:{keep}")
+        if got.returncode:
+            raise refuse(f"could not copy the checked change into the commit store: "
+                         f"{got.stderr.strip()[:200]}", "internal", "try again")
+        made = host_git.run(store, "-c", "commit.gpgSign=false", "commit-tree", done["tree"],
+                            "-p", done["parent"], "-m", done["message"].rstrip("\n"),
+                            extra_env=git_identity.commit_env(done["identity"],
+                                                              f"@{int(done['epoch'])} +0000"))
+        sha = made.stdout.strip()
+        if made.returncode or not _SHA.fullmatch(sha):
+            raise refuse(f"could not make the commit: {made.stderr.strip()[:200]}", "internal",
+                         "try again")
+        if sha != final:
+            raise refuse(f"git made commit {sha[:12]}, not the predicted {final[:12]}",
+                         "approval_mismatch", "try again")
+        host_git.run(store, "update-ref", f"refs/haskap/final/{sha}", sha)
+        have = git_identity.commit_facts(store, final)
+    if have.get("tree") != applied["tree"]:
+        raise refuse(f"commit {final[:12]} does not hold the checked tree", "tree_mismatch",
+                     "nothing was published")
+    if have.get("parents") != [done["parent"]] or have.get("message") != done["message"]:
+        raise refuse(f"commit {final[:12]} is not the approved change on the run's base",
+                     "approval_mismatch", "nothing was published")
+    git_identity.refuse_other_author(have, done["identity"])
+    if _last(records, "prepared", commit=applied["commit"]) is None:
+        _append(run_dir, {k: v for k, v in done.items() if k != "ts"})
+    return done
+
+
+# Records one completed step as a host_published event in the run's audit log.
+# Only to a log that exists (the run's own), never through a link.
+def _audit_event(run_dir: Path, action: str, **fields) -> None:
+    from harness.record import events
+    from harness.record.audit import AuditLog
+
+    path = Path(run_dir) / "audit.jsonl"
+    if path.is_symlink() or not path.is_file():
+        return
+    log = AuditLog(Path(run_dir).parent, Path(run_dir).name)
+    try:
+        log.record(events.HostPublished(action=action, **fields))
+    finally:
+        log.close()
+
+
+# Carries out one publishing request of the person on the run in run_dir.
+# Inputs: req {"action" (push | open_pr | mark_ready | merge), "confirm": true, "request_id",
+#   "commit" (the approved commit the person saw), "branch" (push and open_pr: the head
+#   branch, default the approved branch's name), "accept_stale_base" (the base head the
+#   person accepts publishing against), "title" and "body" (open_pr: exactly what is
+#   published), "draft" (open_pr), "method" (merge), "acknowledge_unknown" (merge: the
+#   unknowns accepted), "delete_branch" (merge)}; client a GitHubClient; token the GitHub
+#   token for the push; git_base where git pushes (GitHub, or a test's stand-in); by who
+#   asks.
+# Returns: {"ok": True, "action", "repeated", "record", "view"}.
+# Errors: PublishRefused (nothing was sent for the refused step) and GitHubError; each is
+#   recorded as a "failed" journal record.
+def act(run_dir: Path, req: dict, *, client, token: str | None, git_base: str = GITHUB_WEB,
+        by: str = "the person") -> dict:
+    run_dir = Path(run_dir)
+    req = req if isinstance(req, dict) else {}
+    action = str(req.get("action") or "")
+    if action not in ACTIONS:
+        raise refuse(f"choose one of {', '.join(ACTIONS)}", "input")
+    if req.get("confirm") is not True:
+        raise refuse("each publishing step is done only when you confirm it", "input",
+                     "confirm the step")
+    rid = _request_id(req)
+    with _locked(run_dir):
+        records = journal(run_dir)
+        prior = next((r for r in records if r.get("request_id") == rid
+                      and r.get("event") == FINAL_EVENT[action]), None)
+        if prior is not None:
+            return {"ok": True, "action": action, "repeated": True, "record": prior,
+                    "view": view(run_dir, git_base=git_base)}
+        _append(run_dir, {"event": "requested", "request_id": rid, "action": action,
+                          "by": by[:80], **{k: req.get(k) for k in (
+                              "commit", "branch", "draft", "method", "accept_stale_base",
+                              "acknowledge_unknown", "delete_branch") if k in req},
+                          **({"text_sha256": text_sha256(str(req.get("title") or ""),
+                                                         str(req.get("body") or ""))}
+                             if action == "open_pr" else {})})
+        try:
+            if client is None:
+                raise refuse("GitHub is not connected", "auth", "connect GitHub, then retry")
+            rec = _carry_out(run_dir, req, action, rid, client=client, token=token,
+                             git_base=git_base)
+        except GitHubError as exc:
+            _append(run_dir, {"event": "failed", "request_id": rid, "action": action,
+                              "kind": exc.kind, "error": redact(str(exc), token)[:1000],
+                              "recovery": exc.recovery,
+                              **({"base_head": exc.base_head}
+                                 if getattr(exc, "base_head", "") else {})})
+            raise
+    return {"ok": True, "action": action, "repeated": False, "record": rec,
+            "view": view(run_dir, git_base=git_base)}
+
+
+# The checks and steps of one request (act, under the lock).
+# Returns: The journal record of the step done.
+def _carry_out(run_dir: Path, req: dict, action: str, rid: str, *, client, token, git_base):
+    f = facts(run_dir)
+    why = _not_publishable(run_dir, f)
+    if why:
+        raise refuse(f"nothing was published: {why}", "not_publishable")
+    want = str(req.get("commit") or "")
+    if want != f["applied"]["commit"]:
+        raise refuse(f"you asked to publish {want[:12] or 'no commit'}, and the approved change "
+                     f"is {f['applied']['commit'][:12]}", "candidate_changed",
+                     "reload the run and decide again")
+    full = destination(f, git_base)
+    if not full:
+        raise refuse("this project has no GitHub origin, so nothing can be published; the "
+                     f"change is on the local branch {f['applied']['branch']}", "no_destination")
+    records = journal(run_dir)
+    if action in ("push", "open_pr"):
+        return _push_and_open(run_dir, f, req, action, rid, full, records, client=client,
+                              token=token, git_base=git_base)
+    pr = _last(records, "pr_opened")
+    if pr is None:
+        raise refuse("no pull request was opened for this run", "no_pr",
+                     "open the pull request first")
+    if action == "mark_ready":
+        return _mark_ready(run_dir, pr, rid, full, client)
+    return _merge(run_dir, pr, req, rid, full, client)
+
+
+# Pushes the final commit to the head branch (a push, or the first part of open_pr), then for
+# open_pr adopts this run's open pull request on it or opens one with the approved text.
+def _push_and_open(run_dir, f, req, action, rid, full, records, *, client, token, git_base):
+    branch = str(req.get("branch") or f["applied"]["branch"])
+    bad = branches.problem(branch)
+    if bad:
+        raise refuse(bad, "branch_ineligible", "choose another branch name")
+    repo = client.repo(full)
+    viewer = client.viewer()
+    if not repo.can_push:
+        raise refuse(f"@{viewer.login} cannot push to {full}", "permission",
+                     "use a token with write access to this repository")
+    base = repo.default_branch
+    if branch == base:
+        raise refuse(f"{branch} is the repository's default branch; the change goes on a "
+                     "branch of its own and a pull request", "branch_ineligible",
+                     "choose another branch name")
+    prepared = _prepare(run_dir, f, viewer, records)
+    final, parent = prepared["final_commit"], prepared["parent"]
+    pushed = _last(records, "pushed", branch=branch, final_commit=final)
+    if pushed is None:
+        relation = client.base_is_on(full, base, parent)
+        if relation == "missing":
+            raise refuse(f"the run's base commit {parent[:12]} is not on GitHub", "base_missing",
+                         "push the commit the run started from (or run the task again on "
+                         f"{base} as GitHub has it)")
+        if relation == "not_contained":
+            raise refuse(f"the run's base commit is not on {base}", "base_elsewhere",
+                         "the pull request would carry commits nobody checked; run the task "
+                         f"again from {base}")
+        fresh = freshness(SimpleNamespace(base_sha=parent), client, full, base)
+        if not fresh["fresh"] and str(req.get("accept_stale_base") or "") != fresh["head_sha"]:
+            stale = refuse(f"{base} has moved {fresh['ahead_by']} commit(s) past the base "
+                           f"Haskap's checks ran on ({parent[:12]} -> "
+                           f"{fresh['head_sha'][:12]})", "stale_base",
+                           "decide again: publish against the new head, which the checks did "
+                           "not see, or run the task again on it")
+            stale.base_head = fresh["head_sha"]
+            raise stale
+        remote = client.branch_sha(full, branch)
+        if remote not in (None, final):
+            raise refuse(f"{full} already has a branch {branch} holding other work; it is not "
+                         "overwritten", "branch_taken", "choose another branch name")
+        if remote is None:
+            client.check_connection()
+            out = host_git.run(commit_store(run_dir), "push", "--porcelain", "--no-verify",
+                               git_url(full, base=git_base), f"{final}:refs/heads/{branch}",
+                               extra_env=git_auth_env(token) if token else None)
+            if out.returncode:
+                raise push_failed(out, branch, token)
+            if client.branch_sha(full, branch) != final:
+                raise refuse(f"GitHub does not show {final[:12]} on {branch} after the push",
+                             "api", "retry; nothing is pushed twice")
+        pushed = _append(run_dir, {"event": "pushed", "request_id": rid, "repo": full,
+                                   "branch": branch, "final_commit": final, "base": base,
+                                   "base_head": fresh["head_sha"], "base_fresh": fresh["fresh"],
+                                   "reused": remote == final, "identity": prepared["identity"]})
+        _audit_event(run_dir, "push", repo=full, branch=branch, commit=final)
+    if action == "push":
+        return pushed
+    title, body = str(req.get("title") or ""), str(req.get("body") or "")
+    if not title.strip() or len(title) > MAX_TITLE or len(body) > MAX_BODY:
+        raise refuse(f"a pull request needs a title of at most {MAX_TITLE} characters and a "
+                     f"description of at most {MAX_BODY}", "input")
+    mine = [r for r in records if r.get("event") == "pr_opened" and r.get("branch") == branch]
+    pr = client.open_pull_for(full, branch)
+    adopted = pr is not None
+    if pr is not None:
+        why = pr_not_ours(pr, full=full, head=branch, sha=final, base=base, recorded=mine)
+        if why:
+            raise refuse(f"{full} already has an open pull request from {branch} "
+                         f"(#{pr.get('number')}) that is not this one: {why}", "pr_mismatch",
+                         f"close or retarget #{pr.get('number')} on GitHub, then retry")
+    else:
+        client.check_connection()
+        try:
+            pr = client.create_pull(full, head=branch, base=base, title=title, body=body,
+                                    draft=bool(req.get("draft", True)))
+        except GitHubError as exc:
+            if exc.kind in ("network", "rate_limit", "auth", "disconnected", "permission",
+                            "draft_unsupported"):
+                raise
+            raise GitHubError(f"the branch is pushed, but GitHub did not open the pull "
+                              f"request: {exc}", status=exc.status, kind="pr_create_failed",
+                              recovery="retry: the push is reused and an open pull request "
+                                       "on the branch is adopted, never duplicated") from None
+        why = pr_not_ours(pr, full=full, head=branch, sha=final, base=base, recorded=[])
+        if why:
+            raise refuse(f"GitHub opened #{pr.get('number')}, but {why}", "pr_mismatch",
+                         "read the pull request on GitHub before going on")
+        if pr.get("title") != title or (pr.get("body") or "") != body:
+            raise refuse(f"pull request #{pr.get('number')} does not hold the approved title "
+                         "and description", "approval_mismatch",
+                         "correct it on GitHub, or close it and open it again")
+    rec = _append(run_dir, {"event": "pr_opened", "request_id": rid, "repo": full,
+                            "branch": branch, "base": base, "number": pr.get("number"),
+                            "url": pr.get("html_url"), "node_id": pr.get("node_id"),
+                            "draft": bool(pr.get("draft")), "head_sha": final,
+                            "title": pr.get("title"), "adopted": adopted,
+                            "text_sha256": text_sha256(title, body)})
+    _audit_event(run_dir, "open_pr", repo=full, branch=branch, commit=final,
+                 number=int(pr.get("number") or 0), url=str(pr.get("html_url") or ""))
+    return rec
+
+
+# Marks the run's draft pull request ready for review, only while it is open, a draft and at
+# the approved head.
+def _mark_ready(run_dir, pr_rec, rid, full, client):
+    n, sha = int(pr_rec["number"]), str(pr_rec["head_sha"])
+    pr = client.pull(full, n)
+    head = str((pr.get("head") or {}).get("sha") or "")
+    if pr.get("state") != "open" or pr.get("merged"):
+        raise refuse(f"#{n} is {'merged' if pr.get('merged') else pr.get('state')}",
+                     "pr_closed", "nothing was changed")
+    if head != sha:
+        raise refuse(f"#{n} is at {head[:12]}, not the approved {sha[:12]}", "head_moved",
+                     "read the new head before marking it ready")
+    if pr.get("draft"):
+        client.check_connection()
+        done = client.mark_ready(str(pr.get("node_id") or pr_rec.get("node_id") or ""))
+        if done.get("draft"):
+            raise refuse(f"GitHub still shows #{n} as a draft", "api", "retry")
+    rec = _append(run_dir, {"event": "pr_marked_ready", "request_id": rid, "repo": full,
+                            "number": n, "head_sha": sha, "was_ready": not pr.get("draft")})
+    _audit_event(run_dir, "mark_ready", repo=full, branch=str(pr_rec.get("branch") or ""),
+                 commit=sha, number=n, url=str(pr_rec.get("url") or ""))
+    return rec
+
+
+# Merges the run's pull request when every precondition a loop run's merge needs holds.
+def _merge(run_dir, pr_rec, req, rid, full, client):
+    n, sha = int(pr_rec["number"]), str(pr_rec["head_sha"])
+    method = str(req.get("method") or "")
+    if method not in MERGE_METHODS:
+        raise refuse(f"choose a merge method: {', '.join(MERGE_METHODS)}", "input")
+    if str(req.get("head") or sha) != sha:
+        raise refuse("the head you asked to merge is not the approved commit", "head_moved",
+                     "reload the run and decide again")
+    methods = merge_methods(client.repo(full))
+    read = read_pr(client, full, n)
+    raw = read["raw"]
+    if raw.get("merged") and (raw.get("head") or {}).get("sha") == sha:
+        rec = _append(run_dir, {"event": "merged", "request_id": rid, "repo": full,
+                                "number": n, "method": method, "head_sha": sha,
+                                "merge_sha": str(raw.get("merge_commit_sha") or ""),
+                                "observed": True})
+        return rec
+    if read["pr"]["base"] != pr_rec.get("base"):
+        raise refuse(f"#{n} now targets {read['pr']['base']}, not {pr_rec.get('base')}",
+                     "approval_mismatch", "read the pull request again before merging")
+    pre = preconditions(raw, sha, method, methods, read["checks"], read["reviews"])
+    acked = {str(x) for x in (req.get("acknowledge_unknown") or [])
+             if isinstance(req.get("acknowledge_unknown"), list)}
+    for p in pre:
+        if p["ok"] is False or (p["ok"] is None and p["name"] == "conflicts"):
+            raise refuse(f"#{n} cannot be merged: {p['why']}", p["kind"],
+                         {"mergeable_unknown": "retry in a moment",
+                          "head_moved": "only the approved commit is merged"}.get(
+                              p["kind"], "resolve it on GitHub, then ask to merge again"))
+    unknown = [p for p in pre if p["ok"] is None and p.get("unknown")
+               and p["unknown"] not in acked]
+    if unknown:
+        raise refuse(f"#{n} cannot be merged: GitHub did not show "
+                     + "; ".join(f"{p['unknown'].replace('_', ' ')} ({p['why']})"
+                                 for p in unknown), "precondition_unknown",
+                     "find out on GitHub, then ask again acknowledging exactly what stays "
+                     "unknown, or leave it unmerged")
+    client.check_connection()
+    res = client.merge_pull(full, n, method=method, sha=sha)
+    if not res.get("merged"):
+        raise refuse(f"GitHub did not merge #{n}: {res.get('message') or 'no reason given'}",
+                     "not_mergeable", "read the pull request on GitHub")
+    rec = _append(run_dir, {"event": "merged", "request_id": rid, "repo": full, "number": n,
+                            "method": method, "head_sha": sha,
+                            "merge_sha": str(res.get("sha") or ""), "observed": False,
+                            "preconditions": pre})
+    _audit_event(run_dir, "merge", repo=full, branch=str(pr_rec.get("branch") or ""),
+                 commit=sha, number=n, url=str(pr_rec.get("url") or ""), method=method)
+    if req.get("delete_branch") is True and pr_rec.get("branch"):
+        client.delete_branch(full, str(pr_rec["branch"]))
+        _append(run_dir, {"event": "branch_deleted", "request_id": rid, "repo": full,
+                          "branch": pr_rec["branch"]})
+    return rec

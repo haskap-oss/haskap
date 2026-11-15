@@ -1,0 +1,111 @@
+# OSV-Scanner: finds the known vulnerabilities in a working copy's dependencies, run as itself
+# from its own pinned release build, asking osv.dev's live database (and deps.dev, to resolve
+# the dependencies a manifest implies) through the entry's allow-list of exactly those hosts.
+# The scanner is pinned; the vulnerability data is osv.dev's at the time of the run. It
+# calls no model.
+schema: 1
+id: osv-scanner
+name: OSV-Scanner
+summary: >-
+  A dependency vulnerability scanner: it reads the working copy's lockfiles and manifests
+  and reports each dependency version with a known vulnerability, as osv.dev's database
+  has it at the time of the run (the scanner itself is pinned; its findings are as current
+  as osv.dev). It reaches only osv.dev's API and the resolvers it names, through Haskap's
+  allow-list.
+outcome: Check my dependencies for known vulnerabilities
+kind: own-client
+upstream:
+  repo: https://github.com/google/osv-scanner
+  commit: bfe2f84abd2f09fe0b83ba7f6dad40d296762f40
+  tag: v2.7.0
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Google LLC and the OSV-Scanner contributors
+source:
+  path: upstream/osv-scanner
+install:
+  method: release
+  # The project's own builds, each sha256 checked against its published
+  # osv-scanner_SHA256SUMS when pinned.
+  release:
+    linux-x64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64
+      sha256: 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
+      unpack: file
+      to: osv-scanner
+    linux-arm64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_arm64
+      sha256: 4061ef4c021ed3c47f203b818f337e351336cc5cd67c0274fc36bd1dfc728dd7
+      unpack: file
+      to: osv-scanner
+    darwin-x64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_darwin_amd64
+      sha256: e82c5df7ab0a42dff29a1cd0660711447b56b4c0483ff66ad8634df10fd81a45
+      unpack: file
+      to: osv-scanner
+    darwin-arm64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_darwin_arm64
+      sha256: d4926ef8da134332543be276dff157e4c170f99ad91fc48e89448a8816bdf70b
+      unpack: file
+      to: osv-scanner
+  program: osv-scanner
+entry_points:
+  - id: scan
+    summary: Checks every lockfile and manifest in the working copy against osv.dev's live vulnerability database.
+    argv: [osv-scanner, scan, source]
+    outputs:
+      # SARIF 2.1.0 (checked by the runner).
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+  # Exactly the hosts osv-scanner v2.7.0 reaches for `scan source` with the runner's
+  # options (its pinned source: pkg/osvscanner/osvscanner.go, osvdev.DefaultBaseURL;
+  # cmd/osv-scanner/fix/command.go, depsdevAPI), each on 443 through Haskap's way out:
+  # * api.osv.dev: the vulnerability query (v1/querybatch, v1/vulns/<id>) and the version
+  #   of vendored C/C++ code (v1experimental/determineversion), with package names,
+  #   versions and file hashes only;
+  # * api.deps.dev: its gRPC resolver, for the dependencies a manifest (requirements.txt,
+  #   pom.xml) implies but does not pin;
+  # * repo.maven.apache.org: Maven Central, for a pom.xml's parent and imported POMs.
+  # Any other host (a private Maven registry a pom.xml names) is refused and recorded.
+  hosts:
+    - api.osv.dev
+    - api.deps.dev
+    - repo.maven.apache.org
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its findings; calls no model and runs no command of its own (no call analysis, which would run build scripts).
+    - "Reaches only osv.dev's API, deps.dev's resolver and Maven Central (network.hosts): the names and versions of the working copy's dependencies (a private package's name among them) leave this computer for those services, as with osv-scanner run by hand."
+    - "Its findings are osv.dev's data at the time of the run, not a pinned snapshot: the same working copy can give different findings on another day."
+tests:
+  offline: [tests/entries/test_scanner_entries.py]

@@ -1,0 +1,119 @@
+# adapters/playwright_test_adapter/manifest.yaml
+# Playwright Test: Microsoft's browser testing framework, given to a host agent (a skill pack
+# of tools and a brief): the agent writes tests for the app in the working copy and runs them
+# with Playwright Test, unmodified, in a headless Chrome in the same jail, the app started by
+# Playwright's own webServer. It reports in Playwright's JSON report, with screenshots.
+schema: 1
+id: playwright-test
+name: Playwright Test
+summary: >-
+  Tests your app in a real, headless browser: the agent writes Playwright tests for what you
+  ask, starts the app inside the sandbox, runs them with Playwright Test and reports what
+  passed and failed, with a screenshot of each check.
+outcome: Test my app in a browser
+kind: skill-pack
+upstream:
+  repo: https://github.com/microsoft/playwright
+  # The commit npm's playwright 1.64.1 was built from (its gitHead; the v1.64.1 tag).
+  commit: cfe490d941f992655948eee8fd4fd94e1c4234bf
+  tag: v1.64.1
+  licence: Apache-2.0
+  licence_files: [LICENSE, NOTICE]
+  authors: Microsoft Corporation
+source:
+  path: upstream/playwright-test
+install:
+  method: release
+  release:
+    # Chrome Headless Shell 156.0.8078.4, the build Playwright 1.64.1 pins (playwright-core's
+    # browsers.json, chromium-headless-shell revision 1248), from the URL Playwright downloads
+    # it from (cdn.playwright.dev/builds/cft/...). Google publishes no digest for Chrome for
+    # Testing: the sha256 is the one this file had both there and at Google's own
+    # storage.googleapis.com/chrome-for-testing-public/156.0.8078.4/... when pinned.
+    linux-x64:
+      url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+  # Node 24.21.0, the build config/toolchains.yaml pins (checked against nodejs.org's
+  # SHASUMS256.txt): its program and licence only.
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+  # Playwright Test 1.64.1 from the npm registry: @playwright/test, playwright and
+  # playwright-core, its whole dependency tree on Linux (none has another dependency there).
+  # Each sha256 is of the tarball whose sha512 matched the registry's published integrity.
+  data:
+    - url: https://registry.npmjs.org/@playwright/test/-/test-1.64.1.tgz
+      sha256: 9bc8fb4bf5c8f395c1c6b6999e5480607a5aaaead17e9fe6e58181002b4086e3
+      unpack: tar.gz
+      to: packages/node_modules/@playwright/test
+      strip: 1
+    - url: https://registry.npmjs.org/playwright/-/playwright-1.64.1.tgz
+      sha256: 36ba838d2d55c44fafcff89f919b5d7bc829209318076578ee2bc7cb5687fd57
+      unpack: tar.gz
+      to: packages/node_modules/playwright
+      strip: 1
+    - url: https://registry.npmjs.org/playwright-core/-/playwright-core-1.64.1.tgz
+      sha256: 3af03703c967c95037454f2283f709d53ce804a4776d4219d319f5bbcc2a0185
+      unpack: tar.gz
+      to: packages/node_modules/playwright-core
+      strip: 1
+  program: packages/node_modules/playwright/cli.js
+pack:
+  hosts: [claude-code, codex]
+  tools:
+    playwright: packages/node_modules/playwright/cli.js
+    node: node/bin/node
+  brief: brief.md
+entry_points:
+  - id: test-app
+    summary: >-
+      Writes Playwright tests for what the task asks, runs them against the app started in
+      the sandbox, and reports the results with screenshots.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: tests, kind: files}
+      - {name: report, kind: data, glob: report.json}
+      - {name: screenshots, kind: image, glob: "screenshots/*.png"}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs Playwright Test, the app and a headless Chrome in the sandbox; each command is checked first, and nothing reaches past 127.0.0.1.
+tests:
+  offline: [tests/entries/test_playwright_test_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: test-app, model: claude-code/claude-haiku-5-5, requests: [9, 28], runs: 5,
+     measured: "Claude Code's own count of its turns, one model request each: tests of a tiny app, 2026-11-14"}
+  - {entry_point: test-app, model: chatgpt/gpt-6-luna, requests: [9, 9], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

@@ -16,7 +16,7 @@ upstream:
   licence_files: [LICENSE.md]
   authors: Kilian A. Lieret and Carlos E. Jimenez
 source:
-  path: oss/mini-swe-agent
+  path: upstream/mini-swe-agent
 install:
   method: pip-venv
   lockfile: requirements.lock
@@ -65,4 +65,11 @@ risk:
   tier: R0
 tests:
   offline: [tests/entries/test_mini_swe_agent_adapter.py]
-  live: [api_key, openrouter]
+  live: [api_key, openrouter, claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: solve, model: claude-code/claude-haiku-5-5, requests: [3, 8], runs: 6,
+     measured: "the proxy's log: 5 live checks (scripts/live_entry.py's sandbox test (write a file, try a refused command)) and 1 host run, 2026-11-14"}
+  - {entry_point: solve, model: chatgpt/gpt-6-luna, requests: [3, 18], runs: 5,
+     measured: "the proxy's log: 4 live checks (scripts/live_entry.py's sandbox test (write a file, try a refused command)) and 1 host run, 2026-11-14"}

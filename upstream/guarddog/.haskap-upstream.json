@@ -1,0 +1,17 @@
+{
+  "repo": "https://github.com/DataDog/guarddog",
+  "commit": "3da172679cb58b1c9a780f9f5d640f855be016dc",
+  "tag": "v3.2.0",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-15",
+  "tree_sha256": "52009fe0334d9f42014cd3a1372c93e5cb133a72eaa1f5aec4e15c048ac4cabb",
+  "paths": [
+    "LICENSE",
+    "LICENSE-3rdparty.csv",
+    "NOTICE",
+    "README.md",
+    "RULES.md",
+    "guarddog",
+    "pyproject.toml"
+  ]
+}

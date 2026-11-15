@@ -220,8 +220,10 @@ def test_the_card_the_picker_and_the_composer_follow_a_limit_and_its_try_again_w
 
 # A failed turn's box offers Try again; each allowed attempt reaches the
 # provider and is counted; after three refusals the box says when Try again
-# returns and offers no button.
-@pytest.mark.parametrize("size,mode", CROSSED)
+# returns and offers no button. The turn is the Task Planner's (the conversation box sends to
+# it), which runs on Kimi Code's sign-in only: Kimi Code by its membership key was the earlier
+# planner's, whose page no longer offers Try again, so both sizes run on the sign-in.
+@pytest.mark.parametrize("size,mode", [("desktop", "kimi-code"), ("phone", "kimi-code")])
 def test_a_failed_turn_offers_try_again_counts_each_refusal_and_then_says_when_it_returns(
         plan_ui_for, tmp_path, size, mode):
     ui, plan = plan_ui_for(mode)

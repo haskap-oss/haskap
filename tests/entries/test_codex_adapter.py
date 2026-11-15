@@ -68,7 +68,25 @@ def test_its_manifest_routes_and_controls():
         pytest.skip("Codex is not listed in this checkout")
     assert e.manifest.controls["risky_commands"] == "hooks"
     assert support.refusal(e.manifest, "api_key") == ""
-    assert "own sign-in" in support.refusal(e.manifest, "chatgpt_sub")
+    # On the ChatGPT plan it is the plan's own client: its requests are relayed with the
+    # plan's token, which never enters its jail (tests/entries/test_plan_relay.py).
+    assert support.refusal(e.manifest, "chatgpt_sub") == ""
+    # On the Claude plan it is re-hosted (tests/entries/test_rehost.py); on a local model's
+    # server, which speaks Chat Completions, its Responses requests are translated
+    # (tests/entries/test_translate.py, tests/entries/test_routes_by_kind.py).
+    assert support.refusal(e.manifest, "claude_sub") == ""
+    assert e.manifest.models.connections["local"] == "rehost"
+    assert support.refusal(e.manifest, "local") == ""
+
+
+def test_it_keeps_its_shell_code_mode_and_hooks_and_nothing_else():
+    from adapters.codex_adapter import runner
+
+    for kept in ("shell_tool", "unified_exec", "hooks", "code_mode", "code_mode_only"):
+        assert kept not in runner.FEATURES_OFF
+    for off in ("image_generation", "apps", "plugins", "browser_use", "computer_use",
+                "memories", "multi_agent"):
+        assert off in runner.FEATURES_OFF
 
 
 def _ready() -> bool:

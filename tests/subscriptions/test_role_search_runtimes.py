@@ -68,7 +68,7 @@ def _research(monkeypatch, tmp, builder, planner):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp / "cfg"))
     monkeypatch.delenv(ss.ENV, raising=False)
     rts = tw.routes(monkeypatch)
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
     tw.save_team(rts, research=[sel(CLAUDE_SUB, CLAUDE)], builder=[builder])
     p = v4.build_parameters(tw.config())
     d = {"version": 4, "parameters": sp.attach({**p, "search_limit": 5},

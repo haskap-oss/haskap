@@ -1,0 +1,4 @@
+Metadata-Version: 2.1
+Name: haskap-gptr-retriever
+Version: 1.0
+Summary: Haskap's GPT Researcher retriever plugins: Haskap's search service under the run's search limit, or none.

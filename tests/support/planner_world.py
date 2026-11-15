@@ -5,7 +5,7 @@
 #   tests/support/limit_world.py and 27 other test modules.
 # Two things. `connected` says which connections exist for a turn that runs in the test's own
 # process (a turn in the product runs in a sandboxed child whose supervisor reads them,
-# harness.agents.chain.routes_now). And the worlds a subscription-only installation is met in: a
+# harness.providers.chain.routes_now). And the worlds a subscription-only installation is met in: a
 # stand-in for each plan's provider (OpenAI's Responses API for the ChatGPT plan, Anthropic for the
 # Claude subscription, Z.ai's coding endpoint for the GLM Coding Plan, the Kimi account for Kimi
 # Code), each answering the Task Planner's turn the way a model that has read src/paginate.py would:
@@ -24,7 +24,6 @@ import shutil
 import time
 from pathlib import Path
 
-from harness.agents import chain as chain_mod
 from tests.support.claude_fixture import toolchains_root
 from tests.support.plan_standin import fill
 from tests.support.vision_world import routes
@@ -52,10 +51,10 @@ ANSWER = "No pages; raise ValueError."
 # Makes `ready` the connected, permitted and ready connections of the turns this test runs
 # (`unusable`: {route: (state, reason)}).
 # Returns: the route table.
-# Side effects: monkeypatches harness.agents.chain.routes_now for the test.
+# Side effects: monkeypatches harness.providers.chain.routes_now for the test.
 def connected(monkeypatch, *ready: str, **unusable: tuple[str, str]) -> dict:
     rts = routes(*ready, **unusable)
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
     return rts
 
 
@@ -111,6 +110,62 @@ def count_images(value) -> int:
     if isinstance(value, list):
         return sum(count_images(v) for v in value)
     return 0
+
+
+# What the new Task Planner (harness.haskap_agents.planner, on the plan's own client) does on the
+# same request: it asks the question with its options, the recommended one first; answered with
+# the first option, it proposes the task with a plan of catalog entries. Its turns call Haskap's
+# MCP tools (ask_question, propose_task), never a file tool.
+PLANNER_QUESTION = {
+    "question": "For an empty list, should `total_pages` return 0 or 1?",
+    "options": [{"label": ANSWER.rstrip("."),
+                 "detail": "total_pages([]) is 0, and per_page below 1 raises ValueError"},
+                {"label": "One page; keep ZeroDivisionError"}],
+    "why_recommended": "An empty list has no page to show."}
+PLANNER_TASK = {
+    "title": "Fix total_pages for partial pages",
+    "goal": "total_pages counts the last partial page: total_pages([1,2,3], 2) is 2.",
+    "done_when": ["total_pages([1, 2, 3], 2) == 2 in a regression test", "The suite passes."],
+    "kill_criteria": ["the fix needs a change outside src/paginate.py"],
+    "assumptions": ["an empty list has no pages", "per_page below 1 raises ValueError"],
+    "plan": [{"entry": "mini-swe-agent",
+              "does": "fix total_pages with ceiling division and add a regression test"}]}
+
+
+# Returns: The names of Haskap's MCP tools a Responses request offers (Codex's mcp__haskap).
+def haskap_tools(body: dict) -> set[str]:
+    out = set()
+    for it in (body.get("input") or []) + (body.get("tools") or []):
+        if not isinstance(it, dict):
+            continue
+        spaces = it.get("tools") if it.get("type") == "additional_tools" else [it]
+        for ns in spaces or []:
+            if isinstance(ns, dict) and ns.get("name") == "mcp__haskap":
+                out |= {t.get("name") for t in ns.get("tools") or [] if isinstance(t, dict)}
+    return out
+
+
+# Returns: What the person said in a Responses request: its user messages' text only (not the
+#   instructions or the tools' descriptions, which mention the words a stand-in listens for).
+def user_text(body: dict) -> str:
+    return "\n".join(text_of(it.get("content")) for it in body.get("input") or []
+                     if isinstance(it, dict) and it.get("role") == "user")
+
+
+# The new Task Planner's next Responses reply, from `call` and `text` (standin_responses): after
+# a tool's answer, a short reply ending the turn; else, once the person answered "no pages", the
+# task; else the question.
+def planner_reply(body: dict, call, text, **kw) -> dict:
+    items = [it for it in body.get("input") or [] if isinstance(it, dict)]
+    last = items[-1] if items else {}
+    if last.get("type") == "function_call_output":
+        called = next((it.get("name") for it in reversed(items)
+                       if it.get("type") == "function_call"), "")
+        return text("I proposed the task." if called == "propose_task"
+                    else "I asked one question.", **kw)
+    if "no pages" in user_text(body).lower():
+        return call("propose_task", PLANNER_TASK, namespace="mcp__haskap", **kw)
+    return call("ask_question", PLANNER_QUESTION, namespace="mcp__haskap", **kw)
 
 
 # Only the conversation of a request (the opening message and what the person added), not the
@@ -186,12 +241,34 @@ class ChatGPT(Plan):
         self.auth = OpenAIAuth()
         self._text = text
 
-        # The Responses answer: the plan-limit refusal (after one file read, with Codex's rate-limit
-        # headers when plan-reset holds a time), or the planner's fields; a 400 for an unscripted
-        # schema.
+        # The Responses answer: the plan-limit refusal (after one file read, or for the new Task
+        # Planner one catalog read, with Codex's rate-limit headers when plan-reset holds a
+        # time), or the planner's turn (today's planner's fields, or the new planner's tool
+        # calls); a 400 for an unscripted schema.
         def answer(body, n):
             schema = ((body.get("text") or {}).get("format") or {}).get("schema") or {}
             props = set(schema.get("properties") or {})
+            new_planner = not props and "ask_question" in haskap_tools(body)
+            # planner-hold keeps the new planner's request waiting (a turn a person sees
+            # working, and can stop) until it is removed, for at most two minutes.
+            deadline = time.monotonic() + 120
+            while new_planner and (self.switches / "planner-hold").exists() \
+                    and time.monotonic() < deadline:
+                time.sleep(0.1)
+            if new_planner and (self.switches / "plan-limit").exists():
+                f = self.switches / "plan-reset"
+                headers = ({"x-codex-primary-used-percent": "100",
+                            "x-codex-primary-window-minutes": "300",
+                            "x-codex-primary-reset-at": f.read_text().strip()}
+                           if f.exists() else {})
+                last = (body.get("input") or [{}])[-1]
+                if not (isinstance(last, dict) and last.get("type") == "function_call_output"):
+                    return call("list_entries", {}, namespace="mcp__haskap", headers=headers)
+                return {"status": 429, "error": {"type": "usage_limit_reached",
+                                                 "message": "stand-in: usage limit reached"},
+                        "headers": headers}
+            if new_planner:
+                return planner_reply(body, call, text)
             if "ready" not in props or "reply" not in props:
                 return {"status": 400, "error": {"code": "unscripted", "message": str(sorted(props))}}
             if (self.switches / "plan-limit").exists():
@@ -252,6 +329,11 @@ class ChatGPT(Plan):
         (self.switches / "plan-limit").write_text("1")
         if reset_at:
             (self.switches / "plan-reset").write_text(str(int(reset_at)))
+
+    # Holds the new Task Planner's requests (``on``), or lets them go.
+    def hold(self, on: bool = True) -> None:
+        f = self.switches / "planner-hold"
+        f.write_text("1") if on else f.unlink(missing_ok=True)
 
     # Removes both switches.
     def clear(self) -> None:

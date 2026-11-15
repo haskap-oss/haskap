@@ -67,10 +67,17 @@ CONTINUE_AFTER_RENEWAL = ("The connection was renewed. Continue the task from wh
                           "stopped; your earlier tool results are above.")
 
 
-# Plan sessions one account may hold at once by default (``plan_role.PLAN_CONCURRENCY``).
-def _plan_places() -> int:
-    from harness.subscription.plan_role import PLAN_CONCURRENCY
+# Plan sessions at once on one subscription, top-level roles and helpers
+# together. Haskap's own conservative default, not a figure any provider
+# guarantees: Haskap assumes the GLM Coding Plan's concurrency depends on the
+# plan tier and on load (no source in harness/catalog/models.yaml states it),
+# so it may refuse sooner (``plan_role.throttle`` then lowers its process's count for
+# that route). Moved from harness.subscription.plan_role, which re-exports it.
+PLAN_CONCURRENCY = 2
 
+
+# Plan sessions one account may hold at once by default (PLAN_CONCURRENCY).
+def _plan_places() -> int:
     return PLAN_CONCURRENCY
 
 
@@ -181,7 +188,7 @@ class Session:
 
     # The failure of a session stopped by the connection's switch, as an exception.
     def _turned_off(self) -> PlanSessionError:
-        from harness.agents import chain
+        from harness.providers import chain
 
         return PlanSessionError(chain.stopped_failure(self.route))
 
@@ -192,8 +199,7 @@ class Session:
     # Errors: PlanSessionError (restricted, turned off, disconnected); nothing is started
     #   or sent.
     def _admit(self) -> None:
-        from harness.agents import chain
-        from harness.providers import route_policy
+        from harness.providers import chain, route_policy
         from harness.runtime import switchgate
 
         # The provider's rules, before anything starts (docs/providers-policy.md):
@@ -275,8 +281,8 @@ class Session:
     def _item(self, item: dict) -> None:
         if isinstance(item, dict) and item.get("type") == "webSearch" \
                 and item.get("status") == "failed":
-            from harness.research import refusals
-            from harness.research import routes as search_routes
+            from harness.providers.search import refusals
+            from harness.providers.search import routes as search_routes
 
             with contextlib.suppress(Exception):   # the record never ends the turn
                 refusals.note_item(search_routes.CONNECTION_OF.get(self.provider, ""), item)
@@ -284,8 +290,8 @@ class Session:
                 and item.get("status") == "completed":
             # A search the provider ran for this sign-in: what shows that the
             # route can search (``refusals.confirm``), kept where it ran.
-            from harness.research import native, refusals
-            from harness.research import routes as search_routes
+            from harness.providers.search import native, refusals
+            from harness.providers.search import routes as search_routes
 
             with contextlib.suppress(Exception):
                 if native.is_search(item) and native.hits_of(item):
@@ -409,7 +415,7 @@ class Session:
 
         if accounts.credential_stale(self.route, fingerprint=provider_keys.fingerprint(token)):
             # A token from a sign-in that was disconnected: never used again.
-            from harness.agents import chain
+            from harness.providers import chain
 
             raise PlanSessionError(chain.turned_off_failure(self.route, disconnected=True))
         self._adopt(codex_runtime.AppServer(
@@ -543,7 +549,7 @@ class Session:
     # connection (turning it off is not a refusal), what it sent counted and named as
     # sent before the switch was acknowledged, never recalled.
     def _off_result(self, result, failure=None) -> dict:
-        from harness.agents import chain
+        from harness.providers import chain
 
         failure = failure or (chain.turned_off_failure(self.route, disconnected=True)
                               if self.disconnected else chain.stopped_failure(self.route))
@@ -1050,7 +1056,7 @@ class Broker:
                 if not hmac.compare_digest(str(first.get("key") or ""), self.key):
                     send({"routes": None})
                     return
-                from harness.agents import chain
+                from harness.providers import chain
 
                 send({"routes": chain.with_refusals(chain.snapshot(first.get("ids") or None),
                                                     self.refusals)})
@@ -1514,7 +1520,7 @@ def _supervise_chains(definition: dict,
     # cannot search is refused here, before anything starts; otherwise the
     # runtimes it may search on, and the selected search connection's helper
     # sessions, are what the broker may grant.
-    from harness.research import routes as search_routes
+    from harness.providers.search import routes as search_routes
 
     searching = search_routes.start_refusal(definition["parameters"])
     if searching:
@@ -1540,7 +1546,7 @@ def _supervise_chains(definition: dict,
            search_routes.GRANTS_ENV: json.dumps(sorted(search_on))}
     # The search refusals in force now (harness.research.refusals): the run,
     # which cannot read this machine's state, says them as every page does.
-    from harness.research import refusals as search_refusals
+    from harness.providers.search import refusals as search_refusals
 
     env[search_refusals.ENV] = json.dumps(search_refusals.all_current())
     # Started even for a team on API routes alone: the broker is also how the
@@ -1560,7 +1566,7 @@ def _supervise_chains(definition: dict,
         if search_on:
             # The run's searches, shared by its sessions; ``searched``: those
             # the runs it continues used (``search_usage.before``).
-            from harness.research.helper_search import SearchCounter
+            from harness.providers.search.helper_search import SearchCounter
 
             b.search_budget = SearchCounter(limit=search_routes.search_limit(
                 definition["parameters"]), used=max(0, int(searched or 0)))

@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import signin
+from tests.support import earlier_planner, signin
 from tests.support.browser import CHROME
 from tests.support.github_world import FULL, TOKEN, git
 from tests.support.ui_helpers import START
@@ -80,12 +80,10 @@ def test_a_person_takes_a_task_from_a_repository_to_a_published_change(journey, 
         billing = page.js("return (await until(() => document.getElementById('planner-line').textContent)).trim()")
         assert billing.startswith("Haskap runs on ") and "API spending limit for this conversation: $" in billing, billing
         page.js("const i = document.getElementById('input');"
-                " i.value = 'Pagination drops the last partial page in total_pages.';"
-                " document.getElementById('send').click();"
+                f" {earlier_planner.start_js('Pagination drops the last partial page in total_pages.')}"
                 " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000); return 1")
-        page.js("await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 30000);"
-                " const i = document.getElementById('input'); i.value = 'No pages; raise ValueError.';"
-                " document.getElementById('send').click();"
+        page.js(f"{earlier_planner.IDLE}"
+                f" {earlier_planner.say_js('No pages; raise ValueError.')}"
                 " await until(() => document.getElementById('plan-details'), 90000);"
                 " return 1")
         page.screenshot(shots / "1-discuss.png")
@@ -225,11 +223,10 @@ def _connect_and_describe(page, journey):
             " (await until(() => document.querySelector('[data-part=github-access] [data-part=access-continue]'), 60000)).click();"
             " return 1")
     page.js("const i = document.getElementById('input');"
-            " i.value = 'Pagination drops the last partial page in total_pages.';"
-            " document.getElementById('send').click();"
+            f" {earlier_planner.start_js('Pagination drops the last partial page in total_pages.')}"
             " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000);"
-            " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 30000);"
-            " i.value = 'No pages; raise ValueError.'; document.getElementById('send').click();"
+            f" {earlier_planner.IDLE}"
+            f" {earlier_planner.say_js('No pages; raise ValueError.')}"
             " (await until(() => document.getElementById('plan-details'), 90000)).click();"
             " await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])')); return 1")
 

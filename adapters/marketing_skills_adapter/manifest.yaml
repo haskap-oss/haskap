@@ -1,0 +1,93 @@
+# adapters/marketing_skills_adapter/manifest.yaml
+# Marketing Skills: Corey Haines's marketing skills (Agent Skills format), run on a host
+# agent.
+# A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
+# upstream/marketing-skills, are offered read-only to a host agent entry, which does the work under the
+# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+#
+# Not offered: skills that research the live web or call marketing services with an
+# account or key (seo-audit, competitor-profiling, ad-creative, attribution, social,
+# prospecting and others): the sandbox has no network.
+schema: 1
+id: marketing-skills
+name: Marketing Skills
+summary: >-
+  Marketing skills for copywriting, conversion, pricing, onboarding and launch work: the
+  host agent follows them to write or fix the copy and pages in the working copy.
+outcome: Write marketing copy; fix my landing page
+kind: skill-pack
+upstream:
+  repo: https://github.com/coreyhaines31/marketingskills
+  commit: 1f837447b20bb6f0e72d87b80ece1c221c362c7d
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Corey Haines
+source:
+  path: upstream/marketing-skills
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: copywriting, path: skills/copywriting, risk: R0}
+    - {name: copy-editing, path: skills/copy-editing, risk: R0}
+    - {name: cro, path: skills/cro, risk: R0}
+    - {name: signup, path: skills/signup, risk: R0}
+    - {name: onboarding, path: skills/onboarding, risk: R0}
+    - {name: popups, path: skills/popups, risk: R0}
+    - {name: paywalls, path: skills/paywalls, risk: R0}
+    - {name: pricing, path: skills/pricing, risk: R0}
+    - {name: product-marketing, path: skills/product-marketing, risk: R0}
+    - {name: content-strategy, path: skills/content-strategy, risk: R0}
+    - {name: emails, path: skills/emails, risk: R0}
+    - {name: launch, path: skills/launch, risk: R0}
+    - {name: marketing-ideas, path: skills/marketing-ideas, risk: R0}
+    - {name: marketing-psychology, path: skills/marketing-psychology, risk: R0}
+    - {name: lead-magnets, path: skills/lead-magnets, risk: R0}
+    - {name: ab-testing, path: skills/ab-testing, risk: R0}
+    - {name: schema, path: skills/schema, risk: R0}
+    - {name: customer-research, path: skills/customer-research, risk: R0}
+entry_points:
+  - id: write
+    summary: Writes or fixes marketing copy and pages in the working copy, following the pack's skills.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Its skills are instructions only; every command its host runs is checked.
+tests:
+  offline: [tests/entries/test_skill_packs.py]
+  live: [claude_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: write, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}

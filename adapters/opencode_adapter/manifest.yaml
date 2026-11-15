@@ -1,0 +1,131 @@
+# adapters/opencode_adapter/manifest.yaml
+# OpenCode: an open-source coding agent for any provider, run as itself from its project's
+# own pinned release build, with the pinned ripgrep its search tools run.
+schema: 1
+id: opencode
+name: OpenCode
+summary: >-
+  An open-source coding agent for any model provider: it reads the repository, runs
+  commands and edits files in its working copy until the task is done.
+outcome: Runs any coding task or skill pack
+kind: host-agent
+upstream:
+  repo: https://github.com/anomalyco/opencode
+  commit: fedc6f208aa2bd54c1019227214568083f6380ad
+  tag: v2.2.7
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: the OpenCode contributors (formerly sst/opencode)
+source:
+  path: upstream/opencode
+install:
+  method: release
+  # The project's own builds, each sha256 checked against the release's published SHA256SUMS
+  # (v2.2.7) when pinned. Each holds one file, the program.
+  release:
+    linux-x64:
+      url: https://github.com/anomalyco/opencode/releases/download/v2.2.7/opencode-linux-x64.tar.gz
+      sha256: 89a6cee227b54bc011179c528a5e63176032462b1a5e21723b616801cddc2ca7
+      unpack: tar.gz
+      to: bin
+    linux-arm64:
+      url: https://github.com/anomalyco/opencode/releases/download/v2.2.7/opencode-linux-arm64.tar.gz
+      sha256: c1682057f0815cb2abdd6e00305f1146ebaf1c167f0335cdb74ddc80008120e7
+      unpack: tar.gz
+      to: bin
+    darwin-x64:
+      url: https://github.com/anomalyco/opencode/releases/download/v2.2.7/opencode-darwin-x64.zip
+      sha256: 3e4ea96ece041218cc74bc7c7d5cd202ff1f7983e32fc7ab6c58d532445e7961
+      unpack: zip
+      to: bin
+    darwin-arm64:
+      url: https://github.com/anomalyco/opencode/releases/download/v2.2.7/opencode-darwin-arm64.zip
+      sha256: 811c42be9cad489ea8c411ead49e06f691deee4957ba9a0a56a159a7d6c1abdc
+      unpack: zip
+      to: bin
+  # ripgrep 15.1.0 (Unlicense OR MIT), the build OpenCode's own source pins for its search
+  # tools (packages/core/src/ripgrep/binary.ts, the same sha256s as ripgrep's published
+  # <asset>.sha256 files). Installed beside it, so it finds it on PATH and downloads nothing.
+  extra:
+    linux-x64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz
+        sha256: 1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599
+        unpack: tar.gz
+        to: bin
+        strip: 1
+        only: [ripgrep-15.1.0-x86_64-unknown-linux-musl/rg]
+    linux-arm64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 2b661c6ef508e902f388e9098d9c4c5aca72c87b55922d94abdba830b4dc885e
+        unpack: tar.gz
+        to: bin
+        strip: 1
+        only: [ripgrep-15.1.0-aarch64-unknown-linux-gnu/rg]
+    darwin-x64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-apple-darwin.tar.gz
+        sha256: 64811cb24e77cac3057d6c40b63ac9becf9082eedd54ca411b475b755d334882
+        unpack: tar.gz
+        to: bin
+        strip: 1
+        only: [ripgrep-15.1.0-x86_64-apple-darwin/rg]
+    darwin-arm64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-aarch64-apple-darwin.tar.gz
+        sha256: 378e973289176ca0c6054054ee7f631a065874a352bf43f0fa60ef079b6ba715
+        unpack: tar.gz
+        to: bin
+        strip: 1
+        only: [ripgrep-15.1.0-aarch64-apple-darwin/rg]
+  program: bin/opencode
+entry_points:
+  - id: change
+    summary: Makes the change the task asks for in the working copy.
+    argv: [opencode, run]
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+models:
+  # Its own provider runtimes: Chat Completions on every connection but an Anthropic key,
+  # where it speaks Anthropic Messages (runner.py, _wire).
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Its own tool hook: Haskap's OpenCode plugin (plugin/index.js) asks before every shell
+  # command, which is refused unless allowed.
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+tests:
+  offline: [tests/entries/test_opencode_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: change, model: claude-code/claude-haiku-5-5, requests: [3, 3], runs: 2,
+     measured: "the proxy's log: 2 live checks (scripts/live_entry.py's sandbox test (write a file, try a refused command)), 2026-11-14"}
+  - {entry_point: change, model: chatgpt/gpt-6-luna, requests: [3, 3], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

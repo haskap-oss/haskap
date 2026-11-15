@@ -350,7 +350,7 @@ def _download_local(url: str, fh, *, mode: str, max_bytes: int, on_chunk=None) -
 
 def _download_public(url: str, fh, *, mode: str, max_bytes: int,
                      tls: ssl.SSLContext | None, on_chunk=None) -> _Fetched:
-    from harness.research import fetch as research
+    from harness.providers.search import fetch as research
 
     deadline = time.monotonic() + TOTAL_SECONDS
     limits = research.Limits(max_bytes=max_bytes, total_seconds=TOTAL_SECONDS,

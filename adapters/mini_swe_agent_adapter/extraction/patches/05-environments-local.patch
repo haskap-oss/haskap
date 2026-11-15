@@ -1,0 +1,48 @@
+# adapters/mini_swe_agent_adapter/extraction/patches/05-environments-local.patch
+# Purpose: Observe-only patch for the instrumented clone of mini-swe-agent: records the local environment: command exceptions and the submission marker.
+#   Adds recorder calls only (harness.extract.patches checks it).
+# Used by: harness.extract.clone (applied to a temporary copy of oss/mini-swe-agent, never to it).
+--- a/src/minisweagent/environments/local.py
++++ b/src/minisweagent/environments/local.py
+@@ -8,6 +8,7 @@
+ 
+ from minisweagent.exceptions import Submitted
+ from minisweagent.utils.serialize import recursive_merge
++import hx_observe as _hx
+ 
+ 
+ class LocalEnvironmentConfig(BaseModel):
+@@ -29,6 +30,7 @@
+             result = _run(command, cwd, os.environ | self.config.env, timeout or self.config.timeout)
+             output = {"output": result.stdout, "returncode": result.returncode, "exception_info": ""}
+         except Exception as e:
++            _hx.arm("env.execute", "exception", type(e).__name__)
+             raw_output = getattr(e, "output", None)
+             raw_output = (
+                 raw_output.decode("utf-8", errors="replace") if isinstance(raw_output, bytes) else (raw_output or "")
+@@ -39,6 +41,8 @@
+                 "exception_info": f"An error occurred while executing the command: {e}",
+                 "extra": {"exception_type": type(e).__name__, "exception": str(e)},
+             }
++        else:
++            _hx.arm("env.execute", "ran")
+         self._check_finished(output)
+         return output
+ 
+@@ -46,6 +50,7 @@
+         """Raises Submitted if the output indicates task completion."""
+         lines = output.get("output", "").lstrip().splitlines(keepends=True)
+         if lines and lines[0].strip() == "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT" and output["returncode"] == 0:
++            _hx.arm("env.finished", "submitted")
+             submission = "".join(lines[1:])
+             raise Submitted(
+                 {
+@@ -54,6 +59,8 @@
+                     "extra": {"exit_status": "Submitted", "submission": submission},
+                 }
+             )
++        else:
++            _hx.arm("env.finished", "marker_nonzero_returncode" if lines and lines[0].strip() == "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT" else "no_marker")
+ 
+     def get_template_vars(self, **kwargs) -> dict[str, Any]:
+         return recursive_merge(self.config.model_dump(), platform.uname()._asdict(), os.environ, kwargs)

@@ -1,0 +1,81 @@
+# adapters/mini_swe_agent_adapter/extraction/patches/02-agents-interactive.patch
+# Purpose: Observe-only patch for the instrumented clone of mini-swe-agent: records the interactive layer: mode, limit prompts, confirmation, exit confirmation, Ctrl-C.
+#   Adds recorder calls only (harness.extract.patches checks it).
+# Used by: harness.extract.clone (applied to a temporary copy of oss/mini-swe-agent, never to it).
+--- a/src/minisweagent/agents/interactive.py
++++ b/src/minisweagent/agents/interactive.py
+@@ -17,6 +17,7 @@
+ from minisweagent.agents.utils.prompt_user import _multiline_prompt, prompt_session
+ from minisweagent.exceptions import LimitsExceeded, Submitted, TimeExceeded, UserInterruption
+ from minisweagent.models.utils.content_string import get_content_string
++import hx_observe as _hx
+ 
+ console = Console(highlight=False)
+ 
+@@ -58,6 +59,7 @@
+     def query(self) -> dict:
+         # Extend supermethod to handle human mode
+         if self.config.mode == "human":
++            _hx.arm("interactive.mode", "human")
+             match command := self._prompt_and_handle_slash_commands("[bold yellow]>[/bold yellow] "):
+                 case "/y" | "/c":
+                     pass
+@@ -69,10 +71,13 @@
+                     }
+                     self.add_messages(msg)
+                     return msg
++        else:
++            _hx.arm("interactive.mode", "lm")
+         try:
+             with console.status("Waiting for the LM to respond..."):
+                 return super().query()
+         except TimeExceeded:
++            _hx.arm("interactive.limits", "time_exceeded")
+             # A wall-clock limit can't be lifted by raising the step/cost limits
+             # (the next query re-checks the clock and raises again), so prompting
+             # would loop forever. Always stop cleanly instead.
+@@ -84,7 +89,9 @@
+                 # (CI, a sandbox). Stop cleanly so the trajectory is saved with a
+                 # LimitsExceeded exit status, instead of crashing on EOFError when
+                 # reading input.
++                _hx.arm("interactive.limits", "noninteractive_raise")
+                 raise
++            _hx.arm("interactive.limits", "prompt_new_limits")
+             console.print(
+                 f"Limits exceeded. Limits: {self.config.step_limit} steps, ${self.config.cost_limit}.\n"
+                 f"Current spend: {self.n_calls} steps, ${self.cost:.2f}."
+@@ -112,6 +119,7 @@
+             console.print(Rule())
+             return super().step()
+         except KeyboardInterrupt:
++            _hx.arm("interactive.keyboard_interrupt", "interrupted")
+             interruption_message = self._prompt_and_handle_slash_commands(
+                 "\n\n[bold yellow]Interrupted.[/bold yellow] "
+                 "[green]Type a comment/command[/green] (/h for available commands)"
+@@ -144,6 +152,7 @@
+     def _check_for_new_task_or_submit(self, e: Submitted) -> NoReturn:
+         """Check if user wants to add a new task or submit."""
+         if self.config.confirm_exit:
++            _hx.arm("interactive.confirm_exit", "ask_user")
+             message = (
+                 "[bold yellow]Agent wants to finish.[/bold yellow] "
+                 "[bold green]Type new task[/bold green] or [bold]Enter[/bold] to quit "
+@@ -157,6 +166,8 @@
+                 return self._check_for_new_task_or_submit(e)
+             elif user_input:
+                 self._interrupt(f"The user added a new task: {user_input}", itype="UserNewTask")
++        else:
++            _hx.arm("interactive.confirm_exit", "submit")
+         raise e
+ 
+     def _should_ask_confirmation(self, action: str) -> bool:
+@@ -164,7 +175,9 @@
+ 
+     def _ask_confirmation_or_interrupt(self, commands: list[str]) -> None:
+         if not any(self._should_ask_confirmation(c) for c in commands):
++            _hx.arm("interactive.confirm", "skip")
+             return
++        _hx.arm("interactive.confirm", "ask")
+         prompt = (
+             f"[bold yellow]Execute {len(commands)} action(s)?[/] [green][bold]Enter[/] to confirm[/], "
+             "[red]type [bold]comment[/] to reject[/], or [blue][bold]/h[/] to show available commands[/]\n"

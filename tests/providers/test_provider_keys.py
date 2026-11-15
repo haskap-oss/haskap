@@ -349,10 +349,12 @@ def test_a_rejected_key_is_replaced_on_the_providers_page_and_the_retry_uses_it(
     page = Page(tmp_path / "chrome")
     try:
         _signed_in(page, journey)
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'")
-                + " document.getElementById('send').click(); return 1")
-        sid = page.js("await until(() => location.hash.startsWith('#session/'), 10000);"
-                      " return location.hash.split('/')[1]")
+        # The earlier Task Planner, on the API key, reached on purpose through its own route (the
+        # conversation box now sends to the Task Planner of the catalog).
+        from tests.support import earlier_planner
+
+        page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
+        sid = earlier_planner.start(page)
         turn = page.js("return (await until(() => document.getElementById('failed-turn'), 90000)).innerText")
         action = page.js("return document.getElementById('manage-key').innerText")
         page.js("document.getElementById('manage-key').click();"
@@ -371,9 +373,11 @@ def test_a_rejected_key_is_replaced_on_the_providers_page_and_the_retry_uses_it(
         after = page.js("return document.getElementById('route-anthropic').innerText")
         stored = page.js("return JSON.stringify(Object.assign({}, localStorage, sessionStorage))")
         html = page.js("return document.documentElement.outerHTML")
-        page.js("history.back(); await until(() => document.getElementById('retry-turn'), 15000);"
-                " document.getElementById('retry-turn').click();"
-                " await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 90000); return 1")
+        # Back in the conversation; its saved turn retried through the earlier planner's own route
+        # (its page no longer offers a retry: the conversation goes on with the Task Planner).
+        page.js("history.back(); await until(() => document.getElementById('failed-turn'), 15000); return 1")
+        earlier_planner.retry(page, sid, "retry-new-key")
+        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 90000); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()

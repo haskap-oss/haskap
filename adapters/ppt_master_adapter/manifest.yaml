@@ -1,0 +1,101 @@
+# adapters/ppt_master_adapter/manifest.yaml
+# Purpose: ppt-master ("Make a slide deck"): hugohe3/ppt-master, unmodified at its v6.9.0
+#   release in upstream/ppt-master (its skill), run for a host agent (Claude Code or Codex).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_ppt_master_pack.py.
+#
+# ppt-master is a skill whose host writes each slide as SVG and runs the skill's own Python
+# scripts to check the slides and turn them into a native PowerPoint deck (editable shapes,
+# not pictures). Its scripts need packages (python-pptx, skia-pathops, uharfbuzz and the
+# rest), so the pack brings its own Python environment: hash-locked wheels on Haskap's pinned
+# Python 3.12, whose bin folder is first on its host's PATH (pack.python), so the skill's
+# `python3 <script>` runs them with those packages. It gives its host:
+# * its `ppt-master` skill, read-only, with its scripts, references and templates (its own
+#   integrity check, attribution_guard.py, passes on the unmodified copy);
+# * a brief (brief.md): the Quick route (no confirmation stops: nobody is there to confirm),
+#   no network, where the deck goes.
+# Left out of its environment: what reaches the network (narration, AI pictures, page
+# fetching) and its local web editor. Its PDF and notebook converters are in (PyMuPDF 1.x,
+# AGPL-3.0, installed unchanged; nbconvert). Its deck is a `deck` result: checked to be a PowerPoint file, each slide drawn by Haskap's own
+# preview for the run page and for the reviewer of another model family.
+schema: 1
+id: ppt-master
+name: ppt-master
+summary: >-
+  Makes a native, editable PowerPoint deck from your brief or documents: the agent designs
+  each slide as SVG and ppt-master's own scripts check them and turn them into PowerPoint
+  shapes, text, charts and tables.
+outcome: Make a slide deck
+kind: skill-pack
+upstream:
+  repo: https://github.com/hugohe3/ppt-master
+  # A lightweight tag: the commit itself.
+  commit: ce92fb43e4ade9c701f4c869e286f13fce743c72
+  tag: v6.9.0
+  licence: MIT
+  licence_files: [LICENSE, skills/ppt-master/LICENSE]
+  authors: Hugo He
+source:
+  path: upstream/ppt-master
+install:
+  # Its scripts' packages as a hash-locked Python environment (requirements.in says which
+  # and why): 17 wheels on Haskap's pinned Python 3.12.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Nothing is built from the source: its scripts run from the read-only skill folder.
+  source_use: path
+pack:
+  hosts: [claude-code, codex]
+  skills:
+    # Its scripts run in its host's sandbox, and each command its host runs is checked.
+    - {name: ppt-master, path: skills/ppt-master, risk: R1}
+  python: venv
+  brief: brief.md
+entry_points:
+  - id: make-deck
+    summary: >-
+      Makes the deck the task describes with ppt-master's Quick route, checked by its own
+      SVG checker and exported as a native PowerPoint deck.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its project (the slides as SVG, its checks' reports) in the working copy.
+      - {name: change, kind: files}
+      - {name: deck, kind: deck, glob: deck.pptx}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  # On a saved machine it runs on its host agent there, with the same controls
+  # (harness.entries.remote); its display, when it needs one, is an Xvfb of its own there.
+  remote: true
+  gpu: none
+  memory_mb: 4096
+# Delivered by its host's adapter, exactly as the host delivers them.
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs ppt-master's Python scripts on the slides it writes, inside the sandbox; each command is checked before it runs.
+    - No network; its features that need one are left out of its environment.
+tests:
+  offline: [tests/entries/test_ppt_master_pack.py]
+  live: [claude_sub, chatgpt_sub]
+usage:
+  - {entry_point: make-deck, model: claude-code/claude-haiku-5-5, requests: [17, 17], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: a 3-slide deck, 2026-11-15"}
+  - {entry_point: make-deck, model: chatgpt/gpt-6-luna, requests: [20, 20], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

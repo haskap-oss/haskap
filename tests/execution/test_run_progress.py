@@ -188,6 +188,7 @@ def test_activity_reads_as_sentences_in_role_names_with_mechanics_marked(tmp_pat
 def test_progress_decides_nothing():
     progress = {"CheckStarted", "CheckEnded", "check_started", "check_ended", "heartbeat"}
     deciders = [*sorted((ROOT / "harness" / "decide").rglob("*.py")),
+                *sorted((ROOT / "harness" / "checks").rglob("*.py")),
                 ROOT / "harness/github/publish.py", ROOT / "harness/pipeline.py"]
     for path in deciders:
         names = {n.attr if isinstance(n, ast.Attribute) else n.id if isinstance(n, ast.Name)

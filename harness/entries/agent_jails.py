@@ -1,0 +1,274 @@
+# harness/entries/agent_jails.py
+# Purpose: A jail of its own for each agent an orchestrator starts on a run with two
+#   connections (Ralph Orchestrator's reviewers on the Claude plan and the ChatGPT plan; Gas
+#   Town's Codex polecats beside its Claude Code ones), so that neither agent can read the
+#   other's grant or reach the other's way out. The orchestrator's jail holds neither agent's
+#   grant: its "claude" or "codex" on PATH is a relay wrapper (adapters/_shared/host_agents.py,
+#   own_jail) that sends its arguments and working folder over one Unix socket bound into
+#   that jail. Here, outside every jail, each request is checked as the wrapper of an agent
+#   in the same jail would check it (only `claude -p`, `codex exec`, or a version or help
+#   check; an orchestrator's options that would replace a control dropped; Codex only in its
+#   folders), then started by the run's entry broker as a launch of that host entry of its
+#   own: its own adapter's binds and controls, its own connection's grant token, its own way
+#   out (the Claude plan's allow-list route, or the proxy relay of its grant), the run's
+#   risk check and exec record, and the folders it shares with the orchestrator (its working
+#   folder, read-only or writable as the adapter says). Its stdin, stdout and stderr are
+#   relayed, and its exit code returned, so the orchestrator sees the agent it started.
+#   The run's pause, resume and stop reach every agent jail as they reach the orchestrator's.
+# Used by: harness.entries.run (an entry whose LaunchPlan has agent_jails),
+#   tests/entries/test_agent_jails.py.
+#
+# Protocol with the in-jail client (adapters/_shared/injail/agent_client.py), one JSON object
+# per line: it sends {"command", "argv", "cwd"}, then {"op": "stdin", "data"} (base64),
+# {"op": "stdin_eof"} or {"op": "stop"}; it is sent {"event": "refused", "reason"}, or
+# {"event": "started"}, {"event": "out", "fd", "data"} and at the end {"event": "exited",
+# "returncode"}.
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import socket
+import tempfile
+import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+from harness.entries.contract import AgentJail
+
+SOCKET_INSIDE = "/run/haskap-agents.sock"
+# The longest request line accepted from inside.
+MAX_REQUEST = 1 << 20
+_VERSION = ("--version", "-v", "-V", "-h", "--help")
+
+
+# Returns: ``args`` without the options an orchestrator may not pass to ``host``, because
+#   they would replace a control its adapter set (host_agents._OVERRIDES): each valued option
+#   with its value (written apart or as --opt=value), and each option alone.
+def drop_overrides(host: str, args: list[str]) -> list[str]:
+    from adapters._shared.host_agents import _OVERRIDES
+
+    valued, alone = _OVERRIDES[host]
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a in valued:
+            skip = True
+            continue
+        if a in alone or any(a.startswith(v + "=") for v in valued):
+            continue
+        out.append(a)
+    return out
+
+
+# Returns: The agent's command for the orchestrator's ``args`` started in ``cwd``, or the
+#   reason it is refused: for Claude Code only a headless run (-p/--print) with its controls,
+#   for Codex only `codex exec` (or `codex e`) with its controls, and only in one of its
+#   workdirs (its last -C/--cd, else ``cwd``); for either a version or help check alone.
+def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
+    binary = str(spec.binary)
+    name = "claude" if spec.host == "claude-code" else "codex"
+    if args[:1] and args[0] in _VERSION:
+        return [binary, args[0]]
+    if spec.host == "claude-code":
+        if any(a in ("-p", "--print") for a in args):
+            return [binary, *spec.flags, *drop_overrides("claude-code", args)]
+        return (f"claude {args[0] if args else '(interactive)'} is not offered in this "
+                "sandbox: only claude -p")
+    if spec.host == "codex":
+        if args[:1] not in (["exec"], ["e"]):
+            return (f"codex {args[0] if args else '(interactive)'} is not offered in this "
+                    "sandbox: only codex exec")
+        rest = drop_overrides("codex", args[1:])
+        folder, take = cwd, False
+        for a in rest:
+            if take:
+                folder, take = a, False
+            elif a in ("-C", "--cd"):
+                take = True
+            elif a.startswith("--cd="):
+                folder = a[len("--cd="):]
+            elif a.startswith("-C") and len(a) > 2:
+                folder = a[2:].removeprefix("=")
+        folder = os.path.join(cwd, folder)
+        allowed = {os.path.realpath(d) for d in spec.workdirs}
+        if os.path.realpath(folder) not in allowed:
+            said = ", ".join(str(d) for d in spec.workdirs)
+            return (f"{name}: Haskap runs Codex here only in {said}, where it sees only the "
+                    f"skills Haskap offers; not in {folder}")
+        return [binary, "exec", *spec.flags, *rest]
+    return f"no agent {spec.host!r}"
+
+
+# Returns: Whether ``path`` is ``root`` or inside it.
+def _inside(path: str, roots) -> bool:
+    real = os.path.realpath(path)
+    return any(real == os.path.realpath(r) or real.startswith(os.path.realpath(r) + "/")
+               for r in roots)
+
+
+# The launcher of one entry run's agent jails: serves the socket bound into the
+# orchestrator's jail until ``close``. ``specs`` are the agents by command name; ``base`` is
+# each one's launch request beside its plan (entry, way out, sign-in, risk socket, exec
+# record), as harness.entries.run makes it; ``broker_path`` is the run's entry broker;
+# ``emit`` records each agent jail's start and end on the run.
+class Launcher:
+
+    def __init__(self, specs: dict[str, AgentJail], base: dict[str, dict], broker_path: str,
+                 *, parent: Path | None = None, emit: Callable[[dict], None] | None = None
+                 ) -> None:
+        self.specs, self.base, self.broker_path = specs, base, broker_path
+        self.emit = emit or (lambda _e: None)
+        self._dir = tempfile.mkdtemp(prefix="ha-", dir=parent)
+        os.chmod(self._dir, 0o700)
+        self.path = Path(self._dir) / "agents.sock"
+        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._srv.bind(str(self.path))
+        os.chmod(self.path, 0o600)
+        self._srv.listen(16)
+        self._lock = threading.Lock()
+        self._live: set = set()
+        self._paused = False
+        self._closed = threading.Event()
+        self.started = 0
+        threading.Thread(target=self._accept, daemon=True, name="agent-jails").start()
+
+    # Sends ``op`` ("pause", "resume" or "stop") to every agent jail running now.
+    def control(self, op: str) -> None:
+        with self._lock:
+            if op in ("pause", "resume"):
+                self._paused = op == "pause"
+            live = list(self._live)
+        for w in live:
+            w(op)
+
+    # Stops accepting, stops every agent jail still running and removes the socket.
+    def close(self) -> None:
+        self._closed.set()
+        with contextlib.suppress(OSError):
+            self._srv.close()
+        self.control("stop")
+        with contextlib.suppress(OSError):
+            self.path.unlink()
+        with contextlib.suppress(OSError):
+            os.rmdir(self._dir)
+
+    def _accept(self) -> None:
+        while not self._closed.is_set():
+            try:
+                conn, _ = self._srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn: socket.socket) -> None:
+        with conn:
+            inner = conn.makefile("rwb", buffering=0)
+            sending = threading.Lock()
+
+            def tell(obj: dict) -> None:
+                with sending, contextlib.suppress(OSError):
+                    inner.write(json.dumps(obj).encode() + b"\n")
+
+            try:
+                line = inner.readline(MAX_REQUEST)
+                req = json.loads(line or b"{}")
+                command = str(req.get("command") or "")
+                args = [str(a) for a in req.get("argv") or []]
+                cwd = str(req.get("cwd") or "")
+            except (ValueError, AttributeError, OSError):
+                return tell({"event": "refused", "reason": "not a request to start an agent"})
+            spec = self.specs.get(command)
+            if spec is None:
+                return tell({"event": "refused", "reason": f"no agent {command!r} here"})
+            if not os.path.isabs(cwd) or not _inside(cwd, (*spec.ro, *spec.rw)):
+                return tell({"event": "refused",
+                             "reason": f"{command} may not be started in {cwd}"})
+            got = command_for(spec, args, cwd)
+            if isinstance(got, str):
+                return tell({"event": "refused", "reason": got})
+            self._run(spec, got, cwd, inner, tell)
+
+    # Starts ``argv`` of agent ``spec`` in its own jail through the broker and relays it to
+    # the in-jail client until it exits (or the client goes, which stops it).
+    def _run(self, spec: AgentJail, argv: list[str], cwd: str, inner, tell) -> None:
+        launch = {**self.base[spec.command], "op": "launch", "entry": spec.host, "stream": True,
+                  "plan": {"argv": argv, "env": dict(spec.env), "chdir": cwd,
+                           "ro": [str(p) for p in spec.ro], "rw": [str(p) for p in spec.rw],
+                           "hidden": [str(p) for p in spec.hidden],
+                           "sealed": [str(p) for p in spec.sealed]}}
+        try:
+            b = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            b.connect(self.broker_path)
+        except OSError as exc:
+            return tell({"event": "refused", "reason": f"the entry broker is gone ({exc})"})
+        with b:
+            bf = b.makefile("rwb", buffering=0)
+            to_broker = threading.Lock()
+
+            def op(name: str, **more) -> None:
+                with to_broker, contextlib.suppress(OSError):
+                    bf.write(json.dumps({"op": name, **more}).encode() + b"\n")
+
+            bf.write(json.dumps(launch).encode() + b"\n")
+            first = json.loads(bf.readline() or b"{}")
+            if first.get("event") != "started":
+                return tell({"event": "refused",
+                             "reason": str(first.get("reason") or "it was not started")})
+            with self._lock:
+                self._live.add(op)
+                paused = self._paused
+                self.started += 1
+            if paused:
+                op("pause")
+            self.emit({"event": "adapter_control", "control": "agent_jail_started",
+                       "agent": spec.host, "connection": spec.connection})
+            tell({"event": "started"})
+
+            def from_inner() -> None:
+                for line in iter(inner.readline, b""):
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    if msg.get("op") == "stdin":
+                        op("stdin", data=str(msg.get("data") or ""))
+                    elif msg.get("op") in ("stdin_eof", "stop"):
+                        op(msg["op"])
+                # The orchestrator's side went away: its agent may not keep running.
+                op("stop")
+
+            threading.Thread(target=from_inner, daemon=True).start()
+            code = -1
+            try:
+                for line in iter(bf.readline, b""):
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    if msg.get("event") == "out":
+                        tell({"event": "out", "fd": int(msg.get("fd") or 1),
+                              "data": str(msg.get("data") or "")})
+                    elif msg.get("event") == "exited":
+                        code = int(msg.get("returncode", -1))
+                        break
+            finally:
+                with self._lock:
+                    self._live.discard(op)
+            self.emit({"event": "adapter_control", "control": "agent_jail_exited",
+                       "agent": spec.host, "connection": spec.connection, "returncode": code})
+            tell({"event": "exited", "returncode": code})
+
+
+# Yields: A Launcher for ``specs`` (closed at the end, every agent jail stopped).
+@contextlib.contextmanager
+def serve(specs: dict[str, AgentJail], base: dict[str, dict], broker_path: str, *,
+          parent: Path | None = None, emit=None) -> Iterator[Launcher]:
+    launcher = Launcher(specs, base, broker_path, parent=parent, emit=emit)
+    try:
+        yield launcher
+    finally:
+        launcher.close()

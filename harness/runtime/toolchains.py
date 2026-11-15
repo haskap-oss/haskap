@@ -463,6 +463,31 @@ def uv_home_dir(decl: dict | None = None) -> Path:
                  _binary_ok(decl, str(decl.get("binary") or "uv")))
 
 
+# Returns the declaration of Haskap's own FFmpeg for this machine (its aarch64 build there).
+def ffmpeg_decl() -> dict:
+    decl = dict(declared().get("ffmpeg") or {})
+    if machine() == "aarch64" and isinstance(decl.get("aarch64"), dict):
+        decl.update(decl["aarch64"])
+    return decl
+
+
+# Returns the directory of Haskap's own FFmpeg for this machine.
+def ffmpeg_home_dir() -> Path:
+    decl = ffmpeg_decl()
+    return install_root() / f"ffmpeg-{decl.get('version', '')}-{machine()}"
+
+
+# Returns Haskap's own FFmpeg program (for reading video results, run confined) when it is
+#   installed and its marker equals the pinned sha256, else None. Only on Linux.
+def ffmpeg() -> Path | None:
+    decl = ffmpeg_decl()
+    home = ffmpeg_home_dir()
+    binary = home / "ffmpeg"
+    if is_darwin() or not decl.get("version") or not binary.is_file():
+        return None
+    return binary if _marker(home) == decl.get("sha256", "") else None
+
+
 # Returns the pinned uv binary when it is present and its marker equals the pinned sha256, else None.
 def pinned_uv() -> Path | None:
     decl = declared().get("uv") or {}

@@ -1,0 +1,93 @@
+# adapters/scientific_skills_adapter/manifest.yaml
+# Scientific Skills: K-Dense's scientific agent skills (a part of the repository: the
+# skills that work offline), run on a host agent.
+# A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
+# upstream/scientific-skills, are offered read-only to a host agent entry, which does the work under the
+# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+#
+# Imported in part (scripts/upstream_import.py --keep): the 7 skills offered and the licence,
+# 1.7 MB of a 291 MB repository. Not offered: its 100+ database and service skills (they
+# need the network, accounts or keys) and the skills whose tools need scientific Python
+# packages the sandbox does not have.
+schema: 1
+id: scientific-skills
+name: Scientific Skills
+summary: >-
+  Scientific writing, critical thinking, brainstorming, hypotheses, peer review, research
+  evaluation and exploratory data analysis, with the skills' own local checkers.
+outcome: Write, critique and check scientific work
+kind: skill-pack
+upstream:
+  repo: https://github.com/K-Dense-AI/scientific-agent-skills
+  commit: 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE.md]
+  authors: K-Dense Inc.
+source:
+  path: upstream/scientific-skills
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    - {name: scientific-writing, path: skills/scientific-writing, risk: R1}
+    - name: scientific-critical-thinking
+      path: skills/scientific-critical-thinking
+      risk: R0
+      note: >-
+        Its optional figures need an OpenRouter key and the network, which the sandbox does
+        not have.
+    - {name: scientific-brainstorming, path: skills/scientific-brainstorming, risk: R1}
+    - {name: hypothesis-generation, path: skills/hypothesis-generation, risk: R1}
+    - {name: peer-review, path: skills/peer-review, risk: R1}
+    - {name: scholar-evaluation, path: skills/scholar-evaluation, risk: R1}
+    - name: exploratory-data-analysis
+      path: skills/exploratory-data-analysis
+      risk: R1
+      note: >-
+        Only its standard-library checkers run; its optional format libraries are not in the
+        sandbox.
+entry_points:
+  - id: research
+    summary: Writes, critiques or checks scientific work in the working copy, following the pack's skills.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Some skills run the standard-library Python checkers they bundle; each command is checked first.
+tests:
+  offline: [tests/entries/test_skill_packs.py]
+  live: [claude_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: research, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}

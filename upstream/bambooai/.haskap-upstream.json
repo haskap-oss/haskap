@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/pgalko/BambooAI",
+  "commit": "2153bf8bf86d73afc264468aa2e7a329b60f0a70",
+  "tag": "v2.7.4",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "298d8da6b519b05c1f781180205173fc8976bf0a0aafdc7a59586a26859fbdff",
+  "paths": [
+    "LICENSE",
+    "analyst",
+    "bambooai",
+    "delve",
+    "logger_config.py",
+    "pyproject.toml"
+  ]
+}

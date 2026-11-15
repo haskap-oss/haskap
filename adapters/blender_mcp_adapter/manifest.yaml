@@ -1,0 +1,128 @@
+# adapters/blender_mcp_adapter/manifest.yaml
+# Purpose: Blender MCP ("Make 3D models and scenes"): MCP for Blender (formerly blender-mcp,
+#   ahujasid/mcp-for-blender), unmodified at the pinned commit in upstream/blender-mcp, driving a
+#   pinned Blender on the run's virtual display for a host agent.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, adapters/claude_code_adapter/runner.py and
+#   adapters/codex_adapter/runner.py (its MCP server),
+#   tests/entries/test_blender_mcp_adapter.py.
+#
+# MCP for Blender is two pieces: a Blender add-on (addon.py) that opens a socket bridge inside
+# a running Blender, and an MCP server (src/blender_mcp) an agent calls. It is a skill pack
+# (harness.entries.packs) on Claude Code or Codex that gives its host:
+# * Blender 5.2.4 (GPL-2.0-or-later, run unmodified), the project's own Linux build, checked
+#   against its pinned sha256 (Blender's published blender-5.2.4.sha256), as `blender` on PATH;
+# * the MCP server, started by shim/serve.py inside the host's jail: Blender's window opens on
+#   the run's virtual display with the add-on loaded from the pinned source, then the server
+#   runs from the pinned source in its own environment (requirements.lock, exported unchanged
+#   from the project's uv.lock);
+# * a brief (brief.md): what is offline here and where the model, scene and render go.
+#
+# Its only tools the host may call: the scene's state, Python run in Blender (each script
+# checked by Haskap's command check first, and by the project's own safe mode,
+# BLENDER_MCP_SAFE_MODE), and looking at the viewport. Not offered (they need the network or
+# an account): Poly Haven, Sketchfab, Poly Pizza, Hyper3D, Hunyuan3D, Meshy, Tripo, World Labs
+# and its telemetry, which is off (DISABLE_TELEMETRY).
+schema: 1
+id: blender-mcp
+name: Blender MCP
+summary: >-
+  Makes 3D models and scenes in Blender: the agent builds them in a real Blender through MCP
+  for Blender, renders a preview, and hands you the .glb and the .blend file.
+outcome: Make 3D models and scenes
+kind: skill-pack
+upstream:
+  repo: https://github.com/ahujasid/mcp-for-blender
+  # No tags upstream; pyproject.toml says 2.2.9 at this commit.
+  commit: 8f40787fbde8e6d8fe51c5a3553e5635fff40d2b
+  tag: ""
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Siddharth Ahuja and the MCP for Blender contributors
+source:
+  path: upstream/blender-mcp
+install:
+  method: release
+  release:
+    linux-x64:
+      # 385 MB download, 1.2 GB unpacked.
+      url: https://download.blender.org/release/Blender5.2/blender-5.2.4-linux-x64.tar.xz
+      sha256: 2fd14c50987426897ba60237ee996edf2b4151f4b1a72a460ca20be58c1d2d86
+      unpack: tar.xz
+      to: blender
+      strip: 1
+  program: blender/blender
+  # The MCP server's own environment (wheels only, every one by its hash), run from the
+  # pinned source.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+pack:
+  hosts: [claude-code, codex]
+  tools:
+    blender: blender/blender
+  mcp:
+    blender:
+      command: venv/bin/python
+      args: ["-I", "{adapter}/shim/serve.py", "{install}/blender/blender", "{source}"]
+      env:
+        DISABLE_TELEMETRY: "1"
+        BLENDER_MCP_DISABLE_TELEMETRY: "1"
+        BLENDERMCP_NO_UPDATE_CHECK: "1"
+        BLENDER_MCP_SAFE_MODE: "1"
+        BLENDER_HOST: 127.0.0.1
+        BLENDER_PORT: "9876"
+      tools: [get_addon_status, get_scene_info, execute_blender_code, look]
+      code_tools:
+        execute_blender_code: code
+  brief: brief.md
+entry_points:
+  - id: make-3d
+    summary: >-
+      Builds the model or scene the task describes in Blender, renders a preview, and saves
+      it as glTF and as a Blender file.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: model, kind: 3d-model, glob: model.glb}
+      - {name: scene, kind: 3d-model, glob: scene.blend}
+      - {name: preview, kind: image, glob: preview.png}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  # Blender's window, on a virtual display of its own (software OpenGL, or the GPU's when
+  # there is one).
+  needs: [display]
+compute:
+  local: true
+  remote: true
+  gpu: optional
+  memory_mb: 4096
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_blender_mcp_adapter.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs Python inside Blender through MCP for Blender; each script is checked first.
+tests:
+  offline: [tests/entries/test_blender_mcp_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: make-3d, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: one simple model, 2026-11-14"}
+  - {entry_point: make-3d, model: chatgpt/gpt-6-luna, requests: [5, 7], runs: 2,
+     measured: "the proxy's log: one simple model on Codex, 2026-11-14; and the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

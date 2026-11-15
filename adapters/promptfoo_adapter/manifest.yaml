@@ -1,0 +1,122 @@
+# adapters/promptfoo_adapter/manifest.yaml
+# promptfoo: an evaluation tool for prompts and LLM outputs, run unmodified on the pinned
+# Node. "Refine against a rubric": it judges results against your rubric (its llm-rubric
+# assertion, graded by the run's model), or runs your own promptfooconfig.yaml on the run's
+# model. What fails is SARIF, so it can act as a check, the judge of a refine loop.
+schema: 1
+id: promptfoo
+name: promptfoo
+summary: >-
+  Tests prompts and model outputs: it grades results against a rubric with a model, or runs
+  your own test suite of prompts, inputs and assertions, and reports each test that failed
+  and why.
+outcome: Refine against a rubric
+kind: own-client
+upstream:
+  repo: https://github.com/promptfoo/promptfoo
+  commit: 8569e72ed6cf7737082a6042be8d925e40f9739d
+  tag: 0.125.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Ian Webster and the promptfoo contributors
+source:
+  path: upstream/promptfoo
+install:
+  # promptfoo 0.125.1 from the npm registry with its whole dependency tree, exactly as
+  # package-lock.json pins it (made by the pinned npm with `npm install --package-lock-only
+  # --ignore-scripts --omit=optional`): npm ci checks each package against its sha512
+  # integrity and runs no install script. Two Linux x86-64 builds its dependencies take as
+  # optional packages are named in package.json so they are installed: libsql's native
+  # library (@libsql/linux-x64-gnu 0.5.29, its results database) and esbuild's binary
+  # (@esbuild/linux-x64 0.28.2, which tsx loads).
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    # Node 24.21.0, as config/toolchains.yaml pins it: its program and licence only.
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+entry_points:
+  - id: judge
+    summary: Grades each file (at most 20) against the rubric the task gives, with the run's model.
+    argv: [python3, -I, shim/haskap_promptfoo.py]
+    inputs:
+      # The rubric: what a good result is.
+      - {name: task, kind: task}
+      # A folder of files to judge; without it, the text files of its workspace.
+      - {name: files, kind: files, required: false}
+    outputs:
+      - {name: results, kind: data, glob: results.json}
+      - {name: report, kind: report, glob: report.md}
+      # Each file that fails the rubric as a SARIF error, so it can act as a check.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    check: {findings: findings}
+  - id: eval
+    summary: Runs your promptfooconfig.yaml on the run's model (its providers and grader replaced) and reports each failed test.
+    argv: [python3, -I, shim/haskap_promptfoo.py]
+    inputs:
+      - {name: task, kind: task, required: false}
+      # Its config file; without it, the working copy's promptfooconfig.yaml.
+      - {name: config, kind: files, required: false}
+    outputs:
+      - {name: results, kind: data, glob: results.json}
+      - {name: report, kind: report, glob: report.md}
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 3600
+    check: {findings: findings}
+models:
+  # Its OpenAI-compatible provider (Chat Completions at the proxy); its Anthropic one
+  # (Messages at the proxy) for an Anthropic API connection.
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  # Its pinned Node, libsql and esbuild are Linux x86-64 builds, so it runs only there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Its judge runs nothing; a promptfooconfig.yaml may name script assertions or providers
+  # it runs as its own child processes, so every program it starts is checked at the kernel
+  # before it runs, and refused ones fail with "Operation not permitted".
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Its eval runs the scripts a promptfooconfig.yaml names (script assertions, script providers) inside the sandbox; every program they start is checked at the kernel first. Its judge runs none."
+    - Its jail has no network of its own; its model is reached only through Haskap's proxy, and its telemetry, update check, sharing and remote generation are off by its own settings.
+tests:
+  offline: [tests/entries/test_promptfoo_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: judge, model: claude-code/claude-haiku-5-5, requests: [2, 2], runs: 1,
+     measured: "the proxy's log: two pages judged against a rubric (one request each), re-hosted, 2026-11-15"}
+  - {entry_point: judge, model: chatgpt/gpt-6-luna, requests: [2, 2], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

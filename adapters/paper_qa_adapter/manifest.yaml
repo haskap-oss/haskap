@@ -1,0 +1,92 @@
+# adapters/paper_qa_adapter/manifest.yaml
+# PaperQA (PaperQA2): answers a question from the papers it is given, and from the web pages
+# one search through Haskap's search service finds (added as text papers), with citations to
+# the passages its answer rests on.
+schema: 1
+id: paper-qa
+name: PaperQA
+summary: >-
+  FutureHouse's agent for answering questions from scientific papers: it indexes the papers
+  it is given, gathers and scores the passages that bear on the question, and writes an
+  answer that cites them.
+outcome: Answer from my papers
+kind: own-client
+upstream:
+  repo: https://github.com/Future-House/paper-qa
+  commit: 57e89f7223b0960d5ee5ea048c69e3c47e088572
+  tag: v2026.08.12
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: FutureHouse
+source:
+  path: upstream/paper-qa
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Nothing is built: its version comes from git when it is built (setuptools_scm), which
+  # Haskap's installer cannot give it, so the lockfile pins the project's own release
+  # wheels of this commit (paper-qa, paper-qa-pypdf), and the test suite checks they are
+  # upstream/paper-qa byte for byte but for the version file the build writes.
+  source_use: path
+entry_points:
+  - id: answer
+    summary: Answers the question from the papers and the web pages one search finds, citing the passages it used.
+    argv: [python, -m, haskap_pqa_ask]
+    inputs:
+      - {name: task, kind: task}
+      # A folder of papers (PDF, text, Markdown, HTML); without it, the files in its
+      # workspace; with web search, none is needed.
+      - {name: documents, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+      - {name: answer, kind: data, glob: answer.json, required: false}
+    timeout_s: 1800
+models:
+  protocol: litellm
+  env: {key: OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    # On the ChatGPT plan, use a model that follows PaperQA's own agent steps: with GPT-6.1 Sol
+    # it answered from the given document, citing it (live, 2026-11-15); with GPT-6 Luna its
+    # agent answered from the web pages its search found and marked the answer unsure, in
+    # both of 2 live runs (routing and controls held: every request through the proxy).
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  # One search per question through Haskap's search service; the pages found become text
+  # papers (adapters/paper_qa_adapter/shim/haskap_pqa_ask.py).
+  search: haskap
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  # It runs no commands: it reads papers and calls its model, nothing else.
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+tests:
+  offline: [tests/entries/test_paper_qa_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: answer, model: claude-code/claude-haiku-5-5, requests: [13, 16], runs: 2,
+     measured: "the proxy's log: 1 live check and 1 host run, one small paper, 2026-11-14"}
+  - {entry_point: answer, model: chatgpt/gpt-6.1-sol, requests: [19, 19], runs: 1,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}

@@ -44,7 +44,8 @@ pytestmark = [pytest.mark.browser,
 SHOTS = shots_folder("connection-switch-ui")
 SIZES = {"desktop": (1280, 900), "phone": (390, 844)}
 # The GLM card is the GLM Coding Plan alone (the GLM API is no longer supported).
-ROUTES = ["claude-code", "anthropic", "chatgpt", "openai", "openrouter", "kimi-code", "kimi", "glm-coding"]
+ROUTES = ["claude-code", "anthropic", "chatgpt", "openai", "openrouter", "kimi-code", "kimi", "glm-coding",
+          "local"]
 PAIRS = [("claude-code", "anthropic"), ("chatgpt", "openai"), ("kimi-code", "kimi")]
 
 

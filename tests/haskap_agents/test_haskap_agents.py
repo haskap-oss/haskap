@@ -1,0 +1,560 @@
+# tests/haskap_agents/test_haskap_agents.py
+# Purpose: Checks Haskap's two own agents (harness.haskap_agents) offline, with fake host
+#   sessions that call Haskap's MCP tools over the real socket as the plan runtimes do: the
+#   Task Planner asks at most five multiple-choice questions, one per turn, recommended
+#   option first; its task carries kill criteria and numbered assumptions and its plan names
+#   only catalog entries (with credit); a new session gets the conversation as a transcript;
+#   one speaker at a time; the group chat's guests (from the catalog, or a marked
+#   placeholder) run cold on another model family where one is available, cannot change the
+#   task, and only their verdict card reaches the planner; the Designer's workflows are
+#   haskap-host/1 and are checked against the catalog.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_haskap_agents.py.
+
+from __future__ import annotations
+
+import json
+import socket
+
+import pytest
+
+from harness.haskap_agents import conversation, designer, groupchat, hosting, planner
+
+CLAUDE = "claude-code/claude-haiku-5-5"
+CHATGPT = "chatgpt/gpt-6-luna"
+QUESTION = {"question": "Which language?",
+            "options": [{"label": "Python", "detail": "recommended"}, {"label": "Go"}]}
+TASK = {"title": "Fix the login bug", "goal": "Users can log in again",
+        "done_when": ["the login test passes"],
+        "kill_criteria": ["the fix needs a schema change"],
+        "assumptions": ["the bug is in the session code", "tests exist"],
+        "plan": [{"entry": "superpowers", "does": "plan and build the fix"},
+                 {"entry": "gitleaks", "entry_point": "scan", "does": "check for secrets",
+                  "uses": [1]}],
+        "alternatives": [{"summary": "Let mini-swe-agent fix it", "tradeoff": "smaller",
+                          "plan": [{"entry": "mini-swe-agent", "does": "fix it"}]}]}
+
+
+# A host session that follows a script of turns; each turn is a list of steps: ("call",
+# name, arguments) calls a tool over the MCP socket (results kept), ("text", s) ends the
+# turn with s, ("fail", detail) ends it failed, ("names",) keeps the tools listed now,
+# ("result", r) ends it with the broker's result r as given, ("wait",) waits until the
+# turn is cancelled and ends it interrupted. Each turn's keywords are kept in ``calls``.
+class FakeSession:
+    def __init__(self, turns, kw):
+        self.turns = [list(t) for t in turns]
+        self.kw = kw
+        self.texts: list[str] = []
+        self.results: list[dict] = []
+        self.closed = False
+
+    def mcp(self, method: str, params: dict | None = None) -> dict:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.connect(str(self.kw["tools_socket"]))
+            f = c.makefile("rwb")
+            f.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
+                                "params": params or {}}).encode() + b"\n")
+            f.flush()
+            return json.loads(f.readline())["result"]
+
+    def names(self) -> list[str]:
+        return [t["name"] for t in self.mcp("tools/list")["tools"]]
+
+    def turn(self, **kw):
+        import time
+
+        self.texts.append(kw["text"])
+        self.calls = [*getattr(self, "calls", []), kw]
+        for step in self.turns.pop(0) if self.turns else [("text", "")]:
+            if step[0] == "result":
+                return step[1]
+            if step[0] == "wait":
+                for _ in range(300):
+                    if kw["cancelled"]():
+                        return {"status": "interrupted", "failure": None, "requests": 1}
+                    time.sleep(0.01)
+                return {"status": "completed", "text": "not cancelled"}
+            if step[0] == "names":
+                self.listed = self.names()
+            elif step[0] == "call":
+                self.results.append(self.mcp("tools/call", {"name": step[1],
+                                                            "arguments": step[2]}))
+            elif step[0] == "fail":
+                return {"status": "failed", "failure": {"detail": step[1]}}
+            else:
+                return {"status": "completed", "text": step[1],
+                        "usage": {"inputTokens": 10, "outputTokens": 2}}
+        return {"status": "completed", "text": "", "usage": {}}
+
+    def close(self):
+        self.closed = True
+
+
+# Returns: (an opener giving a FakeSession per open, each with the next script, the
+#   sessions made).
+def opener(*scripts):
+    queue = list(scripts)
+    made: list[FakeSession] = []
+
+    def open_(**kw):
+        s = FakeSession(queue.pop(0) if queue else [], kw)
+        made.append(s)
+        return s, {}
+
+    return open_, made
+
+
+def _error(result: dict) -> tuple[bool, str]:
+    return result["isError"], result["content"][0]["text"]
+
+
+# ----------------------------------------------------------------- the Task Planner
+
+def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_path):
+    op, made = opener([[("text", "Hello")]])
+    view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    s = made[0]
+    assert s.kw["provider"] == "claude-code" and s.kw["model"] == "claude-haiku-5-5"
+    assert "# Task Planner" in s.kw["instructions"] and "<!--" not in s.kw["instructions"]
+    assert set(s.names()) == {"list_entries", "read_entry", "ask_question", "propose_task",
+                              "suggest_guest"}
+    assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
+    assert view["host"]["entry"]["entry"] == "claude-code"
+    assert view["host"]["family"] == "anthropic"
+    assert [m["who"] for m in view["messages"]] == ["person", "planner"]
+    assert view["usage"]["turns"] == 1 and view["usage"]["input_tokens"] == 10
+
+
+def test_the_catalog_tools_read_listed_entries_and_where_they_work(tmp_path):
+    op, made = opener([[("call", "list_entries", {}), ("call", "read_entry", {"id": "premortem"}),
+                        ("call", "read_entry", {"id": "nope"}), ("text", "ok")]])
+    planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    rows = json.loads(made[0].results[0]["content"][0]["text"])
+    ids = {r["id"]: r for r in rows}
+    assert "mini-swe-agent" in ids and all(r["works_here"] for r in rows)
+    page = json.loads(made[0].results[1]["content"][0]["text"])
+    assert page["credit"]["licence"] == "MIT" and page["skills"][0]["name"] == "premortem"
+    assert _error(made[0].results[2])[0]
+
+
+def test_one_multiple_choice_question_per_turn_recommended_first(tmp_path):
+    op, made = opener([[("call", "ask_question", QUESTION),
+                        ("call", "ask_question", {**QUESTION, "question": "Again?"}),
+                        ("text", "Which language?")],
+                       ])
+    view = planner.start("Write a CLI", CLAUDE, root=tmp_path, opener=op)
+    assert not made[0].results[0]["isError"]
+    bad, why = _error(made[0].results[1])
+    assert bad and "One question per turn" in why
+    assert view["state"] == "asking"
+    q = view["questions"]
+    assert len(q) == 1 and q[0]["recommended"] == 0 and q[0]["options"][0]["label"] == "Python"
+    assert q[0]["answer"] is None
+
+
+def test_an_answer_continues_the_same_session_and_the_task_is_recorded(tmp_path):
+    op, made = opener([[("call", "ask_question", QUESTION), ("text", "?")],
+                       ])
+    view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    made[0].turns.append([("call", "propose_task", TASK), ("text", "Here is the plan.")])
+    view = planner.answer(view["id"], 0, "keep it small", root=tmp_path, opener=op)
+    assert len(made) == 1                                  # the same session
+    assert made[0].texts[1] == "Answer to question 1: Python (keep it small)"
+    assert view["questions"][0]["answer"] == "Python (keep it small)"
+    assert view["state"] == "proposed"
+    t = view["task"]
+    assert t["version"] == 1 and t["kill_criteria"] == ["the fix needs a schema change"]
+    assert t["assumptions"] == [{"n": 1, "text": "the bug is in the session code"},
+                                {"n": 2, "text": "tests exist"}]
+    assert t["questions"] == [{"question": "Which language?", "answer": "Python (keep it small)"}]
+    plan = view["plan"]
+    assert [(s["n"], s["entry"], s["entry_point"]) for s in plan] == [
+        (1, "superpowers", "plan-and-build"), (2, "gitleaks", "scan")]
+    assert plan[1]["uses"] == [1] and plan[1]["credit"]["licence"] == "MIT"
+    assert all(s["works_here"] for s in plan)   # "yes", or why not on this connection
+    assert view["alternatives"][0]["plan"][0]["entry"] == "mini-swe-agent"
+
+
+def test_at_most_five_questions(tmp_path):
+    ask = [("call", "ask_question", QUESTION), ("text", "?")]
+    op, made = opener([ask])
+    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    for _ in range(5):
+        made[0].turns.append(list(ask))
+        view = planner.answer(view["id"], 0, root=tmp_path, opener=op)
+    assert len(view["questions"]) == 5
+    bad, why = _error(made[0].results[-1])
+    assert bad and "asked 5 questions, the most allowed" in why
+    assert view["state"] == "open" and view["questions"][-1]["answer"] == "Python"
+
+
+def test_a_plan_naming_what_the_catalog_does_not_have_is_refused_and_fixed(tmp_path):
+    wrong = {**TASK, "kill_criteria": [], "plan": [{"entry": "made-up", "does": "x"},
+                                                   {"entry": "gitleaks", "entry_point": "nope",
+                                                    "does": "y"}]}
+    op, made = opener([[("call", "propose_task", wrong), ("call", "propose_task", TASK),
+                        ("text", "fixed")]])
+    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    bad, why = _error(made[0].results[0])
+    assert bad and "kill criterion" in why and "made-up" in why and "'nope'" in why
+    assert not made[0].results[1]["isError"] and view["task"]["version"] == 1
+
+
+def test_a_suggested_guest_is_recorded_for_the_person_to_decide(tmp_path):
+    op, made = opener([[("call", "suggest_guest", {"guest": "critic", "why": "risky"}),
+                        ("call", "suggest_guest", {"guest": "nobody", "why": "?"}),
+                        ("text", "ok")]])
+    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    assert view["suggestions"][0]["guest"] == "critic" and view["guests"] == []
+    assert _error(made[0].results[1])[0]
+
+
+def test_a_new_session_gets_the_conversation_as_a_transcript(tmp_path):
+    op, made = opener([[("call", "propose_task", TASK), ("text", "Proposed.")]],
+                      [[("text", "Still here.")]])
+    view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    planner.close(view["id"], root=tmp_path)
+    view = planner.say(view["id"], "Any change?", root=tmp_path, opener=op)
+    assert len(made) == 2
+    text = made[1].texts[0]
+    assert "[Person] Fix my login bug" in text and "[You] Proposed." in text
+    assert '"title": "Fix the login bug"' in text and text.endswith("Any change?")
+
+
+def test_a_failed_turn_is_said_and_the_next_turn_starts_again(tmp_path):
+    op, made = opener([[("fail", "plan limit")]], [[("text", "back")]])
+    with pytest.raises(conversation.AgentError, match="plan limit"):
+        planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    cid = planner.listing(root=tmp_path)[0]["id"]
+    v = planner.get(cid, root=tmp_path)
+    assert v["messages"][-1]["who"] == "haskap" and not v["live"] and made[0].closed
+    assert planner.say(cid, "again", root=tmp_path, opener=op)["messages"][-1]["text"] == "back"
+
+
+# A plan's usage limit during a turn: the turn is kept as the conversation's stop, in the
+# person's words, with the provider's reset time; a retry while the limit stands sends
+# nothing; once it has passed, the saved text is sent again and answered, the person's
+# message never recorded twice.
+def test_a_plan_limit_is_a_stop_and_its_retry_answers_after_the_reset(tmp_path, monkeypatch):
+    reset = 1_900_000_000.0
+    limit = {"kind": "allowance_exhausted", "detail": "usage limit", "reset_at": reset}
+    op, made = opener([[("result", {"status": "failed", "failure": limit, "requests": 2})]],
+                      [[("call", "ask_question", QUESTION), ("text", "One question.")]])
+    with pytest.raises(conversation.TurnStopped, match="has reached its usage limit"):
+        planner.start("Fix my login bug", CHATGPT, root=tmp_path, opener=op)
+    cid = planner.listing(root=tmp_path)[0]["id"]
+    v = planner.get(cid, root=tmp_path)
+    stop = v["stop"]
+    assert stop["kind"] == "plan_limit" and stop["reset_at"] == reset and stop["sent"]
+    assert stop["error"] == ("The Task Planner could not answer: the ChatGPT plan has reached "
+                             "its usage limit.")
+    assert "Retry this saved message after the limit resets" in stop["recovery"]
+    assert v["messages"][-1] == {**v["messages"][-1], "who": "haskap", "stop": "plan_limit"}
+    assert v["requests"]["used"] == 2 and not v["live"]
+    # Still at the limit: nothing is opened or sent, and the stop says so.
+    monkeypatch.setattr(hosting, "limit_now", lambda ref: {
+        "route": "chatgpt", "route_name": "ChatGPT plan",
+        "limit": {"limited": True, "reset_at": reset, "unknown_reset": False}})
+    with pytest.raises(conversation.TurnStopped):
+        planner.retry(cid, root=tmp_path, opener=op)
+    assert len(made) == 1 and "Nothing was sent" in planner.get(cid, root=tmp_path)["stop"]["recovery"]
+    # The reset passed: the saved text is the new session's whole first message.
+    monkeypatch.setattr(hosting, "limit_now", lambda ref: None)
+    v = planner.retry(cid, root=tmp_path, opener=op)
+    assert len(made) == 2 and made[1].texts == [made[0].texts[0]]
+    assert v["stop"] is None and v["questions"][0]["question"] == "Which language?"
+    assert [m["who"] for m in v["messages"] if m["who"] != "haskap"] == ["person", "planner"]
+    with pytest.raises(conversation.AgentError, match="no stopped turn"):
+        planner.retry(cid, root=tmp_path, opener=op)
+
+
+# A limit with no reset time says so, with Try again, and one recorded before a turn is
+# said without anything sent.
+def test_a_limit_without_a_reset_time_and_one_known_before_the_turn(tmp_path, monkeypatch):
+    op, made = opener([[("result", {"status": "failed", "failure": {
+        "kind": "rate_limit_unknown", "detail": "429", "reset_at": None}})]])
+    with pytest.raises(conversation.TurnStopped):
+        planner.start("x", CHATGPT, root=tmp_path, opener=op)
+    stop = planner.get(planner.listing(root=tmp_path)[0]["id"], root=tmp_path)["stop"]
+    assert stop["unknown_reset"] and "did not say when it resets" in stop["recovery"]
+    assert "Try again" in stop["recovery"]
+    monkeypatch.setattr(hosting, "limit_now", lambda ref: {
+        "route": "kimi-code", "route_name": "Kimi Code",
+        "limit": {"limited": True, "reset_at": None, "unknown_reset": True}})
+    op, made = opener([[("text", "never")]])
+    with pytest.raises(conversation.TurnStopped, match="Kimi Code has reached"):
+        planner.start("y", CHATGPT, root=tmp_path, opener=op)
+    assert made == [], "nothing is opened for a plan at its limit"
+
+
+# Stop: a running turn is interrupted (the session's cancelled), kept as a stop with its
+# message, and retried; a Stop asked for just before a turn starts sends nothing; with no
+# turn running there is nothing to stop.
+def test_stop_interrupts_the_turn_and_keeps_its_message(tmp_path):
+    import threading
+
+    op, made = opener([[("wait",)]], [[("text", "Answered.")]])
+    conv = planner.create("Fix my login bug", CLAUDE, root=tmp_path)
+    assert conversation.request_stop(conv.id) is False
+    errors: list[Exception] = []
+
+    def first():
+        try:
+            planner.first_turn(conv, op)
+        except conversation.AgentError as exc:
+            errors.append(exc)
+
+    t = threading.Thread(target=first)
+    t.start()
+    for _ in range(300):
+        if made:
+            break
+        threading.Event().wait(0.01)
+    assert conversation.request_stop(conv.id) is True
+    t.join(10)
+    assert isinstance(errors[0], conversation.TurnStopped)
+    v = planner.get(conv.id, root=tmp_path)
+    assert v["stop"]["kind"] == "stopped" and "You stopped the Task Planner" in v["stop"]["error"]
+    assert planner.retry(conv.id, root=tmp_path, opener=op)["messages"][-1]["text"] == "Answered."
+    # Asked for before the turn takes the conversation: it stops before sending.
+    assert conversation.request_stop(conv.id, starting=True) is True
+    with pytest.raises(conversation.TurnStopped):
+        planner.say(conv.id, "more", root=tmp_path, opener=op)
+    assert len(made) == 2 and made[1].texts == [made[0].texts[0]]
+    assert planner.get(conv.id, root=tmp_path)["stop"]["sent"] is False
+
+
+# The conversation's model requests: each turn is bounded by what is left of the
+# allowance; at it the turn pauses before sending; Approve the larger budget doubles it
+# and retries the saved text.
+def test_the_request_allowance_pauses_and_the_larger_budget_retries(tmp_path, monkeypatch):
+    from harness.runtime import request_settings
+
+    monkeypatch.setattr(request_settings, "current",
+                        lambda: type("S", (), {"planning": 4})())
+    op, made = opener([[("result", {"status": "completed", "text": "one", "requests": 3})],
+                       ])
+    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    assert view["requests"] == {"used": 3, "limit": 4} and made[0].calls[0]["max_requests"] == 4
+    made[0].turns.append([("result", {"status": "failed", "requests": 1, "failure": {
+        "kind": "request_bound", "code": "haskapRequestBound", "detail": "bound"}})])
+    with pytest.raises(conversation.TurnStopped, match="used 4 of its 4 model requests"):
+        planner.say(view["id"], "more", root=tmp_path, opener=op)
+    assert made[0].calls[1]["max_requests"] == 1
+    with pytest.raises(conversation.TurnStopped, match="paused before sending"):
+        planner.retry(view["id"], root=tmp_path, opener=op)
+    assert len(made) == 1, "nothing sent past the allowance"
+    with pytest.raises(conversation.AgentError, match="not paused"):
+        planner.approve_more(planner.start("z", CLAUDE, root=tmp_path,
+                                           opener=opener([[("text", "ok")]])[0])["id"],
+                             root=tmp_path)
+    op2, made2 = opener([[("text", "Done.")]])
+    v = planner.approve_more(view["id"], root=tmp_path, opener=op2)
+    assert v["requests"]["limit"] == 8 and v["stop"] is None
+    assert made2[0].texts[-1].endswith("more") and made2[0].calls[0]["max_requests"] == 4
+
+
+def test_one_speaker_at_a_time(tmp_path):
+    op, _made = opener([[("text", "hi")]])
+    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    lock = conversation._lock(view["id"])
+    lock.acquire()
+    try:
+        with pytest.raises(conversation.Busy):
+            planner.say(view["id"], "hello", root=tmp_path, opener=op)
+    finally:
+        lock.release()
+
+
+def test_an_api_key_or_openrouter_hosts_through_haskaps_proxy(tmp_path, monkeypatch):
+    from harness.haskap_agents import gateway
+
+    monkeypatch.setattr(gateway, "refusal", lambda route: "")
+    for ref, route in (("anthropic/claude-sonnet-5", "anthropic"),
+                       ("openrouter/some-model", "openrouter")):
+        op, made = opener([[("text", "Hello")]])
+        view = planner.start("x", ref, root=tmp_path, opener=op)
+        kw = made[0].kw
+        assert kw["provider"] == gateway.PROVIDER and kw["route"] == route
+        assert kw["place"] == tmp_path / f"{view['id']}.gateway" and kw["agent"] == "planner"
+        assert view["host"]["billing"] == "api" and view["host"]["entry"]["name"] == "Claude Code"
+
+
+# ----------------------------------------------------------------- the group chat
+
+def _proposed(tmp_path, *more):
+    op, made = opener([[("call", "propose_task", TASK), ("text", "Proposed.")]], *more)
+    view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    return view["id"], op, made
+
+
+def test_a_guest_runs_on_another_model_family_when_one_is_connected(tmp_path):
+    cid, _op, _ = _proposed(tmp_path)
+    view = groupchat.post(cid, "/invite Critic", root=tmp_path, available=[CLAUDE, CHATGPT])
+    g = view["guests"][0]
+    assert g["id"] == "critic" and g["connection"] == CHATGPT and g["cross_family"]
+    assert "another model family" in view["messages"][-1]["text"]
+
+
+def test_with_one_family_only_the_guest_says_it_is_not_independent(tmp_path):
+    cid, _op, _ = _proposed(tmp_path)
+    view = groupchat.invite(cid, "critic", available=[CLAUDE], root=tmp_path)
+    g = view["guests"][0]
+    assert g["connection"] == CLAUDE and not g["cross_family"] and "own family" in g["note"]
+
+
+def test_a_mention_is_a_cold_start_and_only_the_card_reaches_the_planner(tmp_path):
+    verdict = {"verdict": "concerns", "summary": "No rollback.", "points": ["add a rollback"]}
+    cid, op, made = _proposed(
+        tmp_path,
+        [[("names",), ("call", "propose_task", TASK), ("call", "give_verdict", verdict),
+          ("call", "give_verdict", verdict), ("text", "LONG GUEST REPLY")]])
+    groupchat.invite(cid, "Critic", available=[CLAUDE, CHATGPT], root=tmp_path)
+    view = groupchat.post(cid, "@Critic what could kill this?", root=tmp_path, opener=op)
+    guest = made[1]
+    assert guest.kw["provider"] == "openai" and guest.kw["model"] == "gpt-6-luna"
+    assert set(guest.listed) == {"list_entries", "read_entry", "give_verdict"}
+    assert _error(guest.results[0]) == (True, "There is no tool named 'propose_task'.")
+    assert _error(guest.results[2])[0]                    # one verdict only
+    assert "# Premortem" in guest.kw["instructions"]
+    assert "PabloNAX/premortem-skill" in guest.kw["instructions"]
+    seen = guest.texts[0]
+    assert '"title": "Fix the login bug"' in seen and "what could kill this?" in seen
+    assert "Proposed." not in seen and "[Person]" not in seen    # never the conversation
+    assert guest.closed
+    card = view["cards"][0]
+    assert (card["verdict"], card["summary"], card["points"]) == (
+        "concerns", "No rollback.", ["add a rollback"])
+    assert card["cross_family"] and card["task_version"] == 1
+    assert view["task"]["version"] == 1                     # the guest changed nothing
+    made[0].turns.append([("text", "Noted.")])
+    planner.say(cid, "What do you think?", root=tmp_path, opener=op)
+    text = made[0].texts[-1]
+    assert "[Guest verdict] Critic (concerns, on task version 1): No rollback." in text
+    assert "LONG GUEST REPLY" not in text
+
+
+def test_a_placeholder_guest_is_marked(tmp_path):
+    cid, op, made = _proposed(tmp_path, [[("call", "give_verdict", {
+        "verdict": "agree", "summary": "Clear."}), ("text", "ok")]])
+    groupchat.invite(cid, "explainer", available=[CLAUDE], root=tmp_path)
+    roster = {r["id"]: r for r in groupchat.roster(cid, root=tmp_path)}
+    assert roster["explainer"]["placeholder"] and roster["explainer"]["invited"]
+    assert not roster["critic"]["placeholder"] and roster["critic"]["source"]["entry"] == "premortem"
+    view = groupchat.mention(cid, "@Explainer explain step 2", root=tmp_path, opener=op)
+    assert "Placeholder skill written by Haskap" in made[1].kw["instructions"]
+    assert view["cards"][0]["placeholder"] and "placeholder" in view["messages"][-4]["text"]
+
+
+def test_mentions_need_an_invited_guest_and_a_task(tmp_path):
+    op, _ = opener([[("text", "hi")]])
+    cid = planner.start("x", CLAUDE, root=tmp_path, opener=op)["id"]
+    with pytest.raises(conversation.AgentError, match="/invite Critic"):
+        groupchat.post(cid, "@Critic hello", root=tmp_path, opener=op)
+    groupchat.invite(cid, "critic", available=[CLAUDE], root=tmp_path)
+    with pytest.raises(conversation.AgentError, match="no(ne| task)"):
+        groupchat.mention(cid, "@Critic hello", root=tmp_path, opener=op)
+    view = groupchat.post(cid, "/dismiss critic", root=tmp_path)
+    assert view["guests"] == [] and view["messages"][-1]["text"] == "The Critic left."
+    with pytest.raises(conversation.AgentError):
+        groupchat.dismiss(cid, "critic", root=tmp_path)
+
+
+def test_a_guest_that_gives_no_verdict_or_fails_is_said(tmp_path):
+    cid, op, _made = _proposed(tmp_path, [[("text", "I think it's fine")]],
+                               [[("fail", "rate limited")]])
+    groupchat.invite(cid, "critic", available=[CLAUDE], root=tmp_path)
+    v = groupchat.mention(cid, "@critic ok?", root=tmp_path, opener=op)
+    assert v["cards"][0]["verdict"] == "none" and "no verdict" in v["cards"][0]["summary"]
+    v = groupchat.mention(cid, "@critic ok?", root=tmp_path, opener=op)
+    assert v["cards"][1]["failed"] and "rate limited" in v["cards"][1]["summary"]
+
+
+# ----------------------------------------------------------------- the Designer
+
+def test_a_plan_becomes_a_checked_host_workflow():
+    from harness.host import workflow as hw
+
+    cid_task = {"title": "T", "goal": "G", "kill_criteria": ["k"]}
+    plan = [{"n": 1, "entry": "superpowers", "entry_point": "plan-and-build", "does": "build",
+             "uses": []},
+            {"n": 2, "entry": "gitleaks", "entry_point": "scan", "does": "scan", "uses": [1]}]
+    data = designer.plan_to_workflow(cid_task, plan)
+    wf = hw.parse(data)
+    assert data["format"] == "haskap-host/1" and wf.start == "s1-superpowers"
+    assert wf.node("s2-gitleaks").inputs == ["s1-superpowers"]
+    assert {e.to for e in wf.edges_from("approve")} == {"end", "s1-superpowers", "not-done"}
+
+
+def test_the_designer_proposes_a_workflow_checked_against_the_catalog(tmp_path):
+    good = {"format": "haskap-host/1", "name": "Scan", "start": "scan",
+            "nodes": [{"type": "entry", "id": "scan", "entry": "gitleaks",
+                       "entry_point": "scan"},
+                      {"type": "agent", "id": "review", "agent": "codex", "task": "review"}],
+            "edges": [{"from": "scan", "to": "review"}, {"from": "review", "to": "end"}]}
+    bad = json.loads(json.dumps(good))
+    bad["nodes"][0]["entry"] = "made-up"
+    bad["nodes"][1]["agent"] = "gitleaks"
+    loop = json.loads(json.dumps(good))
+    loop["edges"].append({"from": "review", "to": "scan", "when": ["failed"]})
+    op, made = opener([[("call", "propose_workflow", {"workflow": bad}),
+                        ("call", "propose_workflow", {"workflow": loop}),
+                        ("call", "propose_workflow", {"workflow": json.dumps(good),
+                                                      "notes": "simple"}),
+                        ("text", "Done.")]])
+    view = designer.start("Scan my repo for secrets, then review", CLAUDE, root=tmp_path,
+                          opener=op)
+    s = made[0]
+    assert "list_agents" in s.names() and "propose_task" not in s.names()
+    assert "# Designer" in s.kw["instructions"]
+    bad_r, why = _error(s.results[0])
+    assert bad_r and "made-up" in why and "not a host agent" in why
+    assert _error(s.results[1])[0]                         # an unbounded loop
+    assert view["workflow"]["nodes"][0]["entry"] == "gitleaks"
+    assert view["workflow_version"] == 1 and len(view["workflow_sha256"]) == 64
+    assert view["workflow_notes"] == "simple"
+
+
+def test_the_designer_starts_from_a_planners_plan(tmp_path):
+    cid, _op, _ = _proposed(tmp_path)
+    op, made = opener([[("text", "Looks fine.")]])
+    view = designer.start("", CLAUDE, planner=cid, root=tmp_path, opener=op)
+    assert view["source"] == cid and view["workflow"]["format"] == "haskap-host/1"
+    assert "A first workflow made from that plan" in made[0].texts[0]
+    assert designer.listing(root=tmp_path)[0]["id"] == view["id"]
+
+
+def test_connected_plans_are_hosted_on_their_own_route(monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.providers import accounts, availability
+
+    routes = {"claude-code": SimpleNamespace(ok=True), "chatgpt": SimpleNamespace(ok=True),
+              "kimi-code": SimpleNamespace(ok=False)}
+    monkeypatch.setattr(accounts, "routes", lambda *a, **k: routes)
+    monkeypatch.setattr(availability, "connection_status",
+                        lambda r: {"available": r.ok})
+    monkeypatch.setattr(availability, "route_models",
+                        lambda r: {"chatgpt": ["openai/gpt-6-luna"],
+                                   "claude-code": ["claude-code/claude-sonnet-5"]}.get(r, []))
+    assert hosting.connected_refs(CLAUDE) == [CLAUDE, CHATGPT]
+    assert hosting.choose_guest(CLAUDE)["connection"] == CHATGPT
+
+
+# Kimi Code's sessions name the model as its runtime lists it ("kimi-code/..."), and run on
+# its sign-in only: on a membership key Haskap's agents cannot be hosted (today's planner
+# answers there).
+def test_kimi_code_sessions_keep_the_model_prefix_and_need_the_sign_in(monkeypatch):
+    seen: dict = {}
+
+    def op(**kw):
+        seen.update(kw)
+        return object(), {}
+
+    monkeypatch.setattr(hosting, "_kimi_via", lambda: "signin")
+    assert hosting.refusal("kimi-code/kimi-for-coding") == ""
+    hosting.open_session("kimi-code/kimi-for-coding", "x", None, op)
+    assert seen["model"] == "kimi-code/kimi-for-coding"
+    hosting.open_session(CHATGPT, "x", None, op)
+    assert seen["model"] == "gpt-6-luna"
+    monkeypatch.setattr(hosting, "_kimi_via", lambda: "key")
+    assert "membership key" in hosting.refusal("kimi-code/kimi-for-coding")

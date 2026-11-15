@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/The-PR-Agent/pr-agent",
+  "commit": "e673a02076ce09a4726c3d0c3cc85780e59ca52b",
+  "tag": "v0.50.0",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "00076752df827dd55f110cfe02595919ff24f2f91754b74c0c9ec695f80b138f",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "pr_agent",
+    "pyproject.toml",
+    "uv.lock"
+  ]
+}

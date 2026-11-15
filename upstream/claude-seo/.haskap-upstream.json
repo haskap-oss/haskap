@@ -1,0 +1,19 @@
+{
+  "repo": "https://github.com/AgriciDaniel/claude-seo",
+  "commit": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+  "tag": "v2.6.1",
+  "licence": "MIT",
+  "imported": "2026-11-15",
+  "tree_sha256": "56f9eb480f6e6be15861249c5d17579db4e59eda221bb2d93214ad7d7c5125d7",
+  "paths": [
+    "LICENSE",
+    "PRIVACY.md",
+    "README.md",
+    "agents",
+    "data",
+    "requirements.txt",
+    "schema",
+    "scripts",
+    "skills"
+  ]
+}

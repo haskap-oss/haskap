@@ -1,0 +1,427 @@
+# tests/entries/test_browser_relay.py
+# Purpose: The browser relay (harness.runtime.browser_relay, harness.runtime.browser_gate), run
+#   for real: the pinned Chrome Headless Shell in a jail of its own, started by the real
+#   broker for an entry that needs a browser (browser-use's manifest), driven from inside the
+#   entry's own jail by a stand-in CDP client (in place of browser-use's daemon) against a
+#   stand-in website on loopback (the test suite's local-only rule: only loopback is
+#   reachable). Shown: a navigation is checked, counted and recorded (URL, time, status);
+#   a private address is refused, whether asked for (Page.navigate) or reached by the page
+#   itself; the page-visit limit stops the run; a login form stops the run for the person's
+#   approval and is sent only once approved, never when declined; a download lands only in
+#   the run's folder, recorded with its sha256, and is handed on as an output. Also the
+#   rules themselves (public addresses, what counts as a login, a payment or a purchase).
+# Used by: pytest, one file at a time (it starts a browser per test). Skipped where
+#   browser-use is not installed (test mode hides the toolchains folder) or bubblewrap cannot
+#   start a sandbox.
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from harness.entries import broker, browser_approval, install, registry
+from harness.entries import run as entry_run
+from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import browser_gate, browser_relay, proxy, risk_checker
+
+PAGES = {
+    "/": "<html><head><title>Home</title></head><body><h1>Hello stand-in</h1></body></html>",
+    "/second": "<html><body><h1>Second</h1></body></html>",
+    "/third": "<html><body><h1>Third</h1></body></html>",
+    "/login": ("<html><body><form method=post action='/session'><input name=user value=ann>"
+               "<input type=password name=password id=pw><button id=go type=submit>Sign in"
+               "</button></form></body></html>"),
+    "/session": "<html><body><h1>Signed in</h1></body></html>",
+}
+
+
+class Site(BaseHTTPRequestHandler):
+    posts: ClassVar[list[str]] = []
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/file.csv":
+            body, ctype = b"a,b\n1,2\n", "text/csv"
+            extra = [("Content-Disposition", 'attachment; filename="file.csv"')]
+        else:
+            body, ctype, extra = PAGES.get(path, "missing").encode(), "text/html", []
+        self.send_response(200 if path in PAGES or path == "/file.csv" else 404)
+        for k, v in [("Content-Type", ctype), ("Content-Length", str(len(body))), *extra]:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        Site.posts.append(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+        self.path = "/session"
+        self.do_GET()
+
+    def log_message(self, *a):
+        pass
+
+
+# The stand-in CDP client, run in the entry's jail on browser-use's own Python (its pinned
+# websockets): it finds the relay at HASKAP_BROWSER_CDP, opens a tab and runs the steps of its
+# plan, writing what each answered to its outputs folder.
+CLIENT = r'''
+import json, os, sys, time, urllib.request
+from websockets.sync.client import connect
+
+plan, out = json.load(open(sys.argv[1])), sys.argv[2]
+base = os.environ["HASKAP_BROWSER_CDP"]
+ws_url = json.load(urllib.request.urlopen(base + "/json/version"))["webSocketDebuggerUrl"]
+ws = connect(ws_url, max_size=2**28)
+n, said = [0], []
+
+def call(method, params=None, session=None):
+    n[0] += 1
+    msg = {"id": n[0], "method": method, "params": params or {}}
+    if session:
+        msg["sessionId"] = session
+    ws.send(json.dumps(msg))
+    while True:
+        got = json.loads(ws.recv())
+        if got.get("id") == n[0]:
+            return got
+
+tab = call("Target.createTarget", {"url": "about:blank"})["result"]["targetId"]
+s = call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+call("Page.enable", {}, s)
+
+def value(expr):
+    got = call("Runtime.evaluate", {"expression": expr, "returnByValue": True}, s)
+    return ((got.get("result") or {}).get("result") or {}).get("value")
+
+for step in plan:
+    if step[0] == "goto":
+        got = call("Page.navigate", {"url": step[1]}, s)
+        time.sleep(0.5)
+        said.append({"goto": step[1], "error": (got.get("error") or {}).get("message", ""),
+                     "errorText": (got.get("result") or {}).get("errorText", ""),
+                     "h1": value("(document.querySelector('h1') || {}).textContent || ''")})
+    elif step[0] == "js":
+        said.append({"js": step[1], "value": value(step[1])})
+    elif step[0] == "wait_for":
+        # Polls by count, not by clock: time the run is held for an approval does not count.
+        seen = None
+        for _ in range(int(step[2])):
+            seen = value(step[1])
+            if seen:
+                break
+            time.sleep(0.25)
+        said.append({"wait_for": step[1], "value": seen})
+    elif step[0] == "cdp":
+        got = call(step[1], step[2])
+        said.append({"cdp": step[1], "error": (got.get("error") or {}).get("message", "")})
+    elif step[0] == "download_to":
+        got = call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": step[1]})
+        said.append({"download_to": step[1], "error": (got.get("error") or {}).get("message", "")})
+    json.dump(said, open(out, "w"))
+'''
+
+
+class StandInClient:
+    # A Runner (harness.entries.contract) that starts the stand-in client in browser-use's
+    # jail, on its pinned Python, over ``steps``.
+    def __init__(self, folder: Path, steps: list) -> None:
+        self.folder, self.steps = folder, steps
+
+    def prepare(self, ctx):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / "client.py").write_text(CLIENT)
+        (self.folder / "plan.json").write_text(json.dumps(self.steps))
+        interpreter = install.interpreter_root(ctx.install_dir)
+        return LaunchPlan(argv=(str(ctx.install_dir / "venv" / "bin" / "python"), "-I",
+                                str(self.folder / "client.py"), str(self.folder / "plan.json"),
+                                str(ctx.outputs_dir / "said.json")),
+                          env={"HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch)},
+                          chdir=ctx.scratch,
+                          ro=(self.folder, ctx.install_dir,
+                              *((interpreter,) if interpreter else ())),
+                          rw=(ctx.outputs_dir, ctx.scratch))
+
+    def interpret(self, ctx, returncode, outputs, problems):
+        return Outcome(status="completed" if returncode == 0 else "failed", outputs=outputs,
+                       problems=problems, detail=f"exit {returncode}")
+
+
+class Checker:
+    # The run's safety check: allows everything (the programs the exec check escalates).
+    def __init__(self, run_dir):
+        self.run_dir = run_dir
+
+    async def check(self, action, **kw):
+        return risk_checker.Decision(True, "fine")
+
+
+def _ready() -> bool:
+    from tests.entries.test_run_entry import _bwrap_works
+
+    e = registry.entries().get("browser-use")
+    return e is not None and install.installed(e) is not None and _bwrap_works()
+
+
+needs_browser = pytest.mark.skipif(not _ready(), reason="browser-use is not installed here, or "
+                                                        "bubblewrap cannot start a sandbox")
+
+
+@pytest.fixture
+def site():
+    Site.posts = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+# Runs the stand-in client over ``steps`` as browser-use's entry run, through the real broker,
+# with a page-visit limit of ``pages``; ``during`` is called (with the run's folder) while it
+# runs. Returns: (the outcome, what the client said, the browser record, the events).
+def _run(tmp_path: Path, steps: list, pages: int = 20, during=None, machine: str = ""):
+    from harness.entries import remote
+
+    ptmp = Path(tempfile.mkdtemp(prefix="hxbr-", dir="/tmp"))
+    # A saved machine "m1" that is this computer, through the local transport (its tunnels
+    # made by relays), with a short folder for its sockets' paths.
+    rroot = Path(tempfile.mkdtemp(prefix="hxbm-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path],
+                      machines=lambda mid: remote.LocalTransport(),
+                      remote_root=str(rroot)).start()
+    record = tmp_path / "record"
+    record.mkdir(exist_ok=True)
+    state = proxy.ProxyState({}, generations={})
+    state.page_limit = pages
+    events: list[dict] = []
+    box: dict = {}
+
+    def go():
+        box["outcome"] = entry_run.run_entry(
+            "browser-use", "browse", proxy_state=state, proxy_port=9, provider="openai",
+            workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={"task": tmp_path / "task.md"},
+            connection="api_key", model="openai/gpt-x", checker=Checker(record),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
+            runner=StandInClient(tmp_path / "client", steps), on_event=events.append,
+            machine=machine)
+
+    (tmp_path / "ws").mkdir(exist_ok=True)
+    (tmp_path / "task.md").write_text("stand-in\n")
+    t = threading.Thread(target=go, daemon=True)
+    try:
+        t.start()
+        if during is not None:
+            during(record, events)
+        t.join(timeout=240)
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+        shutil.rmtree(rroot, ignore_errors=True)
+    assert not t.is_alive(), "the run did not end"
+    said_path = tmp_path / "out" / "said.json"
+    said = json.loads(said_path.read_text()) if said_path.is_file() else []
+    return box["outcome"], said, browser_relay.rows(record / browser_relay.RECORD), events
+
+
+@needs_browser
+def test_a_navigation_is_checked_counted_and_recorded(tmp_path, site):
+    outcome, said, rows, _ = _run(tmp_path, [["goto", site + "/"], ["goto", site + "/second"]])
+    assert outcome.status == "completed", outcome
+    assert [s["h1"] for s in said] == ["Hello stand-in", "Second"]
+    opened = [r for r in rows if r["kind"] == "page" and r["status"] == "opened"]
+    assert [(r["url"], r["n"], r["limit"]) for r in opened] == [
+        (site + "/", 1, 20), (site + "/second", 2, 20)]
+    answered = [r for r in rows if r["kind"] == "page" and r["status"] == "answered"]
+    assert [r["http_status"] for r in answered] == [200, 200]
+    assert all(r["ts"] and r["entry_id"] == "browser-use" for r in rows)
+    # The run's next entry is given only what is left of the run's limit.
+    assert browser_relay.pages_visited(tmp_path / "record") == 2
+
+
+@needs_browser
+def test_on_a_saved_machine_the_jail_there_reaches_the_relay_here(tmp_path, site,
+                                                                   monkeypatch):
+    # The browser and its relay stay on this computer; the entry's jail on the machine reaches
+    # them through the tunnel home, with the same checks, count and record.
+    from harness.entries import remote
+
+    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    outcome, said, rows, events = _run(tmp_path, [["goto", site + "/"],
+                                                  ["goto", "http://10.0.0.1/"]],
+                                       machine="m1")
+    assert outcome.status == "completed", outcome
+    assert any(e.get("event") == "adapter_started" and e.get("machine") == "m1" for e in events)
+    assert said[0]["h1"] == "Hello stand-in" and "Haskap refused" in said[1]["error"]
+    assert [(r["url"], r["n"]) for r in rows if r["status"] == "opened"] == [(site + "/", 1)]
+
+
+@needs_browser
+def test_a_private_address_is_refused_asked_for_or_reached_by_the_page(tmp_path, site):
+    outcome, said, rows, _ = _run(tmp_path, [
+        ["goto", "http://10.0.0.1/"], ["goto", site + "/"],
+        ["js", "location.href = 'http://192.168.0.1/'; 'sent'"],
+        ["wait_for", "document.readyState === 'complete' && location.href", 8],
+        ["goto", "file:///etc/hostname"],
+        ["cdp", "Fetch.enable", {}],
+        ["cdp", "Target.createBrowserContext", {"proxyServer": "direct://"}],
+        ["cdp", "Security.setIgnoreCertificateErrors", {"ignore": True}]])
+    assert outcome.status == "completed", outcome
+    assert "Haskap refused Page.navigate" in said[0]["error"]
+    assert said[1]["h1"] == "Hello stand-in"
+    assert "Haskap refused Page.navigate" in said[4]["error"]
+    # Nothing that would reach past the relay's own checks is sent.
+    assert all("Haskap refused" in x["error"] for x in said[5:8]), said[5:8]
+    refused = [r for r in rows if r["status"] == "refused"]
+    assert any(r["kind"] == "command" and "10.0.0.1" in r["why"] for r in refused), refused
+    # The page's own navigation never left: refused before it was sent, and recorded.
+    assert any(r["kind"] == "page" and r["url"].startswith("http://192.168.0.1")
+               for r in refused), refused
+    assert any(r["kind"] == "command" and "only http and https" in r["why"] for r in refused)
+    assert [r["url"] for r in rows if r["status"] == "opened"] == [site + "/"]
+
+
+@needs_browser
+def test_the_page_limit_stops_the_run(tmp_path, site):
+    outcome, _said, rows, events = _run(tmp_path, [
+        ["goto", site + "/"], ["goto", site + "/second"], ["goto", site + "/third"],
+        ["goto", site + "/"]], pages=2)
+    assert outcome.status == "stopped", outcome
+    assert "page-visit limit is reached (2 of 2)" in outcome.detail
+    assert [r["url"] for r in rows if r["status"] == "opened"] == [site + "/", site + "/second"]
+    refused = [r for r in rows if r["kind"] == "page" and r["status"] == "refused"]
+    assert refused and refused[0]["url"] == site + "/third"
+    assert any(e.get("control") == "browser_limit" for e in events)
+
+
+# Waits until the run asks for an approval, checks the entry is held, and answers it.
+def _answer(decision: str, seen: dict):
+    def during(record: Path, events: list) -> None:
+        for _ in range(400):
+            waiting = browser_approval.pending(record)
+            if waiting is not None:
+                break
+            time.sleep(0.1)
+        assert waiting is not None, "no approval was asked for"
+        time.sleep(1.0)
+        seen["waiting"] = waiting
+        seen["posts_before"] = list(Site.posts)
+        seen["held"] = [e.get("control") for e in events if e.get("event") == "adapter_control"]
+        browser_approval.answer(record, waiting["id"], decision)
+
+    return during
+
+
+@needs_browser
+@pytest.mark.parametrize("decision", ["approve", "decline"])
+def test_a_login_form_stops_the_run_for_approval(tmp_path, site, decision):
+    seen: dict = {}
+    outcome, said, rows, events = _run(tmp_path, [
+        ["goto", site + "/login"],
+        ["js", ("document.getElementById('pw').value = 'secret'; "
+                "document.getElementById('go').click(); 'clicked'")],
+        ["wait_for", "location.pathname === '/session' && document.body.innerText", 40],
+        ["js", "document.body.innerText"]], during=_answer(decision, seen))
+    assert outcome.status == "completed", outcome
+    # Asked before anything was sent, with the entry held (its way out and its processes).
+    assert seen["waiting"]["action"] == "login" and seen["waiting"]["url"] == site + "/login"
+    assert seen["posts_before"] == []
+    assert seen["held"][:2] == ["browser_approval", "pause"]
+    asked = [r for r in rows if r["kind"] == "approval"]
+    assert [r["status"] for r in asked] == ["asked", "approved" if decision == "approve"
+                                            else "declined"]
+    controls = [e.get("control") for e in events if e.get("event") == "adapter_control"]
+    assert "browser_answer" in controls and controls.index("resume") > controls.index(
+        "browser_answer")
+    if decision == "approve":
+        assert said[2]["value"] == "Signed in"
+        assert len(Site.posts) == 1 and "password=secret" in Site.posts[0]
+    else:
+        assert not said[2]["value"]
+        assert Site.posts == []
+        assert "did not approve this login" in said[3]["value"]
+
+
+@needs_browser
+def test_a_download_lands_only_in_the_runs_folder_and_is_handed_on(tmp_path, site):
+    outcome, _said, rows, _ = _run(tmp_path, [
+        ["download_to", "/tmp"], ["goto", site + "/"],
+        ["js", f"location.href = '{site}/file.csv'; 'asked'"],
+        ["wait_for", "false", 12]])
+    assert outcome.status == "completed", outcome
+    done = [r for r in rows if r["kind"] == "download" and r["status"] == "completed"]
+    assert len(done) == 1 and done[0]["bytes"] == 8 and len(done[0]["sha256"]) == 64
+    assert Path(done[0]["path"]).parent.parent.name == "browser-downloads"
+    got = tmp_path / "out" / "downloads" / "file.csv"
+    assert got.read_text() == "a,b\n1,2\n"
+    assert [o.name for o in outcome.outputs] == ["downloads"]
+    # The run's safety check knows it was downloaded this run, where it is now.
+    assert str(got) in {d["path"] for d in browser_relay.downloads_of(tmp_path / "record")}
+
+
+def test_the_rules_are_the_fetchs_public_address_rules():
+    for url in ("http://10.0.0.1/", "http://127.0.0.1/", "http://169.254.169.254/latest",
+                "http://[::ffff:10.0.0.1]/", "http://[fd00::1]/", "http://100.64.0.1/"):
+        assert browser_relay.url_refusal(url, local=False), url
+    assert "only http and https" in browser_relay.url_refusal("file:///etc/passwd", local=False)
+    assert "user name or password" in browser_relay.url_refusal("http://a:b@1.1.1.1/",
+                                                               local=False)
+    assert browser_relay.url_refusal("https://1.1.1.1/", local=False) == ""
+    assert "port 8080" in browser_relay.url_refusal("http://1.1.1.1:8080/", local=False)
+    assert browser_relay.navigation_refusal("about:blank", local=False) == ""
+    # The way out refuses the same, by address, whatever the browser asks for.
+    assert browser_gate.vetted("10.0.0.1", 443, local=False)[1]
+    assert browser_gate.vetted("1.1.1.1", 443, local=False)[1] == ""
+    assert "loopback stand-in" in browser_gate.vetted("1.1.1.1", 443, local=True)[1]
+
+
+def test_what_counts_as_a_login_a_payment_or_a_purchase():
+    s = browser_relay.sensitive_request
+    assert s("POST", "https://a.example/session", "user=ann&password=secret") == "login"
+    assert s("POST", "https://a.example/api", '{"user": "ann", "passwd": "x"}') == "login"
+    assert s("POST", "https://a.example/api", "user=ann&password=") == ""
+    assert s("POST", "https://a.example/pay", '{"card_number": "4242"}') == "payment"
+    assert s("POST", "https://shop.example/checkout", "") == "purchase"
+    assert s("POST", "https://shop.example/cart/add", "id=3") == ""
+    assert s("GET", "https://a.example/login?password=x", "") == ""
+
+
+def test_the_run_page_shows_the_pages_and_asks_for_the_approval(tmp_path, monkeypatch):
+    from harness.ui import host_runs
+
+    rec = browser_relay.Record(tmp_path / browser_relay.RECORD, entry_id="browser-use",
+                               launch="L1")
+    rec.add({"kind": "page", "status": "opened", "url": "https://a.example/", "request": "r1",
+             "n": 1, "limit": 20})
+    rec.add({"kind": "page", "status": "answered", "url": "https://a.example/", "request": "r1",
+             "http_status": 200})
+    rec.add({"kind": "page", "status": "refused", "url": "http://10.0.0.1/",
+             "why": "10.0.0.1, a private address"})
+    shown = host_runs.browser_of(tmp_path)
+    assert [(r["kind"], r["status"], r["http_status"]) for r in shown] == [
+        ("page", "opened", 200), ("page", "refused", 0)]
+    assert host_runs.browser_approval_of(tmp_path) is None
+    asked = browser_approval.ask(tmp_path, {"id": "b1-x", "action": "purchase",
+                                            "url": "https://shop.example/cart",
+                                            "what": "Place order"}, "browser-use")
+    got = host_runs.browser_approval_of(tmp_path)
+    assert got["id"] == "b1-x" and "a purchase on https://shop.example/cart" in got["question"]
+    # Only the person's answer to the approval waiting is taken; nothing else answers it.
+    with pytest.raises(ValueError):
+        browser_approval.answer(tmp_path, "b2-other", "approve")
+    with pytest.raises(ValueError):
+        browser_approval.answer(tmp_path, "b1-x", "maybe")
+    assert browser_approval.take(tmp_path, asked["id"]) is None
+    monkeypatch.setattr(host_runs, "view", lambda state, rid: (200, {"browser_approval": got}))
+    monkeypatch.setattr(host_runs, "root_of", lambda state: tmp_path.parent)
+    code, said = host_runs.approve_action(None, tmp_path.name, {"id": "b1-x",
+                                                                "decision": "decline"})
+    assert code == 200 and said["ok"]
+    assert browser_approval.take(tmp_path, "b1-x")["decision"] == "decline"
+    assert browser_approval.pending(tmp_path) is None

@@ -202,7 +202,8 @@ def test_billing_is_said_directly_and_the_demo_says_it_is_simulated(journey, tmp
         journey["state"].demo = ""
     assert real.startswith("Haskap runs on ") and ". Billed through " in real and " API. " in real, real
     assert "API spending limit for this conversation: $" in real and "may spend" not in real, real
-    assert demo.endswith("Simulated: nothing is billed.") and "Billed through" not in demo, demo
+    # The billing sentence says it is simulated; the Task Planner's line may follow it.
+    assert "Simulated: nothing is billed." in demo and "Billed through" not in demo, demo
 
 
 # The ui fixture with a default workflow saved for its run, whose reviewer verdicts

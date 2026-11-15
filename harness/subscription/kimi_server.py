@@ -350,29 +350,15 @@ def jail_argv(argv: list[str], *, ro: list[Path], home: Path, workdir: Path,
 
         return kimi_macos.jail_argv(argv, ro=ro, home=home, workdir=workdir, sockets=sockets,
                                     listener=listener, network=network)
-    bwrap = shutil.which("bwrap")
-    if not bwrap:
-        raise ServerError("unavailable", "Bubblewrap (bwrap) is not installed, so the Kimi Code "
-                                         "CLI cannot be kept in a sandbox of its own.")
-    user_home = Path(os.path.expanduser("~"))
-    # The host's system places only (harness.runtime.host_view): not all of
-    # /etc, nor anything else of the host.
-    from harness.runtime import host_view
+    from harness.runtime import jail
 
-    cmd = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc",
-           "--unshare-uts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run",
-           *host_view.runtime_args()]
-    cmd += ["--tmpfs", str(user_home)]
-    for p in ro:
-        cmd += ["--ro-bind", str(p), str(p)]
     root = kimi_code_home()
-    cmd += ["--bind", str(root), str(root), "--setenv", "HOME", str(home)]
-    for sock in sockets:
-        cmd += ["--bind", str(sock), str(sock)]
-    # Checked as the sandbox it must be, or refused (confine_check.jailed).
-    from harness.runtime.confine_check import jailed
-
-    return jailed([*cmd, "--chdir", str(workdir), "--", *argv])
+    mounts = [*(jail.ro(p) for p in ro), jail.rw(root), jail.setenv("HOME", home),
+              *(jail.rw(sock) for sock in sockets)]
+    return jail.argv(jail.JailSpec(chdir=Path(workdir), mounts=tuple(mounts)), argv,
+                     missing=ServerError("unavailable", "Bubblewrap (bwrap) is not installed, "
+                                                        "so the Kimi Code CLI cannot be kept in a "
+                                                        "sandbox of its own."))
 
 
 # The command that runs the CLI (or its stand-in) with ``args``, and the paths it needs

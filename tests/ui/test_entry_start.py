@@ -1,0 +1,290 @@
+# tests/ui/test_entry_start.py
+# Purpose: Checks starting a catalog entry from its page and that run's page, on the real UI
+#   server signed in as the owner (harness.ui.host_runs): the start form offers what the entry
+#   can work on, the connections it works on and where it can start; a start writes a valid
+#   one-step host workflow (the entry, Haskap's checks, the person's decision), copies attached
+#   documents into a repository of their own and starts `harness host run` with them; refusals
+#   start nothing; a run's page reads its state and events from its folder, and the decision,
+#   pause, resume and stop each do what `harness host` does, only when the run is in a state
+#   for it; its results are served like a run's, and nothing outside the host runs folder is.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from harness.host import workflow as hw
+from harness.ui import host_runs
+from tests.ui.test_catalog_and_results import call, raw, ui  # noqa: F401 - the fixture
+
+GPT = "gpt-researcher"
+LEAKS = "gitleaks"
+CONNS = [{"ref": "anthropic/claude-haiku-4-5", "route": "anthropic", "route_name": "Anthropic",
+          "model": "claude-haiku-4-5", "connection": "api_key", "connection_name": "API key",
+          "works": True, "why": ""},
+         {"ref": "glm-coding/glm-5", "route": "glm-coding", "route_name": "GLM", "model": "glm-5",
+          "connection": "glm_sub", "connection_name": "GLM Coding Plan", "works": False,
+          "why": "not this one"}]
+
+
+# A process stand-in: what host_spawn returned (never a real process).
+class _Proc:
+    pid = 999999
+
+    def __init__(self, argv):
+        self.argv = argv
+
+    def poll(self):
+        return 0
+
+
+# The server's state with entries installed, connections and a project, and a host_spawn that
+# records each argv instead of starting it. Returns: (state, the argvs started).
+@pytest.fixture
+def ready(ui, monkeypatch, tmp_path):  # noqa: F811 - the fixture
+    from harness.entries import install
+    from harness.runtime import child_reaper
+
+    state = ui["state"]
+    state.host_runs_root = tmp_path / "host-runs"
+    started: list[list[str]] = []
+    state.host_spawn = lambda argv, **kw: (started.append(list(argv)), _Proc(argv))[1]
+    monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
+    monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
+    monkeypatch.setattr(host_runs, "connections_for", lambda m: [dict(c) for c in CONNS])
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(host_runs, "_project", lambda st: {"path": str(project), "name": "project"})
+    host_runs._REQUESTS.clear()
+    host_runs._PROCS.clear()
+    return state, started
+
+
+# Returns: The value after flag in argv.
+def _arg(argv: list[str], flag: str) -> str:
+    return argv[argv.index(flag) + 1]
+
+
+# The start form says what each entry can work on, offers only connections it works on as such,
+# and lets a run start on This PC only; a not-installed entry says how to install it.
+def test_the_start_form_offers_what_the_entry_can_use(ui, ready, monkeypatch):  # noqa: F811
+    assert call(ui, "GET", f"/api/catalog/{GPT}/start", session=False)[0] == 401
+    status, form = call(ui, "GET", f"/api/catalog/{GPT}/start")
+    assert status == 200 and form["needs_model"] and not form["blockers"]
+    point = form["entry_points"][0]
+    assert point["task"] == "required" and point["documents"] == "documents"
+    assert [o["id"] for o in point["works_on"]] == ["documents", "project", "nothing"]
+    assert [c["works"] for c in form["connections"]] == [True, False]
+    assert [c["startable"] for c in form["compute"]] == [True] + [False] * (len(form["compute"]) - 1)
+    status, leaks = call(ui, "GET", f"/api/catalog/{LEAKS}/start")
+    assert not leaks["needs_model"] and leaks["connections"] == []
+    assert leaks["entry_points"][0]["task"] == "none"
+    assert [o["id"] for o in leaks["entry_points"][0]["works_on"]] == ["project", "nothing"]
+    from harness.entries import install
+
+    monkeypatch.setattr(install, "installed", lambda entry: None)
+    status, form = call(ui, "GET", f"/api/catalog/{LEAKS}/start")
+    assert form["blockers"] and "harness entries install gitleaks" in form["blockers"][0]
+    assert call(ui, "POST", f"/api/catalog/{LEAKS}/start", {"works_on": "project"})[0] == 409
+    assert call(ui, "GET", "/api/catalog/no-such-entry/start")[0] == 404
+
+
+# A start writes the one-step workflow the host accepts and starts `harness host run` with the
+# chosen model, limit, run id and project; the same request again starts nothing new.
+def test_starting_a_scanner_on_the_project(ui, ready):  # noqa: F811
+    state, started = ready
+    body = {"works_on": "project", "compute": "local", "max_usd": "2", "request_id": "r-1"}
+    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start", body)
+    assert status == 202, out
+    rid = out["run_id"]
+    assert call(ui, "POST", f"/api/catalog/{LEAKS}/start", body) == (202, {"run_id": rid,
+                                                                           "repeated": True})
+    assert len(started) == 1
+    argv = started[0]
+    assert argv[argv.index("harness.cli") + 1:argv.index("harness.cli") + 3] == ["host", "run"]
+    assert _arg(argv, "--run-id") == rid and _arg(argv, "--max-usd") == "2"
+    assert _arg(argv, "--model") == host_runs.NO_MODEL
+    assert _arg(argv, "--repo").endswith("project")
+    assert _arg(argv, "--runs-root") == str(state.host_runs_root)
+    wf = hw.load(Path(argv[argv.index("run") + 1]))
+    assert [n.type for n in wf.nodes][:3] == ["entry", "check", "person"]
+    run = wf.node("run")
+    assert run.entry == LEAKS and run.workspace == "shared" and wf.node("check").kinds == []
+    # Asking for changes runs it again with the note, at most a bound number of times.
+    back = [e for e in wf.edges_from("approve") if e.to == "run"]
+    assert back and back[0].when == ["revise"] and back[0].max == host_runs.REVISIONS
+    assert run.inputs == ["approve"]
+    # Before the host has made the folder, the page says it is starting or did not start.
+    status, v = call(ui, "GET", f"/api/entry-runs/{rid}")
+    assert status == 200 and v["state"] == "not_started" and v["entry"]["id"] == LEAKS
+
+
+# Documents are uploaded as attachments and copied, each by its name, into a folder of their own
+# that the host makes the run's copy of; refusals (no task, a connection it does not work on, a
+# saved machine, no documents, a document still being read, a bad limit) start nothing.
+def test_starting_research_on_attached_documents(ui, ready):  # noqa: F811
+    import base64
+
+    _state, started = ready
+    status, att = call(ui, "POST", "/api/attachments",
+                       {"name": "notes.md", "data": base64.b64encode(b"# Notes\nfacts").decode()})
+    assert status == 202, att
+    for _ in range(200):
+        if call(ui, "GET", f"/api/attachments/{att['id']}")[1].get("state") != "processing":
+            break
+        time.sleep(0.05)
+    base = {"task": "What do the notes say?", "works_on": "documents", "documents": [att["id"]],
+            "model": "anthropic/claude-haiku-4-5", "compute": "local"}
+    for change, why in (({"task": ""}, "Say what you want"),
+                        ({"model": "glm-coding/glm-5"}, "does not work on"),
+                        ({"model": "other/x"}, "Choose one of your connections"),
+                        ({"compute": "gpu-host"}, "not built yet"),
+                        ({"documents": []}, "Attach at least one"),
+                        ({"documents": ["att-0000000000000000"]}, "could not be found"),
+                        ({"max_usd": "-1"}, "spending limit"),
+                        ({"works_on": "nothing"}, "only given when")):
+        status, out = call(ui, "POST", f"/api/catalog/{GPT}/start", {**base, **change})
+        assert status in (400, 422) and why in out["error"], (change, out)
+    assert started == []
+    status, out = call(ui, "POST", f"/api/catalog/{GPT}/start", base)
+    assert status == 202, out
+    argv = started[-1]
+    docs = Path(_arg(argv, "--repo"))
+    assert (docs / att["id"] / "notes.md").read_bytes() == b"# Notes\nfacts"
+    assert call(ui, "GET", f"/api/entry-runs/{_arg(argv, '--run-id')}")[1]["state"] == "not_started"
+    assert _arg(argv, "--model") == "anthropic/claude-haiku-4-5"
+    wf = hw.load(Path(argv[argv.index("run") + 1]))
+    assert wf.node("run").task == "What do the notes say?"
+
+
+# Writes a host run folder as the host leaves it waiting for the person, with a report result.
+# Returns: the run's folder.
+def _waiting(root: Path, rid: str, entry: str = LEAKS) -> Path:
+    import hashlib
+
+    d = root / rid
+    out = d / "host" / "nodes" / "run-1" / "outputs"
+    out.mkdir(parents=True)
+    (out / "report.md").write_text("# Report\nAll good.")
+    sha = hashlib.sha256((out / "report.md").read_bytes()).hexdigest()
+    wf = host_runs.workflow_of(_manifest(entry), _manifest(entry).entry_points[0], "Look",
+                               shared=False, model="")
+    (d / "host" / "workflow.json").write_text(json.dumps(wf))
+    (d / "host" / "run.json").write_text(json.dumps({"run_id": rid, "model": "a/b",
+                                                     "max_usd": 2, "started": "2026-11-14T10:00:00+00:00"}))
+    (d / "host" / "status.json").write_text(json.dumps({
+        "status": "waiting", "reason": "person", "node": "approve", "question": "Keep it?",
+        "approval_mode": {"mode": "ask", "mode_name": "Ask every time", "why": "You decide."}}))
+    rows = [{"ts": "2026-11-14T10:00:00Z", "event": "host_started", "resumed": False},
+            {"ts": "2026-11-14T10:00:01Z", "event": "adapter_started", "entry_id": entry,
+             "model": "a/b", "connection": "api_key"},
+            {"ts": "2026-11-14T10:00:02Z", "event": "adapter_finished", "entry_id": entry,
+             "entry_point": "scan", "status": "completed", "detail": "done",
+             "outputs": [{"name": "report", "kind": "report", "sha256": sha,
+                          "path": "host/nodes/run-1/outputs/report.md"}], "problems": []},
+            {"ts": "2026-11-14T10:00:03Z", "event": "host_step", "node": "check",
+             "node_type": "check", "outcome": "passed", "detail": "checked 1 output(s)"},
+            {"ts": "2026-11-14T10:00:03Z", "event": "host_paused", "node": "approve",
+             "reason": "person", "question": "Keep it?"}]
+    (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return d
+
+
+# Returns: entry_id's manifest.
+def _manifest(entry_id: str):
+    from harness.entries import registry
+
+    return registry.get(entry_id).manifest
+
+
+# A run waiting for the person: its page has the question, its events in words and its result
+# (served like a run's); the decision starts `harness host resume --decision`; asking for
+# changes needs a note; pause and stop are refused while it is not running; resume is refused
+# while it waits; a folder outside the host runs folder is never one.
+def test_a_waiting_run_page_and_the_decision(ui, ready):  # noqa: F811
+    state, started = ready
+    _waiting(state.host_runs_root, "host-w1")
+    status, v = call(ui, "GET", "/api/entry-runs/host-w1")
+    assert status == 200 and v["state"] == "waiting" and v["can"] == {
+        "decide": True, "pause": False, "resume": False, "stop": False}
+    assert v["question"] == "Keep it?" and v["entry"]["name"] == "gitleaks"
+    texts = [e["text"] for e in v["events"]]
+    assert "Haskap's checks passed: checked 1 output(s)." in texts
+    assert any(t.startswith("Waiting for your decision") for t in texts)
+    status, res = call(ui, "GET", "/api/run/host-w1/results")
+    assert status == 200 and res["results"][0]["viewer"] == "markdown"
+    assert res["results"][0]["intact"] is True
+    status, _h, data = raw(ui, "GET", "/api/run/host-w1/result?n=0")
+    assert status == 200 and data == b"# Report\nAll good."
+    assert call(ui, "GET", "/api/entry-runs", session=False)[0] == 401
+    assert [r["run_id"] for r in call(ui, "GET", "/api/entry-runs")[1]["runs"]] == ["host-w1"]
+    assert call(ui, "POST", "/api/entry-runs/host-w1/decide", {"decision": "revise"})[0] == 400
+    assert call(ui, "POST", "/api/entry-runs/host-w1/decide", {"decision": "maybe"})[0] == 400
+    assert call(ui, "POST", "/api/entry-runs/host-w1/pause", {})[0] == 409
+    assert call(ui, "POST", "/api/entry-runs/host-w1/stop", {})[0] == 409
+    assert call(ui, "POST", "/api/entry-runs/host-w1/resume", {})[0] == 409
+    status, out = call(ui, "POST", "/api/entry-runs/host-w1/decide",
+                       {"decision": "revise", "note": "Shorter, please."})
+    assert status == 202, out
+    argv = started[-1]
+    assert argv[argv.index("host") + 1:argv.index("host") + 3] == ["resume", "host-w1"]
+    assert _arg(argv, "--decision") == "revise" and _arg(argv, "--note") == "Shorter, please."
+    for bad in ("..", ".ui", "nope", "a/b"):
+        assert call(ui, "GET", f"/api/entry-runs/{bad}")[0] == 404
+        assert host_runs.run_dir(state, bad) is None
+
+
+# Pause asks the host to pause before its next step (pause.json, as `harness host pause`);
+# a run paused at its spending limit resumes with a new limit; a stopped run says so and can be
+# resumed.
+def test_pause_resume_and_stop_follow_the_runs_state(ui, ready, monkeypatch):  # noqa: F811
+    import os
+    import time
+
+    from harness.host import runs
+
+    state, started = ready
+    d = _waiting(state.host_runs_root, "host-p1")
+    real = runs.describe
+    monkeypatch.setattr(runs, "describe", lambda run_dir: {**real(run_dir), "state": "running",
+                                                           "pid": os.getpid()})
+    status, v = call(ui, "GET", "/api/entry-runs/host-p1")
+    assert v["can"] == {"decide": False, "pause": True, "resume": False, "stop": True}
+    status, out = call(ui, "POST", "/api/entry-runs/host-p1/pause", {})
+    assert status == 200 and (d / "pause.json").is_file()
+    assert call(ui, "GET", "/api/entry-runs/host-p1")[1]["can"]["pause"] is False
+    # This test's own process is not `harness host` driving the run: nothing is stopped.
+    status, out = call(ui, "POST", "/api/entry-runs/host-p1/stop", {})
+    assert status == 409 and "could not be identified" in out["error"]
+    monkeypatch.setattr(runs, "describe", real)
+    (d / "host" / "status.json").write_text(json.dumps({"status": "paused", "reason": "budget",
+                                                        "detail": "allowance used"}))
+    status, v = call(ui, "GET", "/api/entry-runs/host-p1")
+    assert v["state"] == "paused" and v["can"]["resume"] and v["reason"] == "budget"
+    assert call(ui, "POST", "/api/entry-runs/host-p1/resume", {"max_usd": "x"})[0] == 400
+    status, out = call(ui, "POST", "/api/entry-runs/host-p1/resume", {"max_usd": "4"})
+    assert status == 202
+    assert started[-1][started[-1].index("host") + 1] == "resume"
+    assert _arg(started[-1], "--max-usd") == "4"
+    # Stopped by this window after its last status: shown as stopped, and resumable.
+    host_runs._PROCS.clear()
+    host_runs._write(host_runs._ui_dir(state, "host-p1") / "stopped.json", {"at": time.time() + 5})
+    (d / "host" / "status.json").write_text(json.dumps({"status": "waiting", "reason": "person"}))
+    v = call(ui, "GET", "/api/entry-runs/host-p1")[1]
+    assert v["state"] == "stopped" and v["can"]["resume"] and not v["can"]["decide"]
+
+
+# Each kind of event reads in words; an unknown one is left out.
+def test_event_words():
+    assert host_runs.event_words({"event": "host_started", "resumed": True}) == "Resumed."
+    assert "refused a connection" in host_runs.event_words(
+        {"event": "adapter_control", "control": "gate_refused", "reason": "evil.example"})
+    assert host_runs.event_words({"event": "host_ended", "kind": "completed",
+                                  "detail": "the workflow reached its end"}).startswith("Finished")
+    assert "branch haskap/x" in host_runs.event_words(
+        {"event": "host_applied", "branch": "haskap/x", "repo": "/r"})
+    assert host_runs.event_words({"event": "something_else"}) == ""

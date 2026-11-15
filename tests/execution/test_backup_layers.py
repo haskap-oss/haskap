@@ -156,9 +156,9 @@ def run_chain(monkeypatch, agent: str, profile: str, entries, rts, allowance, ou
         raise plan_role.PlanRefused(classify.Failure(OUTCOMES[o], o, None, f"standin_{o}", None))
 
     monkeypatch.setattr(sdk_stages, "_run_traced_role_call", transport)
-    monkeypatch.setattr(chain_mod, "routes_now", lambda: rts)
-    monkeypatch.setattr(chain_mod, "remember_api_outcome", lambda *a, **k: False)
-    monkeypatch.setattr(chain_mod, "note_refusal", lambda *a, **k: False)
+    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
+    monkeypatch.setattr("harness.providers.chain.remember_api_outcome", lambda *a, **k: False)
+    monkeypatch.setattr("harness.providers.chain.note_refusal", lambda *a, **k: False)
     if billing is None:
         params = {"agents": {agent: {"profile": profile, "parent": None, "edited": False,
                                      "chain": [{"route": r, "model": m} for r, m in entries]}},

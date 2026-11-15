@@ -131,6 +131,10 @@ gate:
     # the gate. A directory cannot drift out from under a file that moves
     # within it.
     - "harness/decide/**"
+    # What moved out of harness/decide for the catalog's host: the candidate checks and the
+    # gate (harness/checks), and the attachments' reader.
+    - "harness/checks/**"
+    - "harness/documents/attachments.py"
     - "harness/review/blind.py"
     - "harness/review/families.py"
   # What no agent may even read: files that hold credentials. The denylist

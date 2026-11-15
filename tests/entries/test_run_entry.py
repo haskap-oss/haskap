@@ -128,7 +128,7 @@ def world(tmp_path, monkeypatch):
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
     (ad / "manifest.yaml").write_text(yaml.safe_dump(_m()))
     (ad / "runner.py").write_text(RUNNER)
-    src = co / "oss" / "echo-agent"
+    src = co / "upstream" / "echo-agent"
     src.mkdir(parents=True)
     (src / "echo_agent.py").write_text(ECHO)
     upstream.write_record(src, repo="https://github.com/e/e", commit=COMMIT, tag="v1",
@@ -212,7 +212,99 @@ def test_a_stop_ends_the_jail_and_the_grant(world):
     assert not (world["run"] / "out" / "report.md").exists()
 
 
-def test_an_unsupported_connection_is_refused_before_anything_starts(world):
-    with pytest.raises(entry_run.EntryRefused, match="re-hosting"):
-        _run(world, connection="claude_sub")
+# Every process of its jail stopped (state T) while paused; then it goes on and finishes.
+def _jail_states(pid_root_cmd: str) -> list[str]:
+    import os
+
+    out = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/cmdline", "rb") as fh:
+                cmd = fh.read().replace(b"\0", b" ").decode()
+            with open(f"/proc/{name}/stat") as fh:
+                state = fh.read().rpartition(")")[2].split()[0]
+        except OSError:
+            continue
+        if pid_root_cmd in cmd:
+            out.append(state)
+    return out
+
+
+def test_a_pause_holds_the_whole_jail_and_is_recorded(world):
+    controls = entry_run.Controls()
+    events: list[dict] = []
+    states: list[list[str]] = []
+
+    def pause_then_resume() -> None:
+        time.sleep(1.5)
+        controls.paused.set()
+        time.sleep(1.5)
+        states.append(_jail_states(str(world["co"] / "upstream" / "echo-agent")))
+        time.sleep(1.0)
+        controls.paused.clear()
+
+    threading.Thread(target=pause_then_resume, daemon=True).start()
+    outcome = _run(world, model="gpt-x sleep=3", controls=controls, on_event=events.append)
+    assert outcome.status == "completed", outcome
+    assert states and states[0] and set(states[0]) == {"T"}, states
+    pause = [e for e in events if e.get("control") == "pause"]
+    resume = [e for e in events if e.get("control") == "resume"]
+    assert len(pause) == 1 and pause[0]["max_s"] == entry_run.PAUSE_MAX_S
+    assert len(resume) == 1 and 2.0 <= resume[0]["paused_s"] <= 6.0
+
+
+def test_a_pause_longer_than_its_cap_stops_the_entry(world, monkeypatch):
+    monkeypatch.setenv("HASKAP_ENTRY_PAUSE_MAX_S", "2")
+    controls = entry_run.Controls()
+    threading.Timer(1.0, controls.paused.set).start()
+    events: list[dict] = []
+    outcome = _run(world, model="gpt-x sleep=60", controls=controls, on_event=events.append)
+    assert outcome.status == "stopped"
+    assert "stayed paused for 2 s, the longest an entry may be held" in outcome.detail
+    stops = [e for e in events if e.get("control") == "stop"]
+    assert stops and "stayed paused" in stops[0]["reason"]
+
+
+def test_an_unsupported_connection_is_refused_before_anything_starts(world, monkeypatch):
+    # A connection the entry's manifest does not route (here, the Kimi Code plan).
+    from harness.entries import registry
+
+    e = registry.get("echo-agent", world["co"])
+    closed = e.manifest.model_copy(update={"models": e.manifest.models.model_copy(update={
+        "connections": {**e.manifest.models.connections, "kimi_sub": "unsupported"}})})
+    monkeypatch.setattr(registry, "get", lambda i, base=None: (
+        registry.Entry(manifest=closed, adapter_dir=e.adapter_dir, source_dir=e.source_dir)
+        if i == "echo-agent" else None))
+    with pytest.raises(entry_run.EntryRefused, match="does not work on a Kimi Code plan"):
+        _run(world, connection="kimi_sub")
     assert _Model.seen == []
+
+
+# An entry that declares a process limit (compute.max_tasks, as Gas Town's town does) runs in
+# a scope of its own held to it and to its memory, with the kernel-level exec check recording
+# every program it starts (its run names a record), and the limit is on the run's records.
+class _RecordingChecker(_Checker):
+    def __init__(self, run_dir):
+        self.run_dir = run_dir
+
+
+def test_a_process_limited_entry_runs_in_its_scope_under_the_exec_check(world, tmp_path):
+    from harness.runtime import memory_limit
+
+    if memory_limit.problem():
+        pytest.skip(memory_limit.problem())
+    ad = world["co"] / "adapters" / "echo_agent_adapter"
+    (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(compute={"memory_mb": 1024,
+                                                                 "max_tasks": 64})))
+    events: list[dict] = []
+    outcome = _run(world, on_event=events.append,
+                   checker=_RecordingChecker(world["run"]))
+    assert outcome.status == "completed", outcome
+    [limit] = [e for e in events if e.get("control") == "memory_limit"]
+    assert limit["limit_mb"] == 1024 and limit["tasks_max"] == 64
+    [used] = [e for e in events if e.get("control") == "memory_used"]
+    assert not used["exceeded"]
+    record = world["run"] / "execve-audit.jsonl"
+    assert record.is_file() and "echo_agent.py" in record.read_text()
