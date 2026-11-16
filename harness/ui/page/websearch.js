@@ -49,7 +49,6 @@ const WEBSEARCH_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'websearch-css'; s.textContent = WEBSEARCH_CSS; document.head.append(s); })();
 
 const WS_MODE_LABEL = {auto: 'Auto', on: 'On', off: 'Off'};
-const WS_RUN_LABEL = {profile: 'Use profile settings', enable: 'Enable for this run', disable: 'Disable for this run'};
 
 // Builds a compact choice of one value: radio buttons drawn as segments (also used by page/context.js).
 // Inputs: id names the group and its inputs; label is its accessible name; values are the choices in
@@ -192,81 +191,4 @@ async function drawWebSearchSettings(page){
   p.append(el('p', 'hint', d.paid_line || ''));
   wrap.append(g, f, l, p, said);
   page.append(wrap);
-}
-
-// Whether "Each agent" on a run's setup was left open: kept across the checks that redraw it.
-let wsEachOpen = false;
-// Builds a run's Web search on its setup page, before Start: the run level (use the profile
-//   settings, enable or disable for this run), whether the task requires search, a summary line,
-//   each agent folded (whether it may search and why, its route, and an explicit allowance for an
-//   agent whose profile is Off), and Auto's reason for this task.
-// Inputs: s is the team's search view (tv.search); params the run's parameters
-//   (search_overrides); set(change, said) changes this run's parameters (search_mode,
-//   search_overrides) and checks the team again.
-// Returns: the box, or null when the view has no policy. Sends no request itself.
-function runWebSearch(s, params, set){
-  const pol = (s || {}).policy; if (!pol) return null;
-  const box = el('div', 'ws-run'); box.id = 'run-ws'; box.dataset.part = 'run-web-search'; box.dataset.mode = pol.mode;
-  const line = el('div', 'ws-line');
-  const seg = wsSeg('run-ws-mode', 'Web search for this run', ['profile', 'enable', 'disable'], WS_RUN_LABEL, pol.mode,
-    v => set({search_mode: v}, v === 'profile' ? 'Web search follows the profile settings.' : v === 'enable' ? 'Web search enabled for this run.' : 'Web search disabled for this run.'));
-  line.append(seg); box.append(line);
-  // A task the Task Planner marked as needing current web evidence: said
-  // once, with its reason (then not again in the Auto hint below).
-  const t = pol.task || {}, req = !!(pol.required || s.required);
-  if (req) { const r = el('p', 'ws-req'); r.id = 'run-ws-required'; r.dataset.part = 'run-web-search-required';
-    r.append(el('b', null, 'This task requires web search:'), ' ' + (t.search && t.why ? sentence(t.why) : 'the Task Planner found it needs current information from the web.'));
-    box.append(r); }
-  // One line for the whole team, then each agent folded: whether it may
-  // search and why (harness.ui.search_permission, the agent cards' words),
-  // its route only when it may, and for an agent whose profile is Off the
-  // allowance for this run. An Off profile is never allowed silently: the
-  // person allows it for this run by name, or it stays off.
-  const aff = pol.affected || [];
-  const ask = pol.mode !== 'disable' && aff.length && (pol.mode === 'enable' || pol.required || aff.some(a => a.allowed));
-  const allowOf = new Map(aff.map(a => [a.agent, a]));
-  const shown = (pol.agents || []).filter(a => a.search || !a.helper || allowOf.has(a.agent));
-  const sum = el('p', 'ws-sum'); sum.id = 'run-ws-summary'; sum.dataset.part = 'run-web-search-summary';
-  sum.textContent = pol.summary || '';
-  if (sum.textContent) box.append(sum);
-  const fold = el('details', 'ws-fold'); fold.id = 'run-ws-each';
-  const offs = shown.filter(a => allowOf.has(a.agent)).length;
-  fold.append(el('summary', null, 'Each agent (' + shown.length + ')' + (ask && offs ? ' · allow an Off profile for this run' : '')));
-  // Kept open across the checks that redraw it; and a search this task needs
-  // that only an allowance can give puts the boxes in view.
-  fold.open = wsEachOpen || !!(ask && pol.required && aff.some(a => !a.allowed));
-  fold.ontoggle = () => { wsEachOpen = fold.open; };
-  const ul = el('ul', 'ws-agents'); ul.id = 'run-ws-agents';
-  // The route each searching agent gets: said once when they all share it.
-  // The route line the search view gives agent a, or ''.
-  const routeOf = a => ((s.agents || []).find(x => x.agent === a.agent) || {}).line || '';
-  const routes = [...new Set(shown.filter(a => a.search).map(routeOf))];
-  const one = routes.length === 1 && shown.filter(a => a.search).length > 1 ? routes[0] : '';
-  for (const a of shown) {
-    const li = el('li'); li.dataset.agent = a.agent; li.dataset.search = String(a.search); li.dataset.reason = a.reason || '';
-    const perm = a.permission || {line: a.line || ''};
-    li.append(el('b', null, a.name + ': '), el('span', a.search ? null : 'ws-no', perm.line));
-    if (a.search && routeOf(a) && !one) li.append(' ', el('span', 'ws-said', routeOf(a)));
-    const off = allowOf.get(a.agent);
-    if (ask && off) {
-      const lab = el('label', 'ws-allow1'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'run-ws-allow-' + a.agent; cb.checked = !!off.allowed; cb.dataset.agent = a.agent;
-      cb.onchange = () => { const now = new Set(params.search_overrides || []); cb.checked ? now.add(a.agent) : now.delete(a.agent);
-        set({search_overrides: [...now].sort()}, cb.checked ? 'Web search allowed for ' + a.name + ' in this run.' : 'Web search stays off for ' + a.name + '.'); };
-      lab.append(cb, el('span', null, 'Allow for this run'));
-      li.append(lab);
-    }
-    ul.append(li);
-  }
-  if (one) { const r = el('p', 'ws-said'); r.id = 'run-ws-route'; r.textContent = 'Each one that may search: ' + one; fold.append(ul, r); }
-  else fold.append(ul);
-  if (shown.length) box.append(fold);
-  if (t.why && !req && pol.mode === 'profile' && (pol.agents || []).some(a => a.setting === 'auto')) {
-    // Name who Auto lets search, so the hint never reads against the summary
-    // above (Auto may want search while every agent it chose is off).
-    const chose = (pol.agents || []).filter(a => a.setting === 'auto' && a.search).map(a => a.name);
-    const who = !t.search ? '' : chose.length ? ' Searching: ' + chose.join(', ') + '.'
-      : ' No agent set to Auto can search here; see each agent above.';
-    const p = el('p', 'hint'); p.id = 'run-ws-task';
-    p.textContent = 'Auto, for this task: ' + sentence(t.why) + (t.by === 'planner' ? ' (Task Planner)' : '') + who; box.append(p); }
-  return box;
 }

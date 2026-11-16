@@ -22,12 +22,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import earlier_planner, signin
+from tests.support import signin
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 
@@ -124,151 +123,6 @@ def start_custom(page, sid: str, wid: str, ticket: str, request_id: str) -> tupl
     assert "error" not in got, json.dumps(got)
     assert "run_id" in got["run"], got["run"]
     return got["run"]["run_id"], got["definition"]
-
-
-# Journey B: a Computational Experimenter is made on Agent profiles (from the Builder, own
-# instructions, a stand-in model) and used as the investigator of a custom workflow with the
-# Research by computation stage; the run reaches its report on the stand-ins. Its saved
-# definition holds the agent as it was at Start; editing the agent afterwards changes neither the
-# saved definition nor its check. The Scientific investigation order (Research from sources
-# before it) validates in the editor too.
-@_sandboxed
-def test_journey_b_custom_agent_used_in_a_research_workflow(tmp_path):
-    from harness.catalog import custom
-    from harness.workflow import definition as wfdef
-    from tests.support import loop_journeys as lj
-    from tests.support.browser import Page
-
-    world = lj.science_world(tmp_path / "w")
-    page = Page(tmp_path / "chrome", width=1280, height=900)
-    try:
-        signin.open_signed_in(page, world.ui, "/#agent-profiles")
-        cid = make_agent(page, "builder", "Computational Experimenter",
-                         "Tests a hypothesis with computations that Haskap runs.",
-                         "Understand the hypothesis, prepare the experiment, run only permitted computations, "
-                         "record the actual results, analyse them and report the uncertainty.", SONNET)
-        _shot(page, "b-agent")
-        wid = make_workflow(world.state, "Scientific investigation", [("computational-research", {"builder": cid}, None)])
-        _shot(page, "b-workflow")
-        sid = lj.task(world, lj.SCIENCE_TICKET.format(what="nearly sorted lists"), "Quicksort pivots, measured")
-        run_id, definition = start_custom(page, sid, wid, lj.TICKET_FILE, "journey-b")
-        run_dir = world.wait_end(run_id, timeout=900)
-        saved = wfdef.load_saved(run_dir)
-        # A later edit of the agent: the run's saved definition does not change.
-        before = (run_dir / wfdef.FILE_NAME).read_bytes()
-        page.js(f"location.hash = '#agent-profiles/{cid}'; await until(() => document.getElementById('agent-{cid}-instructions'), 30000); return 1")
-        _set(page, f"#agent-{cid}-instructions", "Changed after the run started.")
-        page.click(f"#aprof-save-{cid}")
-        page.js(f"await until(() => document.getElementById('aprof-status-{cid}').textContent === 'Saved.', 30000); return 1")
-        after = (run_dir / wfdef.FILE_NAME).read_bytes()
-        edited = custom.get(cid)
-        log = world.script.log
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-        world.close()
-
-    snap = saved["parameters"]["custom_agents"][cid]
-    assert snap["name"] == "Computational Experimenter" and snap["template"] == "builder"
-    assert snap["instructions"].startswith("Understand the hypothesis")
-    assert saved["parameters"]["custom_workflow"]["id"] == wid
-    assert edited.instructions == "Changed after the run started."
-    assert before == after
-    audit = world.records(run_dir)
-    assert [e["status"] for e in audit if e["event"] == "ticket_outcome"] == ["awaiting_review"], audit[-3:]
-    # The investigator's calls carried the agent's own instructions as they were at Start.
-    builder = [r for r in log if r["role"] == "builder"]
-    assert builder and all("Understand the hypothesis" in r["system"] + r["text"] for r in builder)
-    assert not any("Changed after the run started" in r["system"] + r["text"] for r in log)
-    assert definition["parameters"]["custom_agents"][cid] == snap
-
-
-# Journey C, all through the page: a Planner (from the Researcher) and a Comparative
-# Evaluator (from the Coordinator) are made on Agent profiles; the custom workflow Research
-# and preparation (Planner) -> Build (two builders in parallel) -> Review independently
-# (both reviewers, the Comparative Evaluator choosing) is saved; "Use in a new task" on its card
-# opens a new conversation that shows the workflow; the person describes the task, the Task
-# Planner's Proposed plan says "My workflow: Independent implementation", and Start (from Plan
-# details) runs it on the stand-ins to awaiting approval: two candidates built, the approve step,
-# each custom agent's instructions in its own calls only, and nothing published (the GitHub
-# stand-in got no pull request).
-@_sandboxed
-def test_journey_c_custom_workflow_used_in_a_new_task_from_the_workflows_page(journey, tmp_path):
-    from harness.github import client as gh
-    from harness.workflow import definition as wfdef
-    from tests.journeys.test_ui_journey import CONNECT_GITHUB, _repo_row
-    from tests.support.browser import Page
-    from tests.support.github_world import FULL, TOKEN
-    from tests.support.ui_helpers import START
-
-    page = Page(tmp_path / "chrome", width=1280, height=900)
-    try:
-        signin.open_signed_in(page, journey)
-        page.js(CONNECT_GITHUB)
-        page.js(f"const i = document.querySelector('input[type=password]'); i.value = '{TOKEN}';"
-                " document.querySelector('[role=dialog] [data-part=github-connect]').click();"
-                f" (await until(() => document.querySelector({_repo_row(FULL)!r}))).click();"
-                " (await until(() => document.querySelector('[data-part=github-access] [data-part=access-continue]'), 60000)).click();"
-                " return 1")
-        planner = make_agent(page, "research", "Planner", "Plans two different approaches.",
-                             "Write a plan with two different approaches and the tests that tell them apart.", TERRA)
-        judge = make_agent(page, "coordinator", "Comparative Evaluator", "Compares the reviewed candidates.",
-                           "Compare the reviewed candidates on correctness first, then simplicity.", OPUS)
-        wid = make_workflow(journey["state"], "Independent implementation", [
-            ("prepare", {"research": planner}, None), ("implement", {}, 2),
-            ("independent-review", {"coordinator": judge}, None)])
-        # Use in a new task, from its card on My workflows.
-        page.js("location.hash = '#workflows'; await until(() => document.getElementById('wf-tab-mine'), 30000);"
-                " document.getElementById('wf-tab-mine').click(); return 1")
-        page.click(f"#mywf-use-{wid}")
-        chip = page.js("""await until(() => location.hash === '' && document.getElementById('new-task-workflow'), 30000);
-            return document.getElementById('new-task-workflow').textContent""")
-        _shot(page, "c-new-task")
-        page.js("const i = document.getElementById('input');"
-                f" {earlier_planner.start_js('Pagination drops the last partial page in total_pages.')}"
-                " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000);"
-                f" {earlier_planner.IDLE}"
-                f" {earlier_planner.say_js('No pages; raise ValueError.')}"
-                " await until(() => document.getElementById('plan-details'), 90000); return 1", timeout=240)
-        card = page.js("return document.getElementById('plan-details').closest('.plan-card').innerText")
-        _shot(page, "c-plan-card")
-        page.js("document.getElementById('plan-details').click();"
-                " await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])'), 60000); return 1")
-        page.js(START + " await until(() => location.hash.startsWith('#run/'), 30000); return 1")
-        run_id = page.js("return location.hash.split('/')[1]")
-        page.js("await until(() => document.querySelector('[data-part=run-summary][data-state=awaiting_approval]'), 300000);"
-                " return 1", timeout=330)
-        _shot(page, "c-run")
-        fake = gh.urllib_transport
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-
-    assert chip.startswith("Workflow: Independent implementation"), chip
-    assert "My workflow: Independent implementation" in card, card
-    run_dir = Path(journey["tmp"]) / "runs" / run_id
-    saved = wfdef.load_saved(run_dir)
-    audit = [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines() if x.strip()]
-    assert [e["status"] for e in audit if e["event"] == "ticket_outcome"] == ["awaiting_approval"]
-    params = saved["parameters"]
-    assert set(params["custom_agents"]) == {planner, judge}
-    assert params["custom_workflow"]["id"] == wid and params["builders"] == 2
-    assert saved["stack"]["components"] == ["prepare", "implement", "independent-review"]
-    assert len({e.get("branch") for e in audit if e["event"] == "build"}) == 2, "two candidates were built"
-    assert "approve" in {s["id"] for s in saved["steps"]}
-    # Each custom agent's instructions reached only its own calls.
-    # Each custom agent's instructions are in its own agent conversations only (each
-    # conversation's opening event holds its instructions), and in no other agent's.
-    opened = {c.name: "".join(e.read_text() for e in (c / "events").glob("event-00000-*.json"))
-              for c in (run_dir / "conversations").iterdir() if (c / "events").is_dir()}
-    planned = {k for k, t in opened.items() if "two different approaches" in t}
-    judged = {k for k, t in opened.items() if "correctness first" in t}
-    assert planned and judged and not planned & judged, (planned, judged)
-    assert len(opened) > len(planned | judged), "the builders and reviewers got neither"
-    # Nothing was published.
-    assert fake.pulls == []
-    assert not [c for c in fake.calls if c[0] in ("POST", "PUT", "PATCH")
-                and ("/pulls" in c[1] or "/merges" in c[1] or "/git/refs" in c[1])]
 
 
 # Journey G (page part): an imported agent file that asks for every tool and whose instructions

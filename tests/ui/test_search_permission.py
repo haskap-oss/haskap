@@ -11,10 +11,7 @@
 
 from __future__ import annotations
 
-import pytest
-
 from harness.research import search_policy as sp
-from harness.runtime import search_settings as ss
 from harness.ui import search_permission as perm
 from harness.workflow import v4
 from tests.research_vision import test_search_policy as tsp
@@ -42,42 +39,6 @@ def _views(world, **params):
     graph = {n["agent"]: n["web_search"] for n in review_graph.graph_of(checked)["nodes"] if n.get("web_search")}
     rows = {r["agent"]: r for r in team["policy"]["agents"]}
     return team, rows, graph
-
-
-# On a pure refactor, Auto leaves research without search, said "Not needed for this
-# task (Auto)." in the rows, the preview graph and the summary.
-@pytest.mark.usefixtures("web_search_on")
-def test_auto_not_needed_is_said_as_not_needed_not_as_a_route(world):
-    team, rows, graph = _views(world, task=REFACTOR)
-    r = rows["research"]
-    assert r["search"] is False and r["reason"] == sp.AUTO_NOT_NEEDED
-    assert r["permission"] == {"state": perm.NOT_NEEDED, "line": "Not needed for this task (Auto)."}
-    # The preview says the same words, from the same record.
-    assert graph["research"]["line"] == r["permission"]["line"]
-    assert graph["research"]["state"] == perm.NOT_NEEDED
-    assert team["policy"]["summary"].startswith("Search not needed for this task for "), team["policy"]["summary"]
-
-
-# A research profile with web search Off is said off with that reason; allowed by name
-# for the run, it is said allowed with both reasons, in the rows, the graph and the
-# summary.
-@pytest.mark.usefixtures("web_search_on")
-def test_an_off_profile_is_said_off_with_its_reason_and_an_allowance_as_allowed(world):
-    ss.save_profile("research", "off")
-    team, rows, graph = _views(world, task=LOOKUP)
-    r = rows["research"]
-    assert r["permission"] == {"state": perm.OFF, "line": "Off: its profile has web search Off."}
-    assert graph["research"]["line"] == r["permission"]["line"]
-    s = team["policy"]["summary"]
-    assert "off by profile: " in s and "Research" in s.split("off by profile: ", 1)[1], s
-    # Allowed for this run, by name: allowed, and why.
-    ss.save_profile("research", "off")
-    team, rows, graph = _views(world, task=LOOKUP, search_mode="enable", search_overrides=["research"])
-    r = rows["research"]
-    assert r["permission"]["state"] == perm.ALLOWED
-    assert r["permission"]["line"] == "Allowed: its profile has web search Off; you allowed it for this run."
-    assert graph["research"]["line"] == r["permission"]["line"]
-    assert team["policy"]["summary"].startswith("Search allowed for "), team["policy"]["summary"]
 
 
 # The summary counts allowed, not needed and off-by-profile agents and names run-disabled

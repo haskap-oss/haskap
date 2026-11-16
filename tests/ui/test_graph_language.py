@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 
 from harness.record import events
-from harness.ui import loop_graph, run_graph
+from harness.ui import loop_graph
 from tests.planning.test_blueprints import (
     CONFIG,
     world,  # noqa: F401 - the fixed team
@@ -96,44 +96,6 @@ def stacked_run(root: Path, world) -> Path:  # noqa: F811
 
 # ------------------------------------------------------------------ the data
 
-# In the graph data: no move (a transition, a hand-off) is a conditional line (only an
-# optional input's), only steps that run on a condition are conditional (Documentation, the
-# dependency check, a step off the workflow's main way), each with its rule; no row is a state
-# machine's, and no group says it is opened or folded. Covers every loop workflow's own graph
-# (its workflow view), a composed plan's preview and a composed run's graph.
-def test_moves_are_never_conditional_and_only_conditional_steps_are(world, tmp_path):  # noqa: F811
-    from harness.ui import blueprint_graph
-
-    # The steps off a loop's main way out (harness.ui.workflow_view), by card id.
-    def branches(bid):
-        from harness.ui import workflow_view as wv
-        from harness.workflow import blueprints as bp
-
-        spec = bp.blueprint(bid).loop
-        steps, succ, _b = wv._moves(spec, wv._kinds(spec))
-        main = wv._main(steps, succ, spec.start)
-        return {f"state:{bid}:{x}" for x in steps if x not in main}
-
-    for bid in LOOPS:
-        g = blueprint_graph.fragment_graph(bid, world["cfg"], CONFIG)
-        assert not [e["id"] for e in g["edges"] if e.get("conditional") and not e["from"].startswith("io:")], bid
-        cond = {n["id"] for n in g["nodes"] if n.get("conditional") and n["kind"] != "io"}
-        assert cond == {n["id"] for n in g["nodes"] if n.get("role") == "documentation"} | branches(bid), (bid, cond)
-        assert all((n.get("condition") or {}).get("rule") for n in g["nodes"] if n["id"] in branches(bid)), bid
-        assert not [r for r in g["rows"] if r.get("machine") or r.get("side_of")], bid
-    composed = IDS
-    g = _plan(world, composed)
-    assert not [e["id"] for e in g["edges"] if e.get("conditional") and not e["from"].startswith("io:")]
-    cond = {n["id"] for n in g["nodes"] if n.get("conditional") and n["kind"] != "io"}
-    assert cond == {n["id"] for n in g["nodes"] if n.get("role") in ("documentation", "dependency_check")} \
-        | branches("long-horizon") | branches("quality-refinement"), cond
-    assert not [r for r in g["rows"] if r.get("machine") or r.get("side_of")]
-    assert g["groups"] and not [x for x in g["groups"] if "expanded" in x]
-    _a, b = standin_chain(tmp_path / "runs", _stack_definition(world, IDS))
-    r = run_graph.build(b)
-    moves = [e for e in r["edges"] if e["kind"] in ("handoff", "resume")]
-    assert moves and not [e["id"] for e in moves if e.get("conditional")]
-    assert not [x for x in r["groups"] if "expanded" in x]
 
 
 # A study's output is its own report: Computational research's card names the study report and
@@ -217,116 +179,6 @@ def _open_run(page, run: Path) -> None:
 # default) and waits for it to redraw.
 def _switch(page, host: str = RUN) -> None:
     page.js(f"{host}.querySelector('[id$=graph-groups]').click(); await new Promise(r => setTimeout(r, 500)); return 1")
-
-
-# In Chrome on desktop and phone, graphs show every step first, one switch folds and
-# restores the same drawing and holds across graphs, all lines are solid with only
-# conditional steps dashed, and the key lists what is drawn.
-# Also: the Build in milestones states sit where its workflow template draws them, in
-# the run, the template and the preview.
-@pytest.mark.browser
-@pytest.mark.parametrize("size", ["desktop", "phone"])
-def test_every_step_first_one_switch_and_solid_moves(world, tmp_path, size):  # noqa: F811
-    from tests.support import signin
-    from tests.support.browser import CHROME, Page
-
-    if CHROME is None:
-        pytest.skip("no headless Chrome here")
-    root = tmp_path / "pr" / "runs"
-    _a, chain = standin_chain(root, _stack_definition(world, IDS))
-    single = loop_run(root, "run-lang-loop", DONE, ending="awaiting_approval", kind="completed")
-    from harness.ui import blueprint_graph
-
-    template = blueprint_graph.fragment_graph("long-horizon", world["cfg"], CONFIG)
-    preview = _plan(world, IDS)
-    srv, base = _serve(root)
-    w, h = {"desktop": (1440, 900), "phone": (390, 844)}[size]
-    page = Page(tmp_path / f"chrome-{time.monotonic_ns()}", width=w, height=h)
-    drawn = DRAWN.replace("HOST", RUN)
-    try:
-        signin.open_signed_in(page, base, "/", session=signin.owner_session(base))
-        _open_run(page, chain)
-        first = page.js(drawn)
-        pos0 = page.js(f"return HaskapGraph.state({json.dumps(chain.name)}).pos")
-        _switch(page)
-        folded = page.js(drawn)
-        # Folded: the switch holds for another graph while the page is open.
-        _open_run(page, single)
-        other = page.js(drawn)
-        _open_run(page, chain)
-        back = page.js(drawn)
-        # A folded workflow's card, pressed, shows every step again (all of them).
-        page.js(f"{RUN}.querySelector('.g-node[data-node=\"group:quality-refinement\"]')"
-                ".dispatchEvent(new MouseEvent('click', {bubbles: true}));"
-                " await new Promise(r => setTimeout(r, 500)); return 1")
-        again = page.js(drawn)
-        pos1 = page.js(f"return HaskapGraph.state({json.dumps(chain.name)}).pos")
-        _switch(page)
-        _switch(page)
-        thrice = page.js(drawn)
-        # A workflow and a plan's preview, mounted on the same page.
-        page.js("for (const [k, d, o] of [['lang-template', TPL, {preview: true}], ['lang-preview', PRE, {preview: true}]]) {"
-                "  const box = document.createElement('div'); box.id = 'box-' + k;"
-                "  box.style.cssText = 'position:fixed;left:0;top:0;width:1100px;height:800px;z-index:9999;background:var(--bg)';"
-                "  document.body.append(box); HaskapGraph.mountGraph(box, d, Object.assign({key: k}, o)); }"
-                " await new Promise(r => setTimeout(r, 800)); return 1"
-                .replace("TPL", json.dumps(template)).replace("PRE", json.dumps(preview)))
-        tpl = page.js(DRAWN.replace("HOST", "document.querySelector('#box-lang-template [data-part=graph]')"))
-        pre = page.js(DRAWN.replace("HOST", "document.querySelector('#box-lang-preview [data-part=graph]')"))
-        where = page.js("return {tpl: HaskapGraph.state('lang-template').pos, pre: HaskapGraph.state('lang-preview').pos}")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-        srv.shutdown()
-        srv.server_close()
-    groups = {"group:prepare", "group:long-horizon", "group:quality-refinement", "group:verdict"}
-    # Every step first, on a desktop and a phone alike: no workflow folded.
-    assert first["groups"] == [] and first["button"] == "Fold workflows", first
-    assert {"state:long-horizon:increment", "state:quality-refinement:revise"} <= set(first["ids"])
-    # One switch, and no other control that opens or folds one workflow.
-    assert first["toggles"] == 0 and folded["toggles"] == 0
-    assert set(folded["groups"]) == groups and folded["button"] == "Show every step", folded
-    assert not [i for i in folded["ids"] if i.startswith("state:")], folded
-    # A run of one workflow has no workflows to fold: drawn as Build's is.
-    assert other["groups"] == [], other
-    assert back["ids"] == folded["ids"] and back["button"] == "Show every step"
-    # Back to every step: the very same drawing, card for card; no third view.
-    assert again["ids"] == first["ids"] and pos1 == pos0, (again["ids"], first["ids"])
-    assert thrice["ids"] == first["ids"]
-    for view in (first, folded, other, back, again, thrice):
-        assert view["ids"] in (first["ids"], folded["ids"], other["ids"]), view
-    # One language: every line solid; only a step that runs on a condition is a
-    # dashed card (the Documentation passes, the dependency check), and those
-    # are the only dashed cards; the key says so and lists nothing undrawn.
-    for v in (first, tpl, pre):
-        assert v["lines"] and v["dashedLines"] == [], v["dashedLines"]
-        assert v["dashedCards"] == v["condCards"] and v["condCards"], v
-        assert all(i.endswith(":documentation") or i == "agent:dependency-check" or i in BRANCHES
-                   for i in v["condCards"]), v
-        assert "cond" in v["key"]
-    assert "state:long-horizon:increment:documentation" in tpl["condCards"]
-    assert {"move", "planned"} <= set(tpl["key"]) and not {"taken", "untaken", "resume", "visits"} & set(tpl["key"])
-    assert {"taken", "untaken"} <= set(first["key"]) and "planned" not in first["key"], first["key"]
-    # The workflow's machine and the run's (and the preview's) line up: each
-    # state of Build in milestones where its workflow draws it.
-    lh = sorted(i for i in where["tpl"] if i.startswith("state:long-horizon:"))
-    assert len(lh) >= 10, lh
-    # (Its main way: a branch step stands where the rows around it leave room.)
-    lh = [i for i in lh if not i.startswith(BRANCHES)]
-
-    # Returns each Long-horizon state's position relative to its plan state.
-    def rel(pos):
-        x0, y0 = pos["state:long-horizon:plan"]
-        return {i: (pos[i][0] - x0, pos[i][1] - y0) for i in lh}
-    assert rel(pos0) == rel(where["pre"]), (rel(pos0), rel(where["pre"]))
-    # The workflow alone is drawn at its own size (not folded with others): its steps in the
-    # same order across and down.
-    def order(pos):
-        return sorted(lh, key=lambda i: (pos[i][1], pos[i][0]))
-    assert order(where["tpl"]) == order(pos0), (order(where["tpl"]), order(pos0))
-    # What it uses stands above its first step, in all three (as Build draws it).
-    for pos, uses in ((where["tpl"], "io:in:task"), (where["pre"], "step:ticket"), (pos0, "step:ticket")):
-        assert pos[uses][1] < pos["state:long-horizon:plan"][1]
 
 
 # In Chrome on desktop and phone, a loop, composed, plain and stacked run are readable

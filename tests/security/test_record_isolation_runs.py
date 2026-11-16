@@ -293,16 +293,12 @@ def held_for(world, run_dir: Path, *, lineage: list[str], snooped: bool) -> list
 
 # ------------------------------------------------------------------ the tests
 
-# Boundary: record scope across a run's lineage. The paused run, its approved
-# resume and a start-again from a newer commit through the page each snoop and
-# hold the guarantees, seeing only themselves and their lineage; the unrelated
-# run is unchanged.
-def test_no_run_resume_or_start_again_sends_another_conversation(world, tmp_path, monkeypatch):
-    from tests.storage.test_origin_moved_during_pause import (
-        advance_origin,
-        wait_for_outcome,
-    )
-
+# Boundary: record scope across a run's lineage. The paused run and its approved
+# resume each snoop and hold the guarantees, seeing only themselves and their
+# lineage; the unrelated run is unchanged. (Starting again from a newer commit,
+# through the page, went with the page's loop run start: the removal of the old
+# system, S3.)
+def test_no_run_or_its_resume_sends_another_conversation(world, tmp_path, monkeypatch):
     w = world["w"]
     # ---- the run, paused at its spending threshold
     run_id, _copy, _err = ww.pause(w)
@@ -321,30 +317,6 @@ def test_no_run_resume_or_start_again_sends_another_conversation(world, tmp_path
     # snooped, and saw the run it continues, read-only, and no other.
     assert ww.builder_requests(r.stderr) == []
     held_for(world, resumed, lineage=[run_id], snooped=True)
-
-    # ---- started again from the newer commit, through the page's action
-    b = advance_origin(w, tmp_path)
-    preview = call(world, "/api/run/run-resumed/newer-base", {"action": "preview"})
-    assert preview["ok"], preview
-    plan = preview["plan"]
-    assert plan["new_base"] == b
-    from harness.runtime import provider_keys
-
-    provider_keys.save("anthropic", "sk-ant-test-not-a-key-0000")
-    provider_keys.save("openai", "sk-test-not-a-key-00000000")
-    started = call(world, "/api/run/run-resumed/newer-base", {
-        "action": "start", "request_id": "iso-1", "new_base": b,
-        "workflow_sha256": plan["workflow_sha256"], "approve_usd": plan["allowance_usd"],
-        "ticket_sha256": (plan.get("requirements") or {}).get("ticket_sha256", "")})
-    assert started["ok"] and started["started"], started
-    again = w.runs / started["run_id"]
-    log = wait_for_outcome(again)
-    adopted = [e for e in log if e["event"] == "newer_base_adopted"]
-    assert adopted and adopted[0]["from_run_id"] == "run-resumed", log[-3:]
-    # Its builders were asked again, so they snooped again; its lineage is
-    # the run it started again from and the run that one continued.
-    held_for(world, again, lineage=["run-resumed", run_id], snooped=True)
-    assert ww.commands(again), "the start-again run's builders did not work"
 
     # The unrelated run is where it was, and as it was.
     assert B_RUN in (w.runs / UNRELATED / "audit.jsonl").read_text()

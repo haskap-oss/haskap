@@ -22,7 +22,6 @@ import pytest
 
 from harness.decide import spec_session
 from harness.runtime import confine
-from harness.workflow import presentation
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 
 # The dormant path the provider rules keep Haskap from using, exercised
@@ -77,131 +76,6 @@ def _task(journey, objective: str) -> str:
     spec_session.save(spec_session.Session(session_id=sid, objective=objective, status="ready",
                                            ticket_path=str(path)), tickets)
     return sid
-
-
-# Without a task, the Workflows cards follow the library's categories with only View
-# workflow and View graph; a workflow's page lists the server's steps word for word,
-# with no inert controls and nothing offered to add; the led implementation names its
-# Lead Builder.
-def test_browsing_workflows_describes_them_and_changes_nothing(journey, tmp_path):
-    page = _page(journey, tmp_path)
-    try:
-        page.click("#nav-workflows")
-        cards = page.js("""await until(() => document.getElementById('workflow-cards'), 15000);
-            return [...document.querySelectorAll('[data-part=workflow-card]')].map(c => ({
-              id: c.id, text: c.innerText, lists: c.querySelectorAll('ul,ol').length,
-              controls: [...c.querySelectorAll('a,button,input')].map(x => x.textContent)}))""")
-        inert_list = page.js(INERT)
-        # Keyboard: the card's View workflow action takes Enter.
-        page.js("document.getElementById('view-implement').focus(); return 1")
-        page.press("Enter")
-        detail = page.js("""await until(() => document.getElementById('workflow-implement'), 15000);
-            const d = document.getElementById('workflow-implement');
-            return {hash: location.hash, text: d.innerText,
-                    steps: [...d.querySelectorAll('ol.flow > li')].map(li => li.querySelector('.txt').innerText),
-                    conditional: [...d.querySelectorAll('ol.flow li.cond')].map(li => li.querySelector('.txt').innerText),
-                    shown: [...d.querySelectorAll('ol li[data-key]')].map(li => [li.dataset.key, li.querySelector('.txt').innerText]),
-                    when: [...d.querySelectorAll('ol li.cond[data-key]')].map(li => li.dataset.key),
-                    served: (await api('/api/library')).workflows.find(t => t.id === 'implement').steps,
-                    controls: [...d.querySelectorAll('a,button,input,select,textarea')].map(x => x.id),
-                    use: !!document.getElementById('use-workflow'), stored: JSON.stringify(localStorage)}""")
-        inert_detail = page.js(INERT)
-        if SHOTS.name:
-            SHOTS.mkdir(parents=True, exist_ok=True)
-            page.screenshot(SHOTS / "workflow-browsing.png")
-        page.click("#workflows-back")
-        page.js("await until(() => document.getElementById('workflow-cards')); return 1")
-        page.click("#view-implement")
-        web = page.js("""const d = await until(() => document.getElementById('workflow-implement'), 15000);
-            const b = d.querySelector('[data-part=workflow-team] li[data-key=builder]');
-            return {builders: b.querySelector('[data-part=member]').innerText, tags: [...b.querySelectorAll('button')].length,
-                    optional: [...d.querySelectorAll('[aria-label="Optional roles"] li')].map(li => li.innerText),
-                    use: !!document.getElementById('use-workflow-box')}""")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    # The workflows are workflow blueprints and Haskap's workflows made agent by agent, each once
-    # (harness/catalog/library.yaml; their order is test_workflow_sections_ui's).
-    from harness.workflow import blueprints
-
-    order = [t["id"] for c in blueprints.library_categories()
-             for t in c["workflows"] + c["steps_workflows"]]
-    assert sorted(c["id"] for c in cards) == sorted(f"wcard-{x}" for x in order)
-    for c in cards:
-        # The card describes; its two actions read its workflow and draw its graph.
-        assert c["controls"] == ["View workflow", "View graph"], c
-        assert c["lists"] == 0 and "draft pull request" not in c["text"], c["text"]
-    for inert in (inert_list, inert_detail):
-        assert inert["pointer"] == [] and inert["tabbable"] == [] and inert["buttons"] == [], inert
-        assert inert["radios"] == 0 and inert["details"] == 0, inert
-    assert detail["hash"] == "#workflows/implement"
-    assert not detail["use"], "no Add without a task"
-    # Without a task there is nothing to apply it to, now or to a next task: the
-    # way back and its graph are the controls.
-    assert detail["controls"] == ["workflows-back", "graph-implement"] and "nextTemplate" not in detail["stored"]
-    # The steps shown are the server's, word for word and in order (harness.workflow.presentation).
-    flat = [[x["id"], x["text"]] for s in detail["served"] for x in (s, *(s.get("steps") or []))]
-    assert detail["shown"] == flat, detail["shown"]
-    steps = {x["id"]: x for s in detail["served"] for x in (s, *(s.get("steps") or []))}
-    # Its own steps only: the build, in its rounds. Research, the reviews and
-    # the coordinator are other workflows' steps and are not listed here.
-    # And the Documentation role after each build, when its rule holds.
-    assert set(steps) == {"rounds", "build", "document"}, steps
-    assert steps["build"]["text"] == presentation.BUILD_STEPS["build"](1, {})[0]
-    assert steps["document"]["when"] == presentation.BUILD_STEPS["document"][1]
-    # Its one conditional step is the documentation step, said with its rule.
-    assert detail["conditional"] == [steps["document"]["text"]], detail["conditional"]
-    assert detail["when"] == ["document"], detail["when"]
-    assert "Produces" in detail["text"] and "Candidate" in detail["text"]
-    # Build lists its builder first (its Lead Builder with Use helpers after it);
-    # there are no optional roles.
-    assert web["builders"].startswith("Builder\n1 builder, or up to 2 in a task’s setup") and web["tags"] == 0
-    assert web["optional"] == [] and web["use"] is False, "opened without a task: nothing to add to"
-
-
-# Opened from one task's setup, Workflows marks that task's workflows; adding Browser
-# validation puts it after the implementation in that task, and another task's workflow is
-# unchanged.
-def test_adding_a_component_changes_the_task_it_was_opened_for_and_no_other(journey, tmp_path):
-    first, second = _task(journey, "fix totals"), _task(journey, "another task")
-    rows = "return [...document.querySelectorAll('#stack-editor .stack-row')].map(r => r.dataset.component)"
-    page = _page(journey, tmp_path)
-    try:
-        page.js(f"location.hash = '#setup/{first}';"
-                " await until(() => document.querySelector('#stack-editor .stack-row') && document.querySelector('[data-part=team-list]:not([aria-busy=true])'), 60000); return 1")
-        before = page.js(rows)
-        page.click("#browse-workflows")
-        listing = page.js(f"""await until(() => location.hash === '#workflows?task={first}'
-              && document.getElementById('workflow-cards'), 15000);
-            return [...document.querySelectorAll('[data-part=workflow-card][data-current=true]')].map(c => c.id)""")
-        page.click("#view-implement")
-        same = page.js("return (await until(() => document.getElementById('use-workflow-box'), 15000)).innerText")
-        page.click("#workflows-back")
-        page.click("#view-browser-validation")
-        page.js("await until(() => document.getElementById('use-workflow'), 30000); return 1")
-        page.click("#use-workflow")
-        after = page.js(f"""await until(() => location.hash === '#setup/{first}'
-              && document.getElementById('setup-notice') && document.getElementById('agent-browser-acceptance')
-              && document.querySelector('[data-part=team-list]:not([aria-busy=true])'), 60000);
-            return {{notice: document.getElementById('setup-notice').innerText,
-                    rows: [...document.querySelectorAll('#stack-editor .stack-row')].map(r => r.dataset.component)}}""")
-        if SHOTS.name:
-            page.screenshot(SHOTS / "workflow-applied.png")
-        page.js(f"location.hash = '#setup/{second}';"
-                " await until(() => document.querySelector('#stack-editor .stack-row') && document.querySelector('[data-part=team-list]:not([aria-busy=true])'), 60000); return 1")
-        other = page.js("return {rows: [...document.querySelectorAll('#stack-editor .stack-row')].map(r => r.dataset.component),"
-                        " notice: !!document.getElementById('setup-notice')}")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    usual = ["prepare", "implement", "independent-review"]
-    # The cards marked as in the task, in the page's category order.
-    assert before == usual and sorted(listing) == sorted(f"wcard-{x}" for x in usual)
-    assert same.startswith("This task’s workflow includes it."), same
-    # Placed where it runs, after the implementation.
-    assert after == {"notice": "Test in a browser was added to the workflow. The team below is for it.",
-                     "rows": ["prepare", "implement", "browser-validation", "independent-review"]}
-    assert other == {"rows": usual, "notice": False}, "the other task is unchanged"
 
 
 # At 1280x900 and 390x844, a Help section opens at its own address with its heading

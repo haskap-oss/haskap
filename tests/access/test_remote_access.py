@@ -166,10 +166,10 @@ def test_the_gateway_address_is_refused_until_remote_access_is_on(journey):
 def test_a_write_from_another_site_through_the_gateway_is_refused(journey):
     sid = _local_session(journey)
     remote_access.enable(ORIGIN)
-    status, r = _req(journey, "POST", "/api/workflow/check", body={"parameters": None},
+    status, r = _req(journey, "POST", "/api/profile-defaults/notice-seen", body={"at": None},
                      session=sid, gateway=True, origin="https://evil.example")
     assert status == 403 and "cross-site" in r["error"]
-    status, _r = _req(journey, "POST", "/api/workflow/check", body={"parameters": None},
+    status, _r = _req(journey, "POST", "/api/profile-defaults/notice-seen", body={"at": None},
                       session=sid, gateway=True)
     assert status == 200
 

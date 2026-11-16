@@ -46,14 +46,10 @@ from tests.support.browser import CHROME, Page
 from tests.support.github_world import TOKEN
 from tests.support.shots import shots_folder
 from tests.ui.test_glm_ui import (
-    _glm_profiles,
     glm,  # noqa: F401 - fixture used by name
-    sandboxed,
-)
-from tests.ui.test_glm_ui import _task as _glm_task
+    )
 from tests.ui.test_loop_handoff_ui import composed_run
 from tests.ui.test_resumed_loop import pair
-from tests.ui.test_stack_ui import _task
 from tests.ui.test_stack_ui import (
     world as stack_world,  # noqa: F401 - fixture used by name
 )
@@ -183,87 +179,3 @@ def test_every_run_page_state_fits_a_phone(ui, tmp_path, monkeypatch, group):
     if group == "runs":
         assert [r for r, c in runs.items() if c and RESUME in c.get("activity", ())], "a paused run is among them"
 
-
-# A new conversation, the setup page (with the request limit and plan graph), every
-# Settings section, Workflows and a workflow graph, Agent profiles and the builder
-# profile fit a phone.
-def test_setup_settings_library_profiles_and_a_new_conversation_fit_a_phone(
-        stack_world, tmp_path):  # noqa: F811
-    w = stack_world
-    w["state"].target_chosen = lambda: True
-    w["state"].target_path = lambda: Path(w["tmp"])
-    w["state"].refresh_base = lambda repo: {"checked": True, "sha": "0" * 40, "branch": "main"}
-    sid = _task(w)
-    page = Page(tmp_path / "chrome", *phone_layout.PHONE)
-    try:
-        signin.open_signed_in(page, w, "/")
-        page.js("await until(() => document.getElementById('send'), 30000); return 1")
-        phone_layout.assert_fits(page, "new conversation", ("#send",))
-        _shot(page, "new-conversation")
-        # The setup page: the team resolved, Start, the stack editor, the request limit opened.
-        _at(page, f"#setup/{sid}", "document.getElementById('start') && document.querySelector('ul.agent-tree')"
-            " && !document.querySelector('ul.agent-tree[aria-busy=true]')"
-            " && document.querySelector('#stack-editor[data-state=applied]')")
-        phone_layout.assert_fits(page, "setup", ("#start", "#stack-editor", "#view-plan-graph"))
-        _shot(page, "setup")
-        page.js("const c = document.querySelector('#start-request-limit [data-part=request-limit-change]');"
-                " if (c) c.click(); await new Promise(r => setTimeout(r, 300)); return 1")
-        phone_layout.assert_fits(page, "setup request limit", ("#start",))
-        page.click("#view-plan-graph")
-        page.js("await until(() => document.querySelector('#plan-graph-host .g-node[data-node]'), 60000); return 1",
-                timeout=90)
-        phone_layout.assert_fits(page, "setup graph", ("#plan-graph-close",))
-        page.js("document.getElementById('plan-graph-close').click(); return 1")
-        for section in ("models", "running", "access", "appearance", "system"):
-            _at(page, f"#settings/{section}", "document.getElementById('settings-heading')")
-            phone_layout.assert_fits(page, f"settings {section}")
-        _at(page, "#workflows", "document.querySelector('[data-part=workflow-card] button[id^=graph-]')")
-        phone_layout.assert_fits(page, "workflows")
-        page.js("document.querySelector('[data-part=workflow-card] button[id^=graph-]').click(); return 1")
-        page.js("await until(() => document.querySelector('#plan-graph-host .g-node[data-node]'), 30000); return 1")
-        phone_layout.assert_fits(page, "workflow graph", ("#plan-graph-close",))
-        _shot(page, "workflow-graph")
-        page.js("document.getElementById('plan-graph-close').click(); return 1")
-        _at(page, "#agent-profiles", "document.getElementById('profiles-page')")
-        phone_layout.assert_fits(page, "agent profiles")
-        _at(page, "#agent-profiles/builder", "document.getElementById('pick-builder-0-slot')")
-        phone_layout.assert_fits(page, "builder profile", ("#pick-builder-0-slot",))
-        _shot(page, "builder-profile")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-
-
-# A team mixing the GLM Coding Plan with other routes and an image-reading role's picker
-# (GLM models greyed out with their reason) fit a phone (tests/ui/test_glm_ui.py's
-# world).
-@sandboxed
-def test_a_mixed_team_and_an_image_role_s_picker_fit_a_phone(glm, tmp_path):  # noqa: F811
-    from harness.decide import spec_session
-
-    _glm_profiles(glm, **{"visual-inspector": ({"route": "anthropic", "model": "anthropic/claude-sonnet-5"}, [])})
-    sid = _glm_task(glm)
-    tickets = Path(glm["state"].tickets_root)
-    session = spec_session.load(tickets, sid)
-    session.recommendation = {"stack": ["prepare", "implement", "browser-validation", "browser-screenshots",
-                                        "independent-review"]}
-    spec_session.save(session, tickets)
-    page = Page(tmp_path / "chrome", *phone_layout.PHONE)
-    try:
-        signin.open_signed_in(page, glm, f"/#setup/{sid}")
-        page.js("await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])')"
-                " && document.getElementById('routing') && document.getElementById('edit-visual-inspector'), 60000);"
-                " await new Promise(r => setTimeout(r, 300)); return 1", timeout=90)
-        assert "GLM Coding Plan" in page.js("return document.getElementById('team').innerText")
-        phone_layout.assert_fits(page, "mixed team", ("#start", "#edit-visual-inspector"))
-        _shot(page, "glm-mixed-team")
-        page.js("document.getElementById('edit-visual-inspector').click();"
-                " (await until(() => document.getElementById('pick-visual-inspector-0'))).click();"
-                " await until(() => document.querySelector('#pick-visual-inspector-0-list [role=option][data-key*=\"::glm\"]'));"
-                " return 1")
-        greyed = '#pick-visual-inspector-0-list [role=option][aria-disabled=true]'
-        phone_layout.assert_fits(page, "image role picker", (greyed, "[data-part=pick-group-reason]"))
-        _shot(page, "glm-image-role-picker")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()

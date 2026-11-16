@@ -35,7 +35,6 @@ from tests.planning.test_team_tree_ui import (  # noqa: F401 - the world fixture
     _task,
     world,
 )
-from tests.support import signin
 from tests.support.shots import shots_folder
 
 pytestmark = [pytest.mark.browser,
@@ -143,67 +142,3 @@ def test_connection_problems_are_grouped_per_connection_with_who_cannot_start():
     assert c["message"].startswith("Turn ") and "back on" in c["message"]
     assert o["anchor"] == "#settings/models/openai"
 
-
-# In Chrome: one OpenAI item names the step and every agent needing it, no card or team
-# problem repeats it, the independence conflicts name the contributing agent and family,
-# and no internal identifier appears.
-@pytest.mark.parametrize("size", ["desktop"])
-def test_one_explanation_per_missing_connection_and_conflicts_named_by_agent(world, tmp_path, size):  # noqa: F811
-    from tests.support.browser import Page
-
-    sid = _ready(world)
-    width, h = SIZES[size]
-    page = Page(tmp_path / f"chrome-{size}", width=width, height=2400 if size == "desktop" else h)
-    try:
-        signin.open_signed_in(page, world, f"/#setup/{sid}")
-        _settled(page)
-        page.js("await until(() => !document.getElementById('start-blocked').hidden"
-                " && document.getElementById('start-blocked').innerText.includes('OpenAI')); return 1", timeout=60)
-        got = page.js("""const box = document.getElementById('start-blocked');
-            const cards = [...document.querySelectorAll('li.agent-node')].map(li => {
-              const card = li.querySelector(':scope > [data-part=agent-card]');
-              return {id: li.dataset.agent, name: card.querySelector('[data-part=agent-name]').innerText,
-                      issues: [...card.querySelectorAll('[data-part=agent-issue], [data-part=agent-blocked]')].map(p => p.innerText)}; });
-            const fix = box.querySelector('[data-part=start-fix]');
-            return {items: [{route: 'openai', text: box.innerText, fix: fix ? fix.innerText : ''}],
-                    box: !!document.getElementById('connection-problems'),
-                    cards, team: document.getElementById('team').innerText,
-                    problems: [...document.querySelectorAll('[data-part=team-problem]')].map(p => p.innerText),
-                    wide: document.documentElement.scrollWidth, win: innerWidth}""")
-        _shot(page, f"team-connection-problems-{size}.png", "team")
-        # The Security reviewer's card, its conflict in view.
-        page.js("document.getElementById('agent-security-reviewer')?.scrollIntoView({block: 'center'}); return 1")
-        if SHOTS.name:
-            page.js("await new Promise(r => setTimeout(r, 300)); return 1")
-            page.shot(SHOTS / f"team-independence-{size}.png")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-
-    # Said once, as Start's reason, for OpenAI: the step, every agent that needs it and the way to
-    # Model providers; no second box above the team.
-    [item] = got["items"]
-    assert item["fix"] == "Open Model providers" and not got["box"], got
-    assert "Settings, Model providers" in item["text"] and "key" in item["text"], item
-    for who in ("Research", "Lead Builder", "Security reviewer", "Coordinator", "Dependency check",
-                "Escalation summary"):
-        assert who in item["text"], (who, item)
-    assert "cannot start" in item["text"] and "Coordinator" in item["text"].split("cannot start")[0]
-    # Nothing else says the missing connection again.
-    said_again = [i for c in got["cards"] for i in c["issues"] if re.search(r"OpenAI|Connect |not connected", i)]
-    assert said_again == [], said_again
-    assert not [p for p in got["problems"] if "cannot start" in p and "OpenAI" not in p
-                and any(n in p for n in ("Coordinator", "Dependency check", "Escalation summary"))], got["problems"]
-    # The independence conflicts name the contributing agent and its family.
-    by = {c["id"]: c for c in got["cards"]}
-    sec = next(c for c in got["cards"] if c["name"] == "Security reviewer")
-    assert any("Builder helper (Z.ai GLM) shares a model family with Security reviewer’s backup 1" in i
-               for i in sec["issues"]), sec
-    design = next(c for c in got["cards"] if c["name"] == "Architecture reviewer")
-    assert any("Lead Builder" in i and "(Anthropic)" in i
-               and "a model family with Architecture reviewer’s primary" in i
-               and "backup 1 will review" in i for i in design["issues"]), design
-    assert by, got
-    # No internal identifiers in ordinary text.
-    assert not INTERNAL.search(got["team"]), INTERNAL.search(got["team"])
-    assert got["wide"] <= got["win"] + 1

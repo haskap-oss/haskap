@@ -300,43 +300,6 @@ class _Proc:
         return self.code
 
 
-# A resent start returns the run already started, and a second resume of an interrupted
-# run returns the first resume's run, each spawning one process.
-def test_a_resent_start_or_resume_returns_the_run_already_started(state):
-    spawned = []
-    state.spawn = lambda argv, **kw: spawned.append(argv) or _Proc()
-    first = state.start_run(objective="x", request_id="req-ssssssss")
-    again = state.start_run(objective="x", request_id="req-ssssssss")
-    assert again["run_id"] == first["run_id"] and again["duplicate"] and len(spawned) == 1
-    # An interrupted run as the harness writes one (a whole record of this version).
-    from harness.record import events
-    from tests.support import trouble_world as tw
-
-    log, _run = tw.start(state.runs_root, "run-1")
-    log.record(events.RunInterrupted())
-    r1 = state.resume_run("run-1", "req-tttttttt")
-    r2 = state.resume_run("run-1", "req-uuuuuuuu")      # a second tab, its own request
-    assert r2["run_id"] == r1["run_id"] and r2["duplicate"] and len(spawned) == 2
-
-
-# A run started from a conversation's ticket targets the conversation's repository, not
-# the UI's current target.
-def test_a_run_from_a_conversation_goes_where_the_conversation_was(state, tmp_path):
-    _, s = state.open_conversation("fix it", "", "req-vvvvvvvv")
-    settle(state, s["session_id"])
-    done = spec_session.load(state.tickets_root, s["session_id"])
-    ticket = state.tickets_root / "0001-T-1.md"
-    ticket.write_text("# T-1: x\n")
-    done.status, done.ticket_path = "ready", str(ticket)
-    spec_session.save(done, state.tickets_root)
-    (tmp_path / "elsewhere").mkdir()
-    state.target_override = tmp_path / "elsewhere"
-    argv = []
-    state.spawn = lambda a, **kw: argv.extend(a) or _Proc()
-    state.start_run(ticket_path=ticket.name)
-    assert argv[argv.index("--repo") + 1] == str((tmp_path / "repo").resolve())
-
-
 # A started run whose process exited reads as interrupted with its exit code; a running
 # publisher reads as publishing, and a failed one with no authorization recorded offers a new
 # approval.

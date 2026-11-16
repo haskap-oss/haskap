@@ -33,18 +33,6 @@ def _help(section: str) -> str:
     return m.group(0)
 
 
-# The page's LIMITS fallback ranges equal harness.workflow.v4's DELEGATION_BOUNDS and
-# DELEGATION_OPTIONAL.
-def test_the_delegation_fallback_ranges_are_the_definitions_bounds():
-    from harness.workflow import v4
-
-    m = re.search(r"const LIMITS = \[(.*?)\];", PAGE, re.DOTALL)
-    assert m
-    fallback = {k: (int(lo), int(hi)) for k, lo, hi in
-                re.findall(r"\['(\w+)', '[^']*', (\d+), (\d+)\]", m.group(1))}
-    assert fallback == {**v4.DELEGATION_BOUNDS, **v4.DELEGATION_OPTIONAL}
-
-
 # Kimi Code's Help says every agent can use it, naming exactly the interactive profiles
 # (Designer, Task Planner) and a run's roles.
 def test_kimi_code_help_says_every_agent_may_use_it():

@@ -22,12 +22,11 @@ from pathlib import Path
 import pytest
 
 from harness.decide import spec_session
-from harness.research import refusals
 from harness.ui import search_view
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 from tests.ui import test_search_ui as search_ui
-from tests.ui.test_search_ui import CONTROL, SETTLED, _page, _task
+from tests.ui.test_search_ui import _page
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
@@ -59,66 +58,6 @@ SECTION = """const s = document.getElementById('search');
     task: (document.getElementById('run-ws-task') || {}).innerText || '',
     card: document.getElementById('agent-search-research').innerText,
     own: (document.querySelector('#run-search-opt-own') || {}).parentElement.innerText}"""
-
-
-# With the ChatGPT plan's search refused, the box and Research's card name the Claude
-# subscription search Automatic gives, never "cannot search", and the required search is
-# said once with the planner's reason.
-@pytest.mark.usefixtures("web_search_on")
-def test_the_box_says_the_route_automatic_gives_and_the_required_search(world, tmp_path):
-    # The ChatGPT plan refused search for this sign-in: Automatic gives
-    # Research the next subscription that can search, Claude's.
-    refusals.record("chatgpt", "http 401 Unauthorized: not authorized")
-    # Research is the one agent that may search, so the box speaks of its
-    # own connection, which cannot search: Automatic still serves it.
-    from harness.runtime import search_settings
-
-    search_settings.save_profile("dependency-check", "off")
-    sid = _task(world, search_required=True, search={"use": True, "why": WHY, "members": []})
-    page = _page(world, tmp_path, f"/#setup/{sid}")
-    try:
-        page.js(SETTLED, timeout=120)
-        got = page.js(CONTROL % json.dumps("run-search"))
-        sec = page.js(SECTION)
-        # The box and the card name the same route; nothing says it cannot search.
-        assert got["now"].startswith(f"Research: Automatic → {CLAUDE}"), got
-        assert "Included in your Claude subscription usage." in got["now"], got
-        assert f"Searches through {CLAUDE}." in sec["card"], sec
-        assert got["limitation"] == "" and got["alts"] == [], got
-        assert "cannot search" not in sec["text"], sec["text"]
-        # The choice with nothing chosen says the same route.
-        assert f"Research: Automatic → {CLAUDE}" in sec["own"], sec["own"]
-        # Required: said once, with the planner's reason (not again as the Auto hint).
-        assert sec["required"] == f"This task requires web search: {WHY}", sec
-        assert sec["text"].count(WHY) == 1 and sec["task"] == "", sec
-        _shots(page, "run-setup-search-connection-automatic", "#search")
-        assert world["searches"] == [] and page.errors == [], page.errors
-    finally:
-        page.quit()
-
-
-# With every subscription's search refused, the box says there is no search route (not
-# Automatic), the card does not repeat it, and a task that does not need search shows no
-# requirement line.
-@pytest.mark.usefixtures("web_search_on")
-def test_with_no_search_route_the_box_says_so_once_and_a_task_that_does_not_need_search_says_nothing(
-        world, tmp_path):
-    for c in ("chatgpt", "claude-code", "kimi-code"):
-        refusals.record(c, "http 401 Unauthorized: not authorized")
-    sid = _task(world)
-    page = _page(world, tmp_path, f"/#setup/{sid}")
-    try:
-        page.js(SETTLED, timeout=120)
-        got = page.js(CONTROL % json.dumps("run-search"))
-        # No agent gets a route: the box says so, never "Automatic → …"; the
-        # card does not repeat it.
-        assert "no search route" in got["now"] and "Automatic" not in got["now"], got
-        card = page.js("return document.getElementById('agent-search-research').innerText")
-        assert "no search route" not in card and "Searches through" not in card, card
-        assert page.js("return document.getElementById('run-ws-required')") is None
-        assert world["searches"] == [] and page.errors == [], page.errors
-    finally:
-        page.quit()
 
 
 # search_view.connection names only agents that may search, says a shared route once and

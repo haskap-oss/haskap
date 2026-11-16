@@ -320,17 +320,20 @@ def test_planted_artifacts_are_refused_and_the_list_still_answers(tmp_path):
         srv.server_close()
 
 
-# An objective that looks like a flag ("--human-approved") reaches the run as
-# text and approves nothing.
+# A goal that looks like a flag ("--no-search", "--max-usd") reaches the host run the UI starts
+# as text, and changes none of its settings.
 def test_an_objective_that_looks_like_a_flag_reaches_the_run_as_text(tmp_path):
-    from harness import cli
+    import argparse
+
     from harness.config import load_config
-    from harness.ui import server
+    from harness.host import cli as host_cli
+    from harness.ui import host_runs, server
 
     root = Path(__file__).resolve().parents[2]
     state = server.UIState(load_config(root / "config/pipeline.yaml"),
                            root / "config/pipeline.yaml", tmp_path / "t")
-    argv = []
+    state.host_runs_root = tmp_path / "host-runs"
+    argv: list[list[str]] = []
 
     # Stand-in started process that never ends.
     class _P:
@@ -340,15 +343,16 @@ def test_an_objective_that_looks_like_a_flag_reaches_the_run_as_text(tmp_path):
         def poll(self):
             return None
 
-    state.spawn = lambda a, **kw: argv.extend(a) or _P()
-    state.target_override = tmp_path
-    state.start_run(objective="--human-approved")
-    seen = {}
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(cli, "cmd_run", lambda args: seen.setdefault("args", args) and 0)
-        cli.main(argv[3:])
-    assert seen["args"].objective == "--human-approved"
-    assert seen["args"].human_approved is False
+    state.host_spawn = lambda a, **kw: argv.append(list(a)) or _P()
+    parser = argparse.ArgumentParser()
+    host_cli.add_parser(parser.add_subparsers(dest="cmd"))
+    for n, goal in enumerate(("--no-search", "--max-usd 999", "-h")):
+        status, _ = host_runs.launch(state, f"host-{n}", {}, model="claude-code/m", usd=1.0,
+                                     goal=goal, repo="")
+        assert status == 202
+        args = parser.parse_args(argv[-1][3:])
+        assert args.goal == goal
+        assert args.max_usd == 1.0 and not getattr(args, "no_search", False)
 
 
 # A run with several tickets is not offered for approval: its gate, build and

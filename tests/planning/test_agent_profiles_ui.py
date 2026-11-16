@@ -260,7 +260,7 @@ def no_settings(page):
 # ------------------------------------------------------------ navigation
 
 # The sidebar entry opens Agent profiles as its own page (current, not in Settings); an agent's
-# editor has its own address, back and forward move between them and Workflows, and an unknown
+# editor has its own address, back and forward move between them and the Library, and an unknown
 # profile address says so.
 def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_forward(journey, tmp_path):
     from tests.support.browser import Page
@@ -273,7 +273,7 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
         page.js("await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]'), 30000); return 1")
         first = page.js("""return {current: document.getElementById('nav-profiles').getAttribute('aria-current'),
             settings: document.getElementById('nav-settings').getAttribute('aria-current'),
-            workflows: document.getElementById('nav-workflows').getAttribute('aria-current'),
+            library: document.getElementById('nav-library').getAttribute('aria-current'),
             side: getComputedStyle(document.getElementById('side')).display,
             heading: document.getElementById('profiles-heading').innerText, title: document.getElementById('title').innerText,
             libpage: document.getElementById('profiles-page').dataset.part === 'library-page'}""")
@@ -285,9 +285,9 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
         page.js("history.back(); await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
         page.js("history.forward(); await until(() => location.hash === '#agent-profiles/builder' && document.getElementById('pick-builder-0')); return 1")
         page.js("history.back(); await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
-        # Workflows is the page beside it, in the same navigation.
-        page.click("#nav-workflows")
-        page.js("await until(() => location.hash === '#workflows' && document.getElementById('workflow-cards')); return 1")
+        # The Library is a page beside it, in the same navigation.
+        page.click("#nav-library")
+        page.js("await until(() => location.hash === '#library' && document.getElementById('title').innerText === 'Library'); return 1")
         page.js("history.back(); await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
         page.js("location.hash = '#agent-profiles/no-such-profile'; await until(() => document.getElementById('profiles-missing')); return 1")
         missing = page.js("return {text: document.getElementById('profiles-missing').innerText,"
@@ -299,7 +299,7 @@ def test_the_sidebar_opens_its_own_page_and_its_addresses_work_with_back_and_for
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert first == {"current": "page", "settings": None, "workflows": None, "side": first["side"],
+    assert first == {"current": "page", "settings": None, "library": None, "side": first["side"],
                      "heading": "Agent profiles", "title": "Agent profiles", "libpage": True}
     assert first["side"] != "none" and outside_settings, "the main sidebar, not the Settings section list"
     assert editor == {"hash": "#agent-profiles/builder", "focus": "pick-builder-0", "current": "page"}
@@ -597,14 +597,14 @@ def test_clear_primary_clear_profile_cancel_and_save_change_only_the_draft_until
     assert row["builder"]["state"] == "empty" and row["coordinator"]["state"] == "saved"
 
 
-# An unsaved draft survives a visit to Workflows, another agent's editor opens from its own saved
+# An unsaved draft survives a visit to the Library, another agent's editor opens from its own saved
 # state, and moving around saves nothing.
 def test_a_draft_is_kept_per_agent_while_moving_around_and_nothing_saves_silently(journey, tmp_path):
     page = open_page(journey, tmp_path, anchor="research")
     try:
         pick(page, "research", 0, OPUS)
-        page.click("#nav-workflows")
-        page.js("await until(() => document.getElementById('workflow-cards')); return 1")
+        page.click("#nav-library")
+        page.js("await until(() => location.hash === '#library' && document.getElementById('title').innerText === 'Library'); return 1")
         page.click("#nav-profiles")
         page.js("await until(() => document.querySelector('#aprow-research')); return 1")
         row = rows(page)["research"]

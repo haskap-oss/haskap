@@ -225,32 +225,6 @@ def test_a_run_whose_plan_cannot_show_a_criterion_refuses_to_start_before_any_ag
     assert not {"role_started", "plan_call", "ticket_outcome"} & set(names), names
 
 
-# The setup page's Start check (UIState._criteria_problems), before a process starts, refuses the
-# delegation criterion on a non-delegated build and accepts a plan that requires delegation.
-def test_start_refuses_the_plan_with_a_plain_reason(tmp_path, monkeypatch):
-    from harness.ui import server
-
-    tickets = tmp_path / "tickets"
-    tickets.mkdir()
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    state = server.UIState.__new__(server.UIState)
-    state.tickets_root = tickets
-    found = server.UIState._criteria_problems(state, {"stack": {"components": ["implement",
-                                                                             "independent-review"],
-                                                              "plan": {}},
-                                                    "version": 4, "workflow": {"kind": "build"},
-                                                    "slots": []}, "0001-T-1.md")
-    assert [p["code"] for p in found] == ["criteria_infeasible"]
-    assert found[0]["message"].startswith("AC2 asks for delegated work")
-    ok = server.UIState._criteria_problems(state, {"stack": {"components": ["implement-delegated"],
-                                                           "plan": {"delegation_required": {
-                                                               "builder": {"min": 1}}}},
-                                                 "version": 4, "workflow": {"kind": "build"},
-                                                 "slots": []},
-                                         "0001-T-1.md")
-    assert ok == []
-
-
 # A criterion with two stated parts keeps both in the ticket file and is covered only when both are
 # shown; a missing part is named, and a record part does not stand in for a test part.
 def test_a_criterion_with_two_parts_needs_both_and_the_file_keeps_both():

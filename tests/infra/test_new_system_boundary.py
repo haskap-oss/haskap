@@ -83,7 +83,7 @@ _LOOP_RECORDS = ("a loop run's records read again (its claims, reassessed checks
                  "pages, check records, its outcome's storage), deleted with the loop engine")
 _RUN_BUILD = ("whether a loop run was made by this build (its definition, blueprints and loop "
               "spec), deleted with the loop engine")
-_LOOP_DEF = ("a loop run's definition (its approvals, download rows, saved teams, a newer base, "
+_LOOP_DEF = ("a loop run's definition (its approvals, download rows, a newer base, "
              "its request budget), deleted with the loop engine")
 _TOOLCHAINS = ("the CAD and writing tools' runtimes and installers, deleted with harness.cad and "
                "harness.writing")
@@ -147,7 +147,6 @@ KNOWN = {
     ("harness/runtime/download_scope.py", "harness.workflow.composed"): _LOOP_DEF,
     ("harness/runtime/newer_base.py", "harness.workflow.definition"): _LOOP_DEF,
     ("harness/runtime/run_python.py", "harness.workflow.composed"): _LOOP_DEF,
-    ("harness/runtime/saved_teams.py", "harness.workflow.definition"): _LOOP_DEF,
     ("harness/runtime/exec_hosts.py", "harness.cad.runtime"): _TOOLCHAINS,
     ("harness/runtime/exec_hosts.py", "harness.writing.runtime"): _TOOLCHAINS,
     ("harness/runtime/toolchain_install.py", "harness.cad.install"): _TOOLCHAINS,

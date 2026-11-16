@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.config import load_config
 from harness.decide import spec_session
 from harness.github import auth
 from harness.record import events as ev
@@ -23,7 +22,7 @@ from harness.ui import reader
 from harness.workflow import definition as wf
 from tests.support import audit_fixture as af
 from tests.support.browser import CHROME
-from tests.support.github_world import TOKEN, get, post
+from tests.support.github_world import TOKEN, get
 from tests.ui.test_ui_in_browser import page
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,84 +34,6 @@ CONFIG = ROOT / "config/pipeline.yaml"      # what the ui fixture serves
 def _params(ui, stack=None, **update):
     r = get(ui, "/api/setup" + (f"?stack={','.join(stack)}" if stack else ""))
     return {**r["parameters"], "allowance_approved": True, **update}
-
-
-# With nothing chosen, the setup is the default stack, resolved by the server into the
-# current definition version in the configured mode.
-def test_the_default_team_comes_from_the_backend(ui, providers_connected):
-    from harness.workflow import stack
-
-    params = _params(ui)
-    assert "template" not in params and params["stack"] == stack.DEFAULT
-    _status, r = post(ui, "/api/workflow/check", {"parameters": params})
-    d = r["definition"]
-    assert d["id"] == "coding/pipeline" and d["version"] == wf.CURRENT
-    assert d["mode"] == ui["config"].mode
-    assert d["stack"]["components"] == stack.DEFAULT
-
-
-# A changed stack and round limit are resolved by the server into one builder, with the
-# digest of the definition it returns.
-def test_changed_parameters_are_resolved_by_the_server(ui, providers_connected):
-    params = _params(ui, ["prepare", "implement", "independent-review"], max_rounds=1)
-    status, r = post(ui, "/api/workflow/check", {"parameters": params})
-    assert status == 200 and r["ok"], r
-    assert [s["id"] for s in r["definition"]["slots"]].count("builder-b") == 0
-    assert r["sha256"] == wf.sha256(r["definition"])
-
-
-# Malformed or unknown parameters get a refusal listing each problem with its path and
-# message, not a server error.
-def test_a_bad_parameter_is_named_not_crashed_on(ui, providers_connected):
-    for params in (None, [], _params(ui, max_rounds=1.5), _params(ui, unused=1)):
-        status, r = post(ui, "/api/workflow/check", {"parameters": params})
-        assert status == 200 and r["ok"] is False and r["problems"], (params, r)
-        assert all("path" in p and "message" in p for p in r["problems"])
-
-
-# A reviewer whose every model shares the builder's model family is reported by the
-# check as a reviewer_independence problem on that reviewer's chain, before Start.
-def test_a_team_the_reviewer_routing_cannot_cover_is_said_by_the_check(ui, providers_connected):
-    from harness.runtime import agent_profiles as ap
-
-    ap.save("reviewer-security", {"route": "anthropic", "model": "anthropic/claude-sonnet-4-6"}, [])
-    _status, r = post(ui, "/api/workflow/check", {"parameters": _params(ui)})
-    assert r["ok"] is False
-    found = [p for p in r["problems"] if p["code"] == "reviewer_independence"]
-    assert found and all(p["path"].endswith(".chain") and "shares a model family" in p["message"]
-                         for p in found), r["problems"]
-
-
-# The run started with a resolved team gets exactly that definition as its
-# --workflow-json argument.
-def test_a_run_started_with_a_team_carries_the_resolved_definition(ui, providers_connected):
-    argv: list[str] = []
-
-    # Stand-in for the spawned run process, always running.
-    class _P:
-        pid = 1
-
-        # Returns None: still running.
-        def poll(self):
-            return None
-
-    state = ui["state"]
-    state.spawn = lambda a, **kw: argv.extend(a) or _P()
-    resolved = post(ui, "/api/workflow/check", {"parameters": _params(ui, max_rounds=1)})[1]["definition"]
-    state.start_run(objective="x", workflow=resolved)
-    sent = json.loads(argv[argv.index("--workflow-json") + 1])
-    assert sent == resolved
-
-
-# A definition altered so it cannot run is refused with the field's path, and no process
-# is started.
-def test_a_definition_that_cannot_run_is_refused_before_anything_starts(ui, providers_connected):
-    started = []
-    ui["state"].spawn = lambda a, **kw: started.append(a)
-    bad = post(ui, "/api/workflow/check", {"parameters": _params(ui)})[1]["definition"]
-    bad["slots"][3]["authority"] = "advisory"
-    status, r = post(ui, "/api/run", {"objective": "x", "workflow": bad})
-    assert status == 400 and "slots[3].authority" in r["error"] and not started
 
 
 # --- The run's saved definition and its step states ----------------------------
@@ -265,19 +186,6 @@ def _ready_session(ui) -> str:
     return s.session_id
 
 
-# A ready conversation offers its one Proposed plan card (page/plan.js), with Adjust plan and
-# Plan details in it, and is listed as a ready task; no second action below the conversation.
-@browser
-def test_a_ready_conversation_offers_its_proposed_plan_and_nothing_else(ui, tmp_path):
-    dom, errors = page(ui, "session/" + _ready_session(ui), tmp_path=tmp_path)
-    assert not errors, errors
-    assert dom.count('id="plan-card"') == 1 and dom.count("Proposed plan") == 1, "one card"
-    assert re.search(r'data-part="side-row" data-state="ok"', dom), "listed as a ready task"
-    assert 'id="next-action"' not in dom and "Review task and team" not in dom, "one place to start"
-    assert dom.count('id="plan-adjust"') == 1 and dom.count('id="plan-details"') == 1
-    assert 'id="change-task"' not in dom, "Adjust plan is the card's, said once"
-
-
 # What each role runs on in these tests: the person's own saved profiles (the
 # page and the Task Planner never fill one). The builder is Anthropic's and both
 # reviewers OpenAI's, so each reviewer has a model outside the builder's family.
@@ -314,53 +222,6 @@ def providers_connected():
 APPROVE = ("{ const lim = await until(() => document.getElementById('wf-allowance'));"
            " lim.value = '5'; lim.dispatchEvent(new Event('change')); }"
            " await until(() => !document.getElementById('start').disabled && document.querySelector('[data-part=team-list]:not([aria-busy=true])'));")
-
-
-# The setup page shows the task, the team and one set of run settings with a single API
-# spending limit, no forecast or separate approval, and keeps the full task and the
-# ticket's digest one click away.
-@browser
-def test_setup_renders_the_task_and_one_set_of_run_settings(ui, tmp_path, providers_connected):
-    dom, errors = page(ui, "setup/" + _ready_session(ui), tmp_path=tmp_path)
-    assert not errors, errors
-    for text in ("src/paginate.py:total_pages floors where it must round up.", "Read the full task",
-                 "Tests run with", "Recommended setup", "Team", "Workflows",
-                 "Security reviewer", "Architecture reviewer", "Team settings",
-                 # One API spending limit: the paid routes once and the limit.
-                 "Paid API routes", "API spending limit for this run (USD)",
-                 "Rounds", "When the limit is reached", "Start run"):
-        assert text in dom, text
-    # No forecast and no separate approval box.
-    for gone in ("I approve up to", "Estimate details", "API usage", 'id="estimate"',
-                 "may spend", "Diagnostics", "held back for calls", "What this assumes",
-                 "Billing and continuation", "API keys only", "first, then API keys", "Continue on the API allowance",
-                 "Routes and billing", "Already on a paid API route", "it continues, in this order"):
-        assert gone not in dom, gone
-    deadline = wf.default_definition(ui["config"], CONFIG)["budget"]["deadline_seconds"]
-    assert f"Time limit: {deadline // 3600} hours." in dom
-    assert 'id="wf-mode"' not in dom and 'id="mode"' not in dom, "no spending plans to choose"
-    assert "Planner" not in dom, "a role no run started here uses has no row"
-    assert re.search(r'id="composer"[^>]*hidden', dom), "setup is not a conversation"
-    # The whole task is a click away; the ticket's file and digest are in Diagnostics.
-    sid = _ready_session(ui)
-    shown = _drive(ui, tmp_path / "drive", "setup/" + sid, """
-        const read = await until(() => [...document.querySelectorAll('button')]
-          .find(b => b.textContent === 'Read the full task'));
-        read.click();
-        const task = (await until(() => document.querySelector('.modal'))).textContent;
-        document.querySelector('.modal').remove();
-        await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])'), 30000);
-        (await until(() => document.getElementById('setup-more'))).click();
-        (await until(() => document.getElementById('menu-troubleshooting'))).click();
-        const t2 = await until(() => document.querySelector('.modal'));
-        await until(() => t2.querySelector('[data-part=report-headline]'));
-        t2.querySelector('#dx-more-extra > summary').click();
-        await until(() => t2.querySelector('#dx-more-extra pre.record'));
-        return [task, t2.textContent];""")
-    task, troubleshooting = shown
-    assert "total_pages([1,2,3], 2) == 2." in task and "src/paginate.py" in task
-    assert sid in troubleshooting and "sha256" in troubleshooting
-    assert '"steps"' in troubleshooting, "the team as it would run, on request, inside the one entry"
 
 
 # Opens the real page at `fragment` in headless Chrome and runs each step through the
@@ -433,49 +294,6 @@ def _drive(ui, tmp_path, fragment: str, *steps):
         testroot.stop_process(proc, 2.0, group=True)
 
 
-# Start clicked in the page while the check may still be in flight: the shown team, the
-# definition sent and the run's compiled settings agree on one builder.
-@browser
-def test_one_builder_through_the_real_panel_starts_a_one_builder_run(ui, tmp_path, providers_connected):
-    argv: list[str] = []
-
-    # Stand-in for the spawned run process, always running.
-    class _P:
-        pid = 1
-
-        # Returns None: still running.
-        def poll(self):
-            return None
-
-    ui["state"].spawn = lambda a, **kw: argv.extend(a) or _P()
-    shown = _drive(ui, tmp_path, "setup/" + _ready_session(ui), """
-        // The usual plan: research, one implementation and independent review.
-        await until(() => document.querySelectorAll('#stack-editor .stack-row').length === 3);
-        """ + APPROVE + """
-        document.getElementById('start').click();
-        await until(() => location.hash.startsWith('#run/'));
-        return true;""")
-    assert shown
-    sent = json.loads(argv[argv.index("--workflow-json") + 1])
-    assert sent["parameters"]["builders"] == 1 and "builder-b" not in sent["parameters"]["models"]
-    assert "builder-b" not in sent["parameters"]["agents"]
-    assert [x["id"] for x in sent["slots"]].count("builder-b") == 0
-    compiled = wf.compile_config(sent, ui["config"], ui["state"].config_path)
-    assert len(compiled.builders) == 1, "the run's settings have the one builder shown"
-
-
-# The team list shows only the agents the server resolved: one Builder and no second
-# builder.
-@browser
-def test_the_panel_shows_only_the_team_the_server_resolved(ui, tmp_path, providers_connected):
-    rows = _drive(ui, tmp_path, "setup/" + _ready_session(ui), """
-        await until(() => document.querySelectorAll('#stack-editor .stack-row').length === 3);
-        await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])')
-          && !document.getElementById('agent-builder-b'));
-        return [...document.querySelectorAll('[data-part=team-list] [data-part=agent-name]')].map(x => x.textContent);""")
-    assert rows.count("Builder") == 1 and not any(r.startswith("Builder ") for r in rows), rows
-
-
 # Approval is recorded by publishing, so the approve step reads "waiting" before
 # `harness publish` and, after, approved with the Git state it reached (a draft pull request).
 def test_once_published_the_approval_step_reads_as_done(ui, monkeypatch):
@@ -503,41 +321,6 @@ def test_once_published_the_approval_step_reads_as_done(ui, monkeypatch):
     assert publish_cmd("run-1", ui["world"]["tip"], ui) == 0
     approve = next(s for s in reader.workflow_view(run)["steps"] if s["id"] == "approve")
     assert (approve["state"], approve["detail"]) == ("done", "approved; draft pull request #1 opened")
-
-
-# An agent's model changed on the page with Start clicked at once is the model the run
-# is given, while the saved profile stays unchanged.
-@browser
-def test_a_model_changed_just_before_start_is_the_model_sent(ui, tmp_path, providers_connected):
-    argv: list[str] = []
-
-    # Stand-in for the spawned run process, always running.
-    class _P:
-        pid = 1
-
-        # Returns None: still running.
-        def poll(self):
-            return None
-
-    ui["state"].spawn = lambda a, **kw: argv.extend(a) or _P()
-    sid = _ready_session(ui)
-    want = "anthropic/claude-opus-5"
-    _drive(ui, tmp_path, "setup/" + sid, f"""
-        await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])'));
-        (await until(() => document.getElementById('edit-coordinator'))).click();
-        (await until(() => document.getElementById('pick-coordinator-0'))).click();
-        (await until(() => document.querySelector('#pick-coordinator-0-list [role=option][data-key="anthropic::{want}"]'))).click();
-        await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])'));
-        {APPROVE}
-        document.getElementById('start').click();
-        await until(() => location.hash.startsWith('#run/'));
-        return true;""")
-    sent = json.loads(argv[argv.index("--workflow-json") + 1])
-    assert sent["parameters"]["models"]["coordinator"] == want
-    assert sent["parameters"]["agents"]["coordinator"]["chain"][0] == {"route": "anthropic", "model": want}
-    assert next(x for x in sent["slots"] if x["id"] == "coordinator")["model"] == want
-    from harness.runtime import agent_profiles as ap
-    assert ap.get("coordinator").primary["model"] == "anthropic/claude-sonnet-4-6", "the profile is as saved"
 
 
 # At headless Chrome's default 800px width, the side list is hidden behind the menu
@@ -681,64 +464,6 @@ def _sent(argv):
     d = json.loads(argv[argv.index("--workflow-json") + 1])
     mode = argv[argv.index("--mode") + 1] if "--mode" in argv else None
     return d, mode
-
-
-# Two stack edits in a row with the first team's answer slowed: the late answer is
-# dropped, and Start sends the stack chosen last.
-@browser
-def test_the_panel_ends_on_the_stack_chosen_last_when_answers_arrive_out_of_order(
-        ui, tmp_path, providers_connected):
-    argv = _capture(ui)
-    out = _drive(ui, tmp_path, "setup/" + _ready_session(ui), """
-        const realFetch = window.fetch;
-        // Answers the page has asked for and not yet read; ``late`` settles
-        // once the slowed one has been read.
-        let pending = 0, landed; const late = new Promise(ok => { landed = ok; });
-        window.fetch = (url, opts) => {
-          // The latency is the behaviour: this answer arrives after the next one.
-          const slow = String(url).includes('/api/setup') && String(url).includes('test-design') ? 1200 : 0;
-          pending++;
-          return realFetch(url, opts).then(r => new Promise(ok => setTimeout(() => {
-            const json = r.json.bind(r);
-            r.json = () => json().finally(() => { pending--; if (slow) setTimeout(landed, 0); });
-            ok(r); }, slow)), e => { pending--; throw e; });
-        };
-        await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])'));
-        // Write the tests first turned on (its team's answer slowed), then off again.
-        const first = () => document.querySelector('#stack-implement input[data-option=tests_first]:not(:disabled)');
-        (await until(first)).click();
-        (await until(first)).click();
-        // The late answer has landed, and whatever the page asked next because of it has answered.
-        await late;
-        await until(() => !pending && document.querySelector('[data-part=team-list]:not([aria-busy=true])'));
-        const checked = [...document.querySelectorAll('#stack-editor .stack-row')].map(r => r.dataset.component).join(',');
-        """ + APPROVE + """
-        document.getElementById('start').click();
-        await until(() => location.hash.startsWith('#run/'));
-        return checked;""")
-    assert out == "prepare,implement,independent-review", out
-    d, _mode = _sent(argv)
-    assert d["version"] == 4 and "template" not in d["parameters"]
-    assert d["stack"]["components"] == ["prepare", "implement", "independent-review"]
-    assert "test-engineer" not in d["parameters"]["agents"]
-    assert d["parameters"]["builders"] == 1
-
-
-# The definition the UI resolves validates against the configuration the started run
-# will load (from cli_argv), with no, an empty or a set test command, since the settings
-# digest covers the test command.
-@pytest.mark.parametrize("command", [None, "", "python -m pytest -q tests"])
-def test_what_the_panel_resolves_validates_where_the_run_loads_it(ui, command, providers_connected):
-    state = ui["state"]
-    state.target_override, state.test_command_override = Path(ui["config"].repo_path), command
-    _status, r = post(ui, "/api/workflow/check", {"parameters": _params(ui)})
-    assert r["ok"], r
-    argv = state.cli_argv("run")
-    run_config = load_config(
-        CONFIG, repo_path=argv[argv.index("--repo") + 1],
-        test_command=argv[argv.index("--test-command") + 1] if "--test-command" in argv else None,
-        mode=r["definition"]["mode"])
-    assert wf.validate(r["definition"], run_config, CONFIG) == r["definition"]
 
 
 # A run interrupted or failed during review shows review and the rounds interrupted,

@@ -507,30 +507,6 @@ def test_start_is_refused_with_the_policys_reason_and_its_fix(world):
         view["unavailable"]["message"]
 
 
-# The pre-start preview graph shows each agent's permission and reason, and the
-# canonical definition keeps the policy.
-@pytest.mark.usefixtures("web_search_on")
-def test_the_pre_start_preview_shows_each_agents_permission(world):
-    from harness.ui import review_graph
-    from harness.workflow import agents
-
-    ss.save_profile("research", "off")
-    p = sp.attach({**_team(world), "search_mode": "enable", "search_overrides": ["research"]},
-                  task_text=EXAMPLES[1][0])
-    derived = agents.derive(p)
-    checked = {"ok": True, "definition": v4.canonical(derived, world["cfg"], tw.CONFIG),
-               "team": agents.team_view(derived, problems=[]), "problems": []}
-    g = review_graph.graph_of(checked)
-    shown = {n["agent"]: n["web_search"] for n in g["nodes"] if n.get("web_search")}
-    assert shown["research"]["search"] is True and shown["research"]["reason"] == sp.OVERRIDE
-    assert "you allowed it for this run" in shown["research"]["line"]
-    # Every agent of the run has web tools when allowed, and is said to: a
-    # builder under Enable may search; a reviewer Off by default may not.
-    assert shown["builder-a"]["search"] is True and shown["builder-a"]["reason"] == sp.RUN_ENABLED
-    assert shown["security-reviewer"]["reason"] == sp.PROFILE_OFF
-    assert checked["definition"]["parameters"]["search_policy"] == p["search_policy"]
-
-
 # An older (version 1 or 2) definition gets no search record written into its
 # parameters.
 def test_only_a_team_of_agents_keeps_the_record_in_its_definition():

@@ -510,58 +510,6 @@ def _plan(world, stack):  # noqa: F811
     return g
 
 
-# The composed preview draws each hand-off (the plan into Build in milestones, its
-# candidate into Refine against a rubric's Uses card), the verdict services only after the
-# final loop, and the hand-off only from the earlier loop's completed ending.
-def test_the_composed_preview_hands_each_artifact_on_and_reviews_only_the_final_loop(world):  # noqa: F811
-    g = _plan(world, COMPOSED)
-    edges = {e["id"]: e for e in g["edges"]}
-    plan_in = edges["handoff:agent:research->state:long-horizon:plan"]
-    # A later loop's input: a card in its "Uses" column (as its workflow draws
-    # it), the hand-off into it and on from it to the state that adopts it.
-    cand_in = edges["handoff:state:long-horizon:checkpoint->io:quality-refinement:in:candidate"]
-    cand_on = edges["handoff:io:quality-refinement:in:candidate->state:quality-refinement:produce"]
-    card = next(n for n in g["nodes"] if n["id"] == "io:quality-refinement:in:candidate")
-    assert (card["label"], card["sub"], card["row"]) == ("Candidate", "From Build in milestones",
-                                                       "row:quality-refinement:uses")
-    assert plan_in["label"] == "Plan" and "milestone plan" in plan_in["title"]
-    assert "adopted as the first version" in cand_in["title"] and cand_on["state"] == "planned"
-    services = {n["id"] for n in g["nodes"] if n.get("row") == "row:services"}
-    assert {"agent:browser-acceptance", "agent:security-reviewer", "agent:design-reviewer"} <= services
-    into = {e["from"] for e in g["edges"] if e["to"] in services and e["kind"] != "delegation"}
-    assert into and all(f.startswith("state:quality-refinement:") for f in into), into
-    # Handed on only from the earlier loop's completed ending (its other endings are not
-    # cards: they end the run there).
-    assert "Handed on when it ends completed" in cand_in["title"], cand_in["title"]
-    assert not [n for n in g["nodes"] if n["id"].startswith("state:long-horizon:") and n["kind"] == "outcome"]
-
-
-# Where a candidate is offered, the verdict row has one conditional dependency check fed
-# by solid "If deps changed" moves from the reviewers' sources; a report-only stack has
-# none.
-@pytest.mark.parametrize("stack, drawn", [
-    (COMPOSED, True), (["long-horizon", "independent-review"], True),
-    (["quality-refinement", "independent-review"], True),
-    (["evidence-research"], False)], ids=lambda x: "+".join(x) if isinstance(x, list) else str(x))
-def test_the_verdict_row_has_the_conditional_dependency_check_where_a_candidate_is_offered(
-        world, stack, drawn):  # noqa: F811
-    g = _plan(world, stack)
-    dep = [n for n in g["nodes"] if n.get("role") == "dependency_check"]
-    if not drawn:
-        assert not dep
-        return
-    [n] = dep
-    assert n["row"] == "row:services" and n["conditional"] is True
-    assert "dependency manifest" in n["detail"]
-    # The step is conditional (its card is dashed, its rule on it); it is one of the reviews, under
-    # Haskap's review card with the reviewers, never a conditional line.
-    into = [e for e in g["edges"] if e["to"] == n["id"]]
-    assert into and not any(e["conditional"] for e in into)
-    assert n["parent"] == "verdict:reviews", n
-    rev = {e["from"] for e in g["edges"] if e["to"] == "agent:security-reviewer"}
-    assert {e["from"] for e in into} == rev == {"verdict:reviews"}
-
-
 # ---------------------------------------------------------------- the page
 
 # The graph is the whole process (harness/ui/process_graph.py); above

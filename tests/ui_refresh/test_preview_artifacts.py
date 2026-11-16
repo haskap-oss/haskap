@@ -53,7 +53,7 @@ class AssemblyTests(unittest.TestCase):
     def test_real_page_and_every_ordered_page_part_are_assembled(self):
         page = preview.page_bytes()
         self.assertIn(b'id="input"', page)
-        self.assertIn(b'designing ? \'Design a workflow with Designer\' : welcomeHeading()', page)
+        self.assertIn(b"el('h2', null, welcomeHeading())", page)
         parts = sorted((preview.UI / "page").glob("*.js"))
         positions = []
         for part in parts:
@@ -69,7 +69,7 @@ class AssemblyTests(unittest.TestCase):
         parser = ScriptCollector()
         parser.feed((preview.UI / "index.html").read_text(encoding="utf-8"))
         self.assertEqual(len(parser.ids), len(set(parser.ids)))
-        for required in ("side", "menu", "thread", "input", "send", "nav-settings", "nav-workflows", "announce"):
+        for required in ("side", "menu", "thread", "input", "send", "nav-settings", "nav-profiles", "announce"):
             self.assertIn(required, parser.ids)
 
     def test_offline_export_keeps_real_source_unchanged_and_uses_local_assets(self):
@@ -80,7 +80,6 @@ class AssemblyTests(unittest.TestCase):
             self.assertIn(b"OFFLINE UI PREVIEW ONLY", html)
             self.assertIn(b"window.fetch = async", html)
             self.assertIn(b"__haskapPreviewLocalStorage.getItem('theme')", html)
-            self.assertIn(b"for (const st of [__haskapPreviewLocalStorage, __haskapPreviewSessionStorage])", html)
             self.assertIn(b"window[kind].removeItem('haskap-preview:pearl:' + key)", html)
             self.assertNotIn(b"/assets/", html)
             self.assertTrue((path.parent / "assets" / "fonts" / "Geist-Variable.woff2").is_file())

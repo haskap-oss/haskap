@@ -444,6 +444,16 @@ old runs and demo mode.
   run's record policy. The owner decided earlier loop runs are deleted, with no viewer kept for
   them; `haskap-data/runs` held none on 2026-11-15 (0 folders), so nothing was deleted, and
   `host-runs/` is never touched.
+* **S3, done: the UI no longer starts a loop run.** Gone: Start of a loop run (`POST /api/run`
+  and `UIState.start_run`), Start again from a newer commit, the task setup page (`#setup/<id>`,
+  with its team, stack and plan graph), the Workflows page (`#workflows`, its custom workflows'
+  routes; an earlier workflow file is no longer imported or exported), the earlier Designer's
+  conversation, and the earlier Task Planner's Proposed plan card. A run the page starts is a host
+  run. Kept: the Task Planner, the Designer and #planner (`harness/haskap_agents`), and the Agent
+  profiles page, because the Task Planner's (and Designer's) model is still chosen there (its
+  `spec` profile); where that choice lives next is the owner's decision with the coming Designer,
+  tool library and custom-agent redesign. A host run's goal that looks like a flag (`--no-search`)
+  is now bound to its flag (`--goal=…`): before, it stopped the run from starting.
 * **Left, each on that list:**
   * in the new system's own packages: the loop engine's adapter step (`harness.entries.step`:
     `run_state`, `inputs_for`, `_route_and_model`) and entries as loop builders

@@ -573,7 +573,9 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
            second: str = "", machine: str = "", search: bool = True) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
     argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
-                      "--max-usd", f"{usd:g}", "--goal", goal, "--run-id", run_id,
+                      # The goal is the person's words: bound to its flag (--goal=...), so text
+                      # that looks like a flag ("--no-search") is the goal, never an option.
+                      "--max-usd", f"{usd:g}", f"--goal={goal}", "--run-id", run_id,
                       *(["--repo", repo] if repo else []),
                       *(["--second-model", second] if second else []),
                       *(["--machine", machine] if machine else []),
@@ -1107,22 +1109,12 @@ def decide(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 
 # Keeps the person's decision on run_id and the reason they typed in this window's folder for
-# it (decisions.jsonl), so project memory keeps it with the reason (harness.memory.harvest
-# pairs it with the host's own record of the decision).
+# it (decisions.jsonl), so project memory keeps it with the reason: written by
+# harness.memory.harvest, which pairs it with the host's own record of the decision.
 def _decided(state, run_id: str, decision: str, note: str) -> None:
-    import datetime
+    from harness.memory import harvest
 
-    ts = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    path = _ui_dir(state, run_id) / "decisions.jsonl"
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ts": ts, "decision": decision, "note": note, "node": ""})
-                     + "\n")
-    except OSError:
-        pass                    # memory only: the decision itself is the host's
+    harvest.record_decision(_ui_dir(state, run_id) / "decisions.jsonl", decision, note)
 
 
 # Answers what a running run's browser waits for (POST /api/entry-runs/<id>/approve-action,

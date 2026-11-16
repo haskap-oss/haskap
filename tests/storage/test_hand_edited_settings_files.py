@@ -11,7 +11,6 @@ from harness.runtime import agent_profiles as ap
 from harness.runtime import (
     context_strategy,
     request_settings,
-    saved_teams,
     search_settings,
     token_settings,
 )
@@ -74,12 +73,3 @@ def test_an_undecodable_profiles_file_is_kept_as_damaged():
     kept = ap._keep_damaged()
     assert kept is not None and kept.read_bytes() == b"\xff\xfe\xfa not text"
 
-
-# Saved teams with a text version or saved_at are listed, newest numeric saved_at first.
-def test_saved_teams_with_text_numbers_are_listed():
-    d = saved_teams.teams_dir()
-    _put(d / "a.json", {"name": "A", "version": "two", "saved_at": BAD, "parameters": {}})
-    _put(d / "b.json", {"name": "B", "version": 3, "saved_at": 100.0, "parameters": {}})
-    teams = saved_teams.list_teams()
-    assert [t["id"] for t in teams] == ["b", "a"]
-    assert teams[1]["version"] == 0

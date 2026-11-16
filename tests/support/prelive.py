@@ -74,18 +74,16 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("chatgpt", "tests/delegation/test_delegation_routes.py::test_on_the_chatgpt_plan_a_helper_runs_through_the_pinned_codex_with_haskaps_tools_only", "R"),
         ("kimi-code", "tests/delegation/test_delegation_routes.py::test_on_kimi_code_sign_in_a_helper_runs_through_the_pinned_cli_with_haskaps_tools_only", "R"),
         ("glm-coding", "tests/delegation/test_delegation_routes.py::test_on_the_glm_coding_plan_a_helper_runs_through_the_pinned_claude_code_with_haskaps_tools_only", "R"),
-        ("claude-code kimi openai anthropic",
-         "tests/journeys/test_journey_nested_leads.py::test_the_delegation_tree_is_nested_two_deep_with_each_helper_on_its_own_route", "R"),
     ]),
     ("independent review", [
-        ("claude-code glm-coding openai", "tests/journeys/test_journey_handoff.py::test_the_run_finished_through_review_and_its_checks", "R"),
-        ("claude-code kimi-code",
-         "tests/journeys/test_journey_nested_reviewer.py::test_exactly_the_two_top_level_verdicts_are_counted_and_the_helpers_are_evidence_only", "R"),
-        ("glm-coding openai anthropic",
-         "tests/journeys/test_prelive_routes.py::test_a_reviewer_on_the_glm_coding_plan_reviews_an_openai_build_and_its_verdict_counts", "R"),
+        # A host run's change and every other result are reviewed by a model of another family
+        # (harness.host.checks, harness.checks.review), on stand-in connections.
+        ("claude-code chatgpt",
+         "tests/host/test_host_checks.py::test_with_no_reviewer_named_a_connected_plan_of_another_family_reviews_it", "F"),
+        ("claude-code chatgpt",
+         "tests/host/test_general_checks.py::test_the_reviewer_is_of_another_family_or_there_is_none", "F"),
     ]),
     ("fallback along the saved chain, and never outside it", [
-        ("claude-code glm-coding", "tests/journeys/test_journey_handoff.py::test_the_chain_transition_and_the_billing_records_name_both_entries", "R"),
         ("glm-coding anthropic", "tests/planning/test_chain_plans.py::test_a_plan_limit_moves_to_the_api_backup_within_the_approved_allowance", "R"),
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_at_a_limit_what_was_done_is_kept_for_the_entry_that_takes_over", "R"),
         ("chatgpt", "tests/planning/test_task_planner_plans.py::test_a_plan_never_moves_a_turn_to_an_api_model_that_is_not_in_its_chain", "F"),
@@ -106,7 +104,6 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
     ]),
     ("reconnect and Resume", [
         ("claude-code chatgpt glm-coding", "tests/execution/test_resume_reconnect_runtimes.py", "R"),
-        ("kimi", "tests/execution/test_resume_reconnect_run.py::test_an_api_key_disconnected_mid_run_resumes_on_the_new_key_only_when_the_person_resumes", "P"),
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_a_paused_call_resumes_its_own_thread_after_a_restart", "R"),
         ("anthropic", "tests/providers/test_disconnect_in_run.py::test_every_connection_disconnected_pauses_with_work_saved_and_reconnecting_starts_nothing", "P"),
         ("kimi-code", "tests/journeys/test_prelive_runtime_interrupts.py::test_on_the_pinned_kimi_cli_a_sign_in_kimi_ended_pauses_until_signed_in_again_then_resume_continues", "R"),
@@ -156,7 +153,6 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
     ("partial tool execution: no replayed commands", [
         ("claude-code", "tests/subscriptions/test_claude_runtime.py::test_a_killed_turn_resumes_its_session_with_the_tool_results_it_had", "R"),
         ("glm-coding", "tests/subscriptions/test_glm_coding_runtime.py::test_a_killed_turn_resumes_its_session_with_the_tool_results_it_had", "R"),
-        ("claude-code glm-coding", "tests/journeys/test_journey_handoff.py::test_the_completed_tool_action_is_not_replayed_and_the_finished_work_is_kept", "R"),
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_a_finished_call_is_replayed_without_asking_again", "R"),
         ("anthropic", "tests/execution/test_resume_tool_calls.py::test_a_call_cut_off_while_its_tool_ran_is_not_continued", "F"),
         ("claude-code glm-coding chatgpt kimi-code", "tests/journeys/test_prelive_runtime_interrupts.py::test_a_run_killed_while_a_tool_runs_resumes_without_running_it_again", "R"),

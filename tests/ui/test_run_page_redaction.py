@@ -23,8 +23,6 @@ import itertools
 import json
 from pathlib import Path
 
-import pytest
-
 from harness import providers
 from harness.providers import accounts, availability
 from harness.record import events
@@ -35,7 +33,6 @@ from tests.support import audit_fixture as af
 from tests.support import signin
 from tests.support import team_world as tw
 from tests.support import trouble_world as tr
-from tests.support.github_world import get
 
 # --------------------------------------------------------- the run page's data
 
@@ -310,32 +307,6 @@ def test_the_note_for_a_model_that_cannot_read_images_names_who_can_and_never_of
                    {m for r, m in _can_read(_routes(tuple(providers.registry())))})
 
 
-# With only Kimi connected, setup blocks on the unchosen visual inspector without a
-# recovery; after Kimi is turned off, the one recovery says not permitted and links to
-# Kimi's card.
-def test_the_setup_page_does_not_claim_nothing_reads_images_when_only_kimi_is_connected(ui, monkeypatch):
-    saved = tw.routes(monkeypatch)
-    tw.save_team(saved)
-    for pid in ("visual-inspector", "browser-acceptance"):
-        ap.clear(pid)
-    rts = tw.routes(monkeypatch, connected=("kimi",))
-    out = get(ui, "/api/setup?stack=prepare,implement,browser-validation,browser-screenshots,independent-review")
-    [miss] = [m for m in out["team"]["missing"] if m["profile"] == "visual-inspector"]
-    assert miss["blocks_start"] and "recovery" not in miss and out["vision_recovery"] is None
-    pickers = get(ui, "/api/agent-profiles/visual-inspector/options")["options"]
-    assert {o["route"] for o in pickers if o["available"]} == {"kimi"} and rts["kimi"].usable
-    # The person saves a Kimi model for the role; then the connection is withdrawn: the
-    # one message says the connection is not offered, and links straight to it.
-    ap.save("visual-inspector", tw.sel("kimi", "kimi/kimi-k2.6"), [], rts=rts)
-    tw.routes(monkeypatch, connected=("glm-coding",), kimi=tw.route("kimi", "not_permitted",
-                                                            "Turned off in Model providers.", permitted=False))
-    out = get(ui, "/api/setup?stack=prepare,implement,browser-validation,browser-screenshots,independent-review")
-    [miss] = [m for m in out["team"]["missing"] if m["profile"] == "visual-inspector"]
-    assert miss["recovery"]["state"] == "not_permitted"
-    assert miss["recovery"]["links"][0]["anchor"] == "#settings/models/kimi"
-    assert out["vision_recovery"] == miss["recovery"]
-
-
 # No image-reading profile is offered a GLM model: GLM Coding models are refused for
 # capability, and the unsupported GLM API's models as unsupported.
 def test_vision_tests_still_hold_glm_receives_no_image_roles():
@@ -353,17 +324,3 @@ def test_vision_tests_still_hold_glm_receives_no_image_roles():
                                 profile=profile, rts=rts)
             assert not a["available"] and a["kind"] == "unsupported"
 
-
-# An unchosen visual inspector on the team page carries the recovery only when no
-# connected model reads images.
-@pytest.mark.parametrize("connected", [(), ("kimi-code",), ("anthropic", "glm-coding"), ("chatgpt",)])
-def test_a_missing_item_on_the_team_page_carries_the_recovery_only_when_nothing_reads_images(
-        ui, monkeypatch, connected):
-    saved = tw.routes(monkeypatch)
-    tw.save_team(saved)
-    ap.clear("visual-inspector")
-    tw.routes(monkeypatch, connected=connected)
-    out = get(ui, "/api/setup?stack=prepare,implement,browser-validation,browser-screenshots,independent-review")
-    [miss] = [m for m in out["team"]["missing"] if m["profile"] == "visual-inspector"]
-    reads = bool(_can_read(tw.routes(monkeypatch, connected=connected)))
-    assert ("recovery" in miss) is (not reads)

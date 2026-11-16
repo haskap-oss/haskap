@@ -55,17 +55,6 @@ def _capture(state):
 # Modes: the $6 trial ceiling must follow the run, not the browser's memory
 # --------------------------------------------------------------------------
 
-# Checks that a run started from a trial-mode UI gets --mode trial, and the page's
-# mode wins when it names one.
-def test_a_run_started_from_a_trial_ui_is_a_trial_run_unless_the_page_says_otherwise(
-        tmp_path, monkeypatch):
-    state = _state(tmp_path, mode="trial")
-    state.target_override = tmp_path
-    seen = _capture(state)
-    state.start_run(objective="x")
-    assert seen["argv"][seen["argv"].index("--mode") + 1] == "trial"
-    state.start_run(objective="x", mode="balanced")
-    assert seen["argv"][seen["argv"].index("--mode") + 1] == "balanced"
 
 
 # Checks that the UI starts `resume` without --mode and the CLI then runs it in the
@@ -87,52 +76,6 @@ def test_resume_continues_under_the_mode_the_original_run_recorded(tmp_path, mon
     monkeypatch.setattr(cli, "cmd_run", lambda args: ran.setdefault("mode", args.mode) and 0)
     cli.main(seen["argv"][3:])
     assert ran["mode"] == "trial"
-
-
-# Checks that a run, a resume and a spec turn each get the UI's --config, --repo,
-# --test-command and --tickets-root.
-def test_every_child_carries_the_uis_config_target_and_test_command(tmp_path, monkeypatch):
-    import types
-
-    from tests.support import audit_fixture as af
-
-    state = _state(tmp_path, mode="trial")
-    state.target_override, state.test_command_override = tmp_path / "repo", "npm test"
-    af.write(tmp_path / "runs" / "run-1", af.run_start(), af.outcome("interrupted"))
-    argvs = []
-    state.spawn = lambda argv, **kw: argvs.append(argv) or _P()
-
-    # Stand-in for subprocess.Popen as a spec turn starts it: records the argv and is
-    # already finished with empty output.
-    class Child:
-        returncode = 0
-
-        # Records the argv instead of starting a process.
-        def __init__(self, argv, **kw):
-            argvs.append(argv)
-
-        # Returns empty stdout and stderr.
-        def communicate(self, timeout=None):
-            return "", ""
-
-        # Returns 0: the child has exited successfully.
-        def poll(self):
-            return 0
-
-    monkeypatch.setattr(server, "subprocess", types.SimpleNamespace(
-        run=lambda argv, **kw: argvs.append(argv) or types.SimpleNamespace(
-            returncode=0, stderr="", stdout=""),
-        TimeoutExpired=subprocess.TimeoutExpired, DEVNULL=subprocess.DEVNULL,
-        PIPE=subprocess.PIPE, Popen=Child))
-    state.start_run(objective="x")
-    state.resume_run("run-1")
-    state.run_spec_turn("sid-1")
-    assert len(argvs) == 3
-    for argv in argvs:
-        for flag, value in (("--config", str(state.config_path)),
-                            ("--repo", str(tmp_path / "repo")), ("--test-command", "npm test")):
-            assert argv[argv.index(flag) + 1] == value, (flag, argv)
-        assert "--tickets-root" in argv
 
 
 # --------------------------------------------------------------------------

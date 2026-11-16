@@ -10,7 +10,7 @@
 # In Chrome, light and dark: the primary button, links, focus rings and the graph's
 # accents use the brand tokens at readable contrast (WCAG 2.x, from the colours the
 # browser resolved); the symbol on screen is the served file and shows the brand blue;
-# no purple is left in any computed colour on home, Workflows with a graph preview open,
+# no purple is left in any computed colour on home
 # or a run's graph.
 # Run graphs are simulated records (tests/support/graph_world.py, through the served
 # fixture of tests/ui/test_graph_browser.py). HASKAP_TEST_SHOTS names a directory for
@@ -163,7 +163,7 @@ return out;
 # In light and dark: the button, links and graph accents use the theme's accent tokens at
 # WCAG contrast, the symbol on screen is a served logo file in the brand blue, and no
 # computed colour is purple.
-# In Chrome at 1440x900 on home, Workflows with a graph preview open, and a run's graph;
+# In Chrome at 1440x900 on home and a run's graph;
 # screenshots when HASKAP_TEST_SHOTS is set.
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme):
@@ -201,20 +201,6 @@ def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme
         # The composer focused: its ring is drawn.
         page.js("const c = document.querySelector('.composer textarea'); if (c) c.focus(); return 1")
         sweeps["home"] = page.js(SWEEP)
-        # Workflows, with a graph preview open (its chip, stack and focus).
-        page.js("location.hash = '#workflows'; await until(() => document.getElementById('graph-implement'), 30000); return 1")
-        page.click("#graph-implement")
-        page.js("await until(() => document.querySelector('#plan-graph-host .g-node[data-node]'), 30000);"
-                " document.querySelector('#plan-graph-host .g-node[data-node=\"agent:builder-a\"]').focus({focusVisible: true});"
-                " await new Promise(r => setTimeout(r, 400)); return 1", timeout=60)
-        seen["preview"] = page.js("""const n = document.querySelector('#plan-graph-host .g-node[data-node^="agent:"] .g-card');
-            const f = document.querySelector('#plan-graph-host .g-node:focus .g-focus');
-            return {own: getComputedStyle(n).stroke, focus: getComputedStyle(f).stroke, focusOn: getComputedStyle(f).opacity,
-              chipBorder: getComputedStyle(document.querySelector('#plan-graph-host .g-preview-chip')).borderTopColor}""")
-        if SHOTS.name:
-            page.shot(SHOTS / f"brand-workflow-preview-{scheme}.png")
-        sweeps["preview"] = page.js(SWEEP)
-        page.js("document.getElementById('plan-graph-close').click(); return 1")
         # A run's graph: delegation connectors and arrowheads, a selected card.
         page.js(f"location.hash = '#run/{BUSY}/graph'; await until(() => document.querySelector('#panel-graph .g-node[data-node]'), 30000); return 1")
         page.click("#panel-graph .g-node[data-kind=helper]")
@@ -254,11 +240,6 @@ def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme
     assert len(ink) >= 0.25 * seen["mark_px"].width * seen["mark_px"].height, len(ink)
     # The graph's accents are the token.
     acc = seen["tokens"]["--accent"]
-    # Every card of a workflow preview is the workflow's own (nothing is drawn
-    # faded around it), so no card is singled out in the accent; focus is.
-    assert seen["preview"]["own"] != acc
-    assert seen["preview"]["focus"] == acc and seen["preview"]["focusOn"] == "1"
-    assert seen["preview"]["chipBorder"] == acc
     assert seen["run"]["selected"] == acc and seen["run"]["arrow"] == acc
     # No purple anywhere.
     for where, colours in sweeps.items():

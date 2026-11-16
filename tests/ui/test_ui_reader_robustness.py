@@ -56,28 +56,6 @@ def test_routes_that_are_not_a_list_are_read_as_none():
     assert [g["route"] for g in out["used"]] == ["openai-api"]
 
 
-# plan_preview.plan_graph answers 422 naming the workflow when the canonical plan has no
-# phase for it.
-def test_a_loop_workflow_with_no_phase_of_its_own_is_refused_not_crashed(
-        world, monkeypatch):  # noqa: F811
-    from harness.ui import plan_preview
-    from harness.workflow import v4
-
-    real = v4.canonical
-
-    # The real v4.canonical with the diagnose-repair phase removed from the plan.
-    def without_phase(*a, **kw):
-        d = real(*a, **kw)
-        plan = d["stack"]["plan"]
-        plan["phases"] = [ph for ph in plan["phases"] if ph["blueprint"] != "diagnose-repair"]
-        return d
-
-    monkeypatch.setattr(v4, "canonical", without_phase)
-    code, body = plan_preview.plan_graph({"component": "diagnose-repair"}, world["cfg"], CONFIG)
-    assert code == 422
-    assert "diagnose-repair" in body["error"]
-
-
 # setup_routes.submit in recovery mode answers 409 with reason "mode" when no account
 # record is left, in this process and in one that runs with -O (assertions compiled out).
 def test_recovery_with_no_owner_left_is_a_conflict(monkeypatch):

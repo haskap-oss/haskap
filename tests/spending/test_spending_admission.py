@@ -25,7 +25,6 @@ import pytest
 from harness.record import calls, events, prices
 from harness.record.budget import BudgetExceeded, Ledger, current_batch
 from harness.record.deadline import Deadline
-from harness.workflow import stack
 from tests.support import audit_fixture as af
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1211,74 +1210,3 @@ def test_a_run_out_of_time_resumes_only_with_more_time_recorded(tmp_path, monkey
 
 # ------------------------------------------------------------------ a real interruption
 
-# Checks a sandboxed run killed with SIGKILL while a builder's call is open: no
-# call_charged or run_end is written, the call is counted from the proxy's record
-# (nothing sent, so 0), shown on the run page once the run reads as gone, and
-# carried into what a resume would start from.
-@pytest.mark.slow
-def test_a_run_killed_mid_call_leaves_the_call_visible_and_counted(journey, monkeypatch):
-    import signal
-    import time
-
-    from harness.cli import _spent_by
-    from harness.decide import spec_session
-    from harness.github import auth
-    from harness.record import operations
-    from harness.record.jsonl import read_jsonl
-    from harness.ui import reader
-    from tests.support import standin
-
-    st = journey["state"]
-    auth.save_token(standin.TOKEN)
-    assert st.github_select(standin.FULL)["ok"]
-    _, s = st.open_conversation("Pagination drops the last partial page. An empty list has no pages.",
-                                "trial", "req-kill")
-    sid = s["session_id"]
-    for _ in range(600):
-        v = st.session_view(spec_session.load(st.tickets_root, sid))
-        if not v["in_flight"] and v["turns"] and v["turns"][-1]["who"] != "human":
-            break
-        time.sleep(0.5)
-    assert v["status"] == "ready", v["turns"]
-    journey["hold"].parent.mkdir(parents=True, exist_ok=True)
-    journey["hold"].write_text("hold the builders")
-    params = st.setup(stack=list(stack.DEFAULT))["parameters"]
-    # Every saved profile on an API key: the allowance approved, as the setup
-    # page asks before Start; the run allowance within the trial's ceiling.
-    params.update(allowance_approved=True, run_usd=6.0)
-    checked = st.workflow_check(parameters=params, mode="trial", version=4)
-    assert checked["ok"], [(p["path"], p["message"]) for p in checked["problems"]]
-    run = st.start_run(ticket_path=Path(v["ticket_path"]).name, mode="trial",
-                       workflow=checked["definition"], request_id="req-kill-run")
-    run_dir = st.runs_root / run["run_id"]
-    try:
-        builder = None
-        for _ in range(600):
-            log = read_jsonl(run_dir / "audit.jsonl") if (run_dir / "audit.jsonl").exists() else []
-            builder = next((e for e in log if e.get("event") == "call_dispatched"
-                            and e.get("role") == "builder"), None)
-            if builder is not None:
-                break
-            time.sleep(0.5)
-        assert builder is not None, "a builder's call was dispatched"
-        from tests.support import testroot
-
-        assert testroot.signal_child(st.started[run["run_id"]].process, signal.SIGKILL)
-        st.started[run["run_id"]].process.wait(timeout=30)
-    finally:
-        journey["hold"].unlink(missing_ok=True)
-    log = read_jsonl(run_dir / "audit.jsonl")
-    assert not any(e.get("event") == "call_charged" and e["call_id"] == builder["call_id"] for e in log)
-    assert not any(e.get("event") == "run_end" for e in log), "killed: no ending was written"
-    [open_call] = [c for c in calls.unresolved(run_dir) if c["call_id"] == builder["call_id"]]
-    assert (open_call["counted_usd"], open_call["estimated"]) == (0.0, False)
-    assert open_call["basis"] == "the proxy recorded no request for it"
-    # Once its heartbeat is stale the run reads as gone, and the page counts the call.
-    monkeypatch.setattr(operations, "LOST_AFTER_SECONDS", 0.5)
-    time.sleep(1.5)
-    lv = reader.live_view(run_dir)
-    assert not lv["running"]
-    assert builder["call_id"] in {c["call_id"] for c in lv["spend"]["unresolved"]}
-    # A resume starts from it: the open call is carried, at what it cost.
-    prior = _spent_by(run_dir, log)
-    assert prior["unresolved"][builder["call_id"]] == pytest.approx(0.0)

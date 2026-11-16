@@ -311,7 +311,7 @@ def test_resume_spawns_under_a_new_id_the_page_can_open(ui, monkeypatch):
 
 # Checks that a repository can be chosen without configuring its tests, that setup names an
 #   unavailable runner or a detected or default command, and that a test command given with
-#   the choice reaches the run.
+#   the choice is kept (the UI no longer starts a loop run that would take it).
 @pytest.mark.slow
 def test_a_repository_is_chosen_without_its_tests_and_setup_says_how_they_will_run(ui, monkeypatch):
     from harness.decide import spec_session
@@ -330,20 +330,6 @@ def test_a_repository_is_chosen_without_its_tests_and_setup_says_how_they_will_r
     assert v["command"] and v["source"] in ("detected", "default"), v
     status, r = post(ui, "/api/github/select", {"full_name": FULL, "test_command": "git status"})
     assert status == 200 and r["ok"] and r["test_command"] == "git status"
-    seen = {}
-
-    # Process stand-in returned by the stubbed spawn: pid 1, always running.
-    class P:
-        pid = 1
-        # Returns: None (still running).
-        def poll(self):
-            return None
-
-    ui["state"].spawn = lambda argv, **kw: seen.setdefault("argv", argv) and P()
-    ui["state"].start_run(objective="x")
-    argv = seen["argv"]
-    assert argv[argv.index("--test-command") + 1] == "git status"
-    assert argv[argv.index("--repo") + 1] == clone
 
 
 # Checks that an exported GITHUB_TOKEN is passed to the publish child and never to a run
@@ -359,10 +345,17 @@ def test_an_exported_token_reaches_the_publisher_and_nothing_else(ui, monkeypatc
         def poll(self):
             return None
 
+    from harness.ui import host_runs
+
     monkeypatch.setenv("GITHUB_TOKEN", TOKEN)
     ui["state"].spawn = lambda argv, **kw: seen.update({"publish" if "publish" in argv
                                                         else "run": kw.get("env") or {}}) or P()
     ui["state"].git_authorize("run-1", approve_body(ui, "run-1", ui["world"]["tip"]))
-    ui["state"].start_run(objective="x")
+    # A run the page starts is a host run (`harness host run`, host_runs.launch).
+    monkeypatch.setattr(ui["state"], "host_runs_root", ui["world"]["tmp"] / "host-runs",
+                        raising=False)
+    ui["state"].host_spawn = lambda argv, **kw: seen.update(run=kw.get("env") or {}) or P()
+    assert host_runs.launch(ui["state"], "host-1", {}, model="claude-code/m", usd=1.0,
+                            goal="x", repo="")[0] == 202
     assert seen["publish"].get("GITHUB_TOKEN") == TOKEN
     assert "GITHUB_TOKEN" not in seen["run"], "a run must never inherit the token"

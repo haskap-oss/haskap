@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- harness/ui/index.html
-     Purpose: The whole browser page of Haskap: its styles, markup and main script (sign-in, conversations, task setup, runs, settings).
+     Purpose: The whole browser page of Haskap: its styles, markup and main script (sign-in, conversations, runs, settings).
      Used by: harness.ui.server.page_bytes, which serves it at / and /index.html with each page/*.js part
      added as an inline script, before the closing body tag when the file has one, else at its end. -->
 <html lang="en">
@@ -1163,7 +1163,6 @@ fieldset.continuation{border:1px solid var(--line);border-radius:var(--r-box);pa
 /* Workflows and Agent profiles: a page of their own, wider than a form. */
 .page.libpage{max-width:1100px;gap:10px}
 /* Workflows: the list and one workflow in one place, at one width. */
-#workflows-page{width:100%}
 .libpage > h2{margin:2px 0 0;font-size:32px;line-height:1.2;letter-spacing:-.045em;font-weight:650} .libpage > h2:focus{outline:none}
 .libpage .task-note{margin:0;padding:8px 12px;border-radius:var(--r-box);background:var(--panel);font-size:14px}
 ol.flow{margin:4px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
@@ -1189,8 +1188,6 @@ ul.team-rows .auth{font-size:12.5px;color:var(--dim)} ul.team-rows .auth.block{c
 .help-subtoc{margin:4px 0 2px;gap:2px} .help-q.help-sub{margin-left:14px} .help-q.help-sub h3{font-size:15.5px}
 .help-links{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
 .pdetails-toggle{display:none}
-.media-fold{display:grid;gap:10px}.media-fold>summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-height:36px}
-.media-fold>summary h3{display:inline;margin:0;font-size:inherit}.media-fold>summary .dim{font-size:13px}
 @media (max-width:560px){.pdetails-toggle{display:inline-flex;align-items:center;min-height:36px;margin:4px 0}
   .proute:not(.open) > .pdetails{display:none}}
 .help-topics{flex-direction:row;flex-wrap:wrap;gap:6px 14px;padding-left:0;list-style:none}
@@ -1639,9 +1636,6 @@ a.aprow:hover,a.aprow:focus-visible{background:color-mix(in srgb,var(--ink) 6%,v
           fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7"
           height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect
           x="14" y="14" width="7" height="7" rx="1.5"/></svg>Catalog</a></li>
-        <li><a href="#workflows" id="nav-workflows"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
-          fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18"
-          height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Workflows</a></li>
         <li><a href="#agent-profiles" id="nav-profiles"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
           fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8"
           r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>Agent profiles</a></li>
@@ -2474,20 +2468,6 @@ const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov
 // stop unless it ends in . ! ? or :. '' for nothing.
 function sentence(x){ x = String(x || '').trim(); if (!x) return '';
   x = x[0].toUpperCase() + x.slice(1); return /[.!?:]$/.test(x) ? x : x + '.'; }
-// A setup problem in plain words: the field it was found in is named in words
-// where that helps, and never shown as its internal path (the path stays in
-// the record and the troubleshooting report).
-const FIELD_WORDS = [[/^app\.command$/, 'Start command'], [/^app\.port$/, 'Application port'],
-  [/^app\.path$/, 'Application page'], [/^app(\.|$)/, 'The application'],
-  [/^(stack|components|workflow)(\.|$)/, 'Workflow'], [/^(rounds|max_rounds)$/, 'Rounds'],
-  [/^(api_spending_limit|allowance|fallback_usd|spending)(\.|_|$)/, 'API spending limit'],
-  [/^delegation(\.|$)/, 'Delegation limits']];
-// Returns problem p's message as a sentence, led by the field's name in words (FIELD_WORDS) when its
-// path names one and the message does not already start with it.
-function plainProblem(p){
-  const path = String((p && p.path) || '').replace(/^parameters\./, ''), msg = sentence((p && p.message) || '');
-  const hit = path && FIELD_WORDS.find(([re]) => re.test(path));
-  return hit && !msg.toLowerCase().startsWith(hit[1].toLowerCase()) ? hit[1] + ': ' + msg : msg; }
 // An ISO time as "25 Sep 19:04" (with the year when it is not this year's) in this browser's time
 // zone, on a 24-hour clock: the page's one way of saying a time. '' when it cannot be read.
 function whenText(iso){
@@ -2828,8 +2808,7 @@ applyTheme(theme);
 // (its conversation's id) name what it opens. shortcut: a box row, which reads its conversation's
 // title, then "Run 3 · Revision 2 · Ready for review" (it.boxMeta). Returns the link.
 function rowFor(it, nested, shortcut){
-  const here = (view.kind === it.kind || (view.kind === 'setup' && it.kind === 'session'))
-    && view.id === it.id;
+  const here = view.kind === it.kind && view.id === it.id;
   const row = el('a', 'conv' + (here ? ' active' : '') + (nested ? ' nested' : '') + (shortcut ? ' shortcut' : ''));
   row.href = '#' + it.kind + '/' + it.id; row.dataset.part = 'side-row'; row.dataset.state = it.dot || '';
   row.dataset.id = it.id; row.dataset.kind = it.kind; row.dataset.conversation = it.cid || it.id;
@@ -3674,7 +3653,7 @@ const LEGACY_SETTINGS_REDIRECTS = {
   sources: ['models', ''], providers: ['models', ''], search: ['models', 'search'],
   execution: ['models', 'usage'], compute: ['running', 'compute'],
 };
-const PAGE_KINDS = ['settings', 'workflows', 'help', 'profiles', 'library', 'catalog', 'planner', 'entryrun'];
+const PAGE_KINDS = ['settings', 'help', 'profiles', 'library', 'catalog', 'planner', 'entryrun'];
 // Where Settings, Workflows, Agent profiles and Help return to: the last conversation, task or run.
 let workView = {kind: 'none'};
 // The address of view v ('' for the empty page), in the form fromHash reads.
@@ -3683,7 +3662,6 @@ function hashOf(v){
   if (v.kind === 'profiles') return '#agent-profiles' + (v.tab ? '/' + v.tab : '');
   if (v.kind === 'settings') return '#settings/' + (v.id || 'models') + (v.tab ? '/' + v.tab : '');
   if (v.kind === 'help') return '#help' + (v.id ? '/' + v.id : '');
-  if (v.kind === 'workflows') return '#workflows' + (v.tab ? '/' + v.tab : '') + (v.task ? '?task=' + v.task : '');
   if (v.kind === 'library') return '#library' + (v.id ? '/' + v.id : '');
   if (v.kind === 'catalog') return '#catalog' + (v.id ? '/' + v.id : '');
   if (v.kind === 'planner') return '#planner' + (v.id ? '/' + v.id : '');
@@ -3695,7 +3673,6 @@ function hashOf(v){
 // address, closes the phone menu, then draws the page and reloads the sidebar.
 // Inputs: opts.task is the task setup the Workflows page is opened for.
 function open(kind, id, tab, opts){
-  if (view.kind === 'workflows' && !view.tab) workflowsState.scroll = $('#chat').scrollTop;
   if (!PAGE_KINDS.includes(view.kind)) workView = view;
   if (kind === 'none') newGreeting();
   view = {kind, id: id || '', tab: tab || '', task: (opts && opts.task) || ''}; lastLiveKey = '';
@@ -3712,8 +3689,6 @@ function fromHash(){
   // and an old /changes one is resolved by tabOf.
   const ap = /^#agent-profiles(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
   if (ap) return {kind: 'profiles', id: '', tab: ap[1] || '', task: ''};
-  const wk = /^#workflows(?:\/([a-z0-9-]+))?(?:\?task=([A-Za-z0-9_.-]+))?$/.exec(location.hash || '');
-  if (wk) return {kind: 'workflows', id: '', tab: wk[1] || '', task: wk[2] || ''};
   const hp = /^#help(?:\/([a-z0-9-]+))?$/.exec(location.hash || '');
   if (hp) return {kind: 'help', id: hp[1] || '', tab: ''};
   const lib = /^#library(?:\/([a-f0-9]+))?$/.exec(location.hash || '');
@@ -3735,7 +3710,7 @@ function fromHash(){
     return {kind: 'settings', id: current ? st[1] : old ? old[0] : 'models',
       tab: st[2] || (!current && old ? old[1] : '')};
   }
-  const m = /^#(run|session|setup)\/([A-Za-z0-9_.-]+)(?:\/(run|files|approve|changes|review|activity|graph|preview|board|results))?$/.exec(location.hash || '');
+  const m = /^#(run|session)\/([A-Za-z0-9_.-]+)(?:\/(run|files|approve|changes|review|activity|graph|preview|board|results))?$/.exec(location.hash || '');
   if (m) return {kind:m[1], id:m[2], tab:m[3] === 'run' ? '' : m[3] || ''};
   // An address of no page (a mistyped or old one): said, with a way back, never the start page
   // silently. A setup link (#setup=...) is read on load (SETUP).
@@ -3750,7 +3725,7 @@ function renderNotFound(hash){
     el('p', 'dim', 'Haskap has no page “' + String(hash).slice(0, 80) + '”. The address may be mistyped or from an older version.'));
   const row = el('div', 'row');
   const home = el('button', 'primary', 'Go to the start page'); home.type = 'button'; home.id = 'notfound-home';
-  home.onclick = () => { if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); const i = $('#input'); if (i) i.focus(); };
+  home.onclick = () => { open('none'); const i = $('#input'); if (i) i.focus(); };
   const help = el('button', null, 'Open Help'); help.type = 'button'; help.onclick = () => open('help');
   row.append(home, help); e.append(row);
   $('#thread').append(e);
@@ -3843,10 +3818,9 @@ addEventListener('popstate', () => { if (document.readyState === 'loading') retu
   setNav(false); const was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
   if (view.kind === 'none' && was !== 'none') newGreeting();
   render(); loadSidebar(); });
-$('#newchat').onclick = () => { if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); $('#input').focus(); };
-$('#brand-home').onclick = e => { e.preventDefault(); if (typeof designerNewInDone === 'function') designerNewInDone(); open('none'); };
+$('#newchat').onclick = () => { if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); open('none'); $('#input').focus(); };
+$('#brand-home').onclick = e => { e.preventDefault(); open('none'); };
 $('#nav-settings').onclick = e => { e.preventDefault(); open('settings', 'models'); };
-$('#nav-workflows').onclick = e => { e.preventDefault(); open('workflows'); };
 $('#nav-profiles').onclick = e => { e.preventDefault(); open('profiles'); };
 $('#nav-library').onclick = e => { e.preventDefault(); open('library'); };
 $('#nav-catalog').onclick = e => { e.preventDefault(); open('catalog'); };
@@ -3867,7 +3841,6 @@ async function render(){
   // Mark navigation before awaiting page data or a loading transition. Content
   // may already be attached while its transition is still finishing.
   const here = {'nav-settings': view.kind === 'settings', 'nav-help': view.kind === 'help',
-    'nav-workflows': view.kind === 'workflows',
     'nav-profiles': view.kind === 'profiles', 'nav-library': view.kind === 'library',
     'nav-catalog': view.kind === 'catalog' || view.kind === 'entryrun'};
   for (const [id, on] of Object.entries(here)) {
@@ -3882,8 +3855,6 @@ async function render(){
   $('#hdrright').textContent = '';
   if (view.kind === 'run') await renderRun(view.id);
   else if (view.kind === 'session') await renderSession(view.id);
-  else if (view.kind === 'setup') await renderSetup(view.id);
-  else if (view.kind === 'workflows') await renderWorkflows(view.tab);
   else if (view.kind === 'library') await renderLibrary();
   else if (view.kind === 'catalog') await renderCatalog(view.id);
   else if (view.kind === 'planner') await renderNewPlanner(view.id);
@@ -3959,7 +3930,7 @@ const hostName = () => meta.host_name || (nativeMac() ? 'this Mac' : 'the execut
 function backLabel(){
   const k = (workView || {}).kind;
   return k === 'session' ? 'Back to the conversation' : k === 'run' ? 'Back to the run'
-    : k === 'setup' ? 'Back to task setup' : 'Back to Haskap';
+    : 'Back to Haskap';
 }
 // Opens Settings at section id (pushing its address) and focuses its heading.
 async function goSection(id){
@@ -4122,34 +4093,14 @@ async function drawProviders(page, mine, focusId){
   if (mine !== renderSeq) return;
   if (data.error) { list.append(el('div', 'problem', 'Could not load model providers: ' + data.error)); return; }
   provSeen = {}; provRunning = (data.running || {}).runs || 0;
-  // Media connections (fal.ai, Replicate, ElevenLabs: a key each, no models to choose) are a
-  // group of their own below the model providers.
-  const media = el('div', 'pcards'); media.id = 'media-cards'; media.dataset.part = 'media-cards';
   for (const card of data.cards || []) {
-    const isMedia = (card.routes || []).length && card.routes.every(isMediaRoute);
     const c = el('section', 'pcard'); c.id = 'provider-' + card.id; c.setAttribute('aria-labelledby', 'provider-h-' + card.id);
-    c.dataset.part = isMedia ? 'media-card' : 'provider-card';
+    c.dataset.part = 'provider-card';
     const head = el('div', 'phead'); const h = el('h3', null, card.name); h.id = 'provider-h-' + card.id; head.append(h); c.append(head);
-    if (isMedia) for (const n of card.notes || []) c.append(el('p', 'pline dim', n));
     for (const r of card.routes) { c.append(routeCard(r)); provSeen[r.id] = JSON.stringify(r); }
-    // Images from OpenAI need no connection of their own.
-    if (card.id === 'openai') { const n = el('p', 'pline dim', 'Images from OpenAI use this same OpenAI API key.'); n.dataset.part = 'openai-images-note'; c.append(n); }
-    (isMedia ? media : list).append(c);
-  }
-  if (media.children.length) {
-    // Folded on a phone (like each connection's details), open on a wider screen; the person's
-    // choice stands until the page is drawn again.
-    const fold = el('details', 'media-fold'); fold.id = 'media-fold'; fold.dataset.part = 'media-fold';
-    fold.open = !matchMedia('(max-width:560px)').matches;
-    const sum = el('summary'); const h = el('h3', null, 'Media'); h.id = 'media-heading';
-    sum.append(h, el('span', 'dim', ' ' + [...media.querySelectorAll('[data-part=media-card] h3')].map(x => x.textContent).join(', ')));
-    media.setAttribute('aria-labelledby', 'media-heading');
-    fold.append(sum, el('p', 'dim', 'Keys for media entries that make images, video, speech and sound. Each is billed by its provider and counted against your limits.'), media);
-    page.append(fold);
+    list.append(c);
   }
 }
-// Whether route r is a media connection (a key, no models): kind "media", or labelled Media.
-function isMediaRoute(r){ return r.kind === 'media' || r.label === 'Media'; }
 // A provider deep link can focus only after Settings attaches its cards.
 function focusProvider(page, focusId){
   const find = id => page.querySelector('#' + CSS.escape(id));
@@ -4595,7 +4546,7 @@ function localActions(r, row, msg, redraw){
   const form = el('form', 'pform'); form.autocomplete = 'off'; form.id = 'localform-' + r.id; form.dataset.part = 'local-form';
   form.hidden = r.connected;
   const field = (id, text, input) => { const l = el('label', null, text); l.htmlFor = id; input.id = id; return [l, input]; };
-  const addr = el('input'); addr.type = 'url'; addr.placeholder = 'http://127.0.0.1:8080/v1'; addr.value = got.address || ''; addr.spellcheck = false;
+  const addr = el('input'); addr.type = 'url'; addr.placeholder = 'Its address, ending in /v1 (port 8080 on this computer for llama.cpp)'; addr.value = got.address || ''; addr.spellcheck = false;
   const models = el('textarea'); models.rows = 3; models.placeholder = 'qwen3-coder:30b'; models.value = (got.models || []).join('\n'); models.spellcheck = false;
   const key = el('input'); key.type = 'password'; key.autocomplete = 'off'; key.spellcheck = false; key.placeholder = 'Only if the server was started with one';
   const save = el('button', 'primary', r.connected ? 'Save' : 'Connect'); save.type = 'submit'; save.id = 'local-save';
@@ -4960,10 +4911,9 @@ const provOpen = new Set();
 // search line (page/search.js), usage, unused keys and Learn more. Returns the section.
 function routeCard(r){
   const c = el('section', 'proute'); c.id = 'route-' + r.id; c.setAttribute('aria-labelledby', 'route-h-' + r.id);
-  // A media connection (a key, no models: the Media group) is a route of its own kind.
-  c.dataset.part = isMediaRoute(r) ? 'media-route' : 'provider-route';
+  c.dataset.part = 'provider-route';
   const lbl = r.label || (r.route === 'subscription' ? 'Subscription' : 'API');
-  const head = el('div', 'phead'); const h = el('h4', null, /^(API|Subscription|Media)$/.test(lbl) ? lbl + ' · ' + r.name : lbl); h.id = 'route-h-' + r.id;
+  const head = el('div', 'phead'); const h = el('h4', null, /^(API|Subscription)$/.test(lbl) ? lbl + ' · ' + r.name : lbl); h.id = 'route-h-' + r.id;
   // The main status is Available or Unavailable (the server's one judgement of
   // the connection); when unavailable with a short reason (Not connected.,
   // Turned off.), the reason is the one status shown and the Unavailable chip
@@ -5798,290 +5748,15 @@ function drawProfileEditor(page, p, opts, settingChoices){
   page.append(all, c);
   refresh();
 }
-// ---------------------------------------------------------------- workflows
-// Workflows (#workflows, one workflow at #workflows/<id>) is a page of its
-// own with its address and its
-// remembered place. It reads the catalogue and the provider registry
-// (/api/library), and the workflow shown is the one the engine executes,
-// generated from its definition. Opened from the sidebar it describes and
-// changes nothing. Opened from a task's setup (?task=<id>) it can change that
-// task, and only it: Add to this task's workflow appears where it applies, and the setup
-// page checks the result again. (The models each agent uses are on Agent
-// profiles.)
-const WORKFLOWS_PAGE = {title: 'Workflows', lead: 'Each workflow says what it uses, what it produces and which agents do it. A task’s plan puts one or more of them in the order the work depends on, and Haskap adds its shared checks. The Task Planner proposes them; you can change them before Start.'};
-// from: the workflow last opened from its card, whose View workflow takes
-// the focus again on the way back. q and cat: the list's search words and
-// chosen category, kept while the person opens a workflow and comes back.
-const workflowsState = {scroll: 0, from: '', q: ''};
-// A task setup's choices, kept while the person browses Workflows and comes back (and what Add to
-// this task's workflow changes there). Kept in this browser's localStorage too, per conversation,
-// until its run starts: a reload, another tab or "Change task" and back finds the team edits and
-// settings made here (they are run-only: never a saved profile). Each entry names the version of
-// the task it was made for (sha, the task file's digest): after Adjust plan the revised version
-// starts from its own recommendation and keeps only the person's agent edits and settings
-// (setupPanel), never the earlier stack or builder count. get/set/has/delete by session id;
-// storage failures are ignored.
-const setupCache = (() => {
-  const mem = new Map(), key = sid => 'haskap_setup:' + sid;
-  const read = sid => { for (const st of [localStorage, sessionStorage]) {
-    try { const v = JSON.parse(st.getItem(key(sid)) || 'null'); if (v) return v; } catch (e) { /* private window */ } }
-    return null; };
-  return {
-    get(sid){ if (mem.has(sid)) return mem.get(sid);
-      const v = read(sid); if (v) mem.set(sid, v); return v || undefined; },
-    set(sid, v){ mem.set(sid, v); try { localStorage.setItem(key(sid), JSON.stringify(v)); } catch (e) { /* private window */ } },
-    has(sid){ return this.get(sid) !== undefined; },
-    delete(sid){ mem.delete(sid); for (const st of [localStorage, sessionStorage]) try { st.removeItem(key(sid)); } catch (e) { /* private window */ } },
-  };
-})();
-// What the Workflows page changed in a task's setup, said once when it opens.
-const setupNotice = new Map();
 let libData = null, libAt = 0;
 // GET /api/library, cached for 15 s. Returns the library answer.
 async function libraryData(){
   if (!libData || Date.now() - libAt > 15000) { libData = await api('/api/library'); libAt = Date.now(); }
   return libData;
 }
-// The workflows a task's setup has now, comma-separated: what the person chose there (setupCache),
-// else what GET /api/setup resolves for it. Null when the task cannot be read (GET /api/session/<id>).
-async function taskWorkflows(sid){
-  const [sess, s] = await Promise.all([api('/api/session/' + encodeURIComponent(sid)).catch(() => null),
-    api('/api/setup?session=' + encodeURIComponent(sid)).catch(() => null)]);
-  if (!sess || sess.error || !sess.session_id) return null;
-  const c = setupCache.get(sid);
-  // Its workflows, comma-separated (each card in it says so).
-  const st = c && ((c.choice || {}).stack || (c.params || {}).stack);
-  if (st) return st.join(',');
-  return s && s.ok && s.stack ? s.stack.join(',') : '';
-}
-// The Workflows page's loading placeholder: the shared logo loader (uiLogoLoader above).
-function workflowsLoader(){
-  return uiLogoLoader();
-}
-// Draws the Workflows page (GET /api/library): every workflow by category, or workflow item. Opened
-// for a task (view.task), it shows which workflows that task's stack holds and may add one.
-async function renderWorkflows(item){
-  const mine = renderSeq;
-  const task = view.task || '';
-  $('#title').textContent = WORKFLOWS_PAGE.title;
-  $('#thread').classList.add('wide');
-  const page = el('div', 'page libpage'); page.id = 'workflows-page';
-  const back = el('button', 'ghost back', '← ' + (task ? 'Back to task setup' : backLabel())); back.type = 'button'; back.id = 'workflows-page-back';
-  back.onclick = () => task ? open('setup', task) : backToWork();
-  const h = el('h2', null, WORKFLOWS_PAGE.title); h.id = 'workflows-heading'; h.tabIndex = -1;
-  // The page's introduction (how workflows stack) above the list only.
-  page.append(back, h);
-  if (!item) page.append(el('p', 'lead', WORKFLOWS_PAGE.lead));
-  $('#thread').append(page);
-  let d, current = '';
-  const loading = uiLoading(page, workflowsLoader());
-  try { [d, current] = await Promise.all([libraryData(), task ? taskWorkflows(task) : '']); } catch (e) { d = {error: String(e)}; }
-  if (mine !== renderSeq) return;
-  if (d.error) { await loading.error('Could not load the workflows. ' + d.error, () => render()); return; }
-  const ctx = {task: current === null ? '' : task, current: current || ''};
-  if (task && current === null) page.append(el('div', 'problem', 'That task’s setup could not be read, so this page only describes.'));
-  else if (task) { const n = el('p', 'task-note'); n.id = 'workflows-task-note';
-    n.append('Choosing workflows for the task you are setting up.');
-    page.append(n); }
-  // What the page focuses (drawWorkflows, drawWorkflow mark it) is focused once the page is shown:
-  // focus does not take while the content waits behind the loading picture.
-  const loaded = el('div', 'ui-loaded'); drawWorkflows(loaded, d, item, ctx);
-  await loading.swap(loaded, () => { const f = loaded.querySelector('[data-focus-on-show]');
-    if (f) { delete f.dataset.focusOnShow; f.focus({preventScroll: true}); } });
-  // Back where the person was on this page.
-  $('#chat').scrollTop = item ? 0 : workflowsState.scroll || 0;
-}
 
-// How many builders a workflow uses, in words: never a control here. The count is chosen in a task's
-// setup. '' for a workflow that is not a build.
-function builderWords(t){
-  const b = t.builders || {};
-  if (t.workflow !== 'build' || !b.max) return '';
-  if (b.min === b.max) return b.min + ' builder' + (b.min === 1 ? '' : 's');
-  return (b.default || b.min) + ' builder' + ((b.default || b.min) === 1 ? '' : 's') + ', or up to ' + b.max + ' in a task’s setup';
-}
-
-// The words a workflow is found by, in lower case: its name, id, short name, card words (summary,
-// best for, limits, how it differs) and its full purpose and when it is useful.
-function workflowWords(x){
-  return [x.name, x.id, x.short, x.summary, x.best_for, x.limits,
-    x.differs && x.differs.from_name + ' ' + x.differs.text, x.purpose, x.useful_when]
-    .filter(Boolean).join(' ').toLowerCase();
-}
-
-// The built-in workflows as one list of cards (catalog/library.yaml, in /api/library),
-// each a card: its name, one sentence, what it is best for, its limits and how it
-// differs from a close sibling where the catalogue says, and its two actions. Above
-// them a search box filters the cards (each word must be in a workflow's words).
-// Haskap's workflows made agent by agent (d.steps_workflows, such as Design a CAD part) are
-// cards in the same list.
-function drawWorkflows(page, d, item, ctx){
-  const shown = [...d.workflows, ...(d.steps_workflows || [])];
-  const t = item && shown.find(x => x.id === item);
-  if (t) return drawWorkflow(page, d, t, ctx);
-  // One of your workflows: My workflows opens with its card in view (page/myworkflows.js).
-  if (item && typeof myWorkflowFocus === 'function') myWorkflowFocus(item);
-  const bar = el('div', 'filters wfilters'); bar.id = 'workflow-filters'; bar.setAttribute('role', 'search');
-  const q = el('input'); q.type = 'search'; q.id = 'workflow-search'; q.placeholder = 'Search workflows';
-  q.setAttribute('aria-label', 'Search workflows'); q.autocomplete = 'off'; q.value = workflowsState.q;
-  const status = el('p', 'dim'); status.id = 'workflow-filter-status'; status.setAttribute('aria-live', 'polite');
-  bar.append(q);
-  const all = el('div', 'tsections'); all.id = 'workflow-cards';
-  const cards = [];
-  all.append(workflowCategorySections(shown, d.categories, x => {
-    const c = workflowCard(x, ctx); cards.push([c, workflowWords(x)]); return c;
-  }));
-  // Shows the cards that match the search words, and says how many match.
-  const apply = () => {
-    workflowsState.q = q.value;
-    const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    let n = 0;
-    for (const [c, text] of cards) { c.hidden = !words.every(w => text.includes(w)); if (!c.hidden) n++; }
-    for (const sec of all.querySelectorAll('.wf-category'))
-      sec.hidden = ![...sec.querySelectorAll('[data-part=workflow-card]')].some(c => !c.hidden);
-    status.textContent = !words.length ? '' : n ? n + ' of ' + cards.length + ' workflows' :
-      'No workflow matches. Try other words.';
-  };
-  q.oninput = apply;
-  page.append(bar, status, all);
-  apply();
-  // Built-in workflows | My workflows, Create workflow and Import (page/myworkflows.js).
-  if (typeof myWorkflowsSwitch === 'function') myWorkflowsSwitch(page, d, {bar, q, status, all, apply}, ctx);
-  // Back from one workflow: its View workflow has the focus again.
-  // (Looked for in the page being drawn, which may not be shown yet.)
-  const from = workflowsState.from && page.querySelector('#view-' + CSS.escape(workflowsState.from));
-  workflowsState.from = '';
-  if (from) { from.dataset.focusOnShow = '1'; from.focus({preventScroll: true}); }
-}
-
-// One workflow's card: its name (marked when in the task's stack), what it
-// does, what it is best for, its limits and how it differs from a close sibling
-// (each only when the catalogue gives one), View workflow and View graph.
-function workflowCard(x, ctx){
-  const inStack = String(ctx.current || '').split(',').includes(x.id);
-  const c = el('article', 'tcard'); c.id = 'wcard-' + x.id; c.dataset.part = 'workflow-card'; c.dataset.current = String(inStack);
-  c.setAttribute('aria-labelledby', 'wcard-h-' + x.id);
-  const h = el('h4', null, x.name); h.id = 'wcard-h-' + x.id;
-  if (inStack) h.append(' ', el('span', 'chip ok', 'In this task’s workflow'));
-  const best = el('p', 'best-for'); best.dataset.part = 'best-for'; best.append(el('b', null, 'Best for: '), x.best_for || x.useful_when || '');
-  const sum = el('p', 'tsum', x.summary || x.purpose); sum.dataset.part = 'workflow-summary';
-  const go = el('a', 'button ghost', 'View workflow'); go.id = 'view-' + x.id;
-  go.href = hashOf({kind: 'workflows', tab: x.id, task: ctx.task});
-  go.setAttribute('aria-label', 'View workflow: ' + x.name);
-  go.onclick = e => { e.preventDefault(); workflowsState.scroll = $('#chat').scrollTop; workflowsState.from = x.id;
-    open('workflows', '', x.id, {task: ctx.task}); };
-  const acts = el('div', 'row tcard-acts'); acts.append(go);
-  // Its graph, before anything runs (page/stack.js): planned states only.
-  if (typeof workflowGraphButton === 'function') acts.append(workflowGraphButton(x));
-  c.append(h, sum, best);
-  // Its options (blueprints.OPTIONS), chosen per task in its plan.
-  if ((x.options || []).length) { const p = el('p', 'wlimits'); p.dataset.part = 'workflow-options';
-    p.append(el('b', null, 'Options: '), x.options.map(o => o.label).join(' · ')); c.append(p); }
-  if (x.limits) { const p = el('p', 'wlimits'); p.dataset.part = 'workflow-limits'; p.append(el('b', null, 'Limits: '), x.limits); c.append(p); }
-  if (x.differs) { const p = el('p', 'wdiffers'); p.dataset.part = 'workflow-differs';
-    p.append(el('b', null, 'Different from ' + x.differs.from_name + ': '), x.differs.text); c.append(p); }
-  // A component of the installation it needs is missing (a broken or unfinished install).
-  if (x.available === false && x.why) { const p = el('p', 'wlimits', x.why); p.dataset.part = 'workflow-missing'; c.append(p); }
-  c.append(acts);
-  return c;
-}
-
-// A workflow's steps in execution order; the revision loop's steps nested under it; a conditional
-// step marked, with its condition. Returns the <ol>.
-function flowList(steps){
-  const ol = el('ol', 'flow'); ol.setAttribute('aria-label', 'Workflow steps');
-  for (const s of steps) {
-    const li = el('li', s.when ? 'cond' : ''); li.dataset.key = s.id || '';
-    li.append(el('div', 'txt', s.text));
-    if (s.when) { const w = el('div', 'when'); w.append(el('span', 'tag', 'Conditional'), ' ' + s.when); li.append(w); }
-    if ((s.steps || []).length) li.append(flowList(s.steps));
-    ol.append(li);
-  }
-  return ol;
-}
-
-// One workflow's page: what it does, its blueprint sections and its roles.
-// Opened for a task, its Add button checks the task's stack with it (POST
-// /api/stack/check), stores the new stack in setupCache and returns to the
-// task's setup. One of Haskap's workflows made agent by agent runs as the whole
-// plan: it has no Add button, and says when a component it needs is missing.
-function drawWorkflow(page, d, t, ctx){
-  const back = el('a', 'small', '‹ All workflows'); back.id = 'workflows-back';
-  back.href = hashOf({kind: 'workflows', tab: '', task: ctx.task});
-  back.onclick = e => { e.preventDefault(); open('workflows', '', '', {task: ctx.task}); };
-  const sec = el('section', 'tdetail'); sec.id = 'workflow-' + t.id; sec.setAttribute('aria-labelledby', 'workflow-name');
-  const nm = el('h3', null, t.name); nm.id = 'workflow-name'; nm.tabIndex = -1;
-  sec.append(back, nm, el('p', null, t.purpose), el('p', 'outcome', t.outcome));
-  if (t.available === false && t.why) { const p = el('p', 'notice', t.why); p.dataset.part = 'workflow-missing'; sec.append(p); }
-  if (t.useful_when) sec.append(el('p', 'dim', 'Useful when: ' + t.useful_when));
-  // How it differs from a close sibling.
-  if (t.differs) sec.append(el('p', 'dim', 'Different from ' + t.differs.from_name + ': ' + t.differs.text));
-  // What it needs and cannot be combined with.
-  if ((t.requires || []).length) sec.append(el('p', 'dim', 'Needs: ' + t.requires.map(g => g.join(' or ')).join('; ') + (t.requires_why ? ' (' + t.requires_why.replace(/\.$/, '') + ').' : '.')));
-  if ((t.excludes || []).length) sec.append(el('p', 'dim', 'Not combined with: ' + t.excludes.join(', ') + '.'));
-  if ((t.in_context || []).length) sec.append(el('p', 'dim', 'Its workflow and graph are shown with ' + t.in_context.join(', ') + ', the least it runs with.'));
-  // Its options: each is off unless the task's plan turns it on.
-  if ((t.options || []).length) {
-    sec.append(el('h4', null, 'Options'));
-    const ul = el('ul', 'bp-list'); ul.dataset.part = 'workflow-option-list';
-    for (const o of t.options) { const li = el('li'); li.append(el('b', null, o.label + ': '), o.rule.replace(/^Only with [^:]+: /, '')); ul.append(li); }
-    sec.append(ul);
-  }
-  // A workflow blueprint: what it uses and produces, its checks, completion
-  // and revision, and the Haskap gates around it (page/stack.js).
-  if (t.blueprint && typeof blueprintSections === 'function') sec.append(blueprintSections(t));
-  if (typeof workflowGraphButton === 'function') { const r = el('div', 'row'); r.append(workflowGraphButton(t)); sec.append(r); }
-  if (ctx.task && !t.steps_workflow) sec.append(addComponentBox(t, ctx));
-  if (t.steps_workflow) sec.append(el('p', 'dim', 'It runs as the whole plan: describe the work in a conversation and the Task Planner proposes it.'));
-  sec.append(el('h4', null, 'Workflow'), flowList(t.steps));
-  if (t.rounds) sec.append(el('p', 'dim', t.rounds));
-  sec.append(el('h4', null, 'Agents in this workflow'));
-  // The library profile with this id, or {}.
-  const prof = id => d.profiles.find(p => p.id === id) || {};
-  const team = el('ul', 'team-rows'); team.setAttribute('aria-label', 'Agents in this workflow'); team.dataset.part = 'workflow-team';
-  for (const m of t.team) {
-    const p = prof(m.profile), li = el('li'); li.dataset.key = m.profile;
-    const who = el('div', 'who'); who.dataset.part = 'member';
-    who.append(el('span', 'nm', m.lead ? m.name : p.name || m.name));   // a lead the workflow starts with: its own name
-    if (m.profile === 'builder' && builderWords(t)) who.append(el('span', 'dim', builderWords(t)));
-    const tag = authTag(p); if (tag) who.append(el('span', 'auth ' + tag[0], tag[1]));
-    const what = el('div', 'what'); what.append(el('div', null, m.purpose || p.purpose || ''));
-    if (typeof workflowAgentSettings === 'function') what.append(workflowAgentSettings(m, p, {profileLink: true, setting_choices: d.setting_choices}));
-    if (m.option) what.append(el('div', 'dim', 'Only with ' + m.option + '.'));
-    else if (m.sometimes) what.append(el('div', 'dim', 'Runs ' + lower(m.runs)));
-    li.append(who, what); team.append(li);
-  }
-  sec.append(team);
-  page.append(sec);
-  // Opened from its card: the reading starts at its name.
-  if (workflowsState.from === t.id) { nm.dataset.focusOnShow = '1'; nm.focus({preventScroll: true}); }
-}
 // The text with its first letter in lower case.
 const lower = s => String(s || '').replace(/^./, c => c.toLowerCase());
-
-// Add to the task's workflow: handed to its setup, which places it where it runs and checks the
-// stack again (page/stack.js explains an order it refuses). The button asks POST /api/stack/check
-// for the order, keeps the new stack in setupCache with a notice, and opens the task's setup.
-// Returns the box (only a note when the task's workflow already includes it).
-function addComponentBox(t, ctx){
-  const box = el('div', 'use-box'); box.id = 'use-workflow-box';
-  const c = setupCache.get(ctx.task) || {choice: {}, params: null};
-  const cur = (c.choice || {}).stack || ((c.params || {}).stack)
-    || (ctx.current && ctx.current.includes(',') ? ctx.current.split(',') : null);
-  if (cur && cur.includes(t.id)) { box.append(el('p', null, 'This task’s workflow includes it.')); return box; }
-  const use = el('button', 'primary', 'Add to this task’s workflow'); use.type = 'button'; use.id = 'use-workflow';
-  use.onclick = async () => {
-    const base = cur || [];
-    const v = await post('/api/stack/check', {stack: [...base, t.id]}).catch(() => null);
-    const ranked = v && v.components ? v.components.map(x => [x.id, x.rank]) : [];
-    const order = ranked.slice().sort((a, b) => a[1] - b[1]).map(x => x[0]);
-    setupCache.set(ctx.task, {...c, choice: {...(c.choice || {}), builders: 0, stack: order.length ? order : [...base, t.id]}});
-    setupNotice.set(ctx.task, t.name + ' was added to the workflow. The team below is for it.');
-    open('setup', ctx.task);
-  };
-  box.append(use, el('span', 'dim', ' Every role it brings takes part. Each agent keeps the model its profile holds.'));
-  return box;
-}
 
 // -------------------------------------------------------------------- help
 // The Help page: short sections in the order a person meets them, one per
@@ -6102,7 +5777,6 @@ const HELP = [
     'When the task is ready, the conversation shows the **Proposed plan**: the goal, the steps the workflow runs, the workflow, and the resources (how many model requests the run may send, and whether it uses only subscriptions). **Start run** starts it. Then one line in the conversation says what was started, with **Open the run**.',
     'The Task Planner may propose your own agents, step by step, by what their tools allow; an agent whose tools fit no step is not offered. When a run’s result waits for your approval, a message in its conversation asks for changes to it, as **Request changes** does.',
     'Decisions about money and safety always stay on the card: the API spending limit, approval of a larger request limit, paid web search, protected files and each reason Start waits.',
-    '**Agents, models and settings** opens the team: each agent with its model and backups, web search, limits and where it runs. **Plan details** shows the same plan on its own page, with the full task.',
     '**Adjust plan** revises the plan in the same conversation. Say what to change, for example “Use two independent builders”, “No web research” or “Keep it under 40 requests”. The Task Planner keeps the rest of the plan and the task’s constraints, and your agent edits and settings stay. A spending approval carries over only when the revised plan adds no paid route and its limit is the same or lower. If not, the card asks again.',
     '**Model requests.** Each run has a request limit: the expected use plus a margin. The run pauses before it sends past the limit. Up to a set amount needs no approval; more needs yours, for that run only. A limit you ask the Task Planner for can only make it lower.',
     'With project context on, the card says how many project conversations the plan used. Select it to see them.'],
@@ -6137,14 +5811,6 @@ const HELP = [
     '**Control it.** In a project’s **⋯** menu, choose **Project context**. Clear **Share context between conversations** to stop it for the whole project. Nothing is deleted. In a conversation’s **⋯** menu, turn off **Use project context** for that conversation only. In Project context, **Correct**, **Exclude**, **Mark outdated** or **Remove** an item: agents get your change from then on, and the original conversation does not change. **Restore** undoes it.',
     '**Moving and deleting.** Moving a conversation to another project, to Ungrouped or to Trash changes what can use it at once. **Restore** from Trash makes it available again. Deleting a project moves its conversations to Ungrouped, and their context is no longer shared.'],
    links: []},
-  {id: 'workflows', q: 'Workflows', a: [
-    'A workflow is one piece of work, such as Research from sources or Build. A task’s plan puts one or more of them in the order the work depends on, and Haskap adds its shared checks, such as the independent reviews of every change and the final checks. Every role a workflow brings is required.',
-    'The **Workflows** page has two tabs, **Built-in workflows** and **My workflows**. Each card says what the workflow does and what it is best for, its options, its limits, and how it differs from a similar one. Search filters the cards. A task can combine any of them. Built-in workflows are grouped as Research, Build, Improve, Verify and Write; your own categories appear after them, with Uncategorized last.',
-    '**Options.** Plan a change has **Use helpers**: a lead splits preparation among helpers. Build has **How builders work** (Alone, As a team or Competing) and **Write tests first**. Test in a browser has **Check appearance**: its findings are advisory and block nothing. The graph shows optional steps dashed.',
-    'The Task Planner proposes the workflows and their options. Before Start you can add, remove and reorder them, and change options; an order that cannot work is explained beside the workflow.',
-    'The **plan graph** shows what will run: each step, its branches (such as a revision after a failed review), who leads whom and each agent’s model. Planned steps look different from recorded ones. Viewing or editing a graph sends no model request. Workflows shows the graph of each one.',
-    '**Test security** (Verify) tests the copy of your application Haskap starts on this computer for weaknesses, never a live, production or third-party host. Attackers probe the started copy in parallel, one class each (injection, broken access control, path traversal, cross-site scripting), each finding carries an executable proof, Haskap re-runs every proof on a fresh copy and keeps only the ones that still exploit, and the Builder fixes them before your approval. The started copy and the testing terminals are sealed in one private network with no route off it.'],
-   links: [['Workflows', 'workflows', '']]},
   {id: 'library', q: 'Library and storage', a: [
     'The **Library** lists recorded run outputs, your uploads and recorded downloads, including known-source caches. Items with the same SHA-256 appear once with every use. Search by name, run, conversation or project; sort Recent or Biggest; switch between grid and list. Image cards use the run’s Preview content.',
     'Select items to **Delete** them permanently, with the total space stated first. An item used by an active run cannot be deleted. Old runs and citations remain and Preview says **File deleted**. Journals, toolchains and per-run environments are counted separately as **Other Haskap data**.',
@@ -6163,32 +5829,12 @@ const HELP = [
     '**Step**: one assignment in a workflow: an agent, what it must do, its inputs and its outputs.',
     '**Workflow**: connected steps, with the rules for review, parallel work, conditions and repeats.',
     '**Artifact**: a concrete output, for example a candidate change, a document, measurements or review findings.'],
-   links: [['Workflows', 'workflows', ''], ['Agent profiles', 'profiles', '']]},
-  {id: 'computational-research', sub: true, q: 'Research by computation', a: [
-    'Answers a scientific or technical question with computations that Haskap runs: experiments, models, simulations or data analysis, in any field. The investigator’s design chooses only the stages that the question needs, such as hypotheses, data, an analysis or a comparison of methods. A comparison is one choice, not a requirement.',
-    '**Results come from runs, not from agents.** Haskap runs each command itself in a fresh sandbox copy, then runs it again with fresh seeds. An answer or a number counts only when a run that Haskap executed recorded it. A prediction is not evidence. Failed runs are reported. When the runs cannot answer a question, that is a valid negative result.',
-    '**Limits.** Measurements use the CPU of the execution computer only: no GPU, cluster or cloud service. A study that needs more memory or time, data that is not in the project, or a module that the environment does not have, stops before anything runs and says what it needs.'],
-   links: [['Workflows', 'workflows', '']]},
-  {id: 'custom-workflows', sub: true, q: 'Custom workflows', a: [
-    'A **custom workflow** is a list of steps. Each step gives one agent an assignment, the inputs it takes and the outputs it makes. A review step checks an earlier step and can send it back, at most the number of times set. Steps can run in parallel, only when a condition holds, or again until a condition holds, at most a set number of times. A whole built-in workflow can be one step.',
-    '**Create it in a conversation.** On **Workflows**, choose **Create workflow**. A conversation with **Designer** opens. Say what the workflow must do. Designer asks what it needs, then proposes a workflow. Haskap checks every proposal before you see it: a proposal with a problem goes back to Designer, and you never see it.',
-    '**The proposal.** Designer says what the workflow is for. Its card shows the workflow as a graph: drag to move, scroll or pinch to zoom, and select a step to see its agent, assignment, inputs and outputs. Choose **Approve** to save it in **My workflows**. Approve saves the workflow exactly as shown and starts nothing. To change it, choose **Request changes** or write in the conversation: Designer proposes the whole workflow again.',
-    '**Change a saved workflow.** On its card in **My workflows**, choose **Change in chat**. The conversation shows the workflow as saved. When you approve a new proposal, it becomes the next version of the same workflow.',
-    '**Designer’s models.** Designer uses the subscription models of the **Designer** agent profile. It never uses a paid API connection. Each answer is a model request of the conversation, counted as for the Task Planner. When Designer has no model it can use, Haskap says so.',
-    '**Use it.** Choose **Use in a new task** on its card. The new conversation shows **Workflow:** and its name above the message box (**Remove** takes it away). Describe the task: the Task Planner plans it with your workflow as you saved it, and the Proposed plan says **My workflow**. You can also name it when you describe a task. You check the plan before Start. A run keeps the exact definition it started with. To change, disable or delete a workflow does not change a run that started. Use **⋯** on its card to duplicate, rename, disable, export or delete it.',
-    '**Limits.** A step cannot use what a later step makes: reviews and repeats are the only way back, and each has a maximum. A change always has independent review and your approval.'],
-   links: [['Workflows', 'workflows', '']]},
-  {id: 'cad-design', sub: true, q: 'Design a CAD part', a: [
-    '**Design a CAD part** is a workflow Haskap ships for a CAD model: a part, an enclosure or an assembly. It is in **Build** on the Workflows page. `./setup.sh` installs the CAD tools it uses, as it installs the other parts of Haskap. When they are missing or damaged, the workflow says so and does not start: run `./setup.sh` again to repair the installation.',
-    'Describe the design in the conversation. The Task Planner asks for what you left open (units, dimensions, parts, clearances, tolerances, outputs) and writes each requirement as a criterion Haskap can measure. It says what it assumed.',
-    'The **CAD Builder** writes editable parametric source and tests it. **Haskap’s CAD check** runs that source again, exports it as STEP, opens the export and measures it against the criteria; the builder’s report is not evidence, and a failed check sends the work back. The **CAD Reviewer** looks at the checked model in 3D and measures it; it cannot change it, and it needs a model that reads images. Then you approve. **Files** on the run page shows the model in 3D.',
-    '**Changes.** While the result waits for your approval, say in the same conversation what to change, for example “Move the opening and increase the clearance”. The revision starts from that candidate; the export, the check and the review are made again. STEP files hold no construction history, and Haskap never claims strength or manufacturability.'],
-   links: [['Workflows', 'workflows', ''], ['Agent profiles', 'profiles', '']]},
+   links: [['Agent profiles', 'profiles', '']]},
   {id: 'import-export', sub: true, q: 'Import and export', a: [
-    '**Export** is in the **⋯** menu of your workflows and agents. Haskap shows the file, and **Download** saves it. The file holds the structure and your words only. It holds no model choices, keys, sign-ins, passwords, Web search, project context, paths, conversations or authorizations.',
-    '**Import** is on Workflows and Agent profiles. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.',
+    '**Export** is in the **⋯** menu of your agents. Haskap shows the file, and **Download** saves it. The file holds the structure and your words only. It holds no model choices, keys, sign-ins, passwords, Web search, project context, paths, conversations or authorizations.',
+    '**Import** is on Agent profiles. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.',
     'An imported agent has no model, Web search Off, project context Off, and no Web access. A legacy import without Downloads stays Registries only, never gaining Open. An import never gives paid API use, network or file access, Git publishing or access to other projects. Choose models for imported agents before you use them.'],
-   links: [['Workflows', 'workflows', ''], ['Agent profiles', 'profiles', '']]},
+   links: [['Agent profiles', 'profiles', '']]},
   {id: 'profiles', q: 'Agents and profiles', a: [
     'Each agent has a profile: the model to use first, then ordered backups. An agent moves to its next backup only when the one before is unavailable or at a limit, and never to a model outside its list. The page has two tabs: **Built-in agents** and **My agents**.',
     '**Apply recommended setup** shows the whole setup first: subscription models suited to each role, with the reasoning setting for each. It fills empty profiles and updates the ones that still hold an earlier recommended setup; profiles you chose yourself are kept unless you tick them. It backs up your profiles first; **Restore previous profiles** puts a backup back. See Model recommendations.',
@@ -6314,7 +5960,7 @@ const HELP = [
     '**Haskap cannot read or change** your balance, auto-reload or Console spend limits. Settings: `console.anthropic.com`.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-openai', sub: true, q: 'OpenAI API', a: [
-    'Billed per token to your OpenAI organization; buy prepaid credits ($5 minimum) before first use. Some models need organization verification first. Each call counts toward the run’s API spending limit. Images from OpenAI use this same API key.',
+    'Billed per token to your OpenAI organization; buy prepaid credits ($5 minimum) before first use. Some models need organization verification first. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance, auto recharge or spend limits. Settings: `platform.openai.com/settings`.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-openrouter', sub: true, q: 'OpenRouter API', a: [
@@ -6322,21 +5968,13 @@ const HELP = [
     'Haskap can recommend supported models for each role from this connection. You keep control of saved profiles and approve an API spending limit before paid work starts. OpenRouter uses your OpenRouter balance; a ChatGPT or Claude subscription does not pay for these calls.',
     'Requests name an explicit model and enforce the pinned token price ceiling. Review independently still uses a different training family: Claude through OpenRouter and Claude directly are the same family. Paid server tools and automatic model aliases are not used.'],
    links: [['Model providers', 'settings', 'models']]},
-  {id: 'provider-fal', sub: true, q: 'fal.ai (media)', a: [
-    'A key for media entries that make images and video. Save it in Model providers, Media. It has no models to choose: an entry names what it uses.',
-    'Billed to your fal.ai balance. Each call counts toward the run’s approved API spending limit, and Haskap’s checks look at what it made. **Haskap cannot read or change** your fal.ai balance or limits.'],
-   links: [['Model providers', 'settings', 'models']]},
-  {id: 'provider-replicate', sub: true, q: 'Replicate (media)', a: [
-    'A key (API token) for media entries that run models on Replicate: images, video and audio. Save it in Model providers, Media. It has no models to choose: an entry names what it uses.',
-    'Billed to your Replicate account. Each call counts toward the run’s approved API spending limit. **Haskap cannot read or change** your Replicate billing or limits.'],
-   links: [['Model providers', 'settings', 'models']]},
-  {id: 'provider-elevenlabs', sub: true, q: 'ElevenLabs (media)', a: [
-    'A key for media entries that make speech and sound. Save it in Model providers, Media. It has no models to choose: an entry names what it uses.',
-    'Uses your ElevenLabs plan’s credits. Each call counts toward the run’s approved API spending limit. **Haskap cannot read or change** your ElevenLabs credits or plan.'],
-   links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-kimi', sub: true, q: 'Kimi Platform (API)', a: [
     'Billed per token on the Kimi Open Platform, a separate account from Kimi Code: a key for one does not work on the other. Recharge at least $1 before first use; the total recharged sets your rate-limit tier, and the first tier allows one request at a time. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance or project budgets. Settings: `platform.kimi.ai`, or `platform.kimi.com` for China accounts.'],
+   links: [['Model providers', 'settings', 'models']]},
+  {id: 'provider-local', sub: true, q: 'Local model (your own server)', a: [
+    'A model server you run yourself, on this computer or your network (llama.cpp’s server, Ollama or vLLM): anything that serves the OpenAI Chat Completions API and its model list. Give its address (ending in `/v1`; llama.cpp’s server listens on port 8080 of this computer, Ollama’s on 11434) and the names of the models it serves, and a key only if you started the server with one. Connect reads its model list; no model is called to check it. Haskap downloads no model and bundles no server.',
+    'Every request goes through Haskap’s proxy like any connection’s: on the run’s grant, within its limits, recorded with the run. It costs nothing, since your server bills nobody. A model’s family is read from its name (gpt-oss is OpenAI’s, Qwen is Alibaba’s…), so review by another family still holds.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'access', q: 'Access and devices', a: [
     '**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.',
@@ -6865,16 +6503,11 @@ function renderWelcome(){
   const e = el('div', 'empty'); e.dataset.part = 'welcome';
   const mark = el('img', 'welcome-logo'); mark.alt = ''; mark.width = 72; mark.height = 72;
   mark.dataset.brandLogo = ''; mark.src = brandLogoUrl();
-  // A conversation with Designer (page/myworkflows.js): it makes a workflow, so no repository steps.
-  const designing = typeof designerNewInLine === 'function' ? designerNewInLine() : null;
-  const h = el('h2', null, designing ? 'Design a workflow with Designer' : welcomeHeading()); h.dataset.part = 'greeting';
+  const h = el('h2', null, welcomeHeading()); h.dataset.part = 'greeting';
   const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(mark, h);
   e.append(intro);
-  if (designing) { e.append(designing); $('#thread').append(e); paintNewPending(); return; }
   // Started from a project (page/projects.js): it opens there.
   const inProject = projNewInLine(); if (inProject) e.append(inProject);
-  // Started with one of your workflows (page/myworkflows.js): the Task Planner plans for it.
-  const inWorkflow = typeof wfNewInLine === 'function' ? wfNewInLine() : null; if (inWorkflow) e.append(inWorkflow);
   // The three things a first change needs, in order. They stay, with the
   // heading and the composer, until the first message is saved (the
   // conversation then takes the page). Connecting GitHub or choosing or
@@ -7696,14 +7329,10 @@ function drawSession(s, fresh){
   const acts = s.activity || [];
   let run = -1, pendingChecks = [], shown = new Set();
   const turns = s.turns || [];
-  // A ready task with no run yet: its Proposed plan, under the reply that made it, holds Start and
-  // Adjust plan, and its header says the project context the plan used, once: no reply says a count
-  // while it is shown. With no card, each reply says its own project context under it.
-  const withCard = planCardDue(s);
   const live = s.in_flight ? turns.filter(t => t.who === 'human').length - 1 : -2;
   // The plans started from here (page/plan.js), each a compact record linked to its run, in time
   // order among the messages; those after the last message follow it.
-  const started = !withCard && typeof plansStarted === 'function' ? [...plansStarted(s)] : [];
+  const started = typeof plansStarted === 'function' ? [...plansStarted(s)] : [];
   for (const t of turns) {
     while (started.length && t.ts && String(started[0].at || '') < String(t.ts)) th.append(startedPlanRecord(started.shift()));
     if (t.who === 'human') { run++; th.append(personMessage(s, t)); continue; }
@@ -7713,14 +7342,13 @@ function drawSession(s, fresh){
     shown.add(run);
     const lastSpec = t === [...turns].reverse().find(x => x.who === 'spec');
     th.append(agentTurn(t.text, {steps: a2.steps, checks: pendingChecks, searches: a2.searches, reads: a2.reads, readers: a2.readers,
-      passed: lastSpec && s.status === 'ready', context: withCard ? null : t.context_view, author: dz ? dz.name : ''}));
+      passed: lastSpec && s.status === 'ready', context: t.context_view, author: dz ? dz.name : ''}));
     pendingChecks = [];
     // Designer's proposal with this message: shown only once Haskap's check passed it (page/myworkflows.js).
     const prop = dz && (dz.proposals || []).find(x => x.ts === t.ts);
     if (prop && typeof designerProposalCard === 'function') th.append(designerProposalCard(s, prop));
   }
-  if (withCard) { const card = planCard(s); if (card) th.append(card); }
-  else for (const r of started) th.append(startedPlanRecord(r));
+  for (const r of started) th.append(startedPlanRecord(r));
   // A step's question that stopped the run, asked here; the answer continues the run.
   const asked = typeof stepQuestion === 'function' ? stepQuestion(s) : null;
   if (asked) th.append(stepQuestionCard(asked));
@@ -7832,8 +7460,6 @@ function openReader(title, build){
   build(body, close);
   const ok = el('button', 'primary', 'Close'); ok.onclick = close; foot.append(ok);
 }
-// A checkout as a person names it: repository and branch.
-const repoName = r => r ? (r.name || '') + (r.branch ? ' · ' + r.branch : '') : '';
 // The task's acceptance criteria, each with the id tests and reviews name (AC1, AC2, ...): as
 // recorded with the task, or, for a task that lists none, split from its definition of
 // done (said so). Returns the element, or null when the task lists none.
@@ -7939,305 +7565,6 @@ function pictureView(a){
   box.append(el('span', 'dim', ' · picture' + ((a.image || {}).width ? ', ' + a.image.width + '×' + a.image.height : '')));
   box.append(el('div', 'dim', 'Seen by the Task Planner, which wrote what the task needs of it. Builders and reviewers are given that text, not the picture.'));
   return box;
-}
-
-// How the task will be verified, before anything starts: the command, where
-// it came from, what it covers, and whether it can run here. The override is
-// saved on the conversation.
-const VERIFY_STATE = {ready: ['ok', 'Ready'], no_tests_yet: ['', 'No tests yet'],
-  missing_runtime: ['err', 'Runner not available'], unsupported: ['warn', 'No runner found'],
-  not_needed: ['', 'Not needed']};
-const VERIFY_SOURCE = {override: 'set for this conversation', detected: 'found from the repository',
-  default: 'the configured default; nothing in the repository names a runner', none: ''};
-const verifyKnown = new Map();
-// How the tests will run for conversation sid (GET /api/session/<id>/verification unless known is
-//   given; cached in verifyKnown), drawn into sec, with the field that sets a test command for this
-//   conversation (POST /api/session/<id>/test-command; empty uses the detected command). Redraws
-//   itself from the answer.
-async function verificationPanel(sec, sid, known){
-  let v = known;
-  if (!v) {
-    v = await api('/api/session/' + sid + '/verification').catch(() => ({error: 'Could not reach Haskap to check how the tests will run.'}));
-    if (!v.error) verifyKnown.set(sid, v);
-    // Redrawn while it was asked: the section now on the page shows the answer.
-    if (!sec.isConnected) { const now = document.getElementById('verification');
-      if (!now || view.kind !== 'setup' || view.id !== sid) return; sec = now; }
-  } else if (!known.error) verifyKnown.set(sid, known);
-  sec.textContent = ''; sec.append(el('h2', null, 'Verification'));
-  if (v.error) { sec.append(errorBox(v)); return; }
-  const dl = el('dl', 'review-facts');
-  const full = v.command || '';
-  const cmd = el('code', 'mono', full ? full.replace(/(^|\s)\/\S*\/(python[\d.]*)(?=\s)/, '$1$2') : 'none'); cmd.title = full;
-  dl.append(el('dt', null, 'Tests run with'), (() => { const d = el('dd'); d.append(cmd);
-    if (VERIFY_SOURCE[v.source]) d.append(el('span', 'dim', ' · ' + VERIFY_SOURCE[v.source])); return d; })());
-  fact(dl, 'Scope', v.scope || '');
-  if ((v.evidence || []).length) fact(dl, 'Evidence', v.evidence.join('; '));
-  const [tone, word] = VERIFY_STATE[v.status] || ['', v.status];
-  const st = el('dd'); st.append(el('span', 'status ' + tone, word), ' ', el('span', 'dim', v.detail || ''));
-  dl.append(el('dt', null, 'Status'), st);
-  if (v.fix) fact(dl, 'To fix', v.fix);
-  sec.append(dl);
-  const row = el('div', 'row verify-edit');
-  const inp = el('input'); inp.type = 'text'; inp.id = 'test-command'; inp.value = v.source === 'override' ? full : '';
-  inp.placeholder = full ? 'Override the command for this conversation' : 'The command this repository runs its tests with';
-  inp.setAttribute('aria-label', 'Test command for this conversation');
-  const save = el('button', null, 'Save'); save.id = 'test-command-save';
-  const out = el('div');
-  save.onclick = async () => { save.disabled = true; out.textContent = '';
-    const r = await post('/api/session/' + sid + '/test-command', {command: inp.value})
-      .catch(() => ({error: 'Could not reach Haskap.'}));
-    save.disabled = false;
-    if (r.error) { out.append(errorBox(r)); return; }
-    verificationPanel(sec, sid, r); };
-  inp.onkeydown = e => { if (e.key === 'Enter') save.click(); };
-  row.append(inp, save);
-  if (v.source === 'override') { const clr = el('button', 'link', 'Use the detected command');
-    clr.onclick = () => { inp.value = ''; save.click(); }; row.append(clr); }
-  sec.append(row, out);
-}
-// A task plan's request limit line (requestLimitLine over current.requestLimit()), kept with the
-// conversation's setup (setupCache rl: {value, approved, sha}) until its run starts. A limit the
-// person set on this version comes back as set. One set on the version before Adjust plan comes
-// back when it needs no approval, or when its approval carries over (current.carry: no new paid
-// route, the same or a lower amount); else the line says once that it must be approved again.
-// opts goes to requestLimitLine. Returns the line, with restore() (sync calls it).
-function planRequestLimit(id, sid, taskSha, current, opts){
-  const rl = requestLimitLine(id, () => current.requestLimit(), opts);
-  let restored = false;
-  rl.restore = () => {
-    const info = current.requestLimit(); if (restored || !info) return;
-    restored = true;
-    const was = ((setupCache.get(sid) || {}).rl) || null; if (!was || !was.value) return;
-    if (was.sha === taskSha) { rl.preset(was.value, was.approved); return; }
-    const {from, carry} = current.carry();
-    if (!from || was.sha !== from) return;
-    const ask = info.approve_above != null ? info.approve_above : info.limit;
-    if (was.value <= ask) rl.preset(was.value, false);
-    else if (was.approved && carry && carry.requests) rl.preset(was.value, true);
-    else if (was.approved) rl.say('The plan changed: approve the larger request limit again.');
-  };
-  // Keeps what the person set (only a changed limit; the default is the plan's own).
-  rl.keep = () => { const b = rl._body(), c = setupCache.get(sid); if (!c) return;
-    setupCache.set(sid, {...c, rl: b.request_limit ? {value: b.request_limit, approved: !!b.approve_larger_budget, sha: taskSha} : null}); };
-  return rl;
-}
-// The plan as the page shows it now, for Adjust plan (POST /api/session/<id>/change-task "plan"):
-// the stack, builders, who may search, the request limit the person set and its approval, the
-// spending limit and its approval, the paid routes it covers and the agents edited for this run.
-// Never a model choice or a key: the server keeps only these fields (harness.ui.plan_view).
-function planBody(current, rl){
-  const v = current.view(), p = v.params || {}, b = rl._body(), r = v.routing || {};
-  return {stack: [...(p.stack || [])], builders: p.builders || 0, search_mode: p.search_mode || '',
-    request_limit: b.request_limit || null, request_limit_approved: !!b.approve_larger_budget,
-    run_usd: p.allowance_approved ? p.run_usd : null, allowance_approved: !!p.allowance_approved,
-    ...(p.custom_workflow && p.custom_workflow.id && !p.custom_workflow.builtin ? {custom_workflow: p.custom_workflow.id} : {}),
-    paid_routes: [...(r.api_assigned || []), ...(r.possible_api_routes || [])].map(x => ({route: x.route || '', model: x.model || ''})),
-    edited_agents: Object.entries(p.agents || {}).filter(([, a]) => a && a.edited).map(([k]) => k)};
-}
-// One Start for a task's plan, wherever it is shown (the Proposed plan card, page/plan.js, and the
-// Plan details page, renderSetup), so the stale-plan, approval, base and one-start-per-request
-// guarantees are the same in both. Inputs: {s (the conversation), t (GET /api/ticket), current
-// (setupPanel), rl (planRequestLimit), boxes (ticked requirement-change boxes), why (the element
-// that says why Start waits, with its fix), id (the button's id), extra() (more to bring up to
-// date on each change)}. Returns {go (the button), out (where a refusal is said), sync}.
-// Side effects: pressing Start waits (up to 10 s) for a stack edit still being checked, resolves
-//   the workflow, then POST /api/run with the ticket and its digest, the approved requirement
-//   changes, the reviewed plan's digest, the version the spending approval was given on, the
-//   request limit and a request id (a resend returns the run the first one started).
-//   uncheckedBase is the base commit the person chose to start on after the server reported it
-//   unchecked. On success the run page opens and the setup's cached edits are dropped; a refusal
-//   is said beside Start and a new request id is taken.
-function planStart({s, t, current, rl, boxes, why, id, extra}){
-  const sid = s.session_id;
-  const go = el('button', 'primary', 'Start run'); go.id = id;
-  const out = el('div'); out.dataset.part = 'start-out';
-  // Brings Start up to date: the request limit, and why Start waits (with its one fix).
-  const sync = () => { if (extra) extra(); if (rl.restore) rl.restore(); rl.update(); if (rl.keep) rl.keep();
-    const b = current.blocked() || rl.blocked();
-    why.textContent = ''; why.hidden = !b;
-    // One line per reason, each with its own fix; one reason stays one line.
-    const reasons = !b ? [] : current.blocked() ? (current.reasons ? current.reasons() : [{text: b, fix: current.fix && current.fix()}])
-      : [{text: rl.blocked(), fix: null}];
-    if (current.blocked() && rl.blocked()) reasons.push({text: rl.blocked(), fix: null});
-    // A reason line with its fix link after it.
-    const line = (r, into) => { into.append(r.text); if (r.fix) { const f = el('button', 'link', r.fix.label); f.type = 'button';
-      f.dataset.part = 'start-fix'; f.onclick = r.fix.open; into.append(' ', f); } };
-    if (reasons.length === 1) line(reasons[0], why);
-    else if (reasons.length) { const ul = el('ul', 'start-reasons'); ul.dataset.part = 'start-reasons';
-      for (const r of reasons) { const li = el('li'); li.dataset.part = 'start-reason'; line(r, li); ul.append(li); } why.append(ul); }
-    go.disabled = !!b && go.textContent === 'Start run';
-    if (b) go.setAttribute('aria-describedby', why.id); else go.removeAttribute('aria-describedby'); };
-  // One start per press: the request names itself, so a second press or a
-  // resend returns the run the first one started.
-  let rid = requestId();
-  const start = async (uncheckedBase) => {
-    out.textContent = ''; go.disabled = true; go.textContent = 'Checking…';
-    // What the page shows as the press is made: the plan reviewed. An edit
-    // still being answered (a stack order being checked, a team being
-    // resolved) makes another plan, which the server refuses to start.
-    // A spending limit typed just before the press is part of the plan shown: the digest reviewed is
-    // its check's.
-    const typed = !!(current.limitTyped && current.limitTyped());
-    let reviewed = current.reviewed();
-    for (let i = 0; i < 200 && document.querySelector('#stack-editor[data-state=checking]'); i++) await new Promise(res => setTimeout(res, 50));
-    const workflow = await current();
-    if (typed) reviewed = current.reviewed();
-    if (!workflow) { go.disabled = false; go.textContent = 'Start run'; sync();
-      out.append(el('div', 'warn-note', current.why() || 'Fix the settings above first.')); return; }
-    go.textContent = 'Starting…';
-    const approved = boxes.filter(b => b.checked).map(b => b.value);
-    let r;
-    try {
-      r = await post('/api/run', {ticket_path: s.ticket_path, mode: workflow.mode || '',
-        requirement_changes: approved, ticket_sha256: t.sha256 || '', workflow, request_id: rid,
-        unchecked_base: uncheckedBase || '', approved_ticket_sha256: current.approvedTicket(),
-        reviewed_sha256: reviewed, ...rl._body()});
-    } catch (e) { r = {error: 'Could not reach Haskap.', recovery: 'Nothing was started. Check the UI is running and press Start again.'}; }
-    // Started: the run holds the team now; this conversation's run-only edits are done with.
-    if (r.run_id) { startedAt.set(r.run_id, new Date().toISOString()); setupCache.delete(sid);
-      // The conversation shows the plan as started at once (page/plan.js), not after the next poll.
-      planStartedNow(sid, r.run_id, r.plan_record); open('run', r.run_id); return; }
-    go.disabled = false; go.textContent = 'Start run'; sync();
-    out.append(errorBox(r));
-    if (r.kind === 'base_unchecked' && r.base && r.base.sha) {
-      const anyway = el('button', null, 'Start on ' + r.base.sha.slice(0, 12) + ' anyway');
-      anyway.onclick = () => start(r.base.sha);
-      out.append(anyway);
-    }
-    rid = requestId();
-  };
-  go.onclick = () => start('');
-  current.onchange = sync; rl.onchange = sync;
-  sync();
-  return {go, out, sync};
-}
-// Draws the task setup page of conversation sid ("Plan details"): the task from GET /api/ticket
-// (summary, criteria, protected inputs, files), Verification, the team (setupPanel) and Start
-// (planStart), which posts /api/run with the reviewed plan's digest. A render overtaken while it
-// waited draws nothing.
-async function renderSetup(sid){
-  // Whether this render is still the latest and still for this setup page.
-  const mine = renderSeq, live = () => mine === renderSeq && view.kind === 'setup' && view.id === sid;
-  const s = await api('/api/session/' + sid);
-  if (!live()) return;
-  const th = $('#thread');
-  if (s.error) { th.append(el('div', 'empty', s.error)); return; }
-  sessionData.set(sid, s);
-  if (!(s.status === 'ready' && s.ticket_path)) {
-    th.append(el('div', 'empty', 'This conversation has no ready ticket yet.'));
-    const b = el('button', null, 'Back to the conversation'); b.onclick = () => open('session', sid);
-    th.append(b); return;
-  }
-  const t = await api('/api/ticket?path=' + encodeURIComponent(s.ticket_path));
-  // A render overtaken while it waited draws nothing: two would leave two
-  // pages, the later one's Verification still "Checking" (its answer went to
-  // the other).
-  if (!live()) return;
-  const f = t.fields || {};
-  // Your own words are the title; the task keeps its exact identifiers.
-  $('#title').textContent = projTitle(sid) || s.title || s.objective || f.title || 'Task setup';
-  $('#hdrright').append(el('span', 'chip', repoName(s.repo) || 'repository'),
-    el('span', 'badge', 'Set up · nothing is running'));
-  // The team's definition as it would run now (set once the setup panel is drawn), for Troubleshooting.
-  let definitionNow = () => null;
-  $('#hdrright').append(moreButton('setup-more', 'More', () => [
-    {id: 'menu-project', label: 'Project details', run: () => projectDetails({repo: (s.repo || {}).name,
-      branch: (s.repo || {}).branch, folder: s.repo_path})},
-    {id: 'menu-troubleshooting', label: 'Troubleshooting', run: () => troubleshooting('session', sid, {
-      notes: ['Task file ' + (t.path || '') + (t.sha256 ? ', sha256 ' + t.sha256 : '') + '.'],
-      more: {label: 'The team as it would run now (not yet recorded)', load: async () => definitionNow() || {}}})}]));
-  const pg = el('div', 'page setup');
-
-  const task = el('section', 'sec');
-  task.append(el('h2', null, 'Task'));
-  // Compact: the task's first sentences, where it runs and what it touches in
-  // counts; the full task and the file lists one click away.
-  const brief = String(f.problem || '').split(/\n\s*\n/)[0];
-  const lede = md(brief.length > 240 ? brief.slice(0, 220).replace(/\s+\S*$/, '') + '…' : brief);
-  lede.classList.add('prose'); task.append(lede);
-  const read = el('button', 'ghost small', 'Read the full task'); read.onclick = () => openReader('Task', taskReader(f, t));
-  const where = el('dl', 'review-facts');
-  fact(where, 'Repository', repoName(s.repo) || 'not recorded with this conversation');
-  const nNew = (f.new_files || []).length, nMod = (f.expected_files || []).length;
-  // The acceptance criteria, folded like the files and on their line, so the
-  // team and Start stay in view: the count, and each criterion with its id
-  // one click away.
-  const acList = criteriaList(f);
-  let acFold = null;
-  if (acList) { acFold = el('details', 'task-files'); acFold.id = 'task-criteria-more';
-    const n = acList.querySelectorAll('li').length;
-    acFold.append(el('summary', null, n + (n === 1 ? ' acceptance criterion' : ' acceptance criteria')), acList); }
-  if (nNew || nMod) {
-    const files = el('details', 'task-files'); files.id = 'task-files';
-    files.append(el('summary', null, [nNew ? nNew + ' new' : '', nMod ? nMod + ' changed' : ''].filter(Boolean).join(', ')));
-    const fl = el('dl', 'review-facts');
-    if (nNew) fact(fl, 'Creates', f.new_files.join(', ')).dataset.part = 'task-creates';
-    if (nMod) fact(fl, 'Changes', f.expected_files.join(', ')).dataset.part = 'task-modifies';
-    files.append(fl);
-    if (acFold) { const both = el('div', 'scope-folds'); both.append(files, acFold); fact(where, 'Scope', both); }
-    else fact(where, 'Files', files);
-  } else if (acFold) fact(where, 'Acceptance criteria', acFold);
-  // Protected inputs, said once and plainly: read only, enforced.
-  if ((f.protected_files || []).length) fact(where, 'Protected', f.protected_files.join(', ')
-    + ' · read only: no agent may change them, and a result that does is refused').dataset.part = 'task-protected';
-  // A loop's inputs, said plainly where the team is reviewed: what Start holds fixed.
-  const held = loopInputs(f);
-  if (held) fact(where, 'Held fixed', held).dataset.part = 'task-held';
-  if ((f.limitations || []).length) { const ul = el('ul', 'limits');
-    for (const x of f.limitations) ul.append(el('li', null, x));
-    fact(where, 'Limitations', ul).dataset.part = 'task-limitations'; }
-  if (f.revises && f.revises.name) {
-    // A revision after "Change task": which version, and the one it replaced.
-    const vv = el('span'); const n = s.task_version || 2;
-    vv.append('Version ' + n + ', revised after your correction. ');
-    const prev = (s.ticket_versions || [])[(s.ticket_versions || []).length - 1];
-    if (prev && prev.path) { const b = el('button', 'link small', 'Read version ' + (n - 1));
-      b.onclick = async () => { const tk = await api('/api/ticket?path=' + encodeURIComponent(prev.path));
-        openReader('Task, version ' + (n - 1), taskReader(tk.fields || {}, tk)); }; vv.append(b); }
-    fact(where, 'Version', vv).dataset.part = 'task-version';
-  }
-  // Adjust the plan in its conversation: everything there and here is kept.
-  const chg = el('button', 'ghost small', 'Adjust plan'); chg.id = 'setup-change-task';
-  chg.title = 'Say what to change; Haskap revises the plan in this conversation';
-  chg.onclick = () => changeTask(sid);
-  const taskActs = el('div', 'row'); taskActs.append(read, chg);
-  task.append(where, taskActs);
-  const ver = el('section', 'sec verification'); ver.id = 'verification';
-  // The answer already had (the check runs the runner in the sandbox, which
-  // takes seconds) is drawn at once; it is asked again, and whichever
-  // Verification section is on the page when it answers shows it.
-  if (verifyKnown.has(sid)) verificationPanel(ver, sid, verifyKnown.get(sid));
-  else ver.append(el('h2', null, 'Verification'), el('div', 'dim', 'Checking how the tests will run…'));
-  verificationPanel(ver, sid);
-  if (t.problem) task.append(el('div', 'warn-note', t.problem));
-  const boxes = [];
-  if ((t.requirement_changes || []).length) {
-    const rc = requirementChangeBoxes(t.requirement_changes);
-    boxes.push(...rc.boxes); task.append(rc.node);
-  }
-  pg.append(task, ver);
-
-  const panel = el('div', 'page'); pg.append(panel);
-  th.append(pg);
-  const current = await setupPanel(panel, s, t.sha256 || '');
-  if (!live()) return;
-
-  const act = el('section', 'sec startbar');
-  const line = el('div', 'summary-line'); line.setAttribute('aria-live', 'polite'); line.dataset.part = 'start-summary';
-  const row = el('div', 'actions');
-  definitionNow = () => current.definition();
-  // Start waits while something it needs is missing, and says what, beside the button.
-  const why = el('div', 'warn-note'); why.id = 'start-blocked'; why.hidden = true;
-  // Request limit: N (default; change…). Every run has one, seen before Start.
-  const rl = planRequestLimit('start-request-limit', sid, t.sha256 || '', current);
-  const {go, out} = planStart({s, t, current, rl, boxes, why, id: 'start',
-    extra: () => { line.textContent = current.summary(); }});
-  planNow.set(sid, () => planBody(current, rl));
-  row.append(go, line);
-  act.append(row, rl, why, out);
-  // Only while this setup is still the page: it is filled after awaits.
-  if (!live()) return;
-  const bar = $('#actionbar'); bar.textContent = ''; bar.append(act); bar.hidden = false;
 }
 
 // ------------------------------------------------------------ details
@@ -8802,9 +8129,6 @@ function troubleshooting(kind, id, opts){
   });
 }
 
-const AUTH_WORD = {blocking: ['block', 'Can block'], selects: ['decide', 'Selects'], advisory: ['advise', 'Advises']};
-// A profile's authority as a [tone, words] tag (block, decide or advise), or null.
-const authTag = p => p.id === 'dependency-check' ? ['block', 'Can fail checks'] : AUTH_WORD[p.authority_kind] || null;
 const STAGE_WORD = {test_design: 'Acceptance tests', acceptance: 'Browser acceptance', inspection: 'Visual inspection'};
 // A stage or step id as a heading reads it: its name where one is known, else
 // its words ("test_design" is never shown as "Test_design").
@@ -8822,1317 +8146,6 @@ const ROUTE_LABEL = {anthropic: 'Anthropic API', 'claude-code': 'Claude subscrip
   kimi: 'Kimi Platform API', 'kimi-code': 'Kimi Code', glm: ROUTE_WORDS['GLM API'], 'glm-coding': ROUTE_WORDS['GLM Coding Plan']};
 // routeLabelOf: a connection id's words; routeLabel: a choice's connection words from its route or route name.
 const routeLabelOf = id => ROUTE_LABEL[id] || String(id || '');
-const routeLabel = c => !c ? '' : ROUTE_LABEL[c.route] ? ROUTE_LABEL[c.route]
-  : c.route_name ? (ROUTE_WORDS[c.route_name] || (c.route_kind === 'subscription' ? planWord(c.route_name) : c.route_name + ' API')) : String(c.route || '');
-// Draws a task's team into `box` (recommendation, team tree, notes, web
-// search, spending, limits, where it runs) for conversation `session`;
-// `taskSha` is the task file's digest. Every edit is checked by the
-// server (GET /api/setup, POST /api/workflow/check), the latest answer
-// wins. Returns `current`: an async function resolving to the definition
-// Start may run (or null), with why(), fix(), blocked(), definition(),
-// approvedTicket(), reviewed(), requestLimit(), summary(), view(), carry() and onchange.
-// opts.visible: where the sections that must never be folded go (the API spending
-// limit, and web search when it is paid or blocks Start): the Proposed plan card
-// (page/plan.js) passes its own; otherwise they are in `box` with the rest.
-async function setupPanel(box, session, taskSha, opts = {}){
-  // The team as the server resolves it (version 4): the Task Planner's
-  // proposal of the STRUCTURE (who leads whom), each agent with the model
-  // chain its saved profile holds (never one the Planner filled in), and the
-  // routing summary of what that chain set could spend. `tv` is the server's
-  // view of the team for the current `params`; `resolved` is only ever the
-  // server's answer for them. An older answer is dropped.
-  let setup = null, team = null, params = null, resolved = null, shown = null, problems = [], seq = 0,
-      inflight = Promise.resolve(), tv = null, good = null,
-      proposed = {}, undo = null, approvedSig = '', openAgents = new Set(), foldedAgents = new Set(), busy = false;
-  const refusals = new Map();                // agent id (or 'delegation') -> the validator's sentence
-  const sid = session ? session.session_id : '';
-  const recSec = el('section', 'sec recommend'); recSec.id = 'recommendation';
-  const teamSec = el('section', 'sec'); teamSec.id = 'team';
-  const billSec = el('section', 'sec usage'); billSec.id = 'routing';
-  const notesBox = el('div', 'routing-notes-box');
-  const limitSec = el('section', 'sec'); limitSec.id = 'limits';
-  const hostSec = el('section', 'sec where'); hostSec.id = 'where';
-  // The run's web search (page/search.js), between the team and its spending.
-  const searchSec = el('section', 'sec'); searchSec.id = 'search'; searchSec.hidden = true;
-  // Never folded: the spending limit (and paid or blocking web search, drawSearch) go where the
-  // caller shows them (opts.visible), else in their usual place.
-  const shownBox = opts.visible || null;
-  box.append(recSec, teamSec, notesBox, searchSec, ...(shownBox ? [] : [billSec]), limitSec, hostSec);
-  if (shownBox) shownBox.append(billSec);
-  const status = el('div', 'status-line'); status.setAttribute('aria-live', 'polite'); status.dataset.part = 'team-status';
-  // Set later to tell the caller (current.onchange) that the team changed.
-  let notify = () => {};
-  // Runs one server check (`request`) and hands its answer to `apply`
-  // only if no later check started meanwhile.
-  const begin = (request, apply) => {
-    const mine = ++seq;
-    resolved = null; problems = []; busy = true; markBusy();
-    inflight = request().then(r => { if (mine === seq) { busy = false; apply(r); } },
-      err => { if (mine === seq) { busy = false; resolved = null;
-        problems = [{path: '', message: 'could not reach the server: ' + err}]; drawAll(); } });
-    return inflight;
-  };
-  // The tree dims while the server answers for the edit just made; it is
-  // redrawn only when the answer comes, so a control a person is using keeps
-  // its place.
-  const markBusy = () => {
-    const l = teamSec.querySelector('ul.agent-tree');
-    if (l) { l.classList.add('stale'); l.setAttribute('aria-busy', 'true'); }
-    status.textContent = 'Checking…'; status.dataset.state = 'checking';
-  };
-  // What a person chose that changes the team's shape: each change asks the
-  // server to resolve the team again.
-  // `stack`: the workflows, in order (harness.workflow.stack).
-  const choice = {builders: 0, stack: null};
-  // Kept while the person browses the library for this task and comes back,
-  // with what the Library changed here, said once.
-  // What was kept is for one version of the task (its sha): after Adjust plan the revised version
-  // starts from its own recommendation (never the earlier stack or builder count) and keeps only
-  // what the person set that does not shape the plan (earlierKept).
-  const kept = sid ? setupCache.get(sid) : null;
-  const sameVersion = !!kept && (!kept.sha || !taskSha || kept.sha === taskSha);
-  const cached = sameVersion ? kept : null, earlier = kept && !sameVersion ? kept : null;
-  // The version of the task an approval to spend was given on. One given on the version
-  // before the latest Adjust plan carries over only when the server's check says it does
-  // (plan.carry: no new paid route, the same or a lower amount, a change that did not ask
-  // about spending; harness.ui.plan_view.carry_over); else it is asked again, said once.
-  let approvedTicket = '', carryFrom = '', planChanged = '';
-  if (cached) { Object.assign(choice, cached.choice || {}); approvedSig = cached.approvedSig || '';
-    approvedTicket = cached.approvedTicket || ''; carryFrom = cached.carryFrom || ''; }
-  if (earlier) { approvedSig = earlier.approvedSig || ''; approvedTicket = earlier.approvedTicket || '';
-    carryFrom = earlier.sha || ''; }
-  // The earlier version's parameters without what shapes the plan: the stack, builders,
-  // leads and delegation, rounds and who may search come from the revised recommendation.
-  // True until the first resolve of this page has merged what was kept (merge).
-  let reopening = true;
-  const earlierKept = p => { const c = JSON.parse(JSON.stringify(p));
-    for (const k of ['stack', 'builders', 'variants', 'delegation', 'max_rounds', 'search_mode', 'search_overrides']) delete c[k];
-    return c; };
-  const notice = sid ? setupNotice.get(sid) || '' : '';
-  if (sid) setupNotice.delete(sid);
-  // The GET /api/setup address for this conversation and the current choice.
-  const query = () => {
-    const q = new URLSearchParams(); if (sid) q.set('session', sid);
-    if (choice.builders) q.set('builders', String(choice.builders));
-    if (choice.stack) q.set('stack', choice.stack.join(','));
-    // One of the person's own workflows, run as saved (it wins over the stack; an edit of the
-    // stack below ends it).
-    if (choice.custom_workflow) q.set('custom_workflow', choice.custom_workflow);
-    if (choice.option != null) q.set('option', String(choice.option));
-    return '/api/setup?' + q;
-  };
-  // A deep copy through JSON.
-  const clone = x => JSON.parse(JSON.stringify(x));
-  // What a person set is kept where the newly resolved team still allows it. An agent not changed for
-  // this run comes from the server again: it is whatever its saved profile holds now (a profile saved
-  // on the Agent profiles page since is picked up), never a stale copy. Returns np, merged.
-  const merge = (np, s, was) => {
-    if (!was) return np;
-    const b = s.bounds || {};
-    if (was.run_usd && (!b.run_usd || was.run_usd <= b.run_usd)) np.run_usd = was.run_usd;
-    // A spending limit set before this page was opened again (the same version, or the one
-    // before Adjust plan) stays set here; apply() keeps it only for this version or when it
-    // carries over, and Start sends the version it was set on.
-    if (reopening && was.allowance_approved && np.run_usd === was.run_usd) np.allowance_approved = true;
-    if ('max_rounds' in np && 'max_rounds' in was) np.max_rounds = Math.min(was.max_rounds, b.max_rounds || was.max_rounds);
-    if (np.viewports && was.viewports) np.viewports = clone(was.viewports);
-    if (was.on_threshold) np.on_threshold = was.on_threshold;
-    if (was.on_chain_exhausted) np.on_chain_exhausted = was.on_chain_exhausted;
-    // Who may search in this run, as the person left it (page/websearch.js).
-    if (was.search_mode) np.search_mode = was.search_mode;
-    if (was.search_overrides) np.search_overrides = [...was.search_overrides];
-    // The run's search connection as the person left it (none: each agent's own).
-    delete np.search_connection; if (was.search_connection) np.search_connection = was.search_connection;
-    // The saved default (only for agents whose own connection cannot search).
-    if (was.search_default) np.search_default = was.search_default;
-    // The limits a person set are kept; delegation the new team needs (a
-    // workflow that delegates, a lead the server put in) stays on.
-    if (was.delegation) np.delegation = {...(np.delegation || {}), ...was.delegation,
-      enabled: !!((np.delegation || {}).enabled || was.delegation.enabled)};
-    np.sharing = (was.sharing || []).map(x => [...x]);
-    for (const [id, a] of Object.entries(was.agents || {})) {
-      if (!a.edited || !np.agents) continue;
-      if (a.parent ? np.agents[a.parent] : np.agents[id]) np.agents[id] = clone(a);
-    }
-    return np;
-  };
-  // Resolves the team again (GET /api/setup, then POST /api/workflow/check with the parameters); keep
-  // merges in what was set on this page. Only the latest answer is applied (begin).
-  const resolveTeam = keep => begin(async () => {
-    const s = await api(query());
-    if (!s.ok) return {s};
-    const np = merge(clone(s.parameters), s, keep ? params : null);
-    reopening = false;
-    const r = await post('/api/workflow/check', {version: 4, parameters: np, session: sid});
-    return {s, np, r};
-  }, ({s, np, r}) => {
-    if (!s.ok) { problems = [{path: 'stack', message: s.error || 'cannot resolve the team'}]; lastCheck = null; drawAll(); return; }
-    setup = s; params = np; refusals.clear(); undo = null;
-    // From here on the team is its stack, whatever proposed it first; a workflow of the
-    // person's own stays theirs (custom_workflow) until the stack is edited.
-    if (s.stack) Object.assign(choice, {stack: [...s.stack]});
-    choice.custom_workflow = s.custom_workflow ? s.custom_workflow.id : '';
-    proposed = clone(s.parameters.agents || {});
-    if (!r.team && s.team) r = {...r, team: s.team};
-    apply(r);
-  });
-  // The latest check's answer: the definition (and its digest) the team on
-  // this page is drawn from, which "View graph" draws and Start sends back
-  // as reviewed_sha256 (harness.ui.review_graph).
-  let lastCheck = null;
-  // Takes a check's answer: the resolved definition or its problems, the team view, the stack that
-  // follows a hierarchy edit; clears a spending limit set on an earlier task version (and checks
-  // again); keeps the choices in setupCache; redraws, and redraws an open graph of this team.
-  const apply = r => {
-    lastCheck = r;
-    resolved = r.ok ? r.definition : null;
-    problems = r.ok ? [] : (problemsOf(r).length ? problemsOf(r) : [{path: '', message: r.error || 'cannot check'}]);
-    if (r.team) tv = r.team; else if (!tv && setup) tv = setup.team || null;
-    if (r.definition) shown = r.definition;      // what the team would run as, even before it can start
-    // Who builds decides the implementation component (a Lead Builder or not):
-    // the stack follows an edit of the hierarchy (harness.workflow.stack.sync_lead).
-    const rs = r.definition && (r.definition.parameters || {}).stack;
-    if (rs && params && params.stack && rs.join() !== params.stack.join()) { params.stack = [...rs]; choice.stack = [...rs]; }
-    good = {ok: !!r.ok, resolved, problems, tv};
-    // The API spending limit is the run's, set once for all its paid routes:
-    // editing agents keeps it. It was set for one version of the task, so a
-    // changed task needs it set again.
-    if (params && params.allowance_approved && taskSha && approvedTicket !== taskSha) {
-      const carry = (r.plan || {}).carry || {};
-      if (carryFrom && carry.spending && carry.from_sha256 === carryFrom) approvedTicket = carryFrom;
-      else {
-        params.allowance_approved = false; approvedSig = ''; approvedTicket = '';
-        planChanged = 'The plan changed: set the API spending limit again.';
-        announce(planChanged);
-        return check();
-      }
-    }
-    if (sid && params) setupCache.set(sid, {...(setupCache.get(sid) || {}), choice: {...choice, builders: params.builders || 0,
-      stack: params.stack ? [...params.stack] : choice.stack},
-      params: clone(params), approvedSig, approvedTicket, carryFrom, sha: taskSha || ''});
-    drawAll();
-    // An open graph of this team follows it, redrawn in place.
-    if (sid && typeof refreshPlanGraph === 'function') refreshPlanGraph('plan:setup:' + sid);
-  };
-  // "View graph": waits until no edit is in flight, then POST /api/plan/graph {review: true} with the
-  // definition shown now and the parameters. Returns the graph answer.
-  const reviewGraph = async () => {
-    let waited;
-    do { waited = inflight; await waited; } while (waited !== inflight);
-    return post('/api/plan/graph', {review: true, session: sid,
-      definition: (lastCheck || {}).definition || null, parameters: params});
-  };
-  // Checks the current parameters again (POST /api/workflow/check); the latest answer is applied.
-  const check = () => begin(() => post('/api/workflow/check', {version: 4, parameters: params, session: sid}), apply);
-  // Subscriptions carry one Warning on their own card (Model providers);
-  // nothing is acknowledged or repeated here (no gate, no second statement).
-  const conditionsNotes = used => [];
-  // The run's API spending limit, as the person typed it: the amount is the approval (no separate box
-  // to tick, nothing proposed or prefilled), and clearing it withdraws it. null: not set. The approval
-  // is tied to this task version (taskSha). Checks again, unless the limit is already that amount.
-  // limitSeq: the check this started (Start waits for it and sends what it answers).
-  let limitSeq = -1;
-  const setLimit = v => { const on = v != null && v > 0;
-    if (on === !!params.allowance_approved && (!on || params.run_usd === v)) return;
-    if (on) params.run_usd = v;
-    params.allowance_approved = on; approvedSig = on ? 'limit' : '';
-    approvedTicket = on ? taskSha || '' : ''; planChanged = ''; check(); limitSeq = seq; };
-  // Sets what happens when an agent's routes are used up, and checks again.
-  const setExhaustion = v => { params.on_chain_exhausted = v; check(); };
-
-  // ---- editing the team. A change to who is on it, how it is led, an
-  // agent's model chain or the delegation limits is tried on the server
-  // before it is kept: refused, it is undone and the validator's sentence
-  // stands beside the agent it concerns; accepted, it is a change for THIS
-  // RUN only. A saved profile changes only through "Save to profile".
-  const isMissing = p => p.code === 'not_configured' || /#agent-profiles\//.test((p.message || '') + (p.anchor || ''));
-  // A problem with a code is a state (a role with no model, a route not
-  // available now, the allowance not yet approved), said where it belongs; one
-  // without a code is the validator refusing what was asked.
-  // A reviewer that shares a family with the work it judges is said as Start's reason, with the
-  // agent's Unavailable chip on its card (one sentence, one place).
-  const quiet = p => isMissing(p) || p.code === 'allowance_not_approved' || connQuiet(p)
-    || p.code === 'reviewer_independence';
-  // An agent that cannot start only because of a connection is said in the
-  // connection's one item (connectionBox), not again as a problem of its own.
-  const connQuiet = p => { if (p.code !== 'unavailable') return false;
-    const m = /^(?:parameters\.)?agents\.([^.]+)\.chain$/.exec(p.path || ''); const a = m && agentOf(m[1]);
-    return !!a && groupedStuck(a) && / cannot start: /.test(p.message || ''); };
-  // A problem named for who it concerns, not for the field it was found in.
-  const problemLabel = p => { const m = /^(?:parameters\.)?agents\.([^.]+)/.exec(p.path || ''); const a = m && agentOf(m[1]);
-    const msg = sentence(p.message);
-    if (a && !msg.toLowerCase().startsWith(a.name.toLowerCase())) return a.name + ': ' + msg;
-    if (/^(?:parameters\.)?delegation/.test(p.path || '')) return 'Delegation limits: ' + msg;
-    return m || !p.path ? msg : plainProblem(p); };
-  // The team's and the check's problems together, one per message.
-  const problemsOf = r => { const seen = new Map();
-    for (const p of [...((r.team || {}).problems || []), ...(r.problems || [])]) if (!seen.has(p.message)) seen.set(p.message, p);
-    return [...seen.values()]; };
-  const savedChains = new Map(), profileNeeds = new Map(), profileNames = new Map(), saveNotes = new Map();   // profile id -> [{route, model}] saved (empty: none); -> needs
-  // What an agent's role needs (its own list, else its profile's).
-  const needsOfAgent = a => a.needs || profileNeeds.get(a.profile) || [];
-  // Reads each profile's saved chain, needs and name (GET /api/agent-profiles).
-  const loadSavedChains = () => api('/api/agent-profiles').then(d => {
-    for (const p of (d && (d.profiles || d)) || []) {
-      const sv = p.saved || null;
-      savedChains.set(p.id, sv && sv.primary ? [sv.primary, ...(sv.backups || [])] : []);
-      profileNeeds.set(p.id, p.needs || []); profileNames.set(p.id, p.name || p.id);
-    }
-    if (tv) drawAll();
-  }).catch(() => {});
-  // Applies an edit (`mutate`) to the team parameters and checks it (POST
-  // /api/workflow/check). A new problem puts the edit back and keeps its
-  // sentence under `subject` (an agent id or 'delegation'); an accepted
-  // edit is announced as `label` and can be undone.
-  const tryEdit = (label, subject, mutate) => {
-    const before = clone({agents: params.agents, delegation: params.delegation});
-    const known = new Set(((good || {}).problems || []).map(p => p.message));
-    saveNotes.clear();
-    mutate();
-    return begin(() => post('/api/workflow/check', {version: 4, parameters: params, session: sid}), r => {
-      const bad = problemsOf(r).find(p => !p.code && !isMissing(p) && !known.has(p.message));
-      if (bad) {
-        Object.assign(params, before);
-        refusals.set(subject, sentence(bad.message));
-        announce('Not changed: ' + sentence(bad.message));
-        if (good) { resolved = good.resolved; problems = good.problems; tv = good.tv; drawAll(); } else check();
-        return;
-      }
-      refusals.delete(subject);
-      undo = label ? {label, before} : null;
-      if (label) announce(label);
-      apply(r);
-    });
-  };
-  // setAgent: patches one agent (marked edited) through tryEdit; setChain: sets its model chain.
-  const setAgent = (id, patch, label) => tryEdit(label || '', id, () => {
-    params.agents[id] = {...params.agents[id], ...patch, edited: true}; });
-  const setChain = (id, chain) => setAgent(id, {chain});
-  // Back to what the server proposed for this agent and the helpers under it.
-  const resetAgent = id => tryEdit('', id, () => {
-    // Whether proposed agent k sits under top (at most 8 levels up).
-    const under = (k, top) => { for (let cur = proposed[k], n = 0; cur && n < 8; cur = proposed[cur.parent], n++) if (cur.parent === top) return true; return false; };
-    for (const k of [id, ...descendants(id)]) delete params.agents[k];
-    for (const [k, a] of Object.entries(proposed)) if (k === id || under(k, id)) params.agents[k] = clone(a); });
-  // An agent id not yet in the team, from base ("base--2", "base--3", ...).
-  const uniqueId = base => { let id = base, n = 2; while (params.agents[id]) id = base + '--' + (n++); return id; };
-  // Makes agent a a lead (profile opt.profile, its saved chain when it has one) and turns delegation on.
-  const makeLead = (a, opt) => tryEdit(a.name + ' now leads helpers.', a.id, () => {
-    const mine = savedChains.get(opt.profile) || [];
-    params.agents[a.id] = {...params.agents[a.id], profile: opt.profile, chain: mine.length ? clone(mine) : clone(params.agents[a.id].chain || []), edited: true};
-    params.delegation = {...(params.delegation || {}), enabled: true};
-  });
-  // Back to the plain role: its helpers go with the lead.
-  const stopLeading = (a, opt) => tryEdit(a.name + ' no longer leads helpers.', a.id, () => {
-    const mine = savedChains.get(opt.profile) || [];
-    for (const k of descendants(a.id)) delete params.agents[k];
-    params.agents[a.id] = {...params.agents[a.id], profile: opt.profile, chain: mine.length ? clone(mine) : clone(params.agents[a.id].chain || []), edited: true}; });
-  // Adds a helper of profile opt under lead (its saved chain) and turns delegation on.
-  const addChild = (lead, opt) => { const id = uniqueId(lead.id + '--' + opt.profile);
-    return tryEdit('Added ' + opt.name + ' under ' + lead.name + '.', lead.id, () => {
-      params.agents[id] = {profile: opt.profile, parent: lead.id, chain: clone(savedChains.get(opt.profile) || []), edited: true};
-      params.delegation = {...(params.delegation || {}), enabled: true}; }); };
-  // Moves agent a under another lead.
-  const moveAgent = (a, parent) => setAgent(a.id, {parent}, a.name + ' moved.');
-  // Every agent under id, at any depth.
-  const descendants = id => { const out = [];
-    // Collects the agents whose lead is x, and theirs.
-    const walk = x => { for (const [k, v] of Object.entries(params.agents)) if (v.parent === x) { out.push(k); walk(k); } };
-    walk(id); return out; };
-  // Removes agent a and its helpers.
-  const removeAgent = a => {
-    return tryEdit('Removed ' + a.name + (descendants(a.id).length ? ' and its helpers' : '') + '.', a.id, () => {
-      for (const k of [a.id, ...descendants(a.id)]) delete params.agents[k]; }); };
-  // Sets one delegation limit.
-  const setDelegation = (k, v) => tryEdit('', 'delegation', () => { params.delegation = {...(params.delegation || {}), [k]: v}; });
-  // Undoes the last accepted edit and checks again.
-  const undoEdit = () => { if (!undo) return; const u = undo; undo = null;
-    Object.assign(params, clone(u.before)); refusals.clear(); check(); };
-  // The one way a run-specific chain reaches a saved profile: this button,
-  // and nothing else. Resolves to {ok, problems}: the profile endpoint's own
-  // refusals.
-  const saveToProfile = async a => {
-    const chain = (a.chain || []).map(c => ({route: c.route, model: c.model}));
-    const r = await api('/api/agent-profiles/' + encodeURIComponent(a.profile), {method: 'PUT',
-      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({primary: chain[0], backups: chain.slice(1)})})
-      .catch(e => ({error: String(e)}));
-    const bad = r.problems || (r.error ? [{message: r.error}] : []);
-    if (!bad.length) savedChains.set(a.profile, chain);
-    return {ok: !bad.length, problems: bad};
-  };
-
-  // Lookups on the resolved setup and team view: the stack's team, a profile, the required members,
-  // a profile's name, the agents, one agent, the tree.
-  const teamOf = () => (setup && setup.stack_team) || {};
-  const profOf = id => ((team || {}).profiles || []).find(x => x.id === id) || {};
-  const inTeam = () => (teamOf().members || []).filter(m => m.part === 'required').map(m => m.profile);
-  const profNameOf = id => profOf(id).name || profileNames.get(id) || id;
-  const agentList = () => (tv || {}).agents || [];
-  const agentOf = id => agentList().find(a => a.id === id);
-  const treeOf = () => (tv || {}).tree || (() => {
-    const kids = id => agentList().filter(a => (a.parent || null) === id).map(a => ({id: a.id, children: kids(a.id)}));
-    return kids(null); })();
-  // The roles with no model, from the team view.
-  const missingList = () => (tv || {}).missing || [];
-  // Connection problems, one item per connection with the agents that need it
-  // (harness/workflow/connection_problems.py); cards and team problems do not repeat them.
-  const connGroups = () => (tv || {}).connection_problems || [];
-  const CONN_KINDS = ['not_connected', 'not_permitted', 'rejected', 'expired', 'not_installed', 'other_method'];
-  // groupedEntry: whether a chain entry's problem is said in the connection box; groupedStuck: whether agent a is named there.
-  const groupedEntry = c => !!c && c.available === false && CONN_KINDS.includes(c.kind) && connGroups().some(g => g.route === c.route);
-  const groupedStuck = a => connGroups().some(g => (g.cannot_start || []).includes(a.name));
-  // One box for the connections that stop agents from starting (not
-  // connected, refused, expired...), each with the agents it affects and a
-  // link to fix it; null when none does.
-  // A connection that stops an agent from starting is said once, as Start's reason (startBlock),
-  // with its link; this box keeps the ones that stop no one (a backup's connection).
-  const connectionBox = () => {
-    const gs = connGroups().filter(g => !(g.cannot_start || []).length); if (!gs.length) return null;
-    const box = el('div', 'problem conn-problems'); box.id = 'connection-problems'; box.dataset.part = 'connection-problems';
-    box.append(el('b', null, gs.length === 1 ? 'A connection needs attention' : 'Connections need attention'));
-    const ul = el('ul');
-    for (const g of gs) { const li = el('li', null, g.message + ' '); li.dataset.route = g.route; li.dataset.part = 'connection-problem';
-      li.append(profileLink(g.anchor, 'Open Model providers')); ul.append(li); }
-    box.append(ul); return box;
-  };
-  // The routing summary the server derived from the chains in `params` (the
-  // frozen chains' own derivation: nothing here recomputes it).
-  const routingOf = () => (tv || {}).routing || {};
-
-  // Haskap's proposal, as the conversation made it, and what it explains.
-  let recOpen = false;
-  // Draws "Recommended setup": the Task Planner's proposal (the structure,
-  // who leads whom; the models stay each profile's own), the model split, and
-  // the rest of the proposal on request.
-  const drawRec = () => {
-    recSec.textContent = '';
-    if (!setup) return;
-    const rec = setup.recommendation || {};
-    const head = el('div', 'rec-head'); const av = specAvatar(); head.append(av, el('h2', null, 'Recommended setup'));
-    recSec.append(head);
-    if (!rec.stack) {
-      // The workflow itself is listed right below, in the Team section.
-      recSec.append(el('p', 'dim', 'No recommendation was made here; the workflow below uses each agent’s saved models.'));
-    } else {
-      // The Task Planner's explanation is its reply in the conversation, and the workflow is
-      // the Workflow list below: neither is said again here.
-      // The rest of the proposal on request: verification, delegation, who leads whom.
-      const more = el('details', 'rec-more'); more.id = 'rec-details'; more.open = recOpen;
-      more.ontoggle = () => { recOpen = more.open; };
-      more.append(el('summary', null, 'Details of the recommendation'));
-      const dl = el('dl', 'review-facts');
-      if ((rec.verification || []).length) fact(dl, 'Verification', rec.verification.join('; '));
-      fact(dl, 'Delegation', (rec.delegation ? 'Agents may ask for help' : 'No delegation') + (rec.delegation_why ? '. ' + rec.delegation_why : ''));
-      // The structure the Task Planner proposes (who leads whom); the models stay each profile's own.
-      const leads = (rec.hierarchy || {}).leads || [];
-      if (leads.length) { const ul = el('ul', 'proposed-leads'); ul.id = 'proposed-leads';
-        for (const l of leads) ul.append(el('li', null, profNameOf(l.lead) + ' leads ' + profNameOf(l.role).toLowerCase()
-          + (l.children && l.children.length ? ', with ' + l.children.map(c => profNameOf(c).toLowerCase()).join(' and ') + ' helpers' : '')
-          + (l.why ? '. ' + sentence(l.why) : '.')));
-        fact(dl, 'Proposed leads', ul); }
-      more.append(dl);
-      recSec.append(more);
-      // What Haskap changed in the proposal: in the card when there is one (page/plan.js), else here.
-      if (!shownBox) for (const n of rec.notes || []) recSec.append(el('div', 'warn-note', sentence(n)));
-    }
-    if (setup.images || agentList().some(a => needsOfAgent(a).includes('vision') && (a.chain || []).length)) {
-      // The split, said once above the team: which models take the text and code work and which read the pictures.
-      const split = el('p', 'mixed-team'); split.id = 'mixed-team';
-      const by = {text: new Set(), images: new Set()};
-      // Each agent's model in use: the first of its list that is available (a model that cannot
-      // do its work is skipped); a role that reads images and has none names no model.
-      for (const a of agentList()) if (a.runs !== false && (a.chain || []).length) {
-        const vis = needsOfAgent(a).includes('vision'), use = a.chain.find(e => e.available) || (vis ? null : a.chain[0]);
-        if (use) by[vis ? 'images' : 'text'].add(modelName(use.model)); }
-      split.append(el('b', null, 'A mixed team. '), 'Text and code work: ' + ([...by.text].join(', ') || 'no model yet')
-        + '. Roles that read images: ' + ([...by.images].join(', ') || 'no model that reads images yet')
-        + '. GLM models are not used for images; ' + (setup.images ? 'the Task Planner saw the picture attached to this task and wrote what the work needs of it; everyone else is given that text.'
-          : 'a role that works from screenshots runs on a model recorded as reading them.'));
-      recSec.append(split);
-    }
-    const missing = missingList().filter(m => m.blocks_start !== false), optional = missingList().filter(m => m.blocks_start === false);
-    if (missing.length) {
-      const box = el('div', 'problem'); box.id = 'setup-missing';
-      box.append(el('b', null, missing.every(m => /has no model yet\./.test(m.why || '')) ? 'Some agents have no saved model' : 'Some agents cannot run'));
-      const ul = el('ul');
-      for (const m of missing) {
-        const none = /has no model yet\./.test(m.why || '');
-        const li = el('li', null, (none ? m.name + ' has no model yet.' : m.why || m.name + ' is not configured.') + ' ');
-        if (m.anchor) li.append(profileLink(m.anchor, none ? 'Choose one in its profile' : 'Open the ' + m.name + ' profile'));
-        ul.append(li);
-      }
-      box.append(ul, el('p', 'dim', 'Start needs a saved model for each agent that runs in this run, and for no other. '
-        + 'The Task Planner proposes who leads whom; it never chooses a model.'));
-      recSec.append(box);
-    }
-    if (optional.length) {
-      // A helper kind with no model yet does not stop the run: its lead works without it.
-      const box = el('div', 'notice'); box.id = 'setup-optional';
-      const ul = el('ul');
-      for (const m of optional) {
-        const li = el('li', null, sentence(m.why || m.name + ' is not configured') + ' ');
-        if (m.anchor) li.append(profileLink(m.anchor, 'Open the ' + m.name + ' profile'));
-        ul.append(li);
-      }
-      box.append(ul); recSec.append(box);
-    }
-    recSec.append(...recoveryBlocks());
-  };
-  // What would let a picture be read, said ONCE per missing capability and told apart: no provider
-  // that reads images is connected, or one is connected but turned off. The server's structured items
-  // (team.missing[*].recovery); the older single sentence is shown once too. Returns the blocks.
-  const recoveryBlocks = () => {
-    const by = new Map();
-    for (const m of missingList()) if (m.recovery && !by.has(m.recovery.capability || 'vision')) by.set(m.recovery.capability || 'vision', m.recovery);
-    if (!by.size && setup.vision_recovery && agentList().some(a => needsOfAgent(a).includes('vision') && !(a.chain || []).length))
-      by.set('vision', typeof setup.vision_recovery === 'string' ? {capability: 'vision', message: setup.vision_recovery} : setup.vision_recovery);
-    const out = [];
-    for (const [cap, r] of by) {
-      const box = el('div', 'recovery-block'); box.id = cap === 'vision' ? 'vision-recovery' : 'recovery-' + cap; box.dataset.state = r.state || '';
-      box.append(el('b', null, cap === 'vision' ? (r.state === 'not_permitted' ? 'A provider that reads images is connected but turned off'
-          : r.state === 'no_credentials' ? 'No provider that reads images is connected' : 'To read images') : 'Needed'),
-        el('p', null, sentence(r.message || '')));
-      const links = r.links && r.links.length ? r.links : [{label: 'Open Model providers', anchor: '#settings/models'}];
-      const row = el('div', 'row'); for (const l of links) row.append(profileLink(l.anchor, l.label)); box.append(row);
-      out.push(box);
-    }
-    return out;
-  };
-  // A direct link to a page of Settings or a profile: the page's own router takes the hash (goHash);
-  // the setup page keeps what it holds (setupCache).
-  const profileLink = (anchor, label) => { const a = el('a', null, label); a.href = anchor;
-    a.onclick = e => { e.preventDefault(); goHash(anchor); }; return a; };
-
-  // Redraws every section of the setup panel, asks again where the run can execute when the team's
-  // needs changed, and tells the caller (notify).
-  const drawAll = () => { drawRec(); drawTeam(); drawRoutingNotes(); drawSearch(); drawRouting(); drawLimits();
-    if (team && params && needsOf().join(',') !== lastNeeds) checkHost(); notify(); };
-  let moreOpen = false;
-  // Draws the Team section: its tools, the agent tree (agentNode), the
-  // connection problems and the delegation limits; focus is kept where it was.
-  const drawTeam = () => {
-    const focus = document.activeElement && document.activeElement.id;
-    teamSec.textContent = '';
-    const head = el('div', 'sec-head'); head.append(el('h2', null, 'Team'));
-    const tools = el('div', 'row');
-    // Workflows, opened for this task: only there can it change it.
-    const browse = el('a', 'button browse-lib', 'Workflows'); browse.id = 'browse-workflows';
-    browse.href = hashOf({kind: 'workflows', tab: '', task: sid});
-    browse.onclick = e => { e.preventDefault(); open('workflows', '', '', {task: sid}); };
-    const profs = el('a', 'button browse-lib', 'Agent profiles'); profs.id = 'browse-profiles';
-    profs.href = hashOf({kind: 'profiles', id: '', tab: ''});
-    profs.onclick = e => { e.preventDefault(); open('profiles', '', '', {task: sid}); };
-    const saved = el('button', 'ghost', 'Saved teams'); saved.id = 'saved-teams'; saved.type = 'button'; saved.onclick = openSaved;
-    const cust = el('button', null, 'Team settings'); cust.id = 'customise'; cust.type = 'button'; cust.onclick = openLibrary;
-    tools.append(browse, profs, saved, cust); head.append(tools);
-    teamSec.append(head);
-    if (notice) { const n = el('div', 'notice ok'); n.id = 'setup-notice'; n.setAttribute('role', 'status'); n.textContent = notice; teamSec.append(n); }
-    if (!team || !params) {
-      for (const pr of problems) { const x = el('div', 'problem', plainProblem(pr)); x.dataset.part = 'team-problem'; teamSec.append(x); }
-      teamSec.append(status); status.textContent = problems.length ? '' : 'Loading…'; status.dataset.state = busy ? 'checking' : 'idle'; return; }
-    // The workflow as a stack of components (page/stack.js): add, remove and
-    // reorder before Start; an order that cannot run is explained beside the
-    // component and not applied. "View plan graph" draws what will execute.
-    if (typeof stackEditor === 'function' && params.stack) {
-      teamSec.append(stackEditor({key: 'setup:' + sid, ids: params.stack, view: setup && setup.stack_view,
-        // A plan of agent steps (Design a CAD part) is proposed as its steps, not as a stack to compare.
-        recommended: (setup || {}).composed ? null : ((setup || {}).recommendation || {}).stack || null,
-        apply: (ids, builders = 0) => { Object.assign(choice, {stack: [...ids], builders, custom_workflow: ''}); return resolveTeam(true); },
-        planBody: () => ({parameters: params, session: sid}), parameters: () => params,
-        openGraph: typeof openReviewGraph === 'function' ? trigger => openReviewGraph({sid, trigger, load: reviewGraph}) : null}));
-    } else if (typeof openReviewGraph === 'function') {
-      // A team not made of a stack: its graph all the same.
-      const vg = el('button', 'ghost', 'View graph'); vg.type = 'button'; vg.id = 'view-plan-graph';
-      vg.onclick = () => openReviewGraph({sid, trigger: vg, load: reviewGraph}); teamSec.append(vg);
-    }
-    // A connection problem once, with every agent that needs it; a role with
-    // no saved model once, with its link, above; the rest are the validator's own sentences.
-    const cb = connectionBox(); if (cb) teamSec.append(cb);
-    for (const pr of problems) if (!quiet(pr)) { const x = el('div', 'problem', problemLabel(pr)); x.dataset.part = 'team-problem';
-      teamSec.append(x); }
-    status.textContent = busy ? 'Checking…' : ''; status.dataset.state = busy ? 'checking' : 'idle';
-    teamSec.append(status);
-    if (resolved) shown = resolved;
-    // The rules of the list and the keys are in Help; one line here.
-    const intro = el('p', 'hint', 'Changes here are for this run only, kept for this conversation until you start it; Save to profile keeps them for later runs. ');
-    intro.id = 'team-intro'; intro.append(helpLink('profiles', 'How the team works'));
-    teamSec.append(intro);
-    if (undo) {
-      const u = el('div', 'notice ok'); u.id = 'team-undo'; u.setAttribute('role', 'status');
-      const b = el('button', 'small', 'Undo'); b.type = 'button'; b.id = 'undo-edit'; b.onclick = undoEdit;
-      u.append(undo.label + ' ', b); teamSec.append(u);
-    }
-    const list = el('ul', 'agent-tree team-list' + (busy ? ' stale' : '')); list.dataset.part = 'team-list';
-    list.setAttribute('aria-label', 'Who is on this team and who leads whom');
-    if (busy) list.setAttribute('aria-busy', 'true');
-    for (const n of treeOf()) { const li = agentNode(n); if (li) list.append(li); }
-    list.addEventListener('keydown', treeKeys);
-    teamSec.append(list);
-    // Delegation limits and how delegation works: behind More settings, opened
-    // by itself when one of them was refused.
-    const more = el('details', 'more-settings'); more.id = 'more-settings';
-    more.open = moreOpen || refusals.has('delegation'); more.ontoggle = () => { moreOpen = more.open; };
-    more.append(el('summary', null, 'More settings'), delegationLimits());
-    teamSec.append(more);
-    const again = focus && document.getElementById(focus); if (again) again.focus();
-  };
-
-  // ---- the tree. One compact card per agent, its helpers indented under it:
-  // who, the model and connection it will use (said once, with its billing
-  // kind), and only what is wrong, each with a short reason. Its ordered list
-  // is one click away (Backups), everything else behind Edit.
-  // parentName: an agent's lead's name; stateChip: an Available or Unavailable chip for a chain entry.
-  const parentName = a => ((agentOf(a.parent) || {}).name) || a.parent;
-  const stateChip = c => { const s = el('span', 'agent-state ' + (c.available === false ? 'bad' : 'ok'), c.available === false ? 'Unavailable' : 'Available'); s.dataset.part = 'agent-state'; s.dataset.state = c.available === false ? 'unavailable' : 'available'; return s; };
-  // A connection by its name, its billing kind once as a badge (the GLM routes
-  // without the words for what pays, which the badge says).
-  const connOf = c => ['glm', 'glm-coding'].includes(c.route) ? CONN_NAME[c.route] : routeLabel(c);
-  // One entry of the ordered list: Unavailable is said, with its reason; Available is not.
-  const entryLine = (c, i, used) => {
-    const w = el('span', 'entry'); w.dataset.part = 'chain-entry';
-    w.append(el('b', null, c.name || modelName(c.model)), ' · ' + connOf(c), ' ', kindBadge(c.route_kind || routeKind(c.route)));
-    if (c.available === false) w.append(stateChip(c));
-    if (used) { w.append(el('span', 'agent-tag in-use', 'In use')); w.lastChild.dataset.part = 'in-use-tag'; }
-    if (c.available === false && c.reason) w.append(el('span', 'dim', sentence(c.reason)));
-    if (c.limit) w.append(el('span', 'dim', sentence(c.limit)));
-    return w;
-  };
-  // Whether two chains hold the same routes and models in the same order.
-  const sameChain = (x, y) => (x || []).length === (y || []).length && (x || []).every((c, i) => c.route === y[i].route && c.model === y[i].model);
-  const openBackups = new Set();
-  // The entry an agent will use now: the server's decision, else its primary.
-  const usedIndex = a => a.effective && a.effective.index != null ? a.effective.index : 0;
-  // One agent of the tree with its helpers: its card (role, model in use,
-  // status, refusals) and, when open, its editor and placement.
-  const agentNode = node => {
-    const a = agentOf(node.id); if (!a) return null;
-    const kids = node.children || [];
-    const li = el('li', 'agent-node'); li.dataset.agent = a.id; li.id = 'agent-' + a.id;
-    const card = el('div', 'agent-card' + (a.lead ? ' lead' : '') + (a.runs === false ? ' idle' : '')); card.dataset.part = 'agent-card';
-    const chain = a.chain || [];
-    const used = chain.length ? usedIndex(a) : -1;
-    const row = el('div', 'agent-row');
-    const head = el('div', 'agent-head'); head.dataset.part = 'agent-head';
-    head.append(el('span', 'agent-name', a.name)); head.lastChild.dataset.part = 'agent-name';
-    if (a.description || a.purpose) head.lastChild.title = a.description || a.purpose;
-    // Said only when something is wrong: an agent that cannot run now.
-    if (!chain.length) head.append(el('span', 'agent-state warn', 'Not configured'));
-    else if (a.blocked || (a.status && a.status.available === false)) head.append(stateChip({available: false}));
-    if (a.lead) { const t = el('span', 'agent-tag', 'Lead'); t.dataset.part = 'lead-tag'; head.append(t); }
-    // Nested under its lead already: the tag is for screen readers and tests, not repeated on screen.
-    if (a.parent) { const t = el('span', 'agent-tag sr-only', 'Helper under ' + parentName(a)); t.dataset.part = 'helper-tag'; head.append(t); }
-    if (!a.parent && (teamOf().members || []).some(m => m.profile === a.profile && m.part === 'conditional')) head.append(el('span', 'agent-tag', 'Only when needed'));
-    if (a.runs === false) head.append(el('span', 'agent-tag', 'Not used in this run'));
-    if (a.edited) { const t = el('span', 'agent-tag edited', 'Changed for this run'); t.dataset.part = 'edited-tag'; head.append(t); }
-    row.append(head);
-    // The model and connection it will use, once.
-    const using = el('div', 'agent-using'); using.dataset.part = 'agent-using';
-    if (!chain.length) {
-      using.append(el('span', 'not-configured', 'No model'), ' ', profileLink(a.anchor || '#agent-profiles/' + a.profile, 'Choose one in Agent profiles'));
-      if (a.runs === false) using.append(el('span', 'dim', ' Not needed in this run.'));
-    } else {
-      const c = chain[Math.max(used, 0)];
-      using.append(el('b', null, c.name || modelName(c.model)), ' · ' + connOf(c) + ' ', kindBadge(c.route_kind || routeKind(c.route)));
-      if (used > 0) using.append(el('span', 'agent-tag', 'backup ' + used));
-    }
-    row.append(using);
-    card.append(row);
-    if (typeof workflowAgentSettings === 'function') {
-      const effective = ((tv || {}).agent_settings || {})[a.id] || a.agent_settings || a.effective_agent_settings;
-      const warning = ((tv || {}).review_warnings || []).find(w => w.agent === a.id);
-      const member = {...a, agent_settings: effective, non_blind_warning: a.non_blind_warning || (warning || {}).message};
-      const settings = workflowAgentSettings(member, a.profile_settings || a, {profileLink: true, source: 'profile', part: 'setup-agent-settings',
-        setting_choices: (tv || {}).setting_choices});
-      if (settings.childNodes.length) card.append(settings);
-    }
-    // A searching agent: the search route it gets, or its own adapter's limitation (page/search.js).
-    const srch = typeof searchAgentLine === 'function' ? searchAgentLine((tv || {}).search, a.id) : null;
-    if (srch) card.append(srch);
-    // A model better suited to this task's requirements, for this run only (page/suggest.js).
-    const sug = typeof suggestLine === 'function' ? suggestLine(sid, a, () => (params || {}).agents || {}, setChain) : null; if (sug) card.append(sug);
-    // Why the agent cannot start is said once, as Start's reason (startBlock, with its fix):
-    // the card keeps its Unavailable chip, the ways to fix it (turn a connection back on, its
-    // profile) and each entry's own reason.
-    const issues = [];
-    if (chain.length && a.blocked && (a.blocked.links || []).length) {
-      const n = el('div', 'agent-blocked'); n.id = 'blocked-' + a.id; n.dataset.part = 'agent-blocked';
-      if (groupedStuck(a)) n.dataset.grouped = 'true';
-      const links = el('div', 'agent-fix');
-      for (const l of a.blocked.links || []) { const x = el('a', null, l.label); x.href = l.anchor; links.append(x); }
-      n.append(links);
-      issues.push(n);
-    }
-    // Each entry that cannot be used, with its own reason (a reviewer's family conflict names
-    // the agent it shares it with); a connection problem is said once, as Start's reason or
-    // above the team.
-    if (chain.length && !(a.blocked && groupedStuck(a))) chain.forEach((c, i) => {
-      if (c.available !== false || groupedEntry(c)) return;
-      const p = el('p', 'agent-issue'); p.dataset.part = 'agent-issue'; p.dataset.entry = String(i);
-      p.append(el('span', 'k', (i === 0 ? 'Primary' : 'Backup ' + i) + ' ' + (c.name || modelName(c.model)) + ': '),
-        sentence(c.reason || 'unavailable'));
-      issues.push(p);
-    });
-    const perCandidate = a.effective && /^Reviews /.test(a.effective.note || '') ? a.effective.note : '';
-    if (perCandidate) issues.push(el('p', 'agent-using-note', perCandidate));
-    if (issues.length) { const box = el('div', 'agent-issues'); box.id = 'effective-' + a.id; box.append(...issues); card.append(box); }
-    const acts = el('div', 'agent-actions');
-    const open_ = openAgents.has(a.id);
-    const ed = el('button', 'small', 'Edit'); ed.type = 'button'; ed.id = 'edit-' + a.id; ed.className = 'agent-edit small'; ed.dataset.agent = a.id;
-    ed.setAttribute('aria-expanded', String(open_)); ed.setAttribute('aria-controls', 'agent-edit-' + a.id);
-    ed.setAttribute('aria-label', 'Edit ' + a.name + ': model, backups and place in the team');
-    ed.onclick = () => { if (openAgents.has(a.id)) { openAgents.delete(a.id); pickers.delete(a.id); } else openAgents.add(a.id); drawTeam(); };
-    acts.append(ed);
-    if (chain.length > 1) {
-      const shown = openBackups.has(a.id);
-      const bk = el('button', 'ghost small', (shown ? 'Hide ' : '') + (chain.length - 1) + ' backup' + (chain.length === 2 ? '' : 's'));
-      bk.type = 'button'; bk.id = 'backups-' + a.id; bk.setAttribute('aria-expanded', String(shown)); bk.setAttribute('aria-controls', 'chain-' + a.id);
-      bk.onclick = () => { if (openBackups.has(a.id)) openBackups.delete(a.id); else openBackups.add(a.id); drawTeam(); };
-      acts.append(bk);
-    }
-    if (kids.length) {
-      const folded = foldedAgents.has(a.id);
-      const f = el('button', 'ghost small', folded ? 'Show ' + kids.length + ' helper' + (kids.length === 1 ? '' : 's') : 'Hide helpers');
-      f.type = 'button'; f.id = 'fold-' + a.id; f.setAttribute('aria-expanded', String(!folded));
-      f.setAttribute('aria-label', (folded ? 'Show' : 'Hide') + ' the helpers under ' + a.name);
-      f.onclick = () => { if (folded) foldedAgents.delete(a.id); else foldedAgents.add(a.id); drawTeam(); };
-      acts.append(f);
-    }
-    card.append(acts);
-    // The ordered list, primary first, as saved: shown on request (and kept in the
-    // page for readers and tests), the entry in use marked.
-    const dl = el('dl', 'pfacts agent-route'); dl.dataset.part = 'agent-chain'; dl.id = 'chain-' + a.id;
-    chain.forEach((c, i) => { const d = fact(dl, i === 0 ? 'Primary' : 'Backup ' + i, entryLine(c, i, i === used && used > 0)); if (i === used && used > 0) d.id = 'effective-using-' + a.id; });
-    dl.hidden = !(chain.length > 1 && openBackups.has(a.id));
-    if (chain.length) card.append(dl);
-    if (refusals.has(a.id) && !open_) { const r = el('p', 'agent-refused', refusals.get(a.id)); r.setAttribute('role', 'alert'); card.append(r); }
-    if (open_) card.append(agentEditor(a));
-    li.append(card);
-    if (kids.length && !foldedAgents.has(a.id)) {
-      const ul = el('ul', 'agent-children'); ul.setAttribute('aria-label', 'Helpers under ' + a.name);
-      for (const k of kids) { const c = agentNode(k); if (c) ul.append(c); }
-      li.append(ul);
-    }
-    return li;
-  };
-  // Up and Down walk the agents' Edit buttons in reading order; Right
-  // unfolds (or steps into the first helper), Left folds (or steps to the lead).
-  const treeKeys = e => {
-    const b = e.target.closest && e.target.closest('button.agent-edit'); if (!b) return;
-    const all = [...teamSec.querySelectorAll('ul.agent-tree button.agent-edit')], i = all.indexOf(b);
-    const id = b.dataset.agent, kids = agentList().filter(x => x.parent === id), me = agentOf(id);
-    let to = null;
-    if (e.key === 'ArrowDown') to = all[i + 1];
-    else if (e.key === 'ArrowUp') to = all[i - 1];
-    else if (e.key === 'ArrowRight') {
-      if (kids.length && foldedAgents.has(id)) { foldedAgents.delete(id); e.preventDefault(); drawTeam(); return; }
-      if (kids.length) to = document.getElementById('edit-' + kids[0].id);
-    } else if (e.key === 'ArrowLeft') {
-      if (kids.length && !foldedAgents.has(id)) { foldedAgents.add(id); e.preventDefault(); drawTeam(); return; }
-      if (me && me.parent) to = document.getElementById('edit-' + me.parent);
-    }
-    if (to) { e.preventDefault(); to.focus(); }
-  };
-  // The model and backups picker is the Agent profiles page's own
-  // (chainPicker): the same choices, each Available or Unavailable with one
-  // short reason, incompatible ones not selectable. It is kept per agent
-  // while the tree is redrawn, so an empty backup slot being filled in stays;
-  // it sends nothing and calls onChange with the chain after each edit.
-  const optionLoaders = new Map(), pickers = new Map();
-  // A loader of profile `profile`'s model options, read once per page
-  // (GET /api/agent-profiles/<id>/options).
-  const optionsLoader = profile => {
-    if (!optionLoaders.has(profile)) {
-      const once = api('/api/agent-profiles/' + encodeURIComponent(profile) + '/options').then(d => Array.isArray(d) ? d : (d.options || [])).catch(() => []);
-      optionLoaders.set(profile, () => once);
-    }
-    return optionLoaders.get(profile);
-  };
-  // Whether two chains hold the same routes and models in the same order.
-  const sameWays = (x, y) => x.length === y.length && x.every((c, i) => c.route === y[i].route && c.model === y[i].model);
-  // Agent `a`'s chain picker, kept per agent while its profile is the same
-  // so a redraw does not lose an edit in progress.
-  const pickChain = a => {
-    const chain = (a.chain || []).map(c => ({route: c.route, model: c.model}));
-    const have = pickers.get(a.id);
-    if (have && have.profile === a.profile) {
-      if (!sameWays(have.el.getChain(), chain)) have.el.setChain(chain);
-      return have.el;
-    }
-    const picker = chainPicker({profile: a.profile, chain, options: optionsLoader(a.profile), idPrefix: 'pick-' + a.id,
-      onChange: ch => { if (!sameWays(ch, (agentOf(a.id) || {}).chain || [])) setChain(a.id, ch); }});
-    pickers.set(a.id, {el: picker, profile: a.profile});
-    return picker;
-  };
-  // Agent `a`'s editor: its purpose, its model and backups for this run,
-  // Save to profile and Undo my changes to this agent.
-  const agentEditor = a => {
-    const box = el('div', 'agent-edit-box'); box.id = 'agent-edit-' + a.id;
-    if (a.purpose) box.append(el('p', 'agent-purpose', a.purpose));
-    box.append(el('h4', null, 'Model and backups for this run'));
-    box.append(pickChain(a));
-    const chain = a.chain || [], saved = savedChains.has(a.profile) ? savedChains.get(a.profile) : (a.saved_chain || []);
-    const same = sameChain(chain, saved);
-    const st = el('p', 'dim'); st.id = 'agent-saved-' + a.id; st.setAttribute('aria-live', 'polite'); st.dataset.state = !chain.length ? 'none' : same ? 'matches' : saved.length ? 'changed' : 'run-only';
-    st.textContent = saveNotes.get(a.id) || (!chain.length ? 'No model is set for this agent.'
-      : same ? 'Matches the saved ' + a.name + ' profile.'
-      : saved.length ? 'Changed for this run only. The saved ' + a.name + ' profile is unchanged.'
-      : 'Set for this run only. The ' + a.name + ' profile has no saved model.');
-    box.append(st);
-    const row = el('div', 'row');
-    const save = el('button', null, 'Save to profile'); save.type = 'button'; save.id = 'save-profile-' + a.id;
-    save.setAttribute('aria-label', 'Save this model and backups to the ' + a.name + ' profile');
-    save.disabled = !chain.length || same || chain.some(c => c.available === false);
-    save.onclick = async () => { save.disabled = true;
-      const r = await saveToProfile(a);
-      const said = r.ok ? 'Saved to the ' + a.name + ' profile. Saving does not authorise spending.'
-        : 'Not saved: ' + r.problems.map(p => (p.slot ? p.slot + ': ' : '') + p.message).join(' ');
-      st.textContent = said;
-      if (r.ok) { saveNotes.set(a.id, said); check(); } else save.disabled = false; };
-    row.append(save);
-    if (a.edited) {
-      const reset = el('button', 'ghost', 'Undo my changes to this agent'); reset.type = 'button'; reset.id = 'reset-' + a.id;
-      reset.onclick = () => resetAgent(a.id); row.append(reset);
-    }
-    box.append(row);
-    box.append(structureControls(a));
-    if (refusals.has(a.id)) { const r = el('p', 'agent-refused', refusals.get(a.id)); r.id = 'refused-' + a.id; r.setAttribute('role', 'alert'); box.append(r); }
-    return box;
-  };
-  // Who leads whom: make this agent a lead, move a helper under another
-  // lead, add a helper under a lead, remove an agent. The
-  // validator answers each; a refusal says why and changes nothing.
-  const structureControls = a => {
-    const w = el('div', 'agent-structure'); w.setAttribute('role', 'group'); w.setAttribute('aria-label', 'Place in the team');
-    w.append(el('h4', null, 'Place in the team'));
-    for (const opt of a.lead_options || []) {
-      const b = el('button', null, 'Make this agent a ' + opt.name); b.type = 'button'; b.id = 'lead-' + a.id + '-' + opt.profile;
-      b.onclick = () => makeLead(a, opt); w.append(b);
-    }
-    for (const opt of a.base_options || []) {
-      const b = el('button', 'ghost', 'Stop leading: make this agent a ' + opt.name); b.type = 'button'; b.id = 'unlead-' + a.id + '-' + opt.profile;
-      b.onclick = () => stopLeading(a, opt); w.append(b);
-    }
-    if (a.parent) {
-      const row = el('div', 'row');
-      const sel = el('select'); sel.id = 'move-' + a.id; sel.setAttribute('aria-label', 'Move ' + a.name + ' under');
-      const banned = new Set([a.id, ...descendants(a.id)]);
-      // Only the leads that may have this kind of helper are offered; the others are said, with why.
-      // Whether lead x may have this kind of helper (or is its lead now).
-      const canHave = x => x.id === a.parent || (x.children_allowed || []).some(c => c.profile === a.profile);
-      for (const l of agentList().filter(x => x.lead && !banned.has(x.id) && canHave(x))) {
-        const o = el('option', null, l.name + (agentList().filter(x => x.lead).length > 1 ? ' (' + l.id + ')' : '')); o.value = l.id; if (l.id === a.parent) o.selected = true; sel.append(o); }
-      const go = el('button', null, 'Move'); go.type = 'button'; go.id = 'move-go-' + a.id;
-      go.onclick = () => { if (sel.value !== a.parent) moveAgent(a, sel.value); };
-      row.append(sel, go); w.append(row);
-      for (const l of agentList().filter(x => x.lead && !banned.has(x.id) && !canHave(x))) {
-        const why = ((l.children_refused || []).find(c => c.profile === a.profile) || {}).reason;
-        if (why) { const n = el('p', 'dim agent-not-offered', 'Not under ' + l.name + (agentList().filter(x => x.lead).length > 1 ? ' (' + l.id + ')' : '') + ': ' + why + '.'); n.id = 'not-under-' + a.id + '-' + l.id; w.append(n); }
-      }
-    }
-    if ((a.children_allowed || []).length) {
-      const row = el('div', 'row');
-      const sel = el('select'); sel.id = 'add-child-' + a.id; sel.setAttribute('aria-label', 'Helper to add under ' + a.name);
-      for (const c of a.children_allowed) { const o = el('option', null, c.name); o.value = c.profile; sel.append(o); }
-      const go = el('button', null, 'Add helper'); go.type = 'button'; go.id = 'add-child-go-' + a.id;
-      go.onclick = () => addChild(a, a.children_allowed.find(c => c.profile === sel.value));
-      row.append(sel, go); w.append(row);
-    }
-    // What this lead cannot have, grouped by the reason (so a Lead Reviewer says once why no builder sits under it).
-    const refusedBy = new Map();
-    for (const c of a.children_refused || []) refusedBy.set(c.reason, [...(refusedBy.get(c.reason) || []), c.name]);
-    let ni = 0;
-    for (const [why, names] of refusedBy) { const n = el('p', 'dim agent-not-offered', 'Not offered under ' + a.name + ': ' + names.join(', ') + '. ' + why.charAt(0).toUpperCase() + why.slice(1) + '.'); n.id = 'not-offered-' + a.id + '-' + (ni++); w.append(n); }
-    if (a.removable !== false) {
-      const rm = el('button', 'ghost', 'Remove from team'); rm.type = 'button'; rm.id = 'remove-' + a.id;
-      rm.setAttribute('aria-label', 'Remove ' + a.name + ' from the team'); rm.onclick = () => removeAgent(a);
-      w.append(rm);
-    } else w.append(el('p', 'dim', 'The workflow requires this agent.'));
-    return w;
-  };
-  // Delegation limits for the whole run, editable within the server's bounds
-  // (`tv.delegation.bounds`); the ranges in LIMITS apply only to a limit the
-  // server sends no bound for.
-  const LIMITS = [['max_depth', 'Levels deep', 0, 3], ['max_children', 'Helpers in all', 0, 24], ['concurrency', 'At a time', 1, 6],
-    ['subscription_concurrency', 'At a time on one subscription', 1, 4], ['api_concurrency', 'At a time on API routes', 0, 6]];
-  // The Delegation limits fieldset: one number field per limit the team has;
-  // a value outside its range is refused beside the field.
-  const delegationLimits = () => {
-    const d = params.delegation || {}, db = ((tv || {}).delegation || {}).bounds || {};
-    const box = el('fieldset', 'deleg-limits'); box.id = 'delegation-limits';
-    box.append(el('legend', null, 'Delegation limits'));
-    if (!agentList().some(a => a.lead)) {
-      box.append(el('p', 'hint', 'No agent leads others in this team, so nothing is delegated. Make an agent a lead (Edit, then Place in the team) to give it helpers.'));
-      return box; }
-    const dh = el('p', 'hint', 'For the whole run: how deep and how many helpers the leads may use. '); dh.append(helpLink('profiles', 'How delegation works'));
-    box.append(dh);
-    const fields = el('div', 'fields');
-    for (const [k, label, lo0, hi0] of LIMITS) {
-      if (d[k] == null && !(k in db)) continue;
-      const [lo, hi] = db[k] || [lo0, hi0];
-      const n = el('input'); n.type = 'number'; n.min = String(lo); n.max = String(hi); n.id = 'delegation-' + k; n.value = String(d[k] != null ? d[k] : lo);
-      const err = el('div', 'field-error'); err.id = 'delegation-' + k + '-error'; err.setAttribute('role', 'alert');
-      // Checks the value against its range (said beside the field), then tries the delegation limit edit.
-      n.onchange = () => { const v = Math.round(Number(n.value));
-        if (!(v >= lo && v <= hi)) { err.textContent = 'Between ' + lo + ' and ' + hi + '.'; return; }
-        err.textContent = ''; setDelegation(k, v); };
-      const f = field('delegation-' + k, label + ' (' + lo + ' to ' + hi + ')', n); f.append(err); fields.append(f);
-    }
-    box.append(fields);
-    if (refusals.has('delegation')) { const r = el('p', 'agent-refused', refusals.get('delegation')); r.id = 'refused-delegation'; r.setAttribute('role', 'alert'); box.append(r); }
-    return box;
-  };
-  // The run's web search: which connection searches and what it is billed to,
-  // from the server's one search record for this team (`tv.search`,
-  // harness.ui.search_view). Choosing changes this run's parameters only and
-  // starts no search; paid Kimi Platform search adds the run's API spending
-  // limit above Start.
-  const setSearch = v => {
-    if (!params) return;
-    delete params.search_connection;
-    if (v) params.search_connection = v;
-    announce('Search connection changed for this run.');
-    searchOpen = true; check();
-  };
-  // Who may search in this run: the run level, and an allowance for an agent
-  // whose profile is Off (page/websearch.js). This run's parameters only.
-  const setWebSearch = (change, said) => { if (!params) return; Object.assign(params, change); announce(said); check(); };
-  let searchOpen = false;
-  // Draws the run's Web search section (page/search.js and page/websearch.js),
-  // hidden when no agent of the team searches and nothing requires it.
-  const drawSearch = () => {
-    searchSec.textContent = '';
-    const s = (tv || {}).search, pol = s && s.policy;
-    searchSec.hidden = !(setup && params && s && ((s.agents || []).length || s.required || s.selected || s.off || (pol && (pol.agents || []).length)));
-    // Paid search is never folded (opts.visible); a required search that stops Start is said
-    // as Start's reason, with the way to this section.
-    if (shownBox) { const out = !!(s && s.paid);
-      if (out && searchSec.parentNode !== shownBox) shownBox.insertBefore(searchSec, billSec);
-      else if (!out && searchSec.parentNode !== box) box.insertBefore(searchSec, limitSec); }
-    if (searchSec.hidden || typeof searchControl !== 'function') return;
-    searchSec.append(el('h2', null, 'Web search'));
-    const run = pol && typeof runWebSearch === 'function' ? runWebSearch(s, params, setWebSearch) : null;
-    if (run) searchSec.append(run);
-    // The connection searches go through: only while anyone may search.
-    const searching = !pol || (pol.mode !== 'disable' && (pol.agents || []).some(a => a.search));
-    if (searching) {
-      const one = (s.agents || []).length === 1 ? s.agents[0].role : null;
-      const cn = s.connection || {};
-      searchSec.append(searchControl({id: 'run-search', legend: 'Search connection', rows: s.routes, selected: s.selected || '',
-        own: one, agents: pol ? [] : s.agents, allowOff: false, paidHere: !pol || pol.paid_enabled,
-        paidNote: 'Turn on paid search in Settings → Web search to choose it.', blocked: s.blocked, open: searchOpen,
-        nowLine: cn.line || '', nowBilling: cn.billing || '', routed: !!cn.routed,
-        ownLabel: ((s.agents || []).length === 1 ? 'Its own connection' : 'Each agent’s own connection')
-          + (s.default ? ' (where it cannot search: ' + ((searchRowOf(s.routes, s.default) || {}).label || s.default) + ')' : ', else Automatic'),
-        onSelect: setSearch}));
-    } else if (s.blocked) {
-      const b = el('p', 'problem search-blocked', s.blocked); b.id = 'run-search-blocked'; b.dataset.part = 'search-blocked'; b.setAttribute('role', 'alert'); searchSec.append(b);
-    }
-    searchOpen = false;
-  };
-  // Routing notes the agent cards do not already say (an agent will begin on a
-  // backup, a helper with no usable model): always shown, apart from spending.
-  const drawRoutingNotes = () => {
-    notesBox.textContent = '';
-    if (!setup || !params) return;
-    // A note an agent's card already says (it begins on a backup, a backup is ruled out) is not repeated here.
-    // Whether an agent's card already says this note (it begins on a backup, is blocked, or names the reason).
-    const saidOnCard = n => { const a = n.agent && agentOf(n.agent);
-      return !!a && (n.begins_on != null || !!a.blocked || (a.chain || []).some(c => c.available === false && sentence(c.reason || '') === sentence(n.message))); };
-    const noted = ((tv || {}).notes || []).filter(n => n.message && n.kind !== 'web_search_off' && !saidOnCard(n));
-    if (noted.length) { const box = el('div', 'notice'); box.id = 'routing-notes'; const ul = el('ul');
-      for (const n of noted) ul.append(el('li', null, sentence(n.message)));
-      box.append(ul); notesBox.append(box); }
-  };
-  // The run's one API spending limit, shown only when the team includes a
-  // paid API route (an agent on an API key, a paid backup, or paid web search
-  // the person selected): read from the server's routing summary of the chains
-  // above, never worked out again here. Setting the limit is the approval;
-  // it covers every paid call of the run and is not asked again per agent.
-  // A subscription-only team has no such section and nothing to approve.
-  const drawRouting = () => {
-    const r = routingOf();
-    const paid = !!(setup && params && r.requires_allowance);
-    // The limit being typed is applied as it is typed: the section is not drawn again under the cursor.
-    const typing = billSec.querySelector('#wf-allowance');
-    if (paid && typing && document.activeElement === typing) return;
-    billSec.textContent = '';
-    billSec.hidden = !paid;
-    if (!paid) return;
-    billSec.append(el('h2', null, 'API spending limit'));
-    // nm: who could use a paid route; via: the route in words (model and connection, or the search model).
-    const nm = x => x.name || (agentOf(x.agent) || {}).name || x.agent;
-    const via = x => x.kind === 'web_search' ? x.model : modelName(x.model) + ' · ' + routeLabelOf(x.route);
-    // Each paid route once, with who could use it: "(backup)" where it is not where the agent starts.
-    const byRoute = new Map();
-    // Lists a paid route once with who could use it ("backup" where it is not where the agent starts).
-    const add = (x, backup) => { const k = x.route + '|' + x.model;
-      if (!byRoute.has(k)) byRoute.set(k, {x, who: new Map()});
-      const w = byRoute.get(k).who, n = nm(x); if (!w.has(n) || !backup) w.set(n, backup); };
-    for (const x of r.api_assigned || []) add(x, false);
-    for (const x of r.possible_api_routes || []) add(x, x.kind !== 'web_search');
-    const routes = el('p', 'dim paid-routes'); routes.id = 'routing-possible';
-    routes.append('Paid API routes: ');
-    [...byRoute.values()].forEach(({x, who}, i) => {
-      const s = el('span', 'paid-route'); s.dataset.route = x.route; s.dataset.model = x.model || '';
-      s.append(via(x) + ' (' + [...who].map(([n, b]) => n + (b ? ', backup' : '')).join('; ') + ')');
-      if (i) routes.append('; '); routes.append(s);
-    });
-    routes.append('.');
-    billSec.append(routes);
-    const inp = el('input'); inp.type = 'number'; inp.step = '0.5'; inp.min = '0.5'; inp.id = 'wf-allowance';
-    inp.inputMode = 'decimal'; inp.placeholder = 'Not set';
-    const ceiling = (setup.bounds || {}).run_usd; if (ceiling) inp.max = String(ceiling);
-    inp.value = params.allowance_approved ? String(params.run_usd) : '';
-    const err = el('div', 'field-error'); err.id = 'wf-allowance-error'; err.setAttribute('role', 'alert');
-    // Why an amount cannot be the limit ('' when it can): not above $0, or above this setup's ceiling.
-    const bad = v => !(v > 0) ? 'Enter an amount above $0.' : ceiling && v > ceiling ? 'At most ' + money(ceiling) + ' on this setup.' : '';
-    // The amount shown is the limit, as it is typed (Start sends exactly it); an amount that cannot
-    // be the limit, or none, leaves none set.
-    inp.oninput = () => { const t = inp.value.trim(), v = Number(t), why = t === '' ? '' : bad(v);
-      err.textContent = why; setLimit(t === '' || why ? null : v); };
-    inp.onchange = inp.oninput;
-    const row = el('div', 'fields');
-    row.append(field('wf-allowance', meta.demo ? 'API spending limit for this run (USD, simulated)' : 'API spending limit for this run (USD)', inp));
-    const onT = el('select'); onT.id = 'wf-threshold';
-    for (const [v, txt] of [['checkpoint', 'Pause and ask me'], ['stop', 'Stop the run']]) { const o = el('option', null, txt); o.value = v;
-      if ((params.on_threshold || 'checkpoint') === v) o.selected = true; onT.append(o); }
-    onT.onchange = () => { params.on_threshold = onT.value; check(); };
-    row.append(field('wf-threshold', 'When the limit is reached', onT));
-    billSec.append(row, err);
-    const how = el('p', 'hint'); how.id = 'limit-covers';
-    how.append('One limit for every paid call of this run: helpers, retries, reviews, image reading and web search. ',
-      helpLink('spending', 'How costs are counted'));
-    billSec.append(how);
-    // Not set: Start's reason says so, once (startBlock).
-    // Paid web search is chosen in Web search above, with its warning; changed there, not here.
-  };
-
-  const roundsSel = el('select'); roundsSel.id = 'wf-rounds';
-  roundsSel.onchange = () => { params.max_rounds = +roundsSel.value; check(); };
-  // Rounds, what happens when an agent's routes are used up, the time limit
-  // and the subscription bounds: for every team, paid or not.
-  const drawLimits = () => {
-    limitSec.textContent = '';
-    limitSec.append(el('h2', null, 'Limits'));
-    if (!params || !setup) return;
-    const fields = el('div', 'fields');
-    if ('max_rounds' in params) {
-      roundsSel.textContent = ''; const most = (setup.bounds || {}).max_rounds || params.max_rounds;
-      for (let i = 1; i <= most; i++) { const o = el('option', null, 'up to ' + i); o.value = String(i); if (i === params.max_rounds) o.selected = true; roundsSel.append(o); }
-      fields.append(field('wf-rounds', 'Rounds', roundsSel));
-    }
-    const ex = el('select'); ex.id = 'on-exhaustion';
-    for (const [v, txt] of [['pause', 'Pause and ask me'], ['save_and_resume', 'Save the work and resume when the provider says the limit resets']]) {
-      const o = el('option', null, txt); o.value = v; if ((params.on_chain_exhausted || 'pause') === v) o.selected = true; ex.append(o); }
-    ex.onchange = () => setExhaustion(ex.value);
-    fields.append(field('on-exhaustion', 'When every route an agent may use has been used up', ex));
-    limitSec.append(fields);
-    const rb = (resolved || shown || {}).budget || {};
-    if (rb.deadline_seconds) limitSec.append(el('p', 'hint', 'Time limit: ' + duration(rb.deadline_seconds) + '.'));
-    const used = new Set(agentList().filter(a => a.runs !== false).flatMap(a => (a.chain || []).map(c => c.route)));
-    if (used.has('claude-code')) {
-      const n = (setup.bounds || {}).requests_per_call;
-      const p = el('p', 'dim'); p.id = 'claude-limits';
-      p.append('Claude subscription: ' + (n ? 'at most ' + n + ' model requests per call, then the stage time limit. ' : '') + 'Pauses if Claude reports usage credits. ', helpLink('provider-claude-code', 'Details'));
-      limitSec.append(p);
-    }
-    // Browser roles have their own request bound per call: each page action is one request.
-    const browserAgents = agentList().filter(a => a.runs !== false && ['browser-acceptance', 'visual-inspector'].includes(a.profile));
-    if (browserAgents.length && (setup.bounds || {}).browser_requests_per_call) {
-      const p = el('p', 'dim'); p.id = 'browser-limits'; p.dataset.part = 'browser-request-bound';
-      p.append(browserAgents.map(a => a.name).join(', ') + ': at most ' + setup.bounds.browser_requests_per_call
-        + ' model requests per call (each page action is one), unless its profile sets its own; other agents: at most '
-        + (setup.bounds.requests_per_call || '') + '.');
-      limitSec.append(p);
-    }
-    // Web search is its own section (drawSearch): the route, its billing and any paid warning.
-    // The subscriptions' conditions this team uses (their cards hold them).
-    limitSec.append(...conditionsNotes(used));
-    // The Task Planner's own allowance, only when its conversation can spend.
-    const tp = (session && session.planner) || {};
-    if (session && session.allowance_usd != null && (tp.route_kind === 'api' || (tp.paid_backups || []).length)) limitSec.append(el('p', 'hint', 'Task Planner conversation limit: '
-      + money(session.allowance_usd) + ', separate from this run.'));
-  };
-
-  // Where it runs, and whether that computer has what this team needs.
-  let hostState = null, hostSeq = 0, lastNeeds = null;
-  // What the team's required roles need on the execution computer, sorted and deduplicated.
-  const needsOf = () => [...new Set(inTeam().flatMap(id => profOf(id).host_needs || []))].sort();
-  // Checks the execution computer for what this team needs (GET
-  // /api/hosts?needs=...); only the latest answer is drawn.
-  const checkHost = async () => {
-    const mine = ++hostSeq, needs = needsOf(); lastNeeds = needs.join(',');
-    let r; try { r = await api('/api/hosts?needs=' + encodeURIComponent(lastNeeds)); } catch (e) { r = {error: String(e)}; }
-    if (mine !== hostSeq) return;
-    hostState = r.error ? {error: r.error} : {...r.hosts[0], setup: r.setup || {}};
-    drawHost(); notify();
-  };
-  // Draws "Where it runs": the execution computer, its state and what it is
-  // missing for this team.
-  const drawHost = () => {
-    hostSec.textContent = '';
-    hostSec.append(el('h2', null, 'Where it runs'));
-    if (!hostState) { hostSec.append(el('div', 'dim', platformText('Checking the execution computer…'))); return; }
-    if (hostState.error) { hostSec.append(el('div', 'problem', platformText('Could not check the execution computer: ') + hostState.error)); return; }
-    const st = HOST_STATE[hostState.state] || ['', hostState.state];
-    const line = el('div', 'hostline'); line.append(el('b', null, 'Execution computer · ' + hostName()), el('span', 'chip ' + st[0], st[1]));
-    const more = el('a', 'small', 'Usage limits'); more.href = '#settings/models/usage';
-    more.onclick = e => { e.preventDefault(); open('settings', 'models', 'usage'); }; line.append(more);
-    hostSec.append(line);
-    const missing = hostState.missing || [];
-    if (missing.length) {
-      const ul = el('ul', 'setup');
-      for (const m of missing) {
-        const who = inTeam().filter(id => (profOf(id).host_needs || []).includes(m)).map(id => profOf(id).name);
-        ul.append(el('li', null, m + ' (needed by ' + who.join(', ') + '): ' + (hostState.setup[m] || '')));
-      }
-      hostSec.append(el('div', 'warn-note', 'Missing for this team:'), ul);
-    } else hostSec.append(el('div', 'dim', 'Has what this team needs' + (lastNeeds ? ': ' + lastNeeds.replace(/,/g, ', ') : '') + '.'));
-  };
-
-  // Saved teams: the parameters a person saved, resolved again from the providers connected now;
-  // saving stores only what the server resolved. The dialog lists them (GET /api/teams) with Use and
-  // Remove (POST /api/teams/forget), and saves this team (POST /api/teams/save, never with the
-  // spending approval: allowance_approved is sent as false).
-  const openSaved = async () => {
-    const {body, foot, close} = sheet('Saved teams');
-    const list = el('div', 'saved-list'), msg = el('div', 'pmsg'); msg.setAttribute('role', 'status');
-    // Lists the saved teams again (Use only for a stack team saved in this page's format).
-    const draw = async () => {
-      list.textContent = '';
-      let r; try { r = await api('/api/teams'); } catch (e) { r = {teams: [], error: String(e)}; }
-      if (r.error) list.append(el('div', 'problem', r.error));
-      if (!(r.teams || []).length) list.append(el('p', 'dim', 'No saved teams yet.'));
-      for (const t of r.teams || []) {
-        const row = el('div', 'saved-row');
-        // A team an unsupported development version saved (t.unsupported) is listed only to be removed.
-        row.append(el('b', null, t.name), el('span', 'dim', t.unsupported
-          ? 'This setting was saved by an unsupported development version; set it again.'
-          : typeof stackNamesOf === 'function' && (t.parameters || {}).stack
-            ? stackNamesOf(t.parameters.stack, null, true) : 'Saved with an earlier setup page; it cannot be used'));
-        const del = el('button', 'ghost small', 'Remove'); del.type = 'button';
-        del.onclick = async () => { await post('/api/teams/forget', {id: t.id}); draw(); };
-        if ((t.parameters || {}).stack && !t.unsupported) {
-          const use = el('button', null, 'Use'); use.type = 'button'; use.id = 'use-team-' + t.id;
-          use.onclick = () => { close(); useSaved(t); };
-          row.append(use);
-        }
-        row.append(del); list.append(row);
-      }
-    };
-    const name = el('input'); name.type = 'text'; name.id = 'team-name'; name.placeholder = 'For example: Web change with visual check';
-    const keep = el('button', 'primary', 'Save this team'); keep.type = 'button'; keep.id = 'save-team';
-    keep.onclick = async () => {
-      // An approval is of this page's routes and amount, for this run: a saved team never carries it.
-      const r = await post('/api/teams/save', {name: name.value, version: 4, parameters: {...params, allowance_approved: false}}).catch(e => ({ok: false, problems: [{message: String(e)}]}));
-      msg.textContent = r.ok ? 'Saved as ' + r.team.name + '.' : (r.problems || []).map(plainProblem).join(' ');
-      if (r.ok) { name.value = ''; draw(); }
-    };
-    body.append(list, field('team-name', 'Save the team on this page as', name), keep, msg,
-      el('p', 'dim', 'A saved team keeps its workflows, roles, models and settings. Using it checks each model against the providers connected then.'));
-    await draw();
-    const ok = el('button', null, 'Done'); ok.onclick = close; foot.append(ok);
-  };
-  // Resolves saved team `t` again (GET /api/setup, POST /api/workflow/check)
-  // with its agents as saved.
-  const useSaved = t => {
-    const p = t.parameters || {};
-    Object.assign(choice, {builders: p.builders || 0, stack: [...p.stack], custom_workflow: ''});
-    // A saved team's agents are what was saved with it: this run's choices, not the profiles'.
-    const keep = {...p, agents: Object.fromEntries(Object.entries(p.agents || {}).map(([k, v]) => [k, {...v, edited: true}]))};
-    return begin(async () => {
-      const s = await api(query());
-      if (!s.ok) return {s};
-      const np = merge(clone(s.parameters), s, keep);
-      const r = await post('/api/workflow/check', {version: 4, parameters: np, session: sid});
-      return {s, np, r};
-    }, ({s, np, r}) => {
-      if (!s.ok) { problems = [{path: 'stack', message: s.error}]; drawAll(); return; }
-      setup = s; params = np; refusals.clear(); undo = null; proposed = clone(s.parameters.agents || {});
-      apply(r.team ? r : {...r, team: s.team});
-      if (!r.ok) problems = problems.map(pr => ({...pr, message: pr.message + ' (saved team ' + t.name + ')'}));
-      announce('Using the saved team ' + t.name + '.');
-    });
-  };
-
-  // Team settings: what this workflow lets you change, each role's model,
-  // the optional roles, and delegation.
-  // defaults: the setup's specialist defaults; sortPairs: sorts sharing pairs into one stable order.
-  const defaults = () => (setup || {}).specialist_defaults || {};
-  const sortPairs = a => a.sort((x, y) => JSON.stringify(x) < JSON.stringify(y) ? -1 : 1);
-  // Opens the Team settings dialog (drawAdjust); it is drawn again when the
-  // server answers, never under a press in progress.
-  const openLibrary = () => {
-    const {body, foot, close} = sheet('Team settings', 'wide');
-    const adjust = el('section', 'adjust'); adjust.setAttribute('aria-label', 'Adjustable settings');
-    // Redrawn when the server answers; never between a press and its
-    // release, which would drop the click a person is making.
-    let pressing = false, pending = false;
-    // Redraws the dialog soon, or after the pointer is released when a press is in progress.
-    const redraw = () => { if (pressing) { pending = true; return; } setTimeout(drawAdjust, 0); };
-    adjust.addEventListener('pointerdown', () => { pressing = true; }, true);
-    // A press released: redraws the dialog if an update came during it.
-    const release = () => { if (!pressing) return; pressing = false;
-      if (pending) { pending = false; setTimeout(drawAdjust, 0); } };
-    document.addEventListener('pointerup', release, true);
-    document.addEventListener('pointercancel', release, true);
-    // Chains the dialog's redraw onto notify; returns the function that undoes that.
-    const unsub = () => { const was = notify; notify = () => { was(); redraw(); }; return () => { notify = was; }; };
-    const stop = unsub();
-    // Drawn again only when what it shows changed: a background update (the
-    // execution computer's check, an estimate) must not rebuild it under a
-    // person's pointer.
-    let drawn = '';
-    // Draws the dialog's adjustable settings from the current parameters,
-    // only when they changed.
-    const drawAdjust = () => {
-      const sig = JSON.stringify([params, (setup || {}).slots, (setup || {}).billing, problems]);
-      if (sig === drawn && adjust.childElementCount) return;
-      drawn = sig;
-      adjust.textContent = '';
-      if (!params) return;
-      const t = teamOf();
-      if (params.viewports) adjust.append(viewportField());
-      const pairs = (t.sharing || []).filter(([a, c]) => inTeam().includes(a) && inTeam().includes(c));
-      if (pairs.length) {
-        const sh = el('div', 'sharing'); sh.setAttribute('role', 'group'); sh.setAttribute('aria-label', 'Sharing between roles');
-        sh.append(el('span', 'k', 'Sharing'), el('div', 'dim', 'Off: results reach other roles through the coordinator. On: the second role is also given the first role’s results. This changes what it is told, not what it can access.'));
-        for (const [a, c] of pairs) {
-          const l2 = el('label', 'check'); const c2 = el('input'); c2.type = 'checkbox'; c2.id = 'share-' + a + '-' + c;
-          c2.checked = (params.sharing || []).some(([x, y]) => x === a && y === c);
-          c2.onchange = () => { const rest = (params.sharing || []).filter(([x, y]) => !(x === a && y === c));
-            params.sharing = sortPairs(c2.checked ? [...rest, [a, c]] : rest); check(); };
-          l2.append(c2, ' Share ' + profOf(a).name + ' results with ' + profOf(c).name.toLowerCase()); sh.append(l2);
-        }
-        adjust.append(sh);
-      }
-    };
-    // The screen sizes field ("1280×800, 390×844"); a change is parsed and checked.
-    const viewportField = () => {
-      const inp = el('input'); inp.type = 'text'; inp.id = 'viewports'; inp.value = params.viewports.map(v => v[0] + '×' + v[1]).join(', ');
-      inp.onchange = () => { params.viewports = inp.value.split(',').map(x => x.trim().split(/[×x]/).map(Number)).filter(v => v.length === 2); check(); };
-      return field('viewports', 'Screen sizes (width×height)', inp);
-    };
-    body.append(adjust);
-    drawAdjust();
-    const ok = el('button', 'primary', 'Done'); ok.onclick = () => { stop(); close(); }; foot.append(ok);
-  };
-
-  // First the library, then the team resolved (keeping what was set here
-  // before the person browsed away).
-  let lib = null;
-  try { [team, lib] = await Promise.all([api('/api/team'), libraryData().catch(() => null)]); }
-  catch (e) { team = {workflows: [], profiles: [], error: String(e)}; }
-  if (cached && cached.params) params = JSON.parse(JSON.stringify(cached.params));
-  else if (earlier && earlier.params) params = earlierKept(earlier.params);
-  loadSavedChains();
-  await resolveTeam(!!params);
-  // Whether the execution computer is missing something this team needs.
-  const hostShort = () => hostState && (hostState.missing || []).length;
-  // A link that opens a hash address (a Settings page or a profile) as Start's fix.
-  const hashFix = (label, anchor) => anchor ? {label, open: () => goHash(anchor)} : null;
-  // An agent's own way to fix what stops it (its blocked links), for a problem about agent p.path.
-  const agentFix = p => { const m = /^(?:parameters\.)?agents\.([^.]+)/.exec((p && p.path) || ''); const a = m && agentOf(m[1]);
-    const l = a && a.blocked && (a.blocked.links || [])[0];
-    return l ? hashFix(l.label, l.anchor) : a && a.anchor ? hashFix('Open its profile', a.anchor) : null; };
-  // Every reason Start cannot go yet, each said once with its fix ({text, fix, fixes}; text ''
-  // when the team can start): the team still loading, the execution computer, agents that run
-  // with no saved model, a connection an agent cannot start without, search that has no route,
-  // the API spending limit not set (said as "the plan changed" after Adjust plan cleared it), a
-  // reviewer that shares a family with the work it judges, and the validator's first other
-  // problem.
-  const blockOf = () => {
-    if (!params || !tv) return {text: 'The team is still loading.', fix: null, fixes: []};
-    const out = [];
-    if (hostShort()) out.push({text: platformText('The execution computer is missing ') + hostState.missing.join(', ') + ' for this team.',
-      fix: {label: 'Execution settings', open: () => open('settings', 'running')}});
-    // Agents with no saved model, said together; one whose saved models cannot run says its own reason.
-    const stuck = missingList().filter(x => x.blocks_start !== false), m = stuck.filter(x => /has no model yet\./.test(x.why || ''));
-    if (m.length) out.push({text: (m.length <= 2 ? m.map(x => x.name).join(' and ') : m.length + ' agents')
-      + (m.length === 1 ? ' has' : ' have') + ' no saved model.', fix: hashFix('Choose a model in Agent profiles', m[0].anchor)});
-    for (const x of stuck.filter(y => !m.includes(y))) out.push({text: sentence(x.why || x.name + ' cannot run.'), fix: hashFix('Open its profile', x.anchor)});
-    const gs = connGroups().filter(g => (g.cannot_start || []).length);
-    if (gs.length) out.push({text: gs.map(g => sentence(g.message)).join(' '), fix: hashFix('Open Model providers', gs[0].anchor)});
-    // A plan that needs web search and has no route that can search: why, before Start.
-    if (((tv || {}).search || {}).blocked) out.push({text: tv.search.blocked, fix: {label: 'Choose a search connection',
-      open: () => { if (opts.reveal) opts.reveal(); searchSec.scrollIntoView({block: 'center'}); }}});
-    if (routingOf().requires_allowance && !params.allowance_approved) out.push({text: planChanged || 'Set the API spending limit to start.', fix: null});
-    if (!resolved) {
-      // An agent's own problem path ("agents.<id>..."), to say one reason per agent.
-      const whose = p => (/^(?:parameters\.)?agents\.([^.]+)/.exec((p && p.path) || '') || [])[1] || '';
-      const judged = new Set();
-      // The same family reason for several reviewers is said once, naming them all
-      // ("Security reviewer and Architecture reviewer: every model in their lists shares ...").
-      const same = new Map();
-      for (const p of problems) if (p.code === 'reviewer_independence') {
-        judged.add(whose(p));
-        const m = /^(.+?): (every model in its list .*)$/.exec(String(p.message || ''));
-        const k = m ? m[2] : p.message;
-        if (!same.has(k)) same.set(k, {who: [], p}); if (m) same.get(k).who.push(m[1]); }
-      for (const [k, {who, p}] of same) out.push({fix: agentFix(p), text: who.length > 1
-        ? sentence(who.slice(0, -1).join(', ') + ' and ' + who[who.length - 1] + ': ' + k.replace('every model in its list shares', 'every model in their lists shares'))
-        : sentence(p.message)});
-      const bad = problems.find(x => !quiet(x) && !(whose(x) && judged.has(whose(x))));
-      if (bad) out.push({text: sentence(bad.message), fix: agentFix(bad)});
-      // The team cannot start for a reason said elsewhere on the page (a helper
-      // a workflow requires has no model, an agent waits on a connection):
-      // Start says it too, never an enabled button that does nothing.
-      const said = !out.length && problems.find(x => x.code !== 'allowance_not_approved');
-      if (said) out.push({text: sentence(said.message), fix: agentFix(said)});
-    }
-    const seen = new Set(), kept = out.filter(r => r.text && !seen.has(r.text) && seen.add(r.text));
-    const fixes = kept.map(r => r.fix).filter(Boolean);
-    return {text: kept.map(r => r.text).join(' '), fix: fixes[0] || null, fixes, reasons: kept};
-  };
-  const startBlock = () => blockOf().text;
-  // What Start run sends: the answer to the latest check, waited for if in flight; null while Start
-  // is blocked. Its properties (set below) are the caller's view of the panel.
-  const current = async () => {
-    let waited;
-    do { waited = inflight; await waited; } while (waited !== inflight);
-    return !startBlock() && resolved ? resolved : null;
-  };
-  current.why = () => startBlock() || 'Fix the settings above first.';
-  // Where to fix what blocks Start ({label, open}), or null; every such fix, in order.
-  current.fix = () => blockOf().fix;
-  current.fixes = () => blockOf().fixes;
-  // Each reason Start waits, with its own fix ({text, fix}), in order.
-  current.reasons = () => blockOf().reasons || [];
-  current.blocked = startBlock;
-  // What the Proposed plan card shows (page/plan.js): the check's plan words, the routing
-  // summary, the parameters, the setup answer, Haskap's notes on the proposal and the stack's.
-  current.view = () => ({plan: (lastCheck || {}).plan || null, routing: routingOf(), params, setup, tv,
-    notes: [...(((setup || {}).recommendation || {}).notes || []), ...(((setup || {}).stack_view || {}).notes || [])],
-    changed: planChanged});
-  // The version an earlier approval came from (Adjust plan), and the check's carry answer.
-  current.carry = () => ({from: carryFrom, carry: ((lastCheck || {}).plan || {}).carry || null});
-  // "View graph" of exactly what Start would run (page/teamgraph.js), from trigger.
-  current.graph = trigger => typeof openReviewGraph === 'function' && openReviewGraph({sid, trigger, load: reviewGraph});
-  current.definition = () => resolved || shown;
-  current.approvedTicket = () => (params && params.allowance_approved ? approvedTicket : '');
-  // Whether the check in flight is the one the API spending limit field started (setLimit).
-  current.limitTyped = () => busy && limitSeq === seq;
-  // The digest of the definition the team (and "View graph") shows now.
-  current.reviewed = () => (lastCheck && lastCheck.definition && lastCheck.sha256) || '';
-  // The run's default request limit, from the same check (harness.subscription.request_budget).
-  current.requestLimit = () => (lastCheck && lastCheck.request_limit) || null;
-  // The start bar's one-line summary: workflows, rounds, agents, and the spending limit or
-  // "subscriptions only".
-  current.summary = () => {
-    if (!params || !team || !setup || !tv) return '';
-    const ag = agentList().filter(a => a.runs !== false), r = routingOf();
-    return [typeof stackNamesOf === 'function' ? stackNamesOf(params.stack || [], setup.stack_view, true) : '',
-      params.max_rounds ? 'up to ' + params.max_rounds + ' round' + (params.max_rounds === 1 ? '' : 's') : '',
-      ag.length + ' agent' + (ag.length === 1 ? '' : 's'),
-      // Unset, the line under Start says so; said once.
-      r.requires_allowance ? (params.allowance_approved ? 'API spending limit ' + money(params.run_usd) : '') : 'subscriptions only'
-    ].filter(Boolean).join(' · ')
-      + (!resolved && problems.some(p => !quiet(p)) ? ' · cannot start as set; see above' : !resolved && !problems.length ? ' · checking' : '');
-  };
-  current.chooseOption = index => { choice.option = index; resolveTeam(true); };
-  notify = () => { if (current.onchange) current.onchange(); };
-  return current;
-}
 
 // ------------------------------------------------------------------ run
 // The run as lanes. Fan-out and fan-in, never a conversation: builders work in parallel and blind,
@@ -10876,146 +8889,7 @@ function workingCopyPanel(lv){
   sec.append(msg);
   return sec;
 }
-// The per-id approval of the requirement changes a task declares (harness.decide.requirement_changes):
-//   one box per test id, ticked by the person; the caller sends the ticked ids with the sha of the
-//   task text it showed, and the run refuses any other text. Used where a run is set up and where a
-//   run is started again from a newer commit.
-// Inputs: opts is {id, title, prefill (ids shown ticked, still only sent when the person starts),
-//   tag(change) (a note per change)}.
-// Returns: {node, boxes, approved()}; approved() lists the ticked test ids.
-function requirementChangeBoxes(changes, opts = {}){
-  const rc = el('div', 'notice reqchanges'); if (opts.id) rc.id = opts.id;
-  rc.append(el('b', null, opts.title || 'This task changes what some tests require'));
-  rc.append(el('div', 'dim', 'Tick each change you approve. Approval is bound to this exact task text; an unticked change is dropped from the run.'));
-  const boxes = [];
-  for (const ch of changes) {
-    const lab = el('label', 'row'); const box = el('input'); box.type = 'checkbox';
-    box.value = ch.test_id; box.checked = (opts.prefill || []).includes(ch.test_id); boxes.push(box);
-    const text = el('span', null, ch.test_id + ': ' + ch.old + ' → ' + ch.new);
-    const tag = opts.tag ? opts.tag(ch) : ''; if (tag) text.append(el('span', 'dim', ' (' + tag + ')'));
-    lab.append(box, text); rc.append(lab);
-  }
-  return {node: rc, boxes, approved: () => boxes.filter(b => b.checked).map(b => b.value)};
-}
-// The original repository moved on while this run was paused
-// (harness.runtime.newer_base). The run keeps the commit it started from and
-// its work; starting again from the newer commit is a separate choice, whose
-// rebuild and allowance are shown and approved here first.
-const newerBasePlans = new Map();
-// The panel shown when the original repository moved on while the run was
-// paused: the two commits, and Start again from the newer one (its plan
-// shown first by newerBasePlan). Null when nothing moved.
-function originMovedPanel(lv){
-  const m = lv.origin_moved; if (!m) return null;
-  // short: the first 12 characters of a commit; commit: a commit with its subject.
-  const short = s => String(s || '').slice(0, 12);
-  const commit = (sha, subject) => { const s = el('span', 'nb-commit'); s.append(el('code', null, short(sha)));
-    if (subject) s.append(' “' + subject + '”'); return s; };
-  const sec = el('section', 'checkpoint basemove'); sec.id = 'origin-moved';
-  sec.setAttribute('aria-labelledby', 'origin-moved-h');
-  const h = el('h3', null, 'The repository has moved on'); h.id = 'origin-moved-h'; sec.append(h);
-  const moved = el('p'); moved.append('Since this run paused, the original repository has moved to ', commit(m.origin_head, m.subject),
-    m.ahead ? ' (' + m.ahead + ' newer commit' + (m.ahead === 1 ? '' : 's') + ').' : '.');
-  const kept = el('p'); kept.append(m.continued ? 'This run continued on the commit it started from, ' : 'Continuing this run keeps the commit it started from, ',
-    commit(m.base, m.base_subject), m.continued ? ', with its work exactly as it was paused. Nothing was rebuilt.'
-      : ', with its work exactly as it is. Nothing is rebuilt.');
-  sec.append(moved, kept, el('p', 'dim', 'Publishing still checks the default branch before anything is pushed.'));
-  const msg = el('div', 'pmsg'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
-  const sa = m.start_again || {};
-  const box = el('div', 'nb-plan'); box.id = 'nb-plan';
-  const open = el('button', null, 'Start again from the newer commit…'); open.id = 'nb-preview'; open.type = 'button';
-  open.disabled = !sa.enabled; open.setAttribute('aria-controls', 'nb-plan'); open.setAttribute('aria-expanded', 'false');
-  // Shows (and remembers per run) the plan of starting again.
-  const show = p => { newerBasePlans.set(lv.run_id, p); box.replaceChildren(newerBasePlan(lv, p, msg, show)); open.setAttribute('aria-expanded', 'true'); };
-  // Start again…: POST /api/run/<id>/newer-base {action: 'preview'} and shows the plan it returns.
-  open.onclick = async () => { open.disabled = true; msg.textContent = 'Working out what starting again would do…';
-    const r = await post('/api/run/' + lv.run_id + '/newer-base', {action: 'preview'}).catch(e => ({ok: false, error: String(e)}));
-    open.disabled = false; msg.textContent = '';
-    if (!r.ok) { msg.append(errorBox(r)); return; }
-    show(r.plan); const t = box.querySelector('h4'); if (t) t.focus(); };
-  sec.append(open);
-  if (!sa.enabled && sa.reason) sec.append(el('p', 'dim', 'Not available: ' + sentence(sa.reason)));
-  sec.append(box, msg);
-  const was = newerBasePlans.get(lv.run_id);
-  if (was && was.new_base === m.origin_head) show(was);
-  return sec;
-}
-// The plan of starting again from newer commit p.new_base: earlier work carried or not, what is
-//   redone, requirement changes approved again per id, the spending, an explicit approval checkbox
-//   and Start (POST /api/run/<id>/newer-base {action: 'start'} with one request id per plan shown).
-//   A task that changed after it was shown comes back as a new plan to approve again.
-// Returns: the element. Side effects: on success opens the new run.
-function newerBasePlan(lv, p, msg, show){
-  // The first 12 characters of a commit.
-  const short = s => String(s || '').slice(0, 12);
-  const d = el('div', 'nb-inner');
-  const h = el('h4', null, 'Start again from ' + short(p.new_base)); h.tabIndex = -1; d.append(h);
-  d.append(el('p', null, 'A new run of the same task, with the same team, on the newer commit '
-    + short(p.new_base) + (p.new_subject ? ' (“' + p.new_subject + '”)' : '') + '.'));
-  if ((p.candidates || []).length) {
-    d.append(el('p', 'nb-sub', 'Earlier work'));
-    const ul = el('ul', 'nb-carry');
-    for (const c of p.candidates) {
-      const li = el('li'); li.dataset.builder = c.builder_id;
-      li.append(el('strong', null, builderShort(c.builder_id) + ': '));
-      li.append(c.error ? 'cannot be carried (' + c.error + '); the builder starts from the newer commit.'
-        : c.clean ? 'its change re-applies cleanly (' + c.applied.length + ' file' + (c.applied.length === 1 ? '' : 's') + ').'
-        : 'conflicts in ' + c.conflicts.join(', ') + '; these start as on the newer commit'
-          + (c.applied.length ? ', and ' + c.applied.length + ' other file' + (c.applied.length === 1 ? '' : 's') + ' re-apply cleanly.' : '.'));
-      ul.append(li);
-    }
-    d.append(ul);
-  }
-  d.append(el('p', 'nb-sub', 'What is done again'));
-  const redo = el('ul', 'nb-redo'); (p.redo || []).forEach(t => redo.append(el('li', null, t))); d.append(redo);
-  // The task's requirement changes, as the task file reads now against the
-  // one this run started from: approved again here, per id, for the new run.
-  const rq = p.requirements || {};
-  let rcb = null;
-  if (rq.state && rq.state !== 'none') {
-    const sub = el('p', 'nb-sub', rq.state === 'unchanged' ? 'Requirement changes: unchanged' : 'Requirement changes: approve again');
-    sub.id = 'nb-req-head';
-    const sum = el('p', null, rq.summary || ''); sum.id = 'nb-req-summary';
-    d.append(sub, sum);
-    const was = {}; (rq.changed || []).forEach(c => { was[c.test_id] = c; });
-    const isNew = new Set((rq.added || []).map(c => c.test_id));
-    if ((rq.declared || []).length) {
-      rcb = requirementChangeBoxes(rq.declared, {id: 'nb-req', prefill: rq.prefill || [],
-        title: rq.state === 'unchanged' ? 'The requirement changes this task declares' : 'The requirement changes this task declares now',
-        tag: c => was[c.test_id] ? 'changed; was ' + was[c.test_id].was_old + ' → ' + was[c.test_id].was_new
-          : isNew.has(c.test_id) ? 'new since this run started' : ''});
-      d.append(rcb.node);
-    }
-    if ((rq.removed || []).length) {
-      const gone = el('ul', 'nb-req-removed'); gone.id = 'nb-req-removed';
-      rq.removed.forEach(c => gone.append(el('li', null, c.test_id + ': ' + c.old + ' → ' + c.new)));
-      d.append(el('p', null, 'No longer declared, so not part of the new run:'), gone);
-    }
-  }
-  d.append(el('p', null, p.spending));
-  const cb = el('input'); cb.type = 'checkbox'; cb.id = 'nb-approve';
-  const lab = el('label', 'nb-approve'); lab.htmlFor = 'nb-approve';
-  lab.append(cb, el('span', null, (p.allowance_usd ? 'I approve up to ' + money(p.allowance_usd) + ' for the new run, '
-    : 'I approve ') + 'starting again from ' + short(p.new_base) + (rcb ? ', with the requirement changes ticked above' : '') + '.'));
-  d.append(lab);
-  if (p.keeps) d.append(el('p', 'dim', p.keeps.trim()));
-  const go = el('button', 'primary', 'Start again from ' + short(p.new_base)); go.id = 'nb-start'; go.type = 'button';
-  go.disabled = true; cb.onchange = () => { go.disabled = !cb.checked; };
-  const rid = 'nb-' + lv.run_id + '-' + Date.now().toString(36);
-  go.onclick = async () => { go.disabled = true; msg.textContent = 'Starting the new run…';
-    const r = await post('/api/run/' + lv.run_id + '/newer-base', {action: 'start', request_id: rid, new_base: p.new_base,
-      workflow_sha256: p.workflow_sha256, approve_usd: p.allowance_usd,
-      requirement_changes: rcb ? rcb.approved() : [], ticket_sha256: rq.ticket_sha256 || ''}).catch(e => ({ok: false, error: String(e)}));
-    msg.textContent = '';
-    // The task changed after it was shown: the plan as it is now, to approve again.
-    if (!r.ok && r.kind === 'ticket_changed' && r.plan && show) { show(r.plan); msg.append(errorBox(r)); return; }
-    if (!r.ok) { go.disabled = !cb.checked; msg.append(errorBox(r)); return; }
-    newerBasePlans.delete(lv.run_id);
-    msg.textContent = 'Started a new run from ' + short(p.new_base) + '.'; announce(msg.textContent);
-    location.hash = '#run/' + r.run_id; };
-  d.append(go);
-  return d;
-}
+
 // A run's spending checkpoint: what was spent, by agent and stage, against the limit, and the
 //   decision: Approve and continue adds an amount to the run's API spending limit (POST
 //   /api/run/<id>/checkpoint/approve with the checkpoint's id and sha256), End and keep the work
@@ -11681,7 +9555,6 @@ function runHeader(lv, st){
   // Its conversation in Trash (with Restore) or deleted: said first (page/trash.js).
   const hold = runHoldNote(lv); if (hold) box.append(hold);
   const wcp = !lv.running && workingCopyPanel(lv); if (wcp) box.append(wcp);
-  const omp = !lv.running && originMovedPanel(lv); if (omp) box.append(omp);
   const cpp = !lv.running && (continuationPanel(lv) || checkpointPanel(lv));
   if (cpp) box.append(cpp);
   const hcp = !lv.running && helpersCheckpoint(lv); if (hcp) box.append(hcp);
@@ -13405,14 +11278,6 @@ function changeTask(sid){
   if (view.kind !== 'session' || view.id !== sid) { open('session', sid); return; }
   updateComposer(); const i = $('#input'); if (i) i.focus();
 }
-// Whether conversation s shows its Proposed plan card: a ready task, no turn running, and no run
-// of the task version it shows (the server's task_started; else no run of the conversation), so a
-// version made by Change task after a run shows its card and Start like a first plan.
-function planCardDue(s){
-  return !!s && !s.in_flight && s.status === 'ready' && !!s.ticket_path
-    && (typeof s.task_started === 'boolean' ? !s.task_started : !taskRuns(s).length)
-    && typeof planCard === 'function' && !plansOfVersion(s).length;
-}
 // The runs conversation s's task led to, newest first (its own agent turns are runs too, and are
 // left out).
 function taskRuns(s){
@@ -13425,8 +11290,7 @@ function taskRuns(s){
 // plan card in the conversation (page/plan.js) holds Start and Adjust plan.
 function nextForTask(s){
   const r = taskRuns(s)[0];
-  // A version made by Change task that no run started: its plan card holds Start (planCardDue).
-  if (!r || planCardDue(s)) return null;
+  if (!r) return null;
   const it = runItem(r), pub = (r.publication || {}).state, ph = (r.phase || {}).phase;
   // A function that opens the run at tab (pushing its address) and draws it.
   const to = tab => () => { view = {kind: 'run', id: r.run_id, tab}; history.pushState(null, '', '#run/' + r.run_id + (tab ? '/' + tab : ''));
@@ -13988,8 +11852,7 @@ $('#send').onclick = async () => {
     // Saved: the draft is done with, and the conversation is the server's.
     // Only what was sent is cleared: text typed while it was sending is kept.
     pendingOut = null;
-    if (where === 'new') { projNewIn = ''; if (typeof wfNewInDone === 'function') wfNewInDone();
-      if (typeof designerNewInDone === 'function') designerNewInDone(); }
+    if (where === 'new') projNewIn = '';
     if ((whereNow() === where || where === 'new') && inp.value.trim() === text) {
       const later = draftFiles(where).files.filter(x => !files.includes(x));
       drafts.clear(where); inp.value = ''; inp.style.height = 'auto';
@@ -14088,8 +11951,6 @@ async function poll(){
         if (!before || JSON.stringify([before.turns, before.status, before.turn, before.progress,
             before.spend_usd]) !== JSON.stringify([s.turns, s.status, s.turn, s.progress, s.spend_usd]))
           drawSession(s);
-        // A run started from the plan elsewhere (another tab) ends the card here, and the other way round.
-        else if (planCardDue(s) !== !!document.getElementById('plan-card')) drawSession(s);
         // Its last draw did not finish (the page's read failed after the thread was emptied).
         else if (sessionDrawn !== s.session_id) drawSession(s, true);
       }

@@ -185,36 +185,3 @@ def test_a_removed_workflow_is_refused_plainly(world, gone):  # noqa: F811
                         config_path=CONFIG)
     assert not found["ok"] and words in [p["message"] for p in found["problems"]], found
 
-
-# A workflow's own graph draws every option's cards dashed with the option's rule (the
-# Build style), and its other cards solid.
-@pytest.mark.parametrize("wf_id,dashed", [
-    ("prepare", {"agent:research--research-helper"}),
-    ("implement", {"agent:test-engineer", "agent:builder-a--builder-helper"}),
-    ("browser-validation", {"agent:visual-inspector", "io:out:visual-findings"}),
-])
-def test_a_workflow_graph_draws_its_options_dashed_with_their_rule(wf_id, dashed):
-    from harness.config import load_config
-    from harness.ui import plan_preview
-
-    code, g = plan_preview.plan_graph({"component": wf_id}, load_config(CONFIG), CONFIG)
-    assert code == 200, g
-    nodes = {n["id"]: n for n in g["nodes"]}
-    assert dashed <= set(nodes), set(nodes)
-    for nid in dashed:
-        assert nodes[nid]["conditional"], nid
-    rules = {o["rule"] for o in bp.OPTIONS[wf_id]}
-    for nid in dashed - {"io:out:visual-findings"}:
-        assert nodes[nid]["condition"]["rule"] in rules, nodes[nid]
-        assert nodes[nid]["condition"]["short"].startswith("With "), nodes[nid]
-    solid = {n["id"] for n in g["nodes"] if n["kind"] == "agent"
-             and n.get("owner") in (wf_id, *(p for o in bp.OPTIONS[wf_id] for p in bp.option_parts(o)
-                                             if o.get("lead") or o.get("choices")))
-             and n["id"] not in dashed and n.get("role") != "documentation"}
-    assert solid and not [x for x in solid if nodes[x]["conditional"]], solid
-    if wf_id != "browser-validation":
-        choice = next((o for o in bp.OPTIONS[wf_id] if o.get("choices")), None)
-        tag = choice["choices"][1]["label"] if choice else \
-            next(o for o in bp.OPTIONS[wf_id] if o.get("lead"))["tag"]
-        card = next(nodes[x] for x in solid)
-        assert card["sub"].endswith("when " + tag + " is on"), card

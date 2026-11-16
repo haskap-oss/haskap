@@ -206,26 +206,6 @@ def test_more_than_twice_the_allowance_needs_explicit_approval_on_the_command_li
     assert rec is None and why.startswith("the request limit 300 is more than this run is given")
 
 
-# Checks the page server's argument builder: the threshold needs approval and the
-# ceiling is always refused with a recovery hint.
-def test_the_server_refuses_more_than_the_threshold_without_approval_and_the_ceiling_always():
-    from harness.ui.server import _request_limit_args
-
-    small, cfg = _small()
-    info = request_budget.for_new_run(small, cfg)
-    n, ask = info["limit"], info["approve_above"]
-    assert _request_limit_args(ask, False, info) == ["--request-limit", str(ask)]
-    refused = _request_limit_args(ask + 1, False, info)
-    assert refused["kind"] == "larger_budget" and refused["approve_above"] == ask
-    assert f"more than this run is given without your approval ({ask}; its default is {n})" \
-        in refused["error"]
-    assert _request_limit_args(ask + 1, True, info) == ["--request-limit", str(ask + 1),
-                                                        "--approve-larger-budget"]
-    top = _request_limit_args(501, True, info)
-    assert top["kind"] == "input" and "above the most a run can be given (500)" in top["error"]
-    assert "Settings → Execution" in top["recovery"]
-
-
 # Checks that the ceiling refuses an approved 501 and caps "Approve the larger budget"
 # after a limit pause.
 def test_the_ceiling_caps_every_limit_even_an_approved_one(tmp_path, monkeypatch):

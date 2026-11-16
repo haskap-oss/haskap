@@ -487,40 +487,6 @@ CARD_VIEW = """const host = document.querySelector('#fix-card .g-host'), r = hos
       return [n.dataset.node, b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1]; }))}"""
 
 
-# A proposal's graph in Designer's card opens on a desktop on the workflow's own steps: every step
-# name at 11 px or more, every step whole in view when they fit at that size (else from the first,
-# with more to the right), what it uses and produces around them a move away (Haskap's frame is
-# not drawn in it), the card at most 70% of the window high. On a phone it opens readable on its
-# first step.
-@pytest.mark.parametrize(("size", "n"), [pytest.param((1440, 900), 2, marks=browser, id="desktop-2"),
-                                         pytest.param((1440, 900), 4, marks=browser, id="desktop-4"),
-                                         pytest.param((390, 844), 2, marks=browser, id="phone-2")])
-def test_a_proposal_card_opens_readable_on_its_own_steps(served, tmp_path, size, n):
-    from tests.ui.test_graph_view import _blank
-
-    page = _blank(served, tmp_path, size=size)
-    try:
-        page.js(CARD % json.dumps(_proposal_record(n)))
-        got = page.js(CARD_VIEW)
-        _shot(page, f"graph-proposal-card-{n}-{'desktop' if size[0] > 600 else 'phone'}-STAND-IN.png")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    steps = [f"state:agent-steps:s{i}" for i in range(1, n + 1)]
-    if size[0] < 640:
-        assert got["zoom"] >= 0.99 and got["inside"][steps[0]] and "right" in got["more"].split(), got
-        return
-    assert got["fit"] == "work" and got["name"] >= 11 - 0.05 and got["h"] <= 0.7 * size[1], got
-    # Its workflow view: Haskap's frame (your approval) is not in it; what it produces is.
-    assert "step:approve" not in got["inside"] and "io:out:candidate" in got["inside"], got
-    if n == 2:
-        assert all(got["inside"][s] for s in steps), got
-    else:
-        # Every step whole, or from the first with more to the right.
-        assert got["inside"][steps[0]] and (all(got["inside"][s] for s in steps)
-                                            or "right" in got["more"].split()), got
-
-
 # ------------------------------------------------------------------ item 5
 
 # In Chrome, every paused run's run-list row and header show the paused glyph and the

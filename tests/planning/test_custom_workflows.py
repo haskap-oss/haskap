@@ -919,35 +919,6 @@ def test_a_conditional_step_with_outputs_is_not_taken_for_the_first_step():
     assert not [p for p in found["problems"] if p["field"].startswith("stages[2]")], found["problems"]
 
 
-# The plan graph of steps made agent by agent (its View graph) says them in plain words, as its
-# workflow view: each step's stage by the step's own name (else its agent's), two steps run at
-# once side by side in one stage (never as helpers, never a state name such as "together-s1"),
-# each card naming its agent and its role, and no ends.
-def test_the_plan_graph_of_agent_steps_says_steps_in_plain_words(team):
-    from harness.ui import plan_preview
-
-    finder = _agent("Edge-case finder", "research", team)
-    reader = _agent("Caller reader", "research", team)
-    fixer = _agent("Page fixer", "builder", team)
-    rec = _steps(_step("s1", finder, assignment="List the edge cases."),
-                 _step("s2", reader, assignment="Read the callers.", **{"with": "s1"}),
-                 _step("s3", fixer, assignment="Fix it.", repeat={"until": "step_done", "max": 2}),
-                 _step("s4", "reviewer-architecture", do="review", of="s3"), name="Edge cases")
-    code, g = plan_preview.plan_graph({"custom_workflow": rec}, tw.config(), CFG)
-    assert code == 200, g
-    rows = {r["id"].split(":")[-1]: r["label"] for r in g["rows"]}
-    assert [rows[k] for k in ("together-s1", "s3", "s4")] == ["At once", "Page fixer", "Architecture reviewer"], rows
-    assert "ends" not in rows and g["view"] == "workflow", rows
-    nodes = {n["id"].split(":")[-1]: n for n in g["nodes"] if n["id"].startswith("state:agent-steps:")}
-    assert "together-s1" not in nodes and [nodes[k]["parent"] for k in ("s1", "s2")] == [None, None]
-    assert nodes["s1"]["row"] == nodes["s2"]["row"] == "row:agent-steps:together-s1"
-    assert [(nodes[k]["label"], nodes[k]["sub"]) for k in ("s1", "s3", "s4")] == [
-        ("Edge-case finder", "Reads and answers"), ("Page fixer", "Builds and commits"),
-        ("Architecture reviewer", "Reviews")]
-    words = json.dumps([[r["label"] for r in g["rows"]], [(n["label"], n["sub"]) for n in g["nodes"]]])
-    assert "ogether-" not in words and "StepOut" not in words and "S3" not in words, words
-
-
 # A step's agent with project context off loses it in its own step only: every other step of
 # the same engine role keeps what it may have, in a call's brief and in a build's task text.
 def test_project_context_is_withheld_per_step_not_per_role(team):

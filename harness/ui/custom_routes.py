@@ -1,17 +1,16 @@
 # harness/ui/custom_routes.py
-# Purpose: Answers the routes of custom agents and custom workflows: list, create and edit agents, duplicate, disable, rename, delete, Designer's agent text draft, import and export.
+# Purpose: Answers the routes of custom agents: list, create and edit agents, duplicate, disable, rename, delete, Designer's agent text draft, import and export.
 # Used by: harness.ui.server (Handler: GET, POST, PUT and DELETE under /api/custom/, and POST
 #   /api/agent-profiles/<id>/duplicate).
 #
-# The Agent profiles and Workflows pages call these; the server has already checked the
-# loopback Host, the same-site rule and the owner's session. Each write is made by the
-# module that owns it: custom agents by harness.catalog.custom, custom workflows by
-# harness.workflow.custom_workflows (saved only when its validator finds nothing that
-# blocks saving), Designer's draft of an agent's text by harness.workflow.drafting through
-# the window's sandboxed drafting child (UIState.run_designer_draft). A workflow is
-# created and changed in a conversation with Designer (harness.workflow.designer), not
-# here. Nothing here starts a run, authorizes spending or chooses a model; a model chain
-# is saved only through the Agent profiles routes.
+# The Agent profiles page calls these; the server has already checked the loopback Host, the
+# same-site rule and the owner's session. Each write is made by the module that owns it:
+# custom agents by harness.catalog.custom, Designer's draft of an agent's text by
+# harness.workflow.drafting through the window's sandboxed drafting child
+# (UIState.run_designer_draft). The earlier Workflows page and its custom workflows' routes
+# are gone (the removal of the old system, S3): a workflow file is no longer imported or
+# exported here. Nothing here starts a run, authorizes spending or chooses a model; a model
+# chain is saved only through the Agent profiles routes.
 #
 #   GET    /api/custom/agents                 {"agents", "unusable", "capabilities", "templates",
 #                                              "protocols", "artifacts", "problems"}
@@ -21,16 +20,8 @@
 #   DELETE /api/custom/agents/<id>            delete (409 while a workflow uses it)
 #   POST   /api/custom/agents/<id>/<action>   duplicate | disable | enable | rename
 #   POST   /api/agent-profiles/<id>/duplicate a built-in profile copied as a new custom agent
-#   GET    /api/custom/workflows              {"workflows", "set_aside", "categories",
-#                                              "uncategorized", "category_problem"}
-#   GET    /api/custom/workflows/<id>         {"workflow"}
-#   DELETE /api/custom/workflows/<id>         delete
-#   POST   /api/custom/workflows/<id>/<action> duplicate | disable | enable | rename | parameters |
-#                                            move | reorder
-#   POST   /api/custom/workflow-categories    create
-#   POST   /api/custom/workflow-category/<id>/<action> rename | delete | collapse
-#   POST   /api/custom/export                 {"ok", "name", "file"}
-#   POST   /api/custom/import                 a preview, or with "confirm" the import
+#   POST   /api/custom/export                 {"ok", "name", "file"} of an agent
+#   POST   /api/custom/import                 an agent file: a preview, or with "confirm" the import
 
 from __future__ import annotations
 
@@ -73,12 +64,6 @@ def answer(state, method: str, path: str, body: dict) -> tuple[int, dict]:
         kind, rest = parts[2], parts[3:]
         if kind == "agents":
             return _agents(state, method, rest, body)
-        if kind == "workflow-categories":
-            return _workflow_categories(method, rest, body)
-        if kind == "workflow-category":
-            return _workflow_category(method, rest, body)
-        if kind == "workflows":
-            return _workflows(state, method, rest, body)
         if kind == "export" and method == "POST" and not rest:
             return _export(body)
         if kind == "import" and method == "POST" and not rest:
@@ -203,115 +188,6 @@ def _agent_duplicate(state, pid: str) -> tuple[int, dict]:
 
 # ------------------------------------------------------------------ workflows
 
-# Returns: The current supported custom workflow ids, in their existing page order.
-def _arrangeable_ids(rows: list[dict]) -> list[str]:
-    return [row["id"] for row in rows if row.get("state") != "unsupported"]
-
-
-# Returns: A 422 response for an arrangement input problem.
-def _arrangement_refused(exc) -> tuple[int, dict]:
-    return 422, {"ok": False, "error": str(exc)}
-
-
-# Answers POST /api/custom/workflow-categories.
-def _workflow_categories(method: str, rest: list[str], body: dict) -> tuple[int, dict]:
-    from harness.workflow import workflow_arrangement as arrangement
-
-    if rest or method != "POST":
-        return 404, {"error": "no such endpoint"}
-    try:
-        category = arrangement.create_category(body.get("name"))
-    except arrangement.ArrangementError as exc:
-        return _arrangement_refused(exc)
-    return 200, {"ok": True, "category": category}
-
-
-# Answers /api/custom/workflow-category/<cid>/rename|delete|collapse.
-def _workflow_category(method: str, rest: list[str], body: dict) -> tuple[int, dict]:
-    from harness.workflow import workflow_arrangement as arrangement
-
-    if len(rest) != 2 or method != "POST":
-        return 404, {"error": "no such endpoint"}
-    cid, action = rest
-    try:
-        if action == "rename":
-            category = arrangement.rename_category(cid, body.get("name"))
-            return 200, {"ok": True, "category": category}
-        if action == "delete":
-            return 200, {"ok": True, **arrangement.delete_category(cid)}
-        if action == "collapse":
-            category = arrangement.set_collapsed(cid, body.get("collapsed"))
-            return 200, {"ok": True, "category": category}
-    except arrangement.ArrangementError as exc:
-        return _arrangement_refused(exc)
-    return 404, {"error": "no such endpoint"}
-
-
-# Answers the /api/custom/workflows routes.
-def _workflows(state, method: str, rest: list[str], body: dict) -> tuple[int, dict]:
-    from harness.workflow import custom_workflows as cw
-    from harness.workflow import workflow_arrangement as arrangement
-
-    config, config_path = _config(state)
-    if not rest and method == "GET":
-        got = cw.views(config=config, config_path=config_path)
-        arranged = arrangement.read_all(_arrangeable_ids(got["workflows"]))
-        return 200, {**got, **arranged}
-    if len(rest) == 1 and method == "GET":
-        rec = cw.get(rest[0])
-        if rec is None:
-            raise KeyError(rest[0])
-        return 200, {"workflow": cw.view(rec, config=config, config_path=config_path)}
-    if len(rest) == 1 and method == "DELETE":
-        cw.delete(rest[0])
-        arrangement.prune(cw.listing()["workflows"])
-        return 200, {"ok": True}
-    if len(rest) == 2 and method == "POST":
-        wid, action = rest
-        if action == "duplicate":
-            return _saved(lambda: cw.duplicate(wid), config, config_path)
-        if action in ("disable", "enable"):
-            return _saved(lambda: cw.set_enabled(wid, action == "enable"), config, config_path)
-        if action == "rename":
-            return _saved(lambda: cw.rename_workflow(wid, body.get("name")), config, config_path)
-        if action == "parameters":
-            rec = cw.get(wid)
-            if rec is None:
-                raise KeyError(wid)
-            try:
-                return 200, {"ok": True, "parameters": cw.to_parameters(rec, config)}
-            except cw.CustomWorkflowError as exc:
-                return 422, {"ok": False, "problems": exc.problems}
-        if action in ("move", "reorder"):
-            if cw.get(wid) is None:
-                raise KeyError(wid)
-            try:
-                if action == "move":
-                    category_id = body.get("category_id", body.get("category"))
-                    placed = arrangement.move_workflow(wid, category_id)
-                    return 200, {"ok": True, "category_id": placed}
-                before = body.get("before")
-                if before is not None and (not isinstance(before, str) or cw.get(before) is None):
-                    if isinstance(before, str):
-                        raise KeyError(before)
-                    raise arrangement.ArrangementError("before must be a workflow id or null.")
-                order = arrangement.reorder_workflow(wid, before)
-                return 200, {"ok": True, "workflows": order}
-            except arrangement.ArrangementError as exc:
-                return _arrangement_refused(exc)
-    return 404, {"error": "no such endpoint"}
-
-
-# Returns: (200, {"ok", "workflow": view}) after save(); (422, {"ok": False, "validation"})
-#   when the validator refused it.
-def _saved(save, config, config_path) -> tuple[int, dict]:
-    from harness.workflow import custom_workflows as cw
-
-    try:
-        rec = save()
-    except cw.WorkflowRefused as exc:
-        return 422, {"ok": False, "validation": exc.validation}
-    return 200, {"ok": True, "workflow": cw.view(rec, config=config, config_path=config_path)}
 
 
 # Answers POST /api/custom/agents/draft {"notes", "name"?, "capabilities"?}: Designer's
@@ -354,19 +230,13 @@ def _export(body: dict) -> tuple[int, dict]:
     from harness.catalog import custom
     from harness.workflow import custom_workflows as cw
 
-    if isinstance(body.get("workflow"), str):
-        rec = cw.get(body["workflow"])
-        if rec is None:
-            raise KeyError(body["workflow"])
-        return 200, {"ok": True, "name": cw.file_name(rec.name, "workflow"),
-                     "file": cw.export_workflow(rec.id)}
     if isinstance(body.get("agent"), str):
         a = custom.get(body["agent"])
         if a is None:
             raise KeyError(body["agent"])
         return 200, {"ok": True, "name": cw.file_name(a.name, "agent"),
                      "file": custom.export_agent(a.id)}
-    return 400, {"ok": False, "error": "name a workflow or an agent"}
+    return 400, {"ok": False, "error": "name an agent"}
 
 
 # Returns: An agent file whose agent has a name not used here (custom_workflows.free_name).
@@ -413,16 +283,6 @@ def _import(state, body: dict) -> tuple[int, dict]:
                 p, dict) else str(p) for p in exc.problems]}
         view = _agent_view(state, a.id)
         return 200, {"ok": True, "agent": view, "agents": [view]}
-    if body.get("confirm") is not True:
-        return 200, {"ok": True, "preview": cw.preview(parsed)}
-    config, config_path = _config(state)
-    try:
-        rec, made = cw.import_workflow(doc, config=config, config_path=config_path)
-    except cw.WorkflowRefused as exc:
-        return 422, {"ok": False, "validation": exc.validation,
-                     "problems": [cw.line_for(p) for p in exc.validation.get("problems") or []]}
-    except custom.AgentRefused as exc:
-        return 422, {"ok": False, "problems": [p.get("message", str(p)) if isinstance(
-            p, dict) else str(p) for p in exc.problems]}
-    return 200, {"ok": True, "workflow": cw.view(rec, config=config, config_path=config_path),
-                 "agents": [_agent_view(state, c) for c in made]}
+    # A workflow file: the earlier Workflows page that kept them is gone, so none is imported.
+    return 422, {"ok": False, "problems": [("Workflows are not imported here any more: this "
+                                            "file holds a workflow, not an agent.")]}

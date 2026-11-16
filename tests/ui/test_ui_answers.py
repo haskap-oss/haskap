@@ -301,8 +301,9 @@ def test_the_page_never_offers_a_run_that_skips_the_conversation():
     # The conversation is still how a run starts here.
     assert re.search(r"post\(\s*'/api/session'", code), (
         "the page no longer starts a spec session")
-    assert "ticket_path: s.ticket_path" in code, (
-        "the page no longer runs the ticket a session produced")
+    # A conversation's run is the plan it proposed, started on the LangGraph host (page/plan.js
+    # hostPlanCard); the earlier ticket's loop run is no longer started from the page.
+    assert "/api/agents/c/" in code and "ticket_path: s.ticket_path" not in code
 
 
 # The page reads /api/meta for its target and can hide unreadable runs, pointing to

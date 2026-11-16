@@ -102,9 +102,10 @@ def _planned(u, world, *later, more=()) -> str:
     return r["id"]
 
 
-# Returns: The value after flag in argv.
+# Returns: The value of flag in argv: bound to it (flag=value), else the argument after it.
 def _arg(argv: list[str], flag: str) -> str:
-    return argv[argv.index(flag) + 1]
+    bound = [a for a in argv if a.startswith(flag + "=")]
+    return bound[0][len(flag) + 1:] if bound else argv[argv.index(flag) + 1]
 
 
 # A new conversation is named at once and reads as speaking until its first turn ends; the same

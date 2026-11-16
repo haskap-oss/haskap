@@ -148,28 +148,3 @@ def demo():
 
     return demo_walkthrough
 
-
-# The demo's own lane twice (a conversation, its run to the end, then publishing to the
-# stand-in GitHub) leaves no run or publisher child unreaped, with nothing here waiting
-# for them.
-def test_journeys_one_after_another_leave_no_child_behind(journey, demo):
-    from harness.github import auth
-    from harness.ui import reader
-    from tests.support import standin
-
-    state = journey["state"]
-    auth.save_token(standin.TOKEN)
-    assert state.github_select(standin.FULL)["ok"]
-    for n in range(2):
-        conv = demo._conversation(state, f"Count a partial last page, journey {n}", f"req-reaping-j{n}")
-        run_id = demo._run(state, conv, f"req-reaping-j{n}", builders=1)
-        run = state.started[run_id].process
-        from tests.support.github_world import authorize_draft_pr
-
-        assert authorize_draft_pr(state, run_id, standin.FULL).get("started")
-        publisher = state.publishing[run_id]
-        demo._wait(lambda d=state.runs_root / run_id: reader.publication_of(d).get("state")
-                   == "published", "the publication", timeout=300)
-        assert _settled([run.pid, publisher.pid], timeout=60), (_stat(run.pid), _stat(publisher.pid))
-        assert run.stderr is None
-    assert not [r.process.pid for r in state.started.values() if _zombie(r.process.pid)]

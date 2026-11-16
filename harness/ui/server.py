@@ -2051,125 +2051,6 @@ class UIState:
             self.started[new_id] = StartedRun(run_id=new_id, process=proc, stderr=tail)
         return dict(started)
 
-    # Handles "Start again from the newer commit" (harness.runtime.newer_base) for a live
-    # run: "preview" returns what it will do and needs approved, writing nothing; "start"
-    # starts a new run of the same task and saved definition on exactly the commit, team
-    # definition, allowance, task file digest and declared requirement changes the person
-    # approved (each compared with the plan computed now; a mismatch starts nothing), once
-    # per request_id. The run being looked at is left as it is.
-    # Returns: {"ok": True, "plan"} for a preview; {"ok": True, "started": True, "run_id",
-    #   "pid", "from_run", "new_base"} for a start; {"ok": False, "error", ...} otherwise.
-    # A recorded ticket name that resolves outside the tickets root (a link) is refused
-    #   ({"ok": False}), and its request_id is forgotten so a retry is not told it started.
-    # Side effects: Spawns a detached "harness run" child under run control.
-    def newer_base_action(self, run_id: str, body: dict) -> dict:
-        from harness.pipeline import new_run_id
-        from harness.runtime import newer_base, workcopy_state
-        from harness.workflow import definition as wf
-
-        found = reader.find_run([("live", self.runs_root)], run_id)
-        if found is None:
-            return {"ok": False, "error": "no run with that id in the live runs directory"}
-        run_dir = found[1]
-        what = str(body.get("action") or "")
-        if what not in ("preview", "start"):
-            return {"ok": False, "error": f"no action {what!r}"}
-        try:
-            st = working_copy.status(self.config, run_dir, full=False)
-        except Exception:  # noqa: BLE001 - the snapshot is read first anyway
-            st = {}
-        copy_path = Path(st["path"]) if st.get("state") == "present" and st.get("path") else None
-        try:
-            plan = newer_base.plan(run_dir, copy_path=copy_path)
-        except newer_base.NewerBaseError as exc:
-            why = str(exc)
-            return {"ok": False, "error": why[:1].upper() + why[1:].rstrip(".") + "."}
-        if what == "preview":
-            return {"ok": True, "plan": plan}
-        # Exactly what the person saw and approved, or nothing.
-        if str(body.get("new_base") or "") != plan["new_base"]:
-            return {"ok": False, "kind": "moved", "plan": plan,
-                    "error": f"The repository has moved again, to {plan['new_base'][:12]}. "
-                             "Nothing was started.",
-                    "recovery": "Look at what starting again will do now, and approve that."}
-        if str(body.get("workflow_sha256") or "") != plan["workflow_sha256"]:
-            return {"ok": False, "error": "The team definition is not the one shown. Nothing was "
-                                          "started."}
-        try:
-            approved = float(body.get("approve_usd"))
-        except (TypeError, ValueError):
-            return {"ok": False, "error": "Approve the new run's allowance first."}
-        if abs(approved - plan["allowance_usd"]) > 0.005:
-            return {"ok": False, "error": f"The new run's allowance is "
-                                          f"${plan['allowance_usd']:.2f}; approve that amount."}
-        # The task file as shown, and the requirement changes ticked on the
-        # plan: this new run's own approval, bound to the file's sha now.
-        # Nothing of the earlier run's approval is passed on.
-        reqs = plan.get("requirements") or {}
-        ticked = body.get("requirement_changes") or []
-        if not isinstance(ticked, list) or not all(isinstance(i, str) for i in ticked):
-            return {"ok": False, "error": "The requirement changes approved are not a list of "
-                                          "test ids. Nothing was started."}
-        if reqs and str(body.get("ticket_sha256") or "") != reqs["ticket_sha256"]:
-            return {"ok": False, "kind": "ticket_changed", "plan": plan,
-                    "error": "The task file has changed since it was shown. Nothing was started.",
-                    "recovery": "Look at the requirement changes it declares now, and approve "
-                                "those."}
-        if ticked:
-            from harness.decide.test_changes import normalise_test_id
-
-            declared = {normalise_test_id(c["test_id"]) for c in reqs.get("declared") or []}
-            undeclared = [i for i in ticked if normalise_test_id(i) not in declared]
-            if undeclared:
-                return {"ok": False, "kind": "ticket_changed", "plan": plan,
-                        "error": "Not a requirement change the task declares now: "
-                                 + ", ".join(undeclared) + ". Nothing was started."}
-        request_id = str(body.get("request_id") or "")
-        with self._lock:
-            earlier = self._requests.get(("newer-base", request_id)) if request_id else None
-            if earlier is not None:
-                return {**earlier, "duplicate": True}
-            new_id = new_run_id()
-            started = {"ok": True, "started": True, "run_id": new_id, "pid": None,
-                       "from_run": run_id, "new_base": plan["new_base"]}
-            if request_id:
-                self._requests[("newer-base", request_id)] = started
-        from harness.record.jsonl import read_jsonl
-
-        head = next((e for e in read_jsonl(run_dir / "audit.jsonl")
-                     if e.get("event") == "run_start"), {})
-        mode = str(head.get("mode") or "")
-        argv = self.cli_argv("run", "--run-id", new_id, mode="" if mode in ("", "balanced") else mode,
-                             repo=str(workcopy_state.recorded(run_dir)["copy"].get("origin") or ""))
-        if head.get("ticket_path"):
-            # Confined to the tickets root, as every run the page starts.
-            root = self.tickets_root.resolve()
-            ticket = (root / Path(str(head["ticket_path"])).name).resolve()
-            if not ticket.is_relative_to(root):
-                with self._lock:
-                    self._requests.pop(("newer-base", request_id), None)
-                return {"ok": False, "error": "The run's task file leads outside the tickets "
-                                              "folder (a link). Nothing was started."}
-            argv += ["--ticket", str(ticket), "--rebase-ticket-sha256", reqs.get("ticket_sha256", "")]
-            for test_id in ticked:
-                argv += ["--requirement-change", test_id]
-            if ticked:
-                argv += ["--ticket-sha256", reqs["ticket_sha256"]]
-        argv += ["--workflow-json", json.dumps(wf.load_saved(run_dir)),
-                 "--rebase-from", run_id, "--rebase-onto", plan["new_base"],
-                 "--rebase-approved-usd", f"{approved:.2f}"]
-        if not head.get("ticket_path") and head.get("objective"):
-            argv += ["--", str(head["objective"])]
-        try:
-            proc, tail = self._spawn_controlled(new_id, argv, "run")
-        except BaseException:
-            with self._lock:
-                self._requests.pop(("newer-base", request_id), None)
-            raise
-        started["pid"] = proc.pid
-        with self._lock:
-            self.started[new_id] = StartedRun(run_id=new_id, process=proc, stderr=tail)
-        return dict(started)
 
     # Returns {"known": True, "fresh", "ahead_by", "head_sha", "default_branch", "base_sha"}
     # from GitHub (network), or {"known": False, "error", "recovery"}. Unknown freshness
@@ -2232,26 +2113,6 @@ class UIState:
         except GitHubError as exc:
             return None, exc.to_json()
 
-    # Returns: ["--empty-base-author", "Name <email>"] for a run on a GitHub repository with no
-    #   commits (repo, else the UI's target) while GitHub is connected: the connected account
-    #   (harness.github.identity.resolve), the author of the run's empty base commit; else
-    #   [] (the base is then by repo_copy.LOCAL_AUTHOR; publishing makes the repository's
-    #   first commit by the authorized account). Never raises.
-    # Side effects: One GitHub API request (GET /user), only for such a repository.
-    def _empty_base_author_args(self, repo) -> list[str]:
-        try:
-            from harness.github import identity as git_identity
-            from harness.github import remote
-            from harness.runtime import repo_copy
-
-            path = Path(repo) if repo else self.target_path()
-            if path is None or not repo_copy.is_unborn(path) or not remote.github_name_of(path):
-                return []
-            client, _why = self._git_client()
-            who = git_identity.resolve(client.viewer()) if client is not None else None
-            return ["--empty-base-author", git_identity.author_of(who)] if who else []
-        except Exception:  # noqa: BLE001 - no account named: the run decides without one
-            return []
 
     # Returns (status, the git-ops plan: stages.plan() with the drafts this candidate already
     # has, never drafting here).
@@ -4045,239 +3906,6 @@ class UIState:
                                         for c in opts["chain"] if not c["available"]],
                 "allowance_usd": opts["allowance_usd"], "authorized_at": _time.time()}, ""
 
-    # Builds a version 4 team for the setup page from the person's saved agent profiles and
-    # nothing else (harness.workflow.v4.build_parameters): the stack (the page's, else the
-    # Task Planner's proposal for conversation sid made valid, else the default), builders,
-    # variants, delegation limits, continuation, allowance amount (never its
-    # approval: allowance_approved stays false; approval is the person's at Start), the
-    # default search connection and the search policy. No model is ever chosen,
-    # recommended or filled in here.
-    # A workflow of the person's own (custom_workflow, a "cw-" id; else the one the Task
-    # Planner proposed, when the page names no stack) is built by
-    # custom_workflows.to_parameters exactly as saved: never repaired, reordered or given
-    # leads here.
-    # Returns: {"ok": True, "parameters", "team" (v4.team_payload), "stack", "stack_view",
-    #   "stack_team", "bounds", "specialist_defaults", "recommendation",
-    #   "images", "vision_recovery", "slots", "routes", "custom_workflow" ({id, version,
-    #   name} or None)}; {"ok": False, "stack", "stack_view", "error"} for a stack that does
-    #   not compile or a workflow of the person's that cannot be used.
-    def setup(self, sid: str = "", builders: int | None = None,
-              variants: dict | None = None,
-              continuation: str = "", stack: list | None = None,
-              custom_workflow: str = "", option: int | None = None) -> dict:
-        from harness.decide import image_inspection, spec_session
-        from harness.workflow import agents, resolve, v4
-
-        rec: dict = {}
-        images = False
-        ticket_path = ""
-        if sid:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-                rec = session.recommendation or {}
-                ticket_path = session.ticket_path or ""
-                images = image_inspection.task_has_images(self.tickets_root, session)
-            except spec_session.SessionError:
-                rec = {}
-        from harness.workflow import stack as stack_mod
-
-        offered = rec.get("options") if isinstance(rec.get("options"), list) else []
-        chosen = option if isinstance(option, int) and 0 <= option < len(offered) else next(
-            (i for i, row in enumerate(offered) if isinstance(row, dict) and row.get("recommended")), 0)
-        if offered and isinstance(offered[chosen], dict) and isinstance(offered[chosen].get("plan"), dict):
-            rec = offered[chosen]["plan"]
-
-        # The workflows of this team, in order (harness.workflow.stack): what
-        # the page asked for, else the Task Planner's proposal, else the
-        # default stack.
-        hierarchy = rec.get("hierarchy") or {}
-        chosen_variants = dict(variants if variants is not None else rec.get("variants") or {})
-        mine = None
-        wid = custom_workflow or ((rec.get("custom_workflow") or {}).get("id", "")
-                                  if stack is None else "")
-        if wid:
-            from harness.workflow import custom_workflows
-
-            mine = custom_workflows.get(str(wid))
-            if mine is None or not mine.enabled:
-                return {"ok": False, "stack": list(stack or []),
-                        "stack_view": stack_mod.view(list(stack or [])),
-                        "error": "your workflow " + str(wid) + " is missing or turned off"}
-            stack, chosen_variants = [getattr(s, "workflow", "") for s in mine.stages], {}
-        # A workflow made agent by agent the Task Planner proposed (Haskap's own, or its own
-        # step list; harness.agents.spec.composed_of): validated whole by the custom workflow
-        # validator against this computer, then built exactly as a saved one of the same
-        # steps would be (custom_workflows.to_parameters). Never repaired here.
-        # The page sends the stack it shows (Plan details, Adjust plan): one that holds the
-        # proposal's steps is that proposal still.
-        from harness.workflow import composed as composed_mod
-
-        asked_stack = [str(x) for x in stack] if stack is not None else None
-        comp = rec.get("composed") if mine is None and not custom_workflow \
-            and (stack is None or composed_mod.COMPONENT in asked_stack) \
-            and isinstance(rec.get("composed"), dict) else None
-        # The parameters of a workflow of agent steps, built before its stack compiles (the
-        # steps are part of what compiles).
-        pre: dict | None = None
-        cfg = self._workflow_config("")
-        if comp is not None:
-            pre, why = self._composed_parameters(comp, cfg)
-            if pre is None:
-                return {"ok": False, "stack": [], "stack_view": stack_mod.view([]),
-                        "error": why, "composed": {k: comp.get(k) for k in ("id", "name")}}
-            if asked_stack is not None and sorted(asked_stack) != sorted(pre["stack"]):
-                # Its steps run with the workflows the plan proposed them with.
-                return {"ok": False, "stack": asked_stack,
-                        "stack_view": stack_mod.view(asked_stack, pre.get("steps"),
-                                                     composed_mod.name_of(pre)),
-                        "error": (f"{composed_mod.name_of(pre)} runs with "
-                                  + ", ".join(stack_mod.names(pre).get(x, x)
-                                              for x in pre["stack"])
-                                  + " as planned. To change that, use Adjust plan."),
-                        "composed": {k: comp.get(k) for k in ("id", "name")}}
-            stack = list(pre["stack"])
-        elif mine is not None and any(getattr(s, "type", "") == "agent" for s in mine.stages):
-            from harness.workflow import custom_workflows
-
-            try:
-                pre = custom_workflows.to_parameters(mine, cfg)
-            except custom_workflows.CustomWorkflowError as exc:
-                return {"ok": False, "stack": [], "stack_view": stack_mod.view([]),
-                        "error": str(exc)}
-            stack = list(pre["stack"])
-        if mine is None and stack is None and isinstance(rec.get("stack"), list):
-            # A proposal is made valid here (an id it names that is not a
-            # workflow is left out, said in a note); a saved run never is.
-            stack, proposed = stack_mod.new_stack_of(
-                [str(x) for x in rec["stack"]], builders=builders or rec.get("builders") or 1)
-        else:
-            proposed = []
-        stack = list(stack) if stack else list(stack_mod.DEFAULT)
-        from harness.workflow import blueprints as bp_mod
-
-        # A lead asked for (the page's or the Task Planner's) is the delegated
-        # blueprint of that work: the stack and the hierarchy never disagree.
-        if mine is None and pre is None:
-            if asked_stack is not None and variants is None:
-                # The page's stack says each workflow's Use helpers option: a lead the
-                # proposal had is dropped where the page's stack names the plain workflow
-                # (a lead the page asks for itself stands).
-                chosen_variants = {k: v for k, v in chosen_variants.items()
-                                   if not any(base == k and plain in stack
-                                              for plain, (base, _l, _d) in
-                                              bp_mod.LEAD_SWAP.items())}
-            stack = bp_mod.with_leads(stack, chosen_variants)
-        compiled = stack_mod.compile_stack(stack, (pre or {}).get("steps"))
-        t = compiled.team
-        n = builders or rec.get("builders") or (t.builders.get("default", 1) if t else 1)
-        if t:
-            n = min(max(int(n), t.builders.get("min", 1)), t.builders.get("max", 1))
-        stack_view = stack_mod.view(stack, (pre or {}).get("steps"),
-                                    composed_mod.name_of(pre) if pre is not None else "", builders=n)
-        if proposed:
-            stack_view["notes"] = [n[:1].upper() + n[1:] + "." for n in proposed] \
-                + stack_view["notes"]
-        if not compiled.ok:
-            # Said beside each component; the team is the last stack that compiled.
-            return {"ok": False, "stack": stack, "stack_view": stack_view,
-                    "error": "; ".join(x.message for x in compiled.issues)}
-        deleg = dict(hierarchy.get("limits") or {})
-        deleg["enabled"] = bool(rec.get("delegation", True)) or bool(chosen_variants) \
-            or bool(t.variants)
-        if pre is not None:
-            params = pre
-        elif mine is not None:
-            from harness.workflow import custom_workflows
-
-            try:
-                params = custom_workflows.to_parameters(mine, cfg)
-            except custom_workflows.CustomWorkflowError as exc:
-                return {"ok": False, "stack": stack, "stack_view": stack_view,
-                        "error": str(exc)}
-            n = int(params.get("builders") or n)
-        else:
-            params = v4.build_parameters(cfg, compiled.components, builders=int(n),
-                                         variants=chosen_variants, delegation=deleg,
-                                         children={ld["role"]: ld["children"]
-                                                   for ld in hierarchy.get("leads") or []})
-        if mine is None and rec.get("rounds") and "max_rounds" in params:
-            params["max_rounds"] = int(rec["rounds"])
-        if rec.get("allowance_usd"):
-            params["run_usd"] = float(rec["allowance_usd"])
-        if isinstance(rec.get("requirements"), dict):
-            # What the task asks of models (the Task Planner's), kept with the run's
-            # definition so its results are classed (harness.providers.model_evidence).
-            params["requirements"] = dict(rec["requirements"])
-        cont = continuation or rec.get("continuation") or ""
-        # What happens when every route is used up: the task's choice, else pause.
-        params["on_chain_exhausted"] = "save_and_resume" if cont == "wait" else "pause"
-        # Web search (harness.research.routes): each searching agent's own
-        # subscription search; the default search connection the person saved
-        # on Agent profiles (a subscription's, only while it can be selected)
-        # serves only agents whose own connection cannot search
-        # (``search_default``; never an extra helper turn for one that can).
-        # A connection chosen on this page for the run (``search_connection``)
-        # wins. Paid Kimi Platform search is never a default. Reading this
-        # starts no search.
-        from harness.runtime import search_default
-
-        if "search_default" not in params:
-            chosen_connection = search_default.for_new_run()
-            if chosen_connection:
-                params["search_default"] = chosen_connection
-        # The Task Planner said the task needs external discovery or current
-        # information (SetupOut.search_required): Start waits for a search route.
-        if rec.get("search_required"):
-            params["search_required"] = True
-        # Who may search (harness.research.search_policy): the settings now,
-        # the Task Planner's decision for Auto agents (else the task's text,
-        # read by the rules) and the search limit of Settings → Web search.
-        from harness.research import search_policy
-        from harness.runtime import search_settings
-
-        web_settings = search_settings.current()
-        params.setdefault("search_limit", web_settings.limit_per_run)
-        params = search_policy.attach(params, settings=web_settings, planner=rec,
-                                      task_text=_ticket_text(self.tickets_root, ticket_path))
-        params = agents.derive(params)
-        if offered:
-            params["plan_options"] = [{k: v for k, v in row.items() if k != "plan"}
-                                      for row in offered if isinstance(row, dict)]
-            params["chosen_plan_option"] = chosen
-        team = v4.team_payload(params, cfg, self.config_path, tickets_root=self.tickets_root,
-                               ticket_path=ticket_path)
-        # No cost forecast: a run's API spending is bounded by the limit the
-        # person sets, and shown as recorded (``harness.record.budget``).
-        from harness.providers import accounts
-        from harness.workflow import definition as wf
-
-        rts = accounts.routes()
-        slots = resolve.team_slots(t, int(n))
-        vision = next((m["recovery"] for m in team["missing"] if m.get("recovery")), None)
-        from harness.ui import plan_view
-        from harness.ui import team as team_mod
-
-        return {"ok": True, "parameters": params, "team": team,
-                "stack": compiled.components, "stack_view": stack_view,
-                "stack_team": team_mod.workflow_entry(t, cfg, wf.bounds(cfg)),
-                "bounds": wf.bounds(cfg),
-                "specialist_defaults": {"viewports": wf.DEFAULT_VIEWPORTS},
-                "recommendation": rec,
-                # A team with pictures attached, or a role that works from
-                # images, needs a model that reads them; a role no connection
-                # can serve gets one structured explanation of what would.
-                "images": images, "vision_recovery": vision,
-                "slots": [{"id": sl.id, "role": sl.role, "label": sl.label, "pool": sl.pool,
-                           "needs": sorted(sl.needs)} for sl in slots],
-                "routes": [r.view() for r in rts.values()],
-                "custom_workflow": ({"id": mine.id, "version": mine.version, "name": mine.name}
-                                    if mine is not None else None),
-                # A workflow made agent by agent the Task Planner proposed: {id ("" for its
-                # own steps), name (Haskap's own as its parameters name it)}.
-                "composed": ({"id": str(comp.get("id") or ""),
-                              "name": plan_view.workflow_words(params) if comp.get("id")
-                              else str(comp.get("name") or "")}
-                             if comp is not None else None)}
 
     # Opens a conversation about objective on the current target: the person's message is
     # saved (spec_session.save, under the tickets root), its attachments bound, and the Task
@@ -4413,38 +4041,6 @@ class UIState:
             self._start_turn(session.session_id)
             return 202, self.session_view(session)
 
-    # Answers POST /api/session/<sid>/designer {"action": "approve", "proposal": n,
-    # "sha256"}: saves the proposal the page showed (designer.approve: exactly that record,
-    # checked again), under _conv_lock.
-    # Returns: (200, {"ok", "workflow", "session"}); 404 for an unknown or non-Designer
-    #   conversation; 409 while a turn runs or for a proposal that is not the latest shown;
-    #   422 when Haskap's check refuses it now; 400 for another action.
-    def designer_action(self, sid: str, body: dict) -> tuple[int, dict]:
-        from harness.decide import spec_session
-        from harness.workflow import designer as designer_mod
-
-        if body.get("action") != "approve":
-            return 400, {"error": "unknown action", "kind": "input"}
-        try:
-            n = int(body.get("proposal"))
-        except (TypeError, ValueError):
-            return 400, {"error": "name the proposal", "kind": "input"}
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            if not session.designer:
-                return 404, {"error": "This is not a conversation with Designer."}
-            if self.session_view(session)["in_flight"]:
-                return 409, {"error": "Designer is still answering. Approve after it has "
-                                      "answered.", "kind": "busy"}
-            cfg = self._workflow_config()
-            code, out = designer_mod.approve(session, n, str(body.get("sha256") or ""),
-                                             config=cfg, config_path=self.config_path)
-            if code == 200 and not out.get("duplicate"):
-                spec_session.save(session, self.tickets_root)
-            return code, {**out, "session": self.session_view(session)}
 
     # Saves the person's next message in conversation sid, binds its attachments and starts
     # the agent's turn in the background, under _conv_lock. A resent request_id returns the
@@ -4566,27 +4162,6 @@ class UIState:
             self._start_turn(sid)
             return 202, self.session_view(session)
 
-    # Returns whether conversation conv's spending approval given on version from_sha (the one
-    # before its latest change) covers the current version to_sha for this workflow
-    # (harness.ui.plan_view.carry_over); when it does, records approval_carried on the
-    # conversation (saved under _conv_lock).
-    def _carried_approval(self, conv, from_sha: str, to_sha: str, workflow: dict,
-                          request_limit) -> bool:
-        from harness.decide import spec_session
-        from harness.ui import plan_view
-
-        lim = request_limit if isinstance(request_limit, int) and request_limit > 0 else None
-        carry = plan_view.carry_over(conv, workflow, request_limit=lim)
-        if not (from_sha and carry["spending"] and carry["from_sha256"] == from_sha):
-            return False
-        with self._conv_lock:
-            try:
-                fresh = spec_session.load(self.tickets_root, conv.session_id)
-            except spec_session.SessionError:
-                return False
-            fresh.approval_carried = plan_view.carried_record(from_sha, to_sha, workflow, lim)
-            spec_session.save(fresh, self.tickets_root)
-        return True
 
     # Returns the conversation a run belongs to (its spec_session_linked record within the
     # first 50 audit lines), or "".
@@ -6962,7 +6537,7 @@ class UIState:
 
         models = body.get("models")
         if isinstance(models, str):
-            models = [m for m in models.replace(",", "\n").splitlines()]
+            models = [m for part in models.split(",") for m in part.splitlines()]
         try:
             setup = local_models.save(str(body.get("address") or ""), models or ())
         except local_models.LocalModelError as exc:
@@ -7213,28 +6788,6 @@ class UIState:
             return 400, {"ok": False, "error": str(exc)}
         return 200, {"ok": True, **out}
 
-    # Answers POST /api/run-suggestions ``{"session": sid, "agents": [{"id", "profile",
-    # "chain": [{"route", "model"}]}]}``: for this run only, a better suited chain for each agent
-    # whose work this task changes (profile_defaults.suggest_for_run with the task's
-    # requirements from the session's recommendation; never a paid API entry). Reads local
-    # records only; writes nothing and sends nothing.
-    # Returns: (200, {"ok": True, "suggestions": {agent id: {"chain", "why", "kind"}}}); {}
-    #   suggestions when the task has no requirements; 404 for an unknown session.
-    def run_suggestions(self, body: dict) -> tuple[int, dict]:
-        from harness.decide import spec_session
-        from harness.runtime import profile_defaults
-
-        body = body if isinstance(body, dict) else {}
-        try:
-            session = spec_session.load(self.tickets_root, str(body.get("session") or ""))
-        except spec_session.SessionError as exc:
-            return 404, {"ok": False, "error": str(exc)}
-        rec = session.recommendation or {}
-        seats = [x for x in body.get("agents") or () if isinstance(x, dict)][:64]
-        # Suggestions choose models; the separate Start/allowance approval is
-        # still required before any API-billed request can be sent.
-        got = profile_defaults.suggest_for_run(seats, rec.get("requirements"), allow_api=True)
-        return 200, {"ok": True, "suggestions": got}
 
     # Applies the previewed default setup ("apply", only with the preview's digest, plus the
     # customised profiles ticked to replace and the changes unticked), or restores a backup
@@ -7339,198 +6892,6 @@ class UIState:
         return load_config(self.config_path, repo_path=target or self.config.repo_path,
                            mode=mode or self.config.mode, test_command=command)
 
-    # Returns the agent library's profiles for the setup page (harness.ui.team.profiles),
-    # each with the part it takes in the team parameters describe (the default stack when
-    # none is given), and the agent classes. It names no model.
-    def team(self, mode: str = "", parameters: dict | None = None) -> dict:
-        from harness.ui import team
-        from harness.workflow import stack as stack_mod
-
-        cfg = self._workflow_config(mode)
-        params = parameters or {"stack": list(stack_mod.DEFAULT), "builders": 1}
-        return {"mode": cfg.mode, "profiles": team.profiles(params),
-                "classes": list(team.CLASSES)}
-
-    # Checks a complete definition (submitted), or resolves parameters into one (version 4,
-    # the only version; any other version is refused), validates and compiles it, checks
-    # each chain against the connections now (chain.validate, v4.availability_problems,
-    # unread pictures of the task, acceptance criteria the plan cannot show met), and
-    # attaches the search policy so the reviewed definition is the one Start runs.
-    # Inputs: ticket_path, or the conversation session_id it came from, names the task;
-    #   conversation is that conversation already read (start_run).
-    # Returns: {"ok", "problems", and once the definition validates "definition", "usage",
-    #   "sha256" (what Start sends back as reviewed_sha256), "request_limit" (held to a
-    #   ceiling the person asked the Task Planner for, plan_view.requests_for), "plan" (the
-    #   Proposed plan's words: plan_view.steps and plan_view.resources, and with a recorded
-    #   Adjust plan "carry", plan_view.carry_over)}; with parameters.agents also "team"
-    #   (built from the parameters as posted, valid or not) and problems as {path, message,
-    #   code} ("not_configured" for a role with no model).
-    def workflow_check(self, submitted=None, mode: str = "", *, parameters=None,
-                       version: int | None = None, ticket_path: str = "",
-                       session_id: str = "", conversation=None) -> dict:
-        from harness.workflow import agents as team_agents
-        from harness.workflow import definition as wf
-        from harness.workflow import v4
-
-        posted = parameters if parameters is not None else (
-            submitted.get("parameters") if isinstance(submitted, dict) else None)
-        with_agents = team_agents.uses_agents(posted)
-        if with_agents and isinstance(posted, dict):
-            # Who may search, from the settings now and this run's choices
-            # (harness.research.search_policy): kept in the definition the
-            # person reviews and starts, so Start refuses one that differs.
-            from harness.research import search_policy
-
-            posted = search_policy.attach(posted)
-            if parameters is not None:
-                parameters = posted
-            else:
-                submitted = {**submitted, "parameters": posted}
-        cfg = None
-
-        # Returns the problems as the page shows them (agents.problem_view).
-        def shown(problems) -> list[dict]:
-            return [team_agents.problem_view(p) for p in problems]
-
-        # Returns the team view of the posted parameters with problems, notes and its web
-        # search, or None without agents or before the config loaded.
-        def team_for(problems, notes=()) -> dict | None:
-            if not with_agents or cfg is None or not isinstance(posted, dict):
-                return None
-            from harness.catalog import agent_settings
-
-            derived = agent_settings.attach(team_agents.derive(posted))
-            out = team_agents.team_view(derived, problems=problems, notes=notes,
-                                        ceiling=cfg.budget.run_usd)
-            out["agent_settings"] = {aid: agent_settings.describe(row) for aid, row
-                                     in derived["effective_agent_settings"].items()}
-            out["review_warnings"] = list(derived["review_warnings"])
-            out["setting_choices"] = agent_settings.declarations()
-            # The team's web search, as on the setup answer (harness.workflow.v4.team_payload).
-            from harness.ui import search_view
-
-            try:
-                out["search"] = search_view.team(derived)
-            except Exception:  # noqa: BLE001 - a malformed team is said by its problems
-                out["search"] = None
-            return out
-
-        try:
-            cfg = self._workflow_config(mode)
-            if parameters is not None and version not in (None, v4.VERSION):
-                raise wf.WorkflowError([wf.Problem("version", (
-                    f"only version {v4.VERSION} exists (version {version} was an earlier "
-                    "build's)"))])
-            resolved = (wf.validate(v4.resolve_parameters(parameters, cfg, self.config_path),
-                                    cfg, self.config_path) if parameters is not None
-                        else wf.validate(submitted, cfg, self.config_path))
-            # Compiled too: a team the reviewer routing cannot cover is said
-            # here, not first by the run that refuses it.
-            compiled = wf.compile_config(resolved, cfg, self.config_path)
-        except wf.WorkflowError as exc:
-            out = {"ok": False, "problems": shown(exc.problems)}
-            team = team_for(exc.problems)
-            if isinstance(posted, dict):
-                # The Proposed plan's words for a team that cannot start yet: its steps from
-                # the parameters as posted (harness.ui.plan_view); Start says why it waits.
-                from harness.ui import plan_view
-
-                # Its request limit too, from the team as posted (the expected use of its
-                # workflow, else the fallback): a plan that cannot start yet still says
-                # what it would be given.
-                limit = plan_view.posted_requests(posted, cfg, conversation, self.tickets_root,
-                                                  session_id)
-                if limit is not None:
-                    out["request_limit"] = limit
-                out["plan"] = {**plan_view.steps({"parameters": posted}),
-                               **plan_view.resources(limit, team)}
-            return {**out, "team": team} if team is not None else out
-        # Where each agent would run: each entry of its chain, checked against
-        # the connections now, here and again at Start and by the run's
-        # supervisor, so nothing is moved to another connection without a word.
-        from harness.agents import chain as chain_mod
-
-        usage = chain_mod.validate(resolved)
-        # The routes as they are now: connected, permitted, offering the
-        # chosen models. Checked again by the run's supervisor at Start.
-        # With the task's ticket (or the conversation it came from), a
-        # picture attached to it that has not been read, or that changed
-        # since, refuses Start as well.
-        conv = conversation
-        if session_id and conv is None:
-            from harness.decide import spec_session
-
-            try:
-                conv = spec_session.load(self.tickets_root, session_id)
-            except spec_session.SessionError:
-                conv = None
-        if conv is not None and not ticket_path:
-            ticket_path = conv.ticket_path or ""
-        problems = v4.availability_problems(resolved, tickets_root=self.tickets_root,
-                                            ticket_path=ticket_path)
-        notes = v4.start_notes(resolved)
-        if ticket_path:
-            # What shows each acceptance criterion met must be something this
-            # plan produces: refused at Start, before any work, never found
-            # at the end (harness.decide.criteria_plan).
-            problems = [*problems, *self._criteria_problems(resolved, ticket_path)]
-        team = team_for(problems, notes)
-        # The digest of the resolved definition (what the run saves and
-        # records), with it whether or not it can start now: the setup page
-        # sends back the one it showed as Start's ``reviewed_sha256``.
-        base = {"definition": resolved, "usage": usage, "sha256": wf.sha256(resolved)}
-        # The run's default request limit, shown before Start
-        # (harness.subscription.request_budget).
-        try:
-            from harness.subscription import request_budget
-
-            base["request_limit"] = request_budget.for_new_run(resolved, compiled)
-        except Exception:  # noqa: BLE001,S110 - the run computes it again at Start
-            pass
-        # The Proposed plan in words (harness.ui.plan_view): the steps this definition runs
-        # and its resources, the request limit held to a ceiling the person asked for (it
-        # only ever lowers it), and whether an approval given before Adjust plan carries over.
-        from harness.ui import plan_view
-
-        asked = plan_view.asked_requests(conv)
-        if "request_limit" in base and asked > 0:
-            base["request_limit"] = plan_view.requests_for(base["request_limit"], asked)
-        base["plan"] = {**plan_view.steps(resolved),
-                        **plan_view.resources(base.get("request_limit"), team)}
-        if ticket_path:
-            # A CAD plan says which criteria its CAD check measures (plan_view.cad_evidence).
-            import contextlib
-
-            from harness.decide import ticket_doc
-
-            with contextlib.suppress(OSError, ValueError):
-                said = plan_view.cad_evidence(resolved, ticket_doc.parse(
-                    (self.tickets_root / Path(ticket_path).name).read_text(encoding="utf-8"))[0])
-                if said:
-                    base["plan"]["cad_evidence"] = said
-        if conv is not None and conv.ticket_versions:
-            base["plan"]["carry"] = plan_view.carry_over(conv, resolved)
-        if team is not None:
-            base["team"] = team
-        if problems:
-            return {"ok": False, **base, "problems": shown(problems)}
-        return {"ok": True, **base, "problems": []}
-
-    # Returns {path, message, code "criteria_infeasible"} for each acceptance criterion of
-    # the task's file that the plan cannot show met (harness.decide.criteria_plan); [] when
-    # the file cannot be read.
-    def _criteria_problems(self, definition: dict, ticket_path: str) -> list[dict]:
-        from harness.decide import criteria_plan, ticket_doc
-
-        p = (self.tickets_root / Path(ticket_path).name)
-        try:
-            ticket, _ = ticket_doc.parse(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        found = [*criteria_plan.stated_problems(ticket),
-                 *criteria_plan.problems(ticket, criteria_plan.of_definition(definition))]
-        return [{"path": "Acceptance criteria", "message": m, "code": "criteria_infeasible"}
-                for m in found]
 
     # Returns {"repo", "branch", "folder", "remote"} of the checkout a run's copy was made
     # from: its GitHub repository (None without a GitHub origin), branch, folder name and
@@ -7707,340 +7068,7 @@ class UIState:
         return {**where, "allowance_usd": allowance, "allowance_source": source,
                 "workflow": workflow}
 
-    # Brings a managed GitHub clone up to date before a run starts from it (fetched and
-    # fast-forwarded, never forced: local edits, commits or another branch stop it, through
-    # harness.github.clones.ensure_clone). A repository that is not a managed clone is the
-    # person's own and is not touched.
-    # Returns: {"checked", "managed", "sha", "branch", "error"?, "recovery"?}.
-    # Side effects: Network requests to GitHub and git fetches into the clone.
-    def refresh_base(self, repo: Path) -> dict:
-        from harness.github.auth import load_token
-        from harness.github.client import GitHubError
-        from harness.github.clones import ensure_clone
-        from harness.runtime import host_git
 
-        # Returns (HEAD's sha, the current branch) of the repository, ("", "") on error.
-        def head() -> tuple[str, str]:
-            try:
-                # --verify: on an unborn branch plain rev-parse echoes "HEAD".
-                out = host_git.run(repo, "rev-parse", "--verify", "--quiet", "HEAD", timeout=30)
-                sha = out.stdout.strip() if out.returncode == 0 else ""
-                branch = host_git.run(repo, "symbolic-ref", "--short", "HEAD",
-                                      timeout=30).stdout.strip()
-            except Exception:  # noqa: BLE001 - a label, not a dependency
-                return "", ""
-            return sha, branch
-
-        try:
-            rel = repo.resolve().relative_to(Path(self.clones_root).resolve())
-        except ValueError:
-            sha, branch = head()
-            return {"checked": False, "managed": False, "sha": sha, "branch": branch}
-        full_name = "/".join(rel.parts[:2])
-        try:
-            info = self._client().repo(full_name)
-            token, _ = load_token()
-            ensure_clone(full_name, info.default_branch, token=token,
-                         root=self.clones_root, git_base=self.github_git, live=True)
-        except GitHubError as exc:
-            sha, branch = head()
-            return {"checked": False, "managed": True, "sha": sha, "branch": branch,
-                    **exc.to_json()}
-        except Exception as exc:  # noqa: BLE001 - said as an unchecked base, never a dropped request
-            sha, branch = head()
-            return {"checked": False, "managed": True, "sha": sha, "branch": branch,
-                    "error": f"{type(exc).__name__}: {exc}"[:300],
-                    "recovery": "check the GitHub connection and the repository, then start again"}
-        sha, branch = head()
-        return {"checked": True, "managed": True, "sha": sha, "branch": branch}
-
-    # Launches "harness run" detached under run control, so closing the UI does not kill it,
-    # once per request_id (a resent request returns the run it started).
-    # Inputs: a ticket_path is confined to the tickets root (its name only); a conversation's
-    #   task starts only at its current version (_superseded), and a spending approval
-    #   (workflow.parameters.allowance_approved) counts only for approved_ticket_sha256, the
-    #   digest of the task text the page showed, or of the version before the latest Adjust
-    #   plan when plan_view.carry_over allows it (_carried_approval records it); a ceiling on
-    #   requests the person asked the Task Planner for is passed as the run's request limit
-    #   when the page sends none; reviewed_sha256 is the digest of the
-    #   resolved definition the setup page showed; requirement_changes are the ticked test
-    #   ids, with ticket_sha256 of the text shown; request_limit and approve_larger_budget
-    #   become the run's request-limit flags (_request_limit_args).
-    # Returns: {"run_id", "pid", "base"}, or a refusal {"error", "recovery", "kind"}: no
-    #   target ("no_target"), an earlier task version ("task_superseded"), a managed clone
-    #   that could not be brought up to date unless unchecked_base names its commit
-    #   ("base_unchecked"), a stale approval ("approval_stale"), a definition that resolves
-    #   to another digest than the reviewed one ("plan_changed"), a custom agent or
-    #   workflow saved again, turned off or deleted since the plan was made
-    #   ("snapshot_stale", run_build.stale_snapshot), unmeetable criteria
-    #   ("criteria_infeasible"), or a request limit out of range.
-    # Errors: ValueError for an unknown mode, a requirement change without a ticket, a
-    #   definition that cannot run, or a ticket path that resolves outside the tickets root.
-    # Side effects: Refreshes a managed GitHub clone (network) and spawns the run child with
-    #   the checked definition, the reviewed digest (the run refuses any other) and the
-    #   repository and test command a conversation recorded (else the UI's target).
-    #   For a GitHub repository with no commits it names the connected account as the
-    #   author of the run's empty base commit (_empty_base_author_args).
-    def start_run(self, *, objective: str = "", ticket_path: str = "",
-                  human_approved: bool = False, mode: str = "",
-                  requirement_changes: tuple[str, ...] = (), ticket_sha256: str = "",
-                  workflow: dict | None = None, request_id: str = "",
-                  unchecked_base: str = "", approved_ticket_sha256: str = "",
-                  reviewed_sha256: str = "", request_limit=None,
-                  approve_larger_budget: bool = False) -> dict:
-        from harness.config import available_modes
-        from harness.decide import spec_session
-        from harness.pipeline import new_run_id
-
-        with self._lock:
-            earlier = self._requests.get(("run", request_id)) if request_id else None
-        if earlier is not None:
-            return {**earlier, "duplicate": True}
-        if mode and mode not in available_modes(self.config_path):
-            raise ValueError(f"no such mode {mode!r}; committed modes are "
-                             + ", ".join(available_modes(self.config_path)))
-        repo, command, conv = None, None, None
-        if ticket_path:
-            found = spec_session.find_for_ticket(self.tickets_root,
-                                                 self.tickets_root / Path(ticket_path).name)
-            if found is not None:
-                conv = spec_session.load(self.tickets_root, found.stem)
-                stale = self._superseded(conv, ticket_path)
-                if stale:
-                    return stale
-                if conv.repo_path and Path(conv.repo_path).is_dir():
-                    repo, command = conv.repo_path, (conv.test_command
-                                                     or self.detected_test_command(conv.repo_path))
-        if repo is None:
-            if not self.target_chosen():
-                return {"error": "Choose a repository first.", "kind": "no_target",
-                        "recovery": "Nothing is targeted until you pick one."}
-            target = self.target_path()
-            repo, command = (str(target) if target else None), (
-                self.target_test_command() or self.detected_test_command(target))
-        base = self.refresh_base(Path(repo)) if repo else {"checked": False, "sha": ""}
-        if base.get("error") and unchecked_base != base.get("sha"):
-            # Not started: the person decides whether a base that could not be
-            # brought up to date is the one to build on, and names it.
-            return {"error": "Could not bring the repository up to date before starting: "
-                             + str(base["error"]), "recovery": base.get("recovery", ""),
-                    "kind": "base_unchecked", "base": base}
-        run_id = new_run_id()
-        # The page's choice when it made one, the UI's own mode otherwise.
-        argv = self.cli_argv("run", "--run-id", run_id, mode=mode or None, repo=repo,
-                             test_command=command)
-        argv += self._empty_base_author_args(repo)
-        if ticket_path:
-            # Confined to the tickets root: the UI starts runs on tickets the
-            # spec agent wrote, not on an arbitrary path a request names.
-            root = self.tickets_root.resolve()
-            p = (root / Path(ticket_path).name).resolve()
-            p.relative_to(root)
-            argv += ["--ticket", str(p)]
-            # Each approved id is one ticked box on the page, and the sha is
-            # of the text the page showed. The run checks both.
-            for test_id in requirement_changes:
-                argv += ["--requirement-change", str(test_id)]
-            if requirement_changes:
-                argv += ["--ticket-sha256", ticket_sha256]
-        elif requirement_changes:
-            raise ValueError("a requirement change can only be approved for a ticket")
-        if human_approved:
-            argv.append("--human-approved")
-        if workflow is not None and ticket_path and approved_ticket_sha256 \
-                and _approves_spending(workflow):
-            # The page names the version its approval was given on (a caller
-            # that names none is judged by the superseded check above alone).
-            from harness.decide.requirement_changes import ticket_sha256 as _sha
-
-            shown = _sha(p.read_bytes())
-            # An approval given on the version before the latest Adjust plan covers this one
-            # only when plan_view.carry_over says so (no new paid route, the same or a lower
-            # amount, a change that did not ask about spending); recorded on the conversation.
-            carried = (self._carried_approval(conv, approved_ticket_sha256, shown, workflow,
-                                              request_limit)
-                       if conv is not None and approved_ticket_sha256 != shown else False)
-            if approved_ticket_sha256 != shown and not carried:
-                return {"error": "The spending approval was given for an earlier version of "
-                                 "this task, so it does not cover this one.",
-                        "recovery": "Review the paid routes and the allowance for this "
-                                    "version of the task and approve them again.",
-                        "kind": "approval_stale", "ticket_sha256": shown}
-        if workflow is not None:
-            # Checked here so a definition that cannot run is refused before a
-            # process starts, and again by the run itself, which is authoritative.
-            checked = self.workflow_check(workflow, mode, ticket_path=str(p) if ticket_path else "",
-                                          conversation=conv)
-            now = checked.get("sha256") or ""
-            if reviewed_sha256 and checked.get("definition") and now != reviewed_sha256:
-                # Not the plan the owner reviewed (the team, its models or the
-                # stack resolve to another definition now): nothing starts.
-                return {"error": "The team or its plan changed after you reviewed it, so "
-                                 "nothing was started.",
-                        "recovery": "Review the team and its graph again, then press Start.",
-                        "kind": "plan_changed", "reviewed_sha256": reviewed_sha256,
-                        "sha256": now}
-            # A custom agent or workflow saved again, turned off or deleted
-            # since the plan was made: the person starts what they last saw.
-            from harness.record import run_build as _run_build
-
-            stale = _run_build.stale_snapshot(checked.get("definition"))
-            if stale:
-                return {"error": "Nothing was started: what this plan uses changed after it "
-                                 "was made.",
-                        "recovery": " ".join(stale) + " Update the plan to use what is saved "
-                                                      "now.",
-                        "kind": "snapshot_stale", "changed": stale}
-            infeasible = [x["message"] for x in checked.get("problems") or ()
-                          if x.get("code") == "criteria_infeasible"]
-            if infeasible:
-                # Before any work: an acceptance criterion this plan cannot show
-                # met would only be found unmeetable at the end.
-                return {"error": "Nothing was started: this plan cannot show every acceptance "
-                                 "criterion met. " + " ".join(m.rstrip(".") + "." for m in infeasible),
-                        "recovery": "Ask the Task Planner to change what shows those criteria "
-                                    "met, or choose a plan that can produce it.",
-                        "kind": "criteria_infeasible", "problems": infeasible}
-            if not checked["ok"]:
-                raise ValueError("the workflow definition cannot run: " + "; ".join(
-                    f"{p['path']}: {p['message']}" for p in checked["problems"]))
-            argv += ["--workflow-json", json.dumps(checked["definition"])]
-            if reviewed_sha256:
-                # The run refuses, too, a definition with any other digest.
-                argv += ["--reviewed-workflow-sha256", reviewed_sha256]
-            # The run's request limit (harness.subscription.request_budget): its
-            # default unless the person changed it; above the default only with
-            # "Approve the larger budget", which the run records.
-            limit_args = _request_limit_args(request_limit, approve_larger_budget,
-                                             checked.get("request_limit") or None)
-            if isinstance(limit_args, dict):
-                return limit_args
-            asked = checked.get("request_limit") or {}
-            if not limit_args and isinstance(asked, dict) and asked.get("asked") \
-                    and isinstance(asked.get("limit"), int):
-                # A ceiling the person asked for: the run is given it, never more than its
-                # own default (plan_view.requests_for).
-                limit_args = ["--request-limit", str(asked["limit"])]
-            argv += limit_args
-        # Last, after `--`: an objective that starts with "--" is text, not a flag.
-        if objective:
-            argv += ["--", objective]
-        # Same rule as every other spawn: nothing inherits a raw environment
-        # (subprocess_env), and the run's artifacts are the record (stdout to
-        # nowhere). Its stderr goes to a file beside its control record, for a
-        # run that exits before writing its record (``spawn_run``).
-        proc, tail = self._spawn_controlled(run_id, argv, "run")
-        started = {"run_id": run_id, "pid": proc.pid, "base": base}
-        if workflow is not None and conv is not None:
-            # What the Proposed plan said when it was started, kept on the conversation
-            # (harness.ui.plan_view.started_record): the card gives way to this record.
-            started["plan_record"] = self._record_started_plan(
-                conv.session_id, run_id, checked, limit_args)
-        with self._lock:
-            self.started[run_id] = StartedRun(run_id=run_id, process=proc, stderr=tail)
-            if request_id:
-                self._requests[("run", request_id)] = started
-        self.wake_context()
-        return started
-
-    # Builds the parameters of a workflow made agent by agent that the Task Planner proposed
-    # (recommendation "composed", harness.agents.spec.composed_of): Haskap's own by its id from
-    # this build (harness.workflow.builtin_workflows; never the proposal's copy), refused while
-    # this computer lacks what it needs; the planner's own steps as proposed. Either is
-    # validated whole (custom_workflows.validate, with this computer's programs) and built by
-    # custom_workflows.to_parameters, exactly as a saved workflow of the same steps; Haskap's
-    # own carries its id and name from this build (parameters.custom_workflow, "builtin").
-    # Returns: (parameters, "") or (None, why it cannot be used, in one or two sentences).
-    def _composed_parameters(self, comp: dict, cfg) -> tuple[dict | None, str]:
-        from harness.runtime import exec_hosts
-        from harness.workflow import builtin_workflows as bw
-        from harness.workflow import custom_workflows as cw
-
-        wid = str(comp.get("id") or "")
-        if wid:
-            w = bw.get(wid)
-            if w is None:
-                return None, f"Haskap has no workflow {wid}."
-            av = bw.availability(wid)
-            if not av["ok"]:
-                return None, f"{w['name']} cannot run on this computer. {av['why']}"
-            body = dict(w["body"])
-        else:
-            from harness.agents.spec import PROPOSED_STEPS
-
-            body = {"name": PROPOSED_STEPS, "description": "",
-                    "stages": [dict(s) for s in comp.get("stages") or [] if isinstance(s, dict)],
-                    "connections": [], "settings": {"web_research": "default",
-                                                    "project_context": "default",
-                                                    "approval": "required"}}
-        try:
-            got = cw.validate(body, config=cfg, config_path=self.config_path, for_run=True,
-                              capabilities=exec_hosts.local_capabilities())
-        except Exception as exc:  # noqa: BLE001 - said, never run unchecked
-            return None, f"The proposed workflow could not be checked: {exc}"
-        blocking = [p for p in got.get("problems") or ()
-                    if p.get("blocks") == "save" or p.get("field") == "hosts"]
-        if blocking:
-            return None, "The proposed workflow cannot run: " + " ".join(
-                str(p.get("message") or "").rstrip(".") + "." for p in blocking[:4])
-        try:
-            return cw.to_parameters(body, cfg, checked=True, builtin=wid), ""
-        except cw.CustomWorkflowError as exc:
-            return None, str(exc)
-
-    # Keeps on conversation sid what the plan started as run run_id said (plan_view
-    # started_record; Session.started_plans), under _conv_lock.
-    # Returns: The record; None when the conversation cannot be read or written (the run
-    #   has started all the same).
-    def _record_started_plan(self, sid: str, run_id: str, checked: dict,
-                             limit_args: list) -> dict | None:
-        from harness.decide import spec_session
-        from harness.ui import plan_view
-
-        limit = None
-        if "--request-limit" in limit_args:
-            try:
-                limit = int(limit_args[limit_args.index("--request-limit") + 1])
-            except (ValueError, IndexError):
-                limit = None
-        try:
-            with self._conv_lock:
-                s = spec_session.load(self.tickets_root, sid)
-                named = ((s.recommendation or {}).get("composed") or {}).get("name") or ""
-                rec = plan_view.started_record(run_id, checked, limit, name=str(named))
-                if s.ticket_path:
-                    # The task version it started (its ticket file), so a later version made
-                    # by Change task shows its own plan card.
-                    rec["ticket"] = Path(s.ticket_path).name
-                s.started_plans = [*s.started_plans, rec][-20:]
-                spec_session.save(s, self.tickets_root)
-        except (spec_session.SessionError, OSError) as exc:
-            print(f"keeping the started plan failed: {type(exc).__name__}", file=sys.stderr)
-            return None
-        return rec
-
-    # Returns a "task_superseded" refusal when ticket_path is not the conversation's current
-    # task (replaced by "Change task", or being revised now), else None.
-    def _superseded(self, conv, ticket_path: str) -> dict | None:
-        want = (self.tickets_root / Path(ticket_path).name).resolve()
-        current = Path(conv.ticket_path).resolve() if conv.ticket_path else None
-        if current == want:
-            return None
-        earlier = next((v for v in conv.ticket_versions
-                        if Path(v.get("path", "")).resolve() == want), None)
-        if earlier is None:
-            return None
-        if earlier.get("withdrawn") == "message_edited":
-            return {"error": "This task was written from a message you edited since, so it "
-                             "was withdrawn.",
-                    "recovery": "Open the conversation and use the task written from your "
-                                "edited message.",
-                    "kind": "task_superseded", "session_id": conv.session_id}
-        return {"error": f"This is version {earlier.get('version', '?')} of the task, which "
-                         "you changed since"
-                         + ("" if current else "; the Task Planner is revising it now") + ".",
-                "recovery": "Open the conversation's current task and start from there.",
-                "kind": "task_superseded", "session_id": conv.session_id}
 
     # Says what a path is and whether a run could be pointed at it, with the same git checks
     # preflight runs (repo_target.check without probing the runner: probing executes the
@@ -8474,44 +7502,6 @@ def _spec_run_ending(run_dir: Path) -> dict | None:
 
 
 _PROVIDER_NAME = {"anthropic": "Anthropic", "openai": "OpenAI", "glm": "Z.ai (GLM)", "zai": "Z.ai (GLM)", "kimi": "Kimi", "moonshot": "Kimi"}
-
-
-# Returns the run's "--request-limit N" (with "--approve-larger-budget" when approved
-# and above the default) for the limit a start page sent, [] for none, or the refusal to
-# answer with: a number from 1 to MAX_REQUEST_LIMIT, at most the run ceiling, and above
-# the limit given without asking only with "Approve the larger budget" (the run checks
-# the same and records it).
-# Inputs: default is request_budget.for_new_run's dict (or just the default limit).
-def _request_limit_args(value, approved: bool, default) -> list[str] | dict:
-    if value in (None, "", 0):
-        return []
-    from harness.cli import MAX_REQUEST_LIMIT
-
-    info = default if isinstance(default, dict) else {"limit": default}
-    base = info.get("limit") if isinstance(info.get("limit"), int) else None
-    ask = info.get("approve_above") if isinstance(info.get("approve_above"), int) else base
-    top = info.get("ceiling") if isinstance(info.get("ceiling"), int) else MAX_REQUEST_LIMIT
-    try:
-        lim = int(value)
-    except (TypeError, ValueError):
-        lim = -1
-    if not 1 <= lim <= MAX_REQUEST_LIMIT:
-        return {"error": f"the request limit must be between 1 and {MAX_REQUEST_LIMIT}",
-                "kind": "input"}
-    if lim > top:
-        return {"error": f"A request limit of {lim} is above the most a run can be given "
-                         f"({top}), so nothing was started.",
-                "recovery": "Lower the limit, or raise Model requests per run in Settings → "
-                            "Execution first.",
-                "kind": "input", "ceiling": top}
-    if ask is not None and lim > ask and not approved:
-        return {"error": f"A request limit of {lim} is more than this run is given without "
-                         f"your approval ({ask}; its default is {base}), so nothing was started.",
-                "recovery": "Tick Approve the larger budget, or lower the limit.",
-                "kind": "larger_budget", "default": base, "approve_above": ask}
-    return ["--request-limit", str(lim)] + (["--approve-larger-budget"]
-                                            if approved and base is not None
-                                            and lim > base else [])
 
 
 # Returns the question a step of the run in run_dir asked the person (plan_view.step_question),
@@ -9476,50 +8466,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
             return self._json(200, app_install.snapshot())
 
-        if path == "/api/setup":
-            # Returns the first value of a query parameter, or default.
-            def one(name, default=""):
-                return (query.get(name) or [default])[0]
-            try:
-                n = int(one("builders", "0")) or None
-                option = int(one("option", "-1"))
-                option = option if option >= 0 else None
-            except ValueError:
-                n = None
-                option = None
-            # Who leads, as "builder:lead-builder,research:lead-researcher"; absent
-            # means the Task Planner's proposal (or none), present (even empty)
-            # means exactly this.
-            variants = None
-            raw = parse_qs(url.query, keep_blank_values=True).get("variants")
-            if raw is not None:
-                variants = {k.strip(): v.strip() for k, _, v in
-                            (x.partition(":") for x in raw[0].split(",")) if k.strip() and v.strip()}
-            # The workflows, in order, as "prepare,implement,..."; absent
-            # means the Task Planner's proposal (or the default stack).
-            raw_stack = parse_qs(url.query, keep_blank_values=True).get("stack")
-            return self._json(200, self.state.setup(
-                one("session"), n, variants=variants, continuation=one("continuation"),
-                stack=[x.strip() for x in raw_stack[0].split(",") if x.strip()]
-                if raw_stack is not None else None,
-                custom_workflow=one("custom_workflow"), option=option))
-
-        if path == "/api/teams":
-            from harness.runtime import saved_teams
-            return self._json(200, {"teams": saved_teams.list_teams()})
-
         if path == "/api/compute":
             return self._json(200, self.state.compute_answer())
 
         if path == "/api/access":
             return self._json(200, self.state.access(local=self._is_local(),
                                                      current=self._session_header()))
-
-        if path == "/api/team":
-            try:
-                return self._json(200, self.state.team((query.get("mode") or [""])[0]))
-            except (OSError, ValueError) as exc:
-                return self._json(400, {"error": f"cannot load the team: {exc}"})
 
         if path.startswith(("/api/run/", "/api/session/")) and path.endswith(("/report", "/troubleshooting")):
             # Troubleshooting: the readable summary the page shows
@@ -10130,73 +9082,6 @@ class Handler(BaseHTTPRequestHandler):
                                           str(body.get("test_command") or ""))
             return self._json(200 if found["ok"] else 400, found)
 
-        if path == "/api/run":
-            objective = str(body.get("objective") or "").strip()
-            ticket_path = str(body.get("ticket_path") or "").strip()
-            if not objective and not ticket_path:
-                return self._json(
-                    400, {"error": "an objective or a ticket path is required"})
-            mode = str(body.get("mode") or "").strip()
-            if not isinstance(body.get("workflow"), dict):
-                # A run from the page is the team its setup page showed and the
-                # person approved: with none, nothing would say which models run
-                # or whether spending was approved.
-                return self._json(400, {"error": "cannot start: a run needs a team; "
-                                                 "choose one on the setup page"})
-            try:
-                return self._json(200, self.state.start_run(
-                    objective=objective, ticket_path=ticket_path,
-                    human_approved=bool(body.get("human_approved")),
-                    mode=mode,
-                    requirement_changes=tuple(str(i) for i in
-                                              body.get("requirement_changes") or ()),
-                    ticket_sha256=str(body.get("ticket_sha256") or ""),
-                    workflow=body.get("workflow") if "workflow" in body else None,
-                    request_id=str(body.get("request_id") or ""),
-                    unchecked_base=str(body.get("unchecked_base") or ""),
-                    approved_ticket_sha256=str(body.get("approved_ticket_sha256") or ""),
-                    reviewed_sha256=str(body.get("reviewed_sha256") or ""),
-                    request_limit=body.get("request_limit"),
-                    approve_larger_budget=body.get("approve_larger_budget") is True))
-            except (OSError, ValueError) as exc:
-                return self._json(400, {"error": f"cannot start: {exc}"})
-
-        if path in ("/api/teams/save", "/api/teams/forget"):
-            from harness.runtime import saved_teams
-            from harness.workflow import v4
-
-            if path.endswith("/forget"):
-                return self._json(200, {"ok": saved_teams.forget(str(body.get("id") or ""))})
-            # Saved only as the server resolves it: a team that does not
-            # validate and compile (no definition) is refused with its
-            # problems, never stored to fail later. A team of agents that
-            # validates is stored even when it cannot start now (a
-            # connection, the allowance: v4.availability_problems): using it
-            # checks it again against the connections then.
-            mode = str(body.get("mode") or "")
-            version = body.get("version") if isinstance(body.get("version"), int) else None
-            checked = self.state.workflow_check(None, mode, parameters=body.get("parameters"),
-                                                version=version)
-            if not checked["ok"] and not (version == v4.VERSION and checked.get("definition")):
-                return self._json(200, {"ok": False, "problems": checked["problems"]})
-            # An approval to spend belongs to one run: a saved team never
-            # carries it (nor, for a team of agents, a model nobody chose for it:
-            # its agents are the chains this page showed).
-            kept = {**checked["definition"]["parameters"], "allowance_approved": False} \
-                if "allowance_approved" in checked["definition"]["parameters"] \
-                else checked["definition"]["parameters"]
-            # Nor this run's search permissions: an override of a profile's
-            # Off is for one run, and the next run's are worked out again.
-            kept = {k: v for k, v in kept.items() if k not in ("search_overrides",
-                                                               "search_policy")}
-            try:
-                team = saved_teams.save(str(body.get("name") or ""),
-                                        checked["definition"]["mode"], kept)
-            except ValueError as exc:
-                return self._json(200, {"ok": False, "problems": [{"path": "name",
-                                                                   "message": str(exc)}]})
-            return self._json(200, {"ok": True, "team": team})
-
         if path == "/api/request-settings":
             # Saves the ceiling only; it approves no run's larger budget.
             from harness.runtime import request_settings
@@ -10497,22 +9382,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(*self.state.revision_action(
                 run_id, body if isinstance(body, dict) else {}))
 
-        if path.startswith("/api/run/") and path.endswith("/newer-base"):
-            # Start again from the original's newer commit: previewed, then
-            # started as a new run on exactly what was approved.
-            run_id = path[len("/api/run/"):-len("/newer-base")]
-            return self._json(200, self.state.newer_base_action(run_id, body))
-
         if path.startswith("/api/run/") and path.endswith("/working-copy"):
             # Locate a paused run's moved working copy, or restore its verified
             # snapshot into a new folder (harness.ui.working_copy).
             run_id = path[len("/api/run/"):-len("/working-copy")]
             return self._json(200, working_copy.action(self.state.config, self.state.runs_root,
                                                        run_id, body))
-
-        if path == "/api/run-suggestions":
-            # "Suggested for this task" on the setup page: run-only, writes nothing.
-            return self._json(*self.state.run_suggestions(body))
 
         if path in ("/api/profile-defaults/apply", "/api/profile-defaults/restore"):
             # Apply recommended setup / Restore previous profiles
@@ -10530,36 +9405,6 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/catalog/refresh":
             # Refresh availability: model lists and compatibility, no inference.
             return self._json(*self.state.catalog_refresh(body))
-
-        if path in ("/api/stack/check", "/api/plan/graph"):
-            # A stack checked, or a plan drawn: computed only, nothing sent to a
-            # provider and nothing written (harness.ui.plan_preview).
-            from harness.ui import plan_preview
-
-            if path == "/api/stack/check":
-                return self._json(*plan_preview.stack_check(body))
-            if isinstance(body, dict) and body.get("review") is True:
-                # The setup page's "View graph": the run Start would start,
-                # checked as Start checks it (harness.ui.review_graph).
-                from harness.ui import review_graph
-
-                return self._json(*review_graph.answer(self.state, body))
-            try:
-                cfg = self.state._workflow_config(str(body.get("mode") or "")
-                                                  if isinstance(body, dict) else "")
-            except (OSError, ValueError) as exc:
-                return self._json(400, {"error": f"cannot load the configuration: {exc}"})
-            return self._json(*plan_preview.plan_graph(body, cfg, self.state.config_path))
-
-        if path == "/api/workflow/check":
-            try:
-                return self._json(200, self.state.workflow_check(
-                    body.get("definition"), str(body.get("mode") or ""),
-                    parameters=body.get("parameters") if "parameters" in body else None,
-                    version=body.get("version") if isinstance(body.get("version"), int) else None,
-                    session_id=str(body.get("session") or "")))
-            except (OSError, ValueError) as exc:
-                return self._json(400, {"error": f"cannot check: {exc}"})
 
         if path.startswith("/api/run/") and ("/checkpoint/" in path):
             # Approving more for a paused run, or ending it and keeping the
@@ -10680,8 +9525,7 @@ class Handler(BaseHTTPRequestHandler):
                 str(body.get("objective") or "").strip(), str(body.get("mode") or "").strip(),
                 _request_id(body), **_attached(body), planner=planner,
                 project_id=str(body.get("project_id") or ""),
-                workflow=str(body.get("workflow") or ""),
-                designer=body.get("designer") if isinstance(body.get("designer"), dict) else None)
+                workflow=str(body.get("workflow") or ""))
             return self._json(code, opened)
 
         if path.startswith("/api/project/") and path.endswith("/knowledge"):
@@ -10703,12 +9547,6 @@ class Handler(BaseHTTPRequestHandler):
             sid = path[len("/api/session/"):-len("/turn")]
             return self._json(*self.state.answer(
                 sid, str(body.get("text") or "").strip(), _request_id(body), **_attached(body)))
-
-        if path.startswith("/api/session/") and path.endswith("/designer"):
-            # Approve on a proposal Designer made and Haskap's check passed
-            # (harness.workflow.designer.approve).
-            sid = path[len("/api/session/"):-len("/designer")]
-            return self._json(*self.state.designer_action(sid, body))
 
         if path.startswith("/api/session/") and path.endswith("/clarification"):
             sid = path[len("/api/session/"):-len("/clarification")]
@@ -11109,16 +9947,6 @@ def _ticket_text(tickets_root, ticket_path: str) -> str | None:
         return (Path(tickets_root) / Path(ticket_path).name).read_text(encoding="utf-8")[:20000]
     except (OSError, UnicodeDecodeError):
         return None
-
-
-# Tells whether a posted team carries the person's approval to spend: allowance_approved
-# set and an allowance above $0 as execution reads it (chain.approved_allowance).
-def _approves_spending(workflow: dict) -> bool:
-    from harness.agents import chain
-
-    params = workflow.get("parameters") if isinstance(workflow, dict) else None
-    return isinstance(params, dict) and params.get("allowance_approved") not in (None, False) \
-        and chain.approved_allowance(params) > 0
 
 
 # Returns the attachment ids and acknowledged partial reads a request names: strings

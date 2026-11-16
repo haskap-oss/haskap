@@ -494,18 +494,3 @@ def test_one_approval_covers_one_call_a_further_expansion_pauses_again(tmp_path,
     assert [t["text"][:6] for t in c["sent"]] == ["Decide"], "only the approved call was sent"
     assert [p["role"] for p in plan_calls(c) if p["outcome"] == "ok"] == ["synthesizer"]
 
-
-# Checks the page server's request limit arguments with and without approval and for an
-# out-of-range value.
-def test_the_server_starts_a_larger_limit_only_with_the_approval():
-    from harness.ui.server import _request_limit_args
-
-    assert _request_limit_args(None, False, 500) == []
-    assert _request_limit_args(300, False, 500) == ["--request-limit", "300"]
-    refused = _request_limit_args(800, False, 500)
-    assert isinstance(refused, dict) and refused["kind"] == "larger_budget"
-    assert "more than this run is given without your approval (500" in refused["error"]
-    assert _request_limit_args(800, True, 500) == ["--request-limit", "800",
-                                                   "--approve-larger-budget"]
-    assert _request_limit_args(0, True, 500) == []
-    assert _request_limit_args(20000, True, 500)["kind"] == "input"

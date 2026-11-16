@@ -20,14 +20,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 from pathlib import Path
 
 import pytest
 
-from tests.planning.test_specialists import _need_browser, _ready_task, _run
+from tests.planning.test_specialists import _need_browser
 from tests.support.claude_fixture import toolchains_root
 
 # A web feature checked in a browser.
@@ -105,81 +104,10 @@ def _not_publishable(st, run_dir: Path) -> str:
 
 # ------------------------------------------------------------------ the supported path
 
-# The launch is resolved from the project (npm ci, npm run build, npm run start on the
-# pinned Node), round 1 fails its browser check as an application fault, the repair
-# passes on a new revision, and the run is approvable.
-@pytest.mark.browser
-def test_the_node_application_is_prepared_built_checked_repaired_and_rechecked(node_ui):
-    st = node_ui["state"]
-    assert "app" not in st.setup("", stack=WEB)["parameters"]
-    ticket = _ready_task(st, TASK)
-    run_dir, events = _run(st, ticket, WEB)
-    launch = _of(events, "app_launch")[0]
-    assert (launch["status"], launch["resolved_from"]) == ("resolved", "project")
-    [svc] = launch["services"]
-    assert (svc["runtime"], svc["argv"], svc["prepare"], svc["build"]) == (
-        "node", ["npm", "run", "start"], ["npm", "ci"], ["npm", "run", "build"])
-    assert launch["environment"]["node"]["pinned"]
-    assert [e["ready"] for e in _of(events, "app_readiness")] == [True, True]
-    builds = _of(events, "build")
-    assert builds[0]["tests_passed"], "the change's own node --test suite passed"
-    first, second = _of(events, "specialist_checked")[:2]
-
-    assert first["round"] == 1 and first["outcome"] == "failed" and first["reproduced"]
-    assert first["blocking"] and first["classification"] == "application"
-    assert first["assertions"][0]["expected"] == "1" and first["assertions"][0]["actual"] == "0"
-    art = run_dir / first["artifacts"]
-    prep, build, start = json.loads((art / "session.json").read_text())["phases"][:3]
-    assert prep["phase"] == "prepare" and prep["exit_code"] == 0
-    from harness.runtime import toolchains
-
-    node = toolchains.declared()["node"]                    # the pin is the expectation
-    assert prep["toolchain"]["node"] == node["version"] and prep["toolchain"]["npm"] == node["npm"]
-    assert prep["lockfile"]["file"] == "package-lock.json" and len(prep["lockfile"]["sha256"]) == 64
-    assert prep["network"] == "registry"
-    assert build["exit_code"] == 0 and start["ready"]
-    assert "esbuild 0.28.2 wrote dist/app.js" in (art / "build-web.log").read_text()
-    reg = json.loads((art / "registry.json").read_text())
-    assert reg["requests"] >= 2 and not reg["refused"] and not reg["missing"]
-
-    assert second["round"] == 2 and second["outcome"] == "passed" and not second["blocking"]
-    assert second["revision"] != first["revision"], "the repair is checked again"
-    [gate] = _of(events, "gate")
-    [browser] = [f for f in gate["findings"] if f["check"] == "required_check:browser_acceptance"]
-    assert browser["passed"]
-    assert _of(events, "ticket_outcome")[0]["status"] == "awaiting_approval"
-    assert st.run_diff(run_dir).get("error") is None, "the one approvable ending"
 
 
 # ------------------------------------------------------------------ the failures
 
-# A change whose dependency cannot be installed fails as a launch fault with evidence
-# from the base, the coordinator's selections are refused as not eligible, and the run
-# escalates without a gate and cannot be published.
-@pytest.mark.browser
-def test_a_dependency_the_change_adds_and_cannot_install_keeps_it_from_approval(node_ui):
-    st = node_ui["state"]
-    _switch(node_ui, "change", "unavailable-dependency")
-    _switch(node_ui, "select-anyway")
-    run_dir, events = _run(st, _ready_task(st, TASK), WEB)
-    first = _of(events, "specialist_checked")[0]
-    assert first["classification"] == "launch" and first["outcome"] == "failed"
-    assert first["blocking"]
-    assert any("lockfile does not pin: left-pad@1.3.0" in e for e in first["evidence"])
-    assert any("on the base revision the same launch became ready" in e
-               for e in first["evidence"])
-    statuses = [s for e in _of(events, "candidate_statuses") for s in e["statuses"]]
-    assert [s["state"] for s in statuses] == ["failed_check", "failed_check"]
-    assert statuses[0]["reasons"][0].startswith("browser acceptance: The application did not "
-                                                "become ready")
-    assert "left-pad@1.3.0" in statuses[0]["reasons"][0], "the builder is told what it needed"
-    assert not any(v["verdict"] == "block" for v in _of(events, "verdict")), "no reviewer block"
-    # The coordinator selected it each round; the selection rules refused.
-    refused = _of(events, "selection_refused")
-    assert len(refused) == 2 and {e["reason"] for e in refused} == {"not_eligible"}
-    assert not _of(events, "gate") and not _of(events, "candidate_selected")
-    assert _of(events, "ticket_outcome")[0]["status"] == "escalated_round_cap"
-    assert "not approvable" in _not_publishable(st, run_dir)
 
 
 # ------------------------------------------------------------------ the live check's guards

@@ -313,61 +313,6 @@ def test_the_planner_is_sent_the_picture_and_the_builder_gets_text(tmp_path):
     assert reader.live_view(run)["state"] == "completed"
 
 
-# The Design a CAD part lane on the walkthrough's own scripted harness (its CAD answers scripted,
-# tests/support/cad_standin.py) and the real CAD tools: the conversation proposes Design a CAD part, its
-# run reaches approval through Haskap's CAD check (passed, bound to the candidate) and the CAD
-# Reviewer's 3D tool (its capture kept), the Model view offers the exports, and the manifest says
-# what was real and what simulated.
-@pytest.mark.slow
-def test_the_cad_lane_runs_the_real_cad_integration_on_simulated_answers(demo, tmp_path,
-                                                                         monkeypatch):
-    from harness.cad import check
-    from harness.github import auth
-    from harness.github import client as gh_client
-    from harness.ui import cad_model
-    from tests.journeys.test_cad_journeys import _stop
-    from tests.support import cad_world
-
-    root = cad_world.runtime_root()
-    if root is None:
-        if cad_world.REQUIRED:
-            pytest.fail(f"HASKAP_CAD_TESTS={cad_world.REQUIRED}: the CAD tools are not installed")
-        pytest.skip("the CAD tools are not installed (./setup.sh)")
-    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(root))
-    for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "ANTHROPIC_API_KEY",
-                 "OPENAI_API_KEY", "OPENHANDS_SUPPRESS_BANNER", "HASKAP_JOURNEY_BARE",
-                 "HASKAP_PROVIDER_ENDPOINTS", "HASKAP_SCRIPTED_TOKENS"):
-        monkeypatch.setenv(name, os.environ.get(name, ""))
-    # start_ui puts the stand-in GitHub transport in place; it is put back afterwards.
-    monkeypatch.setattr(gh_client, "urllib_transport", gh_client.urllib_transport)
-    switches = standin.switches_dir("cad-lane", tmp_path.name)
-    ui = {**standin.start_ui(tmp_path, switches, scenario="walkthrough"), "tmp": tmp_path}
-    try:
-        state = ui["state"]
-        auth.save_token(standin.TOKEN)
-        assert state.github_select(standin.FULL)["ok"]
-        manifest = demo.Manifest(tmp_path / "demo-lanes.json")
-        made = demo._cad_lane(state, manifest)
-    finally:
-        _stop(ui)
-    assert manifest.skipped == {}, manifest.skipped
-    lane = manifest.lanes["cad_design"]
-    assert lane["kind"] == demo.REAL and "SIMULATED: every model answer" in lane["note"], lane
-    assert "simulated by scripted stand-ins" in lane["runtime"], lane
-    run_dir = state.runs_root / made["cad_design"]
-    assert reader.live_view(run_dir)["state"] in ("completed", "awaiting_approval")
-    assert [e["status"] for e in _events(run_dir, "ticket_outcome")] == ["awaiting_approval"]
-    [found] = cad_model.records(run_dir)[0]
-    cand = found["record"]["candidate"]
-    rec = check.bound(run_dir, cand["commit"])
-    assert rec is not None and rec["state"] == "passed", rec and rec["checks"]
-    view = cad_model.view(run_dir, cand["id"], cand["commit"])
-    assert view["state"] == "current", view
-    assert {d["name"] for d in view["model"]["downloads"]} >= {"assembly.step", "assembly.json"}
-    assert view["captures"], view
-    assert all(c["candidate"] for c in view["captures"])
-
-
 # Without the CAD tools the lane is left out with the product's own repair sentence, and nothing
 # is started.
 def test_the_cad_lane_is_skipped_with_the_repair_sentence_without_the_cad_tools(demo, tmp_path,

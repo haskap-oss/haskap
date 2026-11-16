@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -104,49 +103,6 @@ def _steps(spec: dict) -> list[str]:
     return sorted(declared, key=place)
 
 
-# Every built-in workflow's own graph is its workflow view: Uses first, Produces last, its own
-# steps in order between them, no ending, verdict or "else", and every card joined.
-@pytest.mark.parametrize("wid", sorted(_builtin()))
-def test_every_built_in_workflow_draws_its_workflow_view(wid):
-    body = _builtin()[wid]
-    g = _graph(body)
-    rows = [r["id"] for r in g["rows"]]
-    assert rows[0] == "row:in" and rows[-1] == "row:out", rows
-    assert [r["label"] for r in g["rows"]][::len(rows) - 1] == ["Uses", "Produces"]
-    assert not [r for r in g["rows"] if r.get("machine") or r.get("side_of")], g["rows"]
-    kinds = {n["kind"] for n in g["nodes"]}
-    assert "outcome" not in kinds, wid
-    labels = {n["label"] for n in g["nodes"]}
-    assert not labels & {"Verdict", "Completed", "Blocked", "Target not met", "Steps end"}, labels
-    assert not [e for e in g["edges"] if "else" in str(e.get("label") or "").split()], g["edges"]
-    # Haskap's frame is around it, not in it.
-    assert not [n["id"] for n in g["nodes"] if n.get("step") in ("ticket", "gate", "approve", "report",
-                                                                    "read")], wid
-    assert any(n["id"].startswith("io:in:") for n in g["nodes"] if n["row"] == "row:in")
-    assert any(n["id"].startswith("io:out:") for n in g["nodes"] if n["row"] == "row:out")
-    assert not _alone(g), _alone(g)
-    assert (g.get("blueprint") or {}).get("purpose") and (g.get("stack") or {}).get("gates"), wid
-    spec, bid = _loop_of(body)
-    if spec is None:
-        return
-    # A loop workflow: one stage per step, in order, each with its card.
-    assert g["view"] == "workflow"
-    want = [f"row:{bid}:{s}" for s in _steps(spec)]
-    got = [r for r in rows if r in want]
-    assert got == want, (got, want)
-    drawn = {n["id"] for n in g["nodes"]}
-    assert all(f"state:{bid}:{s}" in drawn or any(x.startswith(f"state:{bid}:") and n_row == f"row:{bid}:{s}"
-                                                  for x, n_row in ((n["id"], n["row"]) for n in g["nodes"]))
-               for s in _steps(spec)), wid
-    # The rounds a revision repeats: a box with its bound, around the steps it goes back over.
-    for e in g["edges"]:
-        if e["kind"] == "revision" and e["from"].startswith("state:"):
-            box = [lp for lp in g["loops"] if _row(g, e["to"]) in lp["rows"]]
-            assert box and box[0]["label"].startswith("Up to "), (e, g["loops"])
-            assert _row(g, e["from"]) in box[0]["rows"], (e, box)
-            assert ": back to " in e["label"], e
-
-
 # Returns: the row of card nid in g.
 def _row(g: dict, nid: str) -> str:
     return next(n["row"] for n in g["nodes"] if n["id"] == nid)
@@ -164,58 +120,6 @@ def _loop_of(body: dict):
         return (b.loop.model_dump(mode="json", by_alias=True), b.id) if b.loop is not None else (None, "")
     rec = cw.parse(body["custom_workflow"])[0]
     return composed.machine(cw.compile_steps(rec)), composed.COMPONENT
-
-
-# Design a CAD part alone: its two agent steps and Haskap's CAD check between them, in one box of three
-# rounds; the review's and the CAD check's revisions back to the build in plain words; the
-# Candidate it produces; Haskap's frame said in "Haskap around it".
-def test_cad_design_reads_as_its_steps_with_their_revisions():
-    from harness.workflow import builtin_workflows as bw
-
-    g = _graph({"custom_workflow": dict(bw.get("cad-design")["body"])})
-    by = {n["id"]: n for n in g["nodes"]}
-    s1, cad, s2 = (by[f"state:agent-steps:{x}"] for x in ("s1", "s1-cad", "s2"))
-    assert (s1["label"], s1["sub"], s1["kind"]) == ("CAD Builder", "Builds and commits", "agent")
-    assert (s2["label"], s2["sub"]) == ("CAD Reviewer", "Reviews in 3D")
-    assert cad["kind"] == "check" and cad["haskap"], cad
-    assert [r["label"] for r in g["rows"]] == ["Uses", "Build the model", "Haskap checks",
-                                               "Review the model in 3D", "Produces"]
-    [box] = g["loops"]
-    assert box["label"] == "Up to 3 rounds" and len(box["rows"]) == 3, box
-    rev = {(e["from"], e["to"]): e["label"] for e in g["edges"] if e["kind"] == "revision"}
-    assert rev[(s2["id"], s1["id"])] == "Changes asked: back to Build the model, up to 2 times", rev
-    assert rev[(cad["id"], s1["id"])] == "CAD check failed: back to Build the model, up to 2 times", rev
-    assert rev[("io:in:revision", s1["id"])].endswith("back to Build the model"), rev
-    gates = [x["label"] for x in g["stack"]["gates"]]
-    assert gates[:4] == ["Task checked", "Tests on each candidate", "Independent reviews",
-                         "Dependency check"] and gates[-2:] == ["Final checks", "Your approval"], gates
-    assert g["blueprint"]["purpose"] == bw.get("cad-design")["body"]["description"], g["blueprint"]
-    assert [c["name"] for c in g["stack"]["components"]] == ["Design a CAD part"], g["stack"]["components"]
-
-
-# A plan with Design a CAD part (the Proposed plan's graph) draws Haskap's frame as cards around the
-# steps, as an Build plan does: the task check first, then the steps (the CAD Builder,
-# Haskap's CAD check and the CAD Reviewer), the final checks and your decision last. A CAD plan
-# has no code independent review, so there is no "Review" row.
-def test_a_cad_design_plan_draws_haskap_around_its_steps():
-    from harness.workflow import builtin_workflows as bw
-    from harness.workflow import custom_workflows as cw
-
-    config, _p = _config()
-    params = cw.to_parameters(cw.editable(dict(bw.get("cad-design")["body"])), config)
-    g = _graph({"parameters": params})
-    assert [r["label"] for r in g["rows"]] == ["Task", "Build the model", "Haskap checks",
-                                               "Review the model in 3D", "Final checks",
-                                               "Your decision"], g["rows"]
-    # The rounds are the steps; Haskap's final checks come after them, in its own row.
-    [box] = g["loops"]
-    assert box["rows"] == ["row:agent-steps:s1", "row:agent-steps:s1-cad", "row:agent-steps:s2"], box
-    # A CAD plan has no code independent review, so there is no services row.
-    assert not any(r["id"] == "row:services" for r in g["rows"]), g["rows"]
-    revs = [e for e in g["edges"] if e["kind"] == "revision"]
-    assert {e["to"] for e in revs} == {"state:agent-steps:s1"} and len(revs) == 3, revs
-    assert not _alone(g) and g["view"] == "workflow" and not g.get("groups"), _alone(g)
-    assert not [n for n in g["nodes"] if n["kind"] == "outcome"]
 
 
 # ------------------------------------------------------------------ a run
@@ -449,66 +353,6 @@ def _view(page, wid: str) -> dict:
     return got
 
 
-# Each built-in workflow's "View graph" draws its workflow view with Build's chrome
-# (Uses, the steps, Produces; the "What it does · Haskap around it" disclosure; Fit, Export PNG
-# and Full screen) and at most two crossing lines, on a desktop and a phone.
-@pytest.mark.parametrize("size", [pytest.param(s, marks=browser) for s in SIZES])
-def test_every_view_graph_is_the_workflow_view_with_few_crossings(served, tmp_path, size):  # noqa: F811
-    page = _workflows(served, tmp_path, size)
-    seen = {}
-    try:
-        ids = page.js("return [...document.querySelectorAll('button[id^=graph-]')].map(b => b.id.slice(6))")
-        for wid in ids:
-            seen[wid] = _view(page, wid)
-            if size == "desktop" or wid in ("implement", "browser-validation", "cad-design",
-                                            "diagnose-repair", "computational-research",
-                                            "security-testing"):
-                _shot(page, f"view-graph-{wid}-{size}-STAND-IN.png")
-                page.js("document.querySelector('#plan-graph-host [id$=graph-fit]').click(); await new Promise(r => setTimeout(r, 500)); return 1")
-                _shot(page, f"view-graph-{wid}-{size}-fit-STAND-IN.png")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    assert set(_builtin()) <= set(seen), set(_builtin()) - set(seen)
-    for wid, got in seen.items():
-        # (A workflow that is not a loop is drawn as it always was: Review independently's three
-        # inputs fan in to its two reviewers side by side.)
-        if _loop_of(_builtin()[wid])[0] is not None:
-            assert len(got["crossings"]) <= 2, (wid, got["crossings"])
-        if size == "desktop":
-            assert got["rows"][0] == "Uses" and got["rows"][-1] == "Produces", (wid, got["rows"])
-        assert got["disclosure"].startswith("What it does · Haskap around it"), (wid, got["disclosure"])
-        assert not [c for c in got["cards"] if c.endswith((":done", ":blocked", ":final", ":unmet",
-                                                             ":unverified", ":exhausted"))], (wid, got["cards"])
-
-
-# Each helper option is said plainly and whole on its workflow's graph: the role's card says
-# the lead it runs as when the option is on (words past the card's line go on to its last
-# line, never cut), and the helper group names the option (its role's name giving way first
-# in a narrow group), never "required" (it is an option).
-@pytest.mark.parametrize("size", [pytest.param(s, marks=browser) for s in SIZES])
-def test_the_use_helpers_option_is_said_whole_on_its_workflow_graph(served, tmp_path, size):  # noqa: F811
-    page = _workflows(served, tmp_path, size)
-    got = {}
-    try:
-        for wid, card in (("prepare", "agent:research"), ("implement", "agent:builder-a")):
-            _view(page, wid)
-            got[wid] = page.js(f"""const host = {HOST}, n = host.querySelector('.g-node[data-node="{card}"]');
-                return {{lines: [...n.querySelectorAll('text.g-model')].map(t => t.textContent),
-                         heads: [...host.querySelectorAll('.g-chead')].map(t => t.textContent)}}""")
-            _shot(page, f"view-graph-{wid}-{size}-use-helpers-STAND-IN.png")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    for wid, lead, role, option in (("prepare", "Lead Researcher", "Research", "Use helpers"),
-                                    ("implement", "Lead Builder", "Builder", "As a team")):
-        words = " ".join(got[wid]["lines"])
-        assert f"{lead} when {option} is on" in words and "…" not in words, (wid, got[wid])
-        assert [h for h in got[wid]["heads"] if h in (f"{role}: 1 helper, with {option}",
-                                                      f"1 helper, with {option}")], (wid, got[wid])
-        assert not [h for h in got[wid]["heads"] if "required" in h], (wid, got[wid])
-
-
 # A workflow of the person's own agents (My workflows' "View graph") and a Designer proposal card
 # draw the same view: its steps (two at once, one on a condition) between Uses and Produces; the
 # card opens on its own steps.
@@ -524,34 +368,6 @@ MINE = {"name": "Change, review, notes",
                    {"type": "agent", "id": "s5", "agent": "research", "label": "List the risks", "do": "work",
                     "with": "s4"}],
         "connections": [], "settings": {"approval": "required"}}
-
-
-@pytest.mark.parametrize("size", [pytest.param(s, marks=browser) for s in SIZES])
-def test_my_workflow_and_a_proposal_card_draw_the_same_view(served, tmp_path, size):  # noqa: F811
-    from tests.ui.test_check_outcome_pages import CARD, _proposal_record
-
-    page = _workflows(served, tmp_path, size)
-    try:
-        page.js(f"openPlanGraph({{title: 'Change, review, notes', body: {{custom_workflow: {json.dumps(MINE)}}},"
-                " key: 'plan:custom:fix'}); await until(() => document.querySelector('#plan-graph-host .g-node[data-node]'), 30000);"
-                " await new Promise(r => setTimeout(r, 700)); return 1", timeout=60)
-        mine = {"cards": page.js(f"return [...{HOST}.querySelectorAll('.g-node[data-node]')].map(n => n.dataset.node)"),
-                "crossings": page.js(CROSSINGS % HOST)}
-        _shot(page, f"my-workflow-{size}-STAND-IN.png")
-        page.js("document.querySelector('#plan-graph-close').click(); return 1")
-        page.js(CARD % json.dumps(_proposal_record(4)))
-        card = page.js("""const host = document.querySelector('#fix-card .g-host');
-            return {fit: host.dataset.fit || '', cards: [...host.querySelectorAll('.g-node[data-node]')].map(n => n.dataset.node)}""")
-        card["crossings"] = page.js(CROSSINGS % "document.querySelector('#fix-card .g-host')")
-        _shot(page, f"designer-proposal-card-{size}-STAND-IN.png")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    assert {f"state:agent-steps:s{i}" for i in range(1, 6)} <= set(mine["cards"]), mine
-    assert "state:agent-steps:together-s4" not in mine["cards"] and len(mine["crossings"]) <= 2, mine
-    assert "step:approve" not in card["cards"] and len(card["crossings"]) <= 2, card
-    if size == "desktop":
-        assert card["fit"] == "work", card
 
 
 # A Design a CAD part run's Graph tab, at the final verdict and after it completed: the same view lit.

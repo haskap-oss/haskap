@@ -351,7 +351,6 @@ function customDeleteDialog(kind, id, name){
     close(); customAgentsData = null; if (typeof myWorkflowsData !== 'undefined') myWorkflowsData = null;
     customNote(name + ' deleted.');
     if (kind === 'agent') { myAgState.tab = 'mine'; if (view.kind === 'profiles' && !view.tab) render(); else open('profiles'); }
-    else { if (typeof myWfState !== 'undefined') myWfState.tab = 'mine'; open('workflows'); }
   };
   foot.append(cancel, del);
   setTimeout(() => cancel.focus(), 0);
@@ -431,8 +430,7 @@ async function customImportFile(file, trigger){
     const agent = done.agent || ((done.agents || [])[0] && typeof done.agents[0] === 'object' ? done.agents[0] : null);
     const aid = agent ? agent.id : typeof (done.agents || [])[0] === 'string' ? done.agents[0] : '';
     customNote(((done.workflow || agent || {}).name || 'The file') + ' imported.');
-    if (done.workflow) { if (typeof myWfState !== 'undefined') myWfState.tab = 'mine'; open('workflows', '', done.workflow.id); }
-    else if (aid) { myAgState.tab = 'mine'; open('profiles', '', aid); }
+    if (aid) { myAgState.tab = 'mine'; open('profiles', '', aid); }
   };
   foot.append(cancel, go);
   void trigger;

@@ -493,9 +493,11 @@ def test_a_session_does_not_make_a_cross_site_write_acceptable(locked):
     assert status == 403
 
 
-# The owner session never reaches a run the UI starts, in its argv or
-# environment.
-def test_the_session_never_reaches_a_child(locked, monkeypatch):
+# The owner session never reaches a run the UI starts (a host run, `harness host run`), in its
+# argv or environment.
+def test_the_session_never_reaches_a_child(locked, monkeypatch, tmp_path):
+    from harness.ui import host_runs
+
     session = _session(locked)
     seen = {}
 
@@ -506,9 +508,11 @@ def test_the_session_never_reaches_a_child(locked, monkeypatch):
         def poll(self):
             return None
 
-    locked["state"].spawn = lambda argv, **kw: seen.update(argv=argv, env=kw.get("env")) or P()
-    locked["state"].target_override = ROOT
-    locked["state"].start_run(objective="x")
+    monkeypatch.setattr(locked["state"], "host_runs_root", tmp_path / "host-runs", raising=False)
+    locked["state"].host_spawn = lambda argv, **kw: seen.update(argv=argv, env=kw.get("env")) or P()
+    status, _ = host_runs.launch(locked["state"], "host-1", {}, model="claude-code/m", usd=1.0,
+                                 goal="x", repo="")
+    assert status == 202 and seen["argv"]
     assert not any(session in a for a in seen["argv"])
     assert session not in json.dumps(seen["env"] or {})
 

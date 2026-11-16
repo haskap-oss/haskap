@@ -186,59 +186,6 @@ def test_the_new_turn_gets_the_earlier_context_and_not_the_replaced_text(state):
     assert s.edits[0]["objective"] == ""
 
 
-# The latest message already answered by the planner, with a question (the conversation stays
-# open) or with a ready task no run started from: the edit supersedes that answer (out of the
-# transcript, kept in the edit's record), withdraws the task (a run can no longer start from it),
-# and starts exactly one new turn with the earlier context; neither the replaced text nor the
-# superseded answer reaches the planner again.
-@pytest.mark.parametrize("answered", ["question", "task"])
-def test_an_answered_message_is_edited_and_its_answer_superseded(state, answered):
-    planner = state.run_spec_turn
-    planner.reply = lambda s: ("FIRST-REPLY" if sum(t.who == "human" for t in s.turns) == 1
-                               else "OLD-ANSWER to the old text")
-    _, s = state.open_conversation("OPENING-alpha request", "", "req-ans-00001")
-    sid = s["session_id"]
-    settle(state, sid)
-    state.answer(sid, "OLDTEXT-beta", "req-ans-00002")
-    settle(state, sid)
-    task = None
-    if answered == "task":
-        task = state.tickets_root / "0001-T-1.md"
-        task.write_text("# T-1: Fix the paginator\n\n## Problem\n\nx\n")
-        s = spec_session.load(state.tickets_root, sid)
-        s.status, s.ticket_path = "ready", str(task)
-        spec_session.save(s, state.tickets_root)
-    before = view_of(state, sid)
-    assert before["editable"] is True and before["turns"][-1]["text"] == "OLD-ANSWER to the old text"
-    assert before["status"] == ("ready" if task else "awaiting_human")
-    planner.reply = "NEW-ANSWER"
-    code, out = state.edit_message(sid, body(before, "NEWTEXT-gamma"), "req-ans-00003")
-    assert code == 202, out
-    # At once: the old answer is gone from what the page draws, and the new turn is working.
-    assert "OLD-ANSWER to the old text" not in [t["text"] for t in out["turns"]]
-    assert out["in_flight"] is True and out["turn"]["kind"] == "edit"
-    assert out["status"] == "awaiting_human" and out["ticket_path"] == ""
-    view = settle(state, sid)
-    assert len(planner.calls) == 3, planner.calls
-    sent = planner.calls[2]["transcript"]
-    assert "OPENING-alpha request" in sent and "FIRST-REPLY" in sent and "NEWTEXT-gamma" in sent
-    assert "OLDTEXT-beta" not in sent and "OLD-ANSWER" not in sent
-    assert [t["text"] for t in view["turns"]] == ["OPENING-alpha request", "FIRST-REPLY",
-                                                  "NEWTEXT-gamma", "NEW-ANSWER"]
-    s = spec_session.load(state.tickets_root, sid)
-    [edit] = s.edits
-    assert edit["previous"]["text"] == "OLDTEXT-beta"
-    assert [t["text"] for t in edit["superseded"]] == ["OLD-ANSWER to the old text"]
-    assert edit["operation"]["state"] == "completed" and edit["operation"]["superseded_by"] == s.operation["id"]
-    if task is None:
-        assert edit["withdrawn_task"] is None and s.ticket_versions == []
-    else:
-        assert edit["withdrawn_task"]["path"] == str(task)
-        assert s.ticket_versions[-1]["withdrawn"] == "message_edited" and s.ticket_path == ""
-        refused = state.start_run(ticket_path=str(task))
-        assert refused["kind"] == "task_superseded" and "withdrawn" in refused["error"], refused
-
-
 # Only the latest message may be edited: an earlier one is refused with the reason, and nothing
 # is saved or sent.
 def test_an_earlier_message_is_not_editable(state):
@@ -523,22 +470,6 @@ def test_a_run_from_the_task_locks_the_message(state):
     code, out = state.edit_message(sid, body(view, "something else"), "req-lock-0001")
     assert code == 409 and out["why"] == "run_started" and "run started" in out["error"], out
     assert spec_session.path_for(state.tickets_root, sid).read_bytes() == before
-
-
-# A ready task no run started from is withdrawn by the edit: kept as an earlier version marked as
-# withdrawn, never carried forward, and a run can no longer start from it.
-def test_a_ready_task_with_no_run_is_withdrawn_by_the_edit(state):
-    sid, task, view = _ready_task(state)
-    assert view["editable"] is True
-    code, out = state.edit_message(sid, body(view, "a different request"), "req-wd-000001")
-    assert code == 202, out
-    s = spec_session.load(state.tickets_root, sid)
-    assert s.ticket_versions[-1]["path"] == str(task)
-    assert s.ticket_versions[-1]["withdrawn"] == "message_edited"
-    assert s.edits[0]["withdrawn_task"]["path"] == str(task) and s.edits[0]["withdrawn_task"]["sha256"]
-    settle(state, sid)
-    refused = state.start_run(ticket_path=str(task))
-    assert refused["kind"] == "task_superseded" and "withdrawn" in refused["error"], refused
 
 
 # Messages of a clarification conversation, a conversation planning a revision after Request

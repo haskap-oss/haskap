@@ -3,7 +3,7 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_usability_pass.py (TICKET), tests/ui/test_workflow_pages.py (TICKET).
 #
-# The sidebar keeps to the history, the Catalog, Workflows, Agent profiles, Library and Help pages,
+# The sidebar keeps to the history, the Catalog, Agent profiles, Library and Help pages,
 # a compact repository switcher and one Settings entry.
 # Settings has seven sections; merged pages use collapsible card groups.
 # Workflows and Agent profiles are pages of their own, never inside the Settings layout,
@@ -13,11 +13,9 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support.shots import shots_folder
@@ -49,7 +47,7 @@ def _page(journey, tmp_path):
     return page
 
 
-# The sidebar has the Catalog, Workflows, Agent profiles and Library pages, Help then Settings in a
+# The sidebar has the Catalog, Agent profiles and Library pages, Help then Settings in a
 # one-row footer, the repository switcher and no standalone links; the search box stays
 # above the list, and the history scrolls in the rest, still 250px at 560px tall.
 def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_path):
@@ -77,8 +75,8 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
         page.close()
     assert side["gone"] == [], "no standalone links, theme button or history checkbox in the sidebar"
     assert [x for x in side["links"] if "Settings" in x] == ["Settings"]
-    assert side["pages"] == [["Catalog", "#catalog"], ["Workflows", "#workflows"],
-                             ["Agent profiles", "#agent-profiles"], ["Library", "#library"]]
+    assert side["pages"] == [["Catalog", "#catalog"], ["Agent profiles", "#agent-profiles"],
+                             ["Library", "#library"]]
     assert side["foot_links"] == ["nav-help", "nav-settings"], "Help beside Settings, in that order"
     assert "acme/widgets" in side["repo"] and "GitHub @" in side["repo"]
     assert side["foot"] <= 64, side
@@ -154,9 +152,8 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     # The section opens on the provider cards, each with its routes (which cards and routes,
     # in which order, is test_provider_cards_ui's).
     assert ai["routes"] and all(ai["routes"].values()), ai["routes"]
-    # Provider, search, usage and checker groups keep the merged page scannable; the Media
-    # keys fold inside the provider group (closed on a phone).
-    assert ai["disclosures"] == 5
+    # Provider, search, usage and checker groups keep the merged page scannable.
+    assert ai["disclosures"] == 4
     for gone in ("Technical information", "Check model", "Check connection", "Not checked"):
         assert gone not in ai["text"], gone
     # Settings holds settings only: no Library in its section list.
@@ -202,42 +199,18 @@ def test_an_address_an_earlier_version_used_opens_its_section(journey, tmp_path,
     assert got == new
 
 
-# Workflows opens from a task setup as its own page with a task note and a back link,
-# Agent profiles opens from the sidebar marked current, and Settings links to no
-# Workflows page.
-def test_the_library_is_its_own_pages_reached_from_the_sidebar_and_a_task_setup(journey, tmp_path):
-    tickets = Path(journey["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="fix totals",
-                             status="ready", ticket_path=str(tickets / "0001-T-1.md"))
-    spec_session.save(s, tickets)
+# Agent profiles opens from the sidebar as its own page marked current (never inside the
+# Settings layout), and Settings links to no Workflows page (that page is gone).
+def test_agent_profiles_is_its_own_page_reached_from_the_sidebar(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
-        page.js(f"location.hash = '#setup/{s.session_id}';"
-                " await until(() => document.getElementById('browse-workflows'), 30000); return 1")
-        link = page.js("const a = document.getElementById('browse-workflows');"
-                       " return {text: a.innerText, inTeam: !!a.closest('#team')}")
-        page.js("document.getElementById('browse-workflows').click();"
-                " if (document.getElementById('nav-workflows').getAttribute('aria-current') !== 'page')"
-                " throw Error('Navigation must be marked before asynchronous page loading');"
-                f" await until(() => location.hash === '#workflows?task={s.session_id}'"
-                " && document.getElementById('workflows-task-note') && document.getElementById('workflow-cards')); return 1")
-        lib = page.js("""return {title: document.getElementById('title').innerText,
-            back: document.getElementById('workflows-page-back').innerText,
-            note: document.getElementById('workflows-task-note').innerText,
-            inSettings: !!document.querySelector('[data-part=settings]'),
-            current: document.querySelector('#nav-workflows').getAttribute('aria-current')}""")
-        page.js("document.getElementById('workflows-page-back').click();"
-                " await until(() => location.hash.startsWith('#setup/')); return 1")
-        returned = page.js("return location.hash")
-        # From the sidebar: the pages themselves, each marked as the current page.
+        # From the sidebar: the page itself, marked as the current page.
         page.js("document.getElementById('nav-profiles').click();"
                 " await until(() => location.hash === '#agent-profiles' && document.querySelector('#agent-profiles [data-part=profile-row]')); return 1")
         profiles = page.js("""return {current: document.getElementById('nav-profiles').getAttribute('aria-current'),
-            workflows: document.getElementById('nav-workflows').getAttribute('aria-current'),
+            workflows: !!document.getElementById('nav-workflows'),
             settings: document.getElementById('nav-settings').getAttribute('aria-current'),
-            note: !!document.getElementById('workflows-task-note'), heading: document.getElementById('profiles-heading').innerText,
+            heading: document.getElementById('profiles-heading').innerText,
             inSettings: !!document.querySelector('[data-part=settings], [data-part=settings-nav]')}""")
         page.js("document.getElementById('nav-settings').click();"
                 " await until(() => document.getElementById('settings-heading')); return 1")
@@ -246,11 +219,7 @@ def test_the_library_is_its_own_pages_reached_from_the_sidebar_and_a_task_setup(
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert link == {"text": "Workflows", "inTeam": True}
-    assert lib == {"title": "Workflows", "back": "← Back to task setup", "inSettings": False, "current": "page",
-                   "note": "Choosing workflows for the task you are setting up."}
-    assert returned == f"#setup/{s.session_id}"
-    assert profiles == {"current": "page", "workflows": None, "settings": None, "note": False, "heading": "Agent profiles",
+    assert profiles == {"current": "page", "workflows": False, "settings": None, "heading": "Agent profiles",
                         "inSettings": False}
     assert settings_links == [], "Settings links to no Workflows page"
 

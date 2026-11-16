@@ -27,7 +27,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -139,86 +138,6 @@ def _visible_text(page, selector):
 
 # ------------------------------------------------------------------ the review page
 
-# The review page says each agent's model once with helpers under their lead, flags the
-# Architecture reviewer as not independent of the Lead Builder, lists each paid route once
-# with who could use it, keeps delegation limits behind More settings and long
-# explanations in Help (items 1 to 4).
-@pytest.mark.parametrize("size", ["desktop"])
-def test_the_review_page_says_each_agent_once_and_paid_routes_in_one_place(world, tmp_path, size):  # noqa: F811
-    sid = _ready(world)
-    page = _page(world, tmp_path, size, f"/#setup/{sid}", height=2600 if size == "desktop" else None)
-    try:
-        _settled(page)
-        page.js("await until(() => document.querySelector('li[data-agent=builder-a] [data-part=lead-tag]')); return 1")
-        _shot(page, f"review-page-{size}.png", "thread")
-        _shot(page, f"review-team-{size}.png", "team")
-        cards = page.js("""return [...document.querySelectorAll('li.agent-node')].map(li => {
-            const card = li.querySelector(':scope > [data-part=agent-card]');
-            const using = card.querySelector('[data-part=agent-using]');
-            return {id: li.dataset.agent, text: card.innerText, using: using ? using.innerText : '',
-                    nested: !!li.parentElement.closest('li.agent-node'),
-                    issues: [...card.querySelectorAll('[data-part=agent-issue]')].map(p => p.innerText),
-                    chainShown: !card.querySelector('[data-part=agent-chain]')?.hidden}; })""")
-        team_text = _visible_text(page, "#team")
-        routing = _visible_text(page, "#routing")
-        paid = page.js("""return [...document.querySelectorAll('#routing-possible [data-route]')].map(li =>
-            ({route: li.dataset.route, model: li.dataset.model, text: li.innerText}))""")
-        legacy = page.js("return [!!document.getElementById('routing-api'), !!document.getElementById('routing-sub')]")
-        more = page.js("""const d = document.getElementById('more-settings');
-            return {open: d.open, inside: !!d.querySelector('#delegation-limits'),
-                    shown: [...d.querySelectorAll('#delegation-limits input')].filter(i => i.checkVisibility()).length}""")
-        controls = page.js("return ['wf-allowance', 'on-exhaustion', 'wf-threshold']"
-                           ".map(id => !!document.getElementById(id) && document.getElementById(id).checkVisibility())")
-        # Backups, one click away.
-        page.js("document.getElementById('backups-builder-a').click();"
-                " await until(() => !document.getElementById('chain-builder-a').hidden); return 1")
-        backups = _visible_text(page, "#chain-builder-a")
-        # More settings opens and the delegation limits are operable.
-        page.js("const d = document.getElementById('more-settings'); d.open = true; return 1")
-        opened = page.js("return [...document.querySelectorAll('#delegation-limits input')].filter(i => i.checkVisibility()).length")
-        _shot(page, f"review-allowance-{size}.png", "routing")
-        # The long explanations are in Help.
-        page.js("location.hash = '#help/profiles'; await until(() => /Arrow keys|arrow keys/.test(document.body.innerText)); return 1")
-        help_text = page.js("return document.body.innerText")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-
-    by = {c["id"]: c for c in cards}
-    # Each agent: its model and connection once; no "Available" anywhere when all is well.
-    assert not re.search(r"\bAvailable\b", team_text), team_text
-    for c in cards:
-        model = c["using"].split(" · ")[0].strip()
-        assert model and c["text"].count(model) == 1 or c["issues"], c
-        assert not c["chainShown"], "the ordered list is shown on request"
-    assert "Kimi K3" in by["research"]["using"] and "Kimi Platform API" in by["research"]["using"]
-    assert "API" in by["research"]["using"] and "GLM Coding Plan" in by["test-engineer"]["using"]
-    # Helpers indented under their lead.
-    assert by["builder-a--builder-helper"]["nested"] and by["builder-a--research-helper"]["nested"]
-    assert not by["builder-a"]["nested"]
-    # The Architecture reviewer: before anything is written, "not independent", the backup reviews.
-    rev = by["design-reviewer"]
-    assert "backup 1" in rev["using"] and "GPT-5.6 Sol" in rev["using"], rev
-    # (The conflict names the contributing agent, its family and the entry.)
-    assert any("Lead Builder" in i and "(Anthropic)" in i
-               and "a model family with Architecture reviewer’s primary" in i
-               and "backup 1 will review" in i for i in rev["issues"]), rev
-    assert "wrote the candidate" not in team_text
-    # Paid routes once each, with who could use them; no per-agent chain paragraphs.
-    assert legacy == [False, False]
-    keys = [(p["route"], p["model"]) for p in paid]
-    assert len(keys) == len(set(keys)) and ("kimi", "kimi/kimi-k3") in keys and ("openai", "openai/gpt-5.6-sol") in keys, paid
-    sol = next(p["text"] for p in paid if p["model"] == "openai/gpt-5.6-sol")
-    assert "Lead Builder, backup" in sol and "Architecture reviewer, backup" in sol, sol
-    assert "it continues, in this order" not in routing and "Already on a paid API route" not in routing
-    assert all(controls), controls
-    # Delegation limits behind More settings, operable once opened.
-    assert more == {"open": False, "inside": True, "shown": 0} and opened >= 3, (more, opened)
-    assert "Backup 1" in backups and "GPT-5.6 Sol" in backups
-    assert "Available" not in backups.replace("Unavailable", ""), "the ordered list says only what is wrong"
-    # Help holds the explanations the page does not repeat.
-    assert "never to a model outside its list" in help_text
-    assert "Each agent uses its own model and connection" not in team_text and "Arrow keys" not in team_text
 
 
 # ------------------------------------------------------------------ a running run

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NODE = next((str(p) for p in ROOT.glob("haskap-data/toolchains/node-*/bin/node")), "node")
 
 
-@pytest.mark.parametrize("part", ["agent_settings.js", "websearch.js", "myagents.js", "myworkflows.js", "graph.js"])
+@pytest.mark.parametrize("part", ["agent_settings.js", "websearch.js", "myagents.js", "graph.js"])
 def test_agent_setting_page_parts_are_valid_javascript(part):
     got = subprocess.run([NODE, "--check", str(ROOT / "harness" / "ui" / "page" / part)],
                          capture_output=True, text=True, check=False, timeout=60)

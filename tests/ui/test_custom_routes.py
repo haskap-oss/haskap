@@ -75,53 +75,6 @@ def call(ui: dict, method: str, path: str, body=None, *, session: bool = True):
         return exc.code, json.loads(exc.read() or b"{}")
 
 
-# A saved workflow's life on My workflows: listed and read, renamed (version 2), disabled,
-# duplicated, its parameters, deleted. The workflow editor's routes are gone: creating,
-# editing, validating or drafting a workflow through them answers 404 and writes nothing.
-def test_workflow_routes(ui):
-    status, got = call(ui, "GET", "/api/custom/workflows")
-    assert status == 200 and got["workflows"] == [] and "stage_options" not in got
-    for method, path in (("POST", "/api/custom/workflows"), ("POST", "/api/custom/workflows/validate"),
-                         ("POST", "/api/custom/workflows/draft")):
-        assert call(ui, method, path, {"record": PLAIN, "description": "Build it."})[0] == 404
-    assert cw.listing()["workflows"] == {} and ui["spawned"] == []
-
-    edited = {**PLAIN, "stages": [PLAIN["stages"][0], {"workflow": "implement", "builders": 2},
-                                  PLAIN["stages"][2]]}
-    wid = cw.create(edited, config=ui["config"], config_path=tw.CONFIG).id
-    status, got = call(ui, "GET", f"/api/custom/workflows/{wid}")
-    assert status == 200 and got["workflow"]["version"] == 1
-    assert got["workflow"]["line"] == "Plan a change → Build (2 builders) → Review independently"
-    assert call(ui, "PUT", f"/api/custom/workflows/{wid}", PLAIN)[0] == 404
-    assert cw.get(wid).version == 1
-    status, got = call(ui, "POST", f"/api/custom/workflows/{wid}/rename", {"name": "Two builders"})
-    assert got["workflow"]["version"] == 2
-    assert status == 200 and got["workflow"]["name"] == "Two builders"
-    status, got = call(ui, "POST", f"/api/custom/workflows/{wid}/disable", {})
-    assert got["workflow"]["state"] == "disabled"
-    status, got = call(ui, "POST", f"/api/custom/workflows/{wid}/duplicate", {})
-    assert status == 200 and got["workflow"]["id"] != wid
-    assert got["workflow"]["name"] == "Two builders copy"
-    status, got = call(ui, "POST", f"/api/custom/workflows/{wid}/parameters", {})
-    assert status == 200 and got["parameters"]["builders"] == 2
-    assert got["parameters"]["custom_workflow"]["id"] == wid
-    assert call(ui, "DELETE", f"/api/custom/workflows/{wid}")[0] == 200
-    assert call(ui, "GET", f"/api/custom/workflows/{wid}")[0] == 404
-    assert call(ui, "GET", "/api/custom/workflows/cw-zz")[0] == 404
-
-
-# The graph preview draws a valid record through the existing renderer and refuses an
-# invalid one; it saves nothing.
-def test_preview(ui):
-    backwards = {**PLAIN, "stages": list(reversed(PLAIN["stages"]))}
-    status, graph = call(ui, "POST", "/api/plan/graph", {"custom_workflow": PLAIN})
-    assert status == 200 and graph["title"] == "Plain change", graph
-    assert graph.get("nodes")
-    status, got = call(ui, "POST", "/api/plan/graph", {"custom_workflow": backwards})
-    assert status == 422 and "Review independently runs after Build" in got["error"]
-    assert cw.listing()["workflows"] == {}
-
-
 # A custom agent's life on the page: created from its capabilities, listed with the workflows
 # using it and where it can work, refused deletion while one does (with their names), copied
 # from a built-in (which is unchanged), disabled and deleted once free.
@@ -157,34 +110,33 @@ def test_agent_routes(ui):
     assert ap.get("builder").chain() == before
     status, got = call(ui, "POST", f"/api/custom/agents/{cid}/disable", {})
     assert status == 200 and got["agent"]["enabled"] is False
-    assert call(ui, "DELETE", f"/api/custom/workflows/{made['workflow']['id']}")[0] == 200
+    # The workflow that uses it is one the earlier Workflows page saved; with that page gone it
+    # is removed through its own module, and the agent is then free to delete.
+    cw.delete(made["workflow"]["id"])
     assert call(ui, "DELETE", f"/api/custom/agents/{cid}")[0] == 200
 
 
-# Export then import through the routes: the preview writes nothing; the confirmed import
-# makes a new workflow and new agents; a file over the size limit is refused before it is
-# read.
+# Export then import of an agent through the routes: the agent file holds no id, its import
+# makes a new agent with a free name; a workflow is neither exported nor imported any more (the
+# earlier Workflows page is gone), and nothing is written for one; a file over the size limit is
+# refused before it is read.
 def test_export_and_import_routes(ui):
     cid = custom.create({"name": "Planner", "template": "research"}).id
     rec = cw.create({**PLAIN, "stages": [{"workflow": "prepare", "agents": {"research": cid}},
                                          *PLAIN["stages"][1:]]},
                     config=ui["config"], config_path=tw.CONFIG)
     status, got = call(ui, "POST", "/api/custom/export", {"workflow": rec.id})
-    assert status == 200 and got["name"] == "plain-change.haskap-workflow.json"
-    file = got["file"]
-    assert rec.id not in json.dumps(file) and cid not in json.dumps(file)
-
-    status, got = call(ui, "POST", "/api/custom/import", {"file": file})
-    assert status == 200 and got["preview"]["agents"][0]["name"] == "Planner 2"
-    assert len(cw.listing()["workflows"]) == 1
+    assert status == 400 and not got["ok"]
+    file = cw.export_workflow(rec.id)
     status, got = call(ui, "POST", "/api/custom/import", {"file": file, "confirm": True})
-    assert status == 200 and got["workflow"]["id"] != rec.id and len(got["agents"]) == 1
-    assert len(cw.listing()["workflows"]) == 2
+    assert status == 422 and "holds a workflow" in got["problems"][0]
+    assert len(cw.listing()["workflows"]) == 1
 
     status, got = call(ui, "POST", "/api/custom/export", {"agent": cid})
     assert status == 200 and got["file"]["format"] == "haskap-agent"
+    assert cid not in json.dumps(got["file"])
     status, got = call(ui, "POST", "/api/custom/import", {"file": got["file"], "confirm": True})
-    assert status == 200 and got["agent"]["name"] == "Planner 3"
+    assert status == 200 and got["agent"]["name"] == "Planner 2"
 
     big = {"format": "haskap-workflow", "version": 1, "pad": "x" * (400 * 1024)}
     status, got = call(ui, "POST", "/api/custom/import", {"file": big})
@@ -246,74 +198,9 @@ def test_agent_draft_route(ui, monkeypatch):
 
 # Every custom route needs the owner's session.
 def test_routes_need_the_session(ui):
-    for method, path in (("GET", "/api/custom/workflows"), ("GET", "/api/custom/agents"),
+    for method, path in (("GET", "/api/custom/agents"),
                          ("POST", "/api/custom/agents/draft"), ("DELETE", "/api/custom/agents/x"),
                          ("POST", "/api/custom/import")):
         status, _ = call(ui, method, path, {} if method == "POST" else None, session=False)
         assert status in (401, 403), (method, path, status)
 
-
-# Custom arrangement lives only in its sidecar: new and duplicated workflows are Uncategorized,
-# category order and collapsed state persist, unsupported rows stay separate, deleting a category
-# keeps its workflows, and deleting a workflow prunes it. No arrangement changes export or history.
-def test_workflow_arrangement_routes(ui):
-    from harness.workflow import workflow_arrangement as arrangement
-
-    a = cw.create({**PLAIN, "name": "First"}, config=ui["config"], config_path=tw.CONFIG)
-    b = cw.create({**PLAIN, "name": "Second"}, config=ui["config"], config_path=tw.CONFIG)
-    original = cw.get(a.id).dump()
-    exported = cw.export_workflow(a.id)
-    status, got = call(ui, "GET", "/api/custom/workflows")
-    assert status == 200 and got["uncategorized"] == [a.id, b.id]
-    assert got["categories"] == [] and got["category_problem"] == ""
-
-    status, got = call(ui, "POST", "/api/custom/workflow-categories",
-                       {"name": "  Research\n   notes "})
-    assert status == 200 and got["category"]["name"] == "Research notes"
-    cid = got["category"]["id"]
-    assert arrangement.CATEGORY_ID_RE.fullmatch(cid)
-    assert call(ui, "POST", "/api/custom/workflow-categories", {"name": " research NOTES "})[0] == 422
-    assert call(ui, "POST", "/api/custom/workflow-categories", {"name": " "})[0] == 422
-    for wid in (a.id, b.id):
-        assert call(ui, "POST", f"/api/custom/workflows/{wid}/move", {"category_id": cid})[0] == 200
-    assert call(ui, "POST", f"/api/custom/workflows/{a.id}/move", {})[0] == 422
-    assert call(ui, "POST", f"/api/custom/workflows/{a.id}/reorder", {"before": None})[0] == 200
-    assert call(ui, "POST", f"/api/custom/workflow-category/{cid}/collapse", {"collapsed": 1})[0] == 422
-    assert call(ui, "POST", f"/api/custom/workflow-category/{cid}/collapse",
-                {"collapsed": True})[0] == 200
-    status, got = call(ui, "POST", f"/api/custom/workflows/{a.id}/duplicate", {})
-    assert status == 200
-    duplicate = got["workflow"]["id"]
-
-    unsupported = "cw-abcdefabcd"
-    (cw._dir() / f"{unsupported}.json").write_text(json.dumps({
-        "schema": 2, "id": unsupported, "name": "Future"}), encoding="utf-8")
-    status, got = call(ui, "GET", "/api/custom/workflows")
-    assert status == 200 and got["categories"] == [{
-        "id": cid, "name": "Research notes", "collapsed": True, "workflows": [b.id, a.id]}]
-    assert got["uncategorized"] == [duplicate]
-    grouped = set(got["uncategorized"]) | {wid for c in got["categories"]
-                                           for wid in c["workflows"]}
-    assert unsupported not in grouped
-    assert any(row["id"] == unsupported and row["state"] == "unsupported"
-               for row in got["workflows"])
-    assert cw.export_workflow(a.id) == exported and cw.get(a.id).dump() == original
-
-    assert call(ui, "POST", f"/api/custom/workflow-category/{cid}/rename",
-                {"name": " Renamed   group "})[0] == 200
-    assert call(ui, "POST", "/api/custom/workflow-category/cwc-0000000000/rename",
-                {"name": "Missing"})[0] == 404
-    assert call(ui, "POST", f"/api/custom/workflows/{a.id}/reorder",
-                {"before": duplicate})[0] == 422
-    assert call(ui, "POST", f"/api/custom/workflows/{a.id}/reorder",
-                {"before": "cw-0000000000"})[0] == 404
-    status, got = call(ui, "POST", f"/api/custom/workflow-category/{cid}/delete", {})
-    assert status == 200 and got["moved"] == [b.id, a.id]
-    status, got = call(ui, "GET", "/api/custom/workflows")
-    assert got["categories"] == [] and got["uncategorized"] == [b.id, a.id, duplicate]
-
-    assert call(ui, "DELETE", f"/api/custom/workflows/{a.id}")[0] == 200
-    status, got = call(ui, "GET", "/api/custom/workflows")
-    assert got["uncategorized"] == [b.id, duplicate]
-    saved = json.loads(arrangement.store_path().read_text(encoding="utf-8"))
-    assert a.id not in json.dumps(saved)

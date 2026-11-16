@@ -42,7 +42,7 @@ function projSet(r){
 // Puts the open conversation's title, and its Related to line, on the page once they are known (the
 // page can be drawn before the first list arrives) or after they change.
 function projRefreshHeader(){
-  if (!['session', 'setup'].includes(view.kind) || !view.id) return;
+  if (view.kind !== 'session' || !view.id) return;
   const t = projTitle(view.id), h = $('#title');
   if (t && h && h.textContent !== t) h.textContent = t;
   const th = $('#thread');

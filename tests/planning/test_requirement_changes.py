@@ -576,27 +576,3 @@ def test_a_resume_is_bound_to_the_same_approval(tmp_path, monkeypatch):
 
 # --- The UI: one box per declared id, and the sha of the text it showed --------
 
-
-# The UI start passes each approved id and the sha256 of the text it showed, and refuses
-# requirement changes on an objective-only start.
-def test_the_ui_passes_each_approved_id_and_the_shown_sha(tmp_path, config):
-    from harness.ui import server
-
-    (tmp_path / "t").mkdir()
-    (tmp_path / "t" / "0009-T-9.md").write_text(TICKET_TEXT)
-    state = server.UIState(config, tmp_path / "pipeline.yaml", tmp_path / "t")
-    argv: list[str] = []
-
-    # Stand-in spawned process with a pid.
-    class _P:
-        pid = 1
-
-    state.spawn = lambda a, **kw: argv.extend(a) or _P()
-    state.target_override = tmp_path
-    state.start_run(ticket_path="0009-T-9.md", requirement_changes=(LEGACY.test_id,),
-                    ticket_sha256="f" * 64)
-    assert argv[argv.index("--requirement-change") + 1] == LEGACY.test_id
-    assert argv[argv.index("--ticket-sha256") + 1] == "f" * 64
-    with pytest.raises(ValueError):
-        state.start_run(objective="x", requirement_changes=(LEGACY.test_id,))
-

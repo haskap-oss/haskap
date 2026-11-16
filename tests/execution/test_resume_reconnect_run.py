@@ -29,7 +29,6 @@ from harness.subscription import continuation
 from tests.support import glm_coding_fixture
 from tests.support import recovery_run_world as rrw
 from tests.support.model_recorder import FIX
-from tests.support.shots import shots_dir
 
 pytestmark = [pytest.mark.toolchain, pytest.mark.slow, glm_coding_fixture.needs_claude(),
               pytest.mark.skipif(not rrw.CAN, reason=f"no sandbox here: {rrw.WHY}"),
@@ -276,96 +275,6 @@ def _kept_as_frozen(world, run: Path, new_id: str, later: list[dict]) -> None:
 
 
 # ------------------------------------------------------------------ an API key
-
-
-# A Kimi key disconnected while Builder's request is answered pauses the run; a new key
-# offers Resume, and the resumed run and a later new run use only the new key.
-def test_an_api_key_disconnected_mid_run_resumes_on_the_new_key_only_when_the_person_resumes(
-        world, monkeypatch):
-    from harness.runtime import credentials
-
-    shots = shots_dir("resume-reconnect-run")
-    ui = _started_as_the_ui_is(world, monkeypatch)
-    assert credentials.secret_for(rrw.API_KEY_ENV) == rrw.API_OLD
-    srv = world.api
-    ack: dict = {}
-
-    # Stand-in Kimi answers: the first turn disconnects the route on the page (once) and asks
-    # for the fix command; a turn that carries a tool result finishes.
-    def script(body: dict):
-        if not any(m.get("role") == "tool" for m in body.get("messages") or []):
-            srv.tool_calls += 1
-            if not ack:
-                # The person disconnects the Kimi Platform on the page while Builder's
-                # request is being answered.
-                _disconnect_on_page(ui, rrw.API_ROUTE, ack)
-            return {"tool_call": ("terminal", {"command": FIX})}
-        return {"tool_call": ("finish", {"message": "done", **DONE})}
-
-    srv.script = script
-    out, _code, run = world.run(definition(world, [rrw.API]))
-
-    # ---- the pause: the next request was not sent, the work is saved
-    assert ack["out"]["applied"]["unconfirmed"] == [], ack["out"]
-    _paused(run, out, rrw.API_ROUTE)
-    assert srv.tool_calls == 1 and len(srv.posts) == 1
-    assert [p["key"] for p in srv.posts] == [rrw.API_OLD] and srv.posts[0]["at"] < ack["t1"]
-    rows = [json.loads(x) for x in (run / "proxy.jsonl").read_text().splitlines()]
-    refused = [r for r in rows if r["provider"] == rrw.API_ROUTE and r["status"] == 403]
-    assert refused and all(r["sent_mono"] is None and "disconnected" in r["reason"] for r in refused)
-
-    # ---- Resume is not offered while the connection is gone
-    rec = api(ui, f"/api/run/{run.name}/live")["continuation"]["recovery"]
-    assert [(r["connection"], r["state"]) for r in rec["routes"]] == [
-        (rrw.API_CONNECTION, "not_connected")]
-    assert rec["actions"]["retry"]["enabled"] is False
-    no = api(ui, f"/api/run/{run.name}/continuation", {"action": "retry", "key": "e2e-0"})
-    assert no["ok"] is False and not world.state.started and checkpoints.records(run) == []
-    _resume_not_offered_on_the_page(world, ui, run, shots, "api-key")
-
-    # ---- a NEW key, saved on the page: offered, and nothing more
-    srv.key = rrw.API_NEW               # what the provider accepts now
-    unchanged = _reconnect_alone_does_nothing(world, ui, run, f"/api/providers/{rrw.API_ROUTE}/key",
-                                              rrw.API_NEW, lambda: len(srv.posts))
-    # The running server itself resolves the key saved now, never the revoked one.
-    assert credentials.secret_for(rrw.API_KEY_ENV) == rrw.API_NEW
-    rec = api(ui, f"/api/run/{run.name}/live")["continuation"]["recovery"]
-    [row] = rec["routes"]
-    assert (row["connection"], row["state"], row["reconnected"]) == (
-        rrw.API_CONNECTION, "available", True)
-    assert rec["actions"]["retry"]["enabled"] is True
-    assert rec["actions"]["retry"]["reconnected"] == [rrw.API_CONNECTION]
-
-    # ---- the person's Resume
-    t_resume = time.monotonic()
-    new_id = _press_resume(world, ui, run, shots, "api-key", unchanged)
-    later = _finished(world, new_id)
-
-    # ---- the new key only, the finished command not run again
-    after = [p for p in srv.posts if p["at"] >= t_resume]
-    assert after and {p["key"] for p in after} == {rrw.API_NEW}, "the new key, and only it"
-    assert [p for p in srv.posts if p["at"] >= ack["t1"] and p["key"] == rrw.API_OLD] == []
-    assert srv.wrong_keys == [], "no request carried a key the provider no longer accepts"
-    assert srv.tool_calls == 1, "Builder's command was not run again"
-    assert any(m.get("role") == "tool" for m in after[0]["body"]["messages"]), \
-        "it went on from its recorded tool result"
-    _kept_as_frozen(world, run, new_id, later)
-    resumed_rows = [json.loads(x) for x in (world.runs / new_id / "proxy.jsonl").read_text().splitlines()]
-    assert {r["status"] for r in resumed_rows if r["provider"] == rrw.API_ROUTE} == {200}
-
-    # ---- a new run started on the page, from the same server: the new key too
-    n = len(srv.posts)
-    body = {"ticket_path": world.ticket.name, "request_id": "e2e-new-run", "mode": "trial",
-            "workflow": definition(world, [rrw.API])}
-    started = api(ui, "/api/run", body)
-    if started.get("kind") == "base_unchecked":
-        # No GitHub here: the person starts on the base the page names, as offered.
-        started = api(ui, "/api/run", {**body, "unchecked_base": started["base"]["sha"]})
-    assert started.get("run_id"), started
-    assert world.state.started[started["run_id"]].process.wait(timeout=600) == 0, \
-        world.children_log.read_text()[-2500:]
-    fresh = srv.posts[n:]
-    assert fresh and {p["key"] for p in fresh} == {rrw.API_NEW} and srv.wrong_keys == []
 
 
 # ------------------------------------------------------------------ the GLM Coding Plan

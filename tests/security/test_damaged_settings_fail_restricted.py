@@ -25,7 +25,7 @@ from harness.research import search_policy
 from harness.runtime import agent_profiles as ap
 from harness.runtime import dispatch_gate as dg
 from harness.runtime import profile_defaults as pd
-from harness.runtime import provider_keys, remote_access, saved_teams
+from harness.runtime import provider_keys, remote_access
 from harness.runtime import request_settings as rs
 from harness.runtime import search_settings as ss
 from harness.runtime import token_settings as ts
@@ -354,14 +354,3 @@ def test_a_damaged_recommended_setup_state_breaks_nothing_and_keeps_the_saved_ch
     assert ap.get("builder").primary == mine
     assert all(isinstance(x, str) for x in pd.state()["seen"])
 
-
-# Saved teams with a saved_at or version that is not a number are listed (as 0), newest first.
-def test_saved_teams_with_unusable_numbers_are_listed():
-    d = saved_teams.teams_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "a.json").write_text(json.dumps({"name": "A", "saved_at": "noon", "version": "v4",
-                                          "parameters": {}}))
-    (d / "b.json").write_text(json.dumps({"name": "B", "saved_at": 5.0, "parameters": {}}))
-    teams = saved_teams.list_teams()
-    assert [t["id"] for t in teams] == ["b", "a"]
-    assert teams[1]["saved_at"] == 0.0 and teams[1]["version"] == 0

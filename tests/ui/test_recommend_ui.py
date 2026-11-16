@@ -155,63 +155,8 @@ BORDERED = """return Object.fromEntries([...document.querySelectorAll(%s)].map(e
       && !/rgba\\(0, 0, 0, 0\\)|transparent/.test(c.borderTopColor)]; }))"""
 
 
-# A task's team page has no recommend action, its four tool buttons are bordered, and
-# opening it leaves the saved profiles unchanged.
-@pytest.mark.parametrize("size", ["desktop"])
-def test_a_team_has_no_recommend_action_and_its_tools_are_bordered_buttons(world, tmp_path, size):
-    sid = _task(world)
-    before = _stored()
-    page = _page(world, tmp_path, size, f"/#setup/{sid}")
-    try:
-        page.js("await until(() => document.querySelector('ul.agent-tree') && !document.querySelector("
-                "'ul.agent-tree[aria-busy=true]'), 90000); return 1", timeout=120)
-        assert not page.js("return !!document.querySelector('#recommend-open, #recommend-panel, .rec-open')")
-        tools = page.js(BORDERED % json.dumps("#browse-workflows, #browse-profiles, #saved-teams, #customise"))
-        assert set(tools) == {"browse-workflows", "browse-profiles", "saved-teams", "customise"}, tools
-        assert all(tools.values()), tools
-        assert _stored() == before
-        _shot(page, f"team-tools-{size}.png", "#team")
-    finally:
-        page.quit()
-
-
 # Returns the text of the possible-routing rows that mention Web search.
 def _web_search_rows(page) -> list[str]:
     return page.js("""return [...document.querySelectorAll('#routing-possible [data-route]')]
         .map(li => li.innerText).filter(t => t.includes('Web search'))""")
 
-
-# A team on subscriptions includes no paid route by default; paid Kimi Platform search,
-# once chosen in the run's search control, becomes a paid route with its warning and
-# Start waits for the API spending limit; saved profiles are untouched.
-@pytest.mark.usefixtures("web_search_on")
-def test_on_a_team_paid_web_search_is_never_included_until_selected(world, tmp_path):
-    # Paid search is offered for a run only with Settings' paid
-    # search on, and Research searches here by its profile (On).
-    from harness.runtime import search_settings
-
-    search_settings.save({"paid_enabled": True})
-    search_settings.save_profile("research", "on")
-    sid = _task(world)
-    before = _stored()
-    page = _page(world, tmp_path, "desktop", f"/#setup/{sid}")
-    try:
-        page.js("await until(() => document.querySelector('ul.agent-tree') && !document.querySelector("
-                "'ul.agent-tree[aria-busy=true]') && document.getElementById('run-search'), 90000); return 1",
-                timeout=120)
-        assert page.js("return document.getElementById('routing').hidden"), "no paid route: no limit"
-        assert _web_search_rows(page) == []
-        assert not page.js("return !!document.getElementById('run-search-paid-warning')")
-        page.click("#run-search-change")
-        page.click("#run-search-opt-kimi")
-        page.js("await until(() => [...document.querySelectorAll('#routing-possible [data-route]')]"
-                ".some(li => li.innerText.includes('Web search')), 30000); return 1")
-        paid = page.js("return {limit: !document.getElementById('routing').hidden,"
-                       " why: document.getElementById('start-blocked').innerText,"
-                       " start: document.getElementById('start').disabled,"
-                       " warning: !!document.getElementById('run-search-paid-warning')}")
-        assert paid["limit"] and paid["start"] and paid["warning"], paid
-        assert "Set the API spending limit" in paid["why"], paid
-        assert _stored() == before
-    finally:
-        page.quit()

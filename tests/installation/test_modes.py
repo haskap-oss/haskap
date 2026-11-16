@@ -83,13 +83,3 @@ def test_a_log_written_before_modes_existed_reads_as_the_default():
     e = events.RunStart(objective="x", ticket_path="", config="c", resumed_from="")
     assert e.mode == DEFAULT_MODE
 
-
-# Checks that UIState.start_run raises ValueError for a mode with no committed file.
-def test_a_run_cannot_be_started_under_a_mode_that_is_not_committed(tmp_path):
-    from harness.ui import server
-
-    config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs"})
-    state = server.UIState(config=config, config_path=CONFIG,
-                           tickets_root=tmp_path / "tickets")
-    with pytest.raises(ValueError, match="no such mode"):
-        state.start_run(objective="x", mode="turbo")

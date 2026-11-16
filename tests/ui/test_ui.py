@@ -136,6 +136,10 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "ui_target.forget": "forgets that choice when the person disconnects GitHub",
         # Provider connections, each only when a person changes one.
         "pk.save": "stores a provider key, 0600, outside the checkout",
+        "local_models.save": "stores a local model server's address and model names, when the "
+                             "person connects one",
+        "accounts.clear_disconnected": "clears a connection's disconnected mark when the person "
+                                       "connects it again",
         "accounts.disconnect": "removes a connection's saved key or sign-in",
         "accounts.set_permitted": "writes a connection's Use this connection switch",
         "accounts.grant_retry": "writes one Try again allowance for a connection at a limit",
@@ -174,8 +178,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "library_view.save_limit": "saves the Library storage limit",
         "download_scope.set_enabled": "saves the Models & usage Safety checks switch",
         # A team a person saves on the setup page, after the server checked it.
-        "saved_teams.save": "stores checked team parameters under a name",
-        "saved_teams.forget": "removes a saved team",
         # A person's decision at a paused run's checkpoint, bound to it and
         # recorded once (harness.record.checkpoints); the run is not changed.
         "checkpoints.approve": "records an approval of more budget for one checkpoint",
@@ -204,7 +206,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
                                      "the runs folder, once their process is gone",
         # Approve on a proposal of Designer's (harness.workflow.designer): the shown record,
         # checked again, saved by harness.workflow.custom_workflows.
-        "designer_mod.approve": "saves the workflow proposal the person approved in My workflows",
         # A person's Request changes on the Approve tab (harness.github.stages), recorded
         # under the run's decision lock; nothing is sent to GitHub.
         "stages.request_changes": "records the person's change request for a candidate",
@@ -771,12 +772,12 @@ def test_a_simple_form_body_is_refused_even_with_no_origin_header(live):
 
 
 # A same-origin JSON POST passes the site check and is refused only for its empty
-# objective (400).
+# a missing repository (400, from the repository picker's own check).
 def test_the_pages_own_write_still_goes_through(live):
-    status, body = _post_raw(live + "/api/run", b'{"objective": ""}',
+    status, body = _post_raw(live + "/api/target", b'{"path": "/nonexistent/haskap-probe"}',
                              Content_Type="application/json", Origin=live)
-    assert status == 400 and "objective" in body["error"], (
-        "refused for its empty objective, which means it got past the site check")
+    assert status == 400 and body.get("ok") is False and body.get("problems"), (
+        "refused for its missing path, which means it got past the site check")
 
 
 # The index page and /api/runs are served.
@@ -1450,42 +1451,6 @@ def _launched(monkeypatch, tmp_path, ui_argv, **run):
     return _parsed(monkeypatch, argv[3:], "run")
 
 
-# A run started from a UI given --repo gets that repository, its objective and the UI's
-# tickets folder.
-def test_an_objective_run_from_the_ui_targets_the_ui_s_repository(monkeypatch, tmp_path):
-    repo = tmp_path / "target"
-    repo.mkdir()
-    run_args = _launched(monkeypatch, tmp_path, ["--repo", str(repo), "ui"],
-                         objective="fix the paginator")
-    assert run_args.repo == str(repo.resolve())
-    assert run_args.objective == "fix the paginator"
-    assert Path(run_args.tickets_root) == (tmp_path / "tickets").resolve()
-
-
-# A UI started with --self and --test-command passes both to the runs it starts.
-def test_a_ui_on_this_harness_hands_its_runs_the_same_permission(monkeypatch, tmp_path):
-    run_args = _launched(monkeypatch, tmp_path,
-                         ["--self", "--test-command", "pytest -q", "ui"], objective="o")
-    assert run_args.self_target is True
-    assert run_args.test_command == "pytest -q"
-
-
-# A UI given no target refuses to start a run or open a conversation (no_target) and
-# spawns nothing.
-def test_a_ui_given_no_target_starts_nothing(monkeypatch, tmp_path):
-    from harness import cli
-
-    ui_args = _parsed(monkeypatch, ["ui"], "ui")
-    state = server.UIState(load_config(ROOT / "config/pipeline.yaml"),
-                           ROOT / "config/pipeline.yaml", tmp_path / "tickets",
-                           cli.ui_target_args(ui_args))
-    spawned = []
-    state.spawn = lambda a, **kw: spawned.append(a)
-    out = state.start_run(objective="o")
-    assert out["kind"] == "no_target" and not spawned
-    assert state.open_conversation("o", "", "req-abcdefgh")[1]["kind"] == "no_target"
-
-
 # --------------------------------------------------------------------------
 # Choosing what runs work on
 # --------------------------------------------------------------------------
@@ -1541,39 +1506,6 @@ def test_every_problem_is_reported_not_just_the_first(tmp_path):
     out = _state(tmp_path).inspect_target(str(holder))
     assert {p["check"] for p in out["problems"]} >= {"repo_is_git", "archive_root_outside_repo"}, out["problems"]
     assert all(p["check"] and p["detail"] for p in out["problems"])
-
-
-# An accepted target reaches the next run as --repo, and the config on disk is
-# unchanged.
-def test_an_accepted_target_is_what_later_runs_are_pointed_at(tmp_path, monkeypatch):
-    repo = tmp_path / "checkout"
-    repo.mkdir()
-    state = _state(tmp_path)
-    monkeypatch.setattr(state, "inspect_target",
-                        lambda p, test_command="": {"path": str(repo), "ok": True, "problems": []})
-    assert state.set_target(str(repo))["ok"] is True
-
-    seen = {}
-
-    # Stand-in spawned process that never exits.
-    class _Proc:
-        pid = 4321
-
-        # Returns None: still running.
-        def poll(self):
-            return None
-
-    # Stand-in spawn that records the argv and returns a running _Proc.
-    def fake_popen(argv, **kw):
-        seen["argv"] = argv
-        return _Proc()
-
-    state.spawn = fake_popen
-    state.start_run(objective="x")
-    argv = seen["argv"]
-    assert "--repo" in argv and argv[argv.index("--repo") + 1] == str(repo)
-    assert str(load_config(ROOT / "config/pipeline.yaml").repo_path) == ".", \
-        "the config on disk was modified"
 
 
 # The page has the directory picker, posts the target to /api/target and reads it from

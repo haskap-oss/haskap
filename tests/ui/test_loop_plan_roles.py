@@ -16,8 +16,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from harness.ui import loop_graph
 from harness.workflow import blueprints as bp
 from tests.planning.test_blueprints import CONFIG, world  # noqa: F401 - the fixed team
@@ -38,33 +36,6 @@ def _graph(world, stack):  # noqa: F811
     code, g = plan_preview.plan_graph({"stack": stack}, world["cfg"], CONFIG)
     assert code == 200, g
     return g
-
-
-# Each loop stack's plan graph draws no coordinator, synthesizer, escalation or
-# research-compare agent outside the loop's states, draws the reviewers (and browser
-# acceptance when chosen) in the services row, and has no edge to an undrawn node.
-@pytest.mark.parametrize("stack", LOOP_STACKS, ids=lambda s: "+".join(s))
-def test_a_loop_plan_graph_draws_no_role_the_loop_never_runs(world, stack):  # noqa: F811
-    g = _graph(world, stack)
-    roles = {n["id"]: n.get("role", "") for n in g["nodes"] if n.get("kind") in ("agent", "helper")}
-    assert not {i for i, r in roles.items() if r in loop_graph.NEVER_IN_A_LOOP
-                and not i.startswith("state:")}, roles
-    assert "agent:coordinator" not in roles, roles
-    # The reviewers inside each verdict are drawn, with what they are part of.
-    inside = {n["id"] for n in g["nodes"] if n.get("row") == "row:services"}
-    assert {"agent:security-reviewer", "agent:design-reviewer"} <= inside, inside
-    if "browser-validation" in stack:
-        assert "agent:browser-acceptance" in inside, inside
-    # No edge reaches a node that is not drawn.
-    ids = {n["id"] for n in g["nodes"]}
-    assert all(e["from"] in ids and e["to"] in ids for e in g["edges"]), [
-        e for e in g["edges"] if e["from"] not in ids or e["to"] not in ids]
-
-
-# A plan of Build and Review independently draws the coordinator.
-def test_a_plan_without_a_loop_still_draws_its_coordinator(world):  # noqa: F811
-    g = _graph(world, ["implement", "independent-review"])
-    assert "agent:coordinator" in {n["id"] for n in g["nodes"]}
 
 
 # The engine's skip reason for each role the plan graph leaves out holds for every loop:

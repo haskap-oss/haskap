@@ -25,7 +25,6 @@ from pathlib import Path
 import pytest
 
 from harness.decide import spec_session
-from harness.research import search_policy as sp
 from harness.runtime import agent_profiles as ap
 from harness.runtime import search_settings as ss
 from tests.support import signin
@@ -294,105 +293,6 @@ def _until_mode(page, mode, extra="true"):
     page.js("await until(() => { const b = document.getElementById('run-ws'); return b && b.dataset.mode === "
             + json.dumps(mode) + " && !document.querySelector('ul.agent-tree[aria-busy=true]') && (" + extra
             + "); }, 30000); return 1")
-
-
-# In run setup, an agent whose profile is Off stays off when the run enables search
-# until it is allowed by name; Disable turns search off for everyone and removes the
-# connection choice.
-# No search is started.
-@pytest.mark.usefixtures("web_search_on")
-def test_run_setup_controls_and_an_off_profile_needs_an_explicit_allowance(world, tmp_path):
-    ss.save_profile("research", "off")
-    sid = _task(world)
-    page = _page(world, tmp_path, f"/#setup/{sid}")
-    try:
-        page.js(SETTLED, timeout=120)
-        got = page.js(RUN)
-        assert got["mode"] == "profile" and got["checked"] == "profile" and got["allow"] == [], got
-        assert got["agents"]["research"]["reason"] == sp.PROFILE_OFF
-        assert "Off: its profile has web search Off." in got["agents"]["research"]["text"]
-        # Its card says the same permission first, and no route it may not use.
-        card = got["card"]["research"]
-        assert card["permission"] == "off" and card["text"] == "Web search: Off: its profile has web search Off.", card
-        # One summary line; each agent folded away.
-        assert "off by profile: Research" in got["summary"] and got["folded"], got
-        # Auto wants search for this task, but the only agent it chose is Off:
-        # the hint says so rather than reading against the summary.
-        assert got["task"].startswith("Auto, for this task: ") and got["task"].endswith(
-            "No agent set to Auto can search here; see each agent above."), got["task"]
-        _both(page, "run-setup-summary", "#search")
-        _both(page, "setup-agent-card-off", "#agent-research")
-        # Enable for this run: Research is not silently allowed; it is named.
-        page.click("label[for=run-ws-mode-enable]")
-        _until_mode(page, "enable", "document.getElementById('run-ws-allow-research')")
-        page.click("#run-ws-each summary")
-        got = page.js(RUN)
-        assert got["summary"].startswith("Search allowed for ") and got["summary"].endswith(
-            "off by profile: Research, Security reviewer, Architecture reviewer."), got["summary"]
-        # The reviewers, Off by default, are named too: only you can allow them.
-        assert got["allow"] == [["research", False], ["security-reviewer", False],
-                                ["design-reviewer", False]], got
-        assert got["agents"]["research"]["search"] == "false"
-        _both(page, "run-setup-off-override", "#search")
-        page.click("#run-ws-allow-research")
-        _until_mode(page, "enable", "document.querySelector('#run-ws-agents li[data-agent=research][data-search=true]')")
-        got = page.js(RUN)
-        assert got["allow"] == [["research", True], ["security-reviewer", False],
-                                ["design-reviewer", False]]
-        # The fold stays open across the check that redraws it.
-        assert not got["folded"], got
-        assert got["agents"]["research"]["reason"] == sp.OVERRIDE
-        assert "you allowed it for this run" in got["agents"]["research"]["text"]
-        # Allowed: the card says so, then the route it searches through.
-        card = got["card"]["research"]
-        assert card["permission"] == "allowed" and card["text"].startswith(
-            "Web search: Allowed: its profile has web search Off; you allowed it for this run. Searches through "), card
-        _both(page, "run-setup-override-allowed", "#search")
-        # Disable for this run: nobody searches, the connection choice goes.
-        page.click("label[for=run-ws-mode-disable]")
-        _until_mode(page, "disable")
-        got = page.js(RUN)
-        assert all(a["search"] == "false" for a in got["agents"].values()) and not got["connection"]
-        _both(page, "run-setup-disabled", "#search")
-        assert world["searches"] == [], "choosing started no search"
-        assert page.errors == [], page.errors
-    finally:
-        page.quit()
-
-
-# A task that needs search with Research Off blocks Start with its reason and the offer
-# to allow it; allowing it clears that block. The retired global switch has no effect.
-@pytest.mark.usefixtures("web_search_on")
-def test_a_required_search_the_policy_rules_out_blocks_start_with_its_reason(world, tmp_path):
-    ss.save_profile("research", "off")
-    sid = _task(world, search_required=True)
-    page = _page(world, tmp_path, f"/#setup/{sid}")
-    try:
-        page.js(SETTLED, timeout=120)
-        why = page.js("await until(() => document.getElementById('start-blocked')"
-                      " && !document.getElementById('start-blocked').hidden, 30000);"
-                      " return {disabled: document.getElementById('start').disabled,"
-                      " text: document.getElementById('start-blocked').innerText,"
-                      " section: (document.querySelector('#search [data-part=search-blocked]') || {}).innerText || ''}")
-        assert why["disabled"] is True, why
-        assert why["text"].startswith("This task needs web search, and Research has web search Off"), why
-        assert "Allow it for this run" in why["section"], why
-        # A required search asks for the allowance in profile mode too.
-        assert page.js(RUN)["allow"] == [["research", False]]
-        _both(page, "required-search-blocked", "#search")
-        page.click("#run-ws-allow-research")
-        page.js("await until(() => !document.getElementById('start-blocked') || document.getElementById('start-blocked').hidden"
-                " || !document.getElementById('start-blocked').innerText.startsWith('This task needs web search'), 30000); return 1")
-        # The saved legacy global value neither revokes the allowance nor restores the switch.
-        ss.save({"enabled": False})
-        page.click("label[for=run-ws-mode-enable]")
-        _until_mode(page, "enable", "document.querySelector('#run-ws-agents li[data-agent=research][data-search=true]')")
-        assert page.js("return !!document.getElementById('run-ws-global-off')") is False
-        assert page.js(RUN)["agents"]["research"]["reason"] == sp.OVERRIDE
-        assert world["searches"] == []
-        assert page.errors == [], page.errors
-    finally:
-        page.quit()
 
 
 # Web search tags use the current theme foreground and explicit mode labels;

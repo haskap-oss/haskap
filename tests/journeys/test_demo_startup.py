@@ -40,64 +40,6 @@ def demo():
     return demo_walkthrough
 
 
-# The demo's profiles lane really applies the recommended setup over the person's careful one,
-# through the page's preview and Apply, on the subscriptions alone: every profile it ticks then
-# holds a recommendation (the connected subscription among it) with no paid API entry, so a
-# run's setup on them asks for no API spending limit, while a run given a paid route explicitly
-# asks for one. The scripted conversations' profiles keep their API choice, Restore previous
-# profiles puts the careful setup back, and the manifest says how many changed and which were
-# kept. The saved-team lane is made with none skipped.
-def test_the_demos_profiles_and_saved_teams_are_all_made(journey, demo, tmp_path, monkeypatch):
-    from harness.runtime import agent_profiles as ap
-    from harness.runtime import profile_defaults, provider_keys, saved_teams
-    from tests.support import limit_world as lw
-    from tests.support.zai_coding_world import KEY
-
-    state = journey["state"]
-    # The subscriptions the demo signs in where their runtimes are installed.
-    provider_keys.save("glm-coding", KEY)
-    for route in ("claude-code", "chatgpt"):
-        lw.connect(monkeypatch, route)
-    manifest = demo.Manifest(tmp_path / "demo-lanes.json")
-    demo._profiles(state, manifest)
-    careful = {p: [{"route": r, "model": m} for r, m in (primary, *backups)]
-               for p, primary, backups in demo._careful_profiles()}
-    now = {p: c.chain() for p, c in ap.saved().items()}
-    changed = [p for p in careful if p not in demo.KEEP_SCRIPTED and now[p] != careful[p]]
-    assert changed, "the recommended setup was applied, not only previewed"
-    assert any(now[p][0]["route"] == "glm-coding" for p in changed), "the subscription is used"
-    for p in demo.KEEP_SCRIPTED:
-        if p in careful:
-            assert now[p] == careful[p], f"{p} keeps the person's API choice"
-    from harness.agents import chain as chain_mod
-
-    paid = {p: c for p, c in now.items() if p not in demo.KEEP_SCRIPTED
-            and any(chain_mod.kind_of(e["route"]) == "api" for e in c)}
-    assert paid == {}, ("no hidden paid backup in the default setup", manifest.notes)
-    # A plan on the default setup asks for no API spending limit; a run that chooses a paid
-    # route for its builder does.
-    params = state.setup("", builders=1, stack=list(demo.CHANGE))["parameters"]
-    assert demo._limit_if_paid(state, params)["allowance_approved"] is False
-    demo._connect_more()
-    demo.chain(params, "builder-a", demo.GLM_PLAN, demo.KIMI)
-    assert demo._limit_if_paid(state, params)["allowance_approved"] is True
-    note = manifest.lanes["profiles"]["note"]
-    assert int(re.search(r"\((\d+) profiles changed;", note).group(1)) >= len(changed), note
-    assert "kept as saved: " in note and "spec" in note, note
-    assert f"paid API entry: {', '.join(sorted(demo.KEEP_SCRIPTED))})" in note, note
-    # Restore previous profiles puts the careful setup back.
-    [backup] = [b for b in profile_defaults.backups() if b["reason"] == "apply-defaults"]
-    profile_defaults.restore(backup["name"], by="test")
-    assert {p: c.chain() for p, c in ap.saved().items() if p in careful} == {
-        p: careful[p] for p in careful if p not in demo.UNSAVED}
-    demo._saved_teams(state, manifest)
-    assert manifest.skipped == {}, manifest.skipped
-    names = {t["name"] for t in saved_teams.list_teams()}
-    assert {"Mixed: GLM builds, Claude and GPT read pictures and review",
-            "Subscriptions first, API keys as backup",
-            "GLM lead on the Coding Plan, helpers on the Kimi Platform"} <= names, names
-
-
 # The lanes whose record is not opened as a run (unsupported development versions, a damaged
 # log line): their pages say so, which is what they show.
 RECORD_ONLY = {"historical", "historical_old", "damaged"}

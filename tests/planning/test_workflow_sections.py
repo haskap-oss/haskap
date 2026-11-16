@@ -162,16 +162,10 @@ def test_the_library_serves_each_card_its_category_and_words():
             assert card["purpose"] == bp.blueprint(t["id"]).purpose
 
 
-# Help's Workflows answer and docs/workflows.md name the catalogue's categories, in its order,
-# and the docs table lists each category's workflows as the catalogue does.
+# docs/workflows.md lists each of the catalogue's categories with its workflows, in its order,
+# as the catalogue does (the page's Help topic on workflows went with the Workflows page).
 def test_help_and_docs_name_the_catalogues_categories():
     cats = bp.library_categories()
-    titles = [c["title"] for c in cats]
-    html = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
-    entry = html[html.index("{id: 'workflows', q: 'Workflows'"):]
-    entry = entry[:entry.index("links:")]
-    at = [entry.find(t) for t in titles]
-    assert -1 not in at and at == sorted(at), (titles, at)
     doc = (ROOT / "docs/workflows.md").read_text(encoding="utf-8")
     doc = doc[doc.index("## Workflows page"):]
     doc = doc[:doc.index("\n## ", 1)]
