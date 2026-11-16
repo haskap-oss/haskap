@@ -127,8 +127,9 @@ class Download(_Strict):
     # "tar.gz", "tar.xz" and "zip": an archive unpacked into folder ``to`` ("" is the
     #   installation itself); "deb": a Debian package, its data archive unpacked the same
     #   way (its control files and scripts are never read or run); "file": kept as it is,
-    #   at path ``to``.
-    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file"]
+    #   at path ``to``; "gz": one gzip-compressed file, kept decompressed at path ``to`` (a
+    #   project that publishes each file compressed, such as DuckDB's extensions).
+    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -156,12 +157,12 @@ class Download(_Strict):
 
     @model_validator(mode="after")
     def _where(self) -> Download:
-        if self.unpack == "file" or self.to:
+        if self.unpack in ("file", "gz") or self.to:
             _inside(self.to, "a download's 'to'")
-        if self.unpack == "file" and self.strip:
+        if self.unpack in ("file", "gz") and self.strip:
             raise ValueError("only an archive's folders can be stripped")
         if self.only:
-            if self.unpack == "file":
+            if self.unpack in ("file", "gz"):
                 raise ValueError("only an archive's members can be chosen ('only')")
             for member in self.only:
                 _inside(member, "a download's 'only' member")
@@ -718,6 +719,14 @@ class Pack(_Strict):
     # A writable copy of its pinned source its host works in (PackWorkdir); its brief names it
     #   "{workdir}".
     workdir: PackWorkdir | None = None
+    # Folders of its installation holding libraries its tools' builds link against (the ALSA
+    #   and libudev files Bevy links against on Linux, from pinned packages), each with its
+    #   pkg-config files in a pkgconfig/ folder inside: named to its host's builds by the
+    #   broker, after the host's own, as PKG_CONFIG_PATH (their pkgconfig folders) and
+    #   LIBRARY_PATH (the folders, where the C linker finds a library it is told to link).
+    #   Only build-time search paths into the read-only installation; never where programs are
+    #   loaded from (LD_LIBRARY_PATH stays refused).
+    libraries: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> Pack:
@@ -745,6 +754,10 @@ class Pack(_Strict):
             _inside(self.brief, "pack.brief")
         if self.python:
             _inside(self.python, "pack.python")
+        for path in self.libraries:
+            _inside(path, "pack.libraries")
+        if len(set(self.libraries)) != len(self.libraries):
+            raise ValueError("pack.libraries names a folder twice")
         bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)
                or k.endswith(_PACK_ENV_REFUSED_SUFFIXES)]

@@ -7,7 +7,10 @@
 #   tests are put into the working copy under tests/pynguin/, a code change checked like any
 #   other. The modules are the task's ("module: calc", one per line), else each module of the
 #   project's own code (not its tests), at most MAX_MODULES, each searched for SECONDS (or the
-#   task's "seconds: N", from 5 to 600).
+#   task's "seconds: N", from 5 to 600). Its model-assisted mode (entry point
+#   generate-with-model): its OpenAI client at Haskap's proxy with the grant token
+#   (model_env, the manifest's models.env) and the run's model named to the shim
+#   (HASKAP_PYNGUIN_MODEL), which turns on Pynguin's own model options.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -16,13 +19,15 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import source_metadata
+from adapters._shared import model_env, source_metadata
 from adapters._shared.project_copy import copy_project
 from harness.entries.contract import LaunchPlan, Outcome
 
 SHIM = Path(__file__).resolve().parent / "shim"
 MAX_MODULES = 10
 SECONDS = 60
+# The entry point whose search the run's model assists.
+WITH_MODEL = "generate-with-model"
 NOT_CODE = {"tests", "test", "docs", "build", "dist", "scripts", "examples"}
 
 
@@ -79,6 +84,11 @@ class _Runner:
                "PYTHONPATH": ":".join([str(SHIM), str(ctx.entry.source_dir / "src"),
                                        str(meta), str(code)]),
                "PATH": f"{python.parent}:/usr/bin:/bin", "PYNGUIN_DANGER_AWARE": "1"}
+        if ctx.entry_point.id == WITH_MODEL:
+            if not ctx.proxy_token:
+                raise ValueError("its model-assisted mode needs the run's model")
+            env.update(model_env.for_manifest(ctx))
+            env["HASKAP_PYNGUIN_MODEL"] = ctx.model.split("/", 1)[-1]
         from harness.entries import install
 
         root = install.interpreter_root(ctx.install_dir)

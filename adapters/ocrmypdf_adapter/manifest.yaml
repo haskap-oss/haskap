@@ -10,7 +10,10 @@
 # Leptonica 1.86) as Ubuntu 26.04's own packages, each by its archive's sha256, unpacked (no
 # script run); the language data from tesseract-ocr/tessdata_fast at a pinned commit:
 # English, and the script and orientation data for rotating pages. Tesseract's other
-# libraries (libarchive, Cairo, Pango, ICU) are the system's.
+# libraries (libarchive, Cairo, Pango, ICU) are the system's. PDF/A on request, through
+# OCRmyPDF's own internal backend (pikepdf repairs, declares and validates it); Ghostscript
+# (AGPL-3.0) is not installed, so a file that needs its colour conversion or font embedding to
+# become PDF/A fails plainly instead.
 schema: 1
 id: ocrmypdf
 name: OCRmyPDF
@@ -160,7 +163,9 @@ entry_points:
       searchable.pdf, and writes its text as text.txt.
     argv: [python, -m, ocrmypdf]
     inputs:
-      # Optional: "language: eng" (or another whose data is installed; English by default).
+      # Optional: "language: eng" (or another whose data is installed; English by default),
+      # and "output: pdfa" (or pdfa-1, pdfa-2, pdfa-3) for PDF/A, made by its internal backend
+      # (pikepdf), never Ghostscript.
       - {name: task, kind: task, required: false}
       # The PDF, or a folder holding exactly one.
       - {name: pdf, kind: files, required: false}

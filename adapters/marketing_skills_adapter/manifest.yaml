@@ -3,11 +3,19 @@
 # agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
 # upstream/marketing-skills, are offered read-only to a host agent entry, which does the work under the
-# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+# host's adapter and Haskap's controls. Its connections are its hosts'.
 #
-# Not offered: skills that research the live web or call marketing services with an
-# account or key (seo-audit, competitor-profiling, ad-creative, attribution, social,
-# prospecting and others): the sandbox has no network.
+# Its skills that research the web do it through their host's web search and page reading,
+# which are Haskap's (adapters/_shared/web_tool.py, on the run's search and page limits).
+# Its free collectors (reverse-engineer-marketing's teardown.mjs: sitemaps, the Wayback
+# Machine, public job boards and ad libraries) run on Node.js 24.21.0 (Haskap's pin, its one
+# installed program, `node` on its host's PATH) through the public-web way out (network.web
+# public: public addresses on ports 80 and 443, each connection checked, recorded and counted
+# against the run's web limit). conversion-tracking's recipe scripts are standard-library
+# Python. Each skill's optional connectors (an ads platform's, analytics', an SEO data
+# provider's, Firecrawl's) need an account and are never given one: the skills say how they
+# work without them. Not offered: image and video, whose making is through generation
+# services that need a key (out of Haskap's scope).
 schema: 1
 id: marketing-skills
 name: Marketing Skills
@@ -26,7 +34,35 @@ upstream:
 source:
   path: upstream/marketing-skills
 install:
-  method: none
+  # Node.js 24.21.0 (MIT, Haskap's own pin in config/toolchains.yaml), for its collectors,
+  # checked against nodejs.org's SHASUMS256.txt.
+  method: release
+  release:
+    linux-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+    linux-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+      sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+      unpack: tar.xz
+      to: node
+      strip: 1
+    darwin-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+      sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+      unpack: tar.xz
+      to: node
+      strip: 1
+    darwin-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+      sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+      unpack: tar.xz
+      to: node
+      strip: 1
+  program: node/bin/node
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -49,6 +85,44 @@ pack:
     - {name: ab-testing, path: skills/ab-testing, risk: R0}
     - {name: schema, path: skills/schema, risk: R0}
     - {name: customer-research, path: skills/customer-research, risk: R0}
+    - {name: ad-creative, path: skills/ad-creative, risk: R0}
+    - {name: ads, path: skills/ads, risk: R0}
+    - {name: ai-seo, path: skills/ai-seo, risk: R0}
+    - {name: analytics, path: skills/analytics, risk: R0}
+    - {name: aso, path: skills/aso, risk: R0}
+    - {name: attribution, path: skills/attribution, risk: R0}
+    - {name: churn-prevention, path: skills/churn-prevention, risk: R0}
+    - {name: co-marketing, path: skills/co-marketing, risk: R0}
+    - {name: cold-email, path: skills/cold-email, risk: R0}
+    - {name: community-marketing, path: skills/community-marketing, risk: R0}
+    - {name: competitor-profiling, path: skills/competitor-profiling, risk: R0}
+    - {name: competitors, path: skills/competitors, risk: R0}
+    - {name: directory-submissions, path: skills/directory-submissions, risk: R0}
+    - {name: events, path: skills/events, risk: R0}
+    - {name: free-tools, path: skills/free-tools, risk: R0}
+    - {name: influencer-marketing, path: skills/influencer-marketing, risk: R0}
+    - {name: link-building, path: skills/link-building, risk: R0}
+    - {name: marketing-council, path: skills/marketing-council, risk: R0}
+    - {name: marketing-loops, path: skills/marketing-loops, risk: R0}
+    - {name: marketing-plan, path: skills/marketing-plan, risk: R0}
+    - {name: offers, path: skills/offers, risk: R0}
+    - {name: programmatic-seo, path: skills/programmatic-seo, risk: R0}
+    - {name: prospecting, path: skills/prospecting, risk: R0}
+    - {name: public-relations, path: skills/public-relations, risk: R0}
+    - {name: referrals, path: skills/referrals, risk: R0}
+    - {name: revops, path: skills/revops, risk: R0}
+    - {name: sales-enablement, path: skills/sales-enablement, risk: R0}
+    - {name: seo-audit, path: skills/seo-audit, risk: R0}
+    - {name: site-architecture, path: skills/site-architecture, risk: R0}
+    - {name: sms, path: skills/sms, risk: R0}
+    - {name: social, path: skills/social, risk: R0}
+    # Their scripts run in the host's sandbox; each command is checked.
+    - {name: conversion-tracking, path: skills/conversion-tracking, risk: R1}
+    - {name: reverse-engineer-marketing, path: skills/reverse-engineer-marketing, risk: R1}
+  tools:
+    node: node/bin/node
+  # Where its scripts really are (its collector runs only when started by its real path).
+  brief: brief.md
 entry_points:
   - id: write
     summary: Writes or fixes marketing copy and pages in the working copy, following the pack's skills.
@@ -62,6 +136,8 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # Its collectors' fetches through Haskap's public-web way out, within the run's web limit.
+  web: public
 sandbox:
   workspace: rw
 compute:
@@ -80,14 +156,17 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
-    - Its skills are instructions only; every command its host runs is checked.
+    - Two skills run the scripts they bundle (Node.js, standard-library Python); every command its host runs is checked.
+    - "Its collectors read public pages and archives through the public-web way out (network.web: public): the sites a teardown names see the requests, as when the skill is run by hand."
 tests:
-  offline: [tests/entries/test_skill_packs.py]
-  live: [claude_sub]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_marketing_skills_pack.py]
+  live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
 usage:
-  - {entry_point: write, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
-     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: write, model: claude-code/claude-haiku-5-5, requests: [4, 5], runs: 2,
+     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 teardown of a site's sitemap with its collector, 2026-11-15"}
+  - {entry_point: write, model: chatgpt/gpt-6-luna, requests: [6, 6], runs: 1,
+     measured: "the proxy's log: 1 teardown of a site's sitemap with its collector (scripts/live_entry.py), 2026-11-15"}

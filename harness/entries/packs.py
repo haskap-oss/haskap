@@ -274,8 +274,8 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
     return dest
 
 
-# Returns: The text of ``pack``'s brief (manifest pack.brief, a file in its adapter folder)
-#   with "{outputs}" made ``outputs_dir``, "{workdir}" its working copy (``workdir``,
+# Returns: The text of ``pack``'s brief (manifest pack.brief, a file in its adapter folder;
+#   entry point ``point``'s own brief instead, when it names one) with "{outputs}" made ``outputs_dir``, "{workdir}" its working copy (``workdir``,
 #   prepare_workdir), "{install}" its installation and "{source}" its
 #   pinned source (bound read-only into its host's jail by the broker, so the host runs the
 #   pack's own programs, unmodified); "" for a pack without one.

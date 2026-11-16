@@ -43,7 +43,10 @@ def test_its_manifest_calls_no_model_and_works_on_every_connection(entry_id):
     e = _entry(entry_id)
     m = e.manifest
     # The ones that run the project's own code check each program it starts at the kernel.
-    assert m.models.protocol == "none" and m.controls["risky_commands"] == (
+    # Pynguin's model-assisted mode (an entry point of its own) uses the run's model; its
+    # plain one, like the others, calls none.
+    assert m.models.protocol == ("openai-chat" if entry_id == "pynguin" else "none")
+    assert m.controls["risky_commands"] == (
         "execve-audit" if entry_id in RUNS_PROJECT else "no-commands")
     assert m.compute.remote is True and e.source_refusal() == ""
     assert {c: support.refusal(m, c) for c in CONNECTIONS} == dict.fromkeys(CONNECTIONS, "")
@@ -263,7 +266,8 @@ class _Checker:
         return risk_checker.Decision(True, "fine")
 
 
-def _run_entry(entry_id: str, point: str, ws: Path, run_dir: Path, inputs=None):
+def _run_entry(entry_id: str, point: str, ws: Path, run_dir: Path, inputs=None,
+               proxy_port: int = 0, model: str = ""):
     import shutil
     import tempfile
 
@@ -276,10 +280,11 @@ def _run_entry(entry_id: str, point: str, ws: Path, run_dir: Path, inputs=None):
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
     try:
         outcome = entry_run.run_entry(
-            entry_id, point, proxy_state=proxy.ProxyState({}, generations={}), proxy_port=0,
-            provider="", workspace=ws, outputs_dir=run_dir / "out",
-            scratch=run_dir / "scratch", inputs=inputs or {}, connection="api_key", model="",
-            checker=checker, broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+            entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=proxy_port, provider=model.split("/", 1)[0] if model else "",
+            workspace=ws, outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
+            inputs=inputs or {}, connection="api_key", model=model, checker=checker,
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
     finally:
         b.stop()
         shutil.rmtree(ptmp, ignore_errors=True)
@@ -358,6 +363,83 @@ def test_pynguin_writes_tests_that_pass_into_the_working_copy(tmp_path):
                                "PYTHONDONTWRITEBYTECODE": "1"}, check=False)
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-1000:]
 
+
+
+# A scripted Chat Completions model standing in for the run's (as Haskap's proxy answers
+# the jail): every request is kept, each answered with a test of the code's one hard branch.
+class _ChatModel:
+    def __init__(self) -> None:
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        self.seen: list[dict] = []
+        seen = self.seen
+        test = ("```python\nimport calc\n\n\ndef test_secret_stays_shut():\n"
+                "    assert calc.secret(5) == 'shut'\n```\n")
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                seen.append({"path": self.path, "body": body,
+                             "auth": self.headers.get("Authorization", "")})
+                out = json.dumps({
+                    "id": "c1", "object": "chat.completion", "created": 1,
+                    "model": body.get("model"), "choices": [{
+                        "index": 0, "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": test}}],
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 10,
+                              "total_tokens": 30}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *_a):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+
+
+# The real broker and jail, Pynguin's own model-assisted search: its OpenAI client reaches the
+# run's model only through the jail's one way out (the proxy's place, here the scripted model),
+# with the grant token as its key and the run's model by name; the model's test is taken into
+# the tests it writes, which pass.
+@pytest.mark.skipif(not _ready("pynguin"), reason="Pynguin is not installed here, or no sandbox")
+def test_pynguin_asks_the_runs_model_through_the_proxy_alone(tmp_path):
+    # A branch its search alone is unlikely to reach (one number, by arithmetic, so not among
+    # the constants it seeds its search with), left uncovered: the model is asked for it.
+    code = PROJECT["src/calc.py"] + ("\n\ndef secret(code):\n"
+                                     "    if code * 7919 % 1000003 == 424242:\n"
+                                     "        return 'open'\n    return 'shut'\n")
+    ws = _sample(tmp_path / "ws", {"src/calc.py": code})
+    task = tmp_path / "task.md"
+    task.write_text("module: calc\nseconds: 20\n")
+    model = _ChatModel()
+    try:
+        outcome, out, _checker = _run_entry("pynguin", "generate-with-model", ws, tmp_path,
+                                            inputs={"task": task}, proxy_port=model.port,
+                                            model="openai/gpt-5.4")
+    finally:
+        model.close()
+    assert outcome.status == "completed", outcome
+    data = json.loads((out / "pynguin.json").read_text())
+    assert data["model"] == "gpt-5.4" and [m["module"] for m in data["modules"]] == ["calc"]
+    assert model.seen, "Pynguin asked no model"
+    assert all(s["path"].endswith("/chat/completions") for s in model.seen)
+    assert all(s["body"]["model"] == "gpt-5.4" for s in model.seen)
+    assert all(s["auth"].startswith("Bearer hx") for s in model.seen), model.seen[0]["auth"]
+    # At most its first request and its bounded stall requests, for one module.
+    assert len(model.seen) <= 1 + 3
+    assert "calc.py" in json.dumps(model.seen[0]["body"]) or "is_adult" in json.dumps(
+        model.seen[0]["body"])
+    written = ws / "tests" / "pynguin" / "test_calc.py"
+    assert "def test_" in written.read_text()
 
 
 @pytest.mark.skipif(not _ready("vale"), reason="Vale is not installed here, or no sandbox")

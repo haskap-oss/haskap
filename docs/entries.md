@@ -26,7 +26,7 @@ These entries exist so far:
 | [Bandit](https://github.com/PyCQA/bandit) 1.9.4 | Check my Python for security mistakes: every Python file checked with all its plugins; can act as a check | Apache-2.0 | Yes |
 | [GuardDog](https://github.com/DataDog/guarddog) v3.2.0 | Check my project's dependencies for malware: every dependency its dependency files name, downloaded from its registry, and each package the working copy holds, checked with its rules; can act as a check | Apache-2.0 | Yes |
 | [mutmut](https://github.com/boxed/mutmut) 3.8.1 | How good are my tests? A mutation score and each mutant the tests miss, from the project's own tests run in a copy | BSD-3-Clause | Yes |
-| [Pynguin](https://github.com/se2p/pynguin) 0.48.0 | Write unit tests for my Python, without a model: pytest files for each module, added under tests/pynguin/ | MIT | Yes |
+| [Pynguin](https://github.com/se2p/pynguin) 0.48.0 | Write unit tests for my Python, without a model or with the run's model assisting its search: pytest files for each module, added under tests/pynguin/ | MIT | Yes |
 | [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) v0.24.1 | Check my Markdown against markdownlint's rules; can act as a check | MIT (Node run unmodified) | Yes (Linux x86-64) |
 | [Vale](https://github.com/vale-cli/vale) v3.27.0 | Check the writing in my docs: Vale's rules and the Microsoft style (or Google, write-good, proselint, Readability, alex); can act as a check | MIT (Microsoft style MIT) | Yes |
 | [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc, the text of PDFs) and writes each as Markdown and structured JSON | MIT | Yes |
@@ -38,7 +38,7 @@ These entries exist so far:
 | [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (not financial advice; places no orders) | Apache-2.0 | Yes |
 | [QuantConnect LEAN](https://github.com/QuantConnect/Lean) 18257 | Backtests a sample trading strategy on sample market data (a simulation; no orders) | Apache-2.0 (sample data: AlgoSeek, all rights reserved, fetched from upstream at install) | Yes (sample data downloaded from LEAN's own repository at install, never redistributed) |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
-| [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable Godot 4 game and exports a web build, on Claude Code with a pinned Godot 4.7.2 | MIT (Godot MIT) | Yes |
+| [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
 | [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
 | [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) v1.3.10 | Make a short video about a topic, from your images | MIT | Yes |
@@ -56,11 +56,11 @@ These entries exist so far:
 | [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml; can act as a check | MIT | Yes (Linux x86-64) |
 | [axe-core](https://github.com/dequelabs/axe-core) v4.14.0 | Check how my pages work for everyone: accessibility violations of each page, offline; can act as a check | MPL-2.0 (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores for each page, asserted against its recommended preset, offline; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64) |
-| [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet and JSON files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64, macOS arm64) |
+| [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64, macOS arm64) |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages on request), and the text on its own; no model, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0) | Yes (Linux x86-64) |
 | [Excalidraw](https://github.com/excalidraw/cli) (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
-| [Marketing Skills](https://github.com/coreyhaines31/marketingskills) (skill pack) | Write marketing copy; fix my landing page (18 skills) | MIT | Yes |
+| [Marketing Skills](https://github.com/coreyhaines31/marketingskills) (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (51 skills, web research through Haskap) | MIT | Yes |
 | [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) (skill pack, offline part) | Scientific writing, critical thinking, hypotheses, peer review, data exploration | MIT | Yes |
 | [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, offline part) | Write a paper, a grant proposal or a literature review: full prose, IMRAD, reporting guidelines, venue formatting, hypotheses, critical and peer review (7 skills) | MIT | Yes |
 | [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | Yes |
@@ -81,10 +81,10 @@ missing.
 |---|---|
 | Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. No process in it, and nothing else Haskap starts for it (its X server, its browser, the agent on a saved machine), can write a core dump, which would hold its memory and tokens. |
 | A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). |
-| A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run --max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
+| A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run` with `--max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
 | Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
 | Your connections and limits | Its only way out is one Haskap opens for the run. Usually that is Haskap's model proxy: the entry holds a grant token, never a provider key or plan token, and every request is admitted and charged against the run's limits like any agent's. For a plan's own client on its own sign-in, it is an allow-list gate to that plan's hosts, with the run's request bound as its turn limit and its usage taken from what it reports. Grants expire unless kept alive and are revoked when the entry ends. Each revocation is in the run's records, with what the grant was for, how many requests it carried and why it ended. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
-| Web search | None, unless its manifest says it needs it (the host agents do: Claude Code, Codex and OpenCode are given Haskap's search and page reading as their web tools; `harness host run --no-search` turns both off for a run). Then every search goes through Haskap, on a grant of its own through the same single way out, and counts against the run's search limit (`harness host run --max-searches N`, else Settings → Web search). A search past the limit is refused before anything is sent. Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else the fallback in Settings → Web search, else a connected plan that can search), so no entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): capped at what is left and counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
+| Web search | None, unless its manifest says it needs it (the host agents do: Claude Code, Codex and OpenCode are given Haskap's search and page reading as their web tools; `harness host run --no-search` turns both off for a run). Then every search goes through Haskap, on a grant of its own through the same single way out, and counts against the run's search limit (`harness host run` with `--max-searches N`, else Settings → Web search). A search past the limit is refused before anything is sent. Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else the fallback in Settings → Web search, else a connected plan that can search), so no entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): capped at what is left and counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
 | A check before every command | Haskap's safety check sees every shell command before it runs, through the entry's own hooks or the command layer it is configured to use. An entry with neither is checked at the kernel: every program it starts is checked before it runs, and a refused one fails with "Operation not permitted". A download fed straight to a shell or interpreter (`curl … | sh`, `bash <(curl …)`) is always refused, with no model asked and no approval offered: download the file, then run it as its own command, which is checked on its own. Any other risky form (running a file downloaded this run, an install from a path or URL, a host not seen before) is decided by a small model on the run's own connection, asked through Haskap's proxy, on the run's budget, and recorded with the run's requests. If no model can answer, or its answer cannot be read, the command is refused. A refused command never runs, and the entry is told why. Every decision is in the run's `risk-checks.jsonl`, with the model that made it, and every program any entry starts is recorded in its `execve-audit.jsonl`. |
 | Checks on results | The same small set of general checks for every entry. A code change is a candidate like a builder's (tests, regression check, secrets and dependencies, a review by another model family, the final decision). Every other result: the file is what it says it is; a reviewer from another model family reads it (the text, a PDF's text, pictures where its model takes them, otherwise each file's facts) with the task and the kill criteria, and gives an evidence-backed verdict, or the result fails; each quotation in a report must be in the source it cites; a result that claims a number is measured again with your own evaluator. If no model of another family is connected, the result (a code change too) is marked not reviewed and your approval says so; an unreviewed code change is applied only when you approve it yourself. Anything specialist (links, secrets, security, dependencies) is a catalog entry run as a check. |
 | Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas Town, a two-connection reviewer), every child — each polecat, tmux, the Dolt server, each agent's own jail — stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
@@ -359,9 +359,15 @@ computer's cairo and pango; each dot is held to a memory and time limit.
 
 **DuckDB** runs the SQL the task holds against the data folder you give it (CSV, Parquet,
 JSON), in memory, and writes the last statement's answer as `result.csv`. Its project's own
-command-line build runs offline with its settings fixed before your SQL: extensions are never
-installed or loaded, and SQL that changes those settings fails. It reads the data folder
-only.
+command-line build runs offline with its settings fixed before your SQL, and SQL that changes
+those settings fails. It reads the data folder only. Its extensions that work on local files
+with no account are pinned in its installation, each by sha256 for each platform: avro,
+delta, ducklake, encodings, excel, fts, iceberg, inet, lance, spatial, sqlite_scanner, tpcds,
+tpch, vortex and vss. A known one loads when a query needs it (reading an `.xlsx` file), or
+with `LOAD spatial;` in the SQL; nothing is ever installed or downloaded, and DuckDB checks
+each one's signature as it loads it. Those that reach a server or a cloud (httpfs, aws,
+azure, motherduck, the Postgres, MySQL and ODBC scanners) are not pinned: there is no network
+here.
 
 **OCRmyPDF** makes the PDFs it is given searchable: each page's picture is read by Tesseract
 and a text layer added beneath it (`searchable.pdf`), with the text on its own (`text.txt`).
@@ -370,7 +376,11 @@ Italian, Portuguese, Dutch, Polish, Russian, Ukrainian, Turkish, Japanese, Simpl
 Traditional Chinese, Korean, Arabic, Hindi). A task line `language: deu` (or `deu+eng`) picks
 them; any other is refused before it starts. A PDF that already has text is
 said so. Tesseract is Ubuntu's own build, pinned by its package's sha256, with its language
-data from a pinned tessdata_fast commit. Ghostscript is not used.
+data from a pinned tessdata_fast commit. Ghostscript is not used. A task line `output: pdfa`
+(or `pdfa-1`, `pdfa-2`, `pdfa-3`) asks for PDF/A: OCRmyPDF's own internal backend (pikepdf)
+repairs the file, declares PDF/A and validates what it wrote. Ghostscript (AGPL-3.0) is not
+installed, so a PDF that only Ghostscript's colour conversion or font embedding could make
+PDF/A fails plainly instead of being converted.
 
 **Spec Kit** runs `specify init` on the working copy: `.specify/` (templates, scripts,
 constitution) and its nine /speckit commands for the agent the task names
@@ -569,8 +579,9 @@ checked before it runs.
 
 * **What still holds:** every program a script starts is checked at the kernel, the
   sandbox has no network, and the model is reached only through Haskap's proxy.
-* **Its environment:** CPU-only (scikit-learn, LightGBM, XGBoost, statsmodels; no
-  PyTorch).
+* **Its environment:** CPU-only: scikit-learn, LightGBM, XGBoost, statsmodels, and
+  PyTorch 2.9.0 with torchvision 0.24.0 as the PyTorch project's own CPU-only builds, each
+  hash-locked by its download address. Pretrained weights are not available (no network).
 * **What it writes:** `best_solution.py` into the workspace, with its journal and report.
 * **Models:** AIDE sends OpenAI and Gemini models straight to their own APIs, so it runs
   only on Claude and other OpenAI-compatible models. On an OpenAI-compatible model it
@@ -636,7 +647,7 @@ The gate (`harness.entries.way_out`) applies the rules of Haskap's fetch and the
   are refused, and a name that resolves to one is refused already at lookup;
 * ports 80 and 443 only;
 * each connection is checked on its own, so each redirect is too;
-* each connection counts against the run's web limit (`harness host run --max-web N`, 100 by
+* each connection counts against the run's web limit (`harness host run` with `--max-web N`, 100 by
   default). The one past the limit is refused, and the run stops;
 * every connection, allowed or refused, is recorded in the run's `hosts.jsonl` with the name
   its client gave, and the run page lists the sites reached.
@@ -656,8 +667,10 @@ It is not given to a container entry yet.
   * its `verify` of each dependency file it reads (requirements.txt, package.json, go.mod,
     Cargo.lock, Gemfile.lock, GitHub workflows): each dependency is downloaded from its
     registry and checked with its source-code and metadata rules. It reaches only the
-    registries its manifest names, through the run's way out. Its WHOIS lookups use port
-    43, which the way out does not open, so those rules record an error;
+    registries its manifest names, through the run's way out. Its WHOIS lookups (the
+    domain-age rules) use port 43 to whichever WHOIS server each domain's registry refers
+    it to, a set of hosts no manifest can list and a protocol the way out does not carry,
+    so those rules record an error (see "Full functionality");
   * its scan of each package the working copy holds (node_modules, an environment's
     site-packages, package archives), under its own kernel-level sandbox, with threat rules
     as errors and capability rules as notes.
@@ -671,7 +684,10 @@ It is not given to a container entry yet.
 * **Pynguin** writes pytest files for each module the task names (`module: calc`, and
   `seconds: N` for its search), else the project's own modules (at most 10, 60 seconds
   each). It imports the code it tests from a copy, and its tests are added under
-  `tests/pynguin/` as a code change.
+  `tests/pynguin/` as a code change. Its `generate-with-model` entry point uses its own
+  model-assisted search (LLDYNAMOSA): the run's model is asked, through Haskap's proxy on the
+  run's grant, for tests of the targets still uncovered before the search and each time it
+  stalls, at most four times a module. The module's source goes to the model.
 
 The four linters and scanners can act as checks. As with the other scanners, the checked
 project's own settings and inline "ignore" comments are not honoured: Bandit's `# nosec`
@@ -717,10 +733,45 @@ repository, unmodified at a pinned commit.
   copy; the host's own web tools stay off;
 * a virtual display;
 * hosts of its own (`network.hosts`), reached by its tools through its host's one way out,
-  beside the host's own, each connection recorded in the run's `hosts.jsonl` and counted.
+  beside the host's own, each connection recorded in the run's `hosts.jsonl` and counted;
+* libraries its tools' builds link against (`pack.libraries`, folders of its read-only
+  installation), named to its host's builds as `PKG_CONFIG_PATH` and `LIBRARY_PATH` after
+  the host's own, never where programs are loaded from;
+* a brief per entry point (an entry point's `brief`), for a pack whose entry points set its
+  engine up differently (godogen's targets).
 
 godogen, Blender MCP, Godot AI, text-to-cad, ppt-master, claude-seo and Excalidraw work
 this way, on Claude Code or Codex.
+
+**godogen's targets.** Besides Godot with GDScript (`make-game`, exported for the web), each
+of godogen's other engines is an entry point with a brief of its own, on a toolchain pinned in
+its installation:
+
+* **Godot C#** (`make-game-csharp`): Godot 4.7.2's .NET build as `godot-mono`, the .NET 9 SDK
+  (9.0.319) as `dotnet`; it delivers the project and a screenshot of it running.
+* **Bevy** (`make-game-bevy`): Rust 1.99.1 (`cargo`, `rustc`, `rustfmt`), with the ALSA and
+  libudev files Bevy links against on Linux (Ubuntu 26.04's packages, pinned) named to Cargo
+  by the brief's setting; Cargo runs four compiler jobs at a time. It delivers the project and
+  a frame from its offscreen capture.
+* **three.js and Babylon.js** (`make-game-threejs`, `make-game-babylon`): Node.js 24.21.0 and
+  the Chrome Headless Shell for captures (WebGL in software); each delivers a playable web
+  build made by Vite with relative paths. Babylon.js's Havok physics is not used: its engine
+  is a binary without its source; the brief points to its open-source physics plugins.
+
+The game's own libraries (Bevy's crates, three.js or Babylon.js and Vite, Godot's C#
+packages) install at build time from the package registries the pack declares as its hosts
+(index.crates.io, static.crates.io, registry.npmjs.org, api.nuget.org: the owner's decision),
+through its host's one way out, each connection recorded and every install command checked.
+
+**Marketing Skills** offers 51 of its 53 skills. Those that research the web (competitor
+profiles, SEO and AI-search audits, prospecting, app-store listings) use their host's web
+search and page reading, which are Haskap's. reverse-engineer-marketing's own collector
+(`teardown.mjs`: sitemaps, the Wayback Machine, public job boards and ad libraries) runs on
+the pack's pinned Node.js through the public-web way out, each connection recorded and
+counted against the run's web limit. Each skill's optional connectors (ads platforms,
+analytics, SEO data providers, Firecrawl) need an account and stay unavailable; the skills
+say how they work without them. image and video are not offered: making them needs a
+generation service's key.
 
 **Blender MCP's Poly Haven library.** Its tools `search_assets` and `import_asset` with
 `source: "polyhaven"` find and import Poly Haven's free CC0 HDRIs, PBR textures and models.
@@ -798,8 +849,9 @@ game), other add-ons' tools (`custom_manage`), reloading its plugin and screensh
 
 Install sizes:
 
-* godogen: a 78 MB download plus a 1.28 GB one for Godot's export templates; 160 MB on
-  disk.
+* godogen: a 78 MB download plus a 1.28 GB one for Godot's export templates, and 590 MB
+  for its other targets' toolchains (Godot .NET, the .NET 9 SDK, Rust, Node.js, the
+  Chrome Headless Shell); 2.0 GB on disk.
 * Blender MCP: a 385 MB download; 1.2 GB on disk.
 * text-to-cad: 931 MB on disk (69 wheels, OCP's the largest).
 * ppt-master: 111 MB on disk; claude-seo: 64 MB.
@@ -1172,11 +1224,20 @@ These are the only features that stay out, because restoring them would break a 
     generation.
   * Knowledge Work's connectors (DocuSign, Gmail, Calendar, Slack, Box, data warehouses),
     and so Legal's signature-request and meeting-briefing.
-  * Marketing Skills' and Scientific Skills' service skills.
+  * Marketing Skills' image and video skills (generation services), its skills' optional
+    connectors (ads platforms, analytics, SEO data providers, Firecrawl), and Scientific
+    Skills' service skills.
   * claude-seo's Google, DataForSEO, Moz, Bing, maps and image-generation skills.
   * Scientific Writer's Perplexity research and OpenRouter pictures.
   * Excalidraw+, browser-use's own search, promptfoo sharing.
   * VideoLingo's cloud dubbing voices.
+* **Outside what the way out can carry cleanly:**
+  * GuardDog's WHOIS lookups (its domain-age rules): port 43, to whichever WHOIS server each
+    domain's registry refers it to. The way out admits named hosts on 443 and the public
+    web on 80 and 443; WHOIS would need a new port and a host list no manifest can name.
+* **Not open source:**
+  * Babylon.js's Havok physics (`@babylonjs/havok`): its engine is a binary without its
+    source, so godogen's Babylon.js brief points to its open-source physics plugins.
 * **What cannot be controlled:**
   * Gas Town on the ChatGPT plan: Codex's terminal has a `!command` escape that cannot be
     turned off.

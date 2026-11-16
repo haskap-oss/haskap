@@ -27,9 +27,10 @@ install:
   python: "3.12"
   # Run from the read-only upstream copy (its `aide` command, aide.run:run, by the
   # adapter's shim); nothing is built. Its declared environment (torch, datasets==2.1.0,
-  # bayespy and about 70 more) is trimmed to what it imports and a CPU-only tabular and
-  # time-series set its scripts may use (requirements.in says what and why): 72 wheels,
-  # every one hash-pinned, no torch; about 140 MB to download, 455 MB installed.
+  # bayespy and about 70 more) is trimmed to what it imports, a CPU-only tabular and
+  # time-series set its scripts may use, and PyTorch 2.9.0 and torchvision 0.24.0 as the
+  # PyTorch project's own CPU-only builds (requirements.in says what and why): 82 wheels,
+  # every one hash-pinned; about 340 MB to download, 1.2 GB installed.
   source_use: path
 entry_points:
   - id: experiment
@@ -108,7 +109,7 @@ tests:
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
 usage:
-  - {entry_point: experiment, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 1,
-     measured: "the proxy's log: a tiny task, 2026-11-14"}
-  - {entry_point: experiment, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
-     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: experiment, model: claude-code/claude-haiku-5-5, requests: [3, 4], runs: 2,
+     measured: "the proxy's log: a tiny task, 2026-11-14; and 1 live check training with PyTorch on the CPU (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: experiment, model: chatgpt/gpt-6-luna, requests: [3, 4], runs: 2,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check training with PyTorch on the CPU, 2026-11-15"}

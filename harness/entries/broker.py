@@ -431,6 +431,11 @@ class Broker:
             # control's), never over one the host set.
             for k, v in pack_m.pack.env.items():
                 env.setdefault(k, v)
+        if pack_m is not None and pack_m.pack is not None and pack_m.pack.libraries:
+            # The libraries its tools' builds link against (manifest pack.libraries): their
+            # pkg-config files and the libraries themselves, read-only in its installation
+            # (bound below), searched after any the host's environment names.
+            env.update(_library_paths(pack_entry, env))
         if pack_m is not None and pack_m.pack is not None and pack_m.pack.workdir \
                 and pack_m.pack.workdir.links:
             # Its working copy's installed packages: bound read-only from its installation
@@ -1153,6 +1158,28 @@ def _workdir_mounts(pack, workdir: str, rw: list[Path]) -> list[tuple[str, ...]]
         if root not in src.parents or not src.is_dir():
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
         out.append(("--ro-bind", str(src), str(real / where)))
+    return out
+
+
+# Returns: {"PKG_CONFIG_PATH", "LIBRARY_PATH"} for skill pack ``pack``'s libraries (manifest
+#   pack.libraries, folders of its installation): each folder's pkgconfig/ and the folder,
+#   after those ``env`` already names.
+# Errors: Refused when it is not installed as pinned, or a folder is not in its installation.
+def _library_paths(pack, env: dict) -> dict[str, str]:
+    root = install.installed(pack)
+    if root is None:
+        raise Refused(f"{pack.manifest.name} is not installed as pinned")
+    root = root.resolve()
+    found = []
+    for rel in pack.manifest.pack.libraries:
+        lib = (root / rel).resolve()
+        if root not in lib.parents or not lib.is_dir():
+            raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
+        found.append(lib)
+    out = {}
+    for name, dirs in (("PKG_CONFIG_PATH", [d / "pkgconfig" for d in found]),
+                       ("LIBRARY_PATH", found)):
+        out[name] = ":".join([*([env[name]] if env.get(name) else []), *map(str, dirs)])
     return out
 
 

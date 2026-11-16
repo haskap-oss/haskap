@@ -1167,6 +1167,38 @@ rule are listed in docs/entries.md ("Full functionality").
     failure), GDScript evaluated in the running game, the plugin reloaded. Live, a scene
     checked by a suite it wrote and ran: 24 requests on the Claude plan, 16 on the ChatGPT
     plan.
+  * **godogen's other targets: Godot C#, Bevy, three.js and Babylon.js**, each an entry point
+    with a brief of its own (a new manifest field, an entry point's `brief`), on toolchains
+    pinned in its installation: Godot 4.7.2 .NET and the .NET 9 SDK 9.0.319; Rust 1.99.1
+    with the ALSA, libudev, Wayland and xkbcommon files Bevy links against (Ubuntu 26.04's
+    packages, named to its builds by the broker through a new `pack.libraries`:
+    PKG_CONFIG_PATH and LIBRARY_PATH into the read-only installation); Node.js 24.21.0 and
+    the Chrome Headless Shell. The game's own libraries install from crates.io, npm and NuGet,
+    the pack's declared hosts (the owner's decision). Cargo runs two jobs (four passed 8 GB
+    on Bevy 0.20.1). Tested in its jail offline with each toolchain. Live, the smallest game on each target, every
+    check passing: three.js 24 requests on the Claude plan and 13 on the ChatGPT plan,
+    Babylon.js 23 and 18, Godot C# 25 and 18, Bevy 26 and 96 (Codex polled its long build).
+  * **Marketing Skills: 51 of 53 skills.** Web research through its host's Haskap search and
+    fetch; reverse-engineer-marketing's collector on the pack's pinned Node.js through the
+    public-web way out (tested in its jail against a TLS stand-in). image and video stay out
+    (generation services). Live: a site's sitemap read by its collector, 4 requests on the Claude plan, 6 on the
+    ChatGPT plan.
+  * **DuckDB's extensions:** 15 that work on local files, pinned per platform by sha256 (a new
+    installer download kind, `gz`), loaded only from its installation (autoload, or LOAD),
+    never installed. Tested in its jail: Excel, spatial, full-text search, TPC-H, SQLite.
+    The installer's downloads now send a plain User-Agent (DuckDB's host refuses Python's).
+  * **Pynguin's model-assisted mode** (`generate-with-model`): its own LLDYNAMOSA search, its
+    OpenAI client at Haskap's proxy with the grant token, at most four model requests a
+    module. Tested in its jail against a scripted model. Live: 1 request on each plan for a small module, 100% branch
+    coverage.
+  * **AIDE with CPU PyTorch:** PyTorch 2.9.0 and torchvision 0.24.0, the PyTorch project's own
+    CPU builds, hash-locked by address. Tested in its jail with a PyTorch draft. Live:
+    a PyTorch draft kept, 3 requests on each plan.
+  * **OCRmyPDF's PDF/A:** restored without Ghostscript, through OCRmyPDF 17.14's own internal
+    backend (pikepdf), asked for by `output: pdfa`. A file that only Ghostscript could make
+    PDF/A fails plainly. Tested in its jail (PDF/A-2b declared, output intent present).
+  * **GuardDog's WHOIS: left out.** Port 43 to whichever server each domain's registry
+    refers it to: a port and a host set the way out cannot name cleanly (docs/entries.md).
   * **text-to-cad's MCP tools that run code: none exist.** Every tool its v0.11.10 server
     lists (ten: its viewer tabs and the viewer page's own) takes a model's name, a view or a
     page's request, never code; its model code runs only through `cad run`, already offered
@@ -1185,16 +1217,9 @@ rule are listed in docs/entries.md ("Full functionality").
     citation lookups (CrossRef, PubMed hosts) and scholar-evaluation.
   * Scientific Skills' public-database skills (declared hosts) and its scientific-Python
     skills (a pinned environment).
-  * Marketing Skills' web-research skills, through Haskap's search and fetch.
-  * DuckDB's extensions, pinned by sha256.
-  * OCRmyPDF's PDF/A output (Ghostscript, AGPL-3.0, pinned).
   * Vale's code-comment grammars.
-  * Pynguin's model-assisted mode, on the run's model.
-  * AIDE on CPU PyTorch.
-  * godogen's Bevy, Babylon.js, three.js and C# targets (pinned Rust, Node, Chrome, .NET).
   * Game Dev Skills' Godot and Bevy skills.
   * superpowers' sub-agent skills.
-  * GuardDog's WHOIS rules (port 43 through the way out).
   * VideoLingo: subtitles and translation on the run's model, local speech-to-text (voice).
 * **(b) gaps:** out of scope, as above; the media connection's uses stay as they are.
 

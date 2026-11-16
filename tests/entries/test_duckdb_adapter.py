@@ -3,7 +3,12 @@
 #   release builds by the digest GitHub records, no model, no command of its own); and, where
 #   it is installed, the real broker and jail: the person's SQL over a CSV and a JSON file
 #   gives result.csv, while SQL that would change its fixed settings or install an extension
-#   fails, offline.
+#   fails, offline. Its extensions: each pinned per platform by sha256 and decompressed into
+#   its installation (the installer's "gz" download), loaded only from there, in the jail: a
+#   spreadsheet written (excel, by LOAD) and read back in another run (loaded by itself when
+#   the query needs it), a spatial
+#   query (spatial, by LOAD), full-text search (fts), a generated TPC-H table (tpch) and a
+#   SQLite file (sqlite_scanner); an extension it does not pin is never installed.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -34,6 +39,64 @@ def test_its_manifest_and_pin():
     assert m.models.protocol == "none" and m.controls["risky_commands"] == "no-commands"
     assert m.sandbox.workspace == "ro" and m.network.hosts == ()
     assert support.refusal(m, "api_key") == "" and m.compute.remote is True
+
+
+# The extensions it pins, each for every platform its build is pinned for.
+EXTENSIONS = ("avro", "delta", "ducklake", "encodings", "excel", "fts", "iceberg", "inet",
+              "lance", "spatial", "sqlite_scanner", "tpcds", "tpch", "vortex", "vss")
+PLATFORMS = {"linux-x64": "linux_amd64", "linux-arm64": "linux_arm64",
+             "darwin-arm64": "osx_arm64"}
+
+
+def test_its_extensions_are_pinned_for_each_platform_and_decompressed_into_it():
+    m = _entry().manifest
+    assert set(m.install.extra) == set(m.install.release) == set(PLATFORMS)
+    for key, plat in PLATFORMS.items():
+        got = m.install.extra[key]
+        assert [d.url for d in got] == [
+            f"https://extensions.duckdb.org/v2.0.0/{plat}/{e}.duckdb_extension.gz"
+            for e in EXTENSIONS]
+        assert all(d.unpack == "gz" and d.size and len(d.sha256) == 64 for d in got)
+        assert [d.to for d in got] == [f"extensions/v2.0.0/{plat}/{e}.duckdb_extension"
+                                       for e in EXTENSIONS]
+
+
+def test_its_settings_load_extensions_only_from_its_installation(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("haskap_test_duckdb_runner",
+                                                  _entry().adapter_dir / "runner.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    got = mod.settings(tmp_path / "it's")
+    assert got[0] == f"SET extension_directories = ['{tmp_path}/it''s/extensions'];"
+    assert "SET autoinstall_known_extensions = false;" in got
+    assert "SET allow_unsigned_extensions = false;" in got
+    assert got[-1] == "SET lock_configuration = true;"
+
+
+def test_a_gz_download_is_kept_decompressed_and_bounded(tmp_path, monkeypatch):
+    import gzip
+
+    from harness.entries import install as inst
+    from harness.entries import manifest
+
+    d = manifest.Download(url="https://example.org/x.gz", sha256="0" * 64, unpack="gz",
+                          to="ext/x.duckdb_extension")
+    got = tmp_path / "x.gz"
+    got.write_bytes(gzip.compress(b"berries" * 100))
+    inst._place(d, got, tmp_path / "work")
+    out = tmp_path / "work" / "ext" / "x.duckdb_extension"
+    assert out.read_bytes() == b"berries" * 100 and oct(out.stat().st_mode)[-3:] == "644"
+    monkeypatch.setattr(inst, "MAX_GZ", 10)
+    with pytest.raises(inst.InstallError, match="more than 10 bytes"):
+        inst._place(d, got, tmp_path / "work2")
+    got.write_bytes(b"not gzip")
+    with pytest.raises(inst.InstallError, match="could not be decompressed"):
+        inst._place(d, got, tmp_path / "work3")
+    for bad in ({"strip": 1}, {"only": ("a",)}, {"to": "../x"}):
+        with pytest.raises(ValueError):
+            manifest.Download(**{**d.model_dump(), **bad})
 
 
 class _Checker:
@@ -91,4 +154,43 @@ def test_the_jail_runs_sql_over_csv_and_json(tmp_path):
                                  "COPY (SELECT 1) TO '/etc/x.csv';"])
 def test_sql_that_would_change_its_settings_or_reach_out_fails(tmp_path, sql):
     outcome, _out = _run(tmp_path, sql)
+    assert outcome.status == "failed", outcome
+
+
+@pytest.mark.skipif(not _ready(), reason="DuckDB or bubblewrap is missing")
+def test_the_jail_uses_its_pinned_extensions_offline(tmp_path):
+    outcome, out = _run(tmp_path, """
+LOAD excel;
+COPY (SELECT region, sum(amount) AS total FROM 'sales.csv' GROUP BY ALL ORDER BY region)
+  TO '{out}/sheet.xlsx' WITH (FORMAT xlsx, HEADER true);
+CALL dbgen(sf = 0.001);
+LOAD spatial;
+LOAD fts;
+CREATE TABLE notes AS SELECT 1 AS id, 'haskap berries ripen early' AS body;
+PRAGMA create_fts_index('notes', 'id', 'body');
+ATTACH '{out}/berries.sqlite' AS lite (TYPE sqlite);
+CREATE TABLE lite.t AS SELECT 42 AS n;
+SELECT (SELECT sum(total) FROM read_xlsx('{out}/sheet.xlsx')) AS from_sheet,
+       (SELECT count(*) FROM nation) AS nations,
+       ST_AsText(ST_Point(1, 2)) AS point,
+       (SELECT id FROM notes WHERE fts_main_notes.match_bm25(id, 'berries') IS NOT NULL)
+         AS found,
+       (SELECT n FROM lite.t) AS lite;
+""".replace("{out}", str(tmp_path / "out")))
+    assert outcome.status == "completed", outcome
+    assert (out / "result.csv").read_text().splitlines() == [
+        "from_sheet,nations,point,found,lite", "22.0,25,POINT (1 2),1,42"]
+    # In a run of its own, reading a spreadsheet loads excel by itself, from its installation.
+    data = tmp_path / "two" / "data"
+    data.mkdir(parents=True)
+    (data / "sheet.xlsx").write_bytes((out / "sheet.xlsx").read_bytes())
+    outcome, out = _run(tmp_path / "two", "SELECT * FROM read_xlsx('sheet.xlsx');")
+    assert outcome.status == "completed", outcome
+    assert (out / "result.csv").read_text().splitlines() == ["region,total", "north,17.0",
+                                                              "south,5.0"]
+
+
+@pytest.mark.skipif(not _ready(), reason="DuckDB or bubblewrap is missing")
+def test_an_extension_it_does_not_pin_is_never_installed(tmp_path):
+    outcome, _out = _run(tmp_path, "LOAD httpfs; SELECT 1;")
     assert outcome.status == "failed", outcome

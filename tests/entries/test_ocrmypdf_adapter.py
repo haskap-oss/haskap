@@ -4,7 +4,8 @@
 #   English, orientation and 16 more languages' data at a pinned tessdata_fast commit; no
 #   model, no command of its own), only installed languages accepted, every installed Python package open source;
 #   and, where it is installed, the real broker and jail: a scanned page (a picture of words,
-#   no text) made searchable, offline, its words read back.
+#   no text) made searchable, offline, its words read back; and made PDF/A-2b on request by its
+#   internal backend, with no Ghostscript (the file declares and passes PDF/A).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -68,6 +69,29 @@ def test_only_an_installed_language_is_taken(tmp_path):
         r.language(ctx("language: deu\n"))
     (data / "deu.traineddata").write_bytes(b"x")
     assert r.language(ctx("language: deu+eng\n")) == "deu+eng"
+
+
+def test_pdfa_is_asked_for_by_the_task_and_never_through_ghostscript(tmp_path, monkeypatch):
+    r = _runner()
+    task = tmp_path / "task.md"
+
+    def kind(text):
+        task.write_text(text)
+        return r.output_type(SimpleNamespace(inputs={"task": task}))
+
+    assert kind("") == "pdf" and kind("output: pdfa-2\n") == "pdfa-2"
+    with pytest.raises(ValueError, match="no output type 'docx'"):
+        kind("output: docx\n")
+    monkeypatch.setattr(r, "pdf", lambda ctx: tmp_path / "scan.pdf")
+    monkeypatch.setattr(r, "language", lambda ctx: "eng")
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    task.write_text("output: pdfa\n")
+    ctx = SimpleNamespace(inputs={"task": task}, install_dir=tmp_path, outputs_dir=tmp_path,
+                          scratch=tmp_path, workspace=tmp_path, entry=_entry())
+    argv = r.RUNNER.prepare(ctx).argv
+    i = argv.index("--output-type")
+    assert argv[i:i + 4] == ("--output-type", "pdfa", "--pdfa-backend", "internal")
+    assert not any("ghostscript" in a for a in argv)
 
 
 @pytest.mark.skipif(install.installed(registry.get("ocrmypdf")) is None,
@@ -168,3 +192,36 @@ def test_the_jail_reads_another_installed_language(tmp_path):
     assert outcome.status == "completed", outcome
     text = (tmp_path / "out" / "text.txt").read_text()
     assert "Größe" in text and "Qualität" in text, text
+
+
+@pytest.mark.skipif(not _ready(), reason="OCRmyPDF or bubblewrap is missing")
+def test_the_jail_makes_a_searchable_pdfa_without_ghostscript(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    _scan(ws / "scan.pdf")
+    task = tmp_path / "task.md"
+    task.write_text("output: pdfa-2\n")
+    out = tmp_path / "out"
+    ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "ocrmypdf", "ocr", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=0, provider="", workspace=ws, outputs_dir=out,
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+            model="", checker=_Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    from pypdf import PdfReader
+
+    root = PdfReader(str(out / "searchable.pdf")).trailer["/Root"]
+    xmp = root["/Metadata"].get_object().get_data().decode("utf-8", "replace")
+    assert re.search(r"pdfaid:part(>|=\")2", xmp) and re.search(r"pdfaid:conformance(>|=\")B",
+                                                                 xmp), xmp[:2000]
+    assert "/OutputIntents" in root
+    assert "HASKAP" in (out / "text.txt").read_text().upper()

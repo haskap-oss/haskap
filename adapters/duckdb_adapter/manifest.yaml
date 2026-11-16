@@ -6,8 +6,20 @@
 #
 # The build is one program (its CSV, Parquet and JSON readers built in), checked against the
 # sha256 GitHub records for the release asset; its licence and README at the same commit are
-# in upstream/duckdb. It reads the data read-only and writes only its result; it installs and
-# loads no extension, and its jail has no network.
+# in upstream/duckdb. It reads the data read-only and writes only its result, and its jail has
+# no network.
+#
+# Its extensions that work on local files with no account (MIT, the DuckDB Foundation's own,
+# with the open-source libraries they build in): avro, delta, ducklake, encodings, excel, fts,
+# iceberg, inet, lance, spatial, sqlite_scanner, tpcds, tpch, vortex and vss. Each is pinned
+# by the sha256 of the file the project publishes for this release and platform (taken when
+# pinned; DuckDB publishes no checksums, and it checks each extension's own signature again
+# when it loads it), decompressed into its installation (extensions/v2.0.0/<platform>/), and
+# loaded only from there, by the runner's settings: a known one is loaded when a query needs
+# it, or by LOAD; nothing is ever installed or downloaded (autoinstall off, the folder
+# read-only, no network). Not pinned: those that reach a server or a cloud (httpfs, aws,
+# azure, motherduck, unity_catalog, postgres, mysql and ODBC scanners, quack) or serve a web
+# page (ui).
 schema: 1
 id: duckdb
 name: DuckDB
@@ -44,6 +56,236 @@ install:
       sha256: 188a36fe8883ef52e69165a0cbb6031ef679c8e6c448a1ce22951964149b7f96
       unpack: tar.gz
       size: 19169633
+  extra:
+    linux-x64:
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/avro.duckdb_extension.gz
+        sha256: 35447cb42ade2f723f53416ee336dc9ee30ba3584f290e01165398c80f56fd92
+        size: 8625644
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/avro.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/delta.duckdb_extension.gz
+        sha256: 418d8f21fe10a6f49d200d76b745fc7f1ca916daa5d404b18c46e0f51cffcc7d
+        size: 30474344
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/delta.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/ducklake.duckdb_extension.gz
+        sha256: ff1c730a5d5a7cb14ed9547ba15c259c24805eb4cf12c17727c2a4faffe1ada7
+        size: 17217388
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/ducklake.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/encodings.duckdb_extension.gz
+        sha256: 5e84d13f1c3512814b8ebf226c71b1fb1dc3376395048f220f6abce8c720033c
+        size: 68135567
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/encodings.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/excel.duckdb_extension.gz
+        sha256: 40a170558c7110eed04b631551f9ac13f854747a293986612e9922b6044b3821
+        size: 4613020
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/excel.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/fts.duckdb_extension.gz
+        sha256: 9172520652ce609d163cf30645f382b197f2c7294448a816c77d62b0f029d96e
+        size: 4637695
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/fts.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/iceberg.duckdb_extension.gz
+        sha256: ddc8e8f4af60e6e3accffa1b38043c328c810db91215d6299f29cc933655bf1a
+        size: 17879202
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/iceberg.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/inet.duckdb_extension.gz
+        sha256: afc4efe65dfb5106b18e3ab75753f680bd6eecc5d17ec347a325b3bf0e55cfdd
+        size: 4325902
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/inet.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/lance.duckdb_extension.gz
+        sha256: fa013aee19031a8f8c250f787689aa03993e1ced5dbf4a57bfc44f4ce4e52a3a
+        size: 92765604
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/lance.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/spatial.duckdb_extension.gz
+        sha256: 8d4bf1ab198806f123821d52ff5131745baaa19d5e91bd6b9772db922d31a228
+        size: 36283733
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/spatial.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/sqlite_scanner.duckdb_extension.gz
+        sha256: 59b8a0ba6d7599d4aa584bd24e8b4cc3247076bb174157f43e110e56e6c72e86
+        size: 16715996
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/sqlite_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/tpcds.duckdb_extension.gz
+        sha256: 42f6b9dbea6841c876cfd5d1511fdb2ff8f23c9c9e2a096459536964a2ea63de
+        size: 9266594
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/tpcds.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/tpch.duckdb_extension.gz
+        sha256: adea420d5e724874bcf861694155996322769df982b70cfe74791710f081138a
+        size: 8767501
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/tpch.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/vortex.duckdb_extension.gz
+        sha256: 9d5d6c429268188fc2e735947c383bbfa1a9abf09241437a83f0a5bbe089ad95
+        size: 26099750
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/vortex.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_amd64/vss.duckdb_extension.gz
+        sha256: 02d1ae4508e00cf0dae89f713683f4bf0622774eaa4154398945b77134fdfc3a
+        size: 15826922
+        unpack: gz
+        to: extensions/v2.0.0/linux_amd64/vss.duckdb_extension
+    linux-arm64:
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/avro.duckdb_extension.gz
+        sha256: 1d240802771737ae14695b9d544ecac170832f38dda9a3edcb674ee1d546c2ca
+        size: 7637646
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/avro.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/delta.duckdb_extension.gz
+        sha256: 7dc29ad733d7967984096f4dfd715c3f3404d43ac11b53350ad73fa42b8b90d3
+        size: 28297550
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/delta.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/ducklake.duckdb_extension.gz
+        sha256: 9bc52b440b5830fe9d2706bc82ee019530846a57dbb60de8ffd36e84d8f3717e
+        size: 15514356
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/ducklake.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/encodings.duckdb_extension.gz
+        sha256: 565985e41b92604f6e62208af08e8811e12aeda9730d0aaac5a3d93407eaccab
+        size: 67829439
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/encodings.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/excel.duckdb_extension.gz
+        sha256: c404d79e9ad928681db6ccf9dd73723922b02fc1c41a0c4c770baeef8f29911f
+        size: 4249915
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/excel.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/fts.duckdb_extension.gz
+        sha256: d233d2311825da4d9b6efb45edd52b126b18134c7d7083b1e58f6d450ebdabee
+        size: 4296650
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/fts.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/iceberg.duckdb_extension.gz
+        sha256: dc5fc010b24a044ec2dc34294d8d251f481560cfbd5819c22f1fb1b6cc0032ae
+        size: 16161197
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/iceberg.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/inet.duckdb_extension.gz
+        sha256: fa189a8adaa657299d05b8f99a181b10223f5063c396514dea06f8219ff646ab
+        size: 4001708
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/inet.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/lance.duckdb_extension.gz
+        sha256: a48b6a1fd4c9da63149530707850a99c9706583b3ec0afbcf87a6c8961bb5aff
+        size: 87823791
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/lance.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/spatial.duckdb_extension.gz
+        sha256: f0bf8e87876af932f529ce0c57015e3ee39954de9c9eb5bc05f5eb9c212f4744
+        size: 33222924
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/spatial.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/sqlite_scanner.duckdb_extension.gz
+        sha256: 49b2ff354ea10f797fde7609d2be58e3b141130371e500bb4a94aeee9ef4f3a1
+        size: 15054109
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/sqlite_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/tpcds.duckdb_extension.gz
+        sha256: d0c569def6bdba3f20120bf6ad0022bcd25bea673b7290f1db3301886c151cef
+        size: 8277860
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/tpcds.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/tpch.duckdb_extension.gz
+        sha256: 08b1f79c9e70003e77c136c3acbfbaad234dd73386d663455dd2203be18ceacb
+        size: 7775473
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/tpch.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/vortex.duckdb_extension.gz
+        sha256: eb1eb304ec9b15a73beccfbc1cb92ea2a9f3b9fdbf5677a7a05c6bf498274b6a
+        size: 23711689
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/vortex.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/linux_arm64/vss.duckdb_extension.gz
+        sha256: e4bf5cb45febe9ecaf14fd2daea914d8c8f197e37a58338e3c9db0868064a267
+        size: 14176795
+        unpack: gz
+        to: extensions/v2.0.0/linux_arm64/vss.duckdb_extension
+    darwin-arm64:
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/avro.duckdb_extension.gz
+        sha256: 680ddca413fb5d17169907581a3ca47920fc67d413e9ee54ab3eb6380d3bd1b6
+        size: 6405923
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/avro.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/delta.duckdb_extension.gz
+        sha256: 4396f8cb5fe223214adf5c3be5edbfccf5d599ca877ccdcbb6a2c5adb5552423
+        size: 23409517
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/delta.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/ducklake.duckdb_extension.gz
+        sha256: 493c618c0ae5998409145f8467a885e70ef9d3b6312934b86b306817b27dd38c
+        size: 12708481
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/ducklake.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/encodings.duckdb_extension.gz
+        sha256: 5c9e8094973f2628ba852dc8b148307ea22007c2b37d2c5f65ec12c0ab2ba46f
+        size: 19263756
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/encodings.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/excel.duckdb_extension.gz
+        sha256: a9e38c4bf55bd482073f2d40c3a0c1334fadfa819ca1b7a0eb599a38936c4fd1
+        size: 3233720
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/excel.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/fts.duckdb_extension.gz
+        sha256: fa5eef362e1f004d19c08d76ed4ec47d181d8feb07ca3b528f3058ee8945362b
+        size: 3222460
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/fts.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/iceberg.duckdb_extension.gz
+        sha256: 11db9cb14ca5391eb59838055a3c5c5a5d83c827f7b15a255ac5f6d3187bc414
+        size: 12971348
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/iceberg.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/inet.duckdb_extension.gz
+        sha256: 2508bb02df9cc85188d00964b9d90a510c0caa8ec33fbb51f71c4cf810d247f2
+        size: 3097246
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/inet.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/lance.duckdb_extension.gz
+        sha256: c025118569d040af85915eb5f7903c9069b8df2e95ae1b1028ff06a31bbd27d1
+        size: 73844358
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/lance.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/spatial.duckdb_extension.gz
+        sha256: 16dadc65e6eb5a212160070063b57cc0ded6ebc24cc8c20c401a17a9e0032cee
+        size: 26134725
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/spatial.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/sqlite_scanner.duckdb_extension.gz
+        sha256: 0c5b3921d3367525659251c2989398df2c463f05389bba35784a7a45c17d57a7
+        size: 12545959
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/sqlite_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/tpcds.duckdb_extension.gz
+        sha256: 07ca7df05aa896f028d4b480d9fa4554100dc684fc9f4c6ec2690d8bbff1a5d9
+        size: 7044369
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/tpcds.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/tpch.duckdb_extension.gz
+        sha256: 04e8542d1cf00b1514725f483128bb2c9fb8eb3dffd7dc45798f0a6962cb4cef
+        size: 6554213
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/tpch.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/vortex.duckdb_extension.gz
+        sha256: 03ae00b862c60245c304d094c81151f4fb51d8f822d07becad8373bc6238b419
+        size: 22485577
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/vortex.duckdb_extension
+      - url: https://extensions.duckdb.org/v2.0.0/osx_arm64/vss.duckdb_extension.gz
+        sha256: 4d24e0543efb77376e58297aba11054abefd726207eb98dd57ef112bca146456
+        size: 11799764
+        unpack: gz
+        to: extensions/v2.0.0/osx_arm64/vss.duckdb_extension
+
   program: duckdb
 entry_points:
   - id: query
@@ -90,6 +332,7 @@ controls:
 risk:
   tier: R0
   reasons:
-    - Reads the data read-only and writes only its result; calls no model, installs no extension, reaches no network and runs no command of its own.
+    - Reads the data read-only and writes only its result; calls no model, reaches no network and runs no command of its own.
+    - Its extensions are loaded only from its pinned, read-only installation, each checked by its own signature as well; it never installs one.
 tests:
   offline: [tests/entries/test_duckdb_adapter.py]

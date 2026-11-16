@@ -346,6 +346,10 @@ def _downloads(entry: Entry) -> list:
             + list(m.data))
 
 
+# The User-Agent of the installer's downloads.
+USER_AGENT = "Haskap-installer"
+
+
 # Downloads ``url`` to ``dest``; with ``index_url``, from that mirror instead, at the same
 # path (query dropped): https://host/a/b.tar.gz from <index_url>/a/b.tar.gz.
 # Errors: InstallError when it cannot be fetched, is larger than MAX_DOWNLOAD (or than its
@@ -356,8 +360,11 @@ def _fetch(url: str, sha256: str, dest: Path, index_url: str, size_pin: int = 0)
     if index_url:
         url = index_url.rstrip("/") + "/" + urllib.parse.urlsplit(url).path.lstrip("/")
     h, size = hashlib.sha256(), 0
+    # A plain client name (some hosts, DuckDB's extension host among them, refuse Python's
+    # default one); nothing about the person.
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(url, timeout=300) as resp, dest.open("wb") as out:
+        with urllib.request.urlopen(request, timeout=300) as resp, dest.open("wb") as out:
             for chunk in iter(lambda: resp.read(1 << 20), b""):
                 size += len(chunk)
                 if size_pin and size > size_pin:
@@ -385,6 +392,9 @@ def _place(d, got: Path, work: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(got, target)
         target.chmod(0o644)
+    elif d.unpack == "gz":
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _gunzip(got, target, Path(d.url).name)
     elif d.unpack == "zip":
         target.mkdir(parents=True, exist_ok=True)
         _unzip(got, target, d.strip, d.only)
@@ -406,6 +416,27 @@ def _place(d, got: Path, work: Path) -> None:
 
 # The largest data archive of a Debian package unpacked (decompressed, for zstd).
 MAX_DEB_DATA = 512 << 20
+# The largest file a "gz" download is decompressed to.
+MAX_GZ = 1 << 30
+
+
+# Writes the checked gzip file ``got`` decompressed to ``target`` (owner-writable, not
+#   executable), at most MAX_GZ bytes.
+# Errors: InstallError when it is not gzip data or would be larger.
+def _gunzip(got: Path, target: Path, name: str) -> None:
+    import gzip
+
+    written = 0
+    try:
+        with gzip.open(got, "rb") as src, target.open("wb") as out:
+            for chunk in iter(lambda: src.read(1 << 20), b""):
+                written += len(chunk)
+                if written > MAX_GZ:
+                    _refuse(f"refused: {name} decompresses to more than {MAX_GZ} bytes")
+                out.write(chunk)
+    except (OSError, EOFError) as exc:
+        _refuse(f"refused: {name} could not be decompressed: {exc}")
+    target.chmod(0o644)
 
 
 # Returns: The data archive (data.tar.gz, .xz or .zst) of the checked Debian package

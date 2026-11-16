@@ -39,11 +39,16 @@ backoff
 #
 # What the code it writes may use, from its "agent requirements": the CPU-only tabular and
 # time-series libraries its prompt names (lightGBM, xgboost, statsmodels; xgboost as its
-# CPU-only build), and the plotting it declares. Left out: torch and the rest of its deep
-# learning, vision, audio and NLP stack (several GB; its example tasks do not need them,
-# and a script that imports one fails, which AIDE's debug step sees and works around).
+# CPU-only build), and the plotting it declares. PyTorch and torchvision (BSD-3-Clause) as
+# the PyTorch project's own CPU-only builds of the releases current then (2.9.0, 0.24.0),
+# named by their download address and hash-locked like the rest, so its deep-learning
+# scripts run on the CPU. Left out: the rest of its deep learning, audio and NLP stack
+# (several GB; a script that imports one fails, which AIDE's debug step sees and works
+# around).
 lightgbm
 xgboost-cpu
 statsmodels
 matplotlib
 seaborn
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl

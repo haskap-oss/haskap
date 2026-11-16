@@ -5,6 +5,11 @@
 #   statistics as CSV. Then puts the test files it wrote into the working copy, under
 #   tests/pynguin/ (a code change, checked like any other), and writes pynguin.json: each
 #   module's coverage as Pynguin measured it, and the modules it could not test.
+#   With HASKAP_PYNGUIN_MODEL (the run's model; its client already at Haskap's proxy by
+#   OPENAI_BASE_URL and the grant token), Pynguin's own model-assisted search is used
+#   (LLDYNAMOSA, its default search with the model) with its options on: the model asked
+#   for the targets still uncovered before the search, and when the search stalls (its
+#   recommended integration), at most MODEL_CALLS times a module.
 # Used by: adapters/pynguin_adapter/runner.py (argv: python -m haskap_pynguin).
 #
 #   python -m haskap_pynguin PROJECT WORKSPACE OUT_DIR SECONDS MODULE...
@@ -13,12 +18,26 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 FOLDER = Path("tests") / "pynguin"
+# The most stall-triggered model requests for one module's search.
+MODEL_CALLS = 3
+
+
+# Returns: Pynguin's own options for its model-assisted search on ``model`` ("" for none).
+def model_options(model: str) -> list[str]:
+    if not model:
+        return []
+    return ["--algorithm", "LLDYNAMOSA", "--model_name", model,
+            "--call-llm-for-uncovered-targets", "True",
+            "--call_llm_on_stall_detection", "True", "--stall_detection_window_seconds", "10",
+            "--max-llm-interventions", str(MODEL_CALLS),
+            "--min-remaining-budget-for-llm", "5"]
 
 
 def main(argv: list[str]) -> int:
@@ -27,12 +46,13 @@ def main(argv: list[str]) -> int:
     generated = out.parent / "pynguin-tests"
     report = out.parent / "pynguin-report"
     rows, failed = [], {}
+    model = os.environ.get("HASKAP_PYNGUIN_MODEL", "")
     for module in modules:
         proc = subprocess.run(
             [sys.executable, "-m", "pynguin", "--project-path", str(project),
              "--module-name", module, "--output-path", str(generated),
              "--maximum-search-time", seconds, "--seed", "20261115",
-             "--report-dir", str(report), "--no-rich"],
+             "--report-dir", str(report), "--no-rich", *model_options(model)],
             capture_output=True, text=True, cwd=project, check=False)
         test = generated / f"test_{module.replace('.', '_')}.py"
         if proc.returncode != 0 or not test.is_file():
@@ -52,7 +72,8 @@ def main(argv: list[str]) -> int:
     for r in rows:
         r["coverage"] = float(coverage[r["module"]]) if coverage.get(r["module"]) else None
     (out / "pynguin.json").write_text(json.dumps(
-        {"modules": rows, "not_generated": failed, "seconds_per_module": int(seconds)},
+        {"modules": rows, "not_generated": failed, "seconds_per_module": int(seconds),
+         "model": model or None},
         indent=1), encoding="utf-8")
     return 0 if rows else 1
 

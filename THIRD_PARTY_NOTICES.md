@@ -418,15 +418,17 @@ LangSmith tracing is never turned on.
 * **Pynguin** 0.48.0. Copyright the Pynguin contributors. MIT (its docs' files CC-BY-4.0, a
   few source files Apache-2.0 or BSD-2-Clause, as their SPDX lines say; the texts are in
   upstream/pynguin/LICENSES), run unmodified from its source in upstream/pynguin (commit
-  a5c25284a432dd915c36088979b5efd9114fa92d), with the 30 wheels
-  `adapters/pynguin_adapter/requirements.lock` pins (pathspec MPL-2.0; the rest MIT, BSD or
-  Apache-2.0). Its optional model features are not installed.
+  a5c25284a432dd915c36088979b5efd9114fa92d), with the 46 wheels
+  `adapters/pynguin_adapter/requirements.lock` pins, its openai extra among them (openai
+  Apache-2.0; pathspec, certifi and tqdm MPL-2.0, tqdm also MIT; the rest MIT, BSD or
+  Apache-2.0).
 
 ## Catalog entries: skill packs
 
 Each pack is kept unmodified in upstream/<id>, in full or in part as its record lists.
 
-* Marketing Skills: MIT, Copyright (c) 2025 Corey Haines.
+* Marketing Skills: MIT, Copyright (c) 2025 Corey Haines. Its collector runs on Node.js
+  24.21.0 (MIT), downloaded unmodified from nodejs.org at install.
 * scientific-agent-skills (part): MIT, Copyright (c) 2025 K-Dense Inc.
 * awesome-gamedev-agent-skills: Apache-2.0, Copyright 2026 Abhishek Barali and
   contributors. Its NOTICE is kept in `upstream/gamedev-skills/NOTICE`.
@@ -516,7 +518,13 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
 * MIT, Copyright Stichting DuckDB Foundation. https://github.com/duckdb/duckdb, commit
   d54cbbe3df17e8e5ce68312f483b4155836112aa; its licence and README are in `upstream/duckdb`.
 * The project's own command-line release builds are run unmodified (checked by the sha256
-  GitHub records). Its extensions are never installed or loaded.
+  GitHub records).
+* Its extensions avro, delta, ducklake, encodings, excel, fts, iceberg, inet, lance, spatial,
+  sqlite_scanner, tpcds, tpch, vortex and vss: MIT, the DuckDB Foundation's, downloaded
+  unmodified (signed by the project) from extensions.duckdb.org at install, with the
+  open-source libraries each builds in under their own licences (spatial: GDAL and PROJ MIT,
+  GEOS LGPL-2.1; delta, lance and vortex: their Rust libraries, Apache-2.0 or MIT; SQLite:
+  public domain; fts: the Snowball stemmers, BSD-3-Clause).
 
 **OCRmyPDF v17.14.1**
 
@@ -595,6 +603,19 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
   contributors, MIT. Downloaded unmodified from godotengine/godot-builds at install.
 * **Blender 5.2.4**: © Blender Foundation, GPL-2.0-or-later. Downloaded unmodified from
   download.blender.org at install; not redistributed by Haskap.
+* **Godot Engine 4.7.2, .NET build** (with GodotSharp and its NuGet packages): MIT, as above.
+  Downloaded unmodified from godotengine/godot-builds at install, for godogen's C# target.
+* **.NET SDK 9.0.319**: © .NET Foundation and Contributors, MIT (its third-party notices in
+  the SDK's ThirdPartyNotices.txt). Downloaded unmodified from Microsoft's builds at install.
+* **Rust 1.99.1** (rustc, its standard library, Cargo, rustfmt): © The Rust Project
+  Developers, MIT or Apache-2.0. Downloaded unmodified from static.rust-lang.org at install.
+* **alsa-lib 1.2.15.3 and libudev (systemd 259.9)**: LGPL-2.1-or-later. Ubuntu 26.04's
+  packages (libasound2-dev, libasound2t64, libudev-dev, libudev1), downloaded unmodified from
+  archive.ubuntu.com at install, for Bevy's builds to link against.
+* **Node.js 24.21.0** and the **Chrome Headless Shell 156**: as listed for the entries that
+  pin them; godogen's web targets use the same pins.
+* A godogen game's own libraries (crates, npm and NuGet packages) are the game's, installed
+  by its build from their registries under their own licences; none ships with Haskap.
 * **Poly Haven** assets (HDRIs, textures, models) that Blender MCP imports on request: CC0
   1.0 (public domain), downloaded from Poly Haven at run time; none ships with Haskap.
 
@@ -712,7 +733,11 @@ ce92fb43e4ade9c701f4c869e286f13fce743c72.
 
 **AIDE ML** (https://github.com/WecoAI/aideml), v0.2.2, commit
 6568c8bc27af51fe90ac83cdc87eb59512e4f527. MIT License, Copyright Weco AI. Run unmodified;
-its source is fetched at install.
+its source is fetched at install. Its environment's wheels are pinned by hash in
+`adapters/aide_adapter/requirements.lock`, among them **PyTorch** 2.9.0 and **torchvision**
+0.24.0 (BSD-3-Clause, © the PyTorch contributors; the PyTorch project's own CPU-only builds,
+downloaded unmodified from download.pytorch.org at install) with sympy, mpmath, networkx,
+Jinja2 and fsspec (BSD) and filelock (Unlicense).
 
 
 ## Project memory

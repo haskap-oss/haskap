@@ -6,7 +6,14 @@
 #   installer's member filter (zip and tar.xz) and the pack rules for tools; the brief filled
 #   in per run; the broker giving the host godogen's source and Godot's installation
 #   read-only, `godot` first on PATH, and a display; and, where Godot is installed, the real
-#   jail running godogen's own publish.sh and `godot` from PATH.
+#   jail running godogen's own publish.sh and `godot` from PATH. Its other targets: each
+#   toolchain pinned (Godot .NET and the .NET 9 SDK, Rust and the ALSA and libudev files Bevy
+#   links against, Node.js and the Chrome Headless Shell), each target's entry point with a
+#   brief of its own, the package registries as its hosts on the run's way out; and, where it
+#   is installed, the real jail building and running with each toolchain offline: a crate
+#   linking ALSA and libudev from the pinned packages the broker names to its builds
+#   (pack.libraries), a Godot C# script built against
+#   Godot's own packages and run by Godot .NET, and WebGL drawn in the Chrome Headless Shell.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py godogen
 #   claude-code/<model> make-game.
 
@@ -37,6 +44,14 @@ WEB = ("templates/version.txt", "templates/web_nothreads_release.zip",
        "templates/web_nothreads_debug.zip")
 
 
+# Its targets' entry points, each with its brief, and the engine godogen's publisher is given.
+TARGETS = {"make-game-csharp": ("brief-csharp.md", "godot"),
+           "make-game-bevy": ("brief-bevy.md", "bevy"),
+           "make-game-threejs": ("brief-threejs.md", "threejs"),
+           "make-game-babylon": ("brief-babylon.md", "babylon")}
+REGISTRIES = ("index.crates.io", "static.crates.io", "registry.npmjs.org", "api.nuget.org")
+
+
 def _godogen() -> registry.Entry:
     e = registry.get("godogen")
     assert e is not None, "godogen is not listed in adapters/index.yaml"
@@ -60,13 +75,13 @@ def test_godogen_is_a_sound_pack_on_claude_code():
     assert e.source_refusal() == ""
     for f in ("publish.sh", "prompts/runtime.md", "engines/godot-gdscript.md"):
         assert (e.source_dir / f).is_file(), f
-    assert m.pack.hosts == ("claude-code", "codex") and m.pack.tools == {"godot": GODOT}
+    assert m.pack.hosts == ("claude-code", "codex") and m.pack.tools["godot"] == GODOT
     assert packs.problems(e) == []
     host = registry.get("claude-code").manifest
     assert m.controls == host.controls and m.risk.tier == "R1" == m.pack.tier
     # Its own outputs: the project (a code change), the playable web build, a screenshot.
     point = m.entry_points[0]
-    assert point.uses == "change"
+    assert point.uses == "change" and point.id == "make-game" and not point.brief
     kinds = {o.name: (o.kind, o.glob, o.required) for o in point.outputs}
     assert kinds == {"game": ("files", "", True),
                      "build": ("game-build", "web/index.html", True),
@@ -82,6 +97,7 @@ def test_its_godot_is_the_projects_own_472_build_with_only_the_web_templates():
     assert build.url == RELEASES + "Godot_v4.7.2-stable_linux.x86_64.zip"
     assert build.sha256 == "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4"
     (templates,) = i.data
+    assert not build.only
     assert templates.url == RELEASES + "Godot_v4.7.2-stable_export_templates.tpz"
     assert templates.sha256 == \
         "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011"
@@ -179,11 +195,19 @@ def test_a_tar_xz_release_is_unpacked_with_its_top_folder_left_out(world):  # no
     assert not (dest / "readme.html").exists()
 
 
+# Makes ``inst`` a stand-in installation holding each of godogen's tools.
+def _tools_in(inst: Path) -> None:
+    for rel in _godogen().manifest.pack.tools.values():
+        (inst / rel).parent.mkdir(parents=True, exist_ok=True)
+        (inst / rel).write_bytes(b"#!/bin/sh\n")
+    for rel in _godogen().manifest.pack.libraries:
+        (inst / rel / "pkgconfig").mkdir(parents=True, exist_ok=True)
+
+
 def test_the_brief_is_filled_in_for_the_run(tmp_path, monkeypatch):
     e = _godogen()
     inst = tmp_path / "inst"
-    (inst / "bin").mkdir(parents=True)
-    (inst / GODOT).write_bytes(b"#!/bin/sh\n")
+    _tools_in(inst)
     monkeypatch.setattr(install, "installed", lambda entry: inst)
     text = packs.brief(e, tmp_path / "outputs")
     # Its file's header comment is not sent; every place is filled in.
@@ -208,7 +232,7 @@ def _broker_req(tmp_path: Path, monkeypatch, pack_id: str = "godogen"):
     inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
     for d in (inst / "bin", ws, ptmp):
         d.mkdir(parents=True)
-    (inst / GODOT).write_bytes(b"#!/bin/sh\n")
+    _tools_in(inst)
     (ptmp / "relay.sock").touch()
     monkeypatch.setattr(install, "installed", lambda e: inst)
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)
@@ -308,3 +332,275 @@ def test_the_jail_runs_godogens_publisher_and_the_pinned_godot(tmp_path):
     assert f"{packs.TOOLS_INSIDE}/godot" in out and "4.7.2.stable.official" in out
     assert "display=:99" in out and "source-read-only" in out
     assert _godogen().source_refusal() == ""
+
+
+def test_its_targets_toolchains_are_pinned_and_open_source():
+    m = _godogen().manifest
+    extra = {d.url.rsplit("/", 1)[1]: d for d in m.install.extra["linux-x64"]}
+    assert set(extra) == {
+        "Godot_v4.7.2-stable_mono_linux_x86_64.zip", "dotnet-sdk-9.0.319-linux-x64.tar.gz",
+        "rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
+        "rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
+        "cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
+        "rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.xz",
+        "libasound2-dev_1.2.15.3-1ubuntu1.1_amd64.deb",
+        "libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb",
+        "libudev-dev_259.9-0ubuntu0.1_amd64.deb", "libudev1_259.9-0ubuntu0.1_amd64.deb",
+        "libwayland-dev_1.24.0-2_amd64.deb", "libwayland-client0_1.24.0-2_amd64.deb",
+        "libwayland-cursor0_1.24.0-2_amd64.deb", "libwayland-egl1_1.24.0-2_amd64.deb",
+        "libwayland-server0_1.24.0-2_amd64.deb", "libxkbcommon-dev_1.13.1-1_amd64.deb",
+        "libxkbcommon0_1.13.1-1_amd64.deb",
+        "node-v24.21.0-linux-x64.tar.xz", "chrome-headless-shell-linux64.zip"}
+    # Rust's components unpacked together into one sysroot; the packages Bevy links against
+    # beside it, never over the system's.
+    assert {d.to for n, d in extra.items() if n.startswith(("rust", "cargo"))} == {"rust"}
+    assert all(d.strip == 2 for n, d in extra.items() if n.startswith(("rust", "cargo")))
+    assert {d.to for d in extra.values() if d.unpack == "deb"} == {"sysroot"}
+    # Node.js and the Chrome Headless Shell are the pins Haskap's other entries use.
+    excalidraw = {d.url: d.sha256 for d in registry.get("excalidraw-cli").manifest.install.data}
+    for n in ("node-v24.21.0-linux-x64.tar.xz", "chrome-headless-shell-linux64.zip"):
+        assert excalidraw[extra[n].url] == extra[n].sha256
+    tools = m.pack.tools
+    for name in ("godot-mono", "dotnet", "cargo", "rustc", "rustfmt", "cargo-fmt", "node", "npm",
+                 "npx", "chrome-headless-shell"):
+        assert name in tools, name
+    assert m.pack.env["CARGO_BUILD_JOBS"] == "2" and m.compute.memory_mb == 8192
+    assert m.pack.env["DOTNET_CLI_TELEMETRY_OPTOUT"] == "1"
+    # The game's own libraries come from the package registries, its only hosts.
+    assert m.network.hosts == REGISTRIES and m.network.web == "none"
+
+
+@pytest.mark.parametrize("point_id", sorted(TARGETS))
+def test_each_targets_brief_publishes_its_engine_and_is_filled_in(tmp_path, monkeypatch,
+                                                                  point_id):
+    e = _godogen()
+    inst = tmp_path / "inst"
+    _tools_in(inst)
+    monkeypatch.setattr(install, "installed", lambda entry: inst)
+    point = next(p for p in e.manifest.entry_points if p.id == point_id)
+    brief, engine = TARGETS[point_id]
+    assert point.brief == brief and point.uses == "change"
+    text = packs.brief(e, tmp_path / "outputs", point=point)
+    assert f"bash {e.source_dir}/publish.sh --engine {engine} --agent claude --out ." in text
+    assert f"{tmp_path / 'outputs'}/screenshot.png" in text
+    for token in ("{source}", "{install}", "{outputs}"):
+        assert token not in text
+    assert not text.startswith("<!--") and text.rstrip().endswith("## The task")
+    if point_id == "make-game-bevy":
+        assert "already found by its builds" in text and ".cargo" not in text
+    if point_id in ("make-game-threejs", "make-game-babylon"):
+        assert f"--outDir {tmp_path / 'outputs'}/web" in text
+        assert {o.glob for o in point.outputs if o.kind == "game-build"} == {"web/index.html"}
+    if point_id == "make-game-babylon":
+        assert "Not Havok" in text
+    # The GDScript entry point keeps the pack's own brief.
+    gd = packs.brief(e, tmp_path / "outputs", point=e.manifest.entry_points[0])
+    assert "--engine godot-gdscript" in gd
+
+
+def test_the_broker_names_its_libraries_to_the_hosts_builds(tmp_path, monkeypatch):
+    b, req, inst = _broker_req(tmp_path, monkeypatch)
+    lib = (inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu").resolve()
+    req["plan"]["env"] = {"PKG_CONFIG_PATH": "/host/pc"}
+    _cmd, env, _tok = b.command(req, display=_Screen())
+    # After the host's own, never before; never where programs are loaded from.
+    assert env["PKG_CONFIG_PATH"] == f"/host/pc:{lib}/pkgconfig"
+    assert env["LIBRARY_PATH"] == str(lib) and "LD_LIBRARY_PATH" not in env
+    # A folder that is not in its installation is refused.
+    shutil.rmtree(inst / "sysroot")
+    with pytest.raises(broker.Refused, match="not in its installation"):
+        b.command(req, display=_Screen())
+
+
+@pytest.mark.parametrize("libraries,error", [
+    (["../lib"], "inside the installation"), (["lib", "lib"], "twice")])
+def test_a_packs_libraries_must_be_its_own_folders(libraries, error):
+    pack = dict(_doc()["pack"], libraries=libraries)
+    with pytest.raises(ValueError, match=error):
+        manifest.EntryManifest.model_validate(_doc(pack=pack))
+
+
+def test_only_a_packs_entry_point_has_a_brief_of_its_own():
+    with pytest.raises(ValueError, match="only a skill pack's entry point"):
+        manifest.EntryPoint(id="x", argv=("x",), brief="b.md",
+                            outputs=({"name": "o", "kind": "files"},))
+    with pytest.raises(ValueError, match="inside the installation"):
+        manifest.EntryPoint(id="x", uses="change", brief="../b.md",
+                            outputs=({"name": "o", "kind": "files"},))
+
+
+# A run of each target gives its host's one way out the package registries, beside the host's,
+# and its host the target's own brief before the task.
+@pytest.mark.parametrize("point_id", sorted(TARGETS))
+def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monkeypatch,
+                                                                 point_id):
+    from types import SimpleNamespace
+
+    from harness.entries import run as entry_run
+    from harness.entries.contract import LaunchPlan
+    from harness.runtime import proxy
+
+    inst = tmp_path / "inst"
+    _tools_in(inst)
+    monkeypatch.setattr(install, "installed", lambda entry: inst)
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def way_out(m, conn, gated, tmp, emit, grant_id, proxy_port, **kw):
+        seen.update(kw)
+        raise Stop
+
+    def prepare(ctx):
+        seen["task"] = Path(ctx.inputs["task"]).read_text()
+        return LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path)
+
+    monkeypatch.setattr(entry_run, "_way_out", way_out)
+    monkeypatch.setattr(entry_run, "_model_grant", lambda *a, **k: ("hx-t", "grant-t"))
+    task = tmp_path / "task.md"
+    task.write_text("Make a tiny game.\n")
+    with pytest.raises(Stop):
+        entry_run.run_entry(
+            "godogen", point_id, proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=1, provider="anthropic", workspace=tmp_path, outputs_dir=tmp_path / "o",
+            scratch=tmp_path / "s", inputs={"task": task}, connection="api_key",
+            model="anthropic/claude-haiku-5-5", checker=SimpleNamespace(run_dir=str(tmp_path)),
+            broker_path="", runner=SimpleNamespace(prepare=prepare))
+    assert seen["extra_hosts"] == REGISTRIES
+    assert f"--engine {TARGETS[point_id][1]} " in seen["task"]
+    assert seen["task"].rstrip().endswith("Make a tiny game.")
+
+
+# Runs ``script`` with /bin/sh in godogen's host's real jail (the pinned toolchains on PATH,
+# its source and installation read-only, a display), offline, in working folder ``ws``.
+# Returns: The finished process.
+def _jailed(tmp_path: Path, script: str, timeout: int = 600) -> subprocess.CompletedProcess:
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ptmp.mkdir()
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "claude-code", "pack": "godogen", "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/sh", "-c", script],
+                    "env": {"HOME": str(run / "home"), "TMPDIR": str(run / "home")},
+                    "chdir": str(ws), "ro": [], "rw": [str(run)]}}
+    screen = b.display_for(req)
+    cmd, env, tok = b.command(req, display=screen)
+    screen.start()
+    try:
+        return subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=timeout, check=False)
+    finally:
+        screen.close()
+        relay.close()
+
+
+def _workdir(tmp_path: Path, files: dict[str, str]) -> Path:
+    ws = tmp_path / "run" / "ws"
+    for name, text in files.items():
+        (ws / name).parent.mkdir(parents=True, exist_ok=True)
+        (ws / name).write_text(text)
+    (tmp_path / "run" / "home").mkdir(parents=True)
+    return ws
+
+
+# A crate of no dependencies that links ALSA and libudev the way Bevy's do (pkg-config from
+# its build script) and calls each.
+CRATE = {
+    "Cargo.toml": '[package]\nname = "berries"\nversion = "0.1.0"\nedition = "2021"\n',
+    "build.rs": """use std::process::Command;
+
+fn main() {
+    for lib in ["alsa", "libudev"] {
+        let out = Command::new("pkg-config").args(["--libs", lib]).output().unwrap();
+        assert!(out.status.success(), "pkg-config cannot find {lib}");
+        for flag in String::from_utf8(out.stdout).unwrap().split_whitespace() {
+            if let Some(name) = flag.strip_prefix("-l") {
+                println!("cargo:rustc-link-lib={name}");
+            }
+        }
+    }
+}
+""",
+    "src/main.rs": """use std::ffi::{c_char, c_void, CStr};
+
+extern "C" {
+    fn snd_asoundlib_version() -> *const c_char;
+    fn udev_new() -> *mut c_void;
+}
+
+fn main() {
+    let alsa = unsafe { CStr::from_ptr(snd_asoundlib_version()) };
+    println!("alsa={}", alsa.to_str().unwrap());
+    println!("udev={}", !unsafe { udev_new() }.is_null());
+}
+""",
+}
+
+
+# The real jail, offline: with nothing set by the host, a build script finds ALSA and libudev
+# with pkg-config and links them from the pinned sysroot (pack.libraries, named by the
+# broker); the pinned Rust builds, formats and runs it.
+@pytest.mark.skipif(not _jail_ready(), reason="godogen, Xvfb or bubblewrap is not installed")
+def test_the_jail_builds_a_crate_linking_alsa_and_libudev_with_the_pinned_rust(tmp_path):
+    _workdir(tmp_path, CRATE)
+    proc = _jailed(tmp_path, "set -e; cargo --version; cargo fmt; cargo fmt --check; "
+                             "cargo build --offline -q; ./target/debug/berries")
+    assert proc.returncode == 0, (proc.stdout[-2000:], proc.stderr[-3000:])
+    assert "cargo 1.99.1" in proc.stdout
+    assert "alsa=1.2.15" in proc.stdout and "udev=true" in proc.stdout
+
+
+CSHARP = {
+    "project.godot": ('config_version=5\n\n[application]\n\nconfig/name="Berries"\n'
+                      'config/features=PackedStringArray("4.7", "C#")\n\n[dotnet]\n\n'
+                      'project/assembly_name="Berries"\n'),
+    "Berries.csproj": ('<Project Sdk="Godot.NET.Sdk/4.7.2">\n  <PropertyGroup>\n'
+                       "    <TargetFramework>net9.0</TargetFramework>\n"
+                       "    <EnableDynamicLoading>true</EnableDynamicLoading>\n"
+                       "  </PropertyGroup>\n</Project>\n"),
+    "Probe.cs": ("using Godot;\n\npublic partial class Probe : SceneTree\n{\n"
+                 "    public override void _Initialize()\n    {\n"
+                 '        GD.Print("csharp=" + (6 * 7));\n        Quit();\n    }\n}\n'),
+}
+
+
+# The real jail, offline: the pinned .NET 9 SDK builds a Godot C# project against Godot's own
+# packages (from its installation, the only package source given), and Godot's .NET build
+# runs its C# script.
+@pytest.mark.skipif(not _jail_ready(), reason="godogen, Xvfb or bubblewrap is not installed")
+def test_the_jail_builds_and_runs_godot_csharp_with_the_pinned_dotnet(tmp_path):
+    inst = install.installed(_godogen()).resolve()
+    nupkgs = inst / "mono" / "GodotSharp" / "Tools" / "nupkgs"
+    ws = _workdir(tmp_path, {**CSHARP, "NuGet.Config": (
+        '<?xml version="1.0" encoding="utf-8"?>\n<configuration>\n  <packageSources>\n'
+        f'    <clear />\n    <add key="godot" value="{nupkgs}" />\n'
+        "  </packageSources>\n</configuration>\n")})
+    proc = _jailed(tmp_path, "set -e; dotnet --version; dotnet build -nologo -v q; "
+                             "timeout 120 godot-mono --headless --path . --script res://Probe.cs")
+    assert proc.returncode == 0, (proc.stdout[-3000:], proc.stderr[-3000:])
+    assert "9.0.319" in proc.stdout and "csharp=42" in proc.stdout
+    assert (ws / ".godot" / "mono").is_dir()
+
+
+PAGE = ("<html><body><script>const gl = document.createElement('canvas')"
+        ".getContext('webgl2'); document.body.textContent = 'webgl=' + "
+        "(gl ? gl.getParameter(gl.VERSION) : 'none');</script></body></html>\n")
+
+
+# The real jail, offline: the pinned Node.js runs, and the pinned Chrome Headless Shell draws
+# WebGL 2 in software, as the web targets' captures do.
+@pytest.mark.skipif(not _jail_ready(), reason="godogen, Xvfb or bubblewrap is not installed")
+def test_the_jail_runs_node_and_webgl_in_the_pinned_chrome(tmp_path):
+    _workdir(tmp_path, {"page.html": PAGE})
+    proc = _jailed(tmp_path, "set -e; node -e 'console.log(\"node=\" + process.version)'; "
+                             "npm --version; timeout 60 chrome-headless-shell --no-sandbox "
+                             "--use-angle=swiftshader --enable-unsafe-swiftshader --dump-dom "
+                             '"file://$PWD/page.html"')
+    assert proc.returncode == 0, (proc.stdout[-2000:], proc.stderr[-2000:])
+    assert "node=v24.21.0" in proc.stdout and "11.19.0" in proc.stdout
+    assert "webgl=WebGL 2.0" in proc.stdout, proc.stdout[-2000:]

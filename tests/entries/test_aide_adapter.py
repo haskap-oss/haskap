@@ -9,7 +9,7 @@
 #   download piped into a shell, which Haskap refuses at exec (the script carries on), and
 #   one harmless program, which is let through; both are in the run's exec record. Also
 #   checks its manifest (the honest note that scripts run unchecked inside the sandbox),
-#   its upstream copy, its trimmed hash-locked lockfile (no torch), the task's settings,
+#   its upstream copy, its trimmed hash-locked lockfile (CPU PyTorch), the task's settings,
 #   the models it refuses and its launch plan.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where the
 #   entry is not installed (`harness entries install aide`), bubblewrap cannot start a
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -192,28 +193,42 @@ def test_its_upstream_copy_is_the_pinned_commit_unchanged():
     assert e.source_refusal() == ""
 
 
-def test_its_lockfile_is_trimmed_hash_pinned_and_has_no_torch():
+# The PyTorch project's own CPU-only builds, named by their download address.
+CPU_TORCH = {
+    "torch": ("https://download-r2.pytorch.org/whl/cpu/"
+              "torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl"),
+    "torchvision": ("https://download-r2.pytorch.org/whl/cpu/"
+                    "torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl")}
+
+
+def test_its_lockfile_is_trimmed_hash_pinned_with_cpu_torch():
     lock = (_entry().adapter_dir / "requirements.lock").read_text()
-    # Every requirement is pinned exactly, once, and carries its hashes.
-    pins = [line.split(" ")[0] for line in lock.splitlines()
+    # Every requirement is pinned exactly (a version, or for CPU PyTorch its build's own
+    # address), once, and carries its hashes.
+    pins = [line.split(" \\")[0].strip() for line in lock.splitlines()
             if line and not line[0].isspace() and not line.startswith("#")]
-    assert all("==" in p for p in pins), pins
-    names = {p.split("==")[0] for p in pins}
+    assert all("==" in p or " @ https://" in p for p in pins), pins
+    names = {p.split("==")[0].split(" @ ")[0] for p in pins}
     assert len(names) == len(pins) and len(names) < 100
     current = None
     hashed: set[str] = set()
     for line in lock.splitlines():
-        if line and not line[0].isspace() and "==" in line:
-            current = line.split("==")[0]
+        if line and not line[0].isspace() and ("==" in line or " @ " in line):
+            current = line.split("==")[0].split(" @ ")[0]
         elif "--hash=sha256:" in line and current:
             hashed.add(current)
     assert hashed == names
-    # Its own pins are kept; its deep-learning stack is not installed.
+    # Its own pins are kept; PyTorch and torchvision are the CPU-only builds (never the
+    # CUDA ones, which would pull NVIDIA's libraries); the rest of its deep-learning stack
+    # is not installed.
     for pin in ("numpy==1.26.2", "pandas==2.1.4", "scikit-learn==1.5.0", "scipy==1.11.4",
                 "black==24.3.0", "humanize==4.8.0", "rich==13.7.0", "loguru==0.7.2"):
         assert pin in lock
-    for absent in ("torch", "torchvision", "tensorflow", "datasets", "bayespy",
-                   "transformers", "antlr4-python3-runtime", "streamlit"):
+    for name, url in CPU_TORCH.items():
+        assert f"{name} @ {url}" in pins
+    assert not any(n.startswith(("nvidia-", "triton")) for n in names), names
+    for absent in ("tensorflow", "datasets", "bayespy", "transformers",
+                   "antlr4-python3-runtime", "streamlit"):
         assert absent not in names, absent
     assert {"lightgbm", "xgboost-cpu", "statsmodels", "openai", "anthropic"} <= names
 
@@ -385,3 +400,65 @@ def test_it_drafts_runs_and_keeps_a_solution_in_its_jail(tmp_path, model, path):
     refused = [r for r in rows if r["decision"] != "allow"]
     assert refused and all("curl" in json.dumps(r) for r in refused), rows
     assert any(r["decision"] == "allow" and r["program"].endswith("/echo") for r in rows)
+
+
+# A draft that trains with PyTorch, on the CPU.
+TORCH_SOLUTION = '''import pandas as pd
+import torch
+
+train = pd.read_csv("./input/train.csv")
+test = pd.read_csv("./input/test.csv")
+x = torch.tensor(train[["x"]].values, dtype=torch.float32)
+y = torch.tensor(train[["y"]].values, dtype=torch.float32)
+model = torch.nn.Linear(1, 1)
+opt = torch.optim.SGD(model.parameters(), lr=0.01)
+for _ in range(2000):
+    opt.zero_grad()
+    loss = torch.nn.functional.mse_loss(model(x), y)
+    loss.backward()
+    opt.step()
+print("device:", next(model.parameters()).device, "torch", torch.__version__)
+print(f"Validation RMSE: {loss.item() ** 0.5:.4f}")
+with torch.no_grad():
+    pred = model(torch.tensor(test[["x"]].values, dtype=torch.float32)).squeeze(1)
+pd.DataFrame({"x": test["x"], "y": pred.numpy()}).to_csv("./working/submission.csv",
+                                                          index=False)
+'''
+
+
+# The real broker and jail: a draft that trains a PyTorch model runs on the pinned CPU build,
+# offline, and is kept.
+@pytest.mark.skipif(not _ready() or not _exec_check_here(),
+                    reason="AIDE is not installed here, no sandbox, or no exec check")
+def test_a_pytorch_draft_trains_on_the_cpu_in_its_jail(tmp_path, monkeypatch):
+    from harness.runtime import proxy
+
+    monkeypatch.setattr(sys.modules[__name__], "SOLUTION", TORCH_SOLUTION)
+    data = tmp_path / "data"
+    make_data(data)
+    (tmp_path / "ws").mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("steps: 1\ntimeout: 300\nPredict y from x. Evaluation: RMSE.\n")
+    ScriptedModel.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                      writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            ENTRY, "experiment", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="anthropic",
+            workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={"task": task, "data": data},
+            connection="api_key", model="anthropic/claude-haiku-4-5",
+            checker=Checker(tmp_path), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome.detail
+    journal = json.loads({o.name: o for o in outcome.outputs}["journal"].path.read_text())
+    out = "".join(journal["nodes"][0]["_term_out"])
+    assert "device: cpu torch 2.9.0+cpu" in out and "Validation RMSE" in out, out[-2000:]
+    assert "import torch" in (tmp_path / "ws" / "best_solution.py").read_text()

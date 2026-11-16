@@ -1,21 +1,29 @@
 # adapters/pynguin_adapter/manifest.yaml
 # Purpose: Pynguin ("Write unit tests for my Python"): automated unit-test generation for
-#   Python, without a model, run from its pinned release's source with its locked
-#   dependencies. Its tests are added to the working copy (tests/pynguin/) as a code change.
+#   Python, without a model or with the run's model assisting its search, run from its pinned
+#   release's source with its locked dependencies. Its tests are added to the working copy
+#   (tests/pynguin/) as a code change.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   tests/entries/test_code_quality_entries.py.
 #
 # MIT at this release (its LICENSE.rst and pyproject.toml at 0.48.0; its docs' files are
-# CC-BY-4.0, a few source files Apache-2.0 or BSD-2-Clause, as their SPDX lines say). Its
-# optional model features (its openai extra) are not installed and never configured.
+# CC-BY-4.0, a few source files Apache-2.0 or BSD-2-Clause, as their SPDX lines say).
+#
+# Its model-assisted mode (generate-with-model) is its own LLM integration (its openai extra,
+# installed): its OpenAI client is pointed at Haskap's proxy (OPENAI_BASE_URL) with the run's
+# grant token (PYNGUIN_OPENAI_API_KEY, never a key) and the run's model, so every request is
+# admitted, counted and charged on the run's grant. The shim turns on its recommended
+# integration (the model asked when the search stalls) and one request for the targets still
+# uncovered before the search, at most a few per module. The plain entry point (generate)
+# calls no model.
 schema: 1
 id: pynguin
 name: Pynguin
 summary: >-
-  Writes unit tests for Python code without a model: for each module it searches for inputs
-  that cover as many branches as it can (its DYNAMOSA search), and writes the tests it found
-  as pytest files, with assertions of what the code returned. Added to the working copy under
-  tests/pynguin/.
+  Writes unit tests for Python code: for each module it searches for inputs that cover as
+  many branches as it can (its DYNAMOSA search), without a model or with the run's model
+  suggesting tests where the search stalls, and writes the tests it found as pytest files,
+  with assertions of what the code returned. Added to the working copy under tests/pynguin/.
 outcome: Write unit tests for my Python
 kind: own-client
 upstream:
@@ -51,16 +59,31 @@ entry_points:
       # Each module's coverage as Pynguin measured it, and the modules it could not test.
       - {name: report, kind: data, glob: pynguin.json}
     timeout_s: 3600
+  - id: generate-with-model
+    summary: >-
+      Writes unit tests as generate does, with the run's model asked for tests of the
+      targets the search has not covered (before the search, and each time it stalls).
+    argv: [python, -m, haskap_pynguin]
+    inputs:
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: report, kind: data, glob: pynguin.json}
+    timeout_s: 3600
 models:
-  protocol: none
+  # Its OpenAI client speaks Chat Completions at OPENAI_BASE_URL (its llm_url left empty),
+  # the proxy, with the grant token as its key; on a plan, re-hosted by the plan's own
+  # client. Only generate-with-model uses it.
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: PYNGUIN_OPENAI_API_KEY}
   connections:
-    api_key: unsupported
-    openrouter: unsupported
-    local: unsupported
-    claude_sub: unsupported
-    chatgpt_sub: unsupported
-    kimi_sub: unsupported
-    glm_sub: unsupported
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
 network:
   models: proxy-only
   search: none
@@ -84,6 +107,15 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Imports and runs the project's code (in a copy of the working copy, with no network) to write tests for it; every program it starts is checked at the kernel first. Its tests are a code change, checked and approved like any other. Calls no model.
+    - Imports and runs the project's code (in a copy of the working copy, with no network but Haskap's model proxy) to write tests for it; every program it starts is checked at the kernel first. Its tests are a code change, checked and approved like any other.
+    - In its model-assisted mode, the module's source (up to 64,000 characters) is sent to the run's model through Haskap's proxy, on the run's grant and limits.
 tests:
   offline: [tests/entries/test_code_quality_entries.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own tests and live checks, for estimates before you
+# have runs of your own (harness.host.estimate).
+usage:
+  - {entry_point: generate-with-model, model: claude-code/claude-haiku-5-5, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: 1 live check, one small module, 30 seconds (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: generate-with-model, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
+     measured: "the proxy's log: 1 live check, one small module, 30 seconds (scripts/live_entry.py), 2026-11-15"}

@@ -13,10 +13,30 @@
 # (brief.md) saying how to publish godogen's runtime with its own publish.sh, what this
 # sandbox lacks, and where the playable web build goes.
 #
+# Its other targets each have an entry point and a brief of their own, with their toolchains
+# pinned in its installation (each by its sha256, checked against the project's own published
+# checksums when pinned), all open source:
+# * Godot C# (make-game-csharp): Godot 4.7.2's .NET build (MIT) as `godot-mono`, and the .NET 9
+#   SDK 9.0.319 (MIT) as `dotnet`;
+# * Bevy (make-game-bevy): Rust 1.99.1 (rustc, its standard library, cargo, rustfmt; MIT or
+#   Apache-2.0) as `cargo`, `rustc`, `rustfmt` and `cargo-fmt`, with the ALSA and libudev
+#   files Bevy links against on Linux, with Wayland's and xkbcommon's (Ubuntu 26.04's
+#   libasound2-dev, libasound2t64, libudev-dev, libudev1, LGPL-2.1-or-later; libwayland-dev
+#   and its libraries, libxkbcommon-dev and libxkbcommon0, MIT) unpacked into sysroot/ and named to its
+#   builds by the broker (pack.libraries: PKG_CONFIG_PATH and LIBRARY_PATH); Cargo's parallel
+#   build jobs capped (CARGO_BUILD_JOBS) to fit its memory;
+# * three.js and Babylon.js (make-game-threejs, make-game-babylon): Node.js 24.21.0 (MIT) as
+#   `node`, `npm` and `npx`, and the Chrome Headless Shell 156 (BSD-3-Clause, Chromium's) as
+#   `chrome-headless-shell` for its browser captures.
+# The game's own libraries (Bevy's crates, three.js or Babylon.js and Vite, Godot's C# SDK
+# packages) are the game's to choose, as godogen's guides say: they install at build time
+# from the package registries the pack names as its hosts (crates.io, npm, NuGet; the owner's
+# decision of 2026-11-15), through its host's one way out, each connection recorded, and every
+# install command checked first.
+#
 # Not available in the sandbox: godogen's asset generation (godogen_assets needs an NVIDIA
-# GPU; its paid APIs need keys and the network), video capture on hardware Vulkan (stills and
-# software-rendered frames work on the virtual display), Bevy, Babylon.js and three.js
-# (Rust, Node and Chrome are not pinned for it yet), and Godot C# (.NET).
+# GPU; its paid APIs need keys and the network), and video capture on hardware Vulkan (stills
+# and software-rendered frames work on the virtual display).
 schema: 1
 id: godogen
 name: Godogen
@@ -46,6 +66,104 @@ install:
       unpack: zip
       to: bin
   program: bin/Godot_v4.7.2-stable_linux.x86_64
+  extra:
+    linux-x64:
+      # Godot C#: the .NET build (108 MB download, 232 MB unpacked), checked against Godot's
+      # SHA512-SUMS.txt; GodotSharp/ beside its program, where it looks for it.
+      - url: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_linux_x86_64.zip
+        sha256: 129f82db7bafd54ae14bb5bb284041c73860e8c7a009a3a026ca5e946cbff247
+        unpack: zip
+        to: mono
+        strip: 1
+      # The .NET 9 SDK (218 MB download), checked against the sha512 in Microsoft's
+      # release metadata (9.0/releases.json).
+      - url: https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.319/dotnet-sdk-9.0.319-linux-x64.tar.gz
+        sha256: 13da1dc8296dd1fc12067923a3e3e333dd928a87fbfe72846c65546a5416508b
+        unpack: tar.gz
+        to: dotnet
+      # Rust 1.99.1's components (129 MB), each by the sha256 in the release's own
+      # channel-rust-1.99.1.toml; unpacked together into one sysroot.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: e3b36c4c7ec3486c059d8067ff48787676612007123aad7a4e8ec12c48ee9ba2
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      # What Bevy links against on Linux (ALSA, libudev): Ubuntu 26.04's packages, each by the
+      # sha256 in its archive's Packages index, the headers and pkg-config files with the
+      # libraries their links lead to.
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/libasound2-dev_1.2.15.3-1ubuntu1.1_amd64.deb
+        sha256: 8e4bca41a403957cece9c42c494d3e994fd6a4a72e7eb34481acd08e8eb95c02
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb
+        sha256: 96e20cf5c9095ef54ba46fccffea5c01cf2de17a1012c5683a67e43504a6d726
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/s/systemd/libudev-dev_259.9-0ubuntu0.1_amd64.deb
+        sha256: e9e142b9b0f287a58dc0cef550bc8200cddad495fdf9ba6245c76be615d24048
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/s/systemd/libudev1_259.9-0ubuntu0.1_amd64.deb
+        sha256: 578af34e1b720ffdf3e816e168dd4719d06f2efd15cc0c193a34b9d9ee6237ca
+        unpack: deb
+        to: sysroot
+      # Bevy's windowing on Wayland (wayland-sys) and its keyboard maps (xkbcommon), the same way.
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-dev_1.24.0-2_amd64.deb
+        sha256: a548bfe425ed52952a3f4317e4c18b8d85ae10e9455745ff49062523ba8c177e
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-client0_1.24.0-2_amd64.deb
+        sha256: 094db0e190b53872e4d5310cd5fa09ca28ee3936386cd09e5f7d13e645aa12ab
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-cursor0_1.24.0-2_amd64.deb
+        sha256: 941affa9ef61b0cca5cfac1fab13e8e78168af306709df4adf546c76be82a1de
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-egl1_1.24.0-2_amd64.deb
+        sha256: 692358c252186b132f6807548cffffe6f358d5b2139e8d57d0763b1f3ba28c61
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-server0_1.24.0-2_amd64.deb
+        sha256: 9f0278d02d401c9fd0f2b4b06d37ea0b1e7cecbb6a8d2539427f810d80c409dc
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbcommon-dev_1.13.1-1_amd64.deb
+        sha256: dff586e787d464b6b9870d1f0958d97a296af0e3900ecaae1ba17616199936e9
+        unpack: deb
+        to: sysroot
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1_amd64.deb
+        sha256: 7988d2375d10277ab4a54641aa6181accfaf3f5d25e48b050bf42a9583d4f926
+        unpack: deb
+        to: sysroot
+      # Node.js 24.21.0 (Haskap's own pin, config/toolchains.yaml), checked against its
+      # SHASUMS256.txt.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+      # The Chrome Headless Shell 156 (the other entries' pin), for the web targets' captures.
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browser
+        strip: 1
   data:
     # The export templates (1.28 GB download, every platform's); only the web templates
     # without threads are kept (20 MB), so a build plays in a sandboxed frame with no
@@ -66,6 +184,32 @@ pack:
   hosts: [claude-code, codex]
   tools:
     godot: bin/Godot_v4.7.2-stable_linux.x86_64
+    godot-mono: mono/Godot_v4.7.2-stable_mono_linux.x86_64
+    dotnet: dotnet/dotnet
+    cargo: rust/bin/cargo
+    rustc: rust/bin/rustc
+    rustdoc: rust/bin/rustdoc
+    rustfmt: rust/bin/rustfmt
+    cargo-fmt: rust/bin/cargo-fmt
+    node: node/bin/node
+    npm: node/bin/npm
+    npx: node/bin/npx
+    chrome-headless-shell: browser/chrome-headless-shell
+  # What Bevy's builds link against on Linux (ALSA, libudev, Wayland, xkbcommon), with their
+  # pkg-config files.
+  libraries: [sysroot/usr/lib/x86_64-linux-gnu]
+  # Its toolchains' own switches: no telemetry, first-run messages or update notices, and
+  # Cargo's parallel build jobs capped to fit the entry's memory.
+  env:
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    DOTNET_NOLOGO: "1"
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: "1"
+    DOTNET_GENERATE_ASPNET_CERTIFICATE: "false"
+    NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    NPM_CONFIG_FUND: "false"
+    CARGO_BUILD_JOBS: "2"
+    CARGO_TERM_COLOR: never
   brief: brief.md
 entry_points:
   - id: make-game
@@ -81,9 +225,63 @@ entry_points:
       - {name: build, kind: game-build, glob: web/index.html}
       - {name: screenshot, kind: image, glob: screenshot.png, required: false}
     timeout_s: 5400
+  - id: make-game-csharp
+    summary: >-
+      Builds the game the task describes as a Godot 4 C# project (godogen's Godot .NET target)
+      in the working copy, builds it with .NET, and saves a screenshot of it running.
+    uses: change
+    brief: brief-csharp.md
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: game, kind: files}
+      - {name: screenshot, kind: image, glob: screenshot.png}
+    timeout_s: 5400
+  - id: make-game-bevy
+    summary: >-
+      Builds the game the task describes as a Bevy (Rust) game in the working copy, builds it,
+      and saves a screenshot from its offscreen capture.
+    uses: change
+    brief: brief-bevy.md
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: game, kind: files}
+      - {name: screenshot, kind: image, glob: screenshot.png}
+    timeout_s: 7200
+  - id: make-game-threejs
+    summary: >-
+      Builds the game the task describes as a three.js game (Vite and TypeScript) in the
+      working copy, and builds a playable web build with a screenshot of it.
+    uses: change
+    brief: brief-threejs.md
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: game, kind: files}
+      - {name: build, kind: game-build, glob: web/index.html}
+      - {name: screenshot, kind: image, glob: screenshot.png, required: false}
+    timeout_s: 5400
+  - id: make-game-babylon
+    summary: >-
+      Builds the game the task describes as a Babylon.js game (Vite and TypeScript) in the
+      working copy, and builds a playable web build with a screenshot of it.
+    uses: change
+    brief: brief-babylon.md
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: game, kind: files}
+      - {name: build, kind: game-build, glob: web/index.html}
+      - {name: screenshot, kind: image, glob: screenshot.png, required: false}
+    timeout_s: 5400
 network:
   models: proxy-only
   search: none
+  # The package registries its targets' own libraries install from at build time (the
+  # owner's decision of 2026-11-15): crates.io's index and downloads, npm's registry (its
+  # packages and their tarballs) and NuGet's (its service index and packages).
+  hosts: [index.crates.io, static.crates.io, registry.npmjs.org, api.nuget.org]
 sandbox:
   workspace: rw
   # A virtual display for Godot to render screenshots and frames on (software OpenGL, or
@@ -93,7 +291,9 @@ compute:
   local: true
   remote: true
   gpu: optional
-  memory_mb: 4096
+  # A Bevy build's compiler processes, two at a time (CARGO_BUILD_JOBS: measured 6.1 GB at
+  # its peak for Bevy 0.20.1's defaults; four at a time passed 8 GB), beside its host.
+  memory_mb: 8192
 # Delivered by its host's adapter, exactly as the host delivers them (checked by
 # tests/entries/test_godogen_adapter.py).
 controls:
@@ -108,6 +308,7 @@ risk:
   tier: R1
   reasons:
     - Its host runs Godot and godogen's publish.sh in the sandbox; each command is checked first.
+    - "Its other targets' builds install the game's own libraries from crates.io, npm and NuGet (network.hosts), whose build scripts run in the sandbox; each install command is checked first."
 tests:
   offline: [tests/entries/test_godogen_adapter.py]
   live: [claude_sub, chatgpt_sub]
@@ -118,3 +319,19 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: the smallest game, 2026-11-14"}
   - {entry_point: make-game, model: chatgpt/gpt-6-luna, requests: [19, 19], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-game-threejs, model: claude-code/claude-haiku-5-5, requests: [24, 24], runs: 1,
+     measured: "Claude Code's own count of its turns: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-game-threejs, model: chatgpt/gpt-6-luna, requests: [13, 13], runs: 1,
+     measured: "the proxy's log: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-game-babylon, model: claude-code/claude-haiku-5-5, requests: [23, 23], runs: 1,
+     measured: "Claude Code's own count of its turns: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-game-babylon, model: chatgpt/gpt-6-luna, requests: [18, 18], runs: 1,
+     measured: "the proxy's log: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-game-csharp, model: claude-code/claude-haiku-5-5, requests: [25, 25], runs: 1,
+     measured: "Claude Code's own count of its turns: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-game-csharp, model: chatgpt/gpt-6-luna, requests: [18, 18], runs: 1,
+     measured: "the proxy's log: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-game-bevy, model: claude-code/claude-haiku-5-5, requests: [26, 26], runs: 1,
+     measured: "Claude Code's own count of its turns: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-game-bevy, model: chatgpt/gpt-6-luna, requests: [96, 96], runs: 1,
+     measured: "the proxy's log: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}

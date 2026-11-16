@@ -3,7 +3,11 @@
 #   dependencies) and reads how it ended. Everything is set through its documented options:
 #   the one PDF given (read-only), the language (English unless the task names another the
 #   installation holds), pages rotated and deskewed as it decides, its output as a plain PDF
-#   with a text layer (searchable.pdf) and the text as a sidecar file (text.txt). Its OCR
+#   with a text layer (searchable.pdf), or as PDF/A when the task asks ("output: pdfa", or
+#   pdfa-1, pdfa-2, pdfa-3) through its own internal backend (pikepdf repairs the file, declares
+#   PDF/A and validates the bytes written; Ghostscript, AGPL-3.0, is never installed or used,
+#   so a file only Ghostscript's colour conversion or font embedding could make PDF/A fails
+#   plainly), and the text as a sidecar file (text.txt). Its OCR
 #   engine is the pinned Tesseract 5.5 (its program and libraries from the installation, its
 #   language data the pinned tessdata_fast files); its pages are drawn by pypdfium2.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -54,6 +58,22 @@ def language(ctx) -> str:
     return lang
 
 
+# The PDF/A output types the task may ask for ("output: pdfa-2"), OCRmyPDF's own names.
+PDFA = ("pdfa", "pdfa-1", "pdfa-2", "pdfa-3")
+
+
+# Returns: The output type the task names ("output: pdfa"), else "pdf".
+# Errors: ValueError for one that is not "pdf" or a PDF/A type.
+def output_type(ctx) -> str:
+    task = ctx.inputs.get("task")
+    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+    m = re.search(r"^\s*output:\s*([a-z0-9-]+)\s*$", text, re.MULTILINE)
+    kind = m.group(1) if m else "pdf"
+    if kind != "pdf" and kind not in PDFA:
+        raise ValueError(f"no output type {kind!r} (pdf, {', '.join(PDFA)})")
+    return kind
+
+
 class _Runner:
 
     def prepare(self, ctx):
@@ -63,8 +83,11 @@ class _Runner:
         tess = inst / "tesseract"
         python = inst / "venv" / "bin" / "python"
         out = ctx.outputs_dir
+        kind = output_type(ctx)
+        # PDF/A only through its internal backend: no Ghostscript.
+        pdfa = ["--pdfa-backend", "internal"] if kind in PDFA else []
         argv = [str(python), "-m", "ocrmypdf", "--language", lang, "--rotate-pages",
-                "--deskew", "--output-type", "pdf", "--sidecar", str(out / SIDECAR),
+                "--deskew", "--output-type", kind, *pdfa, "--sidecar", str(out / SIDECAR),
                 "--jobs", "2", str(src), str(out / OUTPUT)]
         libs = next((str(p.parent) for p in tess.glob("usr/lib/*/libtesseract.so*")), "")
         env = {"HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
