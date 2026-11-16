@@ -31,7 +31,7 @@ import pytest
 from harness.record import heartbeat
 from harness.runtime import agent_profiles as ap
 from harness.ui import reader
-from harness.ui import troubleshooting as ts
+from harness.ui import run_troubleshooting as ts
 from tests.support import demo_records as rec
 from tests.support import glm_coding_fixture, standin
 

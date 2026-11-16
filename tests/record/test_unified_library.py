@@ -101,7 +101,7 @@ def test_storage_retry_records_decision_and_resumes(tmp_path, monkeypatch):
     with pytest.raises(interruptions.PersonPaused) as caught:
         storage.check(tmp_path, 1, agent="builder-a", interrupts="approval")
     made = caught.value.request
-    monkeypatch.setattr("harness.ui.reader.find_run", lambda _roots, _id: ("live", tmp_path))
+    monkeypatch.setattr("harness.record.run_dirs.find_run", lambda _roots, _id: ("live", tmp_path))
     state = SimpleNamespace(runs_root=tmp_path,
                             resume_run=lambda _id, request_id: {"started": True, "request_id": request_id})
     out = library_view.retry(state, "run-1", {"request_id": made["id"], "key": "person"})

@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from harness.ui import completeness_view, context_view, due_view, reader, run_graph
-from harness.ui import troubleshooting as ts
+from harness.ui import run_troubleshooting as ts
 from tests.support import due_world as dw
 from tests.support import signin
 from tests.support.browser import CHROME, Page

@@ -241,7 +241,7 @@ class _Names:
     # Builds the agent-id table from the raw audit and saved definition (None on any error).
     def __init__(self, raw: list[dict], saved: dict | None) -> None:
         from harness.record import jsonl
-        from harness.ui import troubleshooting as ts
+        from harness.ui import run_troubleshooting as ts
 
         self.ts = ts
         try:
@@ -520,7 +520,7 @@ def build(run_dir: Path, *, destination: object = _UNKNOWN) -> dict:
 #   the build only.
 def grid(run_dir: Path, *, destination: object = _UNKNOWN, raw: list[dict] | None = None) -> dict:
     from harness.ui import reader
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     run_dir = Path(run_dir)
     raw = reader._raw_audit(run_dir) if raw is None else raw

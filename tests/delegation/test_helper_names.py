@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from harness.ui import reader
-from harness.ui import troubleshooting as ts
+from harness.ui import run_troubleshooting as ts
 from tests.support import signin
 from tests.support import trouble_world as tw
 from tests.support.browser import CHROME

@@ -45,10 +45,11 @@ _DEPTH = 64
 # Returns: {run id: facts} of every run whose start is recorded (spec turns included), from the
 #   state's run roots (the first place that has it).
 def facts_of(state) -> dict[str, dict]:
-    from harness.ui import conversation_list, reader
+    from harness.record import run_dirs
+    from harness.ui import conversation_list
 
     out: dict[str, dict] = {}
-    for _source, d in reader.run_dirs(state.roots):
+    for _source, d in run_dirs.run_dirs(state.roots):
         if d.name in out:
             continue
         f = conversation_list.run_facts(d)
@@ -235,10 +236,11 @@ def session_auto(h: dict | None) -> str:
 
 # Adds each run's naming (name_runs) to the GET /api/runs rows, and leaves a run continued in a
 #   later run waiting for nothing: its resume action is dropped and the later run named
-#   ("resumed_as"), as harness.ui.reader.resumed_later does for one run.
+#   ("resumed_as"), as the run page's resumed_later does for one run.
 # Returns: rows, changed in place.
 def name_rows(state, rows: list[dict]) -> list[dict]:
-    from harness.ui import conversation_list, reader
+    from harness.record.run_dirs import RESUMES
+    from harness.ui import conversation_list
 
     names = name_runs(facts_of(state), conversation_list.session_heads(state.tickets_root))
     for row in rows:
@@ -252,7 +254,7 @@ def name_rows(state, rows: list[dict]) -> list[dict]:
                    display_label=n.get("display_label") or "")
         phase = row.get("phase") if isinstance(row.get("phase"), dict) else None
         if row["continued_in_run_id"] and phase is not None and not row.get("live") \
-                and phase.get("action") in reader.RESUMES:
+                and phase.get("action") in RESUMES:
             row["phase"] = {**{k: v for k, v in phase.items() if k != "also"}, "action": "",
                             "resumed_as": row["continued_in_run_id"],
                             "next": "Resumed as a later run: its work continues there."}
@@ -310,9 +312,10 @@ def conversation_title(state, cid: str) -> str:
 
 # Returns: The facts of run rid (harness.ui.conversation_list.run_facts; {} when it is not found).
 def _facts_of_run(state, rid: str) -> dict:
-    from harness.ui import conversation_list, reader
+    from harness.record import run_dirs
+    from harness.ui import conversation_list
 
-    found = reader.find_run(state.roots, rid) if rid else None
+    found = run_dirs.find_run(state.roots, rid) if rid else None
     return conversation_list.run_facts(found[1]) if found else {}
 
 

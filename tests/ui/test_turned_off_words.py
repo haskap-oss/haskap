@@ -46,7 +46,7 @@ def _run(run_dir: Path, rows: list[dict], billing: list[dict] = (), checkpoint: 
 
 # Returns Troubleshooting's summary of the run, with the words a person reads.
 def _summary(run_dir: Path) -> dict:
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     return ts.build_run(run_dir)["summary"]
 

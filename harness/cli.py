@@ -2977,13 +2977,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
     run_dir = Path(config.runs_root) / args.run_id
     if getattr(args, "summary", False):
         from harness.record import redaction
-        from harness.ui import troubleshooting
+        from harness.ui import run_troubleshooting
 
         if not (run_dir / "audit.jsonl").is_file():
             print(f"no such run: {args.run_id}", file=sys.stderr)
             return 1
         cleaner = redaction.Redactor(redaction.known_secrets())
-        print(json.dumps(cleaner.value(troubleshooting.build_run(run_dir, source="live")), indent=2, default=str))
+        print(json.dumps(cleaner.value(run_troubleshooting.build_run(run_dir, source="live")), indent=2, default=str))
         return 0
     got = read_tolerant(run_dir / "audit.jsonl")
     if got.missing:

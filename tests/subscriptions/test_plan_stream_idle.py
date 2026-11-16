@@ -663,7 +663,7 @@ def test_the_scheduler_never_waits_for_a_reset_on_a_connection_pause(tmp_path, r
 def test_the_run_record_and_page_say_connection_not_limit(tmp_path):
     from harness.decide import postrun
     from harness.record.jsonl import read_jsonl
-    from harness.ui import reader, troubleshooting
+    from harness.ui import reader, run_troubleshooting
 
     run = _pause_run(tmp_path, reason="connection", failure=IDLE)
     audit = list(read_jsonl(run / "audit.jsonl"))
@@ -672,7 +672,7 @@ def test_the_run_record_and_page_say_connection_not_limit(tmp_path):
     assert said and all("connection to the provider dropped" in w and "usage limit" not in w.replace(
         "not a usage limit", "") for w in said), said
     assert "dropped" in view["outcome"]["meaning"]
-    report = troubleshooting.build_run(run)
+    report = run_troubleshooting.build_run(run)
     summary = report["summary"]
     labels = [p["label"] for p in summary.get("what_failed") or [] if p.get("kind") == "plan_limit"]
     assert labels == ["The provider stopped responding; the run paused with its work saved"], labels

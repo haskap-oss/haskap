@@ -30,6 +30,9 @@ from statistics import median
 from harness.models import Role
 from harness.record import events, heartbeat, operations
 from harness.record.jsonl import read_jsonl, read_text_safely
+# Moved to harness.record.run_dirs, where the new system reads run folders; the same
+# functions, kept here for the run page until it is deleted.
+from harness.record.run_dirs import RESUMES, find_run, run_dirs  # noqa: F401
 from harness.record.statuses import AGENT_RUN_FAILURES
 
 # Artifacts a run directory may contain. Only `audit` is required for a run to
@@ -461,42 +464,6 @@ def summary_from_marker(run_dir: Path) -> dict | None:
     # marker already lists them.
     out["has_spec"] = IN_RUN_NAME in (raw.get("files") or [])
     return out
-
-
-# Lists (source, path) for every directory under roots that holds an audit.jsonl, newest
-# audit log first. A root that cannot be listed is skipped, symlinked directories are
-# ignored (they could lead anywhere the user can read), and a run present both live and
-# archived is returned once, as live.
-# Errors: OSError through stat() when an audit log disappears during the sort.
-def run_dirs(roots: Sequence[tuple[str, Path]]) -> list[tuple[str, Path]]:
-    seen: dict[str, tuple[str, Path]] = {}
-    for source, root in roots:
-        try:
-            entries = sorted(Path(root).iterdir())
-        except OSError:
-            continue
-        for d in entries:
-            # A symlinked run directory is not one the harness made: it could
-            # lead anywhere the user can read.
-            if d.is_symlink() or not d.is_dir() or not (d / "audit.jsonl").is_file():
-                continue
-            # A live directory wins over its archived copy: it is the one still
-            # being appended to.
-            if d.name not in seen or source == "live":
-                seen[d.name] = (source, d)
-    return sorted(
-        seen.values(),
-        key=lambda sp: (sp[1] / "audit.jsonl").stat().st_mtime,
-        reverse=True,
-    )
-
-
-# Returns run_dirs' entry for run_id, or None.
-def find_run(roots: Sequence[tuple[str, Path]], run_id: str) -> tuple[str, Path] | None:
-    for source, d in run_dirs(roots):
-        if d.name == run_id:
-            return source, d
-    return None
 
 
 # --------------------------------------------------------------------------
@@ -1072,7 +1039,7 @@ def _fill_decision(view: RunView, audit: Sequence[events.AuditEvent]) -> None:
 # Returns where a run stopped by the stage's plain name ("during research"), or start
 # when no stage is recorded.
 def _during(stage, start: str = "at the start") -> str:
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     st = str(getattr(stage, "value", stage) or "")
     if not st:
@@ -2993,7 +2960,7 @@ def _workflow_version(run_dir: Path) -> int | None:
 #   Kimi Code reached through the Kimi sign-in is never shown as a membership key.
 # Errors: UnreadableRun as build_view.
 def live_view(run_dir: Path, *, destination: object = UNKNOWN_DESTINATION) -> dict:
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     token = ts.SIGNED_IN.set(ts.signed_in_routes(_raw_audit(run_dir)))
     try:
@@ -3603,8 +3570,6 @@ def gate_ending_of(run_dir: Path | None, status: str, phase: dict) -> dict:
     return gate_ending(status, rows, phase)
 
 
-# The actions that continue a run (a resume, with more budget or requests).
-RESUMES = frozenset({"resume", "approve_budget", "continue_limit"})
 EARLIER_BUILD_NEXT = ("It continues a run made by an unsupported development version of "
                       "Haskap, so it cannot be resumed.")
 
@@ -3764,7 +3729,7 @@ def _name_helpers(nodes: dict[str, dict], raw: list[dict], run_dir: Path | None)
     if not nodes:
         return
     from harness.record import jsonl
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     try:
         ids = ts.AgentIds(ts.Audit(jsonl.Tolerant(raw, [], [])),
@@ -3822,7 +3787,7 @@ def _api_limit(params: dict) -> dict:
 # API key ("Paused at a rate limit of OpenAI API"), else "Paused at a subscription limit".
 def _limit_words(entries) -> str:
     from harness.agents import chain
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     hit = [e for e in entries or [] if isinstance(e, dict) and e.get("outcome") == "failed"
            and isinstance(e.get("cause"), dict) and e["cause"].get("class") == "limit"]
@@ -4053,7 +4018,7 @@ def _checkpoint_view(run_dir: Path, audit: Sequence[events.AuditEvent]) -> dict 
     # What the page says: the agents and stages by the names a person reads
     # (the shared display names, harness.ui.troubleshooting); ``detail``
     # keeps the record's own words, ids included, for the technical details.
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     try:
         ids = ts.agent_ids_of(run_dir, saved)

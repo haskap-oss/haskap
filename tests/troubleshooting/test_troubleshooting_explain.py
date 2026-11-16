@@ -32,7 +32,7 @@ import pytest
 from harness.decide import integrity
 from harness.record import events
 from harness.ui import reader
-from harness.ui import troubleshooting as ts
+from harness.ui import run_troubleshooting as ts
 from tests.support import audit_fixture as af
 from tests.support import demo_records, signin
 from tests.support import trouble_world as tw

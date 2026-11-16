@@ -34,7 +34,7 @@ import pytest
 from harness.loop import handoff
 from harness.loop import state as loop_state
 from harness.record import events
-from harness.ui import composition, context_view, execution, reader, troubleshooting
+from harness.ui import composition, context_view, execution, reader, run_troubleshooting
 from harness.workflow import blueprints
 from harness.workflow import definition as wf
 from tests.planning.test_blueprints import CONFIG, world  # noqa: F401 - the fixed team
@@ -176,7 +176,7 @@ def test_a_stopped_chain_says_which_loop_stopped_it_and_what_did_not_start(ran):
     tl = [x for x in reader.live_view(run)["timeline"] if x.get("loop_event") == "loop_handoff"]
     assert [(x["words"], x["state"]) for x in tl] == [(h["reason"], "warning")]
     # Troubleshooting: which loop stopped it, with which outcome, what did not start.
-    s = troubleshooting.build_run(run)["summary"]
+    s = run_troubleshooting.build_run(run)["summary"]
     [p] = [p for p in s["what_failed"] if p["kind"] == "workflow_chain"]
     assert p["title"] == "The chain stopped at Build in milestones"
     assert context_view.outcome_words(h["upstream_outcome"], "long-horizon") in p["plain"]
@@ -465,7 +465,7 @@ def test_a_handoff_haskap_could_not_carry_is_explained(tmp_path):
     assert info["stopped"] is None          # not a stop by the upstream's outcome
     qr = info["phases"][1]
     assert (qr["state"], qr["reason"]) == ("not_started", info["defect"])
-    s = troubleshooting.build_run(run)["summary"]
+    s = run_troubleshooting.build_run(run)["summary"]
     assert [p["kind"] for p in s["what_failed"] if p["kind"].startswith("workflow")] == ["workflow_handoff"]
     assert s["workflows"]["defect"] == info["defect"]
 

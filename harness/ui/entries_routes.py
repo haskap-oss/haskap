@@ -400,11 +400,12 @@ def exceptions_of(m) -> list[dict]:
 # Returns: The directory of run run_id (a run, or a host run started from the catalog:
 #   harness.ui.host_runs.run_dir), or None for an id that is not one or no such run.
 def _run_dir(state, run_id: str):
-    from harness.ui import host_runs, reader
+    from harness.record import run_dirs
+    from harness.ui import host_runs
 
     if not _RUN.match(run_id or ""):
         return None
-    found = reader.find_run(state.roots, run_id)
+    found = run_dirs.find_run(state.roots, run_id)
     return found[1] if found else host_runs.run_dir(state, run_id)
 
 

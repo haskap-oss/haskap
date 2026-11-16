@@ -106,9 +106,10 @@ def blockers_of(state, sid: str, session, rows: list[dict]) -> list[dict]:
 # Returns: Whether sid is a run started without a conversation (from a terminal): a run folder
 #   whose run names no conversation (harness.ui.run_naming.for_run) and is no turn record.
 def loose_run(state, sid: str) -> bool:
-    from harness.ui import reader, run_naming
+    from harness.record import run_dirs
+    from harness.ui import run_naming
 
-    if not sid.startswith("run-") or reader.find_run(state.roots, sid) is None:
+    if not sid.startswith("run-") or run_dirs.find_run(state.roots, sid) is None:
         return False
     try:
         named = run_naming.for_run(state, sid)

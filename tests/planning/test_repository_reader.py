@@ -154,7 +154,7 @@ def test_the_planner_holds_code_search_and_git_history_read_only(monkeypatch):
 # name it in plain words.
 def test_the_planner_sends_a_reader_that_reads_in_its_own_conversation(w, monkeypatch):
     from harness.subscription import planning_requests
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     seen: dict = {}
 

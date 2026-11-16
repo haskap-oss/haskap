@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.decide import postrun
-from harness.ui import troubleshooting as ts
+from harness.ui import run_troubleshooting as ts
 
 CONFIG = SimpleNamespace(budget=SimpleNamespace(stage_usd={
     "compare": 1.5, "test_design": 6.0, "acceptance": 6.0, "inspection": 6.0, "build": 15.0}))

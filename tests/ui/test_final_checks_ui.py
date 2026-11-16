@@ -60,7 +60,7 @@ def test_the_outcome_says_the_final_checks_failed_never_outside_the_work(tmp_pat
     assert "browser acceptance (2 of 26 assertions failed)" in said
     view = context_view.loop_strip(log.dir)
     assert view["outcome"]["words"] == "Final checks failed"
-    from harness.ui import troubleshooting
+    from harness.ui import run_troubleshooting as troubleshooting
 
     rep = troubleshooting.build_run(log.dir)
     assert rep["summary"]["status_label"] == "Final checks failed"

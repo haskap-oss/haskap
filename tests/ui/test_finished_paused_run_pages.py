@@ -35,7 +35,7 @@ import pytest
 
 from harness.record import checkpoints, events
 from harness.ui import reader, story
-from harness.ui import troubleshooting as ts
+from harness.ui import run_troubleshooting as ts
 from tests.support import audit_fixture as af
 from tests.support import trouble_world as tw
 from tests.support.browser import CHROME

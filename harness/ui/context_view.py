@@ -200,7 +200,7 @@ def _role(e: Any) -> str:
 # when that says more ("Builder B", "Builder (lead-x)"); "An agent" without either.
 def agent_name(agent: str, role: str = "") -> str:
     from harness.ui import reader
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     named = reader.ROLE_NAME.get(role) or ""
     if not agent:
@@ -327,7 +327,7 @@ def _model(ref: str) -> str:
 def _connection(route: str) -> str:
     if not route:
         return ""
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     return ts.connection_of(route)
 

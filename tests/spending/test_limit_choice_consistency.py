@@ -24,7 +24,7 @@ import pytest
 
 from harness.subscription import policy
 from harness.ui import reader
-from harness.ui import troubleshooting as ts
+from harness.ui import run_troubleshooting as ts
 from harness.workflow import agents
 
 SETUP_WORDS = {"save_and_resume": "Save the work and resume when the provider says the limit resets",

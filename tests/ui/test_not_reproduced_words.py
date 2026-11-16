@@ -71,7 +71,7 @@ def ended(root: Path, bid: str = "diagnose-repair", run_id: str = "run-dr0") -> 
 # Collects the outcome words the header, the context view, Activity, the run summary and
 # Troubleshooting show for the run in `rd`.
 def _said(rd: Path) -> dict[str, str]:
-    from harness.ui import troubleshooting
+    from harness.ui import run_troubleshooting as troubleshooting
 
     lv = cv.with_names(reader.live_view(rd), rd)
     return {

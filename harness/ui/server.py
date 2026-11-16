@@ -6961,6 +6961,7 @@ class UIState:
         from harness import __version__
         from harness.decide import spec_session
         from harness.record import lineage, redaction
+        from harness.ui import run_troubleshooting as rts
         from harness.ui import troubleshooting as ts
 
         base = {"report_version": ts.REPORT_VERSION, "kind": kind, "haskap_version": __version__,
@@ -6989,7 +6990,7 @@ class UIState:
             checkout = {"repository": ctx.get("repo"), "branch": ctx.get("branch"),
                         "folder": ctx.get("origin") or wc.get("origin") or "",
                         "note": "read from the project folder now, not recorded with the run"} if ctx else None
-            report = {**base, **ts.build_run(
+            report = {**base, **rts.build_run(
                 run_dir, source=source, live=live, live_error=live_error, checkout=checkout,
                 successors=lineage.successors(run_dir, include_refused=True),
                 with_events=events)}
@@ -7025,7 +7026,7 @@ class UIState:
             runs = []
             for rid in s.run_ids:
                 f = reader.find_run(self.roots, rid)
-                runs.append(ts.run_brief(f[1], source=f[0]) if f else {"run_id": rid, "state": "no record here"})
+                runs.append(rts.run_brief(f[1], source=f[0]) if f else {"run_id": rid, "state": "no record here"})
             report = {**base, **ts.build_session(view, session=s, tickets_root=self.tickets_root, runs=runs)}
             # Bound to the record that was read: a file copied under another
             # name says whose conversation it is.

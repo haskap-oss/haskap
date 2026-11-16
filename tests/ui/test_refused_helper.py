@@ -118,11 +118,11 @@ def test_the_graph_model_draws_the_refused_helper_as_refused_and_never_run(runs)
 # Troubleshooting and the delegation checkpoint panel list the failed helper as failed,
 # with nothing remaining or resumable, and name the helpers' asker "Lead Researcher".
 def test_the_failed_helper_is_not_remaining_or_resumable_in_the_checkpoint_account(runs):
-    from harness.ui import reader, troubleshooting
+    from harness.ui import reader, run_troubleshooting
 
     run_dir = runs["standin"]
     ids = _ids(run_dir)
-    s = troubleshooting.build_run(run_dir)["summary"]
+    s = run_troubleshooting.build_run(run_dir)["summary"]
     cp = s["delegation"]["checkpoint"]
     assert [f["id"] for f in cp["failed"]] == [ids["failed"]], cp
     assert cp["remaining"] == [] and cp["resumable"] == [], cp

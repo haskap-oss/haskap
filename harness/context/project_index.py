@@ -793,7 +793,7 @@ def _matched(words: list[str], text: str) -> list[str]:
     return [w for w in words if _stem(w) in have or w in low]
 
 
-# Returns: The run folders of roots as harness.ui.reader.run_dirs finds them (a live one wins
+# Returns: The run folders of roots as harness.record.run_dirs.run_dirs finds them (a live one wins
 #   over its archived copy), without sorting by time.
 def _run_dirs(roots) -> list[tuple[str, Path]]:
     seen: dict[str, tuple[str, Path]] = {}

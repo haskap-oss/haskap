@@ -252,7 +252,7 @@ def plain_failure(raw: str, *, cause: dict | None = None, model: str = "",
 
     from harness import providers
     from harness.subscription import continuation
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     route = str((cause or {}).get("route") or "")
     if not route:
@@ -1223,7 +1223,7 @@ def timeline(audit: Sequence[events.AuditEvent], agents: dict, checks: dict,
             said = getattr(e, "detail", "") or getattr(e, "error", "") or getattr(e, "reason", "")
             if isinstance(e, events.BudgetExceeded):
                 # Agents and stages by name; the record keeps the ids.
-                from harness.ui.troubleshooting import budget_text
+                from harness.ui.run_troubleshooting import budget_text
 
                 said = budget_text(said)
             entry.update(state="failed", detail=calm(said))

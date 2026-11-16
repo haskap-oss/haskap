@@ -1035,11 +1035,12 @@ def owners_of(facts: dict[str, dict], heads: dict[str, dict], gone: set[str]) ->
 #   a conversation (owners_of), read now from the run logs and session header lines.
 def owners(tickets_root: Path, roots) -> dict[str, dict]:
     from harness.decide import conversation_trash
-    from harness.ui import conversation_list, reader
+    from harness.record import run_dirs
+    from harness.ui import conversation_list
 
     facts: dict[str, dict] = {}
     where: dict[str, tuple[str, Path]] = {}
-    for label, d in reader.run_dirs(list(roots)):
+    for label, d in run_dirs.run_dirs(list(roots)):
         f = conversation_list.run_facts(d)
         if f.get("start"):
             facts[d.name] = f

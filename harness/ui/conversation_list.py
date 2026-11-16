@@ -191,12 +191,12 @@ def session_heads(tickets_root: Path) -> dict[str, dict]:
 #   runs the Trash journal recorded for them: conversation_trash.hidden_runs)}.
 # The runs of a conversation deleted permanently belong to no list entry.
 def listing(state) -> dict:
-    from harness.ui import reader
+    from harness.record import run_dirs
 
     root = state.tickets_root
     heads = session_heads(root)
     runs: dict[str, dict] = {}
-    for _source, d in reader.run_dirs(state.roots):
+    for _source, d in run_dirs.run_dirs(state.roots):
         f = run_facts(d)
         if f.get("start"):
             runs[d.name] = f

@@ -390,7 +390,7 @@ def test_a_run_that_failed_after_reaching_a_ticket_is_scoped_too_and_reached_sta
 # calls with paths and secrets redacted.
 def test_the_report_names_the_agent_the_model_and_the_bound_and_what_it_spent_requests_on(
         tmp_path, monkeypatch):
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     run, _, _ = _paused_run(tmp_path, monkeypatch)
     rep = ts.build_run(run.dir)
@@ -513,7 +513,7 @@ def test_outside_a_ticket_the_stop_is_recorded_as_the_request_bound_not_a_fault(
 def test_a_run_an_earlier_build_recorded_is_read_as_the_failure_it_recorded(tmp_path):
     from harness.record import events
     from harness.ui import reader
-    from harness.ui import troubleshooting as ts
+    from harness.ui import run_troubleshooting as ts
 
     run = Run(tmp_path / "runs", "run-legacy")
     run.research_and_refusal()

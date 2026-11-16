@@ -329,3 +329,79 @@ def test_the_built_in_workflows_artifacts_are_named_as_they_name_them():
     from harness.workflow import blueprints
 
     assert kinds._NAMES == blueprints.ARTIFACTS
+
+
+# ------------------------------------------------------------ the old run page (M13, S4)
+
+# The old loop run page's modules: its view model (reader), story, graphs, Approve and publish
+# views, the run's report and the loop records only the page read (truthful pages, claims).
+# Deleted with the run page; what the code that stays read of them moved out
+# (harness.record.run_dirs, harness.ui.troubleshooting).
+RUN_PAGE = (*(f"harness.ui.{m}" for m in (
+    "reader", "story", "run_graph", "execution", "context_view", "process_graph", "loop_graph",
+    "blueprint_graph", "workflow_view", "composition", "standing", "reassessed_view",
+    "correction_view", "evidence_text", "evidence_view", "check_words", "due_view",
+    "completeness_view", "dependency_view", "fault_view", "interruption_view", "preview",
+    "pause_words", "plain", "protected_activity", "scope_view", "search_activity",
+    "specialist_scope", "taken_up_said", "token_pause", "working_copy", "action_progress",
+    "resume_words", "cad_model", "connections", "run_troubleshooting", "approval_mode")),
+    "harness.record.truthful", "harness.record.claims")
+_RUN_ROUTES = ("the run page's own routes (/api/run/<id>/*, /api/runs) and its UIState actions, "
+               "deleted with it")
+_LOOP_CLI = ("the loop engine's commands (a run's archive row, audit --summary), deleted with "
+             "them")
+_LOOP_CARD = "a loop blueprint's machine in words (loop_card), deleted with harness.workflow"
+# (file, run-page module imported): why it is still imported. Exact, and it only shrinks.
+RUN_PAGE_KNOWN = {
+    **{("harness/ui/server.py", m): _RUN_ROUTES for m in (
+        "harness.ui.action_progress", "harness.ui.approval_mode", "harness.ui.cad_model",
+        "harness.ui.completeness_view", "harness.ui.context_view", "harness.ui.evidence_view",
+        "harness.ui.fault_view", "harness.ui.interruption_view", "harness.ui.preview",
+        "harness.ui.reader", "harness.ui.resume_words", "harness.ui.run_graph",
+        "harness.ui.run_troubleshooting", "harness.ui.standing", "harness.ui.story",
+        "harness.ui.token_pause", "harness.ui.working_copy")},
+    ("harness/cli.py", "harness.ui.reader"): _LOOP_CLI,
+    ("harness/cli.py", "harness.ui.run_troubleshooting"): _LOOP_CLI,
+    ("harness/workflow/blueprints.py", "harness.ui.loop_graph"): _LOOP_CARD,
+}
+
+
+# Returns: Every (file, run-page module) import in harness/, scripts/ and adapters/ outside the
+#   run page's own modules.
+def run_page_imports() -> set[tuple[str, str]]:
+    out = set()
+    for d in ("harness", "scripts", "adapters"):
+        for p in (ROOT / d).rglob("*.py"):
+            if "__pycache__" in p.parts:
+                continue
+            rel = str(p.relative_to(ROOT))
+            if _module_of(rel) in RUN_PAGE:
+                continue
+            out |= {(rel, m) for m in imports_of(rel) if _under(m, RUN_PAGE)}
+    return out
+
+
+# What stays (the sidebar, Settings, a conversation's Troubleshooting, the Library, the catalog's
+# routes, project context, the host run page) reads nothing of the old run page: a run's folders
+# from harness.record.run_dirs, a connection's name and a conversation's report from
+# harness.ui.troubleshooting.
+def test_what_stays_imports_nothing_of_the_old_run_page_but_what_is_listed():
+    got = run_page_imports()
+    assert got - set(RUN_PAGE_KNOWN) == set(), \
+        f"new imports of the old run page: {sorted(got - set(RUN_PAGE_KNOWN))}"
+    assert set(RUN_PAGE_KNOWN) - got == set(), \
+        f"no longer imported; take them off the list: {sorted(set(RUN_PAGE_KNOWN) - got)}"
+    assert all(why.strip() for why in RUN_PAGE_KNOWN.values())
+
+
+# The modules the new system reads run folders and a connection's name from import nothing of the
+# old system or the old run page, even when imported alone.
+def test_the_moved_run_folder_and_connection_code_loads_none_of_the_run_page():
+    code = ("import json, sys\n"
+            "import harness.record.run_dirs, harness.ui.troubleshooting, harness.record.library\n"
+            f"gone = {[*GONE, *RUN_PAGE]!r}\n"
+            "print(json.dumps(sorted(m for m in sys.modules if any(m == g or "
+            "m.startswith(g + '.') for g in gone))))\n")
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
+                         text=True, check=True, timeout=120)
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == []

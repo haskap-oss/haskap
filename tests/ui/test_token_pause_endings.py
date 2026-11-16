@@ -19,7 +19,7 @@ import pytest
 
 from harness.subscription import token_enforcement
 from harness.ui import execution, reader, token_pause
-from harness.ui import troubleshooting as ts
+from harness.ui import run_troubleshooting as ts
 from tests.ui.test_token_pause_words import _token_paused_run
 
 REQUEST_WORDS = ("used all", "all its requests", "requests it was allowed", "more requests")

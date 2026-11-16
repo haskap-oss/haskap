@@ -75,9 +75,9 @@ def retry(state, run_id: str, body: dict) -> dict:
 
     found = state.find_run(run_id) if hasattr(state, "find_run") else None
     if found is None:
-        from harness.ui import reader
+        from harness.record import run_dirs
 
-        found = reader.find_run([("live", state.runs_root)], run_id)
+        found = run_dirs.find_run([("live", state.runs_root)], run_id)
     if found is None:
         return {"ok": False, "error": "Only a live run can retry after freeing storage."}
     run_dir = found[1]

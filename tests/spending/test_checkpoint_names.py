@@ -37,7 +37,7 @@ RAW = re.compile(r"(?<![\w/.-])(security_reviewer|architecture_reviewer|rnd_comp
 # Checks that budget_text replaces role ids, the stage key and the model id with
 # names, makes the call count grammatical, and leaves an unknown id as words.
 def test_budget_text_names_agents_stages_and_models_and_counts_calls():
-    from harness.ui.troubleshooting import budget_text
+    from harness.ui.run_troubleshooting import budget_text
 
     said = budget_text("4 security_reviewer or architecture_reviewer call(s) cannot start: "
                        "$1.50 is left in the stage 'review' allowance, and each needs a ceiling "

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from harness.ui import composition, context_view, troubleshooting
+from harness.ui import composition, context_view
+from harness.ui import run_troubleshooting as troubleshooting
 from tests.loops import test_loop_carry as carry_tests
 
 GRAPH_JS = Path(__file__).resolve().parents[2] / "harness" / "ui" / "page" / "graph.js"

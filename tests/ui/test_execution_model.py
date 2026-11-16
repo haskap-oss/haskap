@@ -149,7 +149,7 @@ def test_graph_activity_review_and_header_agree_on_a_fault_run(runs):
 # The troubleshooting report states the same state, stop reason, fault place, undone
 # work and candidate states as the live view, and keeps the technical error text.
 def test_troubleshooting_says_the_same_stop_place_and_undone_work(runs):
-    from harness.ui import troubleshooting
+    from harness.ui import run_troubleshooting as troubleshooting
 
     rep = troubleshooting.build_run(runs / "run-inf", source="live")
     ex = rep["summary"]["execution"]

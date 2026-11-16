@@ -168,7 +168,7 @@ def test_a_run_that_lost_its_research_answer_resumes_from_the_cli_s_journal(kimi
     # so), and that is never shown as the task passing.
     assert [e["state"] for e in a1 if e["event"] == "postrun_result"] == ["passed"], \
         [e for e in a1 if e["event"].startswith("postrun")]
-    from harness.ui import troubleshooting
+    from harness.ui import run_troubleshooting as troubleshooting
 
     summary = troubleshooting.build_run(first)["summary"]
     assert summary["state"] == "failed", summary["state"]

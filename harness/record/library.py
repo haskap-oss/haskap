@@ -145,7 +145,7 @@ def tombstone(sha256: str) -> dict | None:
 
 
 def active_uses(runs_roots: list[Path], row: dict) -> list[str]:
-    from harness.ui import reader
+    from harness.record import run_dirs
 
     active = []
     for use in row.get("uses") or []:
@@ -156,11 +156,8 @@ def active_uses(runs_roots: list[Path], row: dict) -> list[str]:
             run_dir = root / run_id
             if not run_dir.is_dir():
                 continue
-            try:
-                if reader.build_view(run_dir, source="live" if root.name == "runs" else "archive").running:
-                    active.append(run_id)
-            except (OSError, ValueError):
-                continue
+            if run_dirs.is_running(run_dir):
+                active.append(run_id)
     return sorted(set(active))
 
 
