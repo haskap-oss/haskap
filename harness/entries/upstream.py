@@ -8,7 +8,10 @@
 #
 # The repository keeps only each entry's record; the source itself is fetched at the
 # pinned commit (``fetch``) and accepted only when its tree hash equals the record's
-# (``restore``), so a copy restored on any computer is the one that was imported.
+# (``restore``), so a copy restored on any computer is the one that was imported. When the
+# original repository cannot serve the pinned commit any more (deleted, force-pushed) and a
+# mirror is set (harness.runtime.mirror), the same commit is fetched from the mirror, and
+# accepted by the same tree hash.
 #
 # The tree hash covers every regular file and symlink under the folder except the record
 # (sorted relative path, file mode's executable bit, and the sha256 of the content or the
@@ -112,24 +115,69 @@ def refusal(root: Path, commit: str) -> str:
 
 
 # Fetches exactly ``commit`` of ``repo`` into the empty folder ``work`` (only ``keep``'s
-# paths when given: a blobless fetch and a sparse checkout), then removes its .git.
+# paths when given: a blobless fetch and a sparse checkout), then removes its .git. Only
+# when ``repo`` cannot serve it (gone, force-pushed, the commit not found) and a mirror is
+# set (harness.runtime.mirror) is the same commit fetched from the mirror instead; it must
+# be that exact commit either way, and a caller checks its tree hash the same way.
+# ``use_mirror`` False (scripts/upstream_import.py: an import is from the original only)
+# never asks the mirror.
+# Returns: Where it came from: "upstream" or "mirror".
 # Errors: ValueError when the commit fetched is another, or a kept path is not in it;
-#   subprocess.CalledProcessError from git.
-def fetch(repo: str, commit: str, work: Path, keep: tuple[str, ...] = ()) -> None:
+#   subprocess.CalledProcessError from git (the original's error when no mirror is set).
+def fetch(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (), *,
+          use_mirror: bool = True) -> str:
+    from harness.runtime import mirror
+
+    try:
+        _fetch_from(repo, commit, work, keep)
+        return "upstream"
+    except (ValueError, subprocess.CalledProcessError) as first:
+        alt = mirror.git_url() if use_mirror else ""
+        if not alt:
+            raise
+        why = (first.stderr or "").strip()[-300:] if isinstance(
+            first, subprocess.CalledProcessError) else str(first)
+    for p in list(Path(work).iterdir()):         # what the failed fetch left
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+    try:
+        # A mirror served as plain files (no smart protocol) cannot give a shallow copy:
+        # then the commit is fetched with its history.
+        _fetch_from(alt, commit, work, keep, shallow_first=True)
+    except (ValueError, subprocess.CalledProcessError) as second:
+        detail = (second.stderr or "").strip()[-300:] if isinstance(
+            second, subprocess.CalledProcessError) else str(second)
+        raise ValueError(f"{repo} could not serve {commit[:12]} ({why or 'git failed'}), and "
+                         f"neither could the mirror {alt} ({detail or 'git failed'})") from second
+    return "mirror"
+
+
+# Fetches ``commit`` of ``repo`` into the empty folder ``work`` as ``fetch`` describes.
+# ``shallow_first``: when the shallow (or blobless) fetch fails, fetches it again with its
+# history, as a mirror served as plain files needs.
+def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
+                shallow_first: bool = False) -> None:
     from harness.runtime.run_env import subprocess_env
 
     def git(*a: str) -> str:
         return subprocess.run(["git", "-C", str(work), *a], check=True,
-                              env=subprocess_env(harness_tools=False),
+                              env={**subprocess_env(harness_tools=False),
+                                   "GIT_TERMINAL_PROMPT": "0"},
                               capture_output=True, text=True).stdout.strip()
 
     git("init", "-q")
     git("remote", "add", "origin", repo)
+    shallow = ["--depth", "1", *(["--filter=blob:none"] if keep else [])]
+    try:
+        git("fetch", "-q", *shallow, "origin", commit)
+    except subprocess.CalledProcessError:
+        if not shallow_first:
+            raise
+        git("fetch", "-q", "origin", commit)
     if keep:
-        git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", commit)
         git("sparse-checkout", "set", "--no-cone", *(f"/{k}" for k in keep))
-    else:
-        git("fetch", "-q", "--depth", "1", "origin", commit)
     git("checkout", "-q", "FETCH_HEAD")
     missing = [k for k in keep if not (work / k).exists()]
     if missing:
@@ -154,14 +202,23 @@ def missing_source(root: Path) -> bool:
 # Errors: ValueError for a record that is missing or does not match what was fetched;
 #   subprocess.CalledProcessError from git; OSError.
 def restore(root: Path) -> str:
+    return restore_from(root)[0]
+
+
+# Restores ``root`` as ``restore`` does.
+# Returns: (the line for the person, where the source came from: "upstream", "mirror", or
+#   "" when the copy was already unchanged and nothing was fetched).
+# Errors: As ``restore``.
+def restore_from(root: Path) -> tuple[str, str]:
     root = Path(root)
     record = read_record(root)
     if refusal(root, record["commit"]) == "":
-        return f"{root.name}: unchanged at {record['commit'][:12]}"
+        return f"{root.name}: unchanged at {record['commit'][:12]}", ""
     with tempfile.TemporaryDirectory(prefix="upstream-restore-") as tmp:
         work = Path(tmp) / "src"
         work.mkdir()
-        fetch(record["repo"], record["commit"], work, tuple(record.get("paths") or ()))
+        source = fetch(record["repo"], record["commit"], work,
+                       tuple(record.get("paths") or ()))
         got = tree_sha256(work)
         if got != record["tree_sha256"]:
             raise ValueError(f"{root.name}: what {record['repo']} serves at "
@@ -176,4 +233,7 @@ def restore(root: Path) -> str:
         root.rename(old)
         staged.rename(root)
         shutil.rmtree(old, ignore_errors=True)
-    return f"{root.name}: restored at {record['commit'][:12]} (tree {record['tree_sha256'][:12]})"
+    line = f"{root.name}: restored at {record['commit'][:12]} (tree {record['tree_sha256'][:12]})"
+    if source == "mirror":
+        line += f", from Haskap's mirror: {record['repo']} could not serve it"
+    return line, source

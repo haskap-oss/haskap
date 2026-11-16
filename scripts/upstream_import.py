@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         work.mkdir()
 
         try:
-            upstream.fetch(args.repo, args.commit, work, keep)
+            upstream.fetch(args.repo, args.commit, work, keep, use_mirror=False)
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 1

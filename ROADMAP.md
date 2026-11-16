@@ -1497,6 +1497,43 @@ rather than a describe-the-commit call; pausing inside a running entry is built 
 runner but not yet connected to the run page. Local models are a connection now (see "No
 compromise" below).
 
+### Mirror
+
+Part 1, the local tooling, is done; nothing is published yet. See "Mirror" in
+docs/entries.md.
+
+* `scripts/build_mirror.py` plans by default and builds only with `--build`, into a folder
+  outside the repository. The mirror holds:
+  * each pinned commit with its original history, under an annotated tag
+    `<id>/<commit12>`;
+  * the at-risk release files, each under its sha256;
+  * a manifest with a per-item licence table.
+* The installers fall back to the mirror (`HASKAP_MIRROR`, unset by default) only when an
+  original is gone. The mirror's copy is checked by the same pins, and each installation
+  records which source served it.
+* The dry run of 2026-11-15 covered all 61 entries and the toolchain pins:
+  * 59 pins to mirror from 58 repositories: about 8.8 GB of history, by GitHub's
+    repository sizes. Graphviz is on GitLab and its size was not asked.
+  * 213 release files: about 6.8 GB. One more, Graphviz's GitLab source archive, has no
+    size until it is downloaded.
+  * 7 corresponding sources fetched beside copyleft files.
+  * In total, about 15.6 GB.
+  * 278 registry downloads and 33 lockfiles (3,609 packages) are listed but not copied.
+
+Before Part 2 (publishing), the owner decides:
+
+* Where it lives: GitHub limits a release asset to 2 GiB and a release to 1,000 assets. The
+  Godot export templates (1.28 GB) are the largest file.
+* The tags' tagger identity (`Haskap mirror <mirror@haskap.invalid>` for now).
+* LEAN's history, held because it carries AlgoSeek/QuantQuote data.
+* Whether the GPL binaries' recorded source locations are enough, or their complete source
+  must be published too. These are FFmpeg-Builds' FFmpeg, auto-editor's FFmpeg-linked
+  builds, and TinyTeX.
+
+Still to wire: the fallback in the remaining installers, which are Xvfb
+(`harness/runtime/display.py`), the voice model, CAD, documents, writing and git. The
+mirror already plans their files.
+
 ## Desktop and platforms
 
 Haskap 0.5.0-alpha.1. One canonical frontend and backend, packaged by the shared

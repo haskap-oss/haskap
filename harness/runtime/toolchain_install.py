@@ -15,7 +15,10 @@
 # into place when complete, so an interrupted download or unpack leaves the previous state.
 # The destination is removed just before the rename, so an interruption at that moment
 # leaves nothing, and the next run installs it again. The URLs come from the YAML file;
-# this module does not require https.
+# this module does not require https. A pinned download (Node, uv, an npm package, FFmpeg)
+# is fetched from its URL first; only when that cannot give the pinned file and Haskap's
+# mirror is set (harness.runtime.mirror) is the mirror's copy of its sha256 fetched, with the
+# same checks; which one served it is recorded in the toolchain's folder (FETCHED_FROM).
 # macOS (Apple Silicon and Intel): Node, Codex and Claude Code install from their darwin-arm64
 # or darwin-x64 pins with the same checks; a toolchain with no pin for this Mac is refused
 # before any download, with the reason. Google Chrome installs on a Mac from Google's universal
@@ -45,8 +48,12 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from harness.runtime import toolchains
+from harness.runtime import mirror, toolchains
 from harness.runtime.run_env import subprocess_env
+
+# The record, in an installed toolchain's folder, of where its download came from:
+# {"url": the pinned URL, "source": "upstream" | "mirror"}.
+FETCHED_FROM = ".haskap-fetched-from.json"
 
 
 # A toolchain that could not be installed; the message says why. Raised through _refuse.
@@ -58,6 +65,34 @@ class InstallError(RuntimeError):
 # Errors: InstallError always.
 def _refuse(message: str):
     raise InstallError(message)
+
+
+# Downloads a pinned file with ``attempt(url)``, which writes it and checks it against its
+# pins (raising InstallError, or a network error, when it cannot give the pinned file): from
+# ``url`` first, and only when that fails, from Haskap's mirror's copy of ``sha256``, with the
+# same checks, so the mirror can never substitute anything.
+# Returns: Which served it: "upstream" or "mirror".
+# Errors: The original's error when no mirror is set (or no sha256 is pinned); InstallError
+#   naming both when the mirror fails too.
+def _original_or_mirror(url: str, sha256: str, attempt) -> str:
+    try:
+        attempt(url)
+        return "upstream"
+    except (InstallError, OSError, http.client.HTTPException) as first:
+        alt = mirror.file_url(sha256 or "")
+        if not alt:
+            raise
+        try:
+            attempt(alt)
+        except (InstallError, OSError, http.client.HTTPException) as second:
+            _refuse(f"refused: {url} could not be used ({first}), and Haskap's mirror could "
+                    f"not serve it either ({second})")
+    return "mirror"
+
+
+# Writes FETCHED_FROM into the new toolchain folder ``folder``.
+def _note_fetched(folder: Path, url: str, source: str) -> None:
+    (folder / FETCHED_FROM).write_text(json.dumps({"url": url, "source": source}) + "\n")
 
 
 # Refuses a declaration that cannot be installed on this machine (toolchains.unavailable: on
@@ -88,13 +123,17 @@ def install_node() -> str:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / Path(node_decl["url"]).name
-        with urllib.request.urlopen(node_decl["url"], timeout=120) as resp, open(archive, "wb") as fh:
-            shutil.copyfileobj(resp, fh)
-        with archive.open("rb") as source:
-            got = hashlib.file_digest(source, "sha256").hexdigest()
-        if got != node_decl["sha256"]:
-            _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
-                             f"{node_decl['sha256']}")
+
+        def attempt(url: str) -> None:
+            with urllib.request.urlopen(url, timeout=120) as resp, open(archive, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            with archive.open("rb") as source:
+                got = hashlib.file_digest(source, "sha256").hexdigest()
+            if got != node_decl["sha256"]:
+                _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
+                                 f"{node_decl['sha256']}")
+
+        came = _original_or_mirror(node_decl["url"], node_decl["sha256"], attempt)
         with tarfile.open(archive) as tar:
             tar.extractall(tmp, filter="data")
         unpacked = Path(tmp) / dest.name
@@ -102,6 +141,7 @@ def install_node() -> str:
             _refuse(f"refused: {archive.name} does not unpack to {dest.name}; nothing was "
                     "installed")
         (unpacked / toolchains.MARKER).write_text(node_decl["sha256"] + "\n")
+        _note_fetched(unpacked, node_decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return f"Node {node_decl['version']} installed at {dest} (sha256 checked)"
@@ -125,18 +165,24 @@ def install_uv() -> str:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / Path(decl["url"]).name
-        with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
-            shutil.copyfileobj(resp, fh)
-        with archive.open("rb") as source:
-            got = hashlib.file_digest(source, "sha256").hexdigest()
-        if got != decl["sha256"]:
-            _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned {decl['sha256']}")
+
+        def attempt(url: str) -> None:
+            with urllib.request.urlopen(url, timeout=300) as resp, open(archive, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            with archive.open("rb") as source:
+                got = hashlib.file_digest(source, "sha256").hexdigest()
+            if got != decl["sha256"]:
+                _refuse(f"refused: {archive.name} has sha256 {got}, not the pinned "
+                        f"{decl['sha256']}")
+
+        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
         with tarfile.open(archive) as tar:
             tar.extractall(unpacked, filter="data")
         if not (unpacked / decl["binary"]).is_file():
             _refuse(f"refused: {archive.name} does not hold {decl['binary']}; nothing was installed")
         (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return f"uv {decl['version']} installed at {dest} (sha256 checked)"
@@ -235,14 +281,23 @@ def _install_package(decl: dict, dest: Path) -> str:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / Path(decl["url"]).name
-        with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
-            shutil.copyfileobj(resp, fh)
-        sha512, sha256, sha1 = _package_digests(archive)
-        if (not decl.get("sha512") or sha512 != decl["sha512"]
-                or not (decl.get("sha256") or decl.get("shasum"))
-                or decl.get("sha256", sha256) != sha256 or decl.get("shasum", sha1) != sha1):
-            _refuse(f"refused: {archive.name} does not match the pinned digests "
-                             f"(sha512 {sha512}, sha256 {sha256})")
+        digests: list[str] = []
+
+        def attempt(url: str) -> None:
+            with urllib.request.urlopen(url, timeout=300) as resp, open(archive, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            sha512, sha256, sha1 = _package_digests(archive)
+            if (not decl.get("sha512") or sha512 != decl["sha512"]
+                    or not (decl.get("sha256") or decl.get("shasum"))
+                    or decl.get("sha256", sha256) != sha256 or decl.get("shasum", sha1) != sha1):
+                _refuse(f"refused: {archive.name} does not match the pinned digests "
+                                 f"(sha512 {sha512}, sha256 {sha256})")
+            digests[:] = [sha256]
+
+        # (Its mirror copy is asked for by its pinned sha256; a package pinned by sha1 alone
+        # is fetched from its registry only.)
+        came = _original_or_mirror(decl["url"], decl.get("sha256", ""), attempt)
+        sha256 = digests[0]
         unpacked = Path(tmp) / "unpacked"
         with tarfile.open(archive) as tar:
             tar.extractall(unpacked, filter="data")
@@ -263,6 +318,7 @@ def _install_package(decl: dict, dest: Path) -> str:
                 os.path.relpath(binary, unpacked / "bin"))
         # Every pinned digest matched above, so this marker is the pin itself.
         (unpacked / toolchains.MARKER).write_text(toolchains.package_marker(decl) + "\n")
+        _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return sha256
@@ -854,17 +910,23 @@ def install_ffmpeg() -> str:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp) / "ffmpeg.tar.xz"
-        size = 0
-        h = hashlib.sha256()
-        with urllib.request.urlopen(decl["url"], timeout=300) as resp, open(archive, "wb") as fh:
-            for chunk in iter(lambda: resp.read(1 << 20), b""):
-                size += len(chunk)
-                if size > int(decl.get("size") or 0):
-                    _refuse(f"refused: {decl['url']} is larger than its pinned size")
-                h.update(chunk)
-                fh.write(chunk)
-        if size != int(decl.get("size") or 0) or h.hexdigest() != decl["sha256"]:
-            _refuse(f"refused: {archive.name} is not the pinned build (sha256 {h.hexdigest()})")
+
+        def attempt(url: str) -> None:
+            size = 0
+            h = hashlib.sha256()
+            with urllib.request.urlopen(url, timeout=300) as resp, open(archive, "wb") as fh:
+                for chunk in iter(lambda: resp.read(1 << 20), b""):
+                    size += len(chunk)
+                    if size > int(decl.get("size") or 0):
+                        _refuse(f"refused: {url} is larger than its pinned size")
+                    h.update(chunk)
+                    fh.write(chunk)
+            if size != int(decl.get("size") or 0) or h.hexdigest() != decl["sha256"]:
+                _refuse(f"refused: {archive.name} is not the pinned build "
+                        f"(sha256 {h.hexdigest()})")
+
+        # FFmpeg-Builds prunes its dated builds, so this pin's own URL goes away in time.
+        came = _original_or_mirror(decl["url"], decl["sha256"], attempt)
         unpacked = Path(tmp) / "unpacked"
         unpacked.mkdir()
         taken = set()
@@ -881,6 +943,7 @@ def install_ffmpeg() -> str:
             _refuse("refused: the pinned FFmpeg build holds no bin/ffmpeg; nothing was installed")
         (unpacked / "ffmpeg").chmod(0o755)
         (unpacked / toolchains.MARKER).write_text(decl["sha256"] + "\n")
+        _note_fetched(unpacked, decl["url"], came)
         shutil.rmtree(dest, ignore_errors=True)
         unpacked.rename(dest)
     return f"FFmpeg {decl['version']} installed at {dest} (size and sha256 checked)"

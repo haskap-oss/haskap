@@ -1,0 +1,14 @@
+# config/mirror.yaml
+# Haskap's mirror of the catalog's pinned upstream code and at-risk release files
+# (harness/runtime/mirror.py; built by scripts/build_mirror.py). None is set: every pinned
+# item is fetched from its original only. When one is set, an installer still tries the
+# original first and asks the mirror only when the original cannot serve the pinned item,
+# and checks the mirror's copy against the same pinned sha256 or tree hash.
+#
+# base:  one URL serving the layout scripts/build_mirror.py writes (<base>/files/<sha256>,
+#        <base>/upstream-mirror.git); the environment's HASKAP_MIRROR replaces it.
+# files: the files' base URL on its own (HASKAP_MIRROR_FILES), e.g. a release's asset URL.
+# git:   the git repository on its own (HASKAP_MIRROR_GIT).
+base: ""
+files: ""
+git: ""

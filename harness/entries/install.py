@@ -16,7 +16,10 @@
 # Pinned data files (a model's weights, fonts, a rule set) are fetched the same way for
 # every method: by URL from a pinned revision, checked against their sha256 (and size)
 # before they are placed, and part of the pin (lock_sha256), so a changed one is another
-# installation.
+# installation. Each download is asked of its original first; only when the original cannot
+# serve the pinned file is it asked of Haskap's mirror, when one is set
+# (harness.runtime.mirror), and checked against the same sha256 and size. The marker records
+# which served each (``fetched_from``), and where the source came from when it was fetched.
 
 from __future__ import annotations
 
@@ -35,11 +38,14 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from harness.entries.registry import Entry
-from harness.runtime import toolchains
+from harness.runtime import mirror, toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci
 
 MARKER = ".haskap-entry.json"
+# The marker's record of where this installation's source and downloads were fetched from:
+# {"source": "upstream" | "mirror", "downloads": {sha256: "upstream" | "mirror" | "store"}}.
+FETCHED = "fetched_from"
 
 # The pinned binaries an entry may run, by the toolchain installer's name, and how to find
 # each installed copy (None: not installed).
@@ -125,6 +131,28 @@ def _marker(entry: Entry) -> dict:
     return out
 
 
+# Writes the marker of ``entry``'s new installation ``work``: what it holds (_marker) and,
+# when anything was downloaded, where each download came from (``fetched``: sha256 to
+# "upstream", "mirror" or "store").
+def _write_marker(entry: Entry, work: Path, fetched: dict[str, str]) -> None:
+    marker = _marker(entry)
+    if fetched:
+        marker[FETCHED] = {"downloads": dict(fetched)}
+    (work / MARKER).write_text(json.dumps(marker, indent=2) + "\n")
+
+
+# Adds to the marker of the installation ``dest`` just made where its source was fetched
+# from (``source``: "upstream" or "mirror"). Nothing else in the marker changes.
+def _note_source(dest: Path, source: str) -> None:
+    path = Path(dest) / MARKER
+    try:
+        marker = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    marker.setdefault(FETCHED, {})["source"] = source
+    path.write_text(json.dumps(marker, indent=2) + "\n")
+
+
 # Returns: The installation of ``entry`` as pinned (its folder), or None when it is not
 #   installed or what is there was installed for another pin.
 def installed(entry: Entry) -> Path | None:
@@ -147,7 +175,10 @@ def installed(entry: Entry) -> Path | None:
         return None
     if m.method != "release" and not _data_present(entry, dest):
         return None
-    return dest if marker == _marker(entry) else None
+    # Where each download came from (``fetched_from``) is a record, not part of the pin.
+    pinned = {k: v for k, v in marker.items() if k != FETCHED} if isinstance(marker, dict) \
+        else marker
+    return dest if pinned == _marker(entry) else None
 
 
 # Returns: Whether every pinned data file of an environment's installation ``dest`` that is
@@ -194,11 +225,12 @@ def interpreter_root(installed_dir: Path) -> Path | None:
 def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     from harness.entries import upstream
 
+    source_from = ""
     if entry.source_dir is not None and upstream.missing_source(entry.source_dir):
         # The repository keeps only the entry's pin record: its source is fetched at the
         # pinned commit first, and kept only when its tree hash is the record's.
         try:
-            upstream.restore(entry.source_dir)
+            source_from = upstream.restore_from(entry.source_dir)[1]
         except (ValueError, subprocess.CalledProcessError) as exc:
             _refuse(f"refused: {entry.manifest.name}'s pinned source could not be restored: "
                     f"{exc}")
@@ -208,9 +240,16 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     m = entry.manifest.install
     if m.method == "binary" and m.toolchain not in BINARIES:
         _refuse(f"refused: no pinned binary toolchain named {m.toolchain!r}")
-    mirror = {"data_url": data_url} if m.method in ("pip-venv", "npm-ci") else {}
-    done = (f"{entry.manifest.name} is installed as pinned" if installed(entry) is not None
-            else METHODS[m.method](entry, index_url=index_url, **mirror))
+    data = {"data_url": data_url} if m.method in ("pip-venv", "npm-ci") else {}
+    if installed(entry) is not None:
+        done = f"{entry.manifest.name} is installed as pinned"
+    else:
+        done = METHODS[m.method](entry, index_url=index_url, **data)
+        if source_from and m.method in ("pip-venv", "npm-ci", "release"):
+            _note_source(install_dir(entry), source_from)
+    if source_from == "mirror":
+        done += (f"\n{entry.manifest.name}'s pinned source came from Haskap's mirror (its "
+                 "repository could not serve it), checked against its tree hash")
     # What its sandbox needs that can be installed (harness.entries.needs): its pinned
     # container image, the pinned Xvfb for a display; nothing for most entries.
     from harness.entries import needs
@@ -246,8 +285,9 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         work = Path(tmp) / "env"
         _venv_into(entry, uv, work, Path(tmp), index_url)
-        _fetch_data(entry, work, Path(tmp), data_url)
-        (work / MARKER).write_text(json.dumps(_marker(entry), indent=2) + "\n")
+        fetched: dict[str, str] = {}
+        _fetch_data(entry, work, Path(tmp), data_url, fetched)
+        _write_marker(entry, work, fetched)
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     return (f"{entry.manifest.name} installed at {dest} (every dependency checked against "
@@ -316,8 +356,9 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         if proc.returncode != 0:
             _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-        _fetch_data(entry, work, Path(tmp), data_url)
-        (work / MARKER).write_text(json.dumps(_marker(entry), indent=2) + "\n")
+        fetched: dict[str, str] = {}
+        _fetch_data(entry, work, Path(tmp), data_url, fetched)
+        _write_marker(entry, work, fetched)
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     return (f"{entry.manifest.name} installed at {dest} (every package checked against the "
@@ -351,14 +392,36 @@ USER_AGENT = "Haskap-installer"
 
 
 # Downloads ``url`` to ``dest``; with ``index_url``, from that mirror instead, at the same
-# path (query dropped): https://host/a/b.tar.gz from <index_url>/a/b.tar.gz.
+# path (query dropped): https://host/a/b.tar.gz from <index_url>/a/b.tar.gz. Only when that
+# cannot give the pinned file (gone, a 404, another file) and Haskap's mirror is set
+# (harness.runtime.mirror) is the mirror's copy of ``sha256`` fetched instead, with the same
+# checks, so it can never be anything but the pinned file.
+# Returns: Which served it: "upstream" or "mirror".
 # Errors: InstallError when it cannot be fetched, is larger than MAX_DOWNLOAD (or than its
 #   pinned size, up to MAX_PINNED_DOWNLOAD, when its size is pinned), is not
 #   ``size_pin`` bytes (when pinned), or its sha256 is not ``sha256``; nothing is unpacked
-#   then.
-def _fetch(url: str, sha256: str, dest: Path, index_url: str, size_pin: int = 0) -> None:
+#   then. With a mirror set, the message names both refusals.
+def _fetch(url: str, sha256: str, dest: Path, index_url: str, size_pin: int = 0) -> str:
     if index_url:
         url = index_url.rstrip("/") + "/" + urllib.parse.urlsplit(url).path.lstrip("/")
+    try:
+        _fetch_one(url, sha256, dest, size_pin)
+        return "upstream"
+    except InstallError as first:
+        alt = mirror.file_url(sha256)
+        if not alt:
+            raise
+        try:
+            _fetch_one(alt, sha256, dest, size_pin)
+        except InstallError as second:
+            _refuse(f"{first}; and Haskap's mirror could not serve it either: "
+                    f"{str(second).removeprefix('refused: ')}")
+    return "mirror"
+
+
+# Downloads ``url`` to ``dest`` and checks it as ``_fetch`` describes (no mirror).
+# Errors: InstallError as ``_fetch``.
+def _fetch_one(url: str, sha256: str, dest: Path, size_pin: int = 0) -> None:
     h, size = hashlib.sha256(), 0
     # A plain client name (some hosts, DuckDB's extension host among them, refuse Python's
     # default one); nothing about the person.
@@ -487,17 +550,22 @@ def data_store() -> Path:
 # Returns: The file of the data store holding pinned download ``d``: taken from the store
 #   when a file there has its pinned size and sha256 (checked again each time), else fetched
 #   (from ``data_url`` at the same path when given) into ``tmp``, checked, and renamed into
-#   the store read-only.
+#   the store read-only. ``fetched`` (when given) records where it came from: "store", or
+#   what _fetch returns.
 # Errors: InstallError when it cannot be fetched or is not the pinned file.
-def _stored(d, tmp: Path, data_url: str) -> Path:
+def _stored(d, tmp: Path, data_url: str, fetched: dict[str, str] | None = None) -> Path:
     store = data_store()
     store.mkdir(parents=True, exist_ok=True)
     kept = store / d.sha256
     if kept.is_file() and not kept.is_symlink() \
             and (not d.size or kept.stat().st_size == d.size) and _sha256_of(kept) == d.sha256:
+        if fetched is not None:
+            fetched[d.sha256] = "store"
         return kept
     got = tmp / f"data-{d.sha256}"
-    _fetch(d.url, d.sha256, got, data_url, d.size)
+    source = _fetch(d.url, d.sha256, got, data_url, d.size)
+    if fetched is not None:
+        fetched[d.sha256] = source
     got.chmod(0o444)
     got.replace(kept)
     return kept
@@ -520,9 +588,11 @@ def _sha256_of(path: Path) -> str:
 # written through it.
 # Errors: InstallError on the first that cannot be fetched, is not the pinned file, or
 #   cannot be placed; the installation is then never marked or moved into place.
-def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "") -> None:
+# ``fetched`` (when given) records where each came from (_stored).
+def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
+                fetched: dict[str, str] | None = None) -> None:
     for d in entry.manifest.install.data:
-        kept = _stored(d, tmp, data_url)
+        kept = _stored(d, tmp, data_url, fetched)
         if d.unpack != "file":
             _place(d, kept, work)
             continue
@@ -612,9 +682,10 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         work, fetched = Path(tmp) / "env", Path(tmp) / "downloads"
         work.mkdir()
         fetched.mkdir()
+        sources: dict[str, str] = {}
         for n, d in enumerate(_downloads(entry)):
             got = fetched / str(n)
-            _fetch(d.url, d.sha256, got, index_url, d.size)
+            sources[d.sha256] = _fetch(d.url, d.sha256, got, index_url, d.size)
             _place(d, got, work)
         prog = program(entry, work)
         if not prog.is_file() or prog.is_symlink():
@@ -631,7 +702,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             # Its wheels come from the package index (``index_url`` is the downloads'
             # mirror here, not an index).
             _venv_into(entry, uv, work, Path(tmp))
-        (work / MARKER).write_text(json.dumps(_marker(entry), indent=2) + "\n")
+        _write_marker(entry, work, sources)
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
     return (f"{entry.manifest.name} {entry.manifest.upstream.tag} installed at {dest} "

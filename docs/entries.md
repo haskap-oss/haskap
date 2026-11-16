@@ -1323,6 +1323,52 @@ says, for each connection, whether it can search there and how.
 4. List it in `adapters/index.yaml`, install it with `harness entries install <id>`, and
    verify it for real in its jail with `scripts/verify_entry.py <id>`.
 
+## Mirror
+
+A pin only helps while its original is there. If an upstream repository is deleted or
+force-pushed, or a release file or dated build is pruned (FFmpeg-Builds prunes its
+autobuilds), a fresh install of that version would break for good. Haskap's mirror covers
+that. It is built locally and is not published yet.
+
+* **Building it.** `scripts/build_mirror.py` plans by default (`--dry-run`). It reports
+  what would be mirrored and its size, asking hosts for sizes without downloading anything.
+  `--build --out DIR` writes the mirror to a folder outside the repository
+  (`/var/tmp/haskap-mirror` by default), and `--only ID ...` limits a run to some entries.
+  It never pushes anything. The folder holds:
+  * `upstream-mirror.git`: one bare repository with each entry's exact pinned commit and
+    its original history, fetched from upstream unchanged. Each pin has an annotated tag
+    `<id>/<commit12>` whose message names the original repository, authors, licence and
+    pinned tag, says the copy is unmodified and kept only so the pin stays installable,
+    and claims no authorship.
+  * `files/<sha256>`: the at-risk release files (GitHub release assets, dated builds,
+    vendor downloads, Hugging Face files, TeX archive files, Ubuntu .debs), each under its
+    sha256.
+  * `manifest.json`: every item's name, sha256, size, original URL and licence, plus a
+    per-item licence table.
+* **Licences.** Every item is decided by its licence:
+  * Permanent registries (PyPI, npm, crates.io, NuGet) are listed but not copied.
+  * Anything whose terms forbid redistribution is recorded with the reason, in the manifest
+    and in its entry's tag message, and nothing of it is copied. Today that is Claude
+    Code, Chrome Headless Shell (Google's Chrome for Testing build), Google Chrome, and
+    LEAN's AlgoSeek/QuantQuote sample data.
+  * Undecided items are held, with nothing copied. Today that is LEAN's git history, which
+    carries that same data.
+  * A copyleft item records where its corresponding source is. Where upstream publishes the
+    source at a fixed address, it is mirrored beside the binary: Ubuntu source packages
+    through their `.dsc`, and Blender's source archive.
+* **Falling back to it.** Set the mirror with `HASKAP_MIRROR` (or `base:` in
+  `config/mirror.yaml`). Its parts can also be set on their own with `HASKAP_MIRROR_FILES`
+  and `HASKAP_MIRROR_GIT`, for a host that serves them apart. No mirror is set by default.
+  * The installers always try the original first: the upstream fetch
+    (`harness/entries/upstream.py`), release and data downloads (`harness/entries/install.py`),
+    and Node, uv, npm packages and FFmpeg (`harness/runtime/toolchain_install.py`).
+  * They ask the mirror only when the original cannot serve the pinned item: it is gone,
+    returns a 404, the commit is not found, or the file is different.
+  * The mirror's copy is checked against the same sha256, size or tree hash, so it can
+    never substitute anything.
+  * The installation's marker records which source served each item (`fetched_from`). A
+    toolchain records it in `.haskap-fetched-from.json`.
+
 ## Open questions
 
 * **Claude Code's sign-in in its sandbox.** On the Claude plan, Claude Code needs its own
@@ -1337,8 +1383,8 @@ says, for each connection, whether it can search there and how.
   `harness entries install` for a single entry, fetches the source at the pinned commit
   (only the recorded paths, for a partial import). The source is accepted only when its
   tree hash equals the record's, so every copy anywhere is the one that was imported. If
-  an upstream repository disappears, Haskap can no longer restore its source; a mirror
-  under Haskap's own name would cover that.
+  an upstream repository disappears, the source comes from Haskap's mirror once one is
+  published and set (see "Mirror" above), checked by the same tree hash.
 * A writing step done by an entry still has its step's model describe the commit afterwards
   (how every writing step reports today); that should come from the entry's own outcome.
 
