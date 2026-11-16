@@ -280,6 +280,11 @@ def test_codexs_extracted_agent_runs_in_its_entrys_jail_under_the_runs_controls(
     assert len(requests) == len(SCRIPT)
     # The refused command's safety check: one short grant of its own, on the run's connection
     # (harness.runtime.risk_model.RunConnectionCaller), ended once it was asked.
+    # (Its web tools' grant, for Haskap's search and pages, is minted beside them and revoked
+    # too.)
+    web = [m for m in minted if m.get("adapter") == "haskap-search"]
+    assert [m["entry_id"] for m in web] == ["codex"] and web[0]["grant_id"] in revoked
+    minted = [m for m in minted if m not in web]
     assert [(m["entry_id"], m["rehost"]) for m in minted] == [("codex", ""),
                                                              ("risk-checker:codex", "")]
     assert minted[0]["grant_id"] in revoked

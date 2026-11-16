@@ -7,7 +7,8 @@
 #   its own settings (manifest pack.env, which may never set one of Haskap's or a control's);
 #   its brief; and, where it is installed, the pinned Codex in the real jail and display
 #   against a stand-in model: `cad doctor`, a bracket built in its CAD server, exported as
-#   STEP, GLB and STL and drawn as a snapshot.
+#   STEP, GLB and STL and drawn as a snapshot; and its own MCP server in the jail, whose every
+#   tool (pinned by name and arguments) takes no code.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py text-to-cad
 #   claude-code/<model> design.
 
@@ -315,3 +316,81 @@ def test_codex_jailed_designs_a_bracket_with_text_to_cad(tmp_path):
     assert _entry().source_refusal() == "", "the jail wrote into the pinned source"
     assert not os.path.exists(_entry().source_dir / "packages" / "cad" / "src" / "cad"
                               / "__pycache__")
+
+
+CAD_MCP_CLIENT = r'''
+import json, subprocess, sys
+p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def rpc(i, method, params):
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method,
+                              "params": params}) + "\n")
+    p.stdin.flush()
+    while True:
+        m = json.loads(p.stdout.readline())
+        if m.get("id") == i:
+            return m
+rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                      "clientInfo": {"name": "codex-mcp-client", "version": "0"}})
+p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+p.stdin.flush()
+print(json.dumps(rpc(2, "tools/list", {})))
+print(json.dumps(rpc(3, "tools/call", {"name": "cad_http", "arguments": {
+    "method": "POST", "url": "/api/v1/look", "body": ""}})))
+p.stdin.close()
+p.wait(60)
+'''
+
+
+# Every tool text-to-cad's own MCP server lists to Codex (its app's catalog: its viewer tabs,
+# and the viewer page's own tools), by the arguments each takes: none takes code. A release
+# that adds one fails here, to be offered checked.
+CAD_MCP_TOOLS = {
+    "cad_home": set(), "cad_tab": set(), "cad_file": {"file"}, "cad_open": {"source"},
+    "cad_show": {"source", "view"}, "cad_view": set(), "cad_screenshot": {"view"},
+    "cad_sync": {"view", "surface", "model", "focused", "closed", "state", "watch", "app"},
+    "cad_capture_reply": {"requestId", "png", "error", "app"},
+    "cad_http": {"method", "url", "headers", "body"}}
+
+
+# The real broker and jail: text-to-cad's own MCP server, started as Codex starts it (its text
+# presentation, its switches off), lists exactly the tools above, none of which runs code: its
+# model scripts run only through the `cad` command, each call checked (the Codex test above).
+# The viewer page's own tools refuse the agent (they need the page's capability).
+@pytest.mark.skipif(not _ready(), reason="text-to-cad, Xvfb or bubblewrap is missing")
+def test_its_mcp_server_in_the_jail_has_no_tool_that_runs_code(tmp_path):
+    import json
+    import socket
+    import subprocess
+
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    (ws / "client.py").write_text(CAD_MCP_CLIENT)
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    (srv,) = packs.mcp_servers(_entry()).values()
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "codex", "pack": "text-to-cad", "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/usr/bin/python3", "-I", str(ws / "client.py"), srv["command"],
+                             *srv["args"]],
+                    "env": {"HOME": str(ws), "TMPDIR": str(ws), **srv["env"]},
+                    "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
+    screen = b.display_for(req)
+    cmd, env, tok = b.command(req, display=screen)
+    screen.start()
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=240, check=False)
+    finally:
+        screen.close()
+        relay.close()
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    listed, page = (json.loads(line) for line in proc.stdout.splitlines()[-2:])
+    tools = {t["name"]: set(t["inputSchema"].get("properties") or {})
+             for t in listed["result"]["tools"]}
+    assert tools == CAD_MCP_TOOLS, tools
+    assert page["result"]["isError"], page
+    assert _entry().source_refusal() == "", "the jail wrote into the pinned source"

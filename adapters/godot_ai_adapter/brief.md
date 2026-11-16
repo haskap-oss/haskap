@@ -23,7 +23,12 @@ enabled; its MCP server is `godot`. Build what the task at the end asks for.
   `resource_manage`, `animation_create`, `animation_manage`, `particle_manage` and the other
   `<domain>_manage` tools: everything else in a scene.
 - `project_manage` (`set_main_scene`), `project_run`, `logs_read`, `game_manage`: run the
-  game and read its errors.
+  game and read its errors. `editor_manage` with `op="game_eval"` evaluates GDScript in the
+  running game (checked by Haskap first, like every script).
+- `test_run` and `test_manage`: Godot AI's own test runner, for `res://tests/test_*.gd`
+  suites (`@tool` then `extends McpTestSuite`, `test_*` methods, `assert_eq` and the like).
+- `editor_manage` (selection, monitors, logs), `custom_manage` (tools other add-ons in the
+  project register), `editor_reload_plugin` and `session_manage`: the editor itself.
 - `editor_screenshot`: see your work.
 
 Leave `addons/godot_ai` and the project's renderer as they are. `godot` (the same Godot) is on

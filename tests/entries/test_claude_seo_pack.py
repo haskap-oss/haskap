@@ -120,38 +120,52 @@ def test_the_tool_offers_search_only_when_the_run_may_search(tmp_path):
     assert got["isError"] and "could not be reached" in got["content"][0]["text"]
 
 
-def _ctx(tmp_path: Path, pack: str, token: str = "hx-t"):
+def _ctx(tmp_path: Path, pack: str, token: str = "hx-t", host: str = "claude-code",
+         refusal: str = ""):
     from harness.entries import broker
 
     return SimpleNamespace(pack=pack, search_token=token, scratch=tmp_path,
-                           proxy_port=broker.PROXY_PORT, workspace=tmp_path)
+                           proxy_port=broker.PROXY_PORT, workspace=tmp_path,
+                           entry=registry.get(host), search_refusal=refusal)
 
 
-def test_both_runners_name_it_for_a_pack_that_needs_it_and_only_then(tmp_path, monkeypatch):
+def test_both_runners_name_it_for_a_run_that_holds_its_grant(tmp_path, monkeypatch):
     from adapters._shared import web_tool
     from tests.entries.test_blender_mcp_adapter import _claude_runner_module
 
+    # Its host searches through Haskap too (when the run's settings allow it): a pack run that
+    # holds the run's grant is given fetch and search; with no search connection, fetch alone.
     got = web_tool.servers(_ctx(tmp_path, "claude-seo"))
     (srv,) = got.values()
-    assert srv["tools"] == ["fetch"] and srv["args"] == ["-I", str(SERVER)]
+    assert srv["tools"] == ["fetch", "search"] and srv["args"] == ["-I", str(SERVER)]
     assert srv["env"]["HASKAP_SEARCH_TOKEN"] == "hx-t"
-    assert "HASKAP_SEARCH_URL" not in srv["env"]
+    (srv,) = web_tool.servers(_ctx(tmp_path, "claude-seo", refusal="none to use")).values()
+    assert srv["tools"] == ["fetch"] and "HASKAP_SEARCH_URL" not in srv["env"]
     assert srv["env"]["HASKAP_FETCH_URL"].endswith("/haskap/fetch")
-    # No grant, no pack, or a pack that does not need the web: nothing.
+    # No grant (the run's settings turned search off), or a run whose entry and pack need
+    # no web (an own-client entry): nothing.
     assert web_tool.servers(_ctx(tmp_path, "claude-seo", "")) == {}
-    assert web_tool.servers(_ctx(tmp_path, "")) == {}
-    assert web_tool.servers(_ctx(tmp_path, "ppt-master")) == {}
+    assert web_tool.servers(_ctx(tmp_path, "", host="docling")) == {}
+    # A host agent's own run, or a pack's on it, holding a grant: fetch, and search when the
+    # grant may search.
+    for pack in ("", "ppt-master"):
+        (srv,) = web_tool.servers(_ctx(tmp_path, pack)).values()
+        assert srv["tools"] == ["fetch", "search"]
+        assert srv["env"]["HASKAP_SEARCH_URL"].endswith("/haskap/search")
+    (srv,) = web_tool.servers(_ctx(tmp_path, "", refusal="no search connection")).values()
+    assert srv["tools"] == ["fetch"] and "HASKAP_SEARCH_URL" not in srv["env"]
     monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
     mod = _claude_runner_module()
     settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}
-    args, code = mod._pack_mcp(_ctx(tmp_path, "claude-seo"), settings, "HOOK")
-    assert args[2:] == ["mcp__haskap-web__fetch"] and code == {}
+    args, code = mod._mcp(_ctx(tmp_path, "claude-seo"), settings, "HOOK")
+    assert args[2:] == ["mcp__haskap-web__fetch", "mcp__haskap-web__search"] and code == {}
     config = json.loads((tmp_path / "pack-mcp.json").read_text())
     assert config["mcpServers"]["haskap-web"]["command"] == "/usr/bin/python3"
     from adapters.codex_adapter import runner as codex
 
-    over, hooks, code = codex._pack_mcp(_ctx(tmp_path, "claude-seo"), "HOOK")
-    assert "mcp_servers.haskap-web.enabled_tools=[\"fetch\"]" in over and hooks == []
+    over, hooks, code = codex._mcp(_ctx(tmp_path, "claude-seo", host="codex"), "HOOK")
+    assert "mcp_servers.haskap-web.enabled_tools=[\"fetch\", \"search\"]" in over
+    assert hooks == []
 
 
 def test_claude_seo_is_a_sound_pack_that_reads_pages_through_haskap():
@@ -210,7 +224,8 @@ def test_its_own_checks_run_on_a_page_saved_through_the_tool(fetching, tmp_path)
     assert _entry().source_refusal() == ""
 
 
-def test_a_run_of_a_pack_that_needs_the_web_holds_a_fetch_grant(tmp_path, monkeypatch):
+def test_a_run_of_a_pack_that_needs_the_web_holds_its_hosts_search_grant(tmp_path,
+                                                                         monkeypatch):
     from harness.entries import run as entry_run
 
     minted = []
@@ -235,7 +250,8 @@ def test_a_run_of_a_pack_that_needs_the_web_holds_a_fetch_grant(tmp_path, monkey
             scratch=tmp_path / "s", inputs={"task": _task(tmp_path)}, connection="api_key",
             model="anthropic/claude-haiku-5-5", checker=None, broker_path="",
             runner=SimpleNamespace(prepare=prepare))
-    assert minted == [{"fetch_only": True}] and seen["token"] == "hx-s"
+    # Its host (Claude Code) searches through Haskap, so the grant may search and fetch.
+    assert minted == [{"fetch_only": False}] and seen["token"] == "hx-s"
 
 
 def _task(tmp_path: Path) -> Path:

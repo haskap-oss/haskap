@@ -166,8 +166,11 @@ def test_a_codex_agent_gets_exactly_codexs_own_controls(tmp_path):
     h = host_agents.prepare(ctx, "codex", tmp_path / "bin")
     own = codex_runner.RUNNER.prepare(_host_ctx(ctx, "codex", tmp_path))
     # Every option its own adapter gives it, but the per-run ones (model, folder, output file,
-    # JSON events) the orchestrator gives, and its prompt.
-    own_flags = list(own.argv[2:-1])
+    # JSON events) the orchestrator gives, and its prompt; with its own sub-agents off (the
+    # orchestrator runs the agents).
+    own_flags = list(host_agents.without_subagents("codex", own.argv[2:-1], own.env)[0])
+    assert "-c" in own_flags and "agents.enabled=false" in own_flags
+    assert not any(f.startswith(("model_catalog_json", "agents.max")) for f in own_flags)
     for per_run in ("-m", "-C", "-o"):
         i = own_flags.index(per_run)
         del own_flags[i:i + 2]

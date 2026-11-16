@@ -285,7 +285,23 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
                  "compute": compute,
                  "project": project, "max_usd": DEFAULT_USD, "max_usd_limit": MAX_USD,
                  "approval": approval, "risk": card["risk"], "blockers": blockers,
-                 "memory": memory_of_start(state, project)}
+                 "memory": memory_of_start(state, project), "web_search": web_search_of(m)}
+
+
+# Returns: What an entry's start form says of web search through Haskap for manifest ``m``:
+#   {"offered" (it, or a skill pack's host, uses Haskap's search or fetch), "searches" (the
+#   searches a run may make: Settings, Web search's searches per run), "pages" (the pages it
+#   may have Haskap open)}. A run started with it turned off gets neither
+#   (`harness host run --no-search`).
+def web_search_of(m) -> dict:
+    from harness.entries import registry, search_service
+
+    nets = [m.network]
+    if m.kind == "skill-pack" and m.pack is not None:
+        nets += [h.manifest.network for h in (registry.get(x) for x in m.pack.hosts) if h]
+    offered = any("haskap" in (n.search, n.fetch) for n in nets)
+    return {"offered": offered, "searches": search_service.run_limit(),
+            "pages": search_service.FETCH_LIMIT}
 
 
 # Returns: What an entry's start form says of project memory for ``project`` (the UI's
@@ -509,6 +525,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         except Exception:  # noqa: BLE001 - memory that cannot be read gives no notes
             notes = ""
     record["memory"] = body.get("memory") is not False and works == "project"
+    # Web search and pages through Haskap, unless turned off for this run.
+    record["search"] = body.get("search") is not False
     record["memory_notes"] = bool(notes)
     try:
         # (Makes this window's folder for the run.)
@@ -529,7 +547,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
     goal = (task.splitlines()[0][:200] if task else m.outcome)
     return launch(state, run_id, record, model=model or NO_MODEL, usd=usd, goal=goal, repo=repo,
-                  second=second, machine=compute if where["kind"] == "saved_machine" else "")
+                  second=second, machine=compute if where["kind"] == "saved_machine" else "",
+                  search=record["search"])
 
 
 # Returns: The run id a start request request_id already started, or "".
@@ -546,17 +565,19 @@ def new_run_id() -> str:
 # Starts `harness host run` for run_id on the workflow already written in this window's folder
 # for it (workflow.json), as a start from an entry's page or from a plan (harness.ui.plan_runs)
 # does: on model (the run's "route/model"), with the spending limit usd, the goal, the
-# repository repo ("" for none), a second connection and a saved machine when given; record is
-# what started.json keeps (with its "request_id": the same request again starts nothing new).
+# repository repo ("" for none), a second connection and a saved machine when given, and web
+# search through Haskap unless search is False; record is what started.json keeps (with its
+# "request_id": the same request again starts nothing new).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
 def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: str, repo: str,
-           second: str = "", machine: str = "") -> tuple[int, dict]:
+           second: str = "", machine: str = "", search: bool = True) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
     argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
                       "--max-usd", f"{usd:g}", "--goal", goal, "--run-id", run_id,
                       *(["--repo", repo] if repo else []),
                       *(["--second-model", second] if second else []),
-                      *(["--machine", machine] if machine else []))
+                      *(["--machine", machine] if machine else []),
+                      *([] if search else ["--no-search"]))
     _write(ui / "started.json", {**record, "at": time.time(), "prepared": True})
     from harness.ui import run_help
 

@@ -1153,8 +1153,25 @@ rule are listed in docs/entries.md ("Full functionality").
     skills, agents, data and schema added). The new `audit-site` entry point runs its own
     crawler through the public-web way out. Live: 15 requests on the Claude plan, 13 on the
     ChatGPT plan, against www.iana.org (3 pages).
-  * A skill pack's `network.hosts` now reach its host's way out. Blender MCP's Poly Haven
-    comes next.
+  * **A skill pack's own hosts** (`network.hosts`) reach its host's way out beside the
+    host's, recorded and counted; Codex now passes the way out on to a pack's MCP servers.
+  * **Blender MCP's Poly Haven** (CC0, no key): `search_assets` and `import_asset` with
+    `source: "polyhaven"`, the add-on's own setting turned on by its shim, reaching only
+    Poly Haven's API, downloads and thumbnails. Tested in its jail against Poly Haven
+    standing in over TLS, a host off the list refused. Live, a table lit by a Poly Haven
+    HDRI: 12 requests on the Claude plan (Claude Code), 9 on the ChatGPT plan (Codex).
+  * **Godot AI's test runner, plugin reload, editor tools and other add-ons' tools:**
+    `test_run`, `test_manage`, `editor_reload_plugin`, `editor_manage` (its `game_eval` code
+    checked as GDScript first), `custom_manage` (each call checked) and `session_manage`.
+    `client_manage` and self-update stay out. Tested in its jail: a suite run (one pass, one
+    failure), GDScript evaluated in the running game, the plugin reloaded. Live, a scene
+    checked by a suite it wrote and ran: 24 requests on the Claude plan, 16 on the ChatGPT
+    plan.
+  * **text-to-cad's MCP tools that run code: none exist.** Every tool its v0.11.10 server
+    lists (ten: its viewer tabs and the viewer page's own) takes a model's name, a view or a
+    page's request, never code; its model code runs only through `cad run`, already offered
+    and checked. Its jailed test pins the list by name and arguments, so a release that adds
+    one is seen.
 * **Out of scope (owner, 2026-11-15):** every gap that needs a third-party service account.
   It is listed in docs/entries.md, "Full functionality".
 * **Still to do, within the controls (a):**
@@ -1164,15 +1181,11 @@ rule are listed in docs/entries.md ("Full functionality").
     service. Sub-agents, once checked to run under the same hooks.
   * OpenHands: its browser tool through Haskap's browser relay. It needs func-timeout, which
     is published only as a source package, so it needs a pinned source build.
-  * Blender MCP's Poly Haven assets, which are CC0 and need no key (declared hosts).
   * Scientific Writer's LaTeX posters and slides (pinned Tectonic, python-pptx), markitdown,
     citation lookups (CrossRef, PubMed hosts) and scholar-evaluation.
   * Scientific Skills' public-database skills (declared hosts) and its scientific-Python
     skills (a pinned environment).
   * Marketing Skills' web-research skills, through Haskap's search and fetch.
-  * Godot AI's test runner, plugin reload, other add-ons' tools and editor code evaluation
-    (each checked as GDScript).
-  * text-to-cad's MCP tools that run code (each checked).
   * DuckDB's extensions, pinned by sha256.
   * OCRmyPDF's PDF/A output (Ghostscript, AGPL-3.0, pinned).
   * Vale's code-comment grammars.
@@ -1213,6 +1226,39 @@ the browser's and the X server's jails, the connection to a saved machine, the a
 and both in-jail forwarders now have a core size limit of 0, soft and hard, so nothing in
 them can raise it again. Tested on this computer and a saved machine
 (`tests/entries/test_no_core_dumps.py`).
+
+**Web search and pages for the host agents (`adapters/_shared/web_tool.py`).** Claude Code,
+Codex and OpenCode had their own web search and fetch off and nothing in their place. Their
+manifests now need Haskap's search, so a run holds a grant for Haskap's search and fetch and
+gives it to them as MCP tools (OpenCode's in its configuration's `mcp.servers`), on the run's
+limits and records, the same as a pack's. A skill pack run on a host gets the same. With no
+search connection a host agent still reads pages (a grant for pages alone). A run's settings
+turn both off: `harness host run --no-search`, or the start form's **Web search and pages**.
+A skill pack now delivers its host's `search_cap` (run-limit).
+
+**Sub-agents for the host agents.** Claude Code's Agent tool, Codex's multi-agent tools (the
+first version, `agents.max_depth` 1, at most four at once) and OpenCode's `subagent` tool are
+on. Each sub-agent is part of its parent's process, so it has the same jail, hook, command
+check, grant and budget, and nothing extra:
+* the run's model: Claude Code is given `CLAUDE_CODE_SUBAGENT_MODEL`; Codex's catalogue
+  (written from the pinned source's bundled one, sub-agents set to their first version, tools
+  told directly) names only the run's model, and the proxy reads any other model name a
+  sub-agent asks for as the run's; OpenCode's configuration names one model;
+* no agent roles of Codex's own: its `agents/` folders are empty and read-only;
+* one request bound: Claude Code's requests and its sub-agents' are reported by a meter hook
+  (`adapters/_shared/injail/meter_hook.py`, after every tool call and when a session or
+  sub-agent ends) to Haskap's meter outside the jail, which stops the run past 60 requests in
+  all; Codex's and OpenCode's go through Haskap's proxy on the run's grant, like their
+  parents'.
+Tested in the jail for all three: a sub-agent's risky command is refused, every request
+carries the run's grant on the run's model, and Claude Code's sub-agent requests are counted
+and stop the run at its bound (`tests/entries/test_host_subagents.py`). Superpowers now offers
+its sub-agent skills: dispatching-parallel-agents, requesting-code-review and
+subagent-driven-development. An orchestrator's agents (Bernstein, Ralph, Gas Town) keep their
+host's sub-agents off (`host_agents.without_subagents`): the orchestrator runs the agents, each
+held to its own turn limit or meter. Codex's extracted agent is Codex without sub-agents or web
+tools, so its fidelity runs compare it with the original run that way
+(`harness.extract.wire.original_runner`, `compared_state`).
 
 **AI-Scientist-v3 (SakanaAI, Apache-2.0, df8313889a00): adapter built and tested, not listed.**
 Built: its pinned source; its 78 hash-locked wheels; its Headless CLI pinned from the commit it

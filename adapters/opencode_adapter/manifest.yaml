@@ -99,7 +99,9 @@ models:
     glm_sub: rehost
 network:
   models: proxy-only
-  search: none
+  # Haskap's search and fetch, offered as its web tools when the run's settings allow
+  # them (adapters/_shared/web_tool.py); its own web search and fetch stay off.
+  search: haskap
 sandbox:
   workspace: rw
 compute:
@@ -110,7 +112,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search_cap: run-limit
   # Its own tool hook: Haskap's OpenCode plugin (plugin/index.js) asks before every shell
   # command, which is refused unless allowed.
   risky_commands: hooks
@@ -120,7 +122,8 @@ controls:
 risk:
   tier: R0
 tests:
-  offline: [tests/entries/test_opencode_adapter.py]
+  offline: [tests/entries/test_opencode_adapter.py, tests/entries/test_host_subagents.py,
+            tests/entries/test_host_web_tools.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).

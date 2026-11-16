@@ -80,6 +80,10 @@ def add_parser(sub) -> None:
     r.add_argument("--max-fetches", type=int, default=0, metavar="N",
                    help="the most web pages its entries may have Haskap open in all "
                         "(default 10)")
+    r.add_argument("--no-search", action="store_true",
+                   help="its entries get no web search and no web pages from Haskap (a host "
+                        "agent is then offered neither tool; an entry that needs search "
+                        "is refused)")
     r.add_argument("--max-pages", type=int, default=0, metavar="N",
                    help="the most pages its entries' browsers may visit in all (default 20); "
                         "the run stops at the next one")
@@ -346,7 +350,7 @@ def plan_accounts(wf: hw.HostWorkflow, settings: dict) -> dict:
 # Yields: The started proxy.
 @contextlib.contextmanager
 def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searches: int = 0,
-             max_fetches: int = 0, max_pages: int = 0, max_web: int = 0):
+             max_fetches: int = 0, max_pages: int = 0, max_web: int = 0, search: bool = True):
     from harness.entries import broker
     from harness.host import graph
     from harness.record.budget import Ledger
@@ -374,6 +378,9 @@ def services(run_dir: Path, run_id: str, root: Path, max_usd: float, max_searche
                       if r.get("kind") == "fetch" and r.get("status") in ("fetched", "failed"))
         p.state.fetch_limit = max(0, min(max_fetches or search_service.FETCH_LIMIT,
                                          search_service.MAX_LIMIT) - fetched)
+        # Search turned off for the run (--no-search): no entry is given a grant for
+        # Haskap's search or fetch (harness.entries.run).
+        p.state.search_off = not search
         # The run's page-visit limit for its entries' browsers (harness.runtime.browser_relay):
         # each entry run is given what is left of it, counted from the run's browser record.
         from harness.runtime import browser_relay
@@ -489,6 +496,7 @@ def _run(args) -> int:
     settings = {"run_id": run_id, "model": args.model, "max_usd": args.max_usd,
                 "max_searches": int(getattr(args, "max_searches", 0) or 0),
                 "max_fetches": int(getattr(args, "max_fetches", 0) or 0),
+                "search": not getattr(args, "no_search", False),
                 "max_pages": int(getattr(args, "max_pages", 0) or 0),
                 "max_web": int(getattr(args, "max_web", 0) or 0),
                 "machine": str(getattr(args, "machine", "") or ""),
@@ -516,7 +524,8 @@ def _run(args) -> int:
                   int(getattr(args, "max_searches", 0) or 0),
                   int(getattr(args, "max_fetches", 0) or 0),
                   int(getattr(args, "max_pages", 0) or 0),
-                  int(getattr(args, "max_web", 0) or 0)) as p:
+                  int(getattr(args, "max_web", 0) or 0),
+                  search=not getattr(args, "no_search", False)) as p:
         status = _host(run_dir, settings, wf, p, audit).start()
     _print(status)
     return 0 if status.get("outcome", "completed") == "completed" else 1
@@ -570,7 +579,8 @@ def _explain(args) -> int:
                   int(settings.get("max_searches") or 0),
                   int(settings.get("max_fetches") or 0),
                   int(settings.get("max_pages") or 0),
-                  int(settings.get("max_web") or 0)) as p:
+                  int(settings.get("max_web") or 0),
+                  search=settings.get("search", True) is not False) as p:
         got = needs_you.explain(run_dir, level, proxy=p, model=model, record=audit.record,
                                 run_id=args.run_id)
         ledger = getattr(getattr(p, "state", None), "ledger", None)
@@ -672,7 +682,8 @@ def _resume(args) -> int:
                   int(settings.get("max_searches") or 0),
                   int(settings.get("max_fetches") or 0),
                   int(settings.get("max_pages") or 0),
-                  int(settings.get("max_web") or 0)) as p:
+                  int(settings.get("max_web") or 0),
+                  search=settings.get("search", True) is not False) as p:
         try:
             status = _host(run_dir, settings, wf, p, audit).resume(decision)
         except graph.HostError as exc:

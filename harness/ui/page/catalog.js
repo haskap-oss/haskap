@@ -315,6 +315,16 @@ function catalogStartForm(e, form, page){
   // Project memory (page/memory.js): given as notes when it works on your project.
   const mem = typeof memoryRunBox === 'function' ? memoryRunBox(form.memory, 'entry-start-memory') : null;
   if (mem) sec.append(mem.box);
+  // Web search and pages through Haskap, on the run's limits (on unless turned off for this run).
+  let web = null;
+  if (form.web_search && form.web_search.offered) {
+    const lab = el('label', 'mem-run'); web = el('input'); web.type = 'checkbox'; web.checked = true;
+    lab.dataset.part = 'entry-start-search'; web.dataset.part = 'entry-start-search-on';
+    const w = el('span');
+    w.append(el('b', null, 'Web search and pages'), el('small', null, 'It may search the web and read pages through Haskap: at most '
+      + form.web_search.searches + ' searches and ' + form.web_search.pages + ' pages this run, each one recorded. Untick to give it neither.'));
+    lab.append(web, w); sec.append(lab);
+  }
   sec.append(el('p', 'dim', 'After it runs, Haskap checks what it made, then your approval mode decides'
     + (form.approval ? ' (now: ' + form.approval + ')' : '') + '. Real-world actions always ask you.'));
   // How many requests (and dollars) it usually takes, from your runs or Haskap's tests (page/run_help.js).
@@ -349,7 +359,7 @@ function catalogStartForm(e, form, page){
     const body = {task: task.value, entry_point: point.id, works_on: w ? w.value : '', compute: where ? where.value : '',
       documents: w && w.value === 'documents' ? attached.map(r => r.id) : [], model: conn ? conn.value : '',
       second_model: conn2 ? conn2.value : '', max_usd: usd.value, request_id: requestId,
-      memory: !(mem && mem.off())};
+      memory: !(mem && mem.off()), search: web ? web.checked : true};
     go.disabled = true; say.textContent = 'Starting…';
     const out = await post('/api/catalog/' + encodeURIComponent(e.id) + '/start', body).catch(err => reachError(err));
     if (!out || out.error || !out.run_id) { go.disabled = false; say.textContent = (out && out.error) || 'It could not be started.'; return; }

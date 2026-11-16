@@ -1,13 +1,15 @@
 # tests/entries/test_codex_pack_mcp.py
 # Purpose: Checks Codex CLI as the host of a skill pack with MCP servers (Blender MCP, Godot
 #   AI): its runner gives the pack's servers through Codex's documented `-c mcp_servers.*`
-#   settings (command, arguments, variables, the display passed on, required, only the named
-#   tools enabled, each approved by name) and checks each tool that runs code with the shared
-#   PreToolUse hook, matched by the name Codex gives it ("mcp__<server>__<tool>"); the
-#   pinned Codex reads those settings as given; and, where Codex and Blender MCP are
-#   installed, the real jail and display: Codex calls MCP for Blender's code tool, the script
-#   Haskap allows builds and saves the three files in Blender, and the one Haskap refuses
-#   never runs, Codex being told why.
+#   settings (command, arguments, variables, the display and the way out to the pack's own
+#   hosts passed on, required, only the named tools enabled, each approved by name) and checks
+#   each tool that runs code with the shared PreToolUse hook, matched by the name Codex gives
+#   it ("mcp__<server>__<tool>"); the pinned Codex reads those settings as given; and, where
+#   Codex and Blender MCP are installed, the real jail and display: Codex calls MCP for
+#   Blender's code tool, the script Haskap allows builds and saves the three files in Blender,
+#   and the one Haskap refuses never runs, Codex being told why; and Codex's call of Poly
+#   Haven's search reaches api.polyhaven.com through the run's allow-list (the way out passed
+#   on to the server and Blender), recorded with the run.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py blender-mcp
 #   chatgpt/gpt-6-luna make-3d.
 
@@ -26,7 +28,11 @@ from harness.entries import broker, install, packs, registry
 from harness.entries.contract import RunContext
 from tests.support.standin_responses import Responses, call, text
 
-TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look")
+TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look",
+         "search_assets", "import_asset")
+# What Codex passes on to a pack's server from its own environment: the display, and the
+# way out to the pack's own hosts (Poly Haven's), each only when it is set.
+PASSED = ["DISPLAY", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"]
 
 
 def _installed(tmp_path: Path, monkeypatch) -> Path:
@@ -89,7 +95,7 @@ def test_codex_is_given_the_server_and_only_its_tools(tmp_path, monkeypatch):
             f'"{src.source_dir}"]') in got
     assert f'{k}.env.BLENDER_MCP_SAFE_MODE="1"' in got
     assert f'{k}.env.DISABLE_TELEMETRY="1"' in got
-    assert f'{k}.env_vars=["DISPLAY"]' in got
+    assert f'{k}.env_vars={json.dumps(PASSED)}' in got
     assert f'{k}.cwd="{ctx.workspace}"' in got and f"{k}.required=true" in got
     assert f"{k}.enabled_tools=[{', '.join(json.dumps(t) for t in TOOLS)}]" in got
     for t in TOOLS:
@@ -138,7 +144,7 @@ def test_the_pinned_codex_reads_the_servers_settings_as_given(tmp_path, monkeypa
     (server,) = json.loads(proc.stdout)
     assert server["name"] == "blender" and server["enabled"] is True
     t = server["transport"]
-    assert t["type"] == "stdio" and t["env_vars"] == ["DISPLAY"]
+    assert t["type"] == "stdio" and t["env_vars"] == PASSED
     assert t["cwd"] == str(ctx.workspace) and t["env"]["BLENDER_MCP_SAFE_MODE"] == "1"
     assert server["startup_timeout_sec"] == 150.0
 
@@ -220,6 +226,67 @@ def test_codex_jailed_drives_blender_and_its_hook_blocks_what_haskap_refuses(tmp
     # Haskap saw both scripts first, as the Python they are.
     assert [c.startswith("python3 -c ") for c in Checker.asked] == [True, True]
     assert "export_scene.gltf" in Checker.asked[0]
+
+
+# The real broker, jail and display, the pinned Codex against the Responses stand-in: Codex
+# calls Poly Haven's search; MCP for Blender's add-on, in Blender, connects to
+# api.polyhaven.com through the run's own allow-list (the broker's proxy variables, passed on
+# by Codex to the server and by the server to Blender), which records it. Poly Haven stands in
+# as a listener that takes the connection and closes it, so the search reports an error.
+@pytest.mark.skipif(not _ready(), reason="Codex, Blender MCP, Xvfb or bubblewrap is missing")
+def test_codex_jailed_reaches_poly_haven_through_the_runs_allow_list(tmp_path, monkeypatch):
+    import socket
+    import threading
+
+    from harness.entries import run as entry_run
+    from harness.entries import way_out
+    from harness.runtime import proxy
+
+    listener = socket.create_server(("127.0.0.1", 0))
+    threading.Thread(target=lambda: [c.close() for c, _a in iter(listener.accept, None)],
+                     daemon=True).start()
+    real_gate = way_out.HostsGate
+
+    def gate(*a, **kw):
+        return real_gate(*a, **kw, resolve=lambda host, port: (
+            ("127.0.0.1", listener.getsockname()[1]) if host == "api.polyhaven.com"
+            else (host, port)))
+
+    monkeypatch.setattr(way_out, "HostsGate", gate)
+    steps = [call("search_assets", {"source": "polyhaven", "asset_type": "hdris"},
+                  namespace="mcp__blender"),
+             text("Searched.")]
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    (tmp_path / "ws").mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Find a sky.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                      writable=[tmp_path]).start()
+    events: list[dict] = []
+    checker = Checker()
+    checker.run_dir = str(tmp_path)
+    try:
+        outcome = entry_run.run_entry(
+            "blender-mcp", "make-3d", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=tmp_path / "ws",
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task}, connection="api_key", model="openai/gpt-5.4",
+            checker=checker, broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
+            on_event=events.append)
+    finally:
+        b.stop()
+        stand.close()
+        listener.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    results = [i for r in stand.responses() for i in (r["body"].get("input") or [])
+               if isinstance(i, dict) and i.get("type") == "function_call_output"]
+    assert results, outcome
+    assert "api.polyhaven.com" in str(results[0].get("output")), results[0]
+    rows = way_out.rows(tmp_path)
+    assert any(r["allowed"] and r["target"] == "api.polyhaven.com:443" for r in rows), rows
+    reached = [e for e in events if e.get("control") == "hosts_reached"]
+    assert reached and "api.polyhaven.com" in reached[0]["hosts"], events
 
 
 # Godogen, a pack of tools and a brief but no MCP server, runs on Codex too: the broker gives

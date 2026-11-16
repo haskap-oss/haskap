@@ -5,10 +5,11 @@
 # upstream/superpowers, are offered read-only to a host agent entry, which does the work under the
 # host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
 #
-# Not offered: the skills that dispatch sub-agents (the hosts' sub-agents are off), manage
-# worktrees or branches (Haskap owns the working copy and the approval), ask a person
-# questions turn by turn (brainstorming), or run plans through the sub-agent skill's
-# scripts (executing-plans).
+# Its sub-agent skills are offered: each host's sub-agents run under exactly the host's
+# controls (the same jail, command check, grant, request bound and meter;
+# tests/entries/test_host_subagents.py). Not offered: the skills that manage worktrees or
+# branches (Haskap owns the working copy and the approval), ask a person questions turn by
+# turn (brainstorming), or run plans in another session (executing-plans).
 schema: 1
 id: superpowers
 name: Superpowers
@@ -38,6 +39,14 @@ pack:
     - {name: systematic-debugging, path: skills/systematic-debugging, risk: R1}
     - {name: verification-before-completion, path: skills/verification-before-completion, risk: R0}
     - {name: receiving-code-review, path: skills/receiving-code-review, risk: R0}
+    - {name: dispatching-parallel-agents, path: skills/dispatching-parallel-agents, risk: R0}
+    - {name: requesting-code-review, path: skills/requesting-code-review, risk: R0}
+    - name: subagent-driven-development
+      path: skills/subagent-driven-development
+      risk: R1
+      note: >-
+        Haskap's working copy is its isolated workspace (no worktree of its own is made), and
+        finishing the branch (merge, push, pull request) is your own step after the run.
 entry_points:
   - id: plan-and-build
     summary: Plans the change the task asks for and builds it in the working copy, following the pack's skills.
@@ -63,7 +72,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search_cap: run-limit
   risky_commands: hooks
   result_checks: by-output-kind
   approval: settings-mode
@@ -72,8 +81,9 @@ risk:
   tier: R1
   reasons:
     - systematic-debugging may run the test-polluter finder it bundles; each command is checked first.
+    - subagent-driven-development runs the workspace, brief and review scripts it bundles; each command is checked first.
 tests:
-  offline: [tests/entries/test_skill_packs.py]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_host_subagents.py]
   live: [claude_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).

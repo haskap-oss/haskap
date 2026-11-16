@@ -20,9 +20,13 @@
 #
 # Its only tools the host may call: the scene's state, Python run in Blender (each script
 # checked by Haskap's command check first, and by the project's own safe mode,
-# BLENDER_MCP_SAFE_MODE), and looking at the viewport. Not offered (they need the network or
-# an account): Poly Haven, Sketchfab, Poly Pizza, Hyper3D, Hunyuan3D, Meshy, Tripo, World Labs
-# and its telemetry, which is off (DISABLE_TELEMETRY).
+# BLENDER_MCP_SAFE_MODE), looking at the viewport, and Poly Haven's free CC0 library
+# (search_assets and import_asset with source "polyhaven"): the shim turns on the add-on's own
+# Poly Haven setting, and the add-on reaches Poly Haven's API, downloads and thumbnails as the
+# pack's own network.hosts, through its host's one way out. Not offered (each needs an
+# account or a key, or is a generative model): Sketchfab, Poly Pizza, Hyper3D, Hunyuan3D,
+# Meshy, Tripo, World Labs; their settings stay off, and their hosts are not on the way out.
+# Its telemetry is off (DISABLE_TELEMETRY).
 schema: 1
 id: blender-mcp
 name: Blender MCP
@@ -72,7 +76,8 @@ pack:
         BLENDER_MCP_SAFE_MODE: "1"
         BLENDER_HOST: 127.0.0.1
         BLENDER_PORT: "9876"
-      tools: [get_addon_status, get_scene_info, execute_blender_code, look]
+      tools: [get_addon_status, get_scene_info, execute_blender_code, look,
+              search_assets, import_asset]
       code_tools:
         execute_blender_code: code
   brief: brief.md
@@ -92,6 +97,8 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # Poly Haven (CC0, no account): its API, its downloads and its thumbnails.
+  hosts: [api.polyhaven.com, dl.polyhaven.org, cdn.polyhaven.com]
 sandbox:
   workspace: rw
   # Blender's window, on a virtual display of its own (software OpenGL, or the GPU's when
@@ -107,7 +114,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search_cap: run-limit
   risky_commands: hooks
   result_checks: by-output-kind
   approval: settings-mode
@@ -116,13 +123,15 @@ risk:
   tier: R1
   reasons:
     - Its host runs Python inside Blender through MCP for Blender; each script is checked first.
+    - "Reaches only Poly Haven's API, downloads and thumbnails (network.hosts): what it searches
+      for and the assets it imports are seen by Poly Haven, as in MCP for Blender run by hand."
 tests:
   offline: [tests/entries/test_blender_mcp_adapter.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
 usage:
-  - {entry_point: make-3d, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 1,
-     measured: "Claude Code's own count of its turns, one model request each: one simple model, 2026-11-14"}
-  - {entry_point: make-3d, model: chatgpt/gpt-6-luna, requests: [5, 7], runs: 2,
-     measured: "the proxy's log: one simple model on Codex, 2026-11-14; and the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-3d, model: claude-code/claude-haiku-5-5, requests: [4, 12], runs: 2,
+     measured: "Claude Code's own count of its turns, one model request each: one simple model, 2026-11-14; and 1 live check lit by a Poly Haven HDRI (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: make-3d, model: chatgpt/gpt-6-luna, requests: [5, 9], runs: 3,
+     measured: "the proxy's log: one simple model on Codex, 2026-11-14; 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check lit by a Poly Haven HDRI, 2026-11-15"}

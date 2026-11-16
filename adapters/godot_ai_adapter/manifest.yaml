@@ -20,13 +20,17 @@
 # * a brief (brief.md): what is offline here and where the scene and screenshot go.
 #
 # The only tools the host may call: reading and editing scenes, nodes, scripts, resources,
-# materials, UI, animation and the project, running the game and screenshots. Every script
-# or file it writes (script_create, script_patch, filesystem_manage, batch_execute) is shown
-# to Haskap's command check first, as the GDScript it is. Not offered: client_manage (it
-# writes AI clients' own configuration), editor_manage (it evaluates code in the running game
-# and quits the editor), custom_manage (other add-ons' tools), the test runner, and plugin
-# reload. Its telemetry and FastMCP's update check are off; its self-update needs the
-# network, which the jail does not have.
+# materials, UI, animation and the project, running the game, its test runner (test_run,
+# test_manage: the project's own res://tests suites, run in the editor like the game), the
+# editor's own tools (editor_manage: selection, monitors, logs, quitting, and GDScript
+# evaluated in the running game), other add-ons' tools (custom_manage), reloading its plugin
+# (editor_reload_plugin), listing editor sessions (session_manage) and screenshots. Every
+# script or file it writes and every piece of code it has run (script_create, script_patch,
+# filesystem_manage, batch_execute, editor_manage's game_eval, custom_manage's calls into
+# other add-ons) is shown to Haskap's command check first, as the GDScript it is. Not
+# offered: client_manage (it writes other AI clients' configuration, outside the sandbox).
+# Its telemetry and FastMCP's update check are off; its self-update is not offered (it would
+# replace the pinned plugin), and the jail has no network for it.
 schema: 1
 id: godot-ai
 name: Godot AI
@@ -83,12 +87,18 @@ pack:
               project_manage, material_manage, camera_manage, signal_manage, input_map_manage,
               resource_manage, filesystem_manage, theme_manage, ui_manage, csg_manage,
               particle_manage, animation_manage, audio_manage, game_manage, autoload_manage,
-              api_manage, tilemap_manage, tileset_manage, gridmap_manage, navigation_manage]
+              api_manage, tilemap_manage, tileset_manage, gridmap_manage, navigation_manage,
+              test_run, test_manage, editor_manage, custom_manage, editor_reload_plugin,
+              session_manage]
       code_tools:
         script_create: content
         script_patch: new_text
         filesystem_manage: params
         batch_execute: commands
+        # Its ops with their parameters: game_eval's code among them.
+        editor_manage: params
+        # A call into another add-on's tool, with the parameters it is given.
+        custom_manage: params
       code_language: gdscript
   brief: brief.md
 entry_points:
@@ -121,7 +131,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search_cap: blocked
+  search_cap: run-limit
   risky_commands: hooks
   result_checks: by-output-kind
   approval: settings-mode
@@ -136,7 +146,7 @@ tests:
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
 usage:
-  - {entry_point: build-scene, model: claude-code/claude-haiku-5-5, requests: [14, 15], runs: 2,
-     measured: "Claude Code's own count of its turns, one model request each: a small scene, 2026-11-14"}
-  - {entry_point: build-scene, model: chatgpt/gpt-6-luna, requests: [20, 20], runs: 1,
-     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: build-scene, model: claude-code/claude-haiku-5-5, requests: [14, 24], runs: 3,
+     measured: "Claude Code's own count of its turns, one model request each: a small scene, 2026-11-14; and 1 live check with a test suite run by test_run (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: build-scene, model: chatgpt/gpt-6-luna, requests: [16, 20], runs: 2,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check with a test suite run by test_run, 2026-11-15"}

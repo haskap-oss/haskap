@@ -1,12 +1,14 @@
 # adapters/_shared/web_tool.py
 # Purpose: Haskap's web tools offered to a host agent as an MCP server (haskap_web_mcp.py,
 #   run inside the host's jail): Haskap's fetch, and Haskap's search when the run may search,
-#   on the run's search grant (harness.entries.search_service), for a skill pack whose
-#   manifest needs them (network.fetch or network.search "haskap"). The host agent's own web
-#   tools stay off; this is its only way to the web, through the run's single way out, on
-#   the run's fetch and search limits, each page and search recorded.
-# Used by: adapters/claude_code_adapter/runner.py and adapters/codex_adapter/runner.py (their
-#   pack MCP servers).
+#   on the run's search grant (harness.entries.search_service), for a host agent whose
+#   manifest needs them (network.fetch or network.search "haskap": Claude Code, Codex and
+#   OpenCode) and for a skill pack's run on it. The host agent's own web tools stay off; this
+#   is its only way to the web, through the run's single way out, on the run's fetch and
+#   search limits, each page and search recorded. A run whose settings turn Haskap's search
+#   off holds no grant for it, and is offered neither tool.
+# Used by: adapters/claude_code_adapter/runner.py, adapters/codex_adapter/runner.py and
+#   adapters/opencode_adapter/runner.py (their MCP servers).
 
 from __future__ import annotations
 
@@ -20,18 +22,24 @@ SCRIPT = Path(__file__).resolve().parent / "injail" / "haskap_web_mcp.py"
 
 
 # Returns: {NAME: {"command", "args", "env", "tools", "code_tools"}} (as
-#   harness.entries.packs.mcp_servers gives a pack's servers) for a run of a skill pack that
-#   needs Haskap's web tools and holds the run's grant for them; {} for any other run.
+#   harness.entries.packs.mcp_servers gives a pack's servers) for a run that holds the run's
+#   grant for Haskap's web tools (its entry's manifest, or its skill pack's, needs them):
+#   "fetch", and "search" too when the grant may search (a run with no search connection is
+#   given pages alone: ctx.search_refusal says why); {} for any other run.
 def servers(ctx: RunContext) -> dict[str, dict]:
-    if not getattr(ctx, "pack", "") or not getattr(ctx, "search_token", ""):
+    if not getattr(ctx, "search_token", ""):
         return {}
     from harness.entries import registry, search_service
 
-    pack = registry.get(ctx.pack)
-    net = pack.manifest.network if pack is not None else None
-    if net is None or (net.search != "haskap" and net.fetch != "haskap"):
+    nets = [ctx.entry.manifest.network]
+    if getattr(ctx, "pack", ""):
+        pack = registry.get(ctx.pack)
+        if pack is not None:
+            nets.append(pack.manifest.network)
+    if not any(n is not None and "haskap" in (n.search, n.fetch) for n in nets):
         return {}
-    searches = net.search == "haskap"
+    searches = (any(n is not None and n.search == "haskap" for n in nets)
+                and not getattr(ctx, "search_refusal", ""))
     env = {search_env.FETCH_URL_ENV: model_env.base_url(ctx) + search_service.FETCH_PATH,
            search_env.TOKEN_ENV: ctx.search_token,
            **({search_env.URL_ENV: search_env.url(ctx)} if searches else {})}

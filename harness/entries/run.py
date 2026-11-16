@@ -155,7 +155,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # A pack whose host works in a writable copy of its source: made anew in the
             # scratch (never written back to upstream/).
             workdir = packs.prepare_workdir(pack, scratch)
-            brief = packs.brief(pack, outputs_dir, workdir)
+            brief = packs.brief(pack, outputs_dir, workdir, point)
         except ValueError as exc:
             raise EntryRefused(str(exc)) from exc
         if brief and inputs.get("task") is not None:
@@ -203,9 +203,18 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             MAX_WEB_LIMIT)) if reads_web else None)
     searches = any(getattr(n, "search", "none") == "haskap" for n in nets)
     fetches = not searches and any(getattr(n, "fetch", "none") == "haskap" for n in nets)
-    search_token, search_grant, search_refusal = (
-        _search_grant(m, proxy_state, entry.id, provider, call_id, fetch_only=fetches)
-        if searches or fetches else ("", "", ""))
+    search_token, search_grant, search_refusal = "", "", ""
+    if (searches or fetches) and getattr(proxy_state, "search_off", False):
+        # The run's settings turn Haskap's search and fetch off: no grant, no web tools.
+        search_refusal = "web search is off for this run"
+    elif searches or fetches:
+        search_token, search_grant, search_refusal = _search_grant(
+            m, proxy_state, entry.id, provider, call_id, fetch_only=fetches)
+        if not search_token and m.kind == "host-agent":
+            # A host agent with no search connection to use still reads pages: a grant for
+            # pages alone, search_refusal saying why it cannot search.
+            search_token, search_grant, _ = _search_grant(
+                m, proxy_state, entry.id, provider, call_id, fetch_only=True)
     risky = m.controls["risky_commands"] in ("environment-shim", "hooks", "execve-audit")
     used = [connection, *(c.connection for c in more)] if calls_model else []
     ran = False

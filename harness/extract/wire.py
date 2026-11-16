@@ -145,12 +145,33 @@ def _workspace(root: Path, files: dict) -> Path:
 # model ``model`` (provider/slug) answered by ``script``, in ``run_dir``; commands matching
 # ``refusal`` are refused by its safety check.
 # Returns: The Observed run.
+# Returns: A proxy state for a run compared with its extraction: the run's settings turn
+#   Haskap's web tools off (the extracted agent reproduces the original with no MCP server).
+def compared_state():
+    from harness.runtime import proxy
+
+    state = proxy.ProxyState({}, generations={})
+    state.search_off = True
+    return state
+
+
+# Returns: The runner the original ``entry_id`` is run with to be compared with its extracted
+#   agent: its adapter's own, with the entry's own sub-agents off where the adapter can turn
+#   them off (``without_subagents``: Codex's), since an extracted agent has none.
+def original_runner(entry_id: str):
+    from harness.entries import registry
+    from harness.entries import run as entry_run
+
+    runner = entry_run.load_runner(registry.get(entry_id))
+    off = getattr(runner, "without_subagents", None)
+    return off() if callable(off) else runner
+
+
 def run_original(entry_id: str, entry_point: str, model: str, script: list, task: str,
                  run_dir: Path, *, files: dict | None = None,
                  refusal: Refusal | None = None) -> Observed:
     from harness.entries import broker
     from harness.entries import run as entry_run
-    from harness.runtime import proxy
 
     run_dir = Path(run_dir).resolve()
     ws = _workspace(run_dir / "ws", files or {})
@@ -161,12 +182,12 @@ def run_original(entry_id: str, entry_point: str, model: str, script: list, task
     try:
         with rs.ResponsesStandIn(script) as stand:
             outcome = entry_run.run_entry(
-                entry_id, entry_point, proxy_state=proxy.ProxyState({}, generations={}),
+                entry_id, entry_point, proxy_state=compared_state(),
                 proxy_port=stand.port, provider=model.split("/", 1)[0], workspace=ws,
                 outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
                 inputs={"task": task_file}, connection="api_key", model=model,
                 checker=_Checker(refusal or Refusal()), broker_path=str(ptmp / broker.SOCKET_NAME),
-                tmp=ptmp)
+                tmp=ptmp, runner=original_runner(entry_id))
             requests = list(stand.requests)
     finally:
         b.stop()
@@ -192,7 +213,6 @@ def run_extracted_jailed(agent, model: str, script: list, task: str, run_dir: Pa
     from harness.entries import broker
     from harness.entries import run as entry_run
     from harness.host import extracted as hx
-    from harness.runtime import proxy
 
     run_dir = Path(run_dir).resolve()
     ws = _workspace(run_dir / "ws", files or {})
@@ -204,7 +224,7 @@ def run_extracted_jailed(agent, model: str, script: list, task: str, run_dir: Pa
         with rs.ResponsesStandIn(script) as stand:
             outcome = entry_run.run_entry(
                 agent.entry.id, agent.entry_point,
-                proxy_state=proxy.ProxyState({}, generations={}), proxy_port=stand.port,
+                proxy_state=compared_state(), proxy_port=stand.port,
                 provider=model.split("/", 1)[0], workspace=ws, outputs_dir=run_dir / "out",
                 scratch=run_dir / "scratch", inputs={"task": task_file},
                 connection="api_key", model=model, checker=_Checker(refusal or Refusal()),

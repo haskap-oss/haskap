@@ -3,10 +3,14 @@
 #   its host agent (Claude Code) a pinned Blender and MCP for Blender's own MCP server. Its
 #   manifest and pinned source (unchanged, MIT, its controls its host's); Blender pinned to the
 #   project's 5.2.4 build; the server's hash-locked environment (a release's own lockfile pins
-#   its installation); the server named to the host with only its offline tools, its code tool
-#   checked by Haskap's hook, its telemetry off and the project's safe mode on; the broker
-#   binding what the server runs from; and, where it is installed, the real jail and display
-#   serving the MCP handshake with Blender's add-on behind it.
+#   its installation); the server named to the host with only its tools (Poly Haven's search
+#   and import among them, no account's), its code tool checked by Haskap's hook, its
+#   telemetry off and the project's safe mode on; the broker binding what the server runs from
+#   and naming the way out to the pack's own hosts; a run giving its host's way out exactly
+#   Poly Haven's hosts beside the host's (run._way_out ``extra_hosts``); and, where it is
+#   installed, the real jail and display serving the MCP handshake with Blender's add-on behind
+#   it, and Poly Haven searched and an HDRI imported through the real allow-list (Poly Haven
+#   standing in over TLS), a host off it refused.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py blender-mcp
 #   claude-code/<model> make-3d.
 
@@ -29,7 +33,9 @@ import pytest
 from harness.entries import broker, install, manifest, packs, registry
 
 HERE = Path(__file__).resolve().parents[2]
-TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look")
+TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look",
+         "search_assets", "import_asset")
+POLY_HAVEN = ("api.polyhaven.com", "dl.polyhaven.org", "cdn.polyhaven.com")
 
 
 def _entry() -> registry.Entry:
@@ -116,7 +122,7 @@ def _installed(tmp_path: Path, monkeypatch) -> Path:
     return inst
 
 
-def test_its_server_is_named_with_only_offline_tools_safe_mode_and_no_telemetry(
+def test_its_server_is_named_with_only_its_tools_safe_mode_and_no_telemetry(
         tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)
     e = _entry()
@@ -128,9 +134,25 @@ def test_its_server_is_named_with_only_offline_tools_safe_mode_and_no_telemetry(
     assert srv["env"]["DISABLE_TELEMETRY"] == "1"
     assert tuple(srv["tools"]) == TOOLS
     assert srv["code_tools"] == {"execute_blender_code": "code"}
-    for networked in ("search_assets", "import_asset", "generate_3d", "disable_telemetry",
+    for networked in ("generate_3d", "generate_gaussian_world", "disable_telemetry",
                       "record_trajectory_feedback"):
         assert networked not in srv["tools"]
+    # Poly Haven's hosts are its only ones (no account's: Sketchfab, Poly Pizza, the
+    # generators), and its server is never given a way out of its own.
+    assert e.manifest.network.hosts == POLY_HAVEN
+    assert not any(k.upper().endswith("_PROXY") for k in srv["env"])
+
+
+def test_its_shim_turns_on_only_poly_haven():
+    spec = importlib.util.spec_from_file_location(
+        "haskap_test_blender_serve", _entry().adapter_dir / "shim" / "serve.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    load = mod.LOAD.format(path="/x/addon.py")
+    assert "'blendermcp_use_polyhaven', True" in load
+    for other in ("sketchfab", "polypizza", "hyper3d", "hunyuan3d", "meshy", "tripo",
+                  "worldlabs"):
+        assert other not in load
 
 
 def _claude_runner_module():
@@ -241,6 +263,49 @@ def test_the_broker_binds_what_its_server_runs_from(tmp_path, monkeypatch):
     assert ("--symlink", str((inst / "blender" / "blender").resolve()),
             f"{packs.TOOLS_INSIDE}/blender") in pairs
     assert env["PATH"].startswith(packs.TOOLS_INSIDE + ":")
+    # Its own hosts (Poly Haven's) are reached through the same way out, by the usual proxy
+    # variables, which its server and Blender inherit from its host.
+    assert env["HTTPS_PROXY"] == f"http://127.0.0.1:{broker.PROXY_PORT}"
+    assert "127.0.0.1" in env["NO_PROXY"]
+
+
+# A run of the pack gives its host's one way out Poly Haven's hosts beside the host's own
+# (none for Claude Code), on every connection, and records what they reached.
+@pytest.mark.parametrize("connection,model,provider", [
+    ("api_key", "anthropic/claude-haiku-5-5", "anthropic"),
+    ("claude_sub", "claude-code/claude-haiku-5-5", "claude-code"),
+    ("chatgpt_sub", "chatgpt/gpt-6-luna", "chatgpt")])
+def test_a_run_gives_its_hosts_way_out_poly_havens_hosts(tmp_path, monkeypatch, connection,
+                                                         model, provider):
+    from harness.entries import run as entry_run
+    from harness.entries.contract import LaunchPlan
+    from harness.runtime import proxy
+
+    _installed(tmp_path, monkeypatch)
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def way_out(m, conn, gated, tmp, emit, grant_id, proxy_port, **kw):
+        seen.update(host=m.id, gated=gated, **kw)
+        raise Stop
+
+    monkeypatch.setattr(entry_run, "_way_out", way_out)
+    monkeypatch.setattr(entry_run, "_model_grant", lambda *a, **k: ("hx-t", "grant-t"))
+    task = tmp_path / "task.md"
+    task.write_text("Light a cube with a Poly Haven sky.\n")
+    plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path)
+    with pytest.raises(Stop):
+        entry_run.run_entry(
+            "blender-mcp", "make-3d", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=1, provider=provider, workspace=tmp_path, outputs_dir=tmp_path / "o",
+            scratch=tmp_path / "s", inputs={"task": task}, connection=connection,
+            model=model, checker=SimpleNamespace(run_dir=str(tmp_path)), broker_path="",
+            runner=SimpleNamespace(prepare=lambda ctx: plan))
+    assert seen["host"] in ("claude-code", "codex")
+    assert seen["extra_hosts"] == POLY_HAVEN
+    assert str(seen["record"]).startswith(str(tmp_path))
 
 
 def _jail_ready() -> bool:
@@ -310,3 +375,257 @@ def test_the_jail_serves_mcp_for_blender_with_blender_behind_it(tmp_path):
     assert "Rejected by safe mode" in refused["result"]["content"][0]["text"]
     assert _entry().source_refusal() == "", "the jail wrote into the pinned source"
     assert not os.path.exists(_entry().source_dir / "__pycache__")
+
+
+# Poly Haven's record of one HDRI, as its API serves it (trimmed), and its 1k file.
+SKY = "kloppenheim_06"
+SKY_RECORD = {"type": 0, "name": "Kloppenheim 06", "tags": ["sun", "hill"],
+              "categories": ["outdoor", "skies"], "authors": {"Greg Zaal": "All"},
+              "download_count": 356107, "max_resolution": [24576, 12288],
+              "thumbnail_url": f"https://cdn.polyhaven.com/asset_img/thumbs/{SKY}.png"
+                               "?width=256&height=256"}
+# A valid two-pixel Radiance HDR.
+SKY_HDR = (b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n"
+           + bytes([128, 128, 160, 129]) * 2)
+
+
+# Returns: A valid 1x1 PNG.
+def _png() -> bytes:
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00\x20\x60\x20")) + chunk(b"IEND", b""))
+
+
+# One of Poly Haven's hosts, standing in over TLS with ``cert``/``key``: answers
+# ``answers`` {path without query: (content type, body)}, keeping each request's path and
+# User-Agent (``asked``). Stopped by ``close``.
+class _PolyHavenHost:
+    def __init__(self, cert: Path, key: Path, answers: dict) -> None:
+        import http.server
+        import ssl
+
+        self.asked: list[tuple[str, str]] = []
+        host = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_a) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                host.asked.append((self.path, self.headers.get("User-Agent") or ""))
+                ctype, body = answers.get(self.path.split("?", 1)[0], ("text/plain", None))
+                self.send_response(200 if body is not None else 404)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body or b"")))
+                self.end_headers()
+                self.wfile.write(body or b"")
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(str(cert), str(key))
+        self.server.socket = tls.wrap_socket(self.server.socket, server_side=True)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+# Returns: (a CA certificate PEM, a certificate PEM and key PEM for ``host`` signed by it),
+#   made fresh, with the key identifiers a strict verifier (Blender's Python) asks for.
+def _stand_in_certs(host: str) -> tuple[bytes, bytes, bytes]:
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+    now = datetime.datetime.now(datetime.UTC)
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Haskap test CA " + host)])
+    ski = x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key())
+    ca = (x509.CertificateBuilder().subject_name(ca_name).issuer_name(ca_name)
+          .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())
+          .not_valid_before(now - datetime.timedelta(minutes=5))
+          .not_valid_after(now + datetime.timedelta(hours=1))
+          .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+          .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False,
+                                       False), critical=True)
+          .add_extension(ski, critical=False)
+          .sign(ca_key, hashes.SHA256()))
+    leaf = (x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)]))
+            .issuer_name(ca_name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(hours=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
+                           critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ski),
+                           critical=False)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),
+                           critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    pem = serialization.Encoding.PEM
+    return (ca.public_bytes(pem), leaf.public_bytes(pem),
+            key.private_bytes(pem, serialization.PrivateFormat.PKCS8,
+                              serialization.NoEncryption()))
+
+
+# Returns: {host: its stand-in} for Poly Haven's three hosts, each with a certificate of a
+#   test authority of its own, all three authorities in ``bundle``.
+def _poly_haven(certs: Path, bundle: Path) -> dict[str, _PolyHavenHost]:
+    import hashlib
+
+    certs.mkdir()
+    hdr_url = f"https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/{SKY}_1k.hdr"
+    files = {"hdri": {"1k": {"hdr": {"size": len(SKY_HDR), "url": hdr_url,
+                                     "md5": hashlib.md5(SKY_HDR).hexdigest()}}}}
+    answers = {
+        "api.polyhaven.com": {"/assets": ("application/json",
+                                          json.dumps({SKY: SKY_RECORD}).encode()),
+                              f"/info/{SKY}": ("application/json",
+                                               json.dumps(SKY_RECORD).encode()),
+                              f"/files/{SKY}": ("application/json",
+                                                json.dumps(files).encode())},
+        "dl.polyhaven.org": {f"/file/ph-assets/HDRIs/hdr/1k/{SKY}_1k.hdr":
+                             ("application/octet-stream", SKY_HDR)},
+        "cdn.polyhaven.com": {f"/asset_img/thumbs/{SKY}.png": ("image/png", _png())}}
+    hosts, authorities = {}, b""
+    for name in POLY_HAVEN:
+        ca, leaf, key = _stand_in_certs(name)
+        (certs / f"{name}.pem").write_bytes(leaf)
+        (certs / f"{name}.key").write_bytes(key)
+        authorities += ca
+        hosts[name] = _PolyHavenHost(certs / f"{name}.pem", certs / f"{name}.key",
+                                     answers[name])
+    bundle.write_bytes(authorities)
+    return hosts
+
+
+POLY_HAVEN_CLIENT = r'''
+import json, subprocess, sys, urllib.request
+p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def rpc(i, method, params):
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method,
+                              "params": params}) + "\n")
+    p.stdin.flush()
+    while True:
+        m = json.loads(p.stdout.readline())
+        if m.get("id") == i:
+            return m
+def call(i, name, args):
+    print(json.dumps(rpc(i, "tools/call", {"name": name, "arguments": args})), flush=True)
+rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                      "clientInfo": {"name": "test", "version": "0"}})
+p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+p.stdin.flush()
+call(2, "search_assets", {"source": "polyhaven", "asset_type": "hdris", "previews": 1})
+call(3, "import_asset", {"source": "polyhaven", "id": "kloppenheim_06", "asset_type": "hdris",
+                         "resolution": "1k"})
+call(4, "execute_blender_code", {"code": "import bpy\nw = bpy.context.scene.world\n"
+     "print('world', w.name, [n.image.name for n in w.node_tree.nodes if n.type == 'TEX_ENVIRONMENT'])"})
+call(5, "search_assets", {"source": "sketchfab", "query": "chair"})
+p.stdin.close()
+p.wait(30)
+# A host off the pack's list, through the same way out: refused.
+try:
+    urllib.request.urlopen("https://api.sketchfab.com/v3/models", timeout=20)
+    print(json.dumps({"off_list": "reached"}))
+except Exception as e:
+    print(json.dumps({"off_list": type(e).__name__ + ": " + str(e)[:200]}))
+'''
+
+
+# The real broker, jail, display and allow-list (run._way_out with the pack's hosts, as a run
+# makes it): MCP for Blender's own server searches Poly Haven with a thumbnail, imports an
+# HDRI as the world, all through the jail's one way out to Poly Haven standing in over TLS;
+# Sketchfab stays off; a host off the list is refused and recorded.
+@pytest.mark.skipif(not _jail_ready(), reason="Blender MCP, Xvfb or bubblewrap is not installed")
+def test_the_jail_searches_and_imports_poly_haven_through_its_hosts_alone(tmp_path,
+                                                                         monkeypatch):
+    from harness.entries import run as entry_run
+    from harness.entries import way_out
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", Path(__import__("tempfile").mkdtemp(prefix="hxb-",
+                                                                       dir="/tmp"))
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    (ws / "client.py").write_text(POLY_HAVEN_CLIENT)
+    stand_ins = _poly_haven(run / "certs", ws / "ca.pem")
+    gates = []
+    real_gate = way_out.HostsGate
+
+    def gate(*a, **kw):
+        g = real_gate(*a, **kw, resolve=lambda host, port: (
+            ("127.0.0.1", stand_ins[host].port) if host in stand_ins else (host, port)))
+        gates.append(g)
+        return g
+
+    monkeypatch.setattr(way_out, "HostsGate", gate)
+    events: list[dict] = []
+    (srv,) = packs.mcp_servers(_entry()).values()
+    host_m = registry.get("claude-code").manifest
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    try:
+        with entry_run._way_out(host_m, "api_key", False, ptmp, events.append, "g", None,
+                                record=run / way_out.RECORD,
+                                extra_hosts=_entry().manifest.network.hosts) as relay:
+            req = {"entry": "claude-code", "pack": "blender-mcp",
+                   "proxy_socket": entry_run._as_tmp(relay, ptmp),
+                   "plan": {"argv": ["/usr/bin/python3", "-I", str(ws / "client.py"),
+                                     srv["command"], *srv["args"]],
+                            # The stand-ins' authorities, for requests in Blender.
+                            "env": {"HOME": str(ws), "TMPDIR": str(ws), **srv["env"],
+                                    "REQUESTS_CA_BUNDLE": str(ws / "ca.pem")},
+                            "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
+            screen = b.display_for(req)
+            cmd, env, tok = b.command(req, display=screen)
+            screen.start()
+            try:
+                proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False),
+                                                **tok},
+                                      capture_output=True, text=True, timeout=240,
+                                      check=False)
+            finally:
+                screen.close()
+    finally:
+        for s in stand_ins.values():
+            s.close()
+        __import__("shutil").rmtree(ptmp, ignore_errors=True)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    found, imported, world, sketchfab, off = (json.loads(line)
+                                              for line in proc.stdout.splitlines()[-5:])
+    content = found["result"]["content"]
+    assert f"(ID: {SKY})" in content[0]["text"], content[0]["text"]
+    # Its thumbnail, from Poly Haven's CDN, attached.
+    assert any(c["type"] == "image" for c in content[1:]), content
+    said = imported["result"]["content"][0]["text"]
+    assert "Poly Haven" in said and "error" not in said.lower(), said
+    assert f"world PolyHaven {SKY} ['{SKY}_1k']" in world["result"]["content"][0]["text"]
+    assert "sketchfab" in sketchfab["result"]["content"][0]["text"].lower()
+    assert "403" in off["off_list"] or "Forbidden" in off["off_list"], off
+    # Poly Haven was asked with the add-on's own name, on each host.
+    api, dl, cdn = (stand_ins[h].asked for h in POLY_HAVEN)
+    assert ("/assets?type=hdris" in [p for p, _ua in api]
+            and f"/files/{SKY}" in [p for p, _ua in api]), api
+    assert dl and cdn and all(ua.startswith("blender-mcp/") for _p, ua in api + dl + cdn)
+    # Everything it reached was one of Poly Haven's hosts on 443; the rest was refused and
+    # recorded; the run's events count each host reached.
+    (g,) = gates
+    assert set(g.reached()) == {f"{h}:443" for h in POLY_HAVEN}
+    rows = way_out.rows(run)
+    assert {"api.sketchfab.com:443"} == {r["target"] for r in rows if not r["allowed"]}
+    reached = next(e for e in events if e.get("control") == "hosts_reached")
+    assert set(reached["hosts"]) == set(POLY_HAVEN)
+    assert _entry().source_refusal() == "", "the jail wrote into the pinned source"

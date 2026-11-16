@@ -123,6 +123,22 @@ def test_starting_a_scanner_on_the_project(ui, ready):  # noqa: F811
     assert status == 200 and v["state"] == "not_started" and v["entry"]["id"] == LEAKS
 
 
+
+# The start form says whether the entry gets web search and pages through Haskap and its
+# limits; unticked, the run is started with --no-search (and without, by default).
+def test_web_search_and_pages_can_be_turned_off_for_a_run(ui, ready):  # noqa: F811
+    _state, started = ready
+    form = call(ui, "GET", f"/api/catalog/{GPT}/start")[1]
+    web = form["web_search"]
+    assert web["offered"] and web["searches"] > 0 and web["pages"] > 0
+    assert call(ui, "GET", f"/api/catalog/{LEAKS}/start")[1]["web_search"]["offered"] is False
+    body = {"works_on": "project", "compute": "local", "max_usd": "2"}
+    for search, want in ((False, True), (True, False)):
+        status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start",
+                           {**body, "search": search, "request_id": f"web-{search}"})
+        assert status == 202, out
+        assert ("--no-search" in started[-1]) is want
+
 # Documents are uploaded as attachments and copied, each by its name, into a folder of their own
 # that the host makes the run's copy of; refusals (no task, a connection it does not work on, a
 # saved machine, no documents, a document still being read, a bad limit) start nothing.

@@ -288,12 +288,21 @@ class EntryPoint(_Strict):
     # and its page says so. None: the entry's own.
     max_connections: Literal[1, 2] | None = None
     one_connection: str = ""
+    # A skill pack's entry point's own brief (a file of its adapter folder), placed before the
+    # task instead of the pack's (pack.brief): one pack whose entry points each set its engine
+    # up differently (godogen's targets). "": the pack's.
+    brief: str = ""
 
     @model_validator(mode="after")
     def _one_way_to_start(self) -> EntryPoint:
         if sum(map(bool, (self.argv, self.shim, self.uses))) != 1:
             raise ValueError(f"entry point {self.id!r} needs exactly one of argv or shim "
                              "(or, for a skill pack, uses)")
+        if self.brief:
+            if not self.uses:
+                raise ValueError(f"entry point {self.id!r}: only a skill pack's entry point "
+                                 "has a brief of its own")
+            _inside(self.brief, f"entry point {self.id!r}'s brief")
         if not self.outputs:
             raise ValueError(f"entry point {self.id!r} produces nothing")
         if self.check is not None:
@@ -923,7 +932,11 @@ class EntryManifest(_Strict):
         if searches and self.controls["search_cap"] != "run-limit":
             raise ValueError("an entry that searches delivers search_cap by the run's search "
                              "limit (run-limit)")
-        if not searches and self.controls["search_cap"] != "blocked":
+        # A skill pack's run is a run of its host, whose search (a host agent's, through
+        # Haskap: adapters/_shared/web_tool.py) is the run's: a pack that needs none itself
+        # delivers its host's search_cap.
+        if not searches and self.controls["search_cap"] != "blocked" and not (
+                self.kind == "skill-pack" and self.controls["search_cap"] == "run-limit"):
             raise ValueError("an entry without search delivers search_cap as blocked")
         if self.network.hosted_search and (self.models is None or self.models.protocol not in (
                 "anthropic-messages", "openai-responses")):

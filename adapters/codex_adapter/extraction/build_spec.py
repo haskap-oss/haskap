@@ -372,8 +372,10 @@ def build(entry) -> dict:
     # executor puts in this checkout's: {adapters}).
     shared = "{adapters}/_shared/injail"
     runner_text = (Path(entry.adapter_dir) / "runner.py").read_text(encoding="utf-8")
+    # Its sub-agents are off in the original it is compared with (runner.py's
+    # without_subagents: agents.enabled=false, as an orchestrator's agent runs it).
     for needed in ('"^Bash$"', "HOOK_TIMEOUT = 120", "danger-full-access",
-                   "approval_policy=\"never\"", "agents.enabled=false"):
+                   "approval_policy=\"never\"", "def without_subagents"):
         if needed not in runner_text:
             raise SpecBuildError(f"runner.py no longer sets {needed}")
     hook = {"event": "PreToolUse", "matcher": "^Bash$",

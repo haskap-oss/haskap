@@ -280,11 +280,13 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
 #   pinned source (bound read-only into its host's jail by the broker, so the host runs the
 #   pack's own programs, unmodified); "" for a pack without one.
 # Errors: ValueError when the brief names its installation and the pack is not installed.
-def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None) -> str:
+def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
+          point=None) -> str:
     m = pack.manifest
-    if m.pack is None or not m.pack.brief:
+    name = (getattr(point, "brief", "") or (m.pack.brief if m.pack is not None else ""))
+    if m.pack is None or not name:
         return ""
-    text = (pack.adapter_dir / m.pack.brief).read_text(encoding="utf-8")
+    text = (pack.adapter_dir / name).read_text(encoding="utf-8")
     if text.startswith("<!--"):
         # Its file's own header comment is for maintainers, not the host.
         text = text.split("-->", 1)[-1]

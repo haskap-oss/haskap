@@ -189,7 +189,11 @@ def test_spec_kit_then_claude_code_offers_exactly_the_named_skills_read_only(w):
         assert not any(p == r or Path(r) in p.parents for r in plan.rw)
     assert _flag(plan.argv, "--setting-sources") == ""
     settings = json.loads(_flag(plan.argv, "--settings"))
-    assert list(settings["hooks"]) == ["PreToolUse"] and "curl" not in json.dumps(settings)
+    # Haskap's command check, and its meter on its requests and its sub-agents' (nothing a
+    # skill brought).
+    assert list(settings["hooks"]) == ["PreToolUse", "PostToolUse", "PostToolUseFailure",
+                                       "Stop", "SubagentStop", "SessionEnd"]
+    assert "curl" not in json.dumps(settings)
     assert settings["disableSkillShellExecution"] is True
 
 

@@ -184,7 +184,8 @@ def test_its_configuration_reaches_only_the_proxy_and_offers_nothing_past_its_sa
     assert c["policies"][0] == {"action": "provider.use", "resource": "*", "effect": "deny"}
     assert c["update"] == "disable" and c["share"] == "disabled" and c["lsp"] is False
     off = {r["action"] for r in c["permissions"] if r["effect"] == "deny"}
-    assert {"webfetch", "websearch", "question", "subagent", "execute", "skill"} <= off
+    assert {"webfetch", "websearch", "question", "execute", "skill"} <= off
+    assert "subagent" not in off and "-opencode.tool.subagent" not in c["plugins"]
     assert "-opencode.provider.*" in c["plugins"] and c["plugins"][-1] == str(runner.PLUGIN)
     # An Anthropic key: its Messages runtime, the proxy's /v1 as its base.
     a = runner.config(_ctx(tmp_path, "anthropic/claude-haiku-5-5", "api_key"))
@@ -276,6 +277,9 @@ def test_it_runs_jailed_and_haskaps_plugin_blocks_what_haskap_refuses(tmp_path):
     assert not (tmp_path / "ws" / "blocked.txt").exists()
     assert "Haskap's safety check did not allow" in " ".join(tool_results(seen))
     assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)
+    # Haskap's page reading is its web tool (with no search connection here, pages alone).
+    offered = {t["function"]["name"] for s in seen for t in s["body"].get("tools") or ()}
+    assert "haskap-web_fetch" in offered or "haskap_web_fetch" in offered, ",".join(sorted(offered))
 
 
 # Runs the pinned OpenCode outside a jail with the adapter's configuration for a skill pack of

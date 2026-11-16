@@ -3,9 +3,19 @@
 #   unmodified, its sha256 checked before each start) and reads how it ended. Everything is
 #   set through its documented flags and variables: headless (`-p`, stream-json), nothing of
 #   the person's own Claude Code (no settings files, no MCP servers but none, no claude.ai
-#   connectors, memory or updates), its built-in tools approved by name with web search, web
-#   fetch and its own sub-agents off, the run's request bound as its turn limit, and every
-#   shell command checked by Haskap through a PreToolUse hook given as flag settings.
+#   connectors, memory or updates), its built-in tools approved by name with its own web
+#   search and web fetch off, the run's request bound as its turn limit, and every shell
+#   command checked by Haskap through a PreToolUse hook given as flag settings.
+#   Its sub-agents (its Agent tool, Task in older versions) are on, under exactly its own
+#   controls: they run in its process, so in the same jail, through the same way out on the
+#   same grant, with the same allowed and refused tools, the same PreToolUse hook (Claude Code
+#   runs a session's hooks for its sub-agents' tool calls too) and the same model
+#   (CLAUDE_CODE_SUBAGENT_MODEL: a sub-agent never picks another). Their requests count
+#   against the same bound: a meter hook (adapters/_shared/injail/meter_hook.py, on every
+#   PostToolUse, Stop and SubagentStop) reports every request of the session and of each
+#   sub-agent to Haskap's meter outside the jail (harness.entries.meter_service), which stops
+#   the run past MAX_TURNS requests in all (LaunchPlan.meter_bound); --max-turns still bounds
+#   its own loop.
 #   On a Claude plan it uses its own sign-in (Claude Code's configuration folder, bound in by
 #   the broker; Haskap never reads it) and reaches only Anthropic through the run's allow-list
 #   gate, as a proxy (HTTPS_PROXY): its TLS session is its own. On an API key it reaches
@@ -21,8 +31,11 @@
 #   the same way, as the plugin "workspace". A pack's MCP servers (harness.entries.packs
 #   .mcp_servers) are its only MCP servers, given by --mcp-config with only their named tools
 #   allowed; each of their tools that runs code is checked first by the same hook. A pack
-#   that needs the web (manifest network.fetch or search "haskap") is also given Haskap's
-#   web tools the same way (adapters/_shared/web_tool.py): its own WebFetch stays off.
+#   Web search and page reading are Haskap's (adapters/_shared/web_tool.py): its manifest
+#   (and a pack's) needs Haskap's search, so a run whose settings allow it holds a grant for
+#   Haskap's search and fetch, and is given them as MCP tools (mcp__haskap-web__search and
+#   mcp__haskap-web__fetch) the same way, on the run's search and fetch limits, each search
+#   and page recorded; its own WebSearch and WebFetch stay off.
 #   Project notes from Haskap's memory (the "notes" input) are a CLAUDE.md in its scratch,
 #   given by --append-system-prompt-file; the working copy and its own CLAUDE.md are untouched.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -40,13 +53,20 @@ HOOK_TIMEOUT = 120
 # The built-in tools it is allowed (code.claude.com/docs/en/settings, tools available to
 # Claude): reading, searching, editing and its shell. Anything else asks, and in dontAsk
 # mode what asks is refused.
+# Its sub-agents' tool (Agent; Task in older versions) too: a sub-agent runs under its own
+# controls (above).
 TOOLS = ("Bash", "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS", "NotebookEdit",
-         "TodoWrite")
-# Off whatever the mode: web search and fetch (the run's search is through Haskap, and its
-# sandbox reaches no web), and its own sub-agents.
-DENIED = ("WebSearch", "WebFetch", "Agent", "Task")
-# The most model requests one run of it may make unless the run says otherwise.
+         "TodoWrite", "Agent", "Task")
+# Off whatever the mode, for it and its sub-agents: its own web search and fetch (the run's
+# search and pages are through Haskap, and its sandbox reaches no web).
+DENIED = ("WebSearch", "WebFetch")
+# The most model requests one run of it may make unless the run says otherwise: its own loop's
+# turn limit, and the bound of Haskap's meter on its requests and its sub-agents' together.
 MAX_TURNS = 60
+METER_HOOK = "meter_hook.py"
+# The documented switch that turns its built-in sub-agents off (harness.subscription
+# .claude_code.QUIET sets it for Haskap's own sessions): left out here.
+BUILTIN_AGENTS_OFF = "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS"
 STREAM = "claude-stream.jsonl"
 # The plugin folder in its scratch that names a skill pack's skills to it. The plugin is
 # named by the pack's id, so its skills are "<pack>:<skill>", as the pack's own plugin names
@@ -87,7 +107,8 @@ class _Runner:
         shared = HERE.parent / "_shared" / "injail"
         hook = f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared}"
         settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
-            {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT}]}]},
+            {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT}]}],
+            **_meter_hooks(shared)},
             "disableSkillShellExecution": True}
         stream = ctx.scratch / STREAM
         tools, pack_args, pack_ro = TOOLS, [], ()
@@ -100,7 +121,7 @@ class _Runner:
             tools, pack_args = (*TOOLS, "Skill"), ["--plugin-dir", str(plugin)]
         # A pack's MCP servers (MCP for Blender's): given by --mcp-config, only their named
         # tools allowed, and each tool that runs code checked by the same hook first.
-        mcp_args, code_tools = _pack_mcp(ctx, settings, hook)
+        mcp_args, code_tools = _mcp(ctx, settings, hook)
         tools = (*tools, *mcp_args[2:])
         inner = [str(found["binary"]), "-p", Path(task).read_text(encoding="utf-8"),
                  "--output-format", "stream-json", "--verbose", "--model", bare,
@@ -116,10 +137,14 @@ class _Runner:
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
         # the scratch, never a link to an absolute path there (which what is brought back
         # from a saved machine refuses).
-        env = {**cc.QUIET, "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+        # Haskap's own Claude Code sessions have its built-in sub-agents off; an entry's are on.
+        quiet = {k: v for k, v in cc.QUIET.items() if k != BUILTIN_AGENTS_OFF}
+        env = {**quiet, "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
                "PULSE_RUNTIME_PATH": str(ctx.scratch / "pulse"),
                "TERM": "dumb", "NO_COLOR": "1", "HASKAP_STREAM": str(stream),
                "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
+               # Its sub-agents on the run's model, whatever a sub-agent type would choose.
+               "CLAUDE_CODE_SUBAGENT_MODEL": bare,
                **({"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"} if ctx.skills else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools), "MCP_TIMEOUT": "90000"}
                   if mcp_args else {})}
@@ -147,7 +172,8 @@ class _Runner:
         # skill (or a hook, a command, an agent) to it while it runs.
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro), rw=tuple(rw),
-                          sealed=(ctx.scratch / PACK_PLUGIN,) if ctx.skills else ())
+                          sealed=(ctx.scratch / PACK_PLUGIN,) if ctx.skills else (),
+                          meter_bound=MAX_TURNS)
 
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)
@@ -162,19 +188,32 @@ class _Runner:
                               + (f": {why}" if why else "."))
 
 
+# Returns: The hooks of Haskap's meter on its requests and its sub-agents'
+#   (shared/meter_hook.py, reporting to the meter's socket in the jail): after every tool
+#   call (one that failed or was refused too), when it or a sub-agent stops, and when its
+#   session ends.
+def _meter_hooks(shared: Path) -> dict:
+    from harness.entries import meter_service
+
+    run = [{"type": "command", "timeout": HOOK_TIMEOUT, "command":
+            f"/usr/bin/python3 -I {shared / METER_HOOK} {meter_service.SOCKET_INSIDE}"}]
+    return {"PostToolUse": [{"matcher": "*", "hooks": run}],
+            "PostToolUseFailure": [{"matcher": "*", "hooks": run}],
+            "Stop": [{"hooks": run}], "SubagentStop": [{"hooks": run}],
+            "SessionEnd": [{"hooks": run}]}
+
+
 # Returns: (["--mcp-config", <file>, then each allowed tool's name], {tool: the argument
-#   holding its code}) for the MCP servers of the skill pack ``ctx`` runs (written to its
-#   scratch, as Claude Code's --mcp-config takes them), adding a PreToolUse entry for the
-#   tools that run code to ``settings``; ([], {}) for any other run.
+#   holding its code}) for its MCP servers (written to its scratch, as Claude Code's
+#   --mcp-config takes them): the skill pack's it runs, and Haskap's web tools when the run
+#   holds a grant for them (web_tool); adding a PreToolUse entry for the tools that run code
+#   to ``settings``. ([], {}) for a run with none.
 # Errors: ValueError when the pack's server is not installed as pinned.
-def _pack_mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
-    if not ctx.pack:
-        return [], {}
+def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
     from adapters._shared import web_tool
     from harness.entries import packs, registry
 
-    pack = registry.get(ctx.pack)
-    # Its own servers, and Haskap's web tools for a pack that needs them (web_tool).
+    pack = registry.get(ctx.pack) if ctx.pack else None
     servers = {**(packs.mcp_servers(pack) if pack is not None else {}),
                **web_tool.servers(ctx)}
     if not servers:
@@ -190,6 +229,10 @@ def _pack_mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]
         settings["hooks"]["PreToolUse"].append({"matcher": "|".join(sorted(code)), "hooks": [
             {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT}]})
     return ["--mcp-config", str(config), *allowed], code
+
+
+# Its earlier name (a pack's servers alone), kept for the tests that call it so.
+_pack_mcp = _mcp
 
 
 # Returns: ["--append-system-prompt-file", <its CLAUDE.md>] for a run given project notes from

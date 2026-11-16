@@ -595,6 +595,8 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
   contributors, MIT. Downloaded unmodified from godotengine/godot-builds at install.
 * **Blender 5.2.4**: © Blender Foundation, GPL-2.0-or-later. Downloaded unmodified from
   download.blender.org at install; not redistributed by Haskap.
+* **Poly Haven** assets (HDRIs, textures, models) that Blender MCP imports on request: CC0
+  1.0 (public domain), downloaded from Poly Haven at run time; none ships with Haskap.
 
 ## Catalog entries: media
 

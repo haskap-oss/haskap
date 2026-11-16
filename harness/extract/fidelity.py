@@ -177,7 +177,6 @@ def run_jailed(cfg: ExtractionConfig, suite: Suite, doc: dict, case: Case, run_d
                root: Path, *, clone: Path | None = None, observe_dir: Path | None = None) -> Side:
     from harness.entries import broker
     from harness.entries import run as entry_run
-    from harness.runtime import proxy
 
     ws = _workspace(run_dir / "ws", case.files)
     task = run_dir / "task.md"
@@ -185,12 +184,14 @@ def run_jailed(cfg: ExtractionConfig, suite: Suite, doc: dict, case: Case, run_d
     ptmp = Path(tempfile.mkdtemp(prefix="hxf-", dir="/tmp"))
     reach = [root, *([clone] if clone else [])]
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=reach).start()
-    runner = _Wrapped(entry_run.load_runner(cfg.entry), suite, doc, case.settings, clone,
+    from harness.extract import wire
+
+    runner = _Wrapped(wire.original_runner(cfg.entry.id), suite, doc, case.settings, clone,
                       observe_dir)
     try:
         with standin.StandIn(case.script, suite.model) as model:
             outcome = entry_run.run_entry(
-                cfg.entry.id, suite.entry_point, proxy_state=proxy.ProxyState({}, generations={}),
+                cfg.entry.id, suite.entry_point, proxy_state=wire.compared_state(),
                 proxy_port=model.port, provider=suite.provider, workspace=ws,
                 outputs_dir=run_dir / "out", scratch=run_dir / "scratch",
                 inputs={"task": task}, connection="api_key", model=suite.model,

@@ -4,9 +4,22 @@
 #   `codex exec` headless with JSON events, nothing of the person's own Codex (no user
 #   config, no rules, no project instructions, an ephemeral session in a home of its own),
 #   its model through a provider pointed at Haskap's proxy with the run's grant token, its
-#   own sandbox off because Haskap's jail confines it, its sub-agents, web search, update
-#   checks and analytics off, and every shell command checked by Haskap through its
-#   PreToolUse hook.
+#   own sandbox off because Haskap's jail confines it, its own web search, update checks and
+#   analytics off, and every shell command checked by Haskap through its PreToolUse hook.
+#   Its sub-agents (its multi-agent tools, spawn_agent, wait_agent...: agents.enabled and
+#   features.multi_agent, the first version, in the namespace multi_agent_v1) are on, under
+#   exactly its own controls: each is a thread of the same process, so in the same jail, and
+#   its configuration is a copy of its parent's (codex-rs/core/src/agent/child_config.rs): the
+#   same provider (Haskap's proxy, with the run's grant token, so its requests are admitted,
+#   counted and charged on the run's grant and bounds like its parent's), the same approval
+#   policy, sandbox, features, MCP servers and hooks (a sub-agent's session runs the same
+#   PreToolUse hook for its shell). The model is the run's: its catalogue (model_catalog_json,
+#   written from the pinned source's bundled one, models_catalogue) holds the run's model alone
+#   when the bundled catalogue knows it, and the proxy reads any other name the catalogue holds
+#   as the run's model (LaunchPlan.model_names), so a sub-agent asking for another model gets
+#   the run's. Agent roles of its own (folders agents/ in its home and in the working copy's
+#   .codex) are covered by empty read-only folders, so none can be added; its built-in roles
+#   change nothing. One level of sub-agents (agents.max_depth 1), at most MAX_AGENTS at once.
 #   Its only skills are those Haskap offers (a skill pack's, harness.entries.packs, or those
 #   a host step names from the working copy, harness.host.workspace_skills): one link per
 #   skill in $CODEX_HOME/skills, which the pinned 0.160.0 reads as user skills even with
@@ -39,7 +52,9 @@
 #   (codex-rs/core/src/tools/handlers/mcp.rs hook_tool_name), as Claude Code does, so each
 #   tool that runs code is matched by name and checked by the same hook first. A pack that
 #   needs the web (manifest network.fetch or search "haskap") is also given Haskap's web
-#   tools the same way (adapters/_shared/web_tool.py); its own web search stays off.
+#   tools the same way (adapters/_shared/web_tool.py). So is every run of it whose settings
+#   allow Haskap's search (its manifest needs it): fetch and search as MCP tools, on the run's
+#   limits, each recorded; its own web search stays off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -62,8 +77,15 @@ HOOK_TIMEOUT = 120
 # and the hooks Haskap's command check runs through, and code mode, through which every
 # model in the pinned Codex's catalogue except gpt-5.5 runs its commands (its catalogue's
 # ``tool_mode: code_mode_only``; tests/entries/test_codex_adapter.py).
+# Its sub-agents' tools (multi_agent, their first version) too; their second version stays
+# off (its arguments are encrypted, which Haskap's proxy cannot read).
 KEPT_ON = ("hooks", "shell_tool", "unified_exec", "unified_exec_tty", "shell_snapshot",
-           "write_stdin_approval", "code_mode", "code_mode_only", "code_mode_host")
+           "write_stdin_approval", "code_mode", "code_mode_only", "code_mode_host",
+           "multi_agent")
+# The most sub-agents it may run at once (agents.max_threads), one level deep.
+MAX_AGENTS = 4
+# Its model catalogue, written in its scratch (models_catalogue).
+CATALOGUE = "codex-models.json"
 
 
 def _features_off() -> tuple[str, ...]:
@@ -80,8 +102,10 @@ FEATURES_OFF = _features_off()
 MCP_STARTUP_S = 150
 MCP_TOOL_S = 900
 # Variables of its own environment Codex passes on to a pack's MCP server beyond its few
-# defaults (HOME, PATH, TMPDIR, LANG...): the run's virtual display.
-MCP_ENV_PASSED = ("DISPLAY",)
+# defaults (HOME, PATH, TMPDIR, LANG...): the run's virtual display, and the way out to the
+# pack's own network.hosts the broker names (set only for a pack that has them; Codex passes
+# on only those that are set).
+MCP_ENV_PASSED = ("DISPLAY", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy")
 
 
 # Returns: The folders of ``cwd`` the pinned Codex reads repository skills from when it
@@ -102,18 +126,16 @@ def _toml_list(items) -> str:
     return "[" + ", ".join(_toml(i) for i in items) + "]"
 
 
-# Returns: (the `-c` settings giving Codex the MCP servers of the skill pack ``ctx`` runs, its
-#   hook entry for their tools that run code, {hook tool name: the argument holding the
-#   code}); ([], [], {}) for any other run.
+# Returns: (the `-c` settings giving Codex its MCP servers: the skill pack's ``ctx`` runs, and
+#   Haskap's web tools when the run holds a grant for them (web_tool); its hook entry for
+#   their tools that run code, {hook tool name: the argument holding the code}); ([], [], {})
+#   for a run with none.
 # Errors: ValueError when the pack's server is not installed as pinned.
-def _pack_mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
-    if not ctx.pack:
-        return [], [], {}
+def _mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
     from adapters._shared import web_tool
     from harness.entries import packs, registry
 
-    pack = registry.get(ctx.pack)
-    # Its own servers, and Haskap's web tools for a pack that needs them (web_tool).
+    pack = registry.get(ctx.pack) if ctx.pack else None
     servers = {**(packs.mcp_servers(pack) if pack is not None else {}),
                **web_tool.servers(ctx)}
     over: list[str] = []
@@ -133,6 +155,10 @@ def _pack_mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
     entry = ["{matcher=" + _toml("|".join(sorted(code))) + ", hooks=[{type=\"command\", "
              f"command={_toml(hook)}, timeout={HOOK_TIMEOUT}}}]}}"] if code else []
     return over, entry, code
+
+
+# Its earlier name (a pack's servers alone), kept for the tests that call it so.
+_pack_mcp = _mcp
 
 
 class _Runner:
@@ -164,14 +190,21 @@ class _Runner:
         p = f"model_providers.{PROVIDER}"
         # A pack's MCP servers (MCP for Blender's), only their named tools, each that runs
         # code checked by the same hook first.
-        mcp_over, mcp_hooks, code_tools = _pack_mcp(ctx, hook)
+        mcp_over, mcp_hooks, code_tools = _mcp(ctx, hook)
+        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        catalogue, others = models_catalogue(ctx.entry.source_dir, bare,
+                                             ctx.scratch / CATALOGUE)
         over = [
             f'model_provider="{PROVIDER}"', f'{p}.name="Haskap"',
             f"{p}.base_url={_toml(model_env.base_url(ctx))}", f'{p}.env_key="OPENAI_API_KEY"',
             f'{p}.wire_api="responses"', f"{p}.requires_openai_auth=false",
             f"{p}.supports_websockets=false",
             'approval_policy="never"', 'sandbox_mode="danger-full-access"',
-            'web_search="disabled"', "agents.enabled=false",
+            'web_search="disabled"',
+            # Its sub-agents, the first version, one level deep, on the run's model alone.
+            "agents.enabled=true", f"agents.max_threads={MAX_AGENTS}", "agents.max_depth=1",
+            "features.multi_agent=true", "features.multi_agent_v2=false",
+            f"model_catalog_json={_toml(str(catalogue))}",
             "check_for_update_on_startup=false", "analytics.enabled=false",
             'history.persistence="none"', "project_doc_max_bytes=0",
             # Headless: nothing that waits for a person.
@@ -188,7 +221,6 @@ class _Runner:
             "project_root_markers=[]",
             *mcp_over,
         ]
-        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         # Its hooks run only once trusted, unless told this run's hooks are already vetted:
         # the one hook is Haskap's own, shipped with this adapter.
         argv = [str(found["binary"]), "exec", "--json", "--ephemeral", "--ignore-user-config",
@@ -221,8 +253,11 @@ class _Runner:
                           ro=(ctx.install_dir, shared, *pack_ro),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           hidden=(*repo_skill_folders(ctx.workspace),
-                                  ctx.scratch / ".agents" / "skills"),
-                          sealed=(home / "skills",))
+                                  ctx.scratch / ".agents" / "skills",
+                                  # No agent role of its own (one could name another model).
+                                  home / "agents", ctx.workspace / ".codex" / "agents"),
+                          sealed=(home / "skills",),
+                          model_names={n: bare for n in others})
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode == 0 and not problems:
@@ -230,6 +265,69 @@ class _Runner:
                            detail="Codex finished its turn.")
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Codex exited with status {returncode}.")
+
+    # Returns: This runner with Codex's own sub-agents off (and its own bundled catalogue), as
+    #   an orchestrator's agent runs it (adapters/_shared/host_agents.without_subagents): the
+    #   agent its extraction reproduces, which has none (harness.extract.wire.run_original).
+    def without_subagents(self):
+        return _WithoutSubagents(self)
+
+
+# A Codex runner whose launch has its sub-agents off (_Runner.without_subagents).
+class _WithoutSubagents:
+
+    def __init__(self, inner: _Runner) -> None:
+        self.inner = inner
+
+    def prepare(self, ctx):
+        import dataclasses
+
+        from adapters._shared import host_agents
+
+        plan = self.inner.prepare(ctx)
+        argv = list(plan.argv)
+        flags, env = host_agents.without_subagents("codex", tuple(argv[2:-1]), plan.env)
+        return dataclasses.replace(plan, argv=(argv[0], argv[1], *flags, argv[-1]), env=env,
+                                   model_names={})
+
+    def interpret(self, *a):
+        return self.inner.interpret(*a)
+
+
+# Writes the model catalogue Codex is given for a run on model ``bare`` to ``out``, from the
+#   bundled one in its pinned source (``source``/codex-rs/models-manager/models.json, the
+#   catalogue the pinned binary is built with), each model's sub-agents set to their first
+#   version (multi_agent_version none, so features.multi_agent decides) and every tool
+#   described directly (supports_search_tool off), nothing else changed: the run's model alone, named as given, when the bundled catalogue knows it (by the
+#   longest slug it starts with, as Codex finds a model), else the whole catalogue (the run's
+#   model then has Codex's own defaults, as without a catalogue).
+# Returns: (the file written, the other model names a sub-agent could ask for: the proxy reads
+#   each as the run's model).
+# Errors: ValueError when the bundled catalogue cannot be read.
+def models_catalogue(source, bare: str, out: Path) -> tuple[Path, tuple[str, ...]]:
+    try:
+        bundled = json.loads((Path(source) / "codex-rs" / "models-manager" / "models.json")
+                             .read_text(encoding="utf-8"))
+        models = [dict(m) for m in bundled["models"] if isinstance(m, dict) and m.get("slug")]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"Codex's bundled model catalogue cannot be read: {exc}") from None
+    for m in models:
+        # Its sub-agents' first version, and every tool described to the model directly (with
+        # tool search, the pinned Codex leaves deferred tools, its sub-agents' among them, out
+        # of what the model is told), as in Haskap's own Codex sessions.
+        m.update(multi_agent_version=None, supports_search_tool=False)
+    known = [m for m in models if bare.startswith(m["slug"])]
+    if known:
+        own = dict(max(known, key=lambda m: len(m["slug"])), slug=bare)
+        if own.get("display_name") is not None:
+            own["display_name"] = bare
+        chosen = [own]
+    else:
+        chosen = models
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"models": chosen}), encoding="utf-8")
+    others = tuple(sorted({m["slug"] for m in models} - {bare}))
+    return out, others
 
 
 # Writes project notes from Haskap's memory (the "notes" input, harness.entries.step) as its

@@ -84,7 +84,7 @@ missing.
 | A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run --max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
 | Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
 | Your connections and limits | Its only way out is one Haskap opens for the run. Usually that is Haskap's model proxy: the entry holds a grant token, never a provider key or plan token, and every request is admitted and charged against the run's limits like any agent's. For a plan's own client on its own sign-in, it is an allow-list gate to that plan's hosts, with the run's request bound as its turn limit and its usage taken from what it reports. Grants expire unless kept alive and are revoked when the entry ends. Each revocation is in the run's records, with what the grant was for, how many requests it carried and why it ended. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
-| Web search | None, unless its manifest says it needs it. Then every search goes through Haskap, on a grant of its own through the same single way out, and counts against the run's search limit (`harness host run --max-searches N`, else Settings → Web search). A search past the limit is refused before anything is sent. Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else the fallback in Settings → Web search, else a connected plan that can search), so no entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): capped at what is left and counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
+| Web search | None, unless its manifest says it needs it (the host agents do: Claude Code, Codex and OpenCode are given Haskap's search and page reading as their web tools; `harness host run --no-search` turns both off for a run). Then every search goes through Haskap, on a grant of its own through the same single way out, and counts against the run's search limit (`harness host run --max-searches N`, else Settings → Web search). A search past the limit is refused before anything is sent. Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else the fallback in Settings → Web search, else a connected plan that can search), so no entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): capped at what is left and counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
 | A check before every command | Haskap's safety check sees every shell command before it runs, through the entry's own hooks or the command layer it is configured to use. An entry with neither is checked at the kernel: every program it starts is checked before it runs, and a refused one fails with "Operation not permitted". A download fed straight to a shell or interpreter (`curl … | sh`, `bash <(curl …)`) is always refused, with no model asked and no approval offered: download the file, then run it as its own command, which is checked on its own. Any other risky form (running a file downloaded this run, an install from a path or URL, a host not seen before) is decided by a small model on the run's own connection, asked through Haskap's proxy, on the run's budget, and recorded with the run's requests. If no model can answer, or its answer cannot be read, the command is refused. A refused command never runs, and the entry is told why. Every decision is in the run's `risk-checks.jsonl`, with the model that made it, and every program any entry starts is recorded in its `execve-audit.jsonl`. |
 | Checks on results | The same small set of general checks for every entry. A code change is a candidate like a builder's (tests, regression check, secrets and dependencies, a review by another model family, the final decision). Every other result: the file is what it says it is; a reviewer from another model family reads it (the text, a PDF's text, pictures where its model takes them, otherwise each file's facts) with the task and the kill criteria, and gives an evidence-backed verdict, or the result fails; each quotation in a report must be in the source it cites; a result that claims a number is measured again with your own evaluator. If no model of another family is connected, the result (a code change too) is marked not reviewed and your approval says so; an unreviewed code change is applied only when you approve it yourself. Anything specialist (links, secrets, security, dependencies) is a catalog entry run as a check. |
 | Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas Town, a two-connection reviewer), every child — each polecat, tmux, the Dolt server, each agent's own jail — stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
@@ -390,8 +390,34 @@ that matches nothing. The run records each file offered with its sha256.
 
 **OpenCode** is the third host agent. It is its project's own release build, with the
 ripgrep it pins. Every shell command passes Haskap's check through Haskap's OpenCode
-plugin, which uses OpenCode's documented tool hook. Its web, question and sub-agent tools
-are removed. It can host the skill packs that need only skills.
+plugin, which uses OpenCode's documented tool hook. Its own web and question tools are
+removed; Haskap's web tools and its own sub-agents are offered (below). It can host the skill
+packs that need only skills.
+
+**The host agents' web search and sub-agents.** Claude Code, Codex and OpenCode search the web
+and read pages through Haskap, and they can run their own sub-agents.
+
+* **Web search and pages.** Their own web tools stay off. Each is given Haskap's search and
+  page reading as MCP tools (Claude Code's `mcp__haskap-web__search` and `…__fetch`, the same
+  for Codex, `haskap-web_search` and `haskap-web_fetch` in OpenCode). Searches and pages go
+  through the run's one way out, count against the run's limits (`--max-searches`, else
+  Settings → Web search's searches per run; `--max-fetches`, 10 pages by default), and each
+  one is recorded with the run. With no search connection, it can still read pages. Turn
+  both off for a run with `harness host run --no-search`, or untick **Web search and pages**
+  on the entry's start form. A skill pack run on a host gets the same tools.
+* **Sub-agents.** Claude Code's Agent tool, Codex's multi-agent tools (`spawn_agent`,
+  `wait_agent`: their first version, one level deep, at most four at once) and OpenCode's
+  `subagent` tool are on. Each sub-agent runs in its parent's process, so it has exactly its
+  parent's controls and nothing extra: the same jail, the same command check (a sub-agent's
+  risky command is refused like its parent's), the same way out, grant and budget, and the
+  run's model (a sub-agent cannot pick another: Claude Code is told the run's model for its
+  sub-agents, and Codex's catalogue names only the run's model, the proxy reading any other
+  name as it). Codex's own agent roles cannot be added: their folders are empty and
+  read-only. Claude Code's requests and its sub-agents' are counted together by Haskap's
+  meter outside the jail, and past the run's bound (60 requests) Haskap stops it. Tested in
+  the jail for all three (`tests/entries/test_host_subagents.py`). Superpowers' sub-agent
+  skills (dispatching parallel agents, requesting a code review, sub-agent-driven
+  development) are offered.
 
 **Playwright Test** is a tools pack. The host agent writes Playwright tests, and
 Playwright starts the app in the same jail and runs the tests in a pinned headless
@@ -660,7 +686,7 @@ read-only.
 repository, unmodified at a pinned commit.
 
 * **How it runs:** on a host agent, Claude Code or Codex, which does the work under that
-  host's adapter and the same controls.
+  host's adapter and the same controls, with the host's web tools and sub-agents.
 * **Which skills it gets:** the pack's skills are bound read-only and are the only skills
   offered. Claude Code gets them as a plugin folder, Codex in `$CODEX_HOME/skills` and
   OpenCode in its skills setting. That folder is read-only to the host, so it cannot add a
@@ -689,10 +715,18 @@ repository, unmodified at a pinned commit.
   MCP server in its jail whose `fetch` reads one public page through Haskap's fetch, on the
   run's page limit, recorded and saved, and can save the page as served in the working
   copy; the host's own web tools stay off;
-* a virtual display.
+* a virtual display;
+* hosts of its own (`network.hosts`), reached by its tools through its host's one way out,
+  beside the host's own, each connection recorded in the run's `hosts.jsonl` and counted.
 
 godogen, Blender MCP, Godot AI, text-to-cad, ppt-master, claude-seo and Excalidraw work
 this way, on Claude Code or Codex.
+
+**Blender MCP's Poly Haven library.** Its tools `search_assets` and `import_asset` with
+`source: "polyhaven"` find and import Poly Haven's free CC0 HDRIs, PBR textures and models.
+The add-on's own Poly Haven setting is turned on at startup, and it reaches only
+api.polyhaven.com, dl.polyhaven.org and cdn.polyhaven.com, as the pack's declared hosts.
+Sketchfab and Poly Pizza (an account each) and the model generators stay off.
 
 **text-to-cad** gives its host its `cad` skill and its `cad` command, with its warm CAD
 server started inside the jail.
@@ -705,6 +739,9 @@ server started inside the jail.
 * **Checks:** its own manufacturing checks, then Haskap's general checks (the files are what
   they say, a reviewer of another family looks at the rendered view, the GLB in the 3D
   viewer). Its MCP server offers only its viewer tools.
+* **No MCP tool runs code:** none of the ten tools its server lists (its viewer tabs and the
+  viewer page's own) takes code, as its jailed test checks; a model's code runs only through
+  `cad run`, each call checked. So nothing of it was left out here.
 
 **ppt-master** gives its host its presentation skill and its own Python (17 hash-locked
 wheels: python-pptx, skia-pathops, uharfbuzz and the rest).
@@ -746,13 +783,18 @@ typography and accessibility, and its search tool (Python's standard library onl
 own data of styles, palettes, font pairings and UX guidelines, run offline. Its other skills
 (brand, banners, slides) are not offered.
 
-**Godot AI** offers 40 of its editor tools in a Godot 4.7.2 editor on the virtual display.
+**Godot AI** offers 46 of its editor tools in a Godot 4.7.2 editor on the virtual display:
+scenes, nodes, scripts, materials, UI, animation and the project, running the game, its own
+test runner for `res://tests` suites (`test_run`, `test_manage`), the editor's tools
+(`editor_manage`: selection, monitors, logs, quitting, and GDScript evaluated in the running
+game), other add-ons' tools (`custom_manage`), reloading its plugin and screenshots.
 
-* **Checked first:** every script or file it writes is checked by Haskap as GDScript before
-  Godot sees it.
-* **Not offered:** AI-client configuration, code evaluation in the running game, other
-  add-ons' tools and self-update. Telemetry and update checks are off. They work wherever Claude Code does, given a
-virtual display; only the Claude plan has been run live.
+* **Checked first:** every script or file it writes, every piece of code it has the running
+  game evaluate and every call into another add-on's tool is checked by Haskap as GDScript
+  before Godot sees it.
+* **Not offered:** AI-client configuration (`client_manage`) and self-update. Telemetry and
+  update checks are off. It works wherever Claude Code or Codex does, given a virtual
+  display; both plans have been run live.
 
 Install sizes:
 
@@ -1097,13 +1139,16 @@ A workflow cannot change Codex's settings: the step's model is its model.
 
 Every entry is meant to work with all of its features. Haskap's controls sit at the
 sandbox's walls (files, network, commands, limits), not inside a project. A feature that
-was left out comes back in one of three ways:
+was left out comes back in one of these ways:
 
 * through a declared host, recorded through the run's way out;
 * through the public-web way out (`network.web: public`), for an entry that reads arbitrary
   public pages;
 * through a pinned, open-source toolchain or data file;
-* through a connection the person makes in Settings: the media connection, or their own key.
+* through a connection the person makes in Settings: the media connection, or their own key;
+* through Haskap's own services: the host agents' web search and pages are Haskap's search
+  and fetch, and their own sub-agents run under their parent's controls (the host agents'
+  web search and sub-agents, above).
 
 These are the only features that stay out, because restoring them would break a rule:
 
@@ -1121,7 +1166,7 @@ These are the only features that stay out, because restoring them would break a 
   * its browser-impersonating page fetcher (curl_cffi).
 * **Needs a third-party service account: out of Haskap's scope (AI subscriptions plus
   free, open software).**
-  * Blender MCP's Sketchfab, Hyper3D, Meshy, Tripo and World Labs.
+  * Blender MCP's Sketchfab, Poly Pizza, Hyper3D, Meshy, Tripo and World Labs.
   * MoneyPrinterTurbo's Pexels and Pixabay footage, and its cloud voices.
   * ppt-master's ElevenLabs narration and AI pictures; Game Dev Skills' and godogen's asset
     generation.

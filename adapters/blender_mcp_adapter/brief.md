@@ -1,6 +1,7 @@
 <!-- adapters/blender_mcp_adapter/brief.md
 Purpose: What Blender MCP's host is told before the task: Blender is running with MCP for
-  Blender connected, what is offline here, and where the model, the scene and the preview go.
+  Blender connected, Poly Haven is its one library, and where the model, the scene and the
+  preview go.
   {outputs} is filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How Blender MCP runs here
@@ -17,10 +18,14 @@ its add-on connected; its MCP server is `blender`. Build what the task at the en
   project's safe mode is on: no `os`, `subprocess`, `open()`, `eval`/`exec`, handlers or
   timers. Blender's own operators for building, saving, exporting and rendering are allowed.
 - `look`: see the viewport, to check your work.
+- `search_assets` and `import_asset` with `source: "polyhaven"`: Poly Haven's free CC0
+  library of HDRIs (world lighting), PBR textures and models. Search first, then import by
+  its ID. Use 1k or 2k resolution: larger files are slow to download and render here.
 
-No network: asset libraries (Poly Haven, Sketchfab, Poly Pizza) and model generators
-(Hyper3D, Hunyuan3D, Meshy, Tripo) are not available here. Model everything yourself with
-primitives, modifiers, `bmesh` and materials.
+Poly Haven is the only library here. Sketchfab and Poly Pizza (they need an account) and the
+model generators (Hyper3D, Hunyuan3D, Meshy, Tripo, World Labs) are not available, and the
+rest of the network is closed. Model everything else yourself with primitives, modifiers,
+`bmesh` and materials.
 
 ## Deliver three files
 

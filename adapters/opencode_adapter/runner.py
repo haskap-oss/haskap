@@ -8,9 +8,9 @@
 #   configuration, plugins and skills off, Claude Code's folders not read), its one provider
 #   pointed at Haskap's proxy with the run's grant token as its key, every other provider
 #   refused by policy, its update checks, sharing, snapshots, model catalogue download,
-#   language servers and formatters off, and only its file tools and its shell offered (web
-#   fetch, web search, questions, sub-agents, Code Mode, schedules, artifacts and its own
-#   session tools are removed). Every shell command is checked by Haskap first, through
+#   language servers and formatters off, and only its file tools, its shell and its
+#   sub-agents offered (web fetch, web search, questions, Code Mode, schedules, artifacts and
+#   its own session tools are removed). Every shell command is checked by Haskap first, through
 #   Haskap's own OpenCode plugin (plugin/index.js, its documented tool hook). A permission it
 #   would ask about is refused (a headless run rejects what would ask).
 #   Its model: on an API key it speaks the provider's own protocol (Anthropic Messages for
@@ -21,8 +21,19 @@
 #   and the skills' folders bound read-only. That folder and its configuration folder are
 #   bound read-only too (LaunchPlan.sealed), so it cannot add a skill or change its settings
 #   while it runs.
+#   Its sub-agents (its subagent tool, one level deep) run under exactly its own controls:
+#   each is a child session of the same server, so in the same jail, with the same plugins
+#   (Haskap's checks each child's shell commands too), the same permissions and policies, and
+#   the run's one provider and model (the only model its configuration names, so a sub-agent
+#   cannot ask for another), through the same way out on the run's grant: their requests are
+#   admitted, counted and charged with its own.
 #   Project notes from Haskap's memory (the "notes" input) are an AGENTS.md in its scratch,
 #   named in its "instructions" setting; the working copy and its own AGENTS.md are untouched.
+#   Web search and page reading are Haskap's (adapters/_shared/web_tool.py): its manifest needs
+#   Haskap's search, so a run whose settings allow it is given Haskap's fetch and search as a
+#   local MCP server in its configuration (mcp.servers, its tools offered directly, not through
+#   Code Mode), on the run's search and fetch limits, each search and page recorded; its own
+#   web fetch and search stay removed.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -45,13 +56,13 @@ NOTES = "haskap-notes"
 # Its built-in plugins that are removed (its documented plugin control, "-<id>"): every
 # provider integration (their catalogues, sign-ins and local-server probes; the run's one
 # provider is configured, not discovered), the tools that would reach past its sandbox or
-# wait for a person (web fetch and search, questions, sub-agents, image generation,
-# schedules, artifacts, its own session and worktree tools), the model catalogue download
+# wait for a person (web fetch and search, questions, image generation, schedules,
+# artifacts, its own session and worktree tools), the model catalogue download
 # and cache warming. Its policy plugin and its own Console connection ignore removal, so the
 # policies below refuse every provider but the run's.
 PLUGINS_OFF = ("opencode.provider.*", "opencode.models.dev", "opencode.warming",
                "opencode.tool.webfetch", "opencode.tool.websearch", "opencode.websearch.*",
-               "opencode.tool.question", "opencode.tool.subagent",
+               "opencode.tool.question",
                "opencode.tool.image-generate", "opencode.tool.schedule",
                "opencode.tool.artifact", "opencode.tools", "opencode.tools.mcp-resources")
 # Its permission rules, in order, the last match winning (docs: permissions): everything its
@@ -61,7 +72,7 @@ PLUGINS_OFF = ("opencode.provider.*", "opencode.models.dev", "opencode.warming",
 PERMISSIONS = (
     {"action": "*", "resource": "*", "effect": "allow"},
     *({"action": a, "resource": "*", "effect": "deny"}
-      for a in ("execute", "webfetch", "websearch", "question", "subagent",
+      for a in ("execute", "webfetch", "websearch", "question",
                 "experimental_image_generate", "skill")),
 )
 # The environment that turns off its update checks, its model catalogue download, its free
@@ -127,7 +138,22 @@ def config(ctx, skill_folder: Path | None = None, notes: Path | None = None) -> 
             "models": {bare: model}}},
         **({"skills": [str(skill_folder)]} if skill_folder is not None else {}),
         **({"instructions": [str(notes)]} if notes is not None else {}),
+        **_web(ctx),
     }
+
+
+# Returns: {"mcp": {"servers": ...}} naming Haskap's web tools as a local MCP server for a run
+#   that holds a grant for them (web_tool), its tools offered directly; {} for any other run.
+def _web(ctx) -> dict:
+    from adapters._shared import web_tool
+
+    servers = web_tool.servers(ctx)
+    if not servers:
+        return {}
+    return {"mcp": {"servers": {
+        name: {"type": "local", "command": [s["command"], *s["args"]],
+               "environment": dict(s["env"]), "codemode": False}
+        for name, s in servers.items()}}}
 
 
 class _Runner:
@@ -176,8 +202,10 @@ class _Runner:
         # Its configuration folder (which it watches, and where it would also find skills)
         # and the folder of links to the skills offered: read-only to it, so it can change
         # neither during the run.
+        # Haskap's in-jail helpers, read-only: its web tools' server is one (web_tool).
+        shared = HERE.parent / "_shared" / "injail"
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, PLUGIN, *pack_ro),
+                          ro=(ctx.install_dir, PLUGIN, shared, *pack_ro),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           sealed=(conf, *((folder,) if folder is not None else ())))
 

@@ -4,12 +4,15 @@
 #   server and stdio bridge. Its manifest and pinned source (v4.4.1, unchanged, MIT, its
 #   controls its hosts'); Godot pinned to godogen's 4.7.2 download; the server's hash-locked
 #   environment holding exactly the versions the server demands; the server named to each
-#   host with only its offered tools, its telemetry off, and the tools that write scripts or
-#   files checked first by Haskap's hook as GDScript; the shim's project preparation (the
+#   host with every tool but client_manage, its telemetry off, and the tools that write
+#   scripts or files or run code (game evaluation, other add-ons' tools) checked first by
+#   Haskap's hook as GDScript; the shim's project preparation (the
 #   plugin copied, enabled, a project written when there is none) and its private
 #   capability folders; the brief filled in; the broker binding what the server runs from;
 #   and, where it is installed, the real jail and display: the editor adopts the server and
-#   the bridge answers the MCP handshake, builds a scene and saves a rendered picture.
+#   the bridge answers the MCP handshake, builds a scene and saves a rendered picture; and
+#   runs a res://tests suite with Godot AI's own test runner, lists other add-ons' tools,
+#   evaluates GDScript in the running game and reloads its plugin.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py godot-ai
 #   claude-code/<model> build-scene.
 
@@ -33,9 +36,13 @@ from tests.entries.test_blender_mcp_adapter import _hook, _Risk
 HERE = Path(__file__).resolve().parents[2]
 GODOT = "bin/Godot_v4.7.2-stable_linux.x86_64"
 CODE_TOOLS = {"script_create": "content", "script_patch": "new_text",
-              "filesystem_manage": "params", "batch_execute": "commands"}
-# Tools of Godot AI's server the host is never given.
-WITHHELD = ("client_manage", "editor_manage", "custom_manage", "test_run", "test_manage",
+              "filesystem_manage": "params", "batch_execute": "commands",
+              "editor_manage": "params", "custom_manage": "params"}
+# Tools of Godot AI's server the host is never given: it writes other AI clients' settings.
+WITHHELD = ("client_manage",)
+# Offered since the full-functionality work: its test runner, the editor's own tools (game
+# evaluation among them), other add-ons' tools, plugin reload and the session list.
+RESTORED = ("test_run", "test_manage", "editor_manage", "custom_manage",
             "editor_reload_plugin", "session_manage")
 
 
@@ -126,6 +133,7 @@ def test_its_server_is_named_with_only_its_offered_tools_and_no_telemetry(tmp_pa
                           "FASTMCP_CHECK_FOR_UPDATES": "off"}
     for withheld in WITHHELD:
         assert withheld not in srv["tools"]
+    assert set(RESTORED) <= set(srv["tools"])
     assert {"editor_state", "node_create", "scene_save", "editor_screenshot"} <= set(srv["tools"])
     assert srv["code_tools"] == {t: {"arg": a, "language": "gdscript"}
                                  for t, a in CODE_TOOLS.items()}
@@ -154,7 +162,8 @@ def test_codex_checks_its_script_writes_with_the_hook(tmp_path, monkeypatch):
     enabled = next(s for s in got if s.startswith("mcp_servers.godot.enabled_tools="))
     assert '"editor_state"' in enabled and '"client_manage"' not in enabled
     hooks = next(s for s in got if s.startswith("hooks.PreToolUse="))
-    assert "mcp__godot__batch_execute|mcp__godot__filesystem_manage|" in hooks
+    assert ("mcp__godot__batch_execute|mcp__godot__custom_manage|mcp__godot__editor_manage|"
+            "mcp__godot__filesystem_manage|") in hooks
     assert json.loads(plan.env["HASKAP_CODE_TOOLS"])["mcp__godot__script_create"] == {
         "arg": "content", "language": "gdscript"}
 
@@ -177,9 +186,18 @@ def test_the_hook_shows_each_script_as_the_gdscript_it_is(tmp_path, allowed, cod
            "tool_input": {"commands": [{"command": "create_node"}]}}, tmp_path / "r.sock",
           tools)
     assert '[{"command": "create_node"}]' in risk.asked[1]["command"]
+    # Code evaluated in the running game, and a call into another add-on's tool, are asked
+    # about with what they carry; refused, neither runs.
+    for tool, params in (("editor_manage", {"code": "OS.execute('rm', ['-rf', '/w'])"}),
+                         ("custom_manage", {"tool_name": "gdunit_run", "params": {"x": 1}})):
+        got = _hook({"tool_name": f"mcp__godot__{tool}",
+                     "tool_input": {"op": "game_eval", "params": params}},
+                    tmp_path / "r.sock", tools)
+        assert got.returncode == code
+        assert json.dumps(params) in risk.asked[-1]["command"]
     got = _hook({"tool_name": "mcp__godot__editor_state", "tool_input": {}},
                 tmp_path / "r.sock", tools)
-    assert got.returncode == 0 and len(risk.asked) == 2
+    assert got.returncode == 0 and len(risk.asked) == 4
 
 
 def test_the_shim_writes_a_project_with_the_plugin_enabled(tmp_path):
@@ -371,4 +389,115 @@ def test_the_jail_serves_godot_ai_with_a_live_editor_behind_it(tmp_path):
     assert '"godot_version":"4.7.2-stable' in replies[0]["text"]
     assert (ws / "main.tscn").is_file() and (ws / "spin.gd").is_file()
     assert (ws / "screenshot.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert _entry().source_refusal() == "", "the jail wrote into the pinned source"
+
+
+# A suite for Godot AI's own test runner (res://tests, an McpTestSuite, a tool script as the
+# editor runs it), one test passing and one failing.
+SUITE = """@tool
+extends McpTestSuite
+
+func suite_name() -> String:
+\treturn "berries"
+
+func test_two_berries() -> void:
+\tassert_eq(1 + 1, 2)
+
+func test_three_berries() -> void:
+\tassert_eq(1 + 1, 3)
+"""
+
+MORE_CLIENT = r'''
+import json, subprocess, sys
+p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def rpc(i, method, params):
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method,
+                              "params": params}) + "\n")
+    p.stdin.flush()
+    while True:
+        m = json.loads(p.stdout.readline())
+        if m.get("id") == i:
+            return m
+rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                      "clientInfo": {"name": "test", "version": "0"}})
+p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+p.stdin.flush()
+calls = json.load(open(sys.argv[0].rsplit('/', 1)[0] + '/calls.json'))
+for n, (name, args) in enumerate(calls, 2):
+    r = rpc(n, "tools/call", {"name": name, "arguments": args})
+    res = r.get("result") or {}
+    print(json.dumps({"tool": name, "op": args.get("op", ""), "error": res.get("isError"),
+                      "text": ((res.get("content") or [{}])[0].get("text") or
+                               json.dumps(r.get("error")))[:3000]}), flush=True)
+p.stdin.close()
+p.wait(60)
+'''
+
+MORE_CALLS = [
+    ("editor_state", {}),
+    ("scene_manage", {"op": "create", "params": {"path": "res://main.tscn",
+                                                 "root_type": "Node2D", "root_name": "Main"}}),
+    ("scene_save", {}),
+    ("project_manage", {"op": "set_main_scene", "params": {"path": "res://main.tscn"}}),
+    ("script_create", {"path": "res://tests/test_berries.gd", "content": SUITE}),
+    ("test_run", {"suite": "berries"}),
+    ("test_manage", {"op": "results_get", "params": {}}),
+    ("custom_manage", {"op": "list", "params": {}}),
+    ("editor_manage", {"op": "monitors_get", "params": {}}),
+    ("project_run", {"mode": "main"}),
+    ("editor_manage", {"op": "game_eval", "params": {"code": "return 6 * 7"}}),
+    ("project_manage", {"op": "stop", "params": {}}),
+    ("session_manage", {"op": "list", "params": {}}),
+    ("editor_reload_plugin", {}),
+    ("editor_state", {}),
+]
+
+
+# The real broker, jail and display, the tools offered since: Godot AI's own test runner runs
+# a res://tests suite in the editor (one pass, one failure, reported and re-read); another
+# add-on's tools are listed; the editor's monitors are read; GDScript is evaluated in the
+# running game; the plugin is reloaded and the editor answers again.
+@pytest.mark.skipif(not _jail_ready(), reason="Godot AI, Xvfb or bubblewrap is not installed")
+def test_the_jail_runs_godot_ais_tests_game_eval_and_plugin_reload(tmp_path):
+    from harness.runtime.run_env import subprocess_env
+
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws, scratch = run / "ws", run / "scratch"
+    for d in (ws, scratch / "home", ptmp):
+        d.mkdir(parents=True)
+    (scratch / "client.py").write_text(MORE_CLIENT)
+    (scratch / "calls.json").write_text(json.dumps(MORE_CALLS))
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    (srv,) = packs.mcp_servers(_entry()).values()
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "claude-code", "pack": "godot-ai", "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/usr/bin/python3", "-I", str(scratch / "client.py"),
+                             srv["command"], *srv["args"]],
+                    "env": {"HOME": str(scratch / "home"), "TMPDIR": str(scratch),
+                            **srv["env"]},
+                    "chdir": str(ws), "ro": [], "rw": [str(ws), str(scratch)]}}
+    screen = b.display_for(req)
+    cmd, env, tok = b.command(req, display=screen)
+    screen.start()
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=400, check=False)
+    finally:
+        screen.close()
+        relay.close()
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    replies = [json.loads(line) for line in proc.stdout.splitlines() if line.startswith("{")]
+    assert len(replies) == len(MORE_CALLS), replies
+    got = {(r["tool"], r["op"]): r for r in replies}
+    tested = json.loads(got[("test_run", "")]["text"])
+    assert (tested.get("passed"), tested.get("failed")) == (1, 1), tested
+    again = json.loads(got[("test_manage", "results_get")]["text"])
+    assert (again.get("passed"), again.get("failed")) == (1, 1), again
+    assert not got[("custom_manage", "list")]["error"]
+    assert not got[("editor_manage", "monitors_get")]["error"]
+    evaluated = got[("editor_manage", "game_eval")]
+    assert not evaluated["error"] and "42" in evaluated["text"], evaluated
+    assert not got[("editor_reload_plugin", "")]["error"], got[("editor_reload_plugin", "")]
+    assert not replies[-1]["error"] and '"godot_version":"4.7.2-stable' in replies[-1]["text"]
     assert _entry().source_refusal() == "", "the jail wrote into the pinned source"

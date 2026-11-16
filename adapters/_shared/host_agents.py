@@ -11,6 +11,8 @@
 #     the allow-list gate; nothing of the person's own settings, MCP servers or skills; web
 #     search and fetch off; and every shell command checked by Haskap's PreToolUse hook,
 #     whose risk socket the wrapper names whatever environment the orchestrator passes on;
+#     but none of the host's own sub-agents (without_subagents): the orchestrator is what runs
+#     agents, each held to its own turn limit or meter;
 #   * then the orchestrator's own arguments (its prompt, model, output format...), unchanged.
 #   The flags each host's adapter decides per run (its prompt, model, output file, turn
 #   limit, permission mode) are the orchestrator's to give and are left out.
@@ -70,6 +72,8 @@ _PER_RUN = {
                     {"--verbose"}),
     "codex": ({"-m", "-C", "-o"}, {"--json"}),
 }
+# Claude Code's tools for its own sub-agents (Agent; Task in older versions).
+AGENT_TOOLS = ("Agent", "Task")
 # Flags of each host's adapter that take a value (to walk its arguments in pairs).
 _VALUED = {
     "claude-code": {"-p", "--output-format", "--model", "--setting-sources", "--settings",
@@ -200,9 +204,12 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
         raise ValueError("rendered skills are offered to headless calls in the orchestrator's "
                          "jail")
     binary, flags = _controls(host, list(plan.argv))
+    # An orchestrator's agent has no sub-agents of its own: the orchestrator is the one that
+    # runs agents, each bounded by its own turn limit or meter.
+    flags, env = without_subagents(host, flags, plan.env)
     if hooks:
         flags = with_hooks(flags, hooks)
-    env = {k: v for k, v in plan.env.items() if k not in _PER_RUN_ENV}
+    env = {k: v for k, v in env.items() if k not in _PER_RUN_ENV}
     if rendered_skills:
         # The checked skills are its only skills: Claude Code's own bundled ones are off, and
         # its Skill tool is allowed so it can use them.
@@ -230,6 +237,58 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     rendered_skills=rendered_skills)
     write_wrapper(hosted)
     return hosted
+
+
+# Returns: (``flags``, ``env``) of host ``host``'s own launch with its own sub-agents off, as
+#   an orchestrator's agent runs it: Claude Code's Agent and Task tools refused (out of its
+#   allowed tools, into its refused ones), its built-in sub-agents off, its meter hooks on
+#   its requests (adapters/_shared/injail/meter_hook.py, for a run of the host itself) left
+#   out; Codex's multi-agent tools off (agents.enabled false), with its own bundled model
+#   catalogue (the run's, written for a run of the host itself, is left out).
+def without_subagents(host: str, flags: tuple[str, ...], env: dict) -> tuple[tuple[str, ...],
+                                                                             dict]:
+    out, env = list(flags), dict(env)
+    if host == "claude-code":
+        from adapters.claude_code_adapter import runner as cc
+
+        for flag, change in (("--allowedTools", lambda t: [x for x in t if x not in AGENT_TOOLS]),
+                             ("--disallowedTools", lambda t: [*t, *(x for x in AGENT_TOOLS
+                                                                    if x not in t)])):
+            if flag in out:
+                i = out.index(flag) + 1
+                out[i] = ",".join(change([x for x in out[i].split(",") if x]))
+        if "--settings" in out:
+            i = out.index("--settings") + 1
+            settings = json.loads(out[i])
+            own = settings.get("hooks") or {}
+            for event in list(own):
+                kept = [e for e in own[event] if not any(
+                    cc.METER_HOOK in str(h.get("command") or "") for h in e.get("hooks") or [])]
+                if kept:
+                    own[event] = kept
+                else:
+                    del own[event]
+            out[i] = json.dumps(settings)
+        env.pop("CLAUDE_CODE_SUBAGENT_MODEL", None)
+        env[cc.BUILTIN_AGENTS_OFF] = "1"
+    elif host == "codex":
+        kept: list[str] = []
+        i = 0
+        while i < len(out):
+            a, v = out[i], out[i + 1] if i + 1 < len(out) else ""
+            if a == "-c" and v.split("=", 1)[0] in ("agents.enabled", "features.multi_agent"):
+                kept += [a, v.split("=", 1)[0] + "=false"]
+            elif a == "-c" and v.split("=", 1)[0].startswith(("agents.", "model_catalog_json")):
+                pass
+            elif a == "-c":
+                kept += [a, v]
+            else:
+                kept.append(a)
+                i += 1
+                continue
+            i += 2
+        out = kept
+    return tuple(out), env
 
 
 # Returns: Claude Code's control flags ``flags`` with its Skill tool added to its

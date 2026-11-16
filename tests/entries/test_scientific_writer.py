@@ -37,7 +37,8 @@ def test_its_release_and_the_skills_it_offers():
                  "citation-management", "latex-posters", "clinical-reports",
                  "treatment-plans", "document-skills"):
         assert not (e.source_dir / "skills" / gone).exists(), gone
-    assert m.network.search == "none" and m.controls["search_cap"] == "blocked"
+    # Its host searches through Haskap (when the run allows it): it delivers the host's cap.
+    assert m.network.search == "none" and m.controls["search_cap"] == "run-limit"
     assert m.risk.tier == "R1" and m.pack.hosts[0] == "claude-code"
 
 
