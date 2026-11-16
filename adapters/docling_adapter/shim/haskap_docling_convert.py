@@ -1,9 +1,12 @@
 # adapters/docling_adapter/shim/haskap_docling_convert.py
 # Purpose: Converts every document in a folder with Docling (unmodified, its pinned
-#   installation) through its documented Python API (DocumentConverter): PDFs by its
-#   model-free native pipeline (NativePdfFormatOption: the text the PDF holds, read by
-#   docling-parse; no layout, table or OCR model), Word, PowerPoint, Excel, HTML, Markdown,
-#   CSV and AsciiDoc by its declarative backends (no model). Each document is written as
+#   installation) through its documented Python API (DocumentConverter): PDFs by its standard
+#   pipeline (PdfFormatOption) with its own layout model and TableFormer (accurate) from the
+#   pinned models folder (DOCLING_ARTIFACTS_PATH) on the CPU, and OCR of scanned pages and
+#   pictures of text by the command-line Tesseract (its TesseractCliOcrOptions, the language
+#   HASKAP_DOCLING_OCR_LANG); its enrichment models (code, formulas, picture classes and
+#   descriptions) are not used; Word, PowerPoint, Excel, HTML, Markdown, CSV and AsciiDoc by
+#   its declarative backends (no model). Each document is written as
 #   Markdown and as Docling's own JSON (DoclingDocument), images as placeholders, beside a
 #   summary of what was converted.
 # Used by: adapters/docling_adapter/runner.py (started in Docling's jail as
@@ -15,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -36,20 +40,31 @@ def documents_in(folder: Path) -> list[Path]:
                   key=lambda p: p.relative_to(folder).as_posix())
 
 
-# Returns: Docling's DocumentConverter for FORMATS, PDFs on its native pipeline with no
-#   page or picture images, nothing remote and no plugin from outside.
-def converter():
+# Returns: Docling's DocumentConverter for FORMATS, PDFs on its standard pipeline with its
+#   pinned layout and table models on the CPU and Tesseract OCR in ``lang`` ("deu+eng"), no
+#   page or picture images, no enrichment model, nothing remote and no plugin from outside.
+def converter(lang: str = "eng"):
+    from docling.datamodel.accelerator_options import AcceleratorOptions
     from docling.datamodel.base_models import InputFormat
-    from docling.datamodel.pipeline_options import NativePdfPipelineOptions
-    from docling.document_converter import DocumentConverter, NativePdfFormatOption
+    from docling.datamodel.pipeline_options import (
+        PdfPipelineOptions,
+        TesseractCliOcrOptions,
+    )
+    from docling.document_converter import DocumentConverter, PdfFormatOption
 
-    pdf = NativePdfPipelineOptions(enable_remote_services=False,
-                                   allow_external_plugins=False,
-                                   generate_page_images=False,
-                                   generate_picture_images=False)
+    pdf = PdfPipelineOptions(
+        artifacts_path=os.environ["DOCLING_ARTIFACTS_PATH"],
+        enable_remote_services=False, allow_external_plugins=False,
+        accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
+        do_ocr=True,
+        ocr_options=TesseractCliOcrOptions(lang=lang.split("+"), tesseract_cmd="tesseract",
+                                           path=os.environ.get("TESSDATA_PREFIX")),
+        do_table_structure=True, do_code_enrichment=False, do_formula_enrichment=False,
+        do_picture_classification=False, do_picture_description=False,
+        generate_page_images=False, generate_picture_images=False)
     return DocumentConverter(
         allowed_formats=[InputFormat(f) for f in FORMATS],
-        format_options={InputFormat.PDF: NativePdfFormatOption(pipeline_options=pdf)})
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=pdf)})
 
 
 # Converts each document under ``src`` into ``out``/documents/<its path>.md and .json and
@@ -61,7 +76,8 @@ def convert(src: Path, out: Path) -> int:
 
     found = documents_in(src)
     rows: list[dict] = []
-    conv = converter() if found else None
+    lang = os.environ.get("HASKAP_DOCLING_OCR_LANG") or "eng"
+    conv = converter(lang) if found else None
     for path in found:
         rel = path.relative_to(src).as_posix()
         row: dict = {"document": rel, "status": "failure", "outputs": [], "errors": []}
@@ -84,7 +100,8 @@ def convert(src: Path, out: Path) -> int:
         row["outputs"] = [p.relative_to(out).as_posix() for p in (md, js)]
     done = [r for r in rows if r["outputs"]]
     summary = {"converted": len(done), "documents": len(rows), "formats": list(FORMATS),
-               "pdf_pipeline": "native", "results": rows}
+               "pdf_pipeline": "standard (layout, tables, Tesseract OCR)", "ocr_language": lang,
+               "results": rows}
     (out / SUMMARY).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     if not done:
         return 3

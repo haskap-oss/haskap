@@ -456,6 +456,17 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
   * lxml, pandas and numpy: BSD-3-Clause.
   * pillow: MIT-CMU.
   * hatchling (build only): MIT.
+  * Its models' runtime: PyTorch 2.9.0 and torchvision 0.24.0 (BSD-3-Clause, the PyTorch
+    project's CPU-only builds), docling-ibm-models (MIT), transformers, accelerate,
+    huggingface_hub, tokenizers, safetensors and hf-xet (Apache-2.0), opencv-python-headless
+    (Apache-2.0; its bundled FFmpeg LGPL-2.1), SciPy (BSD-3-Clause), Rtree (MIT), and the
+    rest MIT, BSD or Apache-2.0, as `adapters/docling_adapter/requirements.lock` pins them.
+* Its models, downloaded unmodified from Hugging Face at install, not redistributed:
+  * docling-layout-heron (commit 8f39ad3c): Apache-2.0, IBM Research.
+  * TableFormer, accurate and fast, from docling-models v2.3.0 (commit fc0f2d45):
+    CDLA-Permissive-2.0, IBM Research.
+* Its OCR: Tesseract 5.5.0 and Leptonica 1.86 (Ubuntu's packages) and the tessdata_fast
+  language data, the same pins and licences as OCRmyPDF's below.
 
 **PDFMathTranslate (pdf2zh) v1.9.11**
 

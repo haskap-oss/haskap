@@ -1,15 +1,20 @@
 # adapters/docling_adapter/runner.py
 # Purpose: How Haskap starts Docling (unmodified, built from its pinned source into its
 #   pinned installation, driven through its documented Python API by
-#   shim/haskap_docling_convert.py) and reads how it ended. It calls no model and is given
-#   no grant token: PDFs go through its model-free native pipeline, every other format
-#   through its declarative backends; its model folder is an empty one in its scratch and
-#   the Hugging Face hub is offline, so nothing is ever downloaded.
+#   shim/haskap_docling_convert.py) and reads how it ended. It calls no hosted model and is
+#   given no grant token: PDFs go through its standard pipeline with its own small task
+#   models (layout, TableFormer) from its installation's pinned models folder (its documented
+#   DOCLING_ARTIFACTS_PATH) and the installation's command-line Tesseract for OCR (its
+#   program and libraries first on PATH and LD_LIBRARY_PATH, its language data the pinned
+#   tessdata_fast files), every other format through its declarative backends; the Hugging
+#   Face hub is offline, so nothing is ever downloaded. The OCR language is the task's
+#   ("language: deu"), else English.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from harness.entries.contract import LaunchPlan, Outcome
@@ -23,6 +28,26 @@ EXTENSIONS = frozenset({
     "qmd", "rmd", "csv", "adoc", "asciidoc", "asc"})
 # The shim's exit codes: 0 all converted, 2 some, 3 none.
 SOME, NONE = 2, 3
+
+
+# Returns: The folder of Tesseract's data in the installation ``inst``.
+def tessdata(inst: Path) -> Path:
+    return inst / "tesseract" / "usr" / "share" / "tesseract-ocr" / "5" / "tessdata"
+
+
+# Returns: The OCR language the task names ("language: deu" or "deu+eng"), else "eng"; only
+#   one the installation holds data for.
+# Errors: ValueError for one it does not hold.
+def language(ctx) -> str:
+    task = ctx.inputs.get("task")
+    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+    m = re.search(r"^\s*language:\s*([a-z_+]+)\s*$", text, re.MULTILINE)
+    lang = m.group(1) if m else "eng"
+    held = {p.stem for p in tessdata(ctx.install_dir).glob("*.traineddata")}
+    if any(part not in held for part in lang.split("+")):
+        raise ValueError(f"no OCR language data for {lang!r} is installed "
+                         f"(installed: {', '.join(sorted(held - {'osd'}))})")
+    return lang
 
 
 # Returns: The paths of the documents under ``folder`` it converts, relative, sorted.
@@ -61,21 +86,28 @@ class _Runner:
     # Errors: ValueError without documents it can read.
     def prepare(self, ctx):
         docs = documents_dir(ctx)
-        python = ctx.install_dir / "venv" / "bin" / "python"
-        models = ctx.scratch / "models"
+        lang = language(ctx)
+        inst = ctx.install_dir
+        python = inst / "venv" / "bin" / "python"
+        tess = inst / "tesseract"
+        libs = next((str(p.parent) for p in tess.glob("usr/lib/*/libtesseract.so*")), "")
         cache = ctx.scratch / "cache"
-        for d in (models, cache):
-            d.mkdir(parents=True, exist_ok=True)
+        cache.mkdir(parents=True, exist_ok=True)
         argv = (str(python), "-m", "haskap_docling_convert", "--documents", str(docs),
                 "--out", str(ctx.outputs_dir))
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
-            "TERM": "dumb", "NO_COLOR": "1", "PATH": "/usr/bin:/bin",
+            "TERM": "dumb", "NO_COLOR": "1",
+            # Its OCR engine: the pinned Tesseract first on PATH, its libraries and its
+            # language data the installation's.
+            "PATH": f"{tess / 'usr' / 'bin'}:/usr/bin:/bin", "LD_LIBRARY_PATH": libs,
+            "TESSDATA_PREFIX": str(tessdata(inst)), "OMP_THREAD_LIMIT": "1",
+            "HASKAP_DOCLING_OCR_LANG": lang,
             "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
             "PYTHONPATH": str(HERE / "shim"), "XDG_CACHE_HOME": str(cache),
-            # Its documented model folder, empty: a model it was asked for would fail to
-            # load, never be fetched.
-            "DOCLING_ARTIFACTS_PATH": str(models),
+            # Its documented model folder: its pinned layout and table models; any other
+            # model would fail to load, never be fetched.
+            "DOCLING_ARTIFACTS_PATH": str(inst / "models"),
             "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1",
         }
         from harness.entries import install

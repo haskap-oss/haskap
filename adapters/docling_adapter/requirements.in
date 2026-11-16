@@ -1,13 +1,18 @@
 # adapters/docling_adapter/requirements.in
-# Purpose: What Docling (docling-slim, v2.150.1) needs to read documents with no model:
-#   its base dependencies and its format-pdf (docling-parse, pypdfium2), format-office
-#   (Word, PowerPoint, Excel) and format-web (HTML, Markdown) extras, exactly as its pinned
-#   pyproject.toml declares them, at the versions its own uv.lock pins (constraints.txt);
-#   never its models-local extra (torch, its layout and table models) nor any OCR engine.
+# Purpose: What Docling (docling-slim, v2.150.1) needs to read documents: its base
+#   dependencies and its format-pdf (docling-parse, pypdfium2), format-office (Word,
+#   PowerPoint, Excel) and format-web (HTML, Markdown) extras, exactly as its pinned
+#   pyproject.toml declares them, at the versions its own uv.lock pins (constraints.txt); and
+#   its models-local extra (PyTorch on the CPU, its layout and table models' code), with
+#   pandas for its command-line Tesseract OCR, and convert-core (its standard pipeline's
+#   geometry). Never a GPU build nor another OCR engine.
 #   Compiled with:
 #   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
 #     --only-binary :all: --generate-hashes --no-header -c constraints.txt \
-#     requirements.in -o requirements.lock
+#     --exclude-newer 2026-11-01 --exclude-newer-package <each package constraints.txt
+#     pins>=2026-11-15 requirements.in -o requirements.lock
+#   so what models-local adds is at least two weeks older than the pin, and the rest is as
+#   the project's own lockfile pins it.
 # Used by: maintainers, when the pin moves. The source itself is built from oss/docling
 #   (source_use: package) with hatchling, its build backend, from this lockfile.
 #
@@ -38,3 +43,25 @@ python-pptx>=1.0.2,<2.0.0
 # format-web:
 beautifulsoup4>=4.12.3,<5.0.0
 marko>=2.1.2,<3.0.0
+#
+# models-local (its layout and table models, run on the CPU), exactly as its pyproject.toml
+# declares them; PyTorch and torchvision as the PyTorch project's own CPU-only builds, named
+# by their download address (no CUDA libraries):
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+# Its table model needs OpenCV (docling-ibm-models' own extra, the headless build).
+docling-ibm-models[opencv-python-headless]>=4.0.2,<5
+accelerate>=1.0.0,<2
+huggingface_hub>=0.23,<3
+defusedxml>=0.7.1,<0.8.0
+#
+# Its Tesseract OCR (the pinned command-line Tesseract) reads Tesseract's output with pandas,
+# feat-ocr-tesserocr's other dependency:
+pandas>=2.1.4,<4.0.0
+#
+# convert-core (the standard pipeline's page geometry: numpy, Pillow, Rtree, and SciPy for
+# finding the bitmap areas to OCR), as its pyproject.toml declares it:
+numpy>=1.24.0,<3.0.0
+pillow>=10.0.0,<14.0.0
+rtree>=1.3.0,<2.0.0
+scipy>=1.9.0,<2.0.0

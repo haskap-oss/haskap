@@ -29,7 +29,7 @@ These entries exist so far:
 | [Pynguin](https://github.com/se2p/pynguin) 0.48.0 | Write unit tests for my Python, without a model or with the run's model assisting its search: pytest files for each module, added under tests/pynguin/ | MIT | Yes |
 | [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) v0.24.1 | Check my Markdown against markdownlint's rules; can act as a check | MIT (Node run unmodified) | Yes (Linux x86-64) |
 | [Vale](https://github.com/vale-cli/vale) v3.27.0 | Check the writing in my docs: Vale's rules and the Microsoft style (or Google, write-good, proselint, Readability, alex); can act as a check | MIT (Microsoft style MIT) | Yes |
-| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc, the text of PDFs) and writes each as Markdown and structured JSON | MIT | Yes |
+| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc) and writes each as Markdown and structured JSON | MIT (its layout model Apache-2.0, TableFormer CDLA-Permissive-2.0, Tesseract Apache-2.0) | Yes |
 | [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 | Translates a PDF into another language, keeping its layout, formulas and figures | AGPL-3.0 (copyleft; run unmodified, source kept beside it) | Yes |
 | [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library | MPL-2.0 | Yes |
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
@@ -334,9 +334,16 @@ harness entries check              # every pinned source unchanged?
 harness entries install <entry>    # install one exactly as pinned
 ```
 
-**Docling runs with no model.** It reads PDFs for the text they hold, through its
-model-free native pipeline, with no layout, table or OCR model, so a scanned PDF gives
-nothing. Its other formats keep their headings, lists and tables.
+**Docling calls no hosted model.** It reads PDFs through its standard pipeline with its
+own small task models, pinned and run offline on the CPU: its layout model
+(docling-layout-heron, Apache-2.0) for reading order and regions, TableFormer (accurate;
+CDLA-Permissive-2.0) for tables, and the command-line Tesseract 5.5.0 for scanned pages and
+pictures of text. The models come from Hugging Face at the revisions Docling names, each
+file by its sha256; Tesseract and its language data are the pins OCRmyPDF uses. OCR is in
+English unless the task says `language: deu` (or `deu+eng`), one of the 17 installed. PyTorch
+is the CPU-only build. Its other formats keep their headings, lists and tables. Its
+enrichment models (code, formulas, picture classes and descriptions) and vision-language
+models are not installed.
 
 **PDFMathTranslate** translates the PDFs of a documents folder, else those in its
 workspace, into the language the task names ("into French", "to: fr"; from English unless

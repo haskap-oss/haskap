@@ -1199,6 +1199,13 @@ rule are listed in docs/entries.md ("Full functionality").
     PDF/A fails plainly. Tested in its jail (PDF/A-2b declared, output intent present).
   * **GuardDog's WHOIS: left out.** Port 43 to whichever server each domain's registry
     refers it to: a port and a host set the way out cannot name cleanly (docs/entries.md).
+  * **Docling's layout, table and OCR models** (the owner allows a tool's own small built-in
+    models): its standard PDF pipeline with docling-layout-heron and TableFormer (accurate and
+    fast) pinned from Hugging Face by revision and sha256, read from its installation
+    (DOCLING_ARTIFACTS_PATH) offline, PyTorch as the CPU-only build, and OCR by the
+    command-line Tesseract on OCRmyPDF's pins (`language:` from the task). Tested in its jail:
+    a ruled table recovered as a table, a scanned page read. No model is called, so no live
+    run. 1.9 GB installed.
   * **text-to-cad's MCP tools that run code: none exist.** Every tool its v0.11.10 server
     lists (ten: its viewer tabs and the viewer page's own) takes a model's name, a view or a
     page's request, never code; its model code runs only through `cad run`, already offered
@@ -1207,8 +1214,6 @@ rule are listed in docs/entries.md ("Full functionality").
 * **Out of scope (owner, 2026-11-15):** every gap that needs a third-party service account.
   It is listed in docs/entries.md, "Full functionality".
 * **Still to do, within the controls (a):**
-  * Docling's layout, table and OCR models, pinned and offline. The owner allowed a tool's own
-    small built-in models.
   * Coding agents (Claude Code, Codex, OpenCode): web search and fetch through Haskap's
     service. Sub-agents, once checked to run under the same hooks.
   * OpenHands: its browser tool through Haskap's browser relay. It needs func-timeout, which
