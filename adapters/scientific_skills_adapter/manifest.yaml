@@ -1,14 +1,82 @@
 # adapters/scientific_skills_adapter/manifest.yaml
-# Scientific Skills: K-Dense's scientific agent skills (a part of the repository: the
-# skills that work offline), run on a host agent.
+# Scientific Skills: K-Dense's scientific agent skills (a part of the repository: every skill
+# that needs no third-party account), run on a host agent.
 # A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
-# upstream/scientific-skills, are offered read-only to a host agent entry, which does the work under the
-# host's adapter and Haskap's controls. It installs nothing; its connections are its hosts'.
+# upstream/scientific-skills, are offered read-only to a host agent entry, which does the work
+# under the host's adapter and Haskap's controls.
 #
-# Imported in part (scripts/upstream_import.py --keep): the 7 skills offered and the licence,
-# 1.7 MB of a 291 MB repository. Not offered: its 100+ database and service skills (they
-# need the network, accounts or keys) and the skills whose tools need scientific Python
-# packages the sandbox does not have.
+# Imported in part (scripts/upstream_import.py --keep; re-imported at the same pin with the
+# owner's approval on 2026-11-15): 118 of its 177 skills and the licence, 114 of them offered.
+# Its skills' scripts run on one hash-locked scientific Python environment (requirements.in:
+# 451 wheels, PyTorch
+# on the CPU), first on its host's PATH; its LaTeX skills on the pinned TinyTeX (the same pins
+# as Scientific Writer's) with pdftoppm. Its public databases and services (UniProt, NCBI,
+# Ensembl, ChEMBL, PubChem, KEGG, Reactome, OpenAlex, CrossRef, arXiv, bioRxiv, the Materials
+# Project's public data, the 1000 Genomes, CELLxGENE and IDC open data, and some 80 more) are
+# far more hosts than a manifest names (network.hosts holds at most 32), so they are reached
+# through the public-web way out (network.web: public: public addresses on ports 80 and 443,
+# each connection checked, recorded and counted against the run's web limit); its hosts'
+# web search and page reading are Haskap's.
+# Not offered (63), each for its reason:
+# * tellurium: its libroadrunner needs libpython on the system's library path (kept, not offered).
+# * flowkit: its current flowio has no wheel (kept, not offered).
+# * etetoolkit: ete4's wheel lacks its compiled tree module (kept, not offered).
+# * opentrons-integration: opentrons needs a numpy older than the rest's (kept, not offered).
+# * hugging-science: Hugging Face models and a token.
+# * mageck: MAGeCK (conda only).
+# * matlab: MATLAB is proprietary.
+# * pacsomatic: Nextflow.
+# * nextflow: Nextflow (Java) and pipelines fetched at run time.
+# * research-lookup: OpenRouter and Parallel keys.
+# * pytdc: PyTDC has no wheel.
+# * qiime2-amplicon: QIIME 2 (conda only).
+# * autoskill: Screenpipe and model API keys.
+# * tiledbvcf: TileDB-VCF is not published on PyPI.
+# * benchling-integration: a Benchling account.
+# * dnanexus-integration: a DNAnexus account.
+# * genomic-intelligence: a GI API key.
+# * optimize-for-gpu: a GPU.
+# * ginkgo-cloud-lab: a Ginkgo cloud lab account.
+# * labarchive-integration: a LabArchives account.
+# * lamindb: a Lamin account.
+# * latchbio-integration: a Latch account.
+# * modal: a Modal account.
+# * paperclip: a Paperclip API key.
+# * paperzilla: a Paperzilla account.
+# * parallel-web: a Parallel API key.
+# * rowan: a Rowan API key.
+# * tamarind: a Tamarind Bio API key.
+# * pyzotero: a Zotero API key.
+# * timesfm-forecasting: a forecasting foundation model's weights.
+# * diffdock: a generative docking model's weights.
+# * fictiv: a logged-in Fictiv account.
+# * bgpt-paper-search: a paid BGPT connection.
+# * protocolsio-integration: a protocols.io token.
+# * alphagenome: an AlphaGenome API key.
+# * exa-search: an Exa API key.
+# * omero-integration: an OMERO server account.
+# * generate-image, infographics: an OpenRouter key.
+# * phylogenetics: ete3 has no wheel.
+# * datalad: git-annex.
+# * pufferlib: it needs a numpy with no wheel.
+# * pyhealth: its current release needs PyTorch below 2.8 (the environment's is 2.9.0).
+# * histolab: its current release needs a numpy with no wheel for Python 3.12.
+# * deeptools: its deeptoolsintervals has no wheel.
+# * scvi-tools: its docrep has no wheel.
+# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial).
+# * deepspot-m: its licence is PolyForm Noncommercial.
+# * scvelo: its loompy has no wheel.
+# * pathml: its spams has no wheel.
+# * torchdrug: its torch-scatter and torch-cluster have no wheels.
+# * 13c-metabolic-flux: mfapy is not published on PyPI.
+# * arbor, hypogenic, open-notebook, pi-agent: model API keys.
+# * transformers: models downloaded from Hugging Face.
+# * waypoint-bio: models from Hugging Face.
+# * esm: protein language models (an API key or large model weights).
+# * adaptyv: the Adaptyv Bio Foundry (an account).
+# * cellprofiler: the CellProfiler application.
+# * relion: the RELION application.
+# * vaex: vaex-core has no wheel for Python 3.12.
 schema: 1
 id: scientific-skills
 name: Scientific Skills
@@ -27,28 +95,231 @@ upstream:
 source:
   path: upstream/scientific-skills
 install:
-  method: none
+  # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256), unpacked rootless.
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
+      sha256: 50e68059058db770a28bcca44d5a323cb57fc10d470017c858404aafeaac9dd7
+      size: 151918900
+      unpack: tar.xz
+      to: tex
+      strip: 1
+  extra:
+    linux-x64:
+      # The poster and slide packages TinyTeX lacks, from TeX Live 2025's frozen final archive
+      # (each by sha256), into a TeX tree of its own (TEXMFHOME).
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/tikzposter.tar.xz
+        sha256: 279e1236324cf2093c82ecd3fae685f2ad2fb914713f582c75c98bb25d0fbae7
+        size: 11280
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/beamerposter.tar.xz
+        sha256: d1a478f9d6625b9f5886d1b914d00e4bc465cafb72a1e90a0269dcf9dce3a97a
+        size: 7468
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/pgfplots.tar.xz
+        sha256: a2ee56ad9544e0bea4de064a77381ae78dcb7b9931ee16203589c68bfc7b11ee
+        size: 531076
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/qrcode.tar.xz
+        sha256: e08376a81013459b1f5a604bd0a638c779741e412c696582c71ba25766a28dd7
+        size: 19632
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/sfmath.tar.xz
+        sha256: 5504834aa461b470af7456df293e976f37474fd6ddd77f3ad8c6d4b5d996f100
+        size: 4456
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/a0poster.tar.xz
+        sha256: 57d3720551d8e8028e4d7f7cd3398dd6437f663c789a4beb78202777e44e70a8
+        size: 3308
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/type1cm.tar.xz
+        sha256: d5524dc314b611761d634fef5c9daa47c2a27fc26f8bfe5b65c136c59aa54b4b
+        size: 2052
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/xurl.tar.xz
+        sha256: 6f5ab54b384710ed7a9c1f43cb6f4fbb8e7f8564a545ec16c565375ceb4dd95e
+        size: 1612
+        unpack: tar.xz
+        to: texmf-extra
+      # pdftoppm: Ubuntu 26.04's poppler-utils (by its archive's sha256), on the system's
+      # libpoppler156 of the same version.
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/p/poppler/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
+        sha256: 139e8b66d030d8ec9a558092ad9edeec7bd7102d3657075d44ebdc8da0f31d02
+        size: 231296
+        unpack: deb
+        to: poppler
+  program: tex/bin/x86_64-linux/pdftex
+  # Its scientific Python (requirements.in says what and why), every wheel by its hash.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
   skills:
-    - {name: scientific-writing, path: skills/scientific-writing, risk: R1}
-    - name: scientific-critical-thinking
-      path: skills/scientific-critical-thinking
-      risk: R0
-      note: >-
-        Its optional figures need an OpenRouter key and the network, which the sandbox does
-        not have.
-    - {name: scientific-brainstorming, path: skills/scientific-brainstorming, risk: R1}
+    - {name: aeon, path: skills/aeon, risk: R0}
+    - {name: analytical-method-validation, path: skills/analytical-method-validation, risk: R1}
+    - {name: anndata, path: skills/anndata, risk: R0}
+    - {name: arboreto, path: skills/arboreto, risk: R1}
+    - {name: astropy, path: skills/astropy, risk: R0}
+    - {name: bids, path: skills/bids, risk: R1}
+    - {name: biopython, path: skills/biopython, risk: R0}
+    - {name: bioservices, path: skills/bioservices, risk: R1}
+    - {name: bulk-rnaseq, path: skills/bulk-rnaseq, risk: R1}
+    - {name: cantera, path: skills/cantera, risk: R1}
+    - {name: cellxgene-census, path: skills/cellxgene-census, risk: R0}
+    - {name: cirq, path: skills/cirq, risk: R0}
+    - {name: citation-management, path: skills/citation-management, risk: R1}
+    - {name: clinical-decision-support, path: skills/clinical-decision-support, risk: R1}
+    - {name: clinical-reports, path: skills/clinical-reports, risk: R1}
+    - {name: cobrapy, path: skills/cobrapy, risk: R0}
+    - {name: consciousness-council, path: skills/consciousness-council, risk: R0}
+    - {name: dask, path: skills/dask, risk: R0}
+    - {name: database-lookup, path: skills/database-lookup, risk: R0}
+    - {name: datamol, path: skills/datamol, risk: R0}
+    - {name: deepchem, path: skills/deepchem, risk: R1}
+    - {name: depmap, path: skills/depmap, risk: R1}
+    - {name: dhdna-profiler, path: skills/dhdna-profiler, risk: R0}
+    - {name: experimental-design, path: skills/experimental-design, risk: R1}
+    - {name: exploratory-data-analysis, path: skills/exploratory-data-analysis, risk: R1}
+    - {name: flowio, path: skills/flowio, risk: R1}
+    - {name: fluidsim, path: skills/fluidsim, risk: R1}
+    - {name: folklore-variant-evidence, path: skills/folklore-variant-evidence, risk: R0}
+    - {name: geniml, path: skills/geniml, risk: R1}
+    - {name: genomic-coordinates, path: skills/genomic-coordinates, risk: R1}
+    - {name: geomaster, path: skills/geomaster, risk: R1}
+    - {name: geopandas, path: skills/geopandas, risk: R1}
+    - {name: get-available-resources, path: skills/get-available-resources, risk: R1}
+    - {name: gget, path: skills/gget, risk: R1}
+    - {name: glycoengineering, path: skills/glycoengineering, risk: R1}
+    - {name: gtars, path: skills/gtars, risk: R1}
     - {name: hypothesis-generation, path: skills/hypothesis-generation, risk: R1}
+    - {name: imaging-data-commons, path: skills/imaging-data-commons, risk: R1}
+    - {name: iso-standards-readiness, path: skills/iso-standards-readiness, risk: R1}
+    - {name: lab-hardware-cad, path: skills/lab-hardware-cad, risk: R1}
+    - {name: latex-posters, path: skills/latex-posters, risk: R1}
+    - {name: liteparse, path: skills/liteparse, risk: R1}
+    - {name: literature-review, path: skills/literature-review, risk: R1}
+    - {name: marine-carbonate-chemistry, path: skills/marine-carbonate-chemistry, risk: R1}
+    - {name: markdown-mermaid-writing, path: skills/markdown-mermaid-writing, risk: R0}
+    - {name: market-research-reports, path: skills/market-research-reports, risk: R1}
+    - {name: markitdown, path: skills/markitdown, risk: R1}
+    - {name: matchms, path: skills/matchms, risk: R1}
+    - {name: matplotlib, path: skills/matplotlib, risk: R1}
+    - {name: medchem, path: skills/medchem, risk: R1}
+    - {name: molecular-dynamics, path: skills/molecular-dynamics, risk: R0}
+    - {name: molfeat, path: skills/molfeat, risk: R0}
+    - {name: ncats-arax, path: skills/ncats-arax, risk: R1}
+    - {name: networkx, path: skills/networkx, risk: R0}
+    - {name: neurokit2, path: skills/neurokit2, risk: R1}
+    - {name: neuropixels-analysis, path: skills/neuropixels-analysis, risk: R1}
+    - {name: nmrglue, path: skills/nmrglue, risk: R1}
+    - {name: nwb-conversion, path: skills/nwb-conversion, risk: R1}
+    - {name: onekgpd, path: skills/onekgpd, risk: R1}
+    - {name: ontology-term-resolution, path: skills/ontology-term-resolution, risk: R1}
+    - {name: openpiv, path: skills/openpiv, risk: R1}
+    - {name: paper-lookup, path: skills/paper-lookup, risk: R1}
+    - {name: pathogen-variant-surveillance, path: skills/pathogen-variant-surveillance, risk: R1}
+    - {name: pathway-enrichment, path: skills/pathway-enrichment, risk: R1}
     - {name: peer-review, path: skills/peer-review, risk: R1}
+    - {name: pennylane, path: skills/pennylane, risk: R0}
+    - {name: pkpd-modeling, path: skills/pkpd-modeling, risk: R1}
+    - {name: polars, path: skills/polars, risk: R0}
+    - {name: polars-bio, path: skills/polars-bio, risk: R0}
+    - {name: pptx-posters, path: skills/pptx-posters, risk: R1}
+    - {name: primekg, path: skills/primekg, risk: R1}
+    - {name: primer-design, path: skills/primer-design, risk: R1}
+    - {name: pybamm, path: skills/pybamm, risk: R1}
+    - {name: pycalphad, path: skills/pycalphad, risk: R1}
+    - {name: pydeseq2, path: skills/pydeseq2, risk: R1}
+    - {name: pydicom, path: skills/pydicom, risk: R1}
+    - {name: pylabrobot, path: skills/pylabrobot, risk: R1}
+    - {name: pymatgen, path: skills/pymatgen, risk: R1}
+    - {name: pymc, path: skills/pymc, risk: R1}
+    - {name: pymoo, path: skills/pymoo, risk: R1}
+    - {name: pyopenms, path: skills/pyopenms, risk: R1}
+    - {name: pysam, path: skills/pysam, risk: R1}
+    - {name: pytorch-lightning, path: skills/pytorch-lightning, risk: R1}
+    - {name: qiskit, path: skills/qiskit, risk: R1}
+    - {name: qutip, path: skills/qutip, risk: R1}
+    - {name: rdkit, path: skills/rdkit, risk: R1}
+    - {name: relsa-severity-assessment, path: skills/relsa-severity-assessment, risk: R1}
+    - {name: research-grants, path: skills/research-grants, risk: R0}
+    - {name: scanpy, path: skills/scanpy, risk: R1}
     - {name: scholar-evaluation, path: skills/scholar-evaluation, risk: R1}
-    - name: exploratory-data-analysis
-      path: skills/exploratory-data-analysis
-      risk: R1
-      note: >-
-        Only its standard-library checkers run; its optional format libraries are not in the
-        sandbox.
+    - {name: scientific-brainstorming, path: skills/scientific-brainstorming, risk: R1}
+    - {name: scientific-critical-thinking, path: skills/scientific-critical-thinking, risk: R0}
+    - {name: scientific-schematics, path: skills/scientific-schematics, risk: R1}
+    - {name: scientific-slides, path: skills/scientific-slides, risk: R1}
+    - {name: scientific-visualization, path: skills/scientific-visualization, risk: R1}
+    - {name: scientific-writing, path: skills/scientific-writing, risk: R1}
+    - {name: scikit-bio, path: skills/scikit-bio, risk: R0}
+    - {name: scikit-learn, path: skills/scikit-learn, risk: R1}
+    - {name: scikit-survival, path: skills/scikit-survival, risk: R1}
+    - {name: seaborn, path: skills/seaborn, risk: R0}
+    - {name: shap, path: skills/shap, risk: R1}
+    - {name: simpy, path: skills/simpy, risk: R1}
+    - {name: stable-baselines3, path: skills/stable-baselines3, risk: R1}
+    - {name: statistical-analysis, path: skills/statistical-analysis, risk: R1}
+    - {name: statistical-power, path: skills/statistical-power, risk: R1}
+    - {name: statsmodels, path: skills/statsmodels, risk: R0}
+    - {name: sympy, path: skills/sympy, risk: R0}
+    - {name: torch-geometric, path: skills/torch-geometric, risk: R0}
+    - {name: treatment-plans, path: skills/treatment-plans, risk: R1}
+    - {name: umap-learn, path: skills/umap-learn, risk: R0}
+    - {name: uncertainty-and-units, path: skills/uncertainty-and-units, risk: R1}
+    - {name: usfiscaldata, path: skills/usfiscaldata, risk: R0}
+    - {name: venue-templates, path: skills/venue-templates, risk: R1}
+    - {name: zarr-python, path: skills/zarr-python, risk: R0}
+  # Its own programs on its host's PATH: TeX (with the helpers it starts itself, such as
+  # mktexpk drawing a font at a size) and pdftoppm.
+  tools:
+    pdftex: tex/bin/x86_64-linux/pdftex
+    pdflatex: tex/bin/x86_64-linux/pdflatex
+    xetex: tex/bin/x86_64-linux/xetex
+    xelatex: tex/bin/x86_64-linux/xelatex
+    luatex: tex/bin/x86_64-linux/luatex
+    luahbtex: tex/bin/x86_64-linux/luahbtex
+    lualatex: tex/bin/x86_64-linux/lualatex
+    latexmk: tex/bin/x86_64-linux/latexmk
+    bibtex: tex/bin/x86_64-linux/bibtex
+    biber: tex/bin/x86_64-linux/biber
+    makeindex: tex/bin/x86_64-linux/makeindex
+    texcount: tex/bin/x86_64-linux/texcount
+    dvipdfmx: tex/bin/x86_64-linux/dvipdfmx
+    dvips: tex/bin/x86_64-linux/dvips
+    extractbb: tex/bin/x86_64-linux/extractbb
+    epstopdf: tex/bin/x86_64-linux/epstopdf
+    kpsewhich: tex/bin/x86_64-linux/kpsewhich
+    kpseaccess: tex/bin/x86_64-linux/kpseaccess
+    kpsestat: tex/bin/x86_64-linux/kpsestat
+    kpsereadlink: tex/bin/x86_64-linux/kpsereadlink
+    mktexpk: tex/bin/x86_64-linux/mktexpk
+    mktextfm: tex/bin/x86_64-linux/mktextfm
+    mktexmf: tex/bin/x86_64-linux/mktexmf
+    mktexfmt: tex/bin/x86_64-linux/mktexfmt
+    mktexlsr: tex/bin/x86_64-linux/mktexlsr
+    mf: tex/bin/x86_64-linux/mf
+    mf-nowin: tex/bin/x86_64-linux/mf-nowin
+    gftopk: tex/bin/x86_64-linux/gftopk
+    luaotfload-tool: tex/bin/x86_64-linux/luaotfload-tool
+    pdftoppm: poppler/usr/bin/pdftoppm
+  python: venv
+  env:
+    TEXMFHOME: "{install}/texmf-extra"
+    TEXMFVAR: "~/.texlive2026/texmf-var"
+    TEXMFCONFIG: "~/.texlive2026/texmf-config"
+    # Its libraries' own switches: no telemetry, no update checks.
+    MPLBACKEND: Agg
+    DO_NOT_TRACK: "1"
 entry_points:
   - id: research
     summary: Writes, critiques or checks scientific work in the working copy, following the pack's skills.
@@ -62,13 +333,16 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # Its public databases and services, through the public-web way out (see above).
+  web: public
 sandbox:
   workspace: rw
 compute:
   local: true
   remote: true
   gpu: none
-  memory_mb: 2048
+  # Its scientific Python (single-cell, chemistry, machine learning on the CPU).
+  memory_mb: 8192
 # Delivered by its host's adapter, exactly as the host delivers them (checked by
 # tests/entries/test_skill_packs.py).
 controls:
@@ -82,12 +356,15 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Some skills run the standard-library Python checkers they bundle; each command is checked first.
+    - Its skills run the scripts they bundle on its scientific Python and TeX; each command is checked first.
+    - "Its public databases are read through the public-web way out (network.web: public): what it looks up is seen by those services, as when the skills are run by hand."
 tests:
-  offline: [tests/entries/test_skill_packs.py]
-  live: [claude_sub]
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_scientific_skills.py]
+  live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
 usage:
-  - {entry_point: research, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
-     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: research, model: claude-code/claude-haiku-5-5, requests: [5, 7], runs: 2,
+     measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check, RDKit on its Python and one PubChem lookup through the public web, 2026-11-15"}
+  - {entry_point: research, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: RDKit on its Python and one PubChem lookup through the public web (scripts/live_entry.py), 2026-11-15"}

@@ -428,8 +428,15 @@ class Broker:
         env.setdefault("PATH", "/usr/bin:/bin")
         if pack_m is not None and pack_m.pack is not None:
             # Its tools' own settings (manifest pack.env, checked to be none of Haskap's or a
-            # control's), never over one the host set.
+            # control's), never over one the host set; "{install}" in one is its read-only
+            # installation (a TeX tree of its own, TEXMFHOME).
+            inst = None
             for k, v in pack_m.pack.env.items():
+                if "{install}" in v:
+                    inst = inst or install.installed(pack_entry)
+                    if inst is None:
+                        raise Refused(f"{pack_m.name} is not installed as pinned")
+                    v = v.replace("{install}", str(inst.resolve()))
                 env.setdefault(k, v)
         if pack_m is not None and pack_m.pack is not None and pack_m.pack.libraries:
             # The libraries its tools' builds link against (manifest pack.libraries): their

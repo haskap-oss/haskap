@@ -429,13 +429,28 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
 
 * Marketing Skills: MIT, Copyright (c) 2025 Corey Haines. Its collector runs on Node.js
   24.21.0 (MIT), downloaded unmodified from nodejs.org at install.
-* scientific-agent-skills (part): MIT, Copyright (c) 2025 K-Dense Inc.
+* scientific-agent-skills (part: 118 skills kept, 114 offered): MIT, Copyright (c) 2025 K-Dense Inc.; some
+  skills name the licence of the tool they describe in their front matter (Apache-2.0, BSD,
+  GPL, CC-BY-4.0), all open. Its scientific Python environment's 451 wheels are pinned by hash
+  in `adapters/scientific_skills_adapter/requirements.lock`, each under its own open-source
+  licence (BSD, MIT, Apache-2.0, LGPL, GPL, MPL, CeCILL, ZPL and the PSF's; PyMuPDF 2.0 and
+  pymupdf4llm AGPL-3.0, with PyMuPDF's small built-in layout model; RDKit
+  BSD-3-Clause; PyTorch BSD-3-Clause as the CPU-only build); none ships with Haskap.
 * awesome-gamedev-agent-skills: Apache-2.0, Copyright 2026 Abhishek Barali and
   contributors. Its NOTICE is kept in `upstream/gamedev-skills/NOTICE`.
 * premortem-skill: MIT, Copyright (c) 2026 premortem-skill contributors.
 * frontend-slides: MIT, Copyright (c) 2025 Zara Zhang.
 * superpowers: MIT, Copyright (c) 2025 Jesse Vincent.
-* claude-scientific-writer v2.9.1 (part): MIT, Copyright (c) 2025 K-Dense Inc.
+* claude-scientific-writer v2.9.1 (part: 15 skills): MIT, Copyright (c) 2025 K-Dense Inc.;
+  its markitdown skill's LICENSE.txt is Microsoft's MIT. Its scripts' Python wheels are pinned
+  by hash in `adapters/scientific_writer_adapter/requirements.lock` (markitdown MIT, magika
+  Apache-2.0 with its small built-in file-type model, lifelines MIT, autograd-gamma MIT,
+  python-pptx MIT, pdf2image MIT, and the rest BSD, MIT or Apache-2.0).
+* **TinyTeX** v2026.11 (rstudio/tinytex-releases; TeX Live 2026 under its free licences,
+  mostly LPPL, GPL and public domain), and from TeX Live 2025's frozen archive tikzposter,
+  beamerposter, a0poster, type1cm, pgfplots, qrcode, sfmath and xurl (LPPL or GPL), for
+  Scientific Writer and Scientific Skills; downloaded unmodified at install.
+* **poppler-utils** 26.01 (GPL-2.0-or-later), Ubuntu's package, for their slide pictures.
 * knowledge-work-plugins (part: its legal and finance plugins), commit e91a1345: Apache-2.0,
   Anthropic, PBC. Kept unmodified in upstream/knowledge-work-legal and
   upstream/knowledge-work-finance; their connector settings are kept and never used.

@@ -1,0 +1,27 @@
+# adapters/scientific_writer_adapter/requirements.in
+# Purpose: The Python its skills' scripts import, as a hash-locked environment first on its
+#   host's PATH (pack.python), compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-01 \
+#     requirements.in -o requirements.lock
+#   Each the newest release on PyPI two weeks before it was pinned, within its bounds.
+#   Not installed: scholarly (citation-management's Google Scholar search, which scrapes a
+#   service against its terms) and openai (markitdown's AI conversion, which needs an
+#   OpenRouter key).
+# Used by: maintainers, when the pin moves.
+#
+# scientific-slides: its PDF-to-images and validation scripts.
+python-pptx
+pdf2image
+PyPDF2
+pillow
+# citation-management: its CrossRef, PubMed, arXiv and DOI lookups.
+requests
+# markitdown: Microsoft's converter, with the formats that need no service.
+markitdown[pdf,docx,pptx,xlsx,xls]
+# clinical-decision-support and treatment-plans: their statistics and figures.
+lifelines
+matplotlib
+numpy
+pandas
+scipy

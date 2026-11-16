@@ -709,6 +709,7 @@ class Pack(_Strict):
     # Settings its tools read from the environment (their own documented switches, such as
     #   telemetry off), set in its host's jail beside the host's own (harness.entries.broker):
     #   never one of Haskap's or a control's (_PACK_ENV_REFUSED), never over one the host set.
+    #   "{install}" in a value is the pack's read-only installation.
     env: dict[str, str] = Field(default_factory=dict)
     # Its own Python environment in its installation (install.method pip-venv: "venv"), for a
     #   pack whose scripts its host runs with `python3`: that environment's bin folder is put

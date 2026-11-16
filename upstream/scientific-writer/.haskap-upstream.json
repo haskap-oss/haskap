@@ -3,17 +3,24 @@
   "commit": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
   "tag": "v2.9.1",
   "licence": "MIT",
-  "imported": "2026-11-15",
-  "tree_sha256": "3a7d631f1d01b4e2e8b892366ac7b485fa8fc1d0ab80e2f47705b87aefbb1c88",
+  "imported": "2026-11-16",
+  "tree_sha256": "b662cd2e2eb7191c2af29adcb43d21b4e3d2c09344857968d744c2a8f9f06e3a",
   "paths": [
     "LICENSE",
+    "skills/citation-management",
+    "skills/clinical-decision-support",
+    "skills/clinical-reports",
     "skills/hypothesis-generation",
+    "skills/latex-posters",
     "skills/literature-review",
+    "skills/markitdown",
     "skills/peer-review",
     "skills/research-grants",
     "skills/scholar-evaluation",
     "skills/scientific-critical-thinking",
+    "skills/scientific-slides",
     "skills/scientific-writing",
+    "skills/treatment-plans",
     "skills/venue-templates"
   ]
 }

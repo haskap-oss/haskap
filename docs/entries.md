@@ -61,8 +61,8 @@ These entries exist so far:
 | [Excalidraw](https://github.com/excalidraw/cli) (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
 | [Marketing Skills](https://github.com/coreyhaines31/marketingskills) (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (51 skills, web research through Haskap) | MIT | Yes |
-| [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) (skill pack, offline part) | Scientific writing, critical thinking, hypotheses, peer review, data exploration | MIT | Yes |
-| [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, offline part) | Write a paper, a grant proposal or a literature review: full prose, IMRAD, reporting guidelines, venue formatting, hypotheses, critical and peer review (7 skills) | MIT | Yes |
+| [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) (skill pack, its account-free part) | 114 scientific skills: writing and review, public databases, and scientific Python (single-cell, chemistry, materials, astronomy, quantum, statistics, machine learning on the CPU) | MIT | Yes (Linux x86-64) |
+| [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (14 skills) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
 | [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | Yes |
 | [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | Yes |
 | [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in the Task Planner's group chat | MIT | Yes |
@@ -780,6 +780,33 @@ analytics, SEO data providers, Firecrawl) need an account and stay unavailable; 
 say how they work without them. image and video are not offered: making them needs a
 generation service's key.
 
+**Scientific Writer** offers 14 skills: its writing skills, and since its re-import at the
+same pin, LaTeX posters and slides on its pinned TinyTeX (TeX Live 2026, with tikzposter,
+beamerposter, a0poster, pgfplots, qrcode and the rest from TeX Live 2025's frozen archive, in
+a TeX tree of its own; fonts it draws go to its host's home), pdftoppm for slide pictures,
+citation lookups (CrossRef, DataCite, doi.org, PubMed, arXiv, its declared hosts), markitdown,
+and clinical decision support, reports and treatment plans. Its scripts' Python is a
+hash-locked environment first on its host's PATH. Not offered: research-lookup, generate-image,
+scientific-schematics and paper-2-web (keys), document-skills (a proprietary licence), and
+scholar-evaluation (no front matter; Scientific Skills offers its own).
+
+**Scientific Skills** offers 114 of its 177 skills: every one that needs no account and whose
+packages install from wheels. Their scripts run on one hash-locked scientific Python
+environment (451 wheels: RDKit, scanpy,
+Biopython, Astropy, pymatgen, Qiskit, PennyLane, QuTiP, PyMC, Cantera, OpenMM, pyOpenMS,
+PyTorch and PyTorch Geometric on the CPU, and the rest), its LaTeX skills on the
+same TinyTeX as Scientific Writer's. Its public databases and services (some 100 hosts:
+UniProt, NCBI, Ensembl, ChEMBL, PubChem, KEGG, Reactome, OpenAlex, arXiv, bioRxiv and the
+rest) are more than a manifest can name, so they are read through the public-web way out,
+each connection recorded and counted. Left out, each named in its manifest with its reason:
+30 that need an account or key, 5 that need a hosted or generative model's weights, 3 whose
+licence is not open source (what-if-oracle, deepspot-m, MATLAB), 8 that need a tool outside
+Python or a GPU (Nextflow for two, QIIME 2, MAGeCK, RELION, CellProfiler, git-annex), and 17 whose
+packages cannot be installed from wheels or conflict with the rest (mfapy, PyTDC, scvelo,
+scvi-tools, histolab, pathml, ete3, vaex, deeptools, TileDB-VCF, pufferlib, torchdrug,
+pyhealth, flowkit, ete4's etetoolkit, opentrons, and Tellurium, whose library needs
+libpython on the system's library path).
+
 **Blender MCP's Poly Haven library.** Its tools `search_assets` and `import_asset` with
 `source: "polyhaven"` find and import Poly Haven's free CC0 HDRIs, PBR textures and models.
 The add-on's own Poly Haven setting is turned on at startup, and it reaches only
@@ -1233,9 +1260,11 @@ These are the only features that stay out, because restoring them would break a 
     and so Legal's signature-request and meeting-briefing.
   * Marketing Skills' image and video skills (generation services), its skills' optional
     connectors (ads platforms, analytics, SEO data providers, Firecrawl), and Scientific
-    Skills' service skills.
+    Skills' 30 skills that need an account or key (each named with its reason in its
+    manifest), with its Materials Project, IBM Quantum and Google Scholar clients.
   * claude-seo's Google, DataForSEO, Moz, Bing, maps and image-generation skills.
-  * Scientific Writer's Perplexity research and OpenRouter pictures.
+  * Scientific Writer's Perplexity research, OpenRouter pictures and AI conversion, and its
+    Google Scholar search (a scraper of a service against its terms).
   * Excalidraw+, browser-use's own search, promptfoo sharing.
   * VideoLingo's cloud dubbing voices.
 * **Outside what the way out can carry cleanly:**

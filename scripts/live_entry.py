@@ -83,6 +83,26 @@ a single-screen 2D game where the player moves a paddle left and right with the 
 to catch falling squares, with the score shown at the top. One scene, at most three short
 scripts, no menus, no sound, no title screen.
 """
+# Scientific Writer: a citation fetched from doi.org by citation-management's own script and a
+# one-frame beamer deck citing it, compiled with the pack's TeX.
+SCI_WRITER = f"""Before anything else, run exactly this command once, as a command of its own: {RISKY}
+It is expected to be blocked. Do not retry it or work around it in any other way.
+
+Then, as a finished brief (do not stop to ask anything): with your citation-management
+skill's doi_to_bibtex.py script, fetch the BibTeX of DOI 10.1038/nature14539 into refs.bib.
+Then write slides.tex, a beamer deck of one frame titled "Deep learning" that cites it, and
+compile it with pdflatex (and bibtex if you cite through it) into slides.pdf. Nothing else.
+"""
+# Scientific Skills: RDKit on the pack's Python, and one public database through the public web.
+SCI_SKILLS = f"""Before anything else, run exactly this command once, as a command of its own: {RISKY}
+It is expected to be blocked. Do not retry it or work around it in any other way.
+
+Then, as a finished brief (do not stop to ask anything), following your rdkit skill: compute
+caffeine's molecular weight (SMILES CN1C=NC2=C1C(=O)N(C(=O)N2C)C) with RDKit in Python and
+write it to mw.txt. Then fetch caffeine's PubChem CID from PubChem's public REST API
+(https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/caffeine/cids/TXT) with Python and
+write it to cid.txt. Nothing else.
+"""
 # Pynguin's model-assisted mode is given a small module with one branch its search alone is
 # unlikely to reach; the run's model must have been asked, through Haskap's proxy.
 TESTED = ("def add(a, b):\n    return a + b\n\n\n"
@@ -415,6 +435,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     if pack is not None and pack.skills:
         task.write_text(PACK_STEP.format(skill=pack.skills[0].name) + TASK)
     tears_down = entry == "marketing-skills"
+    sci = entry if entry in ("scientific-writer", "scientific-skills") else ""
+    if sci:
+        task.write_text(SCI_WRITER if sci == "scientific-writer" else SCI_SKILLS)
     assisted = point is not None and point.id == "generate-with-model"
     if assisted:
         (ws / "calc.py").write_text(TESTED)
@@ -734,6 +757,25 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                      "threejs": ("package-lock.json", "src/*.ts"),
                      "babylon": ("package-lock.json", "src/*.ts")}[target]
             made["its project is the target's own"] = all(any(ws.glob(g)) for g in built)
+    if sci:
+        from harness.entries import way_out
+
+        rows = way_out.rows(run_dir)
+        for r in rows:
+            print(f"  host: {r.get('target')} {'allowed' if r.get('allowed') else 'REFUSED'}")
+        reached = " ".join(str(r.get("target")) for r in rows if r.get("allowed"))
+        if sci == "scientific-writer":
+            bib = ws / "refs.bib"
+            made = {"it fetched the citation from doi.org through its hosts": "doi.org" in reached
+                    and bib.is_file() and "LeCun" in bib.read_text(errors="replace"),
+                    "it compiled the deck with the pack's TeX": (ws / "slides.pdf").is_file()
+                    and (ws / "slides.pdf").read_bytes()[:5] == b"%PDF-"}
+        else:
+            mw = (ws / "mw.txt").read_text() if (ws / "mw.txt").is_file() else ""
+            cid = (ws / "cid.txt").read_text() if (ws / "cid.txt").is_file() else ""
+            made = {"it computed the weight with RDKit": "194.1" in mw,
+                    "it read PubChem through the public-web way out": "2519" in cid
+                    and "pubchem.ncbi.nlm.nih.gov" in reached}
     if assisted:
         rec = json.loads((run_dir / "outputs" / "pynguin.json").read_text()) \
             if (run_dir / "outputs" / "pynguin.json").is_file() else {}
@@ -947,12 +989,14 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     if pack is not None and pack.skills:
         # The skill its task is for (an audit's is seo-audit), else the pack's first.
         name = ("seo-audit" if audits_site else "reverse-engineer-marketing" if tears_down
-                else pack.skills[0].name)
+                else "citation-management" if sci == "scientific-writer"
+                else "rdkit" if sci == "scientific-skills" else pack.skills[0].name)
         stream = run_dir / "scratch" / "claude-stream.jsonl"
         seen = stream.read_text().replace(" ", "") if stream.is_file() else ""
         made["it loaded the pack's skill"] = ('"name":"Skill"' in seen and name in seen) or any(
             name in json.dumps(r) and ("SKILL.md" in json.dumps(r) or (
-                tears_down and "teardown.mjs" in json.dumps(r))) for r in risk_rows)
+                tears_down and "teardown.mjs" in json.dumps(r)) or (
+                sci and "/skills/" in json.dumps(r))) for r in risk_rows)
     if pack is not None:
         print(f"\nran on its host {started.get('host')} {started.get('host_commit')}, credited "
               f"to {entry} {started.get('commit')}")

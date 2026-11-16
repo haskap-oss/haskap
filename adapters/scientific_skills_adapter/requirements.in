@@ -1,0 +1,137 @@
+# adapters/scientific_skills_adapter/requirements.in
+# Purpose: The scientific Python its skills' scripts and instructions use, as one hash-locked
+#   environment first on its host's PATH (pack.python), compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-01 \
+#     requirements.in -o requirements.lock
+#   Each the newest release on PyPI two weeks before it was pinned, within its bounds; wheels
+#   only (nothing is built). PyTorch and torchvision are the PyTorch project's own CPU-only
+#   builds, by their download address. Left out because they cannot be installed from wheels
+#   (and so the skills that need them, the manifest says which): mfapy, PyTDC, scvelo's
+#   loompy, scvi-tools' docrep, pathml's spams, ete3, vaex-core, deeptoolsintervals,
+#   TileDB-VCF, pufferlib's numpy, torchdrug's torch-scatter, flowkit's current flowio, and
+#   ete4 (its 4.0.0 wheel lacks its compiled tree module); histolab's, pyhealth's and
+#   opentrons' current releases conflict with the rest (numpy 2, PyTorch 2.9); and tellurium,
+#   whose libroadrunner loads libpython3.12 by the system's library path, which the pinned
+#   interpreter's is not (and a pack never sets LD_LIBRARY_PATH).
+# Used by: maintainers, when the pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+numpy
+scipy
+pandas
+matplotlib
+seaborn
+statsmodels
+scikit-learn
+sympy
+networkx
+polars
+pyarrow
+dask[dataframe,distributed]
+zarr
+h5py
+tifffile
+pillow
+requests
+pyyaml
+lxml
+biopython
+bioservices
+pysam
+pyBigWig
+anndata>=0.11
+scanpy>=1.11
+harmonypy
+pydeseq2
+gseapy
+gprofiler-official
+mygene
+pytximport
+cobra
+arboreto
+scikit-bio
+primer3-py
+matchms
+pyopenms
+nmrglue
+flowio
+neurokit2
+pydicom
+gget
+rdkit
+datamol
+medchem
+molfeat
+deepchem
+astropy
+pymatgen
+cantera
+pybamm
+pycalphad
+qiskit
+qiskit-aer
+cirq-core
+pennylane
+qutip
+torch-geometric
+lightning
+stable-baselines3
+gymnasium
+shap
+umap-learn
+hdbscan
+scikit-survival
+imbalanced-learn
+pymoo
+optuna
+aeon
+stumpy
+pymc
+arviz
+simpy
+pint
+uncertainties
+PyCO2SYS
+pydoe>=1.5
+geopandas
+pyogrio
+pyproj
+shapely
+rasterio
+xarray
+rioxarray
+openpiv
+pylabrobot
+python-pptx
+markitdown[pdf,docx,pptx,xlsx,xls]
+build123d>=0.13
+mrcfile
+starfile
+pybids
+nibabel
+cellxgene-census
+idc-index
+fluidsim
+polars-bio
+pynwb
+neuroconv>=0.6
+nwbinspector
+spikeinterface>=0.102
+probeinterface
+openmm
+mdtraj
+liteparse
+geniml>=0.7
+gtars
+MDAnalysis
+dnaerys
+fluidfft
+pyfftw
+# A numba release, not its 0.63 pre-release.
+numba<0.63
+# scientific-slides and latex-posters: PDF pages and slides.
+pymupdf
+pypdf
+PyPDF2
+pdf2image

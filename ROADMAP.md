@@ -1206,6 +1206,17 @@ rule are listed in docs/entries.md ("Full functionality").
     command-line Tesseract on OCRmyPDF's pins (`language:` from the task). Tested in its jail:
     a ruled table recovered as a table, a scanned page read. No model is called, so no live
     run. 1.9 GB installed.
+  * **Scientific Writer and Scientific Skills, re-imported at the same pins (the owner's
+    approval):** Writer 7 to 14 skills (LaTeX posters and slides on a pinned TinyTeX with
+    the TeX Live packages it lacks, pdftoppm, citation lookups on CrossRef, DataCite,
+    doi.org, PubMed and arXiv as declared hosts, markitdown, clinical writing); Skills 7 to
+    114 (every account-free skill whose packages install from wheels) on a 451-wheel
+    hash-locked scientific Python with PyTorch
+    on the CPU, its ~100 public databases through the public-web way out. A pack's
+    `pack.env` may now name its installation (`{install}`). Tested in their jails. Live:
+    Writer, a citation from doi.org in a
+    compiled beamer deck, 8 requests on the Claude plan and 7 on the ChatGPT plan; Skills,
+    RDKit and a PubChem lookup, 7 and 4.
   * **text-to-cad's MCP tools that run code: none exist.** Every tool its v0.11.10 server
     lists (ten: its viewer tabs and the viewer page's own) takes a model's name, a view or a
     page's request, never code; its model code runs only through `cad run`, already offered
@@ -1218,10 +1229,6 @@ rule are listed in docs/entries.md ("Full functionality").
     service. Sub-agents, once checked to run under the same hooks.
   * OpenHands: its browser tool through Haskap's browser relay. It needs func-timeout, which
     is published only as a source package, so it needs a pinned source build.
-  * Scientific Writer's LaTeX posters and slides (pinned Tectonic, python-pptx), markitdown,
-    citation lookups (CrossRef, PubMed hosts) and scholar-evaluation.
-  * Scientific Skills' public-database skills (declared hosts) and its scientific-Python
-    skills (a pinned environment).
   * Vale's code-comment grammars.
   * Game Dev Skills' Godot and Bevy skills.
   * superpowers' sub-agent skills.

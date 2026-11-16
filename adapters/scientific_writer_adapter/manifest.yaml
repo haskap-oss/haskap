@@ -7,14 +7,27 @@
 # under the host's adapter and Haskap's controls. It installs nothing; its connections are its
 # hosts'.
 #
-# Imported in part (scripts/upstream_import.py --keep): 8 skill folders and the licence,
-# 1.2 MB of a 27 MB repository. Offered: 7 of them. scholar-evaluation is kept but not
-# offered: its SKILL.md has no front matter naming it, so a host could not be told when to use
-# it. Not imported: the skills that need a key or the network (research-lookup through
-# Perplexity, generate-image and scientific-schematics through OpenRouter,
-# citation-management, markitdown, paper-2-web), those that need LaTeX or python-pptx
-# (latex-posters, scientific-slides), the medical ones (clinical-decision-support,
-# clinical-reports, treatment-plans) and its document-skills folder.
+# Imported in part (scripts/upstream_import.py --keep, re-imported at the same pin with the
+# owner's approval on 2026-11-15): 15 skill folders and the licence. Offered: 14 of them, every
+# skill that needs no third-party account. scholar-evaluation is kept but not offered: its
+# SKILL.md has no front matter naming it, so a host could not be told when to use it
+# (Scientific Skills offers its own). Not imported: research-lookup (Perplexity through
+# OpenRouter), generate-image and scientific-schematics (OpenRouter), paper-2-web (hosted
+# models through keys), and document-skills (Anthropic's proprietary licence: not open source).
+#
+# What its skills need, all pinned in its installation:
+# * TeX: TinyTeX v2026.11 (TeX Live 2026: pdflatex, xelatex, lualatex, latexmk, bibtex,
+#   biber; its own published sha256), with the poster and slide packages it lacks from TeX
+#   Live 2025's frozen final archive (tikzposter, beamerposter, a0poster, type1cm, pgfplots,
+#   qrcode, sfmath, xurl; each by sha256), in a TeX tree of its own (texmf-extra,
+#   TEXMFHOME). baposter is not in TeX Live, so latex-posters' baposter template does not
+#   compile here; its other templates are examples with errors of their own upstream.
+# * pdftoppm (Ubuntu 26.04's poppler-utils, on the system's libpoppler) for slide pictures.
+# * Its scripts' Python (requirements.in says which), first on its host's PATH.
+# * Its citation lookups reach only CrossRef, DataCite, doi.org, PubMed's E-utilities and
+#   arXiv (network.hosts). citation-management's Google Scholar search (scholarly, scraping a
+#   service against its terms) and markitdown's AI conversion (an OpenRouter key) are not
+#   installed.
 schema: 1
 id: scientific-writer
 name: Scientific Writer
@@ -34,7 +47,72 @@ upstream:
 source:
   path: upstream/scientific-writer
 install:
-  method: none
+  # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256), unpacked rootless.
+  method: release
+  release:
+    linux-x64:
+      url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
+      sha256: 50e68059058db770a28bcca44d5a323cb57fc10d470017c858404aafeaac9dd7
+      size: 151918900
+      unpack: tar.xz
+      to: tex
+      strip: 1
+  extra:
+    linux-x64:
+      # The poster and slide packages TinyTeX lacks, from TeX Live 2025's frozen final archive
+      # (each by sha256), into a TeX tree of its own (TEXMFHOME).
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/tikzposter.tar.xz
+        sha256: 279e1236324cf2093c82ecd3fae685f2ad2fb914713f582c75c98bb25d0fbae7
+        size: 11280
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/beamerposter.tar.xz
+        sha256: d1a478f9d6625b9f5886d1b914d00e4bc465cafb72a1e90a0269dcf9dce3a97a
+        size: 7468
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/pgfplots.tar.xz
+        sha256: a2ee56ad9544e0bea4de064a77381ae78dcb7b9931ee16203589c68bfc7b11ee
+        size: 531076
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/qrcode.tar.xz
+        sha256: e08376a81013459b1f5a604bd0a638c779741e412c696582c71ba25766a28dd7
+        size: 19632
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/sfmath.tar.xz
+        sha256: 5504834aa461b470af7456df293e976f37474fd6ddd77f3ad8c6d4b5d996f100
+        size: 4456
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/a0poster.tar.xz
+        sha256: 57d3720551d8e8028e4d7f7cd3398dd6437f663c789a4beb78202777e44e70a8
+        size: 3308
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/type1cm.tar.xz
+        sha256: d5524dc314b611761d634fef5c9daa47c2a27fc26f8bfe5b65c136c59aa54b4b
+        size: 2052
+        unpack: tar.xz
+        to: texmf-extra
+      - url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/xurl.tar.xz
+        sha256: 6f5ab54b384710ed7a9c1f43cb6f4fbb8e7f8564a545ec16c565375ceb4dd95e
+        size: 1612
+        unpack: tar.xz
+        to: texmf-extra
+      # pdftoppm: Ubuntu 26.04's poppler-utils (by its archive's sha256), on the system's
+      # libpoppler156 of the same version.
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/p/poppler/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
+        sha256: 139e8b66d030d8ec9a558092ad9edeec7bd7102d3657075d44ebdc8da0f31d02
+        size: 231296
+        unpack: deb
+        to: poppler
+  program: tex/bin/x86_64-linux/pdftex
+  # Its scripts' Python (requirements.in says what and why), every wheel by its hash.
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -43,22 +121,73 @@ pack:
       path: skills/scientific-writing
       risk: R0
       note: >-
-        It asks for research-lookup to find sources, which is not offered: it writes from the
-        sources in the working copy and the task.
+        It asks for research-lookup to find sources, which is not offered: it finds them with
+        its host's web search and page reading (Haskap's) and the sources given.
     - {name: research-grants, path: skills/research-grants, risk: R0}
-    - name: literature-review
-      path: skills/literature-review
-      risk: R1
-      note: >-
-        Its database search and citation lookups need the network, which the sandbox does not
-        have: a review is written from the sources given.
-    - name: venue-templates
-      path: skills/venue-templates
-      risk: R1
-      note: Its standard-library template scripts run; compiling LaTeX does not (no TeX here).
+    - {name: literature-review, path: skills/literature-review, risk: R1}
+    - {name: venue-templates, path: skills/venue-templates, risk: R1}
     - {name: peer-review, path: skills/peer-review, risk: R0}
     - {name: scientific-critical-thinking, path: skills/scientific-critical-thinking, risk: R0}
     - {name: hypothesis-generation, path: skills/hypothesis-generation, risk: R0}
+    # Re-imported at the same pin (2026-11-15): posters and slides on the pinned TeX, its
+    # citation lookups on their public APIs, document conversion, and its clinical writing.
+    - {name: latex-posters, path: skills/latex-posters, risk: R1}
+    - {name: scientific-slides, path: skills/scientific-slides, risk: R1}
+    - name: citation-management
+      path: skills/citation-management
+      risk: R1
+      note: >-
+        Its Google Scholar search (scholarly) is not installed; its arXiv metadata lookup asks
+        arXiv over plain HTTP, which the way out does not carry.
+    - name: markitdown
+      path: skills/markitdown
+      risk: R1
+      note: Its AI-assisted conversion (convert_with_ai.py) needs an OpenRouter key.
+    - {name: clinical-decision-support, path: skills/clinical-decision-support, risk: R1}
+    - {name: clinical-reports, path: skills/clinical-reports, risk: R1}
+    - {name: treatment-plans, path: skills/treatment-plans, risk: R1}
+  # Its own programs on its host's PATH: TeX (with the helpers it starts itself, such as
+  # mktexpk drawing a font at a size) and pdftoppm.
+  tools:
+    pdftex: tex/bin/x86_64-linux/pdftex
+    pdflatex: tex/bin/x86_64-linux/pdflatex
+    xetex: tex/bin/x86_64-linux/xetex
+    xelatex: tex/bin/x86_64-linux/xelatex
+    luatex: tex/bin/x86_64-linux/luatex
+    luahbtex: tex/bin/x86_64-linux/luahbtex
+    lualatex: tex/bin/x86_64-linux/lualatex
+    latexmk: tex/bin/x86_64-linux/latexmk
+    bibtex: tex/bin/x86_64-linux/bibtex
+    biber: tex/bin/x86_64-linux/biber
+    makeindex: tex/bin/x86_64-linux/makeindex
+    texcount: tex/bin/x86_64-linux/texcount
+    dvipdfmx: tex/bin/x86_64-linux/dvipdfmx
+    dvips: tex/bin/x86_64-linux/dvips
+    extractbb: tex/bin/x86_64-linux/extractbb
+    epstopdf: tex/bin/x86_64-linux/epstopdf
+    kpsewhich: tex/bin/x86_64-linux/kpsewhich
+    kpseaccess: tex/bin/x86_64-linux/kpseaccess
+    kpsestat: tex/bin/x86_64-linux/kpsestat
+    kpsereadlink: tex/bin/x86_64-linux/kpsereadlink
+    mktexpk: tex/bin/x86_64-linux/mktexpk
+    mktextfm: tex/bin/x86_64-linux/mktextfm
+    mktexmf: tex/bin/x86_64-linux/mktexmf
+    mktexfmt: tex/bin/x86_64-linux/mktexfmt
+    mktexlsr: tex/bin/x86_64-linux/mktexlsr
+    mf: tex/bin/x86_64-linux/mf
+    mf-nowin: tex/bin/x86_64-linux/mf-nowin
+    gftopk: tex/bin/x86_64-linux/gftopk
+    luaotfload-tool: tex/bin/x86_64-linux/luaotfload-tool
+    pdftoppm: poppler/usr/bin/pdftoppm
+  # Its scripts' Python, first on its host's PATH.
+  python: venv
+  env:
+    # Its own TeX tree beside TinyTeX's (the packages added above), searched on disk.
+    TEXMFHOME: "{install}/texmf-extra"
+    # What TeX makes as it runs (fonts drawn at a size, its caches) goes to its host's own
+    # home, never the read-only installation.
+    TEXMFVAR: "~/.texlive2026/texmf-var"
+    TEXMFCONFIG: "~/.texlive2026/texmf-config"
 entry_points:
   - id: write
     summary: Writes or revises a paper, a grant proposal or a literature review in the working copy, following the pack's skills.
@@ -72,6 +201,10 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # citation-management's lookups: CrossRef, DataCite and doi.org (a DOI's metadata), PubMed's
+  # E-utilities, arXiv.
+  hosts: [doi.org, api.crossref.org, data.crossref.org, api.datacite.org, data.datacite.org,
+          eutils.ncbi.nlm.nih.gov, export.arxiv.org, arxiv.org]
 sandbox:
   workspace: rw
 compute:
@@ -92,14 +225,15 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Two skills run the standard-library Python scripts they bundle; each command is checked first.
+    - Its skills run the scripts they bundle and TeX; each command is checked first.
+    - "Its citation lookups reach only CrossRef, DataCite, doi.org, PubMed and arXiv (network.hosts): the references looked up are seen by those services."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_scientific_writer.py]
   live: [claude_sub, chatgpt_sub]
 # Model requests measured in Haskap's own tests and live checks, for estimates before you
 # have runs of your own (harness.host.estimate).
 usage:
-  - {entry_point: write, model: claude-code/claude-haiku-5-5, requests: [4, 4], runs: 2,
-     measured: "Claude Code's own count of its turns: 2 host runs (load the writing skill, write an 80-word abstract), 2026-11-15"}
-  - {entry_point: write, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
-     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: write, model: claude-code/claude-haiku-5-5, requests: [4, 8], runs: 3,
+     measured: "Claude Code's own count of its turns: 2 host runs (load the writing skill, write an 80-word abstract), 2026-11-15; and 1 live check, a citation from doi.org in a beamer deck compiled with its TeX (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: write, model: chatgpt/gpt-6-luna, requests: [4, 7], runs: 2,
+     measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15; and 1 live check, a citation from doi.org in a beamer deck compiled with its TeX, 2026-11-15"}
