@@ -9,8 +9,9 @@ name: TradingAgents
 summary: >-
   Analyse a stock or market with a team of analyst agents: market, sentiment, news and
   fundamentals analysts report, bull and bear researchers debate, and a trader, a risk team
-  and a portfolio manager rate it (Buy, Overweight, Hold, Underweight or Sell). Research
-  only, not financial advice; it places no orders.
+  and a portfolio manager rate it (Buy, Overweight, Hold, Underweight or Sell). It places
+  no orders: it has no broker or exchange connection. Research and testing, not financial
+  advice. Haskap never places trades; you place any trade yourself.
 outcome: Analyse a stock or market with a team of analyst agents
 kind: own-client
 upstream:

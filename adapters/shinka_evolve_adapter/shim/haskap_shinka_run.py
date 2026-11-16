@@ -7,7 +7,9 @@
 #   recommendations, one proposal and one evaluation at a time, its own price table only
 #   (SHINKA_PRICING_MODE=offline), and its own spending cap (evo.max_api_costs) beside
 #   Haskap's. Then writes its best program into the working copy (evolved.<ext>), its best
-#   score and metrics (OUT/best.json) and a short report (OUT/report.md).
+#   score and metrics (OUT/best.json) and a short report (OUT/report.md). With
+#   --eval-python, the person's evaluator runs on that Python (another entry's pinned one:
+#   ShinkaEvolve's own job.python_executable option).
 # Used by: adapters/shinka_evolve_adapter/runner.py (run inside the entry's jail with the
 #   installation's Python: python -I haskap_shinka_run.py ...).
 #
@@ -37,6 +39,9 @@ def initial_of(folder: Path) -> Path | None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--python", required=True)
+    # The Python the person's evaluator runs on (another entry's pinned one), when not
+    # ShinkaEvolve's own.
+    ap.add_argument("--eval-python", default="")
     ap.add_argument("--source", required=True)
     ap.add_argument("--task-text", required=True, type=Path)
     ap.add_argument("--task-dir", required=True, type=Path)
@@ -60,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
             "evo.task_sys_msg": args.task_text.read_text(encoding="utf-8").strip(),
             "evo.max_api_costs": f"{args.max_cost:g}",
             "evo.init_program_path": initial.name if initial else "initial.py"}
+    if args.eval_python:
+        sets["job.python_executable"] = args.eval_python
     cmd = [args.python, "-m", "shinka.cli.run", "--task-dir", str(task_dir),
            "--results_dir", str(results), "--num_generations", str(args.generations),
            "--max-evaluation-jobs", "1", "--max-proposal-jobs", "1",
@@ -67,7 +74,10 @@ def main(argv: list[str] | None = None) -> int:
     env = {**os.environ, "PYTHONPATH": args.source, "SHINKA_PRICING_MODE": "offline"}
     with open(work / "shinka.log", "wb") as log:
         try:
-            ran = subprocess.run(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log,
+            # Started in (its copy of) the task folder, so the evaluator it runs there reads
+            # its files (its data) relative to where it runs, as Haskap's measure runs it from
+            # a copy of the result.
+            ran = subprocess.run(cmd, cwd=task_dir, env=env, stdin=subprocess.DEVNULL, stdout=log,
                                  stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
             code = ran.returncode
         except subprocess.TimeoutExpired:

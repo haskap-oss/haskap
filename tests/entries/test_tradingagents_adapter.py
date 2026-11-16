@@ -227,6 +227,9 @@ def test_it_has_no_way_to_place_an_order():
                         "robin-stocks", "python-binance"}
     shim = (ADAPTER / "shim" / "haskap_ta_analyse.py").read_text()
     assert '"orders_placed": 0' in shim and "propagate(" in shim
+    # Its page says so, in the words every trading entry's page uses.
+    assert ("Research and testing, not financial advice. Haskap never places trades; you "
+            "place any trade yourself.") in " ".join(e.manifest.summary.split())
 
 
 def test_its_snapshot_is_the_pinned_one():

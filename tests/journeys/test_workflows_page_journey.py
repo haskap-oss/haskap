@@ -74,10 +74,10 @@ def _old_names(value, path: str = "") -> list[str]:
         for i, v in enumerate(value):
             out += _old_names(v, f"{path}[{i}]")
     elif isinstance(value, str):
-        # Upstream names a catalog entry's text quotes (LEAN's sample algorithm, spec-kit's own
-        # templates) are not Haskap's old name for a workflow.
+        # Upstream names a catalog entry's text quotes (spec-kit's own templates) are not
+        # Haskap's old name for a workflow.
         workflow_words = re.sub(r"LaTeX template|local template|unavailable template"
-                                r"|BasicTemplateDailyAlgorithm|spec-kit's templates", "", value,
+                                r"|spec-kit's templates", "", value,
                                 flags=re.IGNORECASE)
         if OLD.search(workflow_words):
             out.append(f"{path}: {value[:80]!r}")

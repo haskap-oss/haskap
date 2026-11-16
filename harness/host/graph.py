@@ -963,8 +963,16 @@ def _remeasure(run: HostRun, node, visit: int, results: dict) -> dict:
         claim = m.claim if isinstance(m.claim, int | float) else m.claim.model_dump()
         out["claimed"] = rm.claimed(claim, named, str(r.get("detail") or ""))
         script = rm.evaluator(run.repo, run.base, m.evaluator, m.sha256)
+        python = None
+        if m.python:
+            from harness.entries import evaluators
+
+            try:
+                python = evaluators.installation(m.python)[1]
+            except ValueError as exc:
+                raise rm.MeasureError(str(exc)) from None
         ran = rm.run(ws, run.host_dir / "measure" / f"{node.id}-{visit}", m.evaluator,
-                     script, m.command, timeout=m.timeout_s)
+                     script, m.command, timeout=m.timeout_s, python=python)
         out.update(measured=ran["measured"], output=ran["output"])
         ok, diff = rm.within(ran["measured"], out["claimed"], float(m.tolerance), m.relative)
         out["difference"] = diff

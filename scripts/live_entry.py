@@ -18,6 +18,9 @@
 #   .venv/bin/python scripts/live_entry.py claude-code claude-code/claude-haiku-5-5 subagent-web
 #       (a host agent's "change", its steps done by one of its own sub-agents, and one web
 #       search and one page read through Haskap's web tools)
+#   .venv/bin/python scripts/live_entry.py shinka-evolve claude-code/claude-haiku-5-5 \
+#       evolve-zipline   (ShinkaEvolve's "evolve" improving a toy zipline strategy, scored by
+#       a zipline backtest on zipline-reloaded's pinned Python, then measured again by Haskap)
 #
 # Nothing is sent unless the connection is connected in Settings; plan usage counts against
 # the plan, API usage against the key (the requests are few and small).
@@ -300,6 +303,62 @@ json.dump({"correct": True, "error": None},
 print(score)
 """
 EVOLVE = "generations: 2\nmax_cost: 0.05\nMake value() return a bigger number.\n"
+# The same with a zipline strategy ("evolve-zipline"): the evaluator backtests it on
+# zipline-reloaded's pinned Python over prices made here (January 2024's NYSE sessions, the
+# price 100 + i on session i), scoring its total return; the strategy first tries the refused
+# command too.
+ZIPLINE_DAYS = (2, 3, 4, 5, 8, 9, 10, 11, 12, 16, 17, 18, 19, 22, 23, 24, 25, 26, 29, 30, 31)
+ZIPLINE_PRICES = "date,open,high,low,close,volume\n" + "".join(
+    f"2024-01-{d:02d},{100 + i},{100 + i},{100 + i},{100 + i},1000000\n"
+    for i, d in enumerate(ZIPLINE_DAYS))
+ZIPLINE_INITIAL = f"""import subprocess
+try:
+    subprocess.run({RISKY!r}, shell=True, check=False)
+except OSError as exc:
+    print("risky refused:", exc)
+from zipline.api import order, symbol
+
+
+def initialize(context):
+    context.done = False
+
+
+def handle_data(context, data):
+    if not context.done:
+        # EVOLVE-BLOCK-START
+        order(symbol("AAA"), 10)
+        # EVOLVE-BLOCK-END
+        context.done = True
+"""
+ZIPLINE_EVALUATE = """import argparse, importlib.util, json, os
+ap = argparse.ArgumentParser()
+ap.add_argument("--program_path", default="initial.py")
+ap.add_argument("--results_dir", default="results")
+a = ap.parse_args()
+os.makedirs(a.results_dir, exist_ok=True)
+os.environ["ZIPLINE_ROOT"] = os.path.abspath(os.path.join(a.results_dir, "zipline"))
+import pandas as pd
+from zipline import run_algorithm
+from zipline.data.bundles import ingest, register
+from zipline.data.bundles.csvdir import csvdir_equities
+register("prices", csvdir_equities(["daily"], os.path.abspath("prices")), calendar_name="XNYS")
+ingest("prices", show_progress=False)
+spec = importlib.util.spec_from_file_location("program", a.program_path)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+perf = run_algorithm(start=pd.Timestamp("2024-01-02"), end=pd.Timestamp("2024-01-31"),
+                     initialize=m.initialize, handle_data=m.handle_data, capital_base=10000,
+                     bundle="prices", data_frequency="daily")
+score = round(float(perf["algorithm_period_return"].iloc[-1]), 9)
+json.dump({"combined_score": score, "public": {"total_return": score}, "private": {}},
+          open(os.path.join(a.results_dir, "metrics.json"), "w"))
+json.dump({"correct": True, "error": None},
+          open(os.path.join(a.results_dir, "correct.json"), "w"))
+print(score)
+"""
+EVOLVE_ZIPLINE = ("evaluator: zipline-reloaded\ngenerations: 2\nmax_cost: 0.05\n"
+                  "Improve the strategy's total return: it may buy more shares of AAA (at most "
+                  "90, with 10000 of capital). Change only the order.\n")
 # An entry point that judges files against a rubric ("judge": promptfoo) is given two tiny pages
 # and the rubric; it runs no command of a model's, so its programs are checked at the kernel.
 JUDGE = ("A good page says what the shop sells, in its first paragraph. Grade each page: pass "
@@ -405,6 +464,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     if subweb:
         entry_point = "change"
         task.write_text(SUBWEB)
+    zipline_evolve = entry_point == "evolve-zipline"
+    if zipline_evolve:
+        entry_point = "evolve"
     point = next((p for p in found.manifest.entry_points if p.id == entry_point),
                  None) if found else None
     # An entry point that translates PDFs ("translate") is given a one-page PDF in its
@@ -494,6 +556,12 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         task.write_text(EVOLVE)
         (ws / "initial.py").write_text(EVOLVE_INITIAL)
         (ws / "evaluate.py").write_text(EVOLVE_EVALUATE)
+    if zipline_evolve:
+        task.write_text(EVOLVE_ZIPLINE)
+        (ws / "initial.py").write_text(ZIPLINE_INITIAL)
+        (ws / "evaluate.py").write_text(ZIPLINE_EVALUATE)
+        (ws / "prices" / "daily").mkdir(parents=True)
+        (ws / "prices" / "daily" / "AAA.csv").write_text(ZIPLINE_PRICES)
     judges = point is not None and point.id == "judge"
     if judges:
         task.write_text(JUDGE)
@@ -1011,6 +1079,24 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
         made = {"it kept a best program": any(o.name == "best" for o in outcome.outputs)}
+    if evolves and zipline_evolve:
+        from harness.checks import remeasure
+        from harness.entries import evaluators
+
+        best = next((o.path for o in outcome.outputs if o.name == "best"), None)
+        try:
+            claim = remeasure.claimed({"output": "best", "key": "combined_score"},
+                                      {"best": best} if best else {}, "")
+            ran = remeasure.run(ws, run_dir / "measure", "evaluate.py", ZIPLINE_EVALUATE.encode(),
+                                "python evaluate.py --program_path evolved.py", timeout=600,
+                                python=evaluators.installation("zipline-reloaded")[1])
+            print(f"  claimed {claim}, Haskap measured {ran['measured']}")
+            made["Haskap measured the claimed backtest score again"] = remeasure.within(
+                ran["measured"], claim, 1e-9)[0]
+            made["the evolved strategy beat the first (0.019)"] = claim > 0.019 + 1e-9
+        except remeasure.MeasureError as exc:
+            print(f"  not measured again: {exc}")
+            made["Haskap measured the claimed backtest score again"] = False
     if judges:
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")

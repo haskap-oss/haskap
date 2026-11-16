@@ -596,16 +596,26 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
 * **TradingAgents** (https://github.com/TauricResearch/TradingAgents), v0.7.1, commit
   c4544913a14e. Apache License 2.0, © Tauric Research and contributors. A copy is in
   upstream/tradingagents.
-* **QuantConnect LEAN** (https://github.com/QuantConnect/Lean), commit 530072ee159c. Apache
-  License 2.0, © QuantConnect Corporation. Selected files are in upstream/lean.
-  * Its NuGet packages 2.5.18257 and their dependencies are downloaded at install, not
-    redistributed. They come under various licences, among them MIT, and LGPL-2.1 for
-    Accord.NET.
-  * Its sample equity data is AlgoSeek's and QuantQuote's (all rights reserved). It is
-    downloaded from the upstream repository at install, not redistributed.
 * **SEC EDGAR company facts** (data.sec.gov, www.sec.gov): US Government works in the
   public domain, in adapters/tradingagents_adapter/snapshot.
-* **Microsoft .NET runtime** 10.0.15: MIT, downloaded at install.
+* **zipline-reloaded** 3.2.1 (https://github.com/stefan-jansen/zipline-reloaded, commit
+  f131a72e2705). Apache License 2.0, © Quantopian Inc., Stefan Jansen and the zipline
+  contributors (its AUTHORS file). Its source and licence are kept unmodified in
+  upstream/zipline-reloaded; it runs as the project's own 3.2.1 wheel, downloaded from PyPI
+  at install by its sha256, not redistributed.
+  * Its dependencies, as wheels pinned by hash in
+    `adapters/zipline_reloaded_adapter/requirements.lock` (70), downloaded at install:
+    empyrical-reloaded 0.7.1 (Apache-2.0), exchange-calendars 4.13.2 (Apache-2.0),
+    bcolz-zipline 1.13.0, NumPy, pandas, SciPy, statsmodels, PyTables, h5py, Bottleneck,
+    numexpr, NetworkX, patsy, Click, toolz (BSD), SQLAlchemy, Alembic, lru-dict, iso3166,
+    pyluach, korean-lunar-calendar (MIT), intervaltree, requests, tzdata (Apache-2.0),
+    iso4217 (public domain), matplotlib (its PSF-style licence) and the rest MIT, BSD or
+    Apache-2.0; certifi is MPL-2.0.
+  * The package itself carries two small data files of its own, as its source and every
+    wheel do: `zipline/resources/market_data/SPY_benchmark.csv` (SPY daily returns,
+    1993 to 2018) and `treasury_curves.csv` (US Treasury yield curves, 1990 to 2017).
+    Haskap never reads them: a backtest's benchmark is one of your own symbols, or none.
+  * No market data comes with the entry or is downloaded: the person gives their own.
 
 ## Catalog entries: orchestrators
 

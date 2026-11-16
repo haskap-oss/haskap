@@ -20,6 +20,7 @@ entries:
   - docling
   - pdf-math-translate
   - tradingagents
+  - zipline-reloaded
   - godogen
   - kokoro-onnx
   - d2
@@ -27,7 +28,6 @@ entries:
   - moneyprinter-turbo
   - bernstein
   - blender-mcp
-  - lean
   - playwright-test
   - ralph-orchestrator
   - godot-ai

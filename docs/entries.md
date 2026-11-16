@@ -35,8 +35,8 @@ These entries exist so far:
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64; built for Ubuntu 26.04) |
 | [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for Claude Code, Codex or OpenCode | MIT | Yes |
-| [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (not financial advice; places no orders) | Apache-2.0 | Yes |
-| [QuantConnect LEAN](https://github.com/QuantConnect/Lean) 18257 | Backtests a sample trading strategy on sample market data (a simulation; no orders) | Apache-2.0 (sample data: AlgoSeek, all rights reserved, fetched from upstream at install) | Yes (sample data downloaded from LEAN's own repository at install, never redistributed) |
+| [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (research and testing, not financial advice; places no orders) | Apache-2.0 | Yes |
+| [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded) 3.2.1 | Backtest my trading strategy on my price data: your zipline algorithm on your daily CSV files, offline, with its return, Sharpe and Sortino ratios, drawdown, every trade and a chart; its score can be a check's measure (research and testing, not financial advice; places no orders) | Apache-2.0 (its dependencies BSD, MIT, Apache-2.0 and PSF) | Yes |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
@@ -266,8 +266,8 @@ Not given on a machine yet: a container root and a container engine (no listed e
 either), and Claude Code's own Claude-plan sign-in, which never leaves this computer (see the
 exceptions above). Tested against this computer as the machine
 (`tests/entries/test_remote_entry.py`, `tests/entries/test_remote_entries.py`, which runs the
-real gitleaks, opengrep, lychee, D2, Graphviz, Mermaid, Docling, Spec Kit, LEAN, axe-core and
-Lighthouse CI there).
+real gitleaks, opengrep, lychee, D2, Graphviz, Mermaid, Docling, Spec Kit, zipline-reloaded,
+axe-core and Lighthouse CI there).
 
 ## Research entries and web search
 
@@ -595,14 +595,18 @@ checked before it runs.
   writes no report (an upstream bug in v0.2.2).
 * **The task:** may start with `steps:`, `drafts:` and `timeout:` lines.
 
-**Trading entries never trade.**
+**Trading entries never trade.** Each one's page says: "Research and testing, not financial
+advice. Haskap never places trades; you place any trade yourself."
 
 * **TradingAgents** has no broker connection.
   * In live mode it reaches only data hosts (Yahoo Finance, SEC EDGAR, StockTwits, Reddit,
     Polymarket), through Haskap's allow-list.
   * In offline mode it reads a pinned SEC EDGAR snapshot, which is public domain, plus
     your own daily price file if you give one. Nothing else is available to it there.
-* **LEAN** only backtests, with no network and no brokerage account.
+* **zipline-reloaded** only backtests your own strategy on your own price data, with no
+  network, no broker and no account. No market data comes with it or is downloaded: the
+  quandl bundle, which needs an account, is not offered, and its Yahoo Finance and
+  pandas-datareader downloaders are not installed.
 
 **Pinned data.** An entry's weights, models and fonts are part of its pin (`install.data`:
 URL at a pinned revision, size, sha256). They are fetched and checked when it is
@@ -956,6 +960,14 @@ diagram, a 3D model, a game build) gets Haskap's general checks:
   result claims, within the `tolerance` you give: `{"of": "aide", "evaluator": "eval.py",
   "sha256": "…", "command": "python eval.py", "claim": {"pattern": "scored ([0-9.]+)"},
   "tolerance": 0.001}`.
+* **A backtest as the measure.** `"python": "zipline-reloaded"` runs the measure's command on
+  zipline-reloaded's pinned Python, so your evaluator can import zipline and score a
+  strategy by its backtest (its return or Sharpe ratio, on your price data in the folder it
+  runs from). ShinkaEvolve does the same when its task's first lines say
+  `evaluator: zipline-reloaded`: "improve this strategy" is evolved against your evaluator
+  in ShinkaEvolve's jail, with zipline's installation read-only there, and the score it
+  claims (`{"output": "best", "key": "combined_score"}`) is measured again by Haskap with
+  the same evaluator on the same Python.
 
 **Entries as checks.** An entry point whose manifest declares `check: {findings: <output>}`
 (gitleaks, Opengrep, OSV-Scanner and lychee today) can run as a check:
@@ -1247,7 +1259,9 @@ These are the only features that stay out, because restoring them would break a 
   * Game Dev Skills' Unity, Unreal, Roblox and Defold skills, and Steam publishing
     (Steamworks).
 * **Real-world actions nobody can confirm one by one:**
-  * live trading in LEAN or TradingAgents (an algorithm placing orders).
+  * live trading (an algorithm placing orders). Haskap is for research, backtests and
+    recommendations; you place any trade yourself. Live trading would need a broker
+    account, and an algorithm's orders cannot be confirmed one by one.
 * **Services used against their terms:**
   * ppt-master's Edge read-aloud narration (an unofficial use of Microsoft's service);
   * its browser-impersonating page fetcher (curl_cffi).
@@ -1349,10 +1363,8 @@ that. It is built locally and is not published yet.
   * Permanent registries (PyPI, npm, crates.io, NuGet) are listed but not copied.
   * Anything whose terms forbid redistribution is recorded with the reason, in the manifest
     and in its entry's tag message, and nothing of it is copied. Today that is Claude
-    Code, Chrome Headless Shell (Google's Chrome for Testing build), Google Chrome, and
-    LEAN's AlgoSeek/QuantQuote sample data.
-  * Undecided items are held, with nothing copied. Today that is LEAN's git history, which
-    carries that same data.
+    Code, Chrome Headless Shell (Google's Chrome for Testing build) and Google Chrome.
+  * Undecided items are held, with nothing copied. None is held today.
   * A copyleft item records where its corresponding source is. Where upstream publishes the
     source at a fixed address, it is mirrored beside the binary: Ubuntu source packages
     through their `.dsc`, and Blender's source archive.

@@ -77,9 +77,6 @@ GOOGLE_CFT = ("Google's own build of Chrome (Chrome for Testing), offered for do
               "Google's terms, which grant no right to redistribute the build; its "
               "LICENSE.headless_shell lists only the open-source parts inside it. Haskap's "
               "notices already say it is downloaded at install, not redistributed")
-LEAN_DATA = ("AlgoSeek's and QuantQuote's market data, all rights reserved "
-             "(THIRD_PARTY_NOTICES.md): downloaded from QuantConnect's repository at install, "
-             "never redistributed")
 
 # One licence decision: the URL pattern it covers, the licence, what is done ("mirror",
 # "registry", "refused" or "held"), why (for one not mirrored), and where its corresponding
@@ -107,9 +104,6 @@ LICENCE_RULES: tuple[Rule, ...] = (
     Rule(r"^https://dl\.google\.com/", "Google Chrome Terms of Service", "refused",
          ("Google Chrome: not pinned (Google serves only its current build) and under "
           "Google's terms, which grant no right to redistribute it")),
-    Rule(r"^https://raw\.githubusercontent\.com/QuantConnect/Lean/[0-9a-f]{40}/Data/equity/",
-         "all rights reserved", "refused", LEAN_DATA),
-    Rule(r"^https://raw\.githubusercontent\.com/QuantConnect/Lean/", "Apache-2.0"),
     Rule(r"^https://nodejs\.org/dist/", "MIT"),
     Rule(r"^https://github\.com/BurntSushi/ripgrep/", "Unlicense OR MIT"),
     Rule(r"^https://github\.com/dolthub/dolt/", "Apache-2.0"),
@@ -188,11 +182,7 @@ _LAUNCHPAD_DEB = re.compile(
     r"(?P<ver>[^_/]+)_[^_/]+\.deb$")
 
 # Pins of upstream code held for the owner's decision: nothing is copied for them.
-PIN_HOLDS = {
-    "lean": "QuantConnect's repository is Apache-2.0, but its history carries AlgoSeek's and "
-            "QuantQuote's market data (Data/equity), which Haskap's notices treat as all "
-            "rights reserved; mirroring the whole history would redistribute it",
-}
+PIN_HOLDS: dict[str, str] = {}
 
 
 # One pinned upstream commit of an entry.

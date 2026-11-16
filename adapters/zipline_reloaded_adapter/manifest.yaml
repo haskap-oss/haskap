@@ -1,0 +1,107 @@
+# adapters/zipline_reloaded_adapter/manifest.yaml
+# zipline-reloaded: the Pythonic, event-driven backtester (Quantopian's zipline, maintained
+# by Stefan Jansen), run for one thing: backtesting the person's own strategy on their own
+# daily price data (CSV files, through zipline's own csvdir bundle). It calls no model, has
+# no network, needs no account and is given no broker: it simulates, and never places a
+# trade. Research and testing, not financial advice; the person places any trade
+# themselves. No data is bundled or downloaded: the quandl bundle (an account's) is not
+# offered.
+schema: 1
+id: zipline-reloaded
+name: zipline-reloaded
+summary: >-
+  Backtests your trading strategy (a zipline algorithm: initialize and handle_data) on your
+  own daily price data (one CSV per symbol), offline, and reports its performance: total and
+  annual return, volatility, Sharpe and Sortino ratios, maximum drawdown and every trade, as
+  data, with a chart of the portfolio's value and drawdown. Research and testing, not
+  financial advice. Haskap never places trades; you place any trade yourself.
+outcome: Backtest my trading strategy on my price data
+kind: own-client
+upstream:
+  repo: https://github.com/stefan-jansen/zipline-reloaded
+  # Tag 3.2.1 (released 2026-10-25), the commit its release workflow built the 3.2.1 wheels
+  # on PyPI from.
+  commit: f131a72e2705c5bfbc23ae1be93d58a2d432e7fc
+  tag: 3.2.1
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Quantopian Inc., Stefan Jansen and the zipline contributors
+source:
+  # The package's source (src/), its build files, licence, authors and readme; its tests
+  # and docs are left out.
+  path: upstream/zipline-reloaded
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Nothing is built: zipline is the project's own 3.2.1 wheel (its Cython extensions
+  # compiled by its release workflow from the pinned commit), with what it declares, as
+  # wheels only (requirements.in and overrides.txt say how): 70 wheels, every one
+  # hash-pinned, CPU only, open-source licences only. The source is kept unmodified beside it, never on its path.
+  source_use: path
+entry_points:
+  - id: backtest
+    summary: >-
+      Backtests your strategy on your daily price data and reports its performance, its
+      trades and a chart. First task lines may give "start: YYYY-MM-DD", "end: YYYY-MM-DD"
+      (by default the data's first and last day), "capital: N" (100000), "calendar: XNYS"
+      (an exchange-calendars name) and "benchmark: SYMBOL" (one of your symbols; none by
+      default).
+    # A small program of the adapter's runs zipline's own command line (ingest, then run)
+    # in the installation's Python, then writes the report from zipline's own results.
+    argv: [python, -I, shim/haskap_zipline_backtest.py]
+    inputs:
+      - {name: task, kind: task, required: false}
+      # Your strategy: a zipline algorithm file (strategy.py, or a folder holding one);
+      # without it, strategy.py in the working copy.
+      - {name: strategy, kind: files, required: false}
+      # Your price data: a folder of <SYMBOL>.csv files (date, open, high, low, close,
+      # volume, and optionally dividend and split), one row per trading session; without
+      # it, data/ in the working copy.
+      - {name: data, kind: files, required: false}
+    outputs:
+      # Its performance as data: {"metrics": {...}, "trades": [...], "daily": [...]}; a
+      # check's measure reads a metric from it ({"output": "performance", "key":
+      # "metrics.sharpe"}).
+      - {name: performance, kind: data, glob: performance.json}
+      - {name: chart, kind: image, glob: chart.png}
+      - {name: report, kind: report, glob: report.md}
+    timeout_s: 1800
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # It reads your strategy and data and writes only its outputs and its scratch.
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # Your strategy is code, run by zipline as its own: every program it might start is
+  # checked at the kernel before it runs; the jail has no network.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Runs your strategy's code in a simulation inside the sandbox, on your own data; every program it starts is checked at the kernel first."
+    - "It has no network, no broker and no account: it can place no trade anywhere. Research and testing, not financial advice."
+tests:
+  offline: [tests/entries/test_zipline_reloaded_adapter.py]

@@ -134,11 +134,14 @@ def within(measured_v: float, claimed_v: float, tolerance: float,
 
 # Re-measures: copies ``candidate`` (a folder, leaving out .git) to ``dest``/tree, writes
 # the evaluator's bytes at ``rel`` in it, runs ``command`` there in the sandbox
-# (harness.runtime.untrusted, the TESTS confinement) and reads its measurement.
+# (harness.runtime.untrusted, the TESTS confinement) and reads its measurement. With
+# ``python`` (an entry's pinned Python, harness.entries.evaluators), the command's leading
+# ``python`` is that one.
 # Returns: {"measured", "exit_code", "output" (its last OUTPUT_CHARS characters), "tree"}.
 # Errors: MeasureError when it does not run, fails, or measures nothing.
 def run(candidate: Path, dest: Path, rel: str, script: bytes, command: str,
-        timeout: int = TIMEOUT) -> dict:
+        timeout: int = TIMEOUT, python: Path | None = None) -> dict:
+    import shlex
     import subprocess
 
     from harness.runtime import run_python, untrusted
@@ -152,8 +155,16 @@ def run(candidate: Path, dest: Path, rel: str, script: bytes, command: str,
         raise MeasureError(f"the candidate holds {rel} as a link or a folder")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(script)
+    if python is not None:
+        head, _, rest = command.strip().partition(" ")
+        if head not in ("python", "python3"):
+            raise MeasureError("a measure on an entry's Python runs a command that starts "
+                               "with python")
+        command = f"{shlex.quote(str(python))} {rest}"
+    else:
+        command = run_python.for_test_command(command)
     try:
-        proc = untrusted.run(run_python.for_test_command(command), kind=untrusted.TESTS,
+        proc = untrusted.run(command, kind=untrusted.TESTS,
                              cwd=tree, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise MeasureError(f"the evaluator did not finish within {timeout}s") from None

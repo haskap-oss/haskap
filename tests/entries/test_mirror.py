@@ -297,8 +297,6 @@ def test_the_mirror_is_built_only_outside_the_repository(world):
     ("https://registry.npmjs.org/pnpm/-/pnpm-10.34.7.tgz", "registry", "per package"),
     ("https://files.pythonhosted.org/packages/x/y.whl", "registry", "per package"),
     (CFT, "refused", "Google Chrome for Testing terms"),
-    ("https://raw.githubusercontent.com/QuantConnect/Lean/" + "5" * 40
-     + "/Data/equity/usa/daily/spy.zip", "refused", "all rights reserved"),
     ("https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz", "mirror", "MIT"),
     ("https://example.net/unknown.tar.gz", "held", "not determined"),
 ])

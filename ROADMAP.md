@@ -751,21 +751,34 @@ Next for Gas Town (findings from reading the pinned v1.2.1 source):
   Town can drive Codex through `codex exec` or the escape can be closed.
 * a beads newer than 1.0, once Gas Town supports one.
 
-**Trading entries.** Both are risk tier R0 and neither can place an order.
+**Trading entries.** Haskap stays analysis-only for trading: research, backtests and
+recommendations, with the person placing any trade themselves. Neither entry has a broker,
+an account or a way to place an order, and each one's page says so: "Research and testing,
+not financial advice. Haskap never places trades; you place any trade yourself."
 
-* **TradingAgents** v0.7.1 does multi-agent stock analysis (not financial advice). It
+* **TradingAgents** v0.7.1 (R0) does multi-agent stock analysis. It
   runs offline today from a pinned SEC EDGAR snapshot (AAPL, MSFT and NVDA, taken
   2026-11-14), plus the person's own daily price file if they give one. It ran live,
   re-hosted on the Claude plan, and rated AAPL "Hold". A live-data entry point is declared
   against `network.hosts`, but has not been run against live hosts.
-* **QuantConnect LEAN** runs backtests: QuantConnect's own NuGet build on the pinned .NET
-  10.0.15 runtime, with no Docker. It runs LEAN's sample strategies on LEAN's sample SPY
-  data and reproduces LEAN's own regression figures.
+* **zipline-reloaded** 3.2.1 (R1: it runs the person's strategy code) backtests the
+  person's own strategy on their own daily price CSVs, offline, through zipline's own
+  csvdir bundle. It reports its return, Sharpe and Sortino ratios, drawdown and every
+  trade as data, with a chart. It replaced QuantConnect LEAN, whose repository carries
+  all-rights-reserved sample market data. No data comes with it: the quandl bundle needs
+  an account and is not offered. A backtest's score can be a check's measure
+  (`"python": "zipline-reloaded"`), so ShinkaEvolve can improve a strategy
+  (`evaluator: zipline-reloaded`) and Haskap measures the result again. Tested in its jail
+  on synthetic data with an exactly known result, on a saved machine, and through
+  ShinkaEvolve and the measure check. Live on the Claude plan (2026-11-15, one request),
+  ShinkaEvolve took a toy strategy from 10 shares to 90, its backtested return from 1.9% to
+  17.05%, and Haskap's measure got the same 17.05% again.
+
+Live trading stays out: it needs a broker account, and an algorithm's orders cannot be
+confirmed one by one.
 
 Next:
 
-* LEAN paper trading, which is R3 (off until enabled, confirmed every time);
-* strategies the person writes for LEAN;
 * a permissively licensed price snapshot for TradingAgents.
 
 **Upstream sources are fetched, not committed.** The repository keeps each entry's pin
@@ -1511,21 +1524,25 @@ docs/entries.md.
 * The installers fall back to the mirror (`HASKAP_MIRROR`, unset by default) only when an
   original is gone. The mirror's copy is checked by the same pins, and each installation
   records which source served it.
-* The dry run of 2026-11-15 covered all 61 entries and the toolchain pins:
-  * 59 pins to mirror from 58 repositories: about 8.8 GB of history, by GitHub's
+* The dry run of 2026-11-15 covered all 61 entries and the toolchain pins (run again once
+  zipline-reloaded replaced LEAN):
+  * 60 pins to mirror from 59 repositories: about 9.0 GB of history, by GitHub's
     repository sizes. Graphviz is on GitLab and its size was not asked.
-  * 213 release files: about 6.8 GB. One more, Graphviz's GitLab source archive, has no
+  * 208 release files: about 6.7 GB. One more, Graphviz's GitLab source archive, has no
     size until it is downloaded.
   * 7 corresponding sources fetched beside copyleft files.
-  * In total, about 15.6 GB.
-  * 278 registry downloads and 33 lockfiles (3,609 packages) are listed but not copied.
+  * In total, about 15.8 GB.
+  * 200 registry downloads and 34 lockfiles (3,679 packages) are listed but not copied.
 
 Before Part 2 (publishing), the owner decides:
 
 * Where it lives: GitHub limits a release asset to 2 GiB and a release to 1,000 assets. The
   Godot export templates (1.28 GB) are the largest file.
 * The tags' tagger identity (`Haskap mirror <mirror@haskap.invalid>` for now).
-* LEAN's history, held because it carries AlgoSeek/QuantQuote data.
+* zipline-reloaded's source and history carry two small data files of the package's own
+  (`SPY_benchmark.csv`, SPY's daily returns 1993 to 2018, of unstated origin, and US
+  Treasury curves). Haskap never reads them. Decide whether they may be mirrored. (LEAN,
+  which was held for its sample data, is no longer in the catalog.)
 * Whether the GPL binaries' recorded source locations are enough, or their complete source
   must be published too. These are FFmpeg-Builds' FFmpeg, auto-editor's FFmpeg-linked
   builds, and TinyTeX.
