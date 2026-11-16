@@ -222,7 +222,6 @@ class GatewaySession:
     def open(self) -> GatewaySession:
         from harness.entries import support, way_out
         from harness.record.budget import Ledger
-        from harness.runtime import credentials
         from harness.runtime import proxy as proxy_mod
 
         try:
@@ -233,9 +232,10 @@ class GatewaySession:
                 self.proxy = self._given_proxy
                 self.proxy.state.ledger = self.ledger
             else:
-                self.proxy = proxy_mod.Proxy(credentials.snapshot(),
-                                             log_path=self.place / "proxy.jsonl",
-                                             run_id=self.place.name, ledger=self.ledger).start()
+                # The one sanctioned way a proxy with the credentials is started; its log is
+                # the conversation's own (place/proxy.jsonl).
+                self.proxy = proxy_mod.start_egress(runs_root=self.place.parent,
+                                                    run_id=self.place.name, ledger=self.ledger)
             # A translated connection is marked as the proxy marks the Claude Code entry's on
             # OpenRouter; never as a plan's kind, which would re-host it on that plan.
             kind = "openrouter" if support.connection_of(self.route) == "openrouter" \

@@ -2150,20 +2150,29 @@ class Proxy:
 _PROXY: ContextVar[Proxy | None] = ContextVar("harness_proxy", default=None)
 
 
-# Runs one run's model-call egress: a proxy holding a copy of this process's credential
-# store (credentials._SECRETS), logging to runs_root/run_id/proxy.jsonl, installed in
-# _PROXY for every model call made in this context, and stopped on the way out.
-# Used by harness.lifecycle's run session and scripts/live_check.py.
-# Returns: Yields the started Proxy.
-@contextmanager
-def egress(*, runs_root: Path, run_id: str, ledger=None) -> Iterator[Proxy]:
+# Starts one run's model-call egress proxy: the one place a Proxy holding this process's
+# credentials is made (tests/security/test_egress.py), holding a copy of its credential store
+# (credentials._SECRETS) and logging to runs_root/run_id/proxy.jsonl. The caller stops it.
+# Used by egress (below) and harness.haskap_agents.gateway (a planning conversation's proxy,
+# which lives as long as its session, across calls).
+# Returns: The started Proxy.
+def start_egress(*, runs_root: Path, run_id: str, ledger=None) -> Proxy:
     from harness.runtime.credentials import _SECRETS
 
-    proxy = Proxy(
+    return Proxy(
         dict(_SECRETS),
         log_path=Path(runs_root).resolve() / run_id / "proxy.jsonl",
         run_id=run_id, ledger=ledger,
     ).start()
+
+
+# Runs one run's model-call egress: start_egress's proxy, installed in _PROXY for every
+# model call made in this context, and stopped on the way out.
+# Used by harness.lifecycle's run session and scripts/live_check.py.
+# Returns: Yields the started Proxy.
+@contextmanager
+def egress(*, runs_root: Path, run_id: str, ledger=None) -> Iterator[Proxy]:
+    proxy = start_egress(runs_root=runs_root, run_id=run_id, ledger=ledger)
     token = _PROXY.set(proxy)
     try:
         yield proxy

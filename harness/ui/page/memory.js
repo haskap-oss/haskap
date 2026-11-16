@@ -16,7 +16,7 @@ const MEMORY_CSS = `
 .mem-fact p{margin:0 0 4px}
 .mem-fact small{display:block;color:var(--dim);font-size:12.5px}
 .mem-fact .mem-tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;margin-right:6px;color:var(--dim)}
-.mem-fact .mem-tag.stale{color:var(--warn, #a15c00);border-color:currentColor}
+.mem-fact .mem-tag.stale{color:var(--st-warning);border-color:currentColor}
 .mem-fact .mem-actions{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 .mem-fact textarea,.mem-add textarea{width:100%;min-height:3.2em;box-sizing:border-box}
 .mem-kinds{display:grid;gap:4px;border:0;margin:0;padding:0}

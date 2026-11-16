@@ -250,6 +250,7 @@ def _rmtree(path: Path) -> None:
 
     # The rmtree error handler: makes the entry and its parent writable when inside, then retries.
     def fix(func, p, exc):
+        p = os.fspath(p)  # shutil hands a Path when it was given one
         with contextlib.suppress(OSError):
             parent = os.path.dirname(p)
             if p != top and parent.startswith(top) and not os.path.islink(parent):
