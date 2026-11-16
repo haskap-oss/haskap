@@ -64,6 +64,8 @@ class HostGate(zai_gate.Gate):
         from harness.runtime import served
 
         self._conns = served.Connections()
+        # Never held here (zai_gate.Gate holds a paused entry's gate; a Mac session has none).
+        self.held = threading.Event()
         threading.Thread(target=self._serve, daemon=True).start()
 
     # The proxy URL a confined client is given (and the one endpoint Seatbelt allows).

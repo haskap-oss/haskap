@@ -95,6 +95,13 @@ EFFECTS: dict[str, object] = {
     "host pause": (CONSEQUENTIAL, "asks a running host run to pause before its next node"),
     "host status": (SAFE, "prints a host run's status"),
     "host check": (SAFE, "checks a workflow and prints it; changes nothing"),
+    "host estimate": (SAFE, ("prints a workflow's estimate from past runs and Haskap's tests; "
+                             "sends nothing")),
+    "host explain": (CREDENTIALS, ("asks a small model on a stopped run's connection, on its "
+                                   "budget, why it needs you")),
+    "host approve-action": (CONSEQUENTIAL, ("answers a running run's browser held before a "
+                                            "login, a payment or a purchase")),
+    "host publish": (EXTERNAL, "publishes an approved change to GitHub, one step at a time"),
     "host convert": {"-o": (CONSEQUENTIAL, "writes the converted workflow to a file"),
                      "--output": (CONSEQUENTIAL, "writes the converted workflow to a file"),
                      None: (SAFE, "prints the converted workflow")},
