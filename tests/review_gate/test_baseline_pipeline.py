@@ -282,36 +282,6 @@ def test_a_base_that_cannot_start_is_unavailable(site_env, tmp_path, watched):
     _unaffected_and_refused(w, build, r, watched)
 
 
-# Checks that two candidate revisions in two rounds each get their own comparison
-# bound to their commit, and the pages' structured claims about them hold.
-@pytest.mark.browser
-def test_each_revision_gets_its_own_comparison(site_env, tmp_path, watched):
-    w = World(tmp_path, BASE_OK)
-    first = w.candidate("cand-1", {"site/index.html": _page("Notez")})
-    [r1] = w.check(first, 1)
-    second = w.candidate("cand-1", {"site/index.html": _page("Notes", "3 notes")})
-    [r2] = w.check(second, 2)
-    assert first.commit_sha != second.commit_sha
-    assert [(i["id"], i["classification"]) for i in r1.baseline["items"]] == [
-        ("A1", baseline.INTRODUCED)]
-    assert [(i["id"], i["classification"]) for i in r2.baseline["items"]] == [
-        ("A2", baseline.INTRODUCED)]
-    for build, r, rnd in ((first, r1, 1), (second, r2, 2)):
-        _bound(r.baseline, w, build)
-        assert r.artifacts.endswith(f"candidate-a-r{rnd}")
-        assert baseline.on_disk(w.run_dir / r.artifacts)["candidate_revision"] == build.commit_sha
-    _unaffected_and_refused(w, first, r1, watched[:1], 1)
-    _unaffected_and_refused(w, second, r2, watched, 2)
-    # The structured claims of its pages hold, round by round (harness.record.claims).
-    from harness.record import claims
-    from harness.ui import reader, run_graph
-
-    rows = w.rows()
-    got = claims.structured(w.run_dir, rows, reader.live_view(w.run_dir),
-                            run_graph.build(w.run_dir))
-    assert not [x for x in got if "original code" in x], got
-
-
 # Checks that HASKAP_BASELINE_REPLAY=0 records the comparison as not performed
 # (switched off) with its targets, runs no replay, and still refuses the candidate.
 @pytest.mark.browser

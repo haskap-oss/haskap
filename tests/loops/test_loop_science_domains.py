@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import copy
 import itertools
@@ -623,38 +622,6 @@ def _earlier_run(root: Path, run_id: str = "run-cr-earlier", *, with_sha: bool =
     return run_dir
 
 
-# A run of this workflow's former machine (an unsupported development version's) is refused at
-# resume (by `harness resume` and by the preview, with run_build's words), and is not shown:
-# the run page and its graph refuse it.
-@pytest.mark.parametrize("with_sha", [False, True])
-def test_a_run_of_the_former_machine_is_unsupported_and_refused_at_resume(
-        tmp_path, monkeypatch, capsys, with_sha):
-    from harness import cli
-    from harness.loop import spec as loopspec
-    from harness.record import resume_preview, run_build
-    from harness.ui import reader, run_graph
-
-    runs = tmp_path / "runs"
-    run = _earlier_run(runs, with_sha=with_sha)
-    loopspec.LoopSpec.model_validate(_former_machine())
-    why = run_build.refusal_of(run)
-    assert "an earlier Research by computation state machine" in why, why
-    assert run_build.WORDS in why
-    started: list = []
-    monkeypatch.setattr(cli, "_config_for", lambda _a: type("C", (), {"runs_root": runs})())
-    monkeypatch.setattr(cli, "cmd_run", lambda a: started.append(a) or 0)
-    assert cli.cmd_resume(argparse.Namespace(run_id=run.name, new_run_id="run-x")) == 2
-    assert run_build.WORDS in capsys.readouterr().err and not started
-    root = Path(__file__).resolve().parents[2]
-    report = resume_preview.preview(run, config_path=root / "config/pipeline.yaml",
-                                    check_ticket=False)
-    assert report["starts"] is False and any(run_build.WORDS in r for r in report["refusals"])
-    with pytest.raises(reader.UnreadableRun, match="unsupported development version"):
-        reader.build_view(run)
-    with pytest.raises(reader.UnreadableRun):
-        run_graph.build(run)
-
-
 # Writes a paused run of the stack `ids` as the build before computational research's change
 # made it: its definition compiled by the fixed team, its plan of this build's compiler
 # revision (computational research's change is not a compiler revision), its run_start with
@@ -677,24 +644,3 @@ def _paused_now(world, runs: Path, run_id: str, ids: list[str]) -> Path:  # noqa
     return d
 
 
-# Only this workflow's earlier machine is refused: a paused run this build made of any other
-# workflow (under the same compiler revision), or of computational research's current machine,
-# is not refused by `harness resume`, the preview or the run page.
-@pytest.mark.parametrize("ids", [["measured-optimization", "independent-review"],
-                                 ["evidence-research"], ["implement", "independent-review"],
-                                 ["computational-research"]],
-                         ids=lambda ids: ",".join(ids))
-def test_a_paused_run_of_another_workflow_or_the_current_machine_still_resumes(
-        tmp_path, world, ids):  # noqa: F811
-    from harness.record import resume_preview, run_build
-    from harness.ui import reader
-
-    run = _paused_now(world, tmp_path / "runs", "run-now", ids)
-    assert run_build.definition_refusal(json.loads((run / "workflow.json").read_text())) == ""
-    assert run_build.refusal_of(run) == ""
-    root = Path(__file__).resolve().parents[2]
-    report = resume_preview.preview(run, config_path=root / "config/pipeline.yaml",
-                                    check_ticket=False)
-    assert not any(run_build.WORDS in r for r in report["refusals"]), report["refusals"]
-    phase = {"phase": "blocked", "action": "resume", "next": ""}
-    assert reader.earlier_build(run, phase) == phase

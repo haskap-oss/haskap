@@ -14,16 +14,13 @@
 from __future__ import annotations
 
 import threading
-import time
 from pathlib import Path
 
 import pytest
 
 from harness.loop import blocks
-from harness.ui import context_view, reader
 from tests.support import due_world as dw
 from tests.support import signin
-from tests.support.browser import CHROME, Page
 from tests.support.shots import shots_folder
 
 SHOTS = shots_folder("evidence-labels")
@@ -43,50 +40,6 @@ def test_a_block_s_words_give_its_detector():
     p = blocks.parse(dw.REPRODUCED_SAID)
     assert p["role"] == "security_reviewer" and p["witness"] == "reproduced"
     assert "[witness:" not in p["said"] and "(its witness" not in p["said"]
-
-
-# Returns the (state, words) pairs of the run's ledger_finding Activity rows, with role
-# names applied.
-def _findings(run_dir: Path) -> list[tuple[str, str]]:
-    lv = context_view.with_names(reader.live_view(run_dir), run_dir)
-    return [(o["state"], o["words"]) for o in lv["timeline"] if o.get("loop_event") == "ledger_finding"]
-
-
-# For old and new records: Activity labels a reproduced witness as evidence, a passed
-# one as a claim without evidence and the consensus as a failed check; the repair
-# request carries the reasoning, not the witness notation.
-@pytest.mark.parametrize("legacy", [True, False])
-def test_activity_says_a_reproduced_witness_is_evidence(tmp_path, legacy):
-    d = dw.review_run(tmp_path / "runs", "run-rv", legacy=legacy)
-    (s1, w1), (s2, w2), (s3, w3) = _findings(d)
-    assert w1.startswith("Review finding, evidence reproduced: the security reviewer blocked")
-    assert "Claim without evidence" not in w1
-    # The candidate the witness reproduced on, and whose change it is.
-    assert "(candidate B)" in w1 and "re-ran its witness on candidate B and it failed" in w1
-    assert "[witness:" not in w1 and "(its witness" not in w1
-    assert w2.startswith("Claim without evidence: the architecture reviewer blocked")
-    assert "Its witness passed when Haskap re-ran it on candidate B" in w2
-    assert w3.startswith("Check failed: Reviewer consensus: 2/2 blocked")
-    assert s1 == s2 == s3 == "warning"
-    # Sent back: the reasoning, not the judge's witness notation.
-    lv = reader.live_view(d)
-    [sent] = [o for o in lv["timeline"] if o.get("loop_event") == "repair_requested"]
-    assert "core.py keeps two equal values" in sent["words"] and "(its witness" not in sent["words"]
-
-
-# When the consensus record says the witness passed, the finding is a claim without
-# evidence whatever its words say.
-def test_the_recorded_witness_result_wins_over_the_words(tmp_path):
-    d = dw.review_run(tmp_path / "runs", "run-rv", contradict=True)
-    (_s, w1), *_ = _findings(d)
-    assert w1.startswith("Claim without evidence: the security reviewer blocked"), w1
-
-
-# A block that gave no witness is a claim without evidence that names the candidate.
-def test_a_block_without_a_witness_lacks_evidence(tmp_path):
-    d = dw.review_run(tmp_path / "runs", "run-rv", no_witness=True)
-    (_s, w1), *_ = _findings(d)
-    assert w1.startswith("Claim without evidence") and "gave no witness" in w1 and "(candidate B)" in w1
 
 
 # The engine's ledger files a reproduced block as review_finding, a passed witness as
@@ -134,35 +87,3 @@ def served(tmp_path):
         srv.server_close()
 
 
-# In Chrome, Activity shows the evidence, no-evidence and failed-check labels for both
-# runs; screenshots when HASKAP_TEST_SHOTS is set.
-@pytest.mark.browser
-@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
-@pytest.mark.parametrize("size", ["desktop"])
-def test_activity_shows_the_evidence_labels(served, tmp_path, size):
-    w, h = SIZES[size]
-    page = Page(tmp_path / f"chrome-{time.monotonic_ns()}", width=w, height=h)
-    got = {}
-    try:
-        signin.open_signed_in(page, served["base"], "/", session=served["session"])
-        for rid in ("run-rv-legacy", "run-rv-none"):
-            page.js(f"location.hash = '#run/{rid}/activity'; return 1")
-            got[rid] = page.js("""await until(() => [...document.querySelectorAll('[data-part=timeline] li.tl')].some(li => li.textContent.includes('Check failed')), 20000);
-              const rows = [...document.querySelectorAll('[data-part=timeline] li.tl')].filter(li => /blocked|Check failed/.test(li.textContent) && li.querySelector('.tl-what'));
-              rows[0].scrollIntoView({block: 'start'}); window.scrollBy(0, -80);
-              return rows.map(li => [li.dataset.st || '', li.querySelector('.tl-what').textContent]);""")
-            if SHOTS.name:
-                SHOTS.mkdir(parents=True, exist_ok=True)
-                page.js("await new Promise(r => setTimeout(r, 300)); return 1")
-                page.shot(SHOTS / f"evidence-labels-{rid[4:]}-{size}-standin.png")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    legacy = [t for _st, t in got["run-rv-legacy"]]
-    assert any("Review finding, evidence reproduced: the security reviewer blocked" in t for t in legacy), legacy
-    assert not any("Claim without evidence: the security reviewer" in t for t in legacy), legacy
-    assert any("Claim without evidence: the architecture reviewer blocked" in t for t in legacy), legacy
-    assert any("Check failed: Reviewer consensus" in t for t in legacy), legacy
-    none = [t for _st, t in got["run-rv-none"]]
-    assert any("Claim without evidence: the security reviewer" in t and "gave no witness" in t
-               for t in none), none

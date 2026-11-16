@@ -183,18 +183,3 @@ def test_the_replay_without_the_model_judges_value_assertions_the_same(site, tmp
     assert again["A5"]["note"] == again["A6"]["note"] == browser_worker.VALUE_ATTR_NOTE
 
 
-# assert_value is declared everywhere the other assertions are: the browser tool's action model
-# and description, the worker's ACTIONS, the browser-acceptance profile's instructions, and the
-# acceptance scope's "field value checks" count.
-def test_the_value_assertion_is_declared_where_the_others_are():
-    from harness.agents.browser_tool import _DESCRIPTION, HaskapBrowserAction
-    from harness.catalog import catalog
-    from harness.ui import specialist_scope
-
-    act = HaskapBrowserAction(op="assert_value", selector="#t", value="   ")
-    assert act.model_dump(mode="json")["value"] == "   "
-    assert "assert_value" in browser_worker.ACTIONS and "assert_value(" in _DESCRIPTION
-    assert "assert_value" in catalog().profiles["browser-acceptance"].instructions
-    got = specialist_scope.acceptance([{"id": "A1", "kind": "assert_value", "passed": True},
-                                       {"id": "A2", "kind": "assert_value", "passed": True}], {})
-    assert ["field value checks", 2] in got["kinds"], got

@@ -130,37 +130,6 @@ def test_a_rubric_with_no_mechanical_criterion_asks_for_no_evaluator(tmp_path):
     assert out.status == "awaiting_approval"
 
 
-# Checks that a failing browser acceptance check is sent for repair while repairs
-# are left, then diagnosed as final_checks; the outcome is escalated_gate, names
-# the failed check, never says "outside" or "Blocked", keeps the last candidate as
-# best (not accepted) and the UI words are "Final checks failed".
-def test_final_checks_failing_on_the_confirmed_version_end_honestly_with_the_best_kept(tmp_path):
-    out, log, agents, judged = _run(tmp_path, {
-        "gate_passed": False, "gate_failures": ["required_check:browser_acceptance", "human_approval"],
-        "blocking": [BROWSER]})
-    # Sent to the builder while repairs were left (the element was there and wrong).
-    assert lw.lines(log, "repair_requested") and ("build", "revise") in agents.made
-    [stall] = lw.lines(log, "stall_diagnosed")
-    assert stall["cause"] == "final_checks", stall
-    assert stall["signals"] == ["final check failed: browser acceptance (2 of 26 assertions failed)"]
-    end = lw.lines(log, "loop_outcome")[-1]
-    assert end["status"] == "escalated_gate" and out.status == "escalated_gate", end
-    assert end["detail"].startswith("Final checks failed: The thresholds were met and confirmed, "
-                                    "but Haskap's final checks failed on "), end["detail"]
-    assert "browser acceptance (2 of 26 assertions failed)" in end["detail"]
-    assert "outside" not in end["detail"] and "Blocked" not in end["detail"]
-    # The best version is kept on the record, said as not accepted.
-    last_cid, last_commit = judged[-1]
-    assert end["best"]["candidate_id"] == last_cid and end["best"]["commit"] == last_commit
-    assert end["best"]["accepted"] is False and end["best"]["score"] == {"clarity": 9.0}
-    assert f"Best version kept: {last_cid}" in end["detail"]
-    # The pages say it in the same words.
-    from harness.ui import context_view
-
-    assert context_view.outcome_words(end["kind"], end["blueprint"], end["status"]) \
-        == "Final checks failed"
-
-
 # Checks that a required check failing only on the checker's own selectors sends
 # nothing to a builder, ends escalated_gate with the checker's words, and keeps
 # the judged candidate as best without an accepted flag.

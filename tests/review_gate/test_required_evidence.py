@@ -19,8 +19,6 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
 from harness.decide import acceptance_gate, execution_evidence
 from harness.decide import completeness as cp
 from harness.models import Diff, Ticket
@@ -333,125 +331,7 @@ def _record(tmp_path: Path, criteria: list[dict], status: str = "escalated_gate"
     return run
 
 
-# Checks that the completeness view of a run with a failed required check says not
-# ready, labels each criterion's basis, and reads an older ready record with a
-# reviewer-only criterion as not met.
-def test_the_page_never_calls_a_refused_or_older_failing_run_ready(tmp_path):
-    from harness.ui import completeness_view as cv
-
-    failing = [{"id": "AC1", "text": "t", "status": "failing", "basis": "test", "notes": [],
-                "evidence": [{"kind": "test", "test": "t.py::a", "origin": "acceptance",
-                              "result": "failed"}]},
-               {"id": "AC2", "text": "u", "status": "covered", "basis": "execution", "notes": [],
-                "evidence": [{"kind": "execution", "name": "The run's delegation records",
-                              "result": "passed", "detail": "2 of 2 met",
-                              "facts": ["round 1, builder-a: met"]}]},
-               {"id": "AC3", "text": "v", "status": "review_only", "basis": "review", "notes": [],
-                "evidence": [{"kind": "review", "role": "security_reviewer",
-                              "result": "verified"}]}]
-    run = _record(tmp_path, failing)
-    view = cv.apply({"status": "escalated_gate", "phase": {"phase": "blocked", "next": "x"}}, run)
-    r = view["completeness"]
-    assert r["headline"] == "Not ready: 1 required acceptance check did not pass"
-    assert r["blocking"] == ["AC1"] and cv.DECIDE not in r["sentence"]
-    assert view["phase"]["next"].startswith("A required acceptance check did not pass")
-    assert "AC3 (only a reviewer's account supports it)" in view["phase"]["next"]
-    labels = {c["id"]: c["label"] for c in r["criteria"]}
-    assert labels == {"AC1": "Failing", "AC2": "Shown by the run's records",
-                      "AC3": "A reviewer's account only: not shown met"}
-    assert r["criteria"][1]["evidence"] == [
-        "The run's delegation records show it: 2 of 2 met", "Recorded: round 1, builder-a: met"]
-    # An older record that ended waiting for approval with the failure (as run-addf2205168f's): still not ready.
-    old = cv.of(_record(tmp_path / "old", failing, "awaiting_approval"))
-    assert old["headline"].startswith("Not ready")
-    # A record an earlier build wrote, where a reviewer's account counted as
-    # covered: read as a reviewer's account only, never met.
-    legacy = [{**failing[2], "status": "covered"}]
-    rep = cv.of(_record(tmp_path / "legacy", legacy, "ready_for_pr"))
-    assert rep["criteria"][0]["status"] == "review_only" and rep["covered"] == 0
-    assert rep["criteria"][0]["label"] == "A reviewer's account only: not shown met"
-
-
 # --------------------------------------------------------------- the turn between rounds
-
-# Checks, with real pytest runs, that a test failing at the same assertion in rounds 1
-# and 2 goes to the test engineer's one turn before round 3 with the criterion quoted;
-# a correction is committed and rerun, a test kept unchanged is recorded as such, and a
-# deletion is refused with the earlier test standing.
-@pytest.mark.parametrize("answer", ["corrects", "keeps", "deletes"])
-def test_with_rounds_left_a_persistent_test_goes_to_the_correction_turn_before_the_next(
-        tmp_path, answer):
-    import asyncio
-    import subprocess
-
-    from tests.review_gate.test_test_defects import (
-        APP_BASE,
-        APP_ROUND,
-        TESTS,
-        _hooks,
-        _run,
-    )
-
-    base = _run(tmp_path, APP_BASE)
-    cand = _run(tmp_path, APP_ROUND)
-    repo = tmp_path / "repo"
-    (repo / "tests").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
-    (repo / "README.md").write_text("x\n")
-    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@localhost"]
-    subprocess.run([*git, "add", "-A"], check=True)
-    subprocess.run([*git, "commit", "-qm", "base"], check=True)
-    sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True,
-                         check=True).stdout.strip()
-    (repo / "tests" / "test_acceptance.py").write_text(TESTS)
-    subprocess.run([*git, "add", "-A"], check=True)
-    subprocess.run([*git, "commit", "-qm", "acceptance tests"], check=True)
-    fixed = {"corrects": TESTS.replace('assert count("a b") == 2', 'assert count("a b") in (2,)'),
-             "keeps": TESTS,
-             "deletes": TESTS.split("\n\n\ndef test_ac2_tag_count")[0] + "\n\n\ndef test_ac3"
-                        + TESTS.split("\n\n\ndef test_ac3", 1)[1]}[answer]
-    assert answer != "deletes" or "test_ac2_tag_count" not in fixed
-    h, recorded, seen = _hooks(tmp_path, repo, {"tests/test_acceptance.py": fixed})
-    h.te_base = sha
-    h.tests = AcceptanceTests(files={"tests/test_acceptance.py": TESTS}, tests=[], untestable=[],
-                              base_results=base[0], commit="c")
-    h.base_failures = base[1]
-    for r in (1, 2):
-        h.test_failures[(r, f"candidate-{r}")] = {"failures": cand[1]}
-        h._suspected(r, f"candidate-{r}", cand[0], {"failures": cand[1]})
-    t2 = "tests/test_acceptance.py::test_ac2_tag_count"
-    ticket = Ticket(id="T-1", problem="p", definition_of_done="d",
-                    acceptance_criteria=("the tags page lists tags", "counting 'a b' gives 2",
-                                         "lookup works"))
-    asyncio.run(h.between_rounds(ticket, 3))
-    assert len(seen) == 1 and "FAILED AT THE SAME ASSERTION" in seen[0] and t2 in seen[0]
-    assert "    AC2: counting 'a b' gives 2" in seen[0]
-    [rep] = [e for e in recorded if e.EVENT == "acceptance_tests_repaired"]
-    if answer != "corrects":
-        from harness.specialists.engine import KEPT
-        from harness.ui import reader
-
-        assert not rep.at_gate and rep.commit == "" and h.tests.files == {
-            "tests/test_acceptance.py": TESTS}, "nothing committed, the earlier test stands"
-        assert t2 not in getattr(h, "corrections", {}), "nothing run again"
-        said = [r["what"] for r in reader.activity([rep], [], limit=100)]
-        if answer == "keeps":
-            assert rep.rejected == KEPT
-            [c2] = [c for c in rep.corrections if c["test"] == t2]
-            assert not c2["changed"] and c2["base_after"] == c2["base_before"]
-            assert any(w.startswith("the test engineer checked ") and t2 in w
-                       and "kept it unchanged" in w for w in said), said
-        else:
-            assert rep.rejected.startswith("it deletes or renames tests: " + t2), rep.rejected
-            assert rep.corrections == []
-        return
-    assert not rep.at_gate and rep.rejected == "" and rep.commit
-    kinds = {c["test"]: c["kind"] for c in rep.corrections}
-    assert kinds[t2] == "persistent"
-    c2 = next(c for c in rep.corrections if c["test"] == t2)
-    assert c2["criteria_text"] == {"AC2": "counting 'a b' gives 2"} and c2["changed"]
-    assert c2["base_before"] == "failed" and c2["base_after"]      # run again on the base
-    assert h.corrections[t2]["round"] == 3 and not h.corrections[t2]["at_gate"]
 
 
 # Checks that a candidate test file at an acceptance test's path is run under another
@@ -638,35 +518,6 @@ def test_a_planner_s_label_in_the_criterion_is_dropped_at_the_source_and_on_read
     legacy = SimpleNamespace(acceptance_criteria=("AC5: AC5: stays unchanged",),
                              definition_of_done="")
     assert cp.criteria_of(legacy)[0][0].text == "stays unchanged"
-
-
-# Checks that the completeness view drops the label and says how each criterion was
-# classified and which evidence did not count.
-def test_the_page_says_how_a_criterion_was_classified_and_what_did_not_count(tmp_path):
-    from harness.ui import completeness_view as cv
-
-    crit = [{"id": "AC1", "text": "AC1: Each increment gets an independent review",
-             "status": "uncovered", "basis": "", "kind": "process", "aspects": ["review"],
-             "classified_by": "independent review", "evidence_path": True,
-             "notes": ["The run's records do not show it: review not recorded"],
-             "evidence": [{"kind": "test", "test": "t.py::t", "origin": "candidate",
-                           "result": "passed", "not_counted": "a repository test or a page "
-                                                             "check does not show how the work "
-                                                             "was done"}]},
-            {"id": "AC2", "text": "x.py remains unchanged", "status": "covered",
-             "basis": "execution", "kind": "protected", "aspects": [], "classified_by":
-             "remains unchanged", "evidence_path": True, "notes": [], "evidence": []}]
-    r = cv.of(_record(tmp_path, crit, "awaiting_approval"))
-    a1, a2 = r["criteria"]
-    assert a1["text"] == "Each increment gets an independent review"     # label dropped
-    assert a1["notes"][0] == ("About how the work was done (review; it says “independent "
-                              "review”): shown only by the run's records, never by a test")
-    assert a1["evidence"] == [("Test t.py::t passed (written by the builder with the change; "
-                               "not counted: a "
-                               "repository test or a page check does not show how the work was "
-                               "done)")]
-    assert a2["notes"][0] == ("A protected input kept unchanged (it says “remains "
-                              "unchanged”): shown only by the run's records, never by a test")
 
 
 # Checks that a protected-input criterion is judged by the file's content at the run's

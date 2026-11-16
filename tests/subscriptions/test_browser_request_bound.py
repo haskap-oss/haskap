@@ -218,31 +218,6 @@ def _paused_at_bound(tmp_path, role: str, bound: int) -> Path:
     return run
 
 
-# Checks that a browser role paused at 40 is offered a resume at its own 120, and a
-# builder paused at 40 with no saved session is not offered the same 40.
-def test_a_browser_role_paused_at_the_old_bound_is_offered_its_own(tmp_path):
-    from harness.ui import reader
-
-    ba = reader.request_bound_view(_paused_at_bound(tmp_path, "browser_acceptance", 40),
-                                   "escalated_request_bound")
-    assert (ba["bound"], ba["resume_bound"], ba["same_limit_ok"]) == (40, 120, True), ba
-    assert reader.same_limit_refusal(tmp_path / "run-paused-browser_acceptance") == ""
-    b = reader.request_bound_view(_paused_at_bound(tmp_path, "builder", 40), "escalated_request_bound")
-    assert (b["bound"], b["resume_bound"], b["same_limit_ok"]) == (40, 40, False), b
-    assert reader.same_limit_refusal(tmp_path / "run-paused-builder") != ""
-
-
-# Checks that with HASKAP_PLAN_MAX_REQUESTS set the resume offer is that exact number.
-def test_the_exact_override_is_what_a_plain_resume_offers(tmp_path, monkeypatch):
-    from harness.ui import reader
-
-    monkeypatch.setenv("HASKAP_PLAN_MAX_REQUESTS", "60")
-    assert plan_role.request_bound(_config(), Role.BROWSER_ACCEPTANCE)[0] == 60
-    ba = reader.request_bound_view(_paused_at_bound(tmp_path, "browser_acceptance", 40),
-                                   "escalated_request_bound")
-    assert (ba["bound"], ba["resume_bound"], ba["same_limit_ok"]) == (40, 60, True), ba
-
-
 # Builds a whole paused run (tests/support/fix_world) whose agent of role paused at
 # bound requests with no saved session.
 # Returns: The run folder.
@@ -262,51 +237,3 @@ def _paused_run_at_bound(root: Path, run_id: str, role: str, bound: int) -> Path
     return run
 
 
-# Checks on the real run page that a browser role paused at 40 is offered "Resume at 120
-# requests per call" with more requests counted from 120, and a builder at 40 is not
-# offered 40.
-@pytest.mark.browser
-def test_the_run_page_offers_a_browser_role_its_own_bound(tmp_path):
-    import threading
-    import time
-
-    from harness.config import load_config
-    from harness.ui import server
-    from tests.support import signin
-    from tests.support.browser import CHROME, Page
-
-    if CHROME is None:
-        pytest.skip("no headless Chrome here")
-    root = tmp_path / "ui" / "runs"
-    _paused_run_at_bound(root, "run-bound-browser", "browser_acceptance", 40)
-    _paused_run_at_bound(root, "run-bound-builder", "builder", 40)
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(update={"runs_root": root})
-    srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
-                       tickets_root=tmp_path / "ui" / "tickets", port=0)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
-    page = Page(tmp_path / f"chrome-{time.monotonic_ns()}", width=1440, height=1000)
-    seen = {}
-    try:
-        signin.open_signed_in(page, base, "/#run/run-bound-browser", session=signin.owner_session(base))
-        for rid in ("run-bound-browser", "run-bound-builder"):
-            page.js(f"location.hash = '#run/{rid}'; await until(() => document.querySelector("
-                    "'[data-part=request-limit-used]'), 20000); await new Promise(r => setTimeout(r, 400)); return 1")
-            seen[rid] = page.js("""const q = s => document.querySelector(s);
-                const same = q('[data-part=resume-same]');
-                return {same: same && same.isConnected ? same.textContent : null,
-                        after: same && same.nextElementSibling ? same.nextElementSibling.textContent : '',
-                        why: (q('[data-part=resume-same-why]') || {}).textContent || '',
-                        scope: (q('[data-part=resume-more-scope]') || {}).textContent || '',
-                        used: q('[data-part=request-limit-used]').textContent}""")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-        srv.shutdown()
-        srv.server_close()
-    ba, b = seen["run-bound-browser"], seen["run-bound-builder"]
-    assert ba["same"] == "Resume at 120 requests per call", ba
-    assert "used 40 of 40" in ba["used"] and "120 + 20" in ba["scope"], ba
-    assert "starts this step again with a new limit of 120" in ba["after"], ba
-    assert b["same"] is None and "Resuming at 40 requests is not offered" in b["why"], b
-    assert "40 + 20" in b["scope"], b

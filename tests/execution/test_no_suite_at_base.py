@@ -131,20 +131,6 @@ def test_an_empty_collection_is_not_reported_as_a_failing_suite(config):
     assert detail != failed, detail
 
 
-# An EfficacyExempted record shows in the run's view and in its run-list summary row.
-def test_the_run_and_its_row_say_the_run_was_exempt(tmp_path):
-    from harness.record import events
-    from harness.ui import reader
-    from tests.support import audit_fixture as af
-
-    run = af.finished(tmp_path / "run-1", "awaiting_approval", events.EfficacyExempted(
-        ticket_id="T-1", round=1, branch="harness/run/x", reason="no_suite_at_base",
-        detail="the base has no test suite", already_failing=[], base_ref="0" * 40))
-    view = reader.build_view(run)
-    assert view.efficacy_exempt == "no_suite_at_base"
-    assert reader.summary_of(view)["efficacy_exempt"] == "no_suite_at_base"
-
-
 # The preflight suite probe warns about a repository with no tests, naming the command it ran
 # and what the missing suite weakens (efficacy, reviewers).
 def test_preflight_warns_before_a_run_is_paid_for(tmp_path, config):

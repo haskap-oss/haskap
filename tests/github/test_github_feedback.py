@@ -17,7 +17,7 @@ import pytest
 from harness.github import feedback, stages
 from harness.github.client import GitHubError
 from harness.github.record import read_publication
-from tests.support.github_world import TOKEN, _authorize, _execute, get, git, post
+from tests.support.github_world import _authorize, _execute, git
 
 RUN = "run-1"
 THREAD = {"id": "PRRT_1", "isResolved": False, "isOutdated": False, "path": "src/app.py",
@@ -237,58 +237,3 @@ def test_the_words_are_bounded():
     assert len(cut) <= 60 and cut.endswith("more characters on GitHub]")
 
 
-# Through the real UI: the status answer carries the feedback, the route records the change
-#   request from the chosen items and starts one revision (the engine stood in), the record
-#   reads back with its source, a repeated post starts nothing again, and without GitHub
-#   connected the route refuses as disconnected and records nothing.
-def test_the_route_records_the_request_and_starts_one_revision(ui, monkeypatch):
-    started = []
-    monkeypatch.setattr(ui["state"], "start_revision",
-                        lambda run_id, record, body=None: started.append((run_id, record)) or {
-                            "started": True, "phase": "planning",
-                            "revision": record.get("revision"), "session_id": "conv-standin"})
-    w = ui["world"]
-    ident = _ident(w)
-    body = {**ident, "items": ["check:ci / tests"], "request_id": "gh-ui-1"}
-    _, no = post(ui, f"/api/run/{RUN}/git/feedback", body)
-    assert no["ok"] is False and no["kind"] in ("disconnected", "auth") and started == []
-    post(ui, "/api/github/connect", {"token": TOKEN})
-    _published_with_feedback(w)
-    # The UI's own stand-in answers the UI's requests: plant the same feedback on it.
-    ui["fake"].check_runs.update(w["fake"].check_runs)
-    ui["fake"].statuses.update(w["fake"].statuses)
-    ui["fake"].review_threads.update(w["fake"].review_threads)
-    ui["fake"].pulls = w["fake"].pulls
-    st = get(ui, f"/api/run/{RUN}/git/status")
-    assert st["live"] and _ids(st) == ["check:ci / tests", "status:coverage/project",
-                                       "thread:PRRT_1"]
-    _, got = post(ui, f"/api/run/{RUN}/git/feedback", {**body, "seen_seq": st["approval"]["seq"]})
-    assert got["ok"] and not got["repeated"] and got["revision_start"]["started"], got
-    assert got["approval"]["state"] == "changes_requested"
-    assert 'Failed check "ci / tests"' in got["feedback"] and "PRRT_1" not in got["feedback"]
-    [(run_id, rec)] = started
-    assert run_id == RUN and rec["source"]["items"] == [
-        {"id": "check:ci / tests", "kind": "check", "name": "ci / tests",
-         "conclusion": "failure", "url": "https://ci.test/run/7"}]
-    _, again = post(ui, f"/api/run/{RUN}/git/feedback", body)
-    assert again["ok"] and again["repeated"] and again["revision_start"] == {
-        "started": False, "repeated": True} and len(started) == 1
-    # A stale page is refused in the server's words, and nothing more is recorded.
-    _, stale = post(ui, f"/api/run/{RUN}/git/feedback",
-                    {**body, "request_id": "gh-ui-2", "seen_seq": 0})
-    assert stale["ok"] is False and stale["kind"] in ("stale_view", "already_requested")
-    assert sum(1 for r in read_publication(RUN) if r.get("event") == "changes_requested") == 1
-
-
-# The plain Request changes route records the person's words as their own: a source a page
-#   sends (claiming GitHub wrote them) is dropped, never recorded.
-def test_a_page_cannot_claim_a_github_source_for_its_own_words(ui):
-    w = ui["world"]
-    _, got = post(ui, f"/api/run/{RUN}/git/request-changes",
-                  {**_ident(w), "feedback": "Rename total to sum_all in src/app.py.",
-                   "request_id": "rc-src-1",
-                   "source": {"kind": "github", "pr_number": 1, "head_sha": "a" * 40,
-                              "items": [{"id": "check:x", "kind": "check"}]}})
-    assert got["ok"] and "source" not in got["record"]
-    [rec] = [r for r in read_publication(RUN) if r.get("event") == "changes_requested"]
-    assert "source" not in rec and rec["feedback"].startswith("Rename total")

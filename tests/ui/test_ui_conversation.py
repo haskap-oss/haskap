@@ -369,8 +369,10 @@ def test_dialogs_and_the_drawer_work_by_keyboard_and_on_a_phone(journey, tmp_pat
             document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
             const shut2 = getComputedStyle(document.getElementById('side')).display === 'none';
             return {open1, shut1, shut2};""")
+        # An old run page's address is an address of no page now (M13 S4): said, without errors.
         page.goto(journey["base"] + "/#run/run-none")
         page.size(1280, 900)
+        page.js("await until(() => document.querySelector('[data-part=not-found]')); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()

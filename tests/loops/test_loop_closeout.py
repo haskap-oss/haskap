@@ -22,7 +22,6 @@ import json
 
 from harness.loop import engine as le
 from harness.loop import state
-from harness.ui import context_view
 from tests.loops.test_loop_live_faults import (
     ACCEPT,
     ANALYSE,
@@ -79,59 +78,6 @@ def _run(tmp_path, agents, run_id, resumed_from=""):
 
 
 # ------------------------------------------------------------------ A. take-ups on resume
-
-# Checks that after a pause during the design, the resume makes neither design
-# step again, and records a take-up per finished call with its journal entry and an
-# Activity line.
-def test_a_resumed_loop_records_each_call_it_took_up(tmp_path):
-    repo = lw.make_repo(tmp_path, {"README.md": "x\n"})
-    runs = tmp_path / "runs"
-
-    # Stand-in design answer that requests a pause of the origin run first.
-    def design_then_pause(req):
-        le.request_pause(runs / "run-o1")           # the owner pauses during the design
-        return _design()
-
-    critic_briefs = []
-
-    # Stand-in critic that records its brief and accepts.
-    def critic(req):
-        critic_briefs.append(req.message)
-        return ACCEPT
-
-    origin = lw.Standin(repo, builds={"design": [lw.write(CODE)], "analyse": [ANALYSE]},
-                        calls={"design": [design_then_pause], "critique": [critic],
-                               "interpret": [INTERPRET]})
-    out1, _log1 = _run(tmp_path, origin, "run-o1")
-    assert out1.status == "paused_by_owner"
-    finished = [m for m in origin.made if m[1] == "design"]
-    assert finished == [("build", "design"), ("call", "design")], origin.made
-    assert not critic_briefs
-
-    resumed = lw.Standin(repo, builds={"design": [lw.write(CODE)], "analyse": [ANALYSE]},
-                         calls={"design": [_design()], "critique": [critic], "interpret": [INTERPRET]})
-    _out2, log2 = _run(tmp_path, resumed, "run-r1", resumed_from="run-o1")
-    # Not made again; each said on the record, with its journal entry.
-    assert ("build", "design") not in resumed.made and ("call", "design") not in resumed.made
-    takes = lw.lines(log2, "resume_take_up")
-    assert len(takes) == len(finished), takes
-    assert {t["origin_run_id"] for t in takes} == {"run-o1"}
-    assert all(t["kind"] == "answer" and t["earlier"][0].startswith("loop journal ") for t in takes)
-    assert {t["stage"] for t in takes} == {"build"} and all("'design' step" in t["detail"] for t in takes)
-    # Activity says it plainly.
-    from harness.record import events as ev
-
-    words = context_view.activity_words(ev.parse(takes[0]))
-    assert words and words.startswith("Taken up from run-o1:") and "no request spent" in words
-    assert critic_briefs
-
-
-# Checks that a take-up with no loop stage gives no Activity loop line.
-def test_a_build_workflow_take_up_is_not_an_activity_loop_line():
-    from harness.record import events as ev
-
-    e = ev.ResumeTakeUp(kind="answer", origin_run_id="run-x", detail="Taken up.", earlier=["text"])
-    assert context_view.activity_words(e) is None
 
 
 # ------------------------------------------------------------------ B. replication and reproducibility

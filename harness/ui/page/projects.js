@@ -434,15 +434,3 @@ function projSettingsCard(){
   projLoad().then(() => { cb.checked = projMeta.settings.auto_group !== false; });
   return f;
 }
-// A link to run runId (index.html runLink) that reads as text instead of the run's id.
-function projRunLink(runId, text){ const a = runLink(runId); a.textContent = text; return a; }
-// The links from run runId's page to the conversations about it (a clarification of its feedback).
-// Returns the element, or null.
-function projRunRelated(runId){
-  const box = el('div', 'dim run-note'); box.dataset.part = 'run-related';
-  for (const c of projMeta.byId.values()) {
-    if (c.trashed_at || !(c.relations || []).some(r => r.kind === 'clarification' && r.of.kind === 'run' && r.of.id === runId)) continue;
-    const line = el('div'); line.append('Clarification: ', projLink(c.kind, c.id, c.title)); box.append(line);
-  }
-  return box.childNodes.length ? box : null;
-}

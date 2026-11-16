@@ -20,12 +20,10 @@ from pathlib import Path
 import pytest
 
 from harness.decide import integrity
-from harness.github import auth, stages
-from harness.github import client as gh_client
 from harness.github import publish as pub
 from harness.github.record import read_publication
 from tests.support import audit_fixture as af
-from tests.support.github_world import FULL, TOKEN, _publish, get, git
+from tests.support.github_world import _publish, git
 
 GUARD_MISSING = {"invariant": "pathguard-not-enforced", "detail": "builder: no guard record"}
 UNMETERED = {"invariant": "unmetered-spend", "detail": "40,000 tokens charged to no span"}
@@ -179,59 +177,6 @@ def test_integrity_is_read_again_before_every_write(world, monkeypatch, write):
 
 
 # ------------------------------------------------------------------ CLI and page
-
-# Checks the terminal on a run whose integrity turned indeterminate: the removed one-step
-# `harness publish --tip` exits 2 and records nothing; an authorization recorded before the
-# change, carried out with `harness publish --authorization`, exits 3, pushes nothing and
-# records the refusal; and the approval endpoint refuses before recording or starting
-# anything.
-def test_direct_cli_publication_enforces_the_same_rules(ui, monkeypatch, capsys):
-    from harness import cli
-    from tests.support.github_world import approve_body, viewer_of
-
-    w, state = ui["world"], ui["state"]
-    approved = stages.authorize(w["run_dir"], approve_body(ui, "run-1", w["tip"]),
-                                where=w["where"], git_base=w["git_base"],
-                                viewer=viewer_of(ui["fake"]))
-    _revalidate(w["run_dir"], [GUARD_MISSING])
-    # The stand-in's account, connected where the terminal reads it: the CLI reads the account
-    # for every operation and refuses a token GitHub rejects before anything else.
-    auth.save_token(TOKEN)
-    monkeypatch.setattr(gh_client, "urllib_transport", ui["fake"])
-    monkeypatch.setattr(cli, "_config_for", lambda args: ui["config"])
-    tail = ["--github-api", state.github_api, "--github-git", state.github_git, "--", "run-1"]
-    before = read_publication("run-1")
-    assert cli.main(["publish", "--tip", w["tip"], "--destination", FULL, *tail]) == 2
-    assert "Approve tab" in capsys.readouterr().err and read_publication("run-1") == before
-    code = cli.main(["publish", "--authorization", approved["auth_id"], *tail])
-    err = capsys.readouterr().err
-    assert code == 3 and "integrity validation is indeterminate" in err, err
-    assert git(w["bare"], "branch", "--list", "haskap/*") == ""
-    rec = read_publication("run-1")
-    assert rec[-1]["kind"] == "integrity_indeterminate" and rec[-1]["pushed_nothing"] is True
-    # The approval endpoint refuses before recording or starting anything.
-    _, r = state.git_authorize("run-1", approve_body(ui, "run-1", w["tip"]))
-    assert r["started"] is False and r["kind"] == "integrity_indeterminate"
-    assert len([e for e in read_publication("run-1") if e.get("event") == "authorized"]) == 1
-
-
-# Checks that the live view of a failed-integrity run offers no action, says the code
-# passed but the run is not eligible, shows the warnings and still serves the diff,
-# and offers approve once the result is clean.
-def test_the_run_page_says_the_code_passed_and_the_run_is_not_eligible(ui):
-    run_dir = ui["world"]["run_dir"]
-    _revalidate(run_dir, [UNMETERED, REFUSED_CALL])
-    lv = get(ui, "/api/run/run-1/live")
-    assert lv["integrity"]["state"] == "failed"
-    assert lv["phase"]["action"] == "" and lv["phase"]["phase"] == "blocked"
-    assert "The code passed its tests and reviews" in lv["phase"]["next"]
-    assert "not eligible for approval or publication" in lv["phase"]["next"]
-    assert lv["integrity"]["warnings"] == ["proxy-refused-a-call: builder attempted api.example"]
-    d = get(ui, "/api/run/run-1/diff")
-    assert d.get("patch") and d["integrity"]["state"] == "failed", "the change is still readable"
-    _revalidate(run_dir, [])
-    lv = get(ui, "/api/run/run-1/live")
-    assert lv["integrity"]["state"] == "passed" and lv["phase"]["action"] == "approve"
 
 
 # Checks that a run refused before anything ran is indeterminate with a reason that

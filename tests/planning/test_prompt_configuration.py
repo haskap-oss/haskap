@@ -13,29 +13,10 @@ import json
 from pathlib import Path
 
 from harness.record import events
-from harness.ui import reader
 from scripts.negative_control import provenance as prov_mod
 from scripts.negative_control import report
-from tests.support import audit_fixture as af
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-# A run whose start record says its agents were not given their role instructions was made
-# by an unsupported development version: the live view refuses it, and reading it leaves its
-# audit.jsonl byte for byte unchanged.
-def test_a_run_whose_agents_were_not_given_their_instructions_is_unsupported(tmp_path):
-    import pytest
-
-    now, old = tmp_path / "runs" / "run-now", tmp_path / "runs" / "run-old"
-    af.write(now, af.run_start(), af.outcome("awaiting_approval"), af.run_end())
-    af.write(old, af.run_start(role_instructions=""), af.outcome("awaiting_approval"),
-             af.run_end())
-    assert reader.live_view(now)["run_id"] == "run-now"
-    before = (old / "audit.jsonl").read_bytes()
-    with pytest.raises(reader.UnreadableRun, match="unsupported development version"):
-        reader.live_view(old)
-    assert (old / "audit.jsonl").read_bytes() == before, "the old record is only read"
 
 
 # Evaluations without the role-instructions record never pool with ones that have it, and the

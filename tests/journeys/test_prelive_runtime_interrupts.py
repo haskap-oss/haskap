@@ -906,11 +906,6 @@ def _ui(ui, path, body=None):
     return gw.get(ui, path) if body is None else gw.post(ui, path, body)[1]
 
 
-# Returns: The continuation recovery block of the run's live view.
-def _recovery(ui, run: Path) -> dict:
-    return _ui(ui, f"/api/run/{run.name}/live")["continuation"]["recovery"]
-
-
 # Waits for the run a continuation action started to end.
 # Returns: Its run directory.
 # Errors: AssertionError when the action failed or the run wrote no audit.
@@ -946,13 +941,10 @@ def _pinned_cli_only(world) -> None:
 
 
 # Kimi's limit with no reset time after the builder's tool call pauses the run with its
-# work kept and nothing due; Try again sends nothing and enables Retry, which resumes
-# the same CLI session without repeating the tool call.
+# work kept and nothing due. (Try again and Retry were the old run page's, gone with it, M13 S4.)
 @_kimi_live
-def test_on_the_pinned_kimi_cli_a_limit_with_no_reset_time_pauses_and_try_again_sends_nothing(
+def test_on_the_pinned_kimi_cli_a_limit_with_no_reset_time_pauses_with_its_work_saved(
         kimi_run, monkeypatch):
-    from harness.providers import accounts
-    from harness.record import checkpoints
     from harness.subscription import continuation, kimi_signin
 
     w = kimi_run
@@ -974,90 +966,3 @@ def test_on_the_pinned_kimi_cli_a_limit_with_no_reset_time_pauses_and_try_again_
     assert w.builder.tool_calls == 1 and w.builder.refused >= 1
     due, _why = continuation.due(run)
     assert not due, "with no reset time nothing resumes by itself"
-
-    ui = w.server(monkeypatch)
-    rec = _recovery(ui, run)
-    [r] = rec["routes"]
-    assert (r["state"], r["unknown_reset"], r["reset_at"]) == ("limited", True, None)
-    assert rec["actions"]["retry"]["enabled"] is False and rec["actions"]["wait"]["enabled"] is False
-    assert rec["actions"]["try_again"]["enabled"] is True
-    asked = _kimi_asked(w)
-    real = w.state._resume_with
-    held: list = []
-    monkeypatch.setattr(w.state, "_resume_with", lambda *a, **kw: held.append(a) or {})
-    click = _ui(ui, f"/api/run/{run.name}/continuation",
-                {"action": "try_again", "routes": ["kimi-code"], "key": "k-1"})
-    assert click["ok"] is True and held and not w.state.started, click
-    assert _kimi_asked(w) == asked, "Try again sent nothing to Kimi"
-    assert kimi_signin.account()["limit"].get("retry_granted_at")
-    assert _recovery(ui, run)["actions"]["retry"]["enabled"] is True
-
-    # The one attempt: Kimi answers this time, and the same run goes on from its checkpoint.
-    w.builder.after_tool = ""
-    monkeypatch.setattr(w.state, "_resume_with", real)
-    resumed = _finished(w, _ui(ui, f"/api/run/{run.name}/continuation",
-                               {"action": "retry", "key": "k-2"}))
-    assert _events(resumed, "ticket_outcome")[-1]["status"] == "awaiting_approval", \
-        [e["event"] for e in _audit(resumed)][-12:]
-    assert _kimi_asked(w) > asked, "the resumed run's own call was the attempt"
-    [again] = _builder_calls(resumed)
-    assert again["outcome"] == "ok" and again["tool_calls"] == 0
-    assert again["resumed"] and again["thread_id"] == call["thread_id"], "the CLI's own session"
-    assert w.builder.tool_calls == 1, "the completed tool call was not made again"
-    assert kimi_signin.account().get("limit") is None, "the completed call ended the limit"
-    assert accounts.routes()["kimi-code"].state == "ready"
-    assert [r["state"] for r in checkpoints.records(run)] == ["approved", "applied"]
-    assert checkpoints.records(run)[0]["amount_usd"] == 0.0, "nothing was approved to spend"
-    assert w.api.posts == [], "the Kimi Platform API (in no chain of Builder A) was never asked"
-    _pinned_cli_only(w.kimi)
-
-
-# Kimi ending the account's sessions after the tool call pauses the run for credentials;
-# Retry is refused until the person signs in again, then the run continues without
-# repeating the tool call or moving to another connection.
-@_kimi_live
-def test_on_the_pinned_kimi_cli_a_sign_in_kimi_ended_pauses_until_signed_in_again_then_resume_continues(
-        kimi_run, monkeypatch):
-    from harness.subscription import continuation, kimi_server, kimi_signin
-    from tests.support.kimi_fixture import sign_in
-
-    w = kimi_run
-    w.builder.after_tool = "revoked"
-    out, _code, run = w.run(_kimi_definition(w))
-    names = [e["event"] for e in _audit(run)]
-    assert "run_failed" not in names, out[-2000:]
-    [stop] = _events(run, "chain_exhausted")
-    assert stop["action"] == "paused" and stop["reason"] == "credentials", stop
-    assert continuation.checkpoint(run) is not None
-    builds = _events(run, "build")
-    assert builds and builds[-1]["snapshot"] == "checkpoint", "the builder's work is kept"
-    assert kimi_signin.account()["state"] == "expired"
-    assert w.builder.tool_calls == 1
-    [first] = _builder_calls(run)
-
-    ui = w.server(monkeypatch)
-    rec = _recovery(ui, run)
-    assert rec["actions"]["retry"]["enabled"] is False, "nothing to resume on until signed in"
-    asked = _kimi_asked(w)
-    refused = _ui(ui, f"/api/run/{run.name}/continuation", {"action": "retry", "key": "s-1"})
-    assert refused["ok"] is False and not w.state.started
-    assert _kimi_asked(w) == asked
-
-    w.builder.after_tool = ""
-    sign_in(w.kimi)                     # Continue with Kimi, approved on Kimi's page
-    kimi_server.stop()
-    assert kimi_signin.account()["state"] == "connected"
-    rec = _recovery(ui, run)
-    assert rec["actions"]["retry"]["enabled"] is True, rec["actions"]
-    resumed = _finished(w, _ui(ui, f"/api/run/{run.name}/continuation",
-                               {"action": "retry", "key": "s-2"}))
-    assert _events(resumed, "ticket_outcome")[-1]["status"] == "awaiting_approval", \
-        [e["event"] for e in _audit(resumed)][-12:]
-    [again] = _builder_calls(resumed)
-    assert again["outcome"] == "ok" and again["provider"] == "kimi-code-signin"
-    # Continued: the CLI's own session where it may be reattached, else a new one told
-    # what the first did; either way the completed tool call is not made again.
-    assert (again["resumed"] and again["thread_id"] == first["thread_id"]) or again["handoff"], again
-    assert w.builder.tool_calls == 1 and again["tool_calls"] == 0
-    assert not _events(resumed, "chain_transition") and w.api.posts == []
-    _pinned_cli_only(w.kimi)

@@ -22,9 +22,10 @@ DECIDE = ROOT / "decide"
 # short and explicit: an entry here is a claim that this module is held to the
 # rule despite not being in decide/, and it has to be argued for.
 DETERMINISTIC_ELSEWHERE = {
-    # The UI's view model. Everything it shows must be what the run recorded,
-    # not what a model says about it. It belongs to ui/ by cohesion.
-    "ui/reader.py": "the UI view model reads artifacts and must not call a model",
+    # What the UI reads of a run from its records (the old run page's view model, ui/reader.py,
+    # went with it, M13 S4): a run's folders and a conversation's report.
+    "record/run_dirs.py": "a run's folders are read from disk and must not call a model",
+    "ui/troubleshooting.py": "a conversation's report reads its record and must not call a model",
     "workflow/definition.py": "what a run executes is decided by code, never by a model",
     # Moved out of decide/ for the catalog's host, held to the same rule as before.
     **{f"checks/{m}.py": "moved from harness/decide, where it was held to this rule"

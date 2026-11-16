@@ -25,13 +25,12 @@ import pytest
 
 from harness.decide import conversations as conv
 from harness.decide import spec_session
-from harness.github import auth
 from harness.record import events
 from harness.ui import server
 from tests.support import audit_fixture as af
 from tests.support import phone_layout, signin
 from tests.support.browser import CHROME, Page
-from tests.support.github_world import ROOT, TOKEN, post, publish_cmd
+from tests.support.github_world import ROOT
 from tests.support.shots import shots_folder
 
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
@@ -168,166 +167,6 @@ def _restarted(ui):
     return {"base": base, "session": signin.owner_session(base)}, stop
 
 
-# A conversation waiting for an answer, one paused at its planning requests, a run waiting for approval
-# and a run waiting for its budget are in Needs your attention, with the same id, address and
-# conversation as in the list. A conversation whose turn failed (Try again),
-# a conversation where nothing waits and a run whose change is not offered for approval are not. A
-# run's box row reads its conversation's title; the run is also nested under its conversation, and
-# in the list by date every item is listed too. Rename, move, pin, Trash and Restore from a box row
-# change the one record (the conversation, never a run's own entry) and show in both places, also in a second tab and after a restart; an answer, a
-# budget decision and an approval take the item out of the box and back into the list, where the
-# nested run's "..." acts on its conversation.
-def test_needs_your_attention_lists_only_decisions_as_the_same_rows(ui, tmp_path, monkeypatch):
-    from harness import cli
-    from harness.github import client as gh_client
-
-    # GitHub connected (the stand-in's account), as approving and publishing needs.
-    auth.save_token(TOKEN)
-    monkeypatch.setattr(gh_client, "urllib_transport", ui["fake"])
-    monkeypatch.setattr(cli, "_config_for", lambda args: ui["config"])
-    root = ui["state"].tickets_root
-    tools, parsers = conv.create_project(root, "Text tools"), conv.create_project(root, "Parsers")
-    ask = _conversation(ui, "Add a word counter to the text tools.")
-    budget = _conversation(ui, "Speed up the date parser.", answered=True)
-    paused = _run(ui, "run-20261019-bg01", budget, "paused_budget")
-    quiet = _conversation(ui, "Fix the paginator.", answered=True)
-    unoffered = _run(ui, "run-20261019-hs01", quiet, "awaiting_approval")
-    retry = _conversation(ui, "Tidy the logging setup.", failure="timeout")
-    planning = _conversation(ui, "Rename the settings module.", failure="planning_requests")
-    conv.set_project(root, ask, tools["id"])
-    conv.set_project(root, "run-1", tools["id"], kind="run")
-    conv.set_project(root, budget, parsers["id"])
-    page = _open(ui, tmp_path, "desktop")
-    other = _open(ui, tmp_path, "desktop", "-2")
-    try:
-        side = _waiting(page, [ask, planning, "run-1", paused])
-        rows = {r["id"]: r for r in side["rows"]}
-        assert (rows[ask]["kind"], rows[ask]["conversation"]) == ("session", ask)
-        assert (rows["run-1"]["kind"], rows["run-1"]["conversation"]) == ("run", "run-1")
-        assert (rows[paused]["kind"], rows[paused]["conversation"]) == ("run", budget)
-        # In a project a conversation is listed too (the same id, address and conversation), and a run
-        # is nested under its conversation; the run's box row reads its conversation's title.
-        for r in side["rows"]:
-            if r["id"] in side["home"]:
-                h = side["home"][r["id"]]
-                assert (h["href"], h["conversation"]) == (r["href"], r["conversation"]), (r, h)
-            assert r["href"] == f"#{r['kind']}/{r['id']}", r
-        assert side["home"][ask]["project"] == "Text tools" and side["home"]["run-1"]["project"] == "Text tools"
-        assert side["home"][paused]["nested"] and side["home"][paused]["project"] == "Parsers", side["home"]
-        assert side["home"][budget]["project"] == "Parsers" and rows[paused]["title"] == side["home"][budget]["title"], side
-        # A failed turn waits only for a retry: listed below, not in the box.
-        assert retry not in rows and retry in side["home"], side
-        assert quiet in side["home"] and unoffered in side["home"] and quiet not in rows and unoffered not in rows
-        _shot(page, "1-needs-attention", "desktop")
-
-        # By date: every item is listed, also those with a box row.
-        by_date = page.js("store.set('sideView', 'recent'); await loadSidebar();"
-                          " await until(() => document.querySelector('[data-part=projects-bar] .proj-hd').textContent === 'Recent');"
-                          " return [...document.querySelectorAll('#list a.conv')].map(r => r.dataset.id)")
-        assert {ask, planning, "run-1", paused, budget, quiet, unoffered, retry} <= set(by_date), by_date
-        page.js("store.set('sideView', 'projects'); await loadSidebar(); return 1")
-
-        # Either row opens the same conversation.
-        page.click(WAIT.format(ask))
-        page.js(f"await until(() => view.id === '{ask}' && location.hash === '#session/{ask}'); return 1")
-        # Both are marked as the one open once the list is drawn again.
-        page.js(f"await until(() => document.querySelector({json.dumps(WAIT.format(ask))}).getAttribute('aria-current') === 'page'"
-                f" && document.querySelector({json.dumps(HOME.format(ask))}).getAttribute('aria-current') === 'page', 10000); return 1")
-        page.js("open('none'); return 1")
-        page.click(HOME.format(ask))
-        page.js(f"await until(() => view.id === '{ask}' && location.hash === '#session/{ask}'); return 1")
-
-        # Rename from the pinned row of the run that waits for its budget: its conversation is renamed,
-        # no entry is made for the run, and the list (and the second tab) say the new title.
-        # Its menu is its conversation's menu, as the nested row's is.
-        m = _menu(page, WAIT.format(paused), "desktop")
-        assert m["target"] == budget, m
-        assert m["items"] == ["Rename", "Pin", "Move to another project", "Remove from Parsers",
-                              "Delete conversation"], m
-        assert _menu(page, HOME.format(paused), "desktop")["items"] == m["items"]
-        page.click("#cm-rename")
-        _answer_dialog(page, "Faster dates")
-        for p in (page, other):
-            p.js(f"""await until(() => document.querySelector({json.dumps(HOME.format(budget) + ' .l')}).innerText.trim() === 'Faster dates'
-                && document.querySelector({json.dumps(WAIT.format(paused))}), 30000); return 1""")
-        store = conv.read_all(root)["conversations"]
-        assert store[budget]["title"] == "Faster dates" and store[budget]["title_source"] == "user"
-        assert paused not in store and unoffered not in store, sorted(store)
-
-        # Move from the pinned row: the conversation's project changes, and both rows follow it.
-        assert _menu(page, WAIT.format(ask), "desktop")["target"] == ask
-        page.click("#cm-move")
-        _choose_project(page, "Parsers")
-        page.js(f"""await until(() => {{ const r = document.querySelector({json.dumps(HOME.format(ask))});
-            return r && r.closest('[data-part=project]').querySelector('.proj-name').textContent === 'Parsers'; }}, 30000); return 1""")
-        assert conv.get(root, ask)["project_id"] == parsers["id"] and conv.get(root, ask)["project_source"] == "manual"
-        assert page.js(f"return !!document.querySelector({json.dumps(WAIT.format(ask))})")
-
-        # Pin from the pinned row: one record, shown on both rows and in both menus.
-        _menu(page, WAIT.format(ask), "desktop")
-        page.click("#cm-pin")
-        page.js(f"await until(() => document.querySelector({json.dumps(HOME.format(ask) + ' .pin-mark')})"
-                f" && document.querySelector({json.dumps(WAIT.format(ask) + ' .pin-mark')}), 30000); return 1")
-        assert conv.get(root, ask)["pinned"] is True
-        assert "Unpin" in _menu(page, WAIT.format(ask), "desktop")["items"]
-        assert "Unpin" in _menu(page, HOME.format(ask), "desktop")["items"]
-        page.js("closeConvMenu(false); return 1")
-
-        # A restart: the same box from the same records.
-        again, stop = _restarted(ui)
-        third = Page(tmp_path / "chrome-restart", *SIZES["desktop"])
-        try:
-            signin.open_signed_in(third, again, "/")
-            after = _waiting(third, [ask, planning, "run-1", paused])
-            assert {(r["id"], r["conversation"], r["title"]) for r in after["rows"]} == {
-                (r["id"], r["conversation"], r["title"]) for r in page.js(SIDE)["rows"]}
-            assert after["home"][ask]["project"] == "Parsers"
-        finally:
-            third.close()
-            stop()
-
-        # Trash from the pinned row removes it from both places; Restore puts it back in its project.
-        _menu(page, WAIT.format(ask), "desktop")
-        page.click("#cm-delete")
-        page.click("#delete-confirm")
-        for p in (page, other):
-            p.js(f"await until(() => !document.querySelector({json.dumps(WAIT.format(ask))})"
-                 f" && !document.querySelector({json.dumps(HOME.format(ask))}), 30000); return 1")
-        assert conv.get(root, ask)["trashed_at"]
-        assert post(ui, f"/api/session/{ask}/restore", {})[1]["restored"]
-        for p in (page, other):
-            side = _waiting(p, [ask, planning, "run-1", paused])
-            assert side["home"][ask]["project"] == "Parsers"
-        assert conv.get(root, ask)["project_id"] == parsers["id"] and conv.get(root, ask)["pinned"] is True
-
-        # The answer is given: it leaves the box and stays in its project.
-        s = spec_session.load(root, ask)
-        spec_session.append(s, "human", "src/count.py", request_id="r3-" + ask)
-        spec_session.save(s, root)
-        # The budget decision is made (the run ends without waiting): out of the box, nested again
-        # under its conversation.
-        _run(ui, paused, budget, "no_change_needed")
-        for p in (page, other):
-            side = _waiting(p, [planning, "run-1"])
-            assert side["home"][ask]["project"] == "Parsers" and side["home"][paused]["project"] == "Parsers"
-            assert side["home"][paused]["nested"], side
-        # The nested run's "..." opens its conversation's menu.
-        assert _menu(page, HOME.format(paused), "desktop")["target"] == budget
-        page.js("closeConvMenu(false); return 1")
-        _shot(page, "2-after-answer", "desktop")
-
-        # The approval: published through the stand-in GitHub, it leaves the box; it stays in its project.
-        assert publish_cmd("run-1", ui["world"]["tip"], ui) == 0
-        for p in (page, other):
-            side = _waiting(p, [planning])
-            assert side["home"]["run-1"]["project"] == "Text tools"
-        assert sorted(conv.read_all(root)["conversations"]) == sorted([ask, budget, "run-1"])
-        assert not page.errors and not other.errors, (page.errors, other.errors)
-    finally:
-        page.close()
-        other.close()
-
-
 # At phone size the "..." of a row in Needs your attention opens the menu of its conversation, and a tap
 # opens the same conversation.
 def test_needs_your_attention_on_a_phone(ui, tmp_path):
@@ -337,7 +176,7 @@ def test_needs_your_attention_on_a_phone(ui, tmp_path):
     conv.set_project(root, ask, tools["id"])
     page = _open(ui, tmp_path, "phone")
     try:
-        _waiting(page, [ask, "run-1"])
+        _waiting(page, [ask])
         _shot(page, "3-needs-attention", "phone")
         m = _menu(page, WAIT.format(ask), "phone")
         assert m["target"] == ask and "Remove from Text tools" in m["items"], m
@@ -475,46 +314,6 @@ def test_an_answer_seen_in_its_conversation_is_not_toasted_later(ui, tmp_path, m
     finally:
         page.close()
     assert len(got) == 1 and "Haskap answered" in got[0] and "Answered while away" in got[0], got
-
-
-# A toast covers neither the composer nor the end of a run: it sits above the composer, and the run
-# gets room at its end, so every control of the run's page can be scrolled clear of it and tapped.
-# On a tablet and a phone the toast spans the page and the end of the run's Approve tab would be
-# under it here; on a desktop it is beside the run's column.
-@pytest.mark.parametrize("size", ["desktop", "tablet", "phone"])
-def test_a_toast_leaves_the_composer_and_the_runs_last_rows_clear(ui, tmp_path, size):
-    w, h = {"desktop": (1440, 600), "tablet": (768, 600), "phone": (390, 640)}[size]
-    page = Page(tmp_path / f"chrome-{size}", w, h)
-    try:
-        signin.open_signed_in(page, ui, "/")
-        page.js("await until(() => document.getElementById('input') && !document.getElementById('composer').hidden, 20000);"
-                " toast({kind: 'run', id: 'run-0', label: 'Another task', status: 'awaiting_approval', dot: 'warn'});"
-                " await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return 1")
-        start = page.js("const t = document.querySelector('#toasts .toast').getBoundingClientRect();"
-                        " return [t.bottom, document.getElementById('composer').getBoundingClientRect().top]")
-        if SHOTS.parts:
-            SHOTS.mkdir(parents=True, exist_ok=True)
-            page.js("await new Promise(r => setTimeout(r, 250)); return 1")   # past its rise
-            page.shot(SHOTS / f"toast-over-composer-{size}.png")
-        page.js("location.hash = '#run/run-1'; await until(() => document.querySelector('[data-part=run-summary]')"
-                " && document.querySelector('[role=tabpanel] button'), 30000); return 1")
-        phone_layout.settle(page)
-        # Without the room the end of the run would be under the toast (the part of the page above it is shorter).
-        under = page.js("const c = document.getElementById('chat'), t = document.querySelector('#toasts .toast');"
-                        " return c.scrollHeight - (parseFloat(c.style.paddingBottom) || 0)"
-                        " > t.getBoundingClientRect().top - c.getBoundingClientRect().top")
-        got = phone_layout.problems(page)
-        if SHOTS.parts:
-            SHOTS.mkdir(parents=True, exist_ok=True)
-            page.js("const c = document.getElementById('chat'); c.scrollTop = c.scrollHeight; return 1")
-            page.shot(SHOTS / f"toast-over-run-{size}.png")
-        toasts = page.js(TOASTS)
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert start[0] <= start[1], ("the toast covers the composer", start)
-    assert under or size == "desktop", "the end of the run is clear of the toast anyway: nothing to check"
-    assert len(toasts) == 1 and not phone_layout.failures(got), (toasts, phone_layout.failures(got))
 
 
 # A pointer resting on a toast holds it past its time, and says so (its bar stops and "Paused"

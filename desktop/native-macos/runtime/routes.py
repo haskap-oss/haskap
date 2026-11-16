@@ -25,18 +25,16 @@ LOCALIZED_PREFIXES = (
     "/api/profile-defaults", "/api/planner", "/api/github", "/api/compute",
     "/api/web-search", "/api/catalog/refresh", "/api/team", "/api/run-suggestions",
 )
-# /api/run is the Start answer only (/api/run/<id>/... are records and are not listed).
-LOCALIZED_EXACT = ("/api/run", "/api/meta")
+# A run's records (/api/run/<id>/..., /api/entry-runs/...) are not listed. (The old run page's
+# Start answer and CAD model view went with it, M13 S4.)
+LOCALIZED_EXACT = ("/api/meta",)
 # Public answers that also say the page runs in the Mac app (before sign-in,
 # where /api/meta is locked): only the platform and the wording table.
 PUBLIC_PLATFORM = ("/api/auth/status", "/api/setup/status")
 
 
 def localized(path: str) -> bool:
-    # A run's CAD model answers (/api/run/<id>/model...) carry the 3D viewer's
-    # availability reason (harness.ui.cad_model), not run records.
-    cad = path.startswith("/api/run/") and "/model" in path[len("/api/run/"):]
-    return cad or path in LOCALIZED_EXACT or path.startswith(LOCALIZED_PREFIXES)
+    return path in LOCALIZED_EXACT or path.startswith(LOCALIZED_PREFIXES)
 
 
 def attach(server, accounts, chat, *, capabilities=None):

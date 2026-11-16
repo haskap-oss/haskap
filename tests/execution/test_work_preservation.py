@@ -269,23 +269,6 @@ def test_a_round_stopped_by_budget_records_every_saved_build_before_it_ends(
                                     for e in entries)
 
 
-# The run page reader shows a checkpoint saved through a stop as incomplete and a complete
-# build saved through a stop as unreviewed.
-def test_the_page_never_shows_saved_work_as_complete_or_approved(tmp_path):
-    from harness.ui import reader
-    from tests.support import audit_fixture as af
-
-    run = tmp_path / "run-saved"
-    b1 = af.build(candidate_id="candidate-a", builder_id="builder-a", branch="harness/r-1/a",
-                  set_aside=[{"path": "x.py.bak", "reason": "a backup of x.py"}],
-                  snapshot="checkpoint", incomplete="stopped", stopped_by="stage 'build' exceeded")
-    b2 = af.build(candidate_id="candidate-b", builder_id="builder-b", branch="harness/r-1/b",
-                  stopped_by="stage 'build' exceeded")
-    af.write(run, af.run_start(), b1, b2, af.outcome("budget_exceeded"), af.run_end())
-    states = {c["candidate_id"]: c["state"] for c in reader.live_view(run)["candidates"]}
-    assert states == {"candidate-a": "incomplete", "candidate-b": "unreviewed"}, states
-
-
 # Reviewer selection picks a model family that wrote none of the candidate's lineage when one
 # is configured; with only two families, it excludes just the current author's.
 def test_reviewers_avoid_every_family_in_the_candidate_s_ancestry_when_they_can(config):

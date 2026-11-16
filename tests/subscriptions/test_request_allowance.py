@@ -29,7 +29,6 @@ from harness.subscription import request_budget, request_ledger, request_limit
 from tests.support.resume_chain_world import (
     CONFIG,
     World,
-    plan_calls,
     unreadable_answer,
 )
 
@@ -206,32 +205,6 @@ def test_more_than_twice_the_allowance_needs_explicit_approval_on_the_command_li
     assert rec is None and why.startswith("the request limit 300 is more than this run is given")
 
 
-# Checks that the ceiling refuses an approved 501 and caps "Approve the larger budget"
-# after a limit pause.
-def test_the_ceiling_caps_every_limit_even_an_approved_one(tmp_path, monkeypatch):
-    from harness.cli import _request_limit_setup
-
-    small, cfg = _small()
-    why, rec = _setup(tmp_path, small, cfg, "run-top", limit=501, approve=True)
-    assert rec is None and why.startswith(
-        "the request limit 501 is above the most a run can be given (500, Settings → "
-        "Execution → Model requests per run)"), why
-    # "Approve the larger budget" after a limit pause: twice the limit, never
-    # above the ceiling.
-    w = World(tmp_path / "w", monkeypatch)
-    a = w.run("run-a", limit=6)                         # three calls, then none left
-    assert a["paused"] is not None and a["paused"].reason == "limit"
-    _settings(monkeypatch, ceiling=10)
-    from harness.ui import scope_view
-
-    v = scope_view.view(w.runs / "run-a", "paused_scope")
-    assert (v["extra_requests"], v["new_limit"]) == (10, 10), v
-    args = SimpleNamespace(config=str(CONFIG), request_limit=0, approved_plan="",
-                           approve_larger=True, approved_by="", approve_larger_budget=False)
-    assert _request_limit_setup(args, w.config, None, None, "run-a") == ""
-    assert args.request_limit_set["limit"] == 10
-
-
 # ------------------------------------------------------------------ resumes
 
 # Checks that a resume gets what is left of the task's authorized 40, not 40 again from
@@ -281,27 +254,6 @@ def test_a_plan_bounded_resume_stays_within_what_is_left(tmp_path, monkeypatch):
     assert got["basis"].endswith(f"; its work plan may need up to {high}"), got
 
 
-# Checks that a budget pause states used, extra and why, and that the approved resume
-# sends only the calls not yet made.
-def test_a_budget_pause_says_used_proposed_and_why_and_resumes_without_repeating(
-        tmp_path, monkeypatch):
-    from harness.ui import scope_view
-
-    w = World(tmp_path, monkeypatch)
-    a = w.run("run-a", limit=4)                         # research 2, coordinator 2, then none left
-    assert a["paused"] is not None and a["paused"].reason == "limit" and a["requests"] == 4
-    v = scope_view.view(w.runs / "run-a", "paused_scope")
-    # Consumed, what approving adds (all of it more: a resume counts its own), why.
-    assert (v["used"], v["limit"], v["extra_requests"], v["new_limit"]) == (4, 4, 8, 8), v
-    assert v["why_needed"] and v["role_words"], v
-    b = w.run("run-b", "run-a", approve_larger=True)
-    assert b["paused"] is None and b["plan"]["request_limit"] == 8
-    sent = [t["text"][:6] for t in b["sent"]]
-    assert sent == ["Check ", "Summar"], "only the calls the paused run had not made"
-    assert {p["role"] for p in plan_calls(b) if p["outcome"] == "ok"} == {
-        "dependency_check", "escalation"}
-
-
 _KILLED = textwrap.dedent("""
     import os, signal, sys
     from pathlib import Path
@@ -347,3 +299,25 @@ def test_an_approved_larger_budget_is_kept_across_a_killed_resume(tmp_path, monk
     c = w.run("run-c", "run-b")
     assert c["paused"] is None and [t["text"][:6] for t in c["sent"]] == ["Summar"]
     assert c["plan"]["request_limit"] == 6
+
+
+# Checks that the ceiling refuses an approved 501 and caps "Approve the larger budget"
+# after a limit pause.
+def test_the_ceiling_caps_every_limit_even_an_approved_one(tmp_path, monkeypatch):
+    from harness.cli import _request_limit_setup
+
+    small, cfg = _small()
+    why, rec = _setup(tmp_path, small, cfg, "run-top", limit=501, approve=True)
+    assert rec is None and why.startswith(
+        "the request limit 501 is above the most a run can be given (500, Settings → "
+        "Execution → Model requests per run)"), why
+    # "Approve the larger budget" after a limit pause: twice the limit, never
+    # above the ceiling.
+    w = World(tmp_path / "w", monkeypatch)
+    a = w.run("run-a", limit=6)                         # three calls, then none left
+    assert a["paused"] is not None and a["paused"].reason == "limit"
+    _settings(monkeypatch, ceiling=10)
+    args = SimpleNamespace(config=str(CONFIG), request_limit=0, approved_plan="",
+                           approve_larger=True, approved_by="", approve_larger_budget=False)
+    assert _request_limit_setup(args, w.config, None, None, "run-a") == ""
+    assert args.request_limit_set["limit"] == 10

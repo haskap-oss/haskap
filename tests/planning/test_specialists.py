@@ -204,7 +204,7 @@ def _ready_task(st, text: str) -> str:
 # Returns: (run directory, audit events). Asserts the post-run checks found nothing beyond the
 #   stand-in's missing proxy log.
 def _run(st, ticket: str, ids: list[str], edit=None) -> tuple[Path, list[dict]]:
-    from harness.ui import reader
+    from harness.record import run_dirs
 
     setup = st.setup(stack=list(ids))
     assert setup["ok"], setup
@@ -227,7 +227,7 @@ def _run(st, ticket: str, ids: list[str], edit=None) -> tuple[Path, list[dict]]:
                        request_id=f"req-{ids[0]}-{time.time_ns()}")
     run_dir = st.runs_root / run["run_id"]
     for _ in range(4500):
-        if (run_dir / "audit.jsonl").exists() and not reader.live_view(run_dir)["running"]:
+        if (run_dir / "audit.jsonl").exists() and not run_dirs.is_running(run_dir):
             break
         time.sleep(0.2)
     events = [json.loads(line) for line in (run_dir / "audit.jsonl").read_text().splitlines()]

@@ -146,67 +146,6 @@ def test_the_planner_holds_code_search_and_git_history_read_only(monkeypatch):
     assert not designer & {"HaskapCodeSearchTool", "HaskapGitHistoryTool"}
 
 
-# A turn: the planner searches the code itself, then sends the reader with a question; the
-# reader, in its own conversation (the planner's messages are not in it), searches and reads the
-# history with its own tools (no terminal, no editor that writes, no web, no delegate) and answers
-# with findings and a file:line reference, which reach the planner's next request; every request
-# is counted in the conversation's ledger and the turn's spending; Activity and Troubleshooting
-# name it in plain words.
-def test_the_planner_sends_a_reader_that_reads_in_its_own_conversation(w, monkeypatch):
-    from harness.subscription import planning_requests
-    from harness.ui import run_troubleshooting as ts
-
-    seen: dict = {}
-
-    # The planner: search, send the reader, then ask the person. The reader: search, history,
-    # then its findings.
-    def script(body, sent):
-        done = _results(body)
-        if _reader(body):
-            seen.setdefault("reader", body)
-            if not done:
-                return {"tool_call": ("code_search", {"query": "TIMEOUT", "literal": True})}
-            if len(done) == 1:
-                seen["search"] = done[0]
-                return {"tool_call": ("git_history", {"op": "log", "path": "app.py"})}
-            seen["history"] = done[1]
-            return {"tool_call": ("finish", {"message": "done", "report": "Set in app.py.",
-                                             "findings": [FINDING]})}
-        seen.setdefault("planner", body)
-        if not done:
-            return {"tool_call": ("code_search", {"query": "TIMEOUT", "literal": True})}
-        if len(done) == 1:
-            return {"tool_call": ("delegate", {"operation": "assign", "task": QUESTION,
-                                               "expected_output": "Findings with file:line."})}
-        seen["back"] = done[1]
-        return _ask()
-
-    done, sent = _turn(w, monkeypatch, script)
-    assert done.turns[-1].text == "Which default should the timeout keep?", done.turns[-1]
-    assert len(sent) == 6 and sum(_reader(b) for b in sent) == 3
-    planner, reader = seen["planner"], seen["reader"]
-    assert {"code_search", "git_history", "delegate"} <= _tools(planner)
-    assert _tools(reader) >= {"code_search", "git_history", "finish"}
-    assert not _tools(reader) & {"terminal", "delegate", "web_search", "fetch_url", "run_tests"}
-    assert done.objective not in json.dumps(reader["messages"]), "the planner's conversation"
-    assert QUESTION in json.dumps(reader["messages"])
-    assert "app.py" in seen["search"] and "Raise the timeout" in seen["history"]
-    assert FINDING in seen["back"], "the findings reach the planner"
-    assert planning_requests.usage(w.tickets, w.s.session_id)["used"] == 6
-    proxied = [json.loads(x) for x in (w.runs / "run-read" / "proxy.jsonl").read_text().splitlines()]
-    helper = [r for r in proxied if r["role"] == "helper"]
-    assert len(helper) == 3 and sum(r["calculated_usd"] for r in helper) > 0
-    assert done.spend_usd == pytest.approx(sum(r["calculated_usd"] for r in proxied))
-    lines = repository_reader.turn_lines(w.runs / "run-read")
-    assert [(x["question"], x["status"], x["findings"]) for x in lines] == [(QUESTION, "done", 1)]
-    assert lines[0]["line"] == "It answered with 1 finding."
-    assert (lines[0]["route"], lines[0]["model"]) == ("kimi", "kimi/kimi-k3")
-    brief = ts.run_brief(w.runs / "run-read")
-    assert brief["repository_readers"][0]["question"] == QUESTION
-    hooks = (w.runs / "run-read" / "hooks.jsonl").read_text()
-    assert "HaskapGitHistoryTool" in hooks or "git_history" in hooks
-
-
 # A direct question about the repository is answered in the conversation: the Task Planner's
 # instructions say to answer it here with its reading tools rather than propose a run, and the
 # request offers those tools (code search, git history, the repository reader); its answer

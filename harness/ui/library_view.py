@@ -70,23 +70,3 @@ def save_limit(body: dict) -> dict:
     return storage.set_limit(value)
 
 
-def retry(state, run_id: str, body: dict) -> dict:
-    from harness.record import interruptions
-
-    found = state.find_run(run_id) if hasattr(state, "find_run") else None
-    if found is None:
-        from harness.record import run_dirs
-
-        found = run_dirs.find_run([("live", state.runs_root)], run_id)
-    if found is None:
-        return {"ok": False, "error": "Only a live run can retry after freeing storage."}
-    run_dir = found[1]
-    request = interruptions.request_for(run_dir, str(body.get("request_id") or ""))
-    if request is None or request.get("approval_kind") != storage.KIND:
-        return {"ok": False, "error": "This storage request is no longer pending; reload the run."}
-    decision = interruptions.decide(run_dir, request_id=request["id"],
-                                    request_sha256=request["request_sha256"],
-                                    action="approved", key=str(body.get("key") or "storage-retry",
-                                                               ), by="person")
-    resumed = state.resume_run(run_id, request_id=f"storage-retry-{request['id']}")
-    return {"ok": True, "decision": decision, "resume": resumed}

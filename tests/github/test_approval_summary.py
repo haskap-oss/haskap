@@ -20,11 +20,8 @@ from harness.runtime.git_ops import commit_all
 from tests.support.completeness_world import make_incomplete
 from tests.support.github_world import (
     FULL,
-    TOKEN,
     _execute,
-    approve_body,
     git,
-    post,
     viewer_of,
 )
 
@@ -139,22 +136,6 @@ def test_the_technical_details_are_the_authorizations_own(world):
     recorded = stages.find_authorization(stages.read_publication(world["run_dir"].name),
                                          a["auth_id"])
     assert stages.summary_of(recorded)["technical"] == t
-
-
-# Checks the preview the Approve tab reads: the summary with the details only the server knows
-# (the internal candidate branch, the base branch's head on GitHub now, the integrity
-# validation) beside the sentence it binds.
-def test_the_preview_carries_the_summary_and_technical_details(ui):
-    w = ui["world"]
-    post(ui, "/api/github/connect", {"token": TOKEN})
-    _, p = ui["state"].git_preview("run-1", approve_body(ui, "run-1", w["tip"]))
-    assert p["ok"], p
-    s, t = p["summary"], p["summary"]["technical"]
-    assert s["action"] == "draft_pr" and s["from_branch"] == "haskap/run-1"
-    assert t["candidate_branch"] == w["wt"].branch
-    assert t["current_base_head"] == git(w["bare"], "rev-parse", "main")
-    assert t["integrity"] and t["final_commit"] == p["final_commit"]
-    assert t["sentence"] == p["sentence"] and t["sentence_sha256"] == p["sentence_sha256"]
 
 
 # Checks the server-side refusals behind the summary, each recording nothing: words that differ

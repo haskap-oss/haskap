@@ -225,26 +225,6 @@ function workflowAgentSettings(member, profile, options = {}){
   const warning = agentIndependenceWarning(member, entries); if (warning) box.append(warning);
   return box;
 }
-function runAgentSettingsPanel(lv){
-  if (typeof workflowAgentSettings !== 'function') return null;
-  const team = lv.team || lv.agent_team || {};
-  let agents = lv.agent_settings || lv.effective_agent_settings || team.agent_settings || lv.agents || team.agents || team.members || [];
-  if (!Array.isArray(agents) && agents && typeof agents === 'object') agents = Object.entries(agents).map(([id, a]) => ({id, ...(a || {})}));
-  const warnings = new Map((lv.review_warnings || team.review_warnings || []).map(w => [w.agent, w.message]));
-  const list = el('ul', 'agent-settings-list');
-  for (const a of agents || []) {
-    const aid = a.id || a.agent || a.profile;
-    const member = {...a, non_blind_warning: a.non_blind_warning || warnings.get(aid)};
-    const settings = workflowAgentSettings(member, a.profile_settings || a, {source: 'profile', recorded: true, profileLink: true,
-      setting_choices: lv.setting_choices || team.setting_choices || a.setting_choices});
-    if (!settings.childNodes.length) continue;
-    const li = el('li'); li.dataset.agent = a.id || a.agent || a.profile || '';
-    li.append(el('span', 'nm', a.name || a.label || a.agent || a.profile || a.id), settings); list.append(li);
-  }
-  if (!list.childNodes.length) return null;
-  const details = el('details', 'agent-settings-details run-agent-settings'); details.dataset.part = 'run-agent-settings';
-  details.append(el('summary', null, 'Agents and settings used in this run'), list); return details;
-}
 
 const agentSettingFormRecords = new Map();
 function agentSettingsForm(id, record, profile, onChange, options = {}){

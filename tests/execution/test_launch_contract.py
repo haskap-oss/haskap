@@ -208,39 +208,6 @@ def test_a_start_command_becomes_a_launch_checked_like_any_other(tmp_path):
         assert "fixed_port" not in svc, port
 
 
-# A run whose saved definition names its application (parameters.app) is unsupported: refused
-# at resume with words that say so, not shown, and a definition naming one does not validate.
-@pytest.mark.parametrize("features", [None, "now"])
-def test_a_run_whose_definition_names_its_application_is_refused_and_not_shown(
-        tmp_path, features):
-    from harness.config import load_config
-    from harness.record import resume_preview, run_build
-    from harness.ui import reader
-    from harness.workflow import definition as wf
-    from tests.execution.test_earlier_build_refusal import _run
-    from tests.planning.test_workflow_definition import CONFIG
-
-    trial = load_config(CONFIG, mode="trial")
-    doc = wf.default_definition(trial, CONFIG, ["prepare", "implement", "browser-validation",
-                                                "independent-review"])
-    doc["parameters"]["app"] = {"command": "python3 serve.py", "port": 8000, "path": "/",
-                                "prepare": "", "build": "", "network": "none"}
-    run = _run(tmp_path / "runs", "run-oldapp", definition=doc,
-               features=list(run_build.FEATURES) if features else None)
-    why = run_build.refusal_of(run)
-    assert run_build.WORDS in why, why
-    if features:
-        assert "an application start command in its settings" in why, why
-    report = resume_preview.preview(run, config_path=CONFIG, check_ticket=False)
-    assert report["starts"] is False and any(run_build.WORDS in r for r in report["refusals"])
-    with pytest.raises(wf.WorkflowError) as err:
-        wf.validate(doc, trial, CONFIG)
-    assert "an application start command in its settings" in str(err.value)
-    # Not shown: the run page says the unsupported sentence only.
-    with pytest.raises(reader.UnreadableRun, match="unsupported development version"):
-        reader.build_view(run)
-
-
 # ------------------------------------------------------------------ setup asks nothing
 
 # Builds a specialist engine Hooks without its constructor, with stand-in team, audit (a list

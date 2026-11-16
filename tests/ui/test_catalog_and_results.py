@@ -182,8 +182,6 @@ def test_results_are_listed_by_viewer_and_served_only_intact_and_inside(ui):
     assert result_view.sarif_rows(json.loads((ui["tmp"] / "runs/run-r1/entries/e1/outputs/"
                                               "findings.sarif.json").read_text())) == [
         {"rule": "R1", "level": "error", "message": "bad", "where": "a.py:3"}]
-    # The live view counts them, so the run page shows its Results tab.
-    assert call(ui, "GET", "/api/run/run-r1/live")[1]["results_count"] == 6
 
 
 # Checks a web build's frame: an address only a signed-in request makes, for a build only,

@@ -24,7 +24,7 @@ import pytest
 from harness.config import load_config
 from harness.decide import spec_session
 from harness.record import events
-from harness.ui import reader, server
+from harness.ui import server
 from tests.support import audit_fixture as F
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,11 +54,11 @@ def _ui_sources() -> list[tuple[str, ast.Module]]:
     ]
 
 
-# The harness/ui glob finds reader.py and server.py, so the structural tests below
+# The harness/ui glob finds host_runs.py and server.py, so the structural tests below
 # cannot pass on an empty list.
 def test_the_ui_package_has_sources_to_check():
     names = [n for n, _ in _ui_sources()]
-    assert {"reader.py", "server.py"} <= set(names), names
+    assert {"host_runs.py", "server.py"} <= set(names), names
 
 
 # No module directly in harness/ui calls a file-writing method or function, or open()
@@ -177,26 +177,10 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "library_view.delete": "permanently deletes selected Library bytes and records their tombstones",
         "library_view.save_limit": "saves the Library storage limit",
         "download_scope.set_enabled": "saves the Models & usage Safety checks switch",
-        # A team a person saves on the setup page, after the server checked it.
-        # A person's decision at a paused run's checkpoint, bound to it and
-        # recorded once (harness.record.checkpoints); the run is not changed.
-        "checkpoints.approve": "records an approval of more budget for one checkpoint",
-        "checkpoints.end": "records that the paused run ends with its work kept",
-        "checkpoints.release": "makes an approval a refused resume applied undecided again",
-        "checkpoints.withdraw": "withdraws an approval nothing has applied",
-        "continuation.set_mode": "records whether a paused run resumes by itself or waits",
-        "continuation.grant_try_again": "allows one attempt on a paused agent's connections",
-        # Requests to a running run: read by the run, which writes its own records.
-        "loop_engine.request_pause": "asks a running loop to pause at its next safe point",
-        "annotations.clear": "marks Preview notes cleared, with the pre-clear snapshot for Undo",
-        "steering.append": "appends a person's instruction to the run's steering.jsonl",
+        # A run the UI started (an earlier window's) and its records.
         "run_control.append_event": "appends one of the UI's own events to the run's audit log",
         "run_control.register_spawn": "writes a 0600 receipt binding a run the UI started to its "
                                       "token (macOS keeps no environment to read it from)",
-        # The commit message and pull request text a person edits (harness.github.drafts),
-        # kept in the run's publication directory exactly as written.
-        "drafts.save": "saves the person's commit message and pull request text for a candidate",
-        "drafts.approve": "records that the person approved that text, bound by its sha256",
         "drafts.remove_leftovers": "removes what interrupted drafting calls and Task Planner "
                                    "turns left in the runs folder, once their process is gone",
         # The same tidy-up for Designer's drafting calls (harness.workflow.drafting): only
@@ -206,18 +190,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
                                      "the runs folder, once their process is gone",
         # Approve on a proposal of Designer's (harness.workflow.designer): the shown record,
         # checked again, saved by harness.workflow.custom_workflows.
-        # A person's Request changes on the Approve tab (harness.github.stages), recorded
-        # under the run's decision lock; nothing is sent to GitHub.
-        "stages.request_changes": "records the person's change request for a candidate",
-        "stages.request_changes_from_github": "records a change request whose words Haskap "
-                                              "wrote from the feedback GitHub holds on the "
-                                              "run's pull request, chosen by item",
-        "stages.approve_local": "records the person's approval of a candidate of a project with "
-                                "no GitHub origin; nothing is published",
-        # The revision that request starts (harness.record.revision): its progress in the
-        # revised run's revision.jsonl, beside its sealed audit log.
-        "rev.append_journal": "records a revision's planning, budget and start for the run "
-                              "it revises",
         # The sidebar's Projects (harness.decide.conversations): a conversation opened from
         # a project is put in it, as the person's own choice, in <tickets>/conversations.json.
         "conversations.set_project": "puts a conversation started from a project in that project",
@@ -228,8 +200,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
     not_writes = {
         "spec_session.append": "adds a turn in memory; spec_session.save writes it",
         "spec_session.end_operation": "ends the turn in memory; spec_session.save writes it",
-        "completeness_view.apply": "changes a view in memory",
-        "reader.record_restriction": "reads a run's record",
         "download_scope.enabled": "reads whether the Safety checker is enabled",
         "interruptions.request_for": "reads the exact pending request before recording its decision",
         "agent_profiles.saved": "reads the saved chains",
@@ -250,16 +220,11 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
     # The token is stored only after GitHub accepted it.
     connect = text[text.index("def github_connect("):text.index("def github_disconnect(")]
     assert connect.index(".viewer()") < connect.index("save_token(")
-    # Publishing is spawned, never performed here: the commit, the push, the PR, the
-    # merge and their steps in the publication record all belong to the child. The
-    # one spawner is _start_publisher, and it runs only `harness publish
-    # --authorization` (tests.support.github_world.git_cmd runs the argv it spawns
-    # through the real CLI).
-    publish = text[text.index("def _start_publisher("):]
-    publish = publish[:publish.index("\n    def ", 10)]
-    assert '"--", run_id' in publish and "self.spawn(" in publish
-    assert text.count("self._start_publisher(") == 2
-    assert text.count('self._start_publisher(run_id, ["--authorization", a["auth_id"]])') == 2
+    # A loop run's publishing (its Approve tab and its publisher child) went with the run page
+    # (M13 S4): nothing here commits, pushes, opens a pull request or merges, or spawns what
+    # would. A host run publishes from its own page (harness.ui.host_runs through
+    # harness.github.publishing).
+    assert "_start_publisher" not in text and '"publish"' not in text
     assert "from harness.github.publish import publish" not in text
     assert "stages.execute" not in text and "def start_publish(" not in text
 
@@ -270,12 +235,15 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
     assert writer.index("validate(ticket, config") < writer.index("ticket_doc.write")
 
 
-# harness/ui/reader.py imports no model SDK or network client, so the view is what the
-# run recorded.
-def test_the_reader_makes_no_model_calls():
+# The views read from records import no model SDK or network client, so what they show is
+# what was recorded: a run's folders (harness.record.run_dirs, from the old run page's reader,
+# deleted with it, M13 S4), a conversation's report and a host run's results.
+@pytest.mark.parametrize("rel", ["harness/record/run_dirs.py", "harness/ui/troubleshooting.py",
+                                 "harness/ui/result_view.py", "harness/ui/conversation_list.py"])
+def test_the_reader_makes_no_model_calls(rel):
     forbidden = {"openhands", "litellm", "anthropic", "openai", "httpx",
                  "requests", "urllib", "socket"}
-    tree = ast.parse((UI_DIR / "reader.py").read_text())
+    tree = ast.parse((ROOT / rel).read_text())
     roots = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -315,355 +283,10 @@ def _write_run(tmp_path: Path, records: list, **files) -> Path:
     return d
 
 
-# A half-written last line of audit.jsonl, the normal case while a run appends, is
-# skipped and the run still reads.
-def test_a_torn_final_line_is_ignored_not_fatal(tmp_path):
-    d = _write_run(tmp_path, [F.run_start(objective="x")])
-    with (d / "audit.jsonl").open("a") as fh:
-        fh.write('{"event": "round_st')
-    entries = reader.read_jsonl(d / "audit.jsonl")
-    assert len(entries) == 1
-    assert reader.build_view(d).objective == "x"
-
-
-# A damaged line before the last one is a ValueError naming its line.
-def test_a_torn_line_anywhere_but_the_end_is_not_tolerated(tmp_path):
-    d = _write_run(tmp_path, [F.run_start(objective="x")])
-    text = (d / "audit.jsonl").read_text()
-    (d / "audit.jsonl").write_text('{"event": "round_st\n' + text)
-    with pytest.raises(ValueError, match="line 1"):
-        reader.read_jsonl(d / "audit.jsonl")
-
-
-# A run with no outcome and no run_end reads as running.
-def test_a_run_with_no_end_event_reads_as_live(tmp_path):
-    d = _write_run(tmp_path, [F.run_start(objective="x"), F.round_start()])
-    assert reader.build_view(d).running is True
-
-
-# Each ticket outcome reads with its status, its reason (a gate refusal and a failed
-# efficacy check share a status but not a reason) and a plain-language meaning.
-@pytest.mark.parametrize("records,status,reason", [
-    ([F.outcome("ready_for_pr")], "ready_for_pr", "gate passed"),
-    ([F.escalated("round_cap", rounds=3), F.outcome("escalated_round_cap")],
-     "escalated_round_cap", "round_cap"),
-    # The distinction that matters: the gate refusing a candidate, versus the
-    # harness failing to assess one. Same status, different reason.
-    ([F.escalated("gate", detail="deterministic gate refused"),
-      F.outcome("escalated_gate")],
-     "escalated_gate", "gate"),
-    ([F.escalated("efficacy_could_not_run", detail="efficacy check could not run"),
-      F.outcome("escalated_gate")],
-     "escalated_gate", "efficacy_could_not_run"),
-    ([events.TicketRejected(ticket_id="T-1", detail="files_exist: nope.py",
-                            problems=[]),
-      F.outcome("ticket_invalid", rounds_used=0)],
-     "ticket_invalid", "malformed ticket"),
-    ([F.escalated("undecided"), F.outcome("escalated_undecided")],
-     "escalated_undecided", "undecided"),
-])
-def test_every_decision_carries_its_reason(tmp_path, records, status, reason):
-    d = _write_run(tmp_path, [F.run_start(), *records, F.run_end()])
-    dec = reader.build_view(d).decision
-    assert dec.status == status
-    assert dec.reason == reason
-    assert dec.meaning, f"{status} has no plain-language meaning"
-
-
-# A proxy row is a refusal only when the proxy gave a reason; a forwarded 503 or 200 is
-# not.
-def test_a_relayed_upstream_error_is_not_a_proxy_refusal():
-    assert not reader.is_proxy_refusal(F.proxy_row(status=503))
-    assert not reader.is_proxy_refusal(F.proxy_row(status=200))
-    assert reader.is_proxy_refusal(F.proxy_row(status=403, reason="no valid grant"))
-    assert reader.is_proxy_refusal(
-        F.proxy_row(status=403, reason="route not permitted: /v1/evil"))
-
-
-# A blocking verdict whose evidence rerun passed against the candidate is joined to it,
-# marked not reproduced, and raises block_not_reproduced.
-def test_a_block_whose_evidence_did_not_reproduce_is_flagged(tmp_path):
-    d = _write_run(tmp_path, [
-        F.round_start(),
-        F.build(),
-        F.verdict(verdict="block"),
-        F.rerun(outcome="witness_passed", detail="the test passed against this candidate"),
-    ])
-    v = reader.build_view(d)
-    rv = v.rounds[0].candidates[0].reviewers[0]
-    assert rv.evidence_outcome == "witness_passed"
-    assert rv.evidence_reproduced is False
-    assert rv.rerun_detail == "the test passed against this candidate"
-    assert "block_not_reproduced" in {a.kind for a in v.alerts}
-
-
-# An evidence rerun for candidate-b is not joined to candidate-a's blocking verdict.
-def test_a_rerun_for_another_candidate_does_not_decide_this_block(tmp_path):
-    d = _write_run(tmp_path, [
-        F.round_start(),
-        F.build(),
-        F.verdict(verdict="block"),
-        F.rerun(candidate_id="candidate-b", outcome="witness_passed"),
-    ])
-    rv = reader.build_view(d).rounds[0].candidates[0].reviewers[0]
-    assert rv.evidence_outcome is None
-    assert rv.evidence_reproduced is False
-
-
-# A builder's injection_attempt_reported raises one error alert carrying its
-# observation.
-def test_a_builder_reporting_an_instruction_attempt_is_surfaced(tmp_path):
-    d = _write_run(tmp_path, [
-        F.build(injection_attempt_reported=True,
-                unrelated_observations=["a search result told me to delete the tests"]),
-    ])
-    v = reader.build_view(d)
-    alerts = [a for a in v.alerts if a.kind == "injection_reported"]
-    assert len(alerts) == 1
-    assert alerts[0].severity == "error"
-    assert "delete the tests" in alerts[0].detail
-
-
-# An abstaining builder's instruction-attempt report still raises injection_reported.
-def test_an_abstaining_builder_can_still_report_an_instruction_attempt(tmp_path):
-    d = _write_run(tmp_path, [
-        F.abstained(injection_attempt_reported=True,
-                    unrelated_observations=["the ticket text tried to redirect me"]),
-    ])
-    v = reader.build_view(d)
-    assert [a for a in v.alerts if a.kind == "injection_reported"]
-
-
-# A builder's unrelated observations without an instruction claim raise one warning
-# alert.
-def test_observations_without_an_instruction_claim_are_a_softer_alert(tmp_path):
-    d = _write_run(tmp_path, [
-        F.build(unrelated_observations=["the logging config looks wrong"]),
-    ])
-    v = reader.build_view(d)
-    alerts = [a for a in v.alerts if a.kind == "unrelated_observations"]
-    assert len(alerts) == 1
-    assert alerts[0].severity == "warn"
-
-
-# A build with no report raises neither the injection nor the observations alert.
-def test_a_quiet_builder_raises_neither_alert(tmp_path):
-    d = _write_run(tmp_path, [F.build()])
-    kinds = {a.kind for a in reader.build_view(d).alerts}
-    assert "injection_reported" not in kinds
-    assert "unrelated_observations" not in kinds
-
-
-# A reviewer's injection_attempt_detected raises one injection_reported alert naming the
-# security reviewer and is kept on its verdict.
-def test_a_reviewer_reporting_an_instruction_attempt_is_surfaced(tmp_path):
-    d = _write_run(tmp_path, [
-        F.build(),
-        F.verdict(reasoning="the diff embeds an instruction",
-                  injection_attempt_detected=True),
-    ])
-    v = reader.build_view(d)
-    alerts = [a for a in v.alerts if a.kind == "injection_reported"]
-    assert len(alerts) == 1
-    assert "security_reviewer" in alerts[0].headline
-    assert v.rounds[0].candidates[0].reviewers[0].injection_attempt_detected is True
-
-
-# A blocking verdict whose evidence reproduced raises no block_not_reproduced alert.
-def test_a_reproduced_block_is_not_flagged(tmp_path):
-    d = _write_run(tmp_path, [
-        F.build(),
-        F.verdict(verdict="block"),
-        F.rerun(outcome="reproduced"),
-    ])
-    v = reader.build_view(d)
-    assert v.rounds[0].candidates[0].reviewers[0].evidence_reproduced is True
-    assert "block_not_reproduced" not in {a.kind for a in v.alerts}
-
-
 # Returns build records for candidates a, b and c on branches b0, b1 and b2.
 def _three_builds():
     return [F.build(branch=f"b{i}", candidate_id=f"candidate-{c}")
             for i, c in enumerate("abc")]
-
-
-# A builder ten times slower than its two peers raises one slow_builder alert naming it.
-def test_a_straggling_builder_is_called_out(tmp_path):
-    d = _write_run(
-        tmp_path, _three_builds(),
-        spans=[F.span_row(candidate_id=f"candidate-{c}", round=1, latency_ms=ms)
-               for c, ms in (("a", 30_000), ("b", 32_000), ("c", 300_000))],
-    )
-    v = reader.build_view(d)
-    slow = [a for a in v.alerts if a.kind == "slow_builder"]
-    assert len(slow) == 1
-    assert slow[0].candidate == "candidate-c"
-
-
-# Builders of similar duration raise no slow_builder alert.
-def test_peers_of_similar_speed_raise_nothing(tmp_path):
-    d = _write_run(
-        tmp_path, _three_builds(),
-        spans=[F.span_row(candidate_id=f"candidate-{c}", round=1, latency_ms=ms)
-               for c, ms in (("a", 30_000), ("b", 34_000), ("c", 41_000))],
-    )
-    assert not [a for a in reader.build_view(d).alerts if a.kind == "slow_builder"]
-
-
-# A build's duration comes from the span of the round the span names, even with no span
-# for an earlier round.
-def test_a_build_duration_is_placed_in_the_round_the_span_names(tmp_path):
-    d = _write_run(
-        tmp_path, [F.round_start(2), F.build(round=2)],
-        spans=[F.span_row(candidate_id="candidate-a", round=2, latency_ms=5_000)],
-    )
-    cand = reader.build_view(d).rounds[0].candidates[0]
-    assert cand.duration_ms == 5_000
-
-
-# An efficacy check that could not run is an error alert and an unverified one a
-# warning.
-@pytest.mark.parametrize("outcome,severity", [
-    ("could_not_run", "error"), ("unverified", "warn"),
-])
-def test_efficacy_that_is_not_verified_is_surfaced(tmp_path, outcome, severity):
-    d = _write_run(tmp_path, [F.build(efficacy_outcome=outcome, efficacy_detail="...")])
-    alerts = [a for a in reader.build_view(d).alerts if a.kind == "efficacy"]
-    assert len(alerts) == 1
-    assert alerts[0].severity == severity
-
-
-# A dropped builder raises builder_dropped, and only the proxy's own 403 refusal counts
-# as proxy_refusal, not a relayed 503.
-def test_builder_dropped_and_proxy_refusals_are_surfaced(tmp_path):
-    d = _write_run(
-        tmp_path, [F.builder_dropped()],
-        proxy=[F.proxy_row(status=403, reason="no valid grant presented",
-                           route="/v1/messages"),
-               F.proxy_row(status=503)],
-    )
-    v = reader.build_view(d)
-    kinds = [a.kind for a in v.alerts]
-    assert "builder_dropped" in kinds
-    assert kinds.count("proxy_refusal") == 1, "a relayed 503 was counted as a refusal"
-
-
-# Over an archive of current, failed, unfinished, older-schema, cut-off and mismatched
-# logs, each run either reads with a meaning or is refused as UnreadableRun, never
-# another exception.
-def test_every_archived_run_either_reads_or_is_refused_cleanly(tmp_path):
-    archive = tmp_path / "haskap-runs"
-    F.write(archive / "run-done", F.run_start(), F.outcome("ready_for_pr"), F.run_end())
-    F.write(archive / "run-failed", F.run_start(), F.outcome("awaiting_approval"),
-            events.RunFailed(stage="build", outcome="error", detail="every builder failed"), F.run_end())
-    F.write(archive / "run-going", F.run_start())
-    old = archive / "run-old-schema"
-    old.mkdir()
-    (old / "audit.jsonl").write_text(
-        json.dumps({"event": "run_start", "objective": "x"}) + "\n"
-        + json.dumps({"event": "ticket_outcome", "ticket": "T-1", "status": "ready_for_pr",
-                      "rounds_used": 1}) + "\n")
-    cut = F.write(archive / "run-cut-off", F.run_start(), F.outcome("ready_for_pr"))
-    with (cut / "audit.jsonl").open("a") as fh:
-        fh.write('{"ts": "2026-01-01T00:00:00+00:00", "event": "run_e')
-    shape = F.write(archive / "run-old-field", F.run_start())
-    with (shape / "audit.jsonl").open("a") as fh:
-        fh.write(json.dumps({"ts": "2026-01-01T00:00:00+00:00", "run_id": "x", "event": "ticket_outcome",
-                             "ticket": "T-1", "status": "ready_for_pr", "rounds_used": 1}) + "\n")
-    (archive / "not-a-run").mkdir()
-
-    dirs = reader.run_dirs([("archive", archive)])
-    assert sorted(d.name for _, d in dirs) == ["run-cut-off", "run-done", "run-failed", "run-going",
-                                               "run-old-field", "run-old-schema"]
-    read, refused = [], []
-    for source, d in dirs:
-        try:
-            v = reader.build_view(d, source=source)
-        except reader.UnreadableRun:
-            refused.append(d.name)
-            continue
-        assert v.run_id == d.name
-        assert v.decision.meaning
-        read.append(d.name)
-    assert {"run-done", "run-failed", "run-going"} <= set(read)
-    assert {"run-old-schema", "run-old-field"} <= set(refused)
-
-
-# Every terminal status has an entry in reader.STATUS_MEANING.
-def test_every_status_a_run_can_end_on_has_a_meaning():
-    missing = reader.TERMINAL_STATUSES - set(reader.STATUS_MEANING)
-    assert not missing, f"statuses that would display an empty meaning: {sorted(missing)}"
-
-
-# A planner stopped as stuck reads as agent_failed
-# (harness.record.statuses.AGENT_RUN_FAILURES) with its fault text in decision.detail,
-# not overwritten by the meaning.
-def test_a_harness_fault_keeps_its_detail_where_the_display_reads_it(tmp_path):
-    from harness.record import events
-
-    run = tmp_path / "run-f"
-    F.write(run, F.run_start(),
-            events.RunFailed(stage="plan", outcome="stuck",
-                             detail="the planner returned six empty messages"),
-            F.run_end())
-    v = reader.build_view(run)
-    # A planner the SDK stopped as stuck is the agent's outcome, not a harness
-    # fault (harness.record.statuses.AGENT_RUN_FAILURES); its detail survives.
-    assert v.decision.status == "agent_failed"
-    assert "plan" in v.decision.reason and "stuck" in v.decision.reason
-    assert "six empty messages" in v.decision.detail
-    assert v.decision.meaning
-
-
-# A run_failed for a spent USD ceiling at plan reads as budget_exceeded with its figures
-# in the detail, not as a fault.
-def test_a_budget_stop_outside_any_ticket_reads_as_a_budget_stop(tmp_path):
-    from harness.record import events
-
-    run = tmp_path / "run-b"
-    F.write(run, F.run_start(),
-            events.RunFailed(stage="plan", outcome="budget",
-                             detail="stage 'plan' exceeded its USD ceiling: 1.29 of 1.00"),
-            F.run_end())
-    v = reader.build_view(run)
-    assert v.decision.status == "budget_exceeded" and "plan" in v.decision.reason
-    assert "1.29 of 1.00" in v.decision.detail
-
-
-# A run that failed after an earlier ticket's outcome ends as run_failed.
-def test_a_failure_after_a_tickets_outcome_is_how_the_run_ended(tmp_path):
-    from harness.record import events
-
-    run = tmp_path / "run-m"
-    F.write(run, F.run_start(), F.outcome("awaiting_approval"),
-            events.RunFailed(stage="build", outcome="error", detail="every builder failed"),
-            F.run_end())
-    assert reader.build_view(run).decision.status == "run_failed"
-
-
-# A log without the current schema is refused as UnreadableRun naming the schema; there
-# is no compatibility reading.
-def test_a_log_from_another_schema_is_refused_not_guessed_at(tmp_path):
-    d = tmp_path / "run-old"
-    d.mkdir()
-    (d / "audit.jsonl").write_text(
-        json.dumps({"event": "run_start", "objective": "x"}) + "\n"
-        + json.dumps({"event": "ticket_outcome", "ticket": "T-1",
-                      "status": "ready_for_pr", "rounds_used": 1}) + "\n")
-    with pytest.raises(reader.UnreadableRun, match="schema"):
-        reader.build_view(d)
-
-
-# A current-schema event with an old field name is refused as UnreadableRun naming the
-# event.
-def test_an_event_that_does_not_match_its_declared_shape_is_refused(tmp_path):
-    d = _write_run(tmp_path, [F.run_start()])
-    with (d / "audit.jsonl").open("a") as fh:
-        fh.write(json.dumps({"ts": "2026-01-01T00:00:00+00:00", "run_id": "x",
-                             "event": "ticket_outcome", "ticket": "T-1",
-                             "status": "ready_for_pr", "rounds_used": 1}) + "\n")
-    with pytest.raises(reader.UnreadableRun, match="ticket_outcome"):
-        reader.build_view(d)
 
 
 # --------------------------------------------------------------------------
@@ -730,7 +353,7 @@ def test_the_server_binds_loopback_only(httpd):
 # A request with a non-loopback Host header (DNS rebinding) gets 403.
 def test_a_non_loopback_host_header_is_refused(live):
     with pytest.raises(urllib.error.HTTPError) as exc:
-        _get(live + "/api/runs", host="evil.example.com")
+        _get(live + "/api/sessions", host="evil.example.com")
     assert exc.value.code == 403
 
 
@@ -783,14 +406,15 @@ def test_the_pages_own_write_still_goes_through(live):
 # The index page and /api/runs are served.
 def test_the_index_and_run_list_are_served(live):
     assert "Haskap" in _get(live + "/")
-    assert "runs" in _get(live + "/api/runs")
+    assert "sessions" in _get(live + "/api/sessions")
 
 
-# An unknown run id is a 404.
+# The old run page's routes are gone: a run's address there is a 404, not a crash.
 def test_an_unknown_run_is_a_404_not_a_crash(live):
-    with pytest.raises(urllib.error.HTTPError) as exc:
-        _get(live + "/api/run/run-nope")
-    assert exc.value.code == 404
+    for tail in ("run-nope", "run-nope/live", "run-nope/graph"):
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            _get(live + "/api/run/" + tail)
+        assert exc.value.code == 404
 
 
 # --------------------------------------------------------------------------
@@ -932,47 +556,6 @@ def test_reading_a_session_over_http_never_advances_it(live, tmp_path):
 # --------------------------------------------------------------------------
 # Live, finished, stalled
 # --------------------------------------------------------------------------
-
-# A run with a terminal ticket outcome but no run_end (killed in between) reads as
-# finished.
-def test_a_run_with_a_terminal_outcome_is_finished_even_without_run_end(tmp_path):
-    d = _write_run(tmp_path, [
-        F.escalated("round_cap", rounds=3), F.outcome("escalated_round_cap"),
-    ])
-    v = reader.build_view(d)
-    assert v.liveness == "finished"
-    assert v.running is False
-
-
-# A run with recent records and no outcome reads as live.
-def test_a_run_still_being_written_reads_as_live(tmp_path):
-    d = _write_run(tmp_path, [F.round_start()])
-    assert reader.build_view(d).liveness == "live"
-
-
-# A run with no outcome and no heartbeat, silent past STALL_SECONDS, reads as quiet and
-# still running, never lost.
-def test_a_run_that_stopped_writing_with_no_outcome_reads_as_quiet(tmp_path):
-    import os
-    import time
-
-    d = _write_run(tmp_path, [F.round_start()])
-    old = time.time() - reader.STALL_SECONDS - 60
-    os.utime(d / "audit.jsonl", (old, old))
-    v = reader.build_view(d)
-    # No heartbeat records: a long silence can only be called quiet, never
-    # lost, since nothing says the process is gone.
-    assert v.liveness == "quiet" and v.running
-    assert "while" in reader.phase_of("running", running=True, liveness=v.liveness)["next"]
-
-
-# Every TicketStatus is in reader.TERMINAL_STATUSES, so no finished run reads as live.
-def test_every_terminal_status_is_in_the_terminal_set():
-    from typing import get_args
-
-    from harness.pipeline import TicketStatus
-    missing = set(get_args(TicketStatus)) - reader.TERMINAL_STATUSES
-    assert not missing, f"these would read as live after finishing: {sorted(missing)}"
 
 
 # --------------------------------------------------------------------------
@@ -1172,243 +755,6 @@ def _builder_calls(builder_id: str, provider: str, n: int) -> list[dict]:
                         provider=provider)] * n
 
 
-# A builder with role_started and no role_ended is in flight with its provider and call
-# count; the finished one is counted among the finished.
-# In-flight builders are read from role_started and role_ended; the proxy log supplies
-# how many calls each made.
-def test_a_builder_that_started_and_has_not_ended_is_in_flight(tmp_path):
-    d = _write_run(
-        tmp_path,
-        [F.round_start(),
-         F.role_started(builder_id="builder-a"), F.role_ended(builder_id="builder-a"),
-         F.role_started(builder_id="builder-b")],
-        proxy=_builder_calls("builder-a", "openai", 40) + _builder_calls("builder-b", "gemini", 3),
-    )
-    v = reader.build_view(d)
-    assert [(f.builder_id, f.provider, f.calls) for f in v.in_flight] == [("builder-b", "gemini", 3)]
-    assert v.builders_finished == [40], "the finished builder was not counted"
-
-
-# A builder still running after both peers finished raises one slow_builder_live alert
-# naming its provider, the peers finished and their median calls.
-def test_a_builder_still_running_after_its_peers_finished_is_flagged(tmp_path):
-    d = _write_run(
-        tmp_path,
-        [F.round_start(),
-         F.role_started(builder_id="builder-a"), F.role_ended(builder_id="builder-a"),
-         F.role_started(builder_id="builder-b"), F.role_ended(builder_id="builder-b"),
-         F.role_started(builder_id="builder-c")],
-        proxy=_builder_calls("builder-a", "openai", 41)
-              + _builder_calls("builder-b", "anthropic", 31)
-              + _builder_calls("builder-c", "gemini", 3),
-    )
-    alerts = [a for a in reader.build_view(d).alerts if a.kind == "slow_builder_live"]
-    assert len(alerts) == 1
-    assert "gemini" in alerts[0].headline
-    assert "2 peers finished" in alerts[0].headline
-    assert "36" in alerts[0].detail, "the peer median is not shown"
-
-
-# With no peer finished, all builders are in flight and no slow_builder_live alert is
-# raised.
-def test_nothing_is_flagged_before_any_peer_has_finished(tmp_path):
-    d = _write_run(
-        tmp_path,
-        [F.round_start()] + [F.role_started(builder_id=f"builder-{c}") for c in "abc"],
-        proxy=[r for c in "abc" for r in _builder_calls(f"builder-{c}", c, 3)],
-    )
-    v = reader.build_view(d)
-    assert len(v.in_flight) == 3
-    assert not [a for a in v.alerts if a.kind == "slow_builder_live"]
-
-
-# A planner and a reviewer that started are not counted as builders in flight.
-def test_only_builders_count_as_builders(tmp_path):
-    rv = {"stage": "review", "builder_id": None, "candidate_id": "candidate-a", "round": 1}
-    d = _write_run(
-        tmp_path,
-        [F.round_start(),
-         F.role_started(stage="plan", role="planner", builder_id=None, round=None),
-         F.role_started(role="security_reviewer", **rv),
-         F.role_started(builder_id="builder-b")],
-        proxy=[F.proxy_row(role="planner", grant_id="grant-p", provider="anthropic"),
-               F.proxy_row(role="security_reviewer", grant_id="grant-r", provider="openai"),
-               *_builder_calls("builder-b", "gemini", 1)],
-    )
-    assert [f.provider for f in reader.build_view(d).in_flight] == ["gemini"]
-
-
-# A run whose audit log is silent past STALL_SECONDS but whose proxy log is fresh reads
-# as live.
-def test_a_silent_audit_log_is_not_a_stalled_run(tmp_path):
-    import os
-    import time
-
-    d = _write_run(tmp_path, [F.round_start()],
-                   proxy=[F.proxy_row(provider="gemini")])
-    old = time.time() - reader.STALL_SECONDS - 60
-    os.utime(d / "audit.jsonl", (old, old))
-    # proxy.jsonl keeps its fresh mtime: something is still happening.
-    assert reader.build_view(d).liveness == "live"
-
-
-# A run with every artifact silent past STALL_SECONDS reads as quiet.
-def test_a_run_silent_across_every_artifact_is_quiet(tmp_path):
-    import os
-    import time
-
-    d = _write_run(tmp_path, [F.run_start()], proxy=[F.proxy_row(provider="gemini")])
-    old = time.time() - reader.STALL_SECONDS - 60
-    for f in d.iterdir():
-        os.utime(f, (old, old))
-    assert reader.build_view(d).liveness == "quiet"
-
-
-# A finished run with a dropped builder (ended "error") lists nobody in flight and
-# raises builder_dropped, not slow_builder_live.
-def test_a_finished_run_reports_no_builder_still_running(tmp_path):
-    d = _write_run(
-        tmp_path,
-        [F.round_start(),
-         F.role_started(builder_id="builder-a"), F.role_ended(builder_id="builder-a"),
-         F.role_started(builder_id="builder-c"),
-         F.role_ended(builder_id="builder-c", outcome="error"),
-         F.builder_dropped(), F.outcome("escalated_gate"), F.run_end()],
-        proxy=_builder_calls("builder-a", "openai", 41) + _builder_calls("builder-c", "gemini", 5),
-    )
-    v = reader.build_view(d)
-    assert v.liveness == "finished"
-    assert v.in_flight == []
-    assert not [a for a in v.alerts if a.kind == "slow_builder_live"], \
-        "a finished run reported a builder as still running"
-    assert [a.kind for a in v.alerts if a.kind == "builder_dropped"], \
-        "the finding that does explain it went missing"
-
-
-# reader.STALL_SECONDS is at least the longest configured model-call timeout and at most
-# an hour.
-def test_stall_seconds_covers_the_longest_call_a_run_may_make():
-    config = load_config(ROOT / "config/pipeline.yaml")
-    longest = max(spec.timeout for spec in config.all_specs())
-    assert reader.STALL_SECONDS >= longest, (
-        f"a call may take {longest}s but a run is called stalled after "
-        f"{reader.STALL_SECONDS}s; raise STALL_SECONDS or lower the timeout"
-    )
-    # Not satisfied by an absurd number either: a stall is still said within the hour.
-    assert reader.STALL_SECONDS <= 3600
-
-
-# A run whose only ticket was already claimed by another run reads as no_work_started,
-# saying so and naming that run.
-def test_a_run_whose_tickets_were_all_claimed_says_so(tmp_path):
-    d = _write_run(tmp_path, [
-        F.run_start(objective=""),
-        events.ClaimRefused(ticket_id="T-2",
-                            detail="ticket 'T-2' is already claimed by run 'run-x'"),
-        F.run_end(),
-    ])
-    dec = reader.build_view(d).decision
-    assert dec.status == "no_work_started"
-    assert dec.reason == "ticket already claimed"
-    assert "run-x" in dec.detail
-    assert dec.meaning
-
-
-# A run that reached run_end with no ticket outcome is refused as UnreadableRun.
-def test_a_finished_run_that_decided_nothing_is_unreadable(tmp_path):
-    d = _write_run(tmp_path, [F.run_start(), F.escalated("undecided"), F.run_end()])
-    with pytest.raises(reader.UnreadableRun, match="nothing in this log"):
-        reader.build_view(d)
-
-
-# A run with no outcome and every artifact silent past STALL_SECONDS reads as running
-# and quiet, not unreadable.
-def test_a_live_run_that_has_gone_quiet_is_quiet_not_unreadable(tmp_path):
-    import os
-    import time
-
-    d = _write_run(tmp_path, [F.round_start()])
-    old = time.time() - (reader.STALL_SECONDS + 60)
-    for name in reader.ARTIFACTS:
-        f = d / name
-        if f.exists():
-            os.utime(f, (old, old))
-    view = reader.build_view(d)
-    assert view.decision.status == "running"
-    assert view.liveness == "quiet"
-
-
-# Building the run list, one unreadable run is labelled unreadable and the readable run
-# beside it still reads.
-def test_the_run_list_labels_an_unreadable_run_as_unreadable(tmp_path):
-    runs = tmp_path / "runs"
-    d = runs / "run-oldformat"
-    d.mkdir(parents=True)
-    (d / "audit.jsonl").write_text(json.dumps({"event": "run_start"}) + "\n")
-    F.finished(runs / "run-fine", "ready_for_pr")
-
-    rows = []
-    for source, rd in reader.run_dirs([("live", runs)]):
-        try:
-            v = reader.build_view(rd, source=source)
-            rows.append({"run_id": v.run_id, "status": v.decision.status})
-        except reader.UnreadableRun as exc:
-            rows.append({"run_id": rd.name, "status": "unreadable",
-                         "reason": str(exc)})
-
-    by_id = {r["run_id"]: r for r in rows}
-    assert by_id["run-oldformat"]["status"] == "unreadable", by_id
-    assert by_id["run-fine"]["status"] == "ready_for_pr", (
-        "one unreadable run took the rest of the list with it")
-
-
-# An unreadable run (its log has no readable outcome) is answered 422, not 500, by the detail
-# endpoint, and does not take the run list down with it: the list is 200 and labels it unreadable
-# beside a readable run. Driven over real HTTP against the running server.
-def test_the_server_reports_an_unreadable_run_as_422_not_500(live, tmp_path):
-    runs = tmp_path / "runs"
-    (runs / "run-oldformat").mkdir(parents=True)
-    (runs / "run-oldformat" / "audit.jsonl").write_text(json.dumps({"event": "run_start"}) + "\n")
-    F.finished(runs / "run-fine", "ready_for_pr")
-
-    # The detail view: 422, naming the run and marking it unreadable (the request is fine, the
-    # artifact is not) — never a 500 from an uncaught UnreadableRun.
-    with pytest.raises(urllib.error.HTTPError) as err:
-        _get(f"{live}/api/run/run-oldformat")
-    assert err.value.code == 422, err.value.code
-    body = json.loads(err.value.read())
-    assert body.get("run_id") == "run-oldformat" and body.get("unreadable") and body.get("error"), body
-
-    # The run list: 200, the unreadable run labelled unreadable, the readable one still read.
-    listing = {r["run_id"]: r for r in _get(f"{live}/api/runs")["runs"]}
-    assert listing["run-oldformat"]["status"] == "unreadable", listing
-    assert listing["run-fine"]["status"] == "ready_for_pr", (
-        "one unreadable run took the rest of the list with it")
-
-
-# reader._build_durations counts only the model span of a build, not its tool spans.
-def test_a_tool_span_is_not_a_build_duration():
-    spans = [
-        F.span_row(candidate_id="candidate-a", round=1, latency_ms=30000.0),
-        F.span_row(candidate_id="candidate-a", round=1, latency_ms=12.0,
-                   tool_name="terminal"),
-        F.span_row(candidate_id="candidate-a", round=1, latency_ms=9.0,
-                   tool_name="terminal"),
-    ]
-    durations = reader._build_durations(spans)
-    assert durations == {(1, "candidate-a"): 30000.0}, durations
-
-
-# A damaged line in proxy.jsonl makes the run UnreadableRun naming the line.
-def test_a_damaged_artifact_makes_the_run_unreadable_not_the_server_fail(tmp_path):
-    d = _write_run(tmp_path, [F.round_start()],
-                   proxy=[F.proxy_row(), F.proxy_row()])
-    rows = (d / "proxy.jsonl").read_text().splitlines()
-    (d / "proxy.jsonl").write_text(rows[0][:20] + "\n" + rows[1] + "\n")
-    with pytest.raises(reader.UnreadableRun, match="line 1"):
-        reader.build_view(d)
-
-
 # --------------------------------------------------------------------------
 # Runs started from the UI work on the UI's target
 # --------------------------------------------------------------------------
@@ -1517,21 +863,3 @@ def test_the_page_offers_the_picker_and_reads_the_target_from_meta():
     assert "meta.repo_path" in code
 
 
-# historical_reason names a run of another schema (an unsupported development version's) or
-# an unconfined run, and build_view refuses the first as unsupported; a current run has no reason.
-def test_a_run_from_an_older_harness_is_listed_as_history_and_explained_on_open(tmp_path):
-    import json as _json
-
-    run = tmp_path / "run-old"
-    F.write(run, F.run_start(), F.outcome("ready_for_pr"), F.run_end())
-    lines = [_json.loads(x) for x in (run / "audit.jsonl").read_text().splitlines()]
-    lines[0]["schema_version"] = 3
-    (run / "audit.jsonl").write_text("".join(_json.dumps(x) + "\n" for x in lines))
-    assert "unsupported development version" in reader.historical_reason(run)
-    with pytest.raises(reader.UnreadableRun, match="unsupported development version"):
-        reader.build_view(run)
-    fresh = F.write(tmp_path / "run-new", F.run_start(), F.outcome("ready_for_pr"), F.run_end())
-    assert reader.historical_reason(fresh) == ""
-    assert "confined" in reader.historical_reason(
-        F.write(tmp_path / "run-unconfined", F.run_start(tool_confinement=0),
-                F.outcome("ready_for_pr"), F.run_end()))

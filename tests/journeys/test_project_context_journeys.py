@@ -19,7 +19,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.decide import conversations as conv
 from harness.decide import spec_session, ticket_doc
 from harness.runtime import confine, sandbox
 from tests.support import project_world as pw
@@ -416,60 +415,3 @@ def test_project_context_cannot_widen_permissions_or_leak_secrets(plan_ui_for, t
     assert planning_requests.usage(root, view["session_id"])["used"] == len(seen)
 
 
-# I: Request changes on the run of a project conversation whose "Use project context" is off: the
-# clarification conversation it opens is in the same project with the switch off too. Switched on
-# again, the original conversation's revision turn (the real routes; the Task Planner's turn is
-# the recorded stand-in of tests/github/test_revision_clarification.py, answered through the real
-# planner_context and spec.revision_answer) is given the other conversation's item and nothing of
-# the run it revises (its own facts carry that run) or of the clarification about it, and the
-# answer's turn records what it was given.
-def test_a_revision_inherits_the_switch_and_its_turn_leaves_out_the_revised_run(ui, monkeypatch):
-    from harness.agents import spec
-    from harness.agents.schemas import RevisionPlanOut
-    from harness.context import planner_context
-    from tests.github.test_revision_clarification import (
-        PLAN,
-        _answer,
-        _clarifications,
-        _conversation_run,
-        _Planner,
-        _request,
-        _spawns,
-    )
-
-    state = ui["state"]
-    root = Path(state.tickets_root)
-    orig, pid = _conversation_run(ui)
-    conv.set_use_context(root, orig, False)
-    pw.conversation(root, "spec-totals", "An empty list must make total() return 0 for the "
-                                         "numbers.", pid=pid, replies=["Noted."])
-    _Planner(state, monkeypatch)
-    _spawns(state, monkeypatch)
-    _request(ui, "This is bad.")
-    [clar] = _clarifications(state)
-    rec = conv.get(root, clar.session_id)
-    assert rec["project_id"] == pid and rec["use_context"] is False, rec
-    conv.set_use_context(root, orig, True)
-    code, got = _answer(ui, clar.session_id, "Add a test that total([]) adds the numbers to 0.",
-                        "ans-0000001")
-    assert code == 202, got
-    s = spec_session.load(root, orig)
-    assert s.revision["state"] == "planning" and s.revision["run_id"] == "run-1", s.revision
-    pack = planner_context.begin(s, root, state.config)
-    try:
-        assert pack["state"] == "supplied", pack
-        # The clarification about run-1 is left out too: its answer is in the turn already.
-        assert {i["conversation_id"] for i in pack["items"]} == {"spec-totals"}, pack["items"]
-        assert all(i["run_id"] != "run-1" and not i["key"].startswith("r:run-1:")
-                   for i in pack["items"])
-        ref = next(i["ref"] for i in pack["items"] if i["conversation_id"] == "spec-totals")
-        out = RevisionPlanOut.model_validate({"reply": "r", **PLAN,
-                                              "context_used": [{"ref": ref, "roles": ["all"]}]})
-        ctx = planner_context.record(s, out, answered=True)
-        spec.revision_answer(s, out, state.config, root, check=None, write=None, context=ctx)
-    finally:
-        planner_context.end()
-    s = spec_session.load(root, orig)
-    turn = s.turns[-1]
-    assert turn.context and turn.context["cited"] == [ref], turn
-    assert {i["conversation_id"] for i in turn.context["supplied"]} == {"spec-totals"}

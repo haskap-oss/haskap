@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import shutil
@@ -314,81 +313,3 @@ def test_the_broker_serves_places_only_to_its_run(run_broker, monkeypatch):
 
 # ------------------------------------------------------------------ waiting, on the record
 
-# Checks that a call waiting for a held place records account_wait, appears in the
-# activity feed, sends nothing while it waits, and is admitted once the place is
-# released.
-def test_a_run_waiting_for_a_place_says_so_in_its_activity(tmp_path, monkeypatch):
-    from harness.agents import schemas, sdk_stages
-    from harness.config import ModelSpec, load_config
-    from harness.models import Role
-    from harness.record import events
-    from harness.record.audit import AuditLog
-    from harness.subscription import plan_role
-    from harness.ui import reader
-    from tests.support.account_slot_worker import StandinSession
-
-    monkeypatch.setenv("HASKAP_PLAN_MAX_CONCURRENT", "1")
-    monkeypatch.setattr(plan_role, "_gates", {})
-    monkeypatch.setattr(account_slots, "POLL_SECONDS", 0.05)
-    turns: list[float] = []
-
-    # Stand-in plan session whose turns complete at once and record their time.
-    class Session(StandinSession):
-        # Records the turn's time and returns a completed minimal answer.
-        def turn(self, *, output_schema, **kw):
-            from tests.support.claude_standin import minimal
-
-            turns.append(time.monotonic())
-            return {"status": "completed", "text": json.dumps(minimal(output_schema)),
-                    "usage": {}, "requests": 1, "failure": None, "runtime": {}}
-
-    monkeypatch.setattr(plan_role, "session",
-                        lambda **k: (Session("", "glm-coding"), {"thread_id": "T", "resumed": False}))
-    # Another run holds the GLM Coding Plan's one place.
-    other = account_slots.try_local("glm-coding", 1, {"run_id": "run-other"})
-    assert other is not None
-    audit = AuditLog(tmp_path / "runs", "run-waits")
-    cfg = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs",
-                                                 "repo_path": tmp_path})
-
-    # Stand-in billing that records nothing.
-    class Billing:
-        # Does nothing.
-        def record(self, **k):
-            pass
-
-    # Runs one traced synthesizer plan call on glm-coding.
-    async def call():
-        return await sdk_stages._run_plan_traced(
-            stage="synthesize", tracer=None, ticket_id="T-1", candidate_id=None, builder_id=None,
-            round=1, span_ids=[], run_id="run-waits", replayed_sink=None, audit=audit,
-            tool_sink=None, billing=Billing(), plan_provider="glm-coding",
-            role=Role.SYNTHESIZER,
-            spec=ModelSpec(model=GLM, api_key_env="ZAI_CODING_API_KEY"), message="m",
-            response_schema=schemas.SynthesisOut, config=cfg, config_path=CONFIG,
-            workspace=None)
-
-    out: list = []
-    t = threading.Thread(target=lambda: out.append(asyncio.run(call())))
-    t.start()
-
-    # Returns the account_wait events on the audit log.
-    def waits() -> list[dict]:
-        return [e for e in audit.entries() if e.get("event") == "account_wait"]
-
-    assert _until(lambda: len(waits()) == 1), "the wait is on the record while it waits"
-    assert turns == [], "nothing is sent while it waits"
-    feed = reader.activity([events.parse(e) for e in audit.entries()], [])
-    waiting = [r for r in feed if r["event"] == "account_wait"]
-    assert waiting and "run-other" in waiting[0]["what"] and waiting[0]["who"]
-    [w] = waits()
-    assert (w["outcome"], w["account"], w["cap"], w["held_by"]) == (
-        "waiting", "glm-coding", 1, ["run-other"])
-    time.sleep(0.3)
-    assert turns == [] and t.is_alive(), "still waiting, and still sending nothing"
-    other.release()
-    t.join(timeout=30)
-    assert not t.is_alive() and out and out[0][0] is not None
-    done = waits()[-1]
-    assert done["outcome"] == "admitted" and done["waited_seconds"] >= 0.3
-    assert len(turns) == 1

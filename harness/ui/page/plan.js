@@ -4,13 +4,10 @@
 //   entries: Goal, Steps (each entry with its credit), Workflow (the plan's own, or the
 //   Designer's), Resources (the connection every step works on, what it works on, the spending
 //   limit), how approval goes, Start run (on the LangGraph host, opening the run's page) and
-//   Adjust plan; then the runs started from it. Below that, what a conversation started with the
-//   earlier Task Planner shows (kept to read; a message there continues it with the Task
-//   Planner): the runs its task started, and a step's question on its run. Nothing here starts a
-//   loop run any more (the removal of the old system, S3).
+//   Adjust plan; then the runs started from it. Nothing here starts or answers a loop run any
+//   more (the removal of the old system: S3, and the run page with S4).
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
-//   (renderAgentConversation: hostPlanCard); index.html drawSession (plansStarted and
-//   startedPlanRecord), the composer (reviseTarget, sendRevision, stepQuestion, sendAnswer).
+//   (renderAgentConversation: hostPlanCard).
 //
 // The Task Planner conversation's card: everything it says comes from GET
 // /api/agents/c/<id>/plan (harness.ui.plan_runs.plan_form); Start posts
@@ -66,112 +63,6 @@ const PLAN_CSS = `
 .plan-card .plan-field{display:grid;gap:3px;margin-top:6px}.plan-card .plan-field input[type=number]{max-width:10em}
 .plan-card .plan-runs{display:grid;gap:6px}`;
 (() => { const s = document.createElement('style'); s.id = 'plan-css'; s.textContent = PLAN_CSS; document.head.append(s); })();
-
-// The plans started in this page's life that the conversation's record may not hold yet, per
-// conversation: [record]. Nothing starts a loop run from here any more (the removal of the old
-// system, S3), so it stays empty; the record's own started_plans are read.
-const startedNow = new Map();
-// Returns the plans started from conversation s, oldest first: its record's (Session.started_plans)
-// and those started here since.
-function plansStarted(s){
-  const kept = (s && s.started_plans) || [], ids = new Set(kept.map(r => r.run_id));
-  return [...kept, ...(startedNow.get(s && s.session_id) || []).filter(r => !ids.has(r.run_id))];
-}
-// The run names a started plan was shown with, by run id: a run's number in its conversation
-// never changes, so once known it stays, whatever an older read of the run list says.
-const startedRunNames = new Map();
-// Returns how a started plan's run is named: "Run 2" once the run list names it (kept from then
-// on), else "run c07d13".
-function startedRunName(id){
-  const named = runNamed(id, '');
-  if (named) startedRunNames.set(id, named);
-  return startedRunNames.get(id) || 'run ' + shortId(id);
-}
-// Names each started plan on the page by its run's name once the run list is read (the record
-// may be drawn before it is: "run c07d13" becomes "Run 2").
-function startedPlanNames(){
-  for (const box of document.querySelectorAll('[data-part=plan-started]')) {
-    const b = box.querySelector('b'), id = box.dataset.run;
-    if (b && id) b.textContent = 'Started ' + startedRunName(id) + ':';
-  }
-}
-// One started plan, compact: "Started Run 2: <workflow> · up to N model requests · subscriptions
-// only (or the API spending limit) · Open the run". Returns the element.
-function startedPlanRecord(r){
-  const box = el('div', 'plan-started'); box.dataset.part = 'plan-started'; box.dataset.run = r.run_id;
-  const what = el('span');
-  what.append(el('b', null, 'Started ' + startedRunName(r.run_id) + ':'), ' ', r.workflow || 'the proposed plan');
-  const res = [];
-  if (Number.isInteger(r.requests)) res.push('up to ' + r.requests + ' model requests');
-  if (r.billing === 'api') res.push(r.run_usd != null ? 'API spending limit ' + money(r.run_usd) : 'paid API');
-  else if (r.billing) res.push('subscriptions only');
-  if (r.search) res.push(String(r.search).replace(/\.$/, ''));
-  const go = el('a', null, 'Open the run'); go.href = '#run/' + r.run_id; go.dataset.part = 'plan-started-open';
-  go.onclick = e => { e.preventDefault(); open('run', r.run_id); };
-  box.append(what);
-  if (res.length) box.append(el('span', 'dim', res.join(' · ')));
-  box.append(go);
-  return box;
-}
-
-// The run of conversation s whose candidate a message here would revise: its latest run, when that
-// run's candidate waits for the person's approval (no decision on it yet). Null otherwise: then the
-// conversation's next step is its run's page (nextForTask).
-function reviseTarget(s){
-  if (!s || s.status !== 'ready' || s.in_flight || typeof taskRuns !== 'function') return null;
-  // A revised task version with its own plan card: a message there revises the task, not a run.
-  if (typeof planCardDue === 'function' && planCardDue(s)) return null;
-  const r = taskRuns(s)[0];
-  if (!r || runItem(r).running) return null;
-  const ra = approvalOf(r.run_id, r.publication), ph = r.phase || {};
-  if (ra && ['changes_requested', 'rejected'].includes(ra.state)) return null;
-  if (['published', 'prepared', 'pushed', 'failed'].includes((r.publication || {}).state)) return null;
-  return ph.phase === 'awaiting' && ph.action === 'approve' ? r : null;
-}
-// Sends text as a change request for run r's candidate, as Request changes on its Approve tab does
-// (POST /api/run/<id>/git/request-changes with the candidate GET /api/run/<id>/git names and the
-// decision state the page read): the Task Planner plans the revision in this same conversation, and
-// the revised candidate is checked, reviewed and needs approval again. rid is the message's request
-// id (a resend is the same request). Returns the server's answer ({ok, ...} or {ok: false, error}).
-async function sendRevision(r, text, rid){
-  let g;
-  try { g = await api('/api/run/' + r.run_id + '/git'); }
-  catch (e) { return {ok: false, error: 'Could not reach Haskap.', recovery: 'Your text is still in the box. Send it again.'}; }
-  const k = (g && g.candidate) || {}, a = (g && g.approval) || null;
-  if (!k.commit) return {ok: false, error: (g && g.error) || 'This run has no candidate to change.', recovery: 'Open the run to see where it stands.'};
-  try {
-    return await post('/api/run/' + r.run_id + '/git/request-changes', {candidate_id: k.candidate_id || '',
-      candidate_commit: k.commit, candidate_tree: k.tree || '', feedback: text, request_id: rid,
-      ...(a && a.seq != null ? {seen_seq: a.seq} : {})});
-  } catch (e) { return {ok: false, error: 'Your request was not sent: ' + (e.message || e), recovery: 'Send it again: the same request is sent, never a second one.'}; }
-}
-
-// The question a step of conversation s's latest run asked you, when that run stopped for it (the
-// run row's question, harness.ui.plan_view.step_question): {run, q: {step, label, question,
-// options}}, or null.
-function stepQuestion(s){
-  if (!s || s.in_flight || typeof taskRuns !== 'function') return null;
-  const r = taskRuns(s)[0];
-  return r && r.question && !runItem(r).running ? {run: r, q: r.question} : null;
-}
-// The question asked, in the conversation: "<step> asks:", the question, and its options as
-// buttons that only fill the composer. Returns the element.
-function stepQuestionCard(sq){
-  const box = el('div', 'plan-started'); box.dataset.part = 'step-question'; box.dataset.run = sq.run.run_id;
-  const head = el('span'); head.append(el('b', null, sq.q.label + ' asks:'), ' ', sq.q.question);
-  box.append(head);
-  for (const o of sq.q.options || []) { const b = el('button', 'ghost small', o); b.type = 'button'; b.dataset.part = 'step-option';
-    b.onclick = () => { const i = document.getElementById('input'); i.value = o; i.dispatchEvent(new Event('input', {bubbles: true})); i.focus(); };
-    box.append(b); }
-  return box;
-}
-// Sends text as the answer to the question of run r (POST /api/run/<id>/resume {answer}): the run
-// continues from where the step asked, with the answer in the task's notes. rid is the message's
-// request id. Returns the server's answer ({started, run_id} or {started: false, error}).
-async function sendAnswer(r, text, rid){
-  try { return await post('/api/run/' + r.run_id + '/resume', {request_id: rid, answer: text}); }
-  catch (e) { return {started: false, error: 'Your answer was not sent: ' + (e.message || e), recovery: 'Send it again.'}; }
-}
 
 // ---- The Proposed plan of a Task Planner conversation: the plan flow on the LangGraph host ----
 

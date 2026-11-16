@@ -20,21 +20,12 @@
 
 from __future__ import annotations
 
-import re
 import time
-from types import SimpleNamespace
 
 import pytest
 
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
-from tests.ui.test_request_budget_ui import (  # noqa: F401 - served: fixture used by name
-    LINE,
-    READY,
-    STARTED,
-    _arg,
-    served,
-)
 from tests.ui.test_stack_ui import (
     _page,
     world,  # noqa: F401 - fixture used by name
@@ -56,17 +47,6 @@ def _shot(page, name: str, selector: str) -> None:
             " - c.getBoundingClientRect().top - 8; return 1")
     time.sleep(0.6)
     page.shot(SHOTS / name)
-
-
-# Opens the start bar's request-limit editor if needed and types `value` into it.
-# Returns: the start line's state as read by LINE (line, basis, approve, blocked,
-# disabled and widths).
-def _type(page, value: int) -> dict:
-    page.js(f"""const b = document.getElementById('start-request-limit'), e = b.querySelector('.request-limit-edit');
-      if (e.hidden) b.querySelector('[data-part=request-limit-change]').click();
-      const n = document.getElementById('start-request-limit-n'); n.value = '{value}';
-      n.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 300)); return 1""")
-    return page.js(LINE)
 
 
 # Settings → Execution shows the defaults 500, 50, 100 and 100, saves a new margin with
@@ -124,49 +104,3 @@ _PANEL = """const l = document.getElementById('resume-request-limit'), p = l.par
           wide: l.getBoundingClientRect().width / p.getBoundingClientRect().width}"""
 
 
-# On a paused run's resume panel, "More requests" and the request limit line below it
-# give the same number that harness resume --approve-larger gives
-# (harness.cli._request_limit_setup), and the line is a row of its own.
-def test_a_scope_pauses_figures_agree_with_its_line_and_with_what_the_run_gets(
-        served, tmp_path):  # noqa: F811
-    from harness.cli import _request_limit_setup
-    from harness.config import load_config
-    from harness.subscription import request_limit
-    from tests.support.browser import Page
-    from tests.support.resume_chain_world import CONFIG
-    from tests.ui.test_request_budget_ui import _open
-
-    got = {}
-    for run in ("run-paused", "run-limit"):
-        page = Page(tmp_path / f"chrome-{run}", width=1280, height=1000)
-        try:
-            _open(page, served, run, "resume-approve-larger")
-            got[run] = page.js(_PANEL)
-            assert page.errors == [], page.errors
-        finally:
-            page.close()
-    cfg = load_config(CONFIG).model_copy(update={"runs_root": served["runs"]})
-
-    # Runs the CLI's request-limit setup with --approve-larger for `run` and returns the
-    # limit it sets.
-    def approved(run: str) -> int:
-        args = SimpleNamespace(config=str(CONFIG), request_limit=0, approved_plan="",
-                               approve_larger=True, approved_by="", approve_larger_budget=False)
-        request_limit.reset()
-        try:
-            assert _request_limit_setup(args, cfg, None, None, run) == ""
-        finally:
-            request_limit.reset()
-        return args.request_limit_set["limit"]
-
-    outside = got["run-paused"]
-    m = re.search(r"a request limit of (\d+) for the resume", outside["extra"])
-    assert m, outside
-    n = int(m[1])
-    assert outside["line"].startswith(f"Approving the larger resume gives it a request limit of {n} ("), outside
-    assert n == approved("run-paused"), (n, outside)
-    limit = got["run-limit"]
-    m = re.search(r"allow up to (\d+) more requests for the resume", limit["line"])
-    assert m and limit["extra"] == limit["line"], limit
-    assert int(m[1]) == approved("run-limit")
-    assert outside["wide"] > 0.9 and limit["wide"] > 0.9, got

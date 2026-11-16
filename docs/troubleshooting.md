@@ -197,7 +197,6 @@ Redaction cannot find a secret without a known shape, such as a password written
 
 Each run writes its records to `haskap-data/runs/<run_id>/` and is archived to `haskap-data/runs-archive/<run_id>/` (under `HASKAP_DATA_HOME` when that is set). What each file is: [artifacts.md](artifacts.md#run-records).
 
-* `.venv/bin/harness audit <run_id> --summary` prints the redacted summary that the Troubleshooting entry shows.
 * `make audit RUN=<run_id>` prints the run's decision trail exactly as written. It is not redacted (the command says so); do not share it as it is.
 
 ## Commands from a terminal
@@ -241,7 +240,7 @@ Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start
 | `harness resume-preview RUN_ID` | What a resume would do (its work plan and request limit), without starting anything |
 | `harness diff RUN_ID` | A finished run's candidate diff |
 | `harness publish RUN_ID --authorization ID` | Carry out one Git operation that you approved on the run's **Approve** tab (the page starts it for you). Without `--authorization` it changes nothing and lists the approvals that can be carried out ([workflows.md](workflows.md#from-a-terminal)) |
-| `harness audit RUN_ID [--summary]` | A run's decision trail, raw; with `--summary`, the redacted troubleshooting summary |
+| `harness audit RUN_ID` | A run's decision trail, raw |
 | `harness metrics RUN_ID` | Aggregates for one run (`make metrics`) |
 | `harness prune` | Propose archived runs, working copies (`--copies`) or worktrees (`--worktrees`) for deletion; deletes only with `--delete` (`make prune`) |
 | `harness weekly` | Sample runs and aggregate (`make weekly`) |

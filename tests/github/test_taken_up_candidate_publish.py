@@ -178,22 +178,6 @@ def test_a_record_an_earlier_build_made_presents_no_candidate_and_is_not_approve
                check=False) == ""
 
 
-# Checks that the Review tab's view shows the candidate with its branch, the run it was
-#   built in and its commit, and that the candidate can also be read by branch.
-def test_the_review_tab_reads_the_candidate_with_its_branch_and_where_it_was_built(tmp_path):
-    from harness.ui import reader
-
-    w = lineage_world(tmp_path)
-    view = reader.build_view(w["run_dir"], source="live")
-    [rnd] = view.rounds
-    [c] = rnd.candidates
-    assert (c.candidate_id, c.branch, c.built_in, c.commit) == (CID, BRANCH, "run-0", w["commit"])
-    assert rnd.gate_branch == BRANCH and len(c.reviewers) == 1
-    # Read by branch too (the change of a candidate that is not the subject).
-    rc = pub.any_candidate(w["run_dir"], BRANCH, w["where"])
-    assert rc.commit == w["commit"] and pub.candidate_diff(rc)["matches_run"] is True
-
-
 # Checks that harness diff run-1 succeeds and reports the candidate's commit, base, branch,
 #   the run it was built in, and passed integrity validation.
 def test_harness_diff_reads_it_and_says_where_it_was_built(tmp_path, monkeypatch, capsys):

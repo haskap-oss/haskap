@@ -153,7 +153,8 @@ def test_a_pdf_result_is_drawn_in_the_sealed_viewer(journey, tmp_path):
     pdf_run(journey["state"].runs_root)
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#run/run-p1/results';"
+        # The Results panel as a run's page draws it (page/results.js, the host run page's).
+        page.js("const p = document.createElement('div'); document.getElementById('thread').append(p); resultsPanel({run_id: 'run-p1'}, p);"
                 " await until(() => document.querySelectorAll('[data-part=result-pdf][data-drawn]').length === 2, 60000);"
                 " return 1")
         got = page.js("""return [...document.querySelectorAll('[data-part=result-pdf]')].map(f => ({
@@ -178,7 +179,7 @@ def test_a_pdf_result_is_drawn_in_the_sealed_viewer(journey, tmp_path):
         refused = page.js("return [...document.querySelectorAll('[data-part=result-pdf]')]"
                           ".map(f => f.dataset.refused || '').join(' ').trim()")
         assert refused == ""
-        assert page.js("return location.hash") == "#run/run-p1/results"
+        assert page.js("return location.hash") in ("", "#")
         assert not page.errors, page.errors
     finally:
         page.close()

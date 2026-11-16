@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import io
 import time
-from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -43,27 +41,6 @@ def _read(lines: bytes):
     h.command = None
     assert h.parse_request()
     return h
-
-
-# A usage reading taken at 19:32 UTC is "12:32" for a viewer in Vancouver (PDT), in the limit
-# sentences and the server's own "at" words, when the page sent its zone; the next request
-# without one says the server's own time, and a name that is no zone is ignored.
-def test_clock_times_in_sentences_are_the_viewers_local_times(utc_server):
-    from harness.providers import accounts
-    from harness.ui import clock, execution, server
-
-    at = datetime(2026, 10, 21, 19, 32, tzinfo=ZoneInfo("UTC")).timestamp()
-    local = datetime.fromtimestamp(at, ZoneInfo(VANCOUVER))
-    today = datetime.now(ZoneInfo(VANCOUVER)).date() == local.date()
-    _read(f"{clock.HEADER}: {VANCOUVER}\r\n".encode())
-    assert accounts.clock_text(at) == (local.strftime("%H:%M") if today
-                                       else local.strftime("%d %b %H:%M"))
-    assert local.strftime("%H:%M") == "12:32" and "12:32" in server._at(at)
-    assert execution._clock("2026-10-21T19:32:00+00:00") == "12:32"
-    _read(b"")
-    assert "19:32" in accounts.clock_text(at) and "19:32" in server._at(at)
-    _read(f"{clock.HEADER}: ../../etc/passwd\r\n".encode())
-    assert "19:32" in accounts.clock_text(at)
 
 
 # The page sends its own time zone with every API call it makes. api() and apiRaw() are the two

@@ -30,7 +30,7 @@ import pytest
 from harness.research import routes
 from harness.runtime import profile_defaults as pd
 from harness.runtime import search_default
-from harness.ui import search_activity, search_view
+from harness.ui import search_view
 from harness.workflow import v4
 from tests.support import team_world as tw
 from tests.support.team_world import (
@@ -252,42 +252,6 @@ def _research(tmp_path: Path, rows: list[dict]) -> Path:
     return tmp_path
 
 
-# Activity has one line per search, in time order, naming the agent, query, route and
-# result count or failure; an older record with a legacy backend name still reads as
-# paid Kimi Platform search.
-def test_activity_lines_name_the_query_route_count_and_failure(tmp_path):
-    d = _research(tmp_path, [
-        {"kind": "search", "agent": "rnd_compare", "at": "2026-10-14T10:00:02+00:00",
-         "query": "python csv dialect sniffing", "connection": "claude-code",
-         "route": "claude-code-search", "via": "helper", "billing": "included",
-         "result_count": 3, "results": [{"url": "https://a"}, {"url": "https://b"}, {"url": "https://c"}]},
-        {"kind": "source", "agent": "rnd_compare", "at": "2026-10-14T10:00:03+00:00"},
-        {"kind": "failure", "agent": "rnd_compare", "at": "2026-10-14T10:00:04+00:00",
-         "tool": "web_search", "target": "csv rfc 4180", "reason": "the search timed out",
-         "refused": False, "failure": "timeout", "connection": "kimi-code"},
-        {"kind": "failure", "agent": "rnd_compare", "at": "2026-10-14T10:00:05+00:00",
-         "tool": "fetch_url", "target": "http://10.0.0.1/", "reason": "private address",
-         "refused": True},
-        # An older record: the paid backend by its legacy name, results listed.
-        {"kind": "search", "agent": "rnd_compare", "at": "2026-10-14T10:00:01+00:00",
-         "query": "older", "backend": "kimi", "results": [{"url": "https://x"}]},
-    ])
-    got = search_activity.lines(d, names={"rnd_compare": "Research"})
-    # One line per search, in time order (a fetch refused and a source are not
-    # searches), each naming the agent, the query, the route and what came of it.
-    said = [g["text"] for g in got]
-    assert len(said) == 3 and all(s.startswith("Research") for s in said), said
-    for line, facts in zip(said, [
-            ("“older”", "Kimi Platform web search (paid API)", ": 1 result."),
-            ("“python csv dialect sniffing”", "Claude subscription search", ": 3 results."),
-            ("“csv rfc 4180”", "Kimi Code membership search", "failed: the search timed out")],
-            strict=True):
-        assert all(f in line for f in facts), (facts, line)
-    assert "paid" not in said[1] + said[2], said
-    assert got[1]["results"] == 3 and got[1]["via"] == "helper"
-    assert got[2]["failed"] is True and got[2]["failure"] == "timeout"
-
-
 # The blanket "billed to Kimi Platform" statement and related claims never to make.
 BLANKET = (re.compile(r"billed to (your |the )?Kimi Platform", re.IGNORECASE),
            re.compile(r"web search is (left out|off)[^.\"']*billed to", re.IGNORECASE),
@@ -296,7 +260,7 @@ BLANKET = (re.compile(r"billed to (your |the )?Kimi Platform", re.IGNORECASE),
 # Where the page and the setup proposals word web search billing.
 SURFACES = ("harness/ui/index.html", "harness/ui/page/search.js", "harness/ui/search_view.py",
             "harness/runtime/recommend.py", "harness/runtime/profile_defaults.py",
-            "harness/catalog/enforcement.py", "harness/ui/search_activity.py",
+            "harness/catalog/enforcement.py",
             # And the research code, the generated catalogue and the docs.
             "harness/providers/search/search.py", "harness/research/run.py",
             "harness/providers/search/routes.py", "harness/research/tools.py",

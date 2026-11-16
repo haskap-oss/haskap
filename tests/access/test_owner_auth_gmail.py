@@ -132,7 +132,7 @@ def test_unreachable_gmail_keeps_access_closed_and_nothing_saved(gmail, monkeypa
     assert st == 502 and body["kind"] == "connect" and body["field"] == "", body
     _nothing_granted(w)
     assert not config.smtp_password_path().exists()
-    for path in ("/api/meta", "/api/runs", "/api/providers"):
+    for path in ("/api/meta", "/api/sessions", "/api/providers"):
         assert w.get(path)[0] == 401
     monkeypatch.setenv(*w.smtp.gmail_env())
     st, sent = w.submit_gmail(grant, password=None)

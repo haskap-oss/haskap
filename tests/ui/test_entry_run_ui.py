@@ -133,7 +133,8 @@ def test_a_glb_result_is_drawn_in_the_sealed_viewer(journey, tmp_path):
     glb_run(journey["state"].runs_root)
     page = _page(journey, tmp_path, GL)
     try:
-        page.js("location.hash = '#run/run-g1/results';"
+        # The Results panel as a run's page draws it (page/results.js, the host run page's).
+        page.js("const p = document.createElement('div'); document.getElementById('thread').append(p); resultsPanel({run_id: 'run-g1'}, p);"
                 " await until(() => document.querySelector('[data-part=result-model3d][data-drawn]'), 60000); return 1")
         got = page.js("""const f = document.querySelector('[data-part=result-model3d]');
             return {drawn: f.dataset.drawn, sandbox: f.getAttribute('sandbox'), src: f.getAttribute('src'),
@@ -152,7 +153,8 @@ def test_a_glb_result_is_drawn_in_the_sealed_viewer(journey, tmp_path):
 # Approve records the person's answer for the run (harness.entries.browser_approval), which no
 # approval mode gives.
 def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
-    import os
+    import subprocess
+    import sys
 
     from harness.entries import browser_approval
     from harness.runtime import browser_relay
@@ -161,7 +163,11 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
     state.host_runs_root = tmp_path / "host-runs"
     d = _waiting(state.host_runs_root, "host-20261115-100000-bbbbbb", entry="browser-use")
     (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
-    (d / "host" / "live.json").write_text(json.dumps({"pid": os.getpid()}))
+    # Its driver: a stand-in for `harness host` driving this run (a run is running only while the
+    # process its record names is the one driving it).
+    driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
+                               d.name], start_new_session=True)
+    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
     rec = browser_relay.Record(d / browser_relay.RECORD, entry_id="browser-use", launch="L1")
     rec.add({"kind": "page", "status": "opened", "url": "https://shop.example/", "request": "r1",
              "n": 1, "limit": 20})
@@ -193,3 +199,5 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
         assert not page.errors, page.errors
     finally:
         page.close()
+        driver.kill()
+        driver.wait()

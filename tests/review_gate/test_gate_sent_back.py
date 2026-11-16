@@ -15,8 +15,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import os
 import tempfile
 from pathlib import Path
 
@@ -35,7 +33,6 @@ from harness.pipeline import DependencyAssessment, Stages, run_ticket
 from harness.record.audit import AuditLog
 from tests.support import dependency_runs
 from tests.support.reviews import substantive
-from tests.support.shots import shots_dir
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -263,74 +260,3 @@ def test_a_real_run_still_ends_escalated_gate_when_the_last_round_is_refused(run
     assert not _of(a, "postrun_failed"), _of(a, "postrun_failed")
 
 
-# Checks that the reader's activity and live view of deps_loose name the refusal with
-# its finding, the send-back with the next round, each round's own check result, and
-# the gate-chosen baseline.
-def test_the_run_page_says_why_the_round_happened_and_what_the_check_asked(runs):
-    from harness.record import events
-    from harness.ui import reader
-    from tests.support.model_recorder import LOOSE_FINDING
-
-    run = runs["deps_loose"]["run"]
-    audit = [events.parse(json.loads(x)) for x in (run / "audit.jsonl").read_text().splitlines()]
-    said = {(a["event"], a["round"]): a["what"] for a in reader.activity(audit, [], limit=10_000)}
-    assert LOOSE_FINDING in said[("dependency_check", 1)]
-    assert "attrs >=20" in said[("dependency_check", 1)]
-    assert "round 2" in said[("gate_sent_back", 1)] and LOOSE_FINDING in said[("gate_sent_back", 1)]
-    assert "approved" in said[("dependency_check", 2)]
-    view = reader.live_view(run)
-    sent = [t for t in view["timeline"] if t.get("event") == "gate_sent_back"]
-    assert [(t["round"], t["next_round"], t["findings"]) for t in sent] == [(1, 2, [LOOSE_FINDING])]
-    assert sent[0]["detail"] and sent[0]["state"] == "done"
-    checks = [t["result"] for t in view["timeline"] if t.get("role") == "dependency_check"]
-    assert [c.get("approved") for c in checks] == [False, True], checks
-    assert checks[0]["findings"] == [LOOSE_FINDING]
-    assert [(b["round"], b["chosen_by"]) for b in view["baselines"]] == [(1, "gate")]
-
-
-# Checks in headless Chrome that the run page's Activity names the send-back for
-# round 2 with the finding and the refusal with the dependency, and saves a stand-in
-# screenshot when HASKAP_TEST_SHOTS is set.
-@pytest.mark.browser
-def test_the_activity_page_shows_the_send_back_in_words(runs, tmp_path):
-    import shutil
-    import threading
-
-    from harness.config import load_config
-    from harness.ui import server
-    from tests.support import signin
-    from tests.support.browser import CHROME, Page
-    from tests.support.model_recorder import LOOSE_FINDING
-
-    if CHROME is None:
-        if os.environ.get("HASKAP_BROWSER_TESTS") == "required":
-            pytest.fail("no headless Chrome here")
-        pytest.skip("no headless Chrome here")
-    run = runs["deps_loose"]["run"]
-    root = tmp_path / "ui" / "runs"
-    shutil.copytree(run, root / run.name)
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(update={"runs_root": root})
-    srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
-                       tickets_root=tmp_path / "ui" / "tickets", port=0)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
-    page = Page(tmp_path / "chrome", width=1440, height=1000)
-    try:
-        signin.open_signed_in(page, base, f"/#run/{run.name}/activity",
-                              session=signin.owner_session(base))
-        page.js("await until(() => document.querySelector('li.tl'), 20000);"
-                " await document.fonts.ready; await new Promise(r => setTimeout(r, 400)); return 1")
-        rows = page.js("return [...document.querySelectorAll('li.tl')].map(li => li.textContent)")
-        shots = shots_dir("gate-sent-back")
-        if shots:
-            Path(shots).mkdir(parents=True, exist_ok=True)
-            page.js("const r = [...document.querySelectorAll('li.tl')].find(li => /back to the builders/"
-                    ".test(li.textContent)); if (r) r.scrollIntoView({block: 'center'}); return 1")
-            page.shot(Path(shots) / "activity-gate-sent-back-STAND-IN.png")
-    finally:
-        page.close()
-        srv.shutdown()
-        srv.server_close()
-    sent = [r for r in rows if "back to the builders for round 2" in r]
-    assert sent and LOOSE_FINDING.rstrip(".") in sent[0], rows
-    assert any("dependency check refused" in r and "attrs >=20" in r for r in rows), rows

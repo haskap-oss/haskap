@@ -137,25 +137,6 @@ def test_the_working_copy_of_another_installation_is_not_verified_there(tmp_path
     assert seen == [], seen        # no git, no listing, no open in the live copy
 
 
-# Boundary: the run page and the checks. The run has no origin and is record
-# only, the execution evidence lists no git repositories, starting again is
-# refused, and nothing there is touched.
-def test_the_run_page_and_the_checks_do_not_follow_it_either(tmp_path, watched):
-    from harness.decide import execution_evidence
-    from harness.runtime import newer_base
-    from harness.ui import reader
-
-    other = _other_installation(tmp_path)
-    run = _copied_run(tmp_path / "copy" / "runs", other)
-    seen = watched(other["data"])
-    assert reader.origin_of(run) == ""
-    assert reader.is_record_only(run) is True
-    audit = [json.loads(line) for line in (run / "audit.jsonl").read_text().splitlines()]
-    assert execution_evidence._git_repos(audit, None) == []
-    assert "another Haskap installation's data" in newer_base.start_again_refusal(run, audit)
-    assert seen == [], seen
-
-
 # A ticket in this installation's own root (even one named haskap-data), a
 # ticket the person named outside any Haskap folder, and a copy in the active
 # XDG data root are all accepted as this installation's.
@@ -246,14 +227,17 @@ def test_harness_resume_refuses_a_copied_run_naming_another_installations_ticket
     assert seen == []
 
 
-# Boundary: the run page view. It names no working copy or origin in another
-# installation, and nothing there is touched.
-def test_the_run_page_names_no_working_copy_in_another_installation(tmp_path, watched):
-    from harness.ui import reader
+# Boundary: the checks. The execution evidence lists no git repositories, starting again is
+# refused, and nothing there is touched. (The old run page, which also read it as a record with
+# no origin, went with it, M13 S4.)
+def test_the_checks_do_not_follow_it_either(tmp_path, watched):
+    from harness.decide import execution_evidence
+    from harness.runtime import newer_base
 
     other = _other_installation(tmp_path)
     run = _copied_run(tmp_path / "copy" / "runs", other)
     seen = watched(other["data"])
-    view = reader.build_view(run)
-    assert view.working_copy["path"] == "" and view.working_copy["origin"] == ""
-    assert seen == []
+    audit = [json.loads(line) for line in (run / "audit.jsonl").read_text().splitlines()]
+    assert execution_evidence._git_repos(audit, None) == []
+    assert "another Haskap installation's data" in newer_base.start_again_refusal(run, audit)
+    assert seen == [], seen

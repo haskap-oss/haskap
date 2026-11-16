@@ -23,7 +23,7 @@ import pytest
 from harness.github import drafts
 from harness.github import publish as pub
 from harness.record import events
-from harness.runtime import run_control, sandbox
+from harness.runtime import sandbox
 from harness.runtime.git_ops import commit_all, create_worktree
 from harness.workflow import definition as workflow_def
 from tests.support import audit_fixture as af
@@ -540,139 +540,6 @@ def test_the_approved_text_is_bound_by_its_hash(tmp_path):
 
 # ------------------------------------------------------------------ the routes
 
-# The UI's routes: GET drafts runs one git-draft child for the gated candidate (its staged
-# request names the run's model) and keeps its answer; a second GET reads the record; the
-# person's edit is saved; regenerate is refused (409 "edited") without force; an edit for
-# another candidate is refused (409 "candidate_changed").
-def test_the_routes_draft_once_and_keep_the_persons_text(tmp_path, monkeypatch):
-    from harness.config import load_config
-    from harness.ui import server
-    from tests.support import signin
-    from tests.support.github_world import get, post
-
-    w = demo_run(tmp_path, api_team())
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
-    config = load_config(CONFIG).model_copy(update={
-        "runs_root": w["run_dir"].parent, "archive_root": tmp_path / "archive",
-        "copy_root": tmp_path / "copies"})
-    srv = server.serve(config=config, config_path=CONFIG, tickets_root=tmp_path / "tickets",
-                       port=0)
-    state = srv.RequestHandlerClass.state
-    spawned: list[list[str]] = []
-
-    # A git-draft child that answers at once: it reads the staged request and writes the
-    # model's answer into its own run directory, as the real child does.
-    class _Child:
-        returncode = 0
-
-        # Records argv and writes the model's answer for the staged request at once.
-        def __init__(self, argv, **_kw):
-            spawned.append(argv)
-            own = argv[argv.index("--drafting-id") + 1]
-            req = json.loads(drafts.staged_request("run-1", own).read_text())
-            assert req["entries"][0]["model"] == SONNET
-            drafts.write_answer(config.runs_root / own, {
-                "ok": True, "out": {k: v for k, v in ANSWER.items() if k != "message"},
-                "model": SONNET, "route": "anthropic", "requests": 1})
-
-        # The child has already answered: no output.
-        def communicate(self, timeout=None):
-            return "", ""
-
-    state.spawn = _Child
-    import threading
-
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    ui = {"base": f"http://127.0.0.1:{srv.server_address[1]}"}
-    ui["session"] = signin.owner_session(ui["base"])
-    try:
-        first = get(ui, "/api/run/run-1/drafts")
-        assert first["status"] == "drafting" and first["source"] == "fallback"
-        drafts.wait("run-1", first["candidate_id"], 30)
-        d = get(ui, "/api/run/run-1/drafts")
-        assert d["source"] == f"model:{SONNET}" and len(spawned) == 1
-        assert "git-draft" in spawned[0] and "--drafted-run" in spawned[0]
-        assert not (config.runs_root / spawned[0][spawned[0].index("--drafting-id") + 1]).exists()
-        assert get(ui, "/api/run/run-1/drafts")["text_sha256"] == d["text_sha256"]
-        assert len(spawned) == 1
-
-        code, saved = post(ui, "/api/run/run-1/drafts", {
-            "candidate": d["candidate_id"], "commit_message": "feat: mine",
-            "pr_title": "Mine", "pr_body": "Body"})
-        assert code == 200 and saved["edited_by_user"] is True
-        code, refused = post(ui, "/api/run/run-1/drafts/regenerate", {"candidate": d["candidate_id"]})
-        assert code == 409 and refused["kind"] == "edited" and len(spawned) == 1
-        code, stale = post(ui, "/api/run/run-1/drafts", {"candidate": "another",
-                                                         "commit_message": "x"})
-        assert code == 409 and stale["kind"] == "candidate_changed"
-    finally:
-        srv.shutdown()
-        srv.server_close()
-
-
-# The drafting call runs only in the sandboxed git-draft child: the command is among the
-# sandboxed ones, and the UI server, which holds the GitHub token, never makes the call in
-# its own process.
-def test_the_drafting_call_runs_only_in_a_sandboxed_child():
-    import ast
-
-    from harness import cli
-
-    assert cli.cmd_git_draft in cli.SANDBOXED_COMMANDS
-    tree = ast.parse((ROOT / "harness" / "ui" / "server.py").read_text(encoding="utf-8"))
-    calls = {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
-    assert "drafts.run_drafting" not in calls and "drafts._call" not in calls
-    assert "drafts.get" in calls and "drafts.regenerate" in calls
-
-
-# The whole path, with the real sandboxed `harness git-draft` child the UI starts (local-only
-# mode): one request to the stand-in, the model's draft kept, and the call's record (its
-# request ledger and proxy log) moved out of the runs folder into the run's publication
-# directory.
-@pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
-def test_the_git_draft_child_drafts_in_its_sandbox(tmp_path, monkeypatch):
-    import threading
-
-    from harness.config import load_config
-    from harness.github.record import record_dir
-    from harness.runtime import provider_keys
-    from harness.ui import server
-    from tests.support import signin
-    from tests.support.github_world import get
-    from tests.support.standin import write_config
-
-    for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME"):
-        monkeypatch.setenv(name, str(tmp_path / name.lower()))
-    stand = provider_standin.start()
-    stand.script = lambda _provider, _body, _n: {"tool": "finish", "args": ANSWER}
-    monkeypatch.setenv("HASKAP_LOCAL_ONLY", "1")
-    monkeypatch.setenv(provider_keys.ENDPOINTS_ENV, provider_standin.endpoints(stand))
-    provider_keys.save("anthropic", provider_standin.GOOD["anthropic"])
-    work = tmp_path / "work"
-    work.mkdir()
-    config_path = write_config(work)
-    demo_run(work, api_team())
-    srv = server.serve(config=load_config(config_path), config_path=config_path,
-                       tickets_root=work / "tickets", port=0)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    ui = {"base": f"http://127.0.0.1:{srv.server_address[1]}"}
-    ui["session"] = signin.owner_session(ui["base"])
-    try:
-        first = get(ui, "/api/run/run-1/drafts")
-        assert first["status"] == "drafting"
-        d = drafts.wait("run-1", first["candidate_id"], 240)
-    finally:
-        srv.shutdown()
-        srv.server_close()
-        stand.shutdown()
-    assert d["source"] == f"model:{SONNET}", json.dumps(d.get("drafting"))
-    assert d["drafting"]["requests"] == 1
-    assert len([p for p in stand.posts if p["path"] == "/v1/messages"]) == 1
-    kept = record_dir("run-1") / "drafting" / d["drafting"]["drafting_run_id"]
-    assert (kept / "record" / "request_ledger.jsonl").is_file()
-    assert (kept / "record" / "proxy.jsonl").is_file()
-    assert sorted(p.name for p in (work / "runs").iterdir()) == ["claims", "run-1"]
-
 
 # Starts the real UI server over the demo run with the drafting child stood in at
 # UIState.spawn: each child waits for `release` before it answers with ANSWER, as a slow
@@ -716,69 +583,6 @@ def slow_ui(tmp_path: Path, monkeypatch, release):
     ui = {"base": f"http://127.0.0.1:{srv.server_address[1]}"}
     ui["session"] = signin.owner_session(ui["base"])
     return ui, srv, spawned
-
-
-# Drafting never blocks: while the model is slow, GET answers within a second with the
-# records' text marked "drafting", a second GET starts no second child, approving the text
-# shown binds that text, and the model's late answer is discarded, never applied.
-def test_drafting_never_blocks_and_a_late_answer_never_replaces_the_approved_text(
-        tmp_path, monkeypatch):
-    import threading
-    import time
-
-    from tests.support.github_world import get
-
-    release = threading.Event()
-    ui, srv, spawned = slow_ui(tmp_path, monkeypatch, release)
-    try:
-        t0 = time.monotonic()
-        shown = get(ui, "/api/run/run-1/drafts")
-        assert time.monotonic() - t0 < 1.0
-        assert shown["status"] == "drafting" and shown["source"] == "fallback"
-        assert get(ui, "/api/run/run-1/drafts")["text_sha256"] == shown["text_sha256"]
-        t0 = time.monotonic()
-        approved = drafts.approve("run-1", shown["candidate_id"], shown["text_sha256"])
-        assert time.monotonic() - t0 < 1.0
-        assert approved["approved_text_sha256"] == shown["text_sha256"]
-        release.set()
-        after = drafts.wait("run-1", shown["candidate_id"], 30)
-        assert len(spawned) == 1
-    finally:
-        release.set()
-        srv.shutdown()
-        srv.server_close()
-    assert after["status"] == "ready" and after["late_result_discarded"]["source"] == f"model:{SONNET}"
-    assert after["source"] == "fallback" and after["text_sha256"] == shown["text_sha256"]
-    assert after["approved_text_sha256"] == shown["text_sha256"]
-    assert after["commit_message"] == shown["commit_message"]
-
-
-# A regeneration asked for while a draft is being made starts nothing (409 "drafting"); an
-# edit saved meanwhile is kept when the model answers.
-def test_an_edit_saved_while_drafting_is_kept_and_no_second_child_starts(tmp_path, monkeypatch):
-    import threading
-
-    from tests.support.github_world import get, post
-
-    release = threading.Event()
-    ui, srv, spawned = slow_ui(tmp_path, monkeypatch, release)
-    try:
-        shown = get(ui, "/api/run/run-1/drafts")
-        code, busy = post(ui, "/api/run/run-1/drafts/regenerate",
-                          {"candidate": shown["candidate_id"], "force": True})
-        assert code == 409 and busy["kind"] == "drafting"
-        code, mine = post(ui, "/api/run/run-1/drafts", {
-            "candidate": shown["candidate_id"], "commit_message": "feat: mine",
-            "pr_title": "Mine", "pr_body": "Body"})
-        assert code == 200 and mine["edited_by_user"] is True
-        release.set()
-        after = drafts.wait("run-1", shown["candidate_id"], 30)
-    finally:
-        release.set()
-        srv.shutdown()
-        srv.server_close()
-    assert len(spawned) == 1
-    assert after["commit_message"] == "feat: mine" and after["late_result_discarded"]
 
 
 # Writes a heartbeat.json in d as a process writes it: alive now, or marked ended.
@@ -834,69 +638,6 @@ def _running(pid: int) -> bool:
     return state not in ("Z", "X")
 
 
-# The UI stopping ends its drafting child and everything under it, by verified identity, and
-# leaves no drafting thread behind: the child here is a real process tree (a child that
-# starts a grandchild, both sleeping, standing in for a slow model) run as the UI runs every
-# draft child. The thread is a daemon one, so it never keeps a process alive.
-def test_stopping_the_ui_ends_its_drafting_child_with_no_orphan(tmp_path, monkeypatch):
-    import sys
-    import threading
-    import time
-
-    from harness.config import load_config
-    from harness.ui import server
-    from tests.support import signin
-    from tests.support.github_world import get
-
-    w = demo_run(tmp_path, api_team())
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
-    config = load_config(CONFIG).model_copy(update={
-        "runs_root": w["run_dir"].parent, "archive_root": tmp_path / "archive",
-        "copy_root": tmp_path / "copies"})
-    srv = server.serve(config=config, config_path=CONFIG, tickets_root=tmp_path / "tickets",
-                       port=0)
-    state = srv.RequestHandlerClass.state
-    pids = tmp_path / "pids"
-    sleeper = ("import os, subprocess, sys, time\n"
-               "kid = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
-               f"open({str(pids)!r}, 'w').write(f'{{os.getpid()}} {{kid.pid}}')\n"
-               "time.sleep(300)\n")
-    monkeypatch.setattr(state, "cli_argv", lambda *_a, **_k: [sys.executable, "-c", sleeper])
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    ui = {"base": f"http://127.0.0.1:{srv.server_address[1]}"}
-    ui["session"] = signin.owner_session(ui["base"])
-    stopped = False
-    idents: list = []
-    try:
-        shown = get(ui, "/api/run/run-1/drafts")
-        assert shown["status"] == "drafting"
-        end = time.monotonic() + 20
-        while not (pids.is_file() and pids.read_text().strip()) and time.monotonic() < end:
-            time.sleep(0.05)
-        child, grandchild = (int(x) for x in pids.read_text().split())
-        idents = [run_control.identify(p) for p in (child, grandchild)]
-        assert _running(child) and _running(grandchild)
-        thread = drafts._RUNNING[("run-1", shown["candidate_id"])]
-        assert thread.daemon is True
-
-        srv.shutdown()
-        srv.server_close()
-        stopped = True
-        assert not _running(child) and not _running(grandchild)
-        assert not thread.is_alive()
-        assert drafts.peek("run-1", shown["candidate_id"])["status"] == "ready"
-        assert not any(p.name.startswith("git-draft-") for p in config.runs_root.iterdir())
-    finally:
-        if not stopped:
-            srv.shutdown()
-            srv.server_close()
-        import signal
-
-        for ident in idents:
-            if ident is not None:
-                run_control.send(ident, signal.SIGKILL)
-
-
 # ------------------------------------------------------------------ on a ChatGPT plan
 
 CHATGPT_MODEL = "openai/gpt-5.6-terra"
@@ -920,70 +661,6 @@ def test_a_chatgpt_plan_only_run_reserves_codex_margin(tmp_path):
     assert margin == 2 and drafts.MAX_REQUESTS == 2
     assert req["request_limit"] == drafts.MAX_REQUESTS + margin
     assert req["allowance_usd"] == 0.0
-
-
-# The whole path on the ChatGPT plan: the UI's sandboxed git-draft child runs the call on the
-# pinned Codex against the plan stand-in; the draft is the model's, made with one request
-# that its own request ledger counts, and no API key or allowance is involved.
-@pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
-def test_the_git_draft_child_drafts_on_a_chatgpt_plan(tmp_path, monkeypatch):
-    import threading
-
-    from harness.config import load_config
-    from harness.github.record import record_dir
-    from harness.subscription import request_ledger
-    from harness.ui import server
-    from tests.support import signin
-    from tests.support.claude_fixture import toolchains_root
-    from tests.support.github_world import get
-    from tests.support.plan_standin import fill, needs_codex
-    from tests.support.planner_world import ChatGPT
-    from tests.support.standin import switches_dir, write_config
-    from tests.support.standin_responses import text
-
-    if needs_codex().args[0]:
-        pytest.skip("the pinned Codex runtime is not installed")
-    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(toolchains_root()))
-    for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME"):
-        monkeypatch.setenv(name, str(tmp_path / name.lower()))
-    monkeypatch.setenv("HASKAP_LOCAL_ONLY", "1")
-    plan = ChatGPT(switches_dir("git-draft", tmp_path.name))
-    seen: list[dict] = []
-
-    # The plan's model: the draft, in the request's own schema.
-    def answer(body, n):
-        schema = ((body.get("text") or {}).get("format") or {}).get("schema") or {}
-        if "commit_subject" not in (schema.get("properties") or {}):
-            return {"status": 400, "error": {"code": "unscripted", "message": "not a draft"}}
-        seen.append(body)
-        return text(json.dumps(fill({k: v for k, v in ANSWER.items() if k != "message"},
-                                    schema)))
-
-    plan.api.script = answer
-    for k, v in plan.env().items():
-        monkeypatch.setenv(k, v)
-    plan.connect()
-    work = tmp_path / "work"
-    work.mkdir()
-    config_path = write_config(work)
-    demo_run(work, {"coordinator": cw.agent("coordinator", cw.entry("chatgpt", CHATGPT_MODEL))},
-             allowance=False)
-    srv = server.serve(config=load_config(config_path), config_path=config_path,
-                       tickets_root=work / "tickets", port=0)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    ui = {"base": f"http://127.0.0.1:{srv.server_address[1]}"}
-    ui["session"] = signin.owner_session(ui["base"])
-    try:
-        first = get(ui, "/api/run/run-1/drafts")
-        d = drafts.wait("run-1", first["candidate_id"], 240)
-    finally:
-        srv.shutdown()
-        srv.server_close()
-        plan.close()
-    assert d["source"] == f"model:{CHATGPT_MODEL}", json.dumps(d.get("drafting"))
-    assert d["drafting"]["requests"] == 1 and len(seen) == 1
-    kept = record_dir("run-1") / "drafting" / d["drafting"]["drafting_run_id"]
-    assert request_ledger.consumed(kept / "record")["requests"] == 1
 
 
 # The provider stand-in other tests run (tests/support/model_recorder.py) answers the commit

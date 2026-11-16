@@ -388,67 +388,6 @@ def _build(w, traced, audit, origin_dir=None):
         origin_dir=origin_dir))
 
 
-# A Documentation run runs only the safe examples, sends a failing one back for one
-# correction, records the rest as not executed by class, and Activity phrases it.
-@needs_confine
-def test_a_documentation_run_runs_the_safe_examples_sends_a_broken_one_back_and_runs_no_other(
-        tmp_path, monkeypatch):
-    w = _repo(tmp_path)
-    ran: list[str] = []
-    monkeypatch.setattr(dx, "_runner", _recording_real(ran))
-    calls: list[dict] = []
-
-    # First call writes DOC; the correction call checks it was told of the failed example and
-    # fixes the path.
-    def writes(copy, n, message):
-        if n == 1:
-            (copy / "README.md").write_text(DOC)
-        else:
-            # Its one turn: Haskap ran the example and it failed.
-            assert "HASKAP RAN THE EXAMPLES THAT ARE SAFE TO RUN" in message
-            assert "README.md:7: `ls src/pagination.py` exited 2" in message
-            assert "HASKAP CHECKED THE MARKDOWN FILES" not in message      # no link was broken
-            (copy / "README.md").write_text(DOC.replace("src/pagination.py", "src/paginate.py"))
-
-    audit = _Audit()
-    out = _build(w, _stand_in(writes, calls), audit)
-    assert out.outcome == "updated" and len(calls) == 2
-    [upd] = audit.of("documentation_update")
-    assert upd["corrected"] is True
-    assert [(b["target"], b["check"], b["why"]) for b in upd["sent_back"]] == [
-        ("ls src/pagination.py", "example", "exited 2")]
-    ex = upd["examples"]
-    items = {i["text"]: i for i in ex["items"]}
-    # The safe ones ran, after the correction, and passed.
-    assert items['grep -c "def total_pages" src/paginate.py']["result"] == "passed"
-    assert items['grep -c "def total_pages" src/paginate.py']["excerpt"] == "1"
-    assert items["ls src/paginate.py"]["result"] == "passed"
-    # The others never ran, and the record says why, by class.
-    assert {t: (i["class"], i["result"]) for t, i in items.items()
-            if i["result"] == "not_executed"} == {
-        "export WIDGETS_TOKEN=your-token": (dx.CREDENTIALS, "not_executed"),
-        "pip install widgets": (dx.EXTERNAL, "not_executed"),
-        "git push origin main": (dx.CONSEQUENTIAL, "not_executed")}
-    assert not any("pip install" in r or "git push" in r or "WIDGETS_TOKEN" in r for r in ran), ran
-    assert (ex["executed"], ex["passed"], ex["failed"]) == (2, 2, 0)
-    assert ex["not_executed_by_class"] == {dx.CREDENTIALS: 1, dx.EXTERNAL: 1,
-                                           dx.CONSEQUENTIAL: 1}
-    assert ex["output_compared"] is False and "without network" in ex["how"]
-    # The candidate holds the corrected example.
-    assert "ls src/paginate.py" in (w["wt"] / "README.md").read_text()
-    # The Activity feed says exactly that.
-    from harness.ui import reader
-
-    [e] = [x for x in audit.events if x.EVENT == "documentation_update"]
-    line = reader._phrase(e)
-    # No link or reference to check is said so, never as "checked 0".
-    for fact in ("updated README.md", "it has no links or file references to check",
-                 "Haskap ran 2 of 5 commands (2 passed)", "1 consequential",
-                 "1 requires credentials", "1 external access", "3 by syntax",
-                 "after one correction turn"):
-        assert fact in line, (fact, line)
-
-
 # Returns: a runner that appends each script to `ran` and runs it with the dx._runner
 # captured now (so it still works after dx._runner is patched to this runner).
 def _recording_real(ran: list[str]):
@@ -505,20 +444,6 @@ def test_a_call_taken_up_from_before_examples_were_run_is_not_asked_again(tmp_pa
     [upd] = audit.of("documentation_update")
     assert upd["corrected"] is False and upd["examples"]["failed"] == 1
     assert "before Haskap ran examples" in upd["examples"]["not_sent_back"]
-
-
-# A documentation_update record without examples reads in Activity as Haskap having run
-# none of its examples.
-def test_an_earlier_record_says_haskap_ran_none_of_its_examples():
-    from harness.record import events
-    from harness.ui import reader
-
-    e = events.DocumentationUpdate(ticket_id="T-1", round=1, outcome="updated",
-                                   files=["README.md"], links={"checked": 2, "broken": []},
-                                   references={"checked": 1, "missing": []})
-    line = reader._phrase(e)
-    assert "2 links" in line and "1 file reference" in line, line
-    assert line.endswith("Haskap ran none of its examples"), line
 
 
 # With the seccomp socket filter disabled, Landlock's network rules alone (network=False, no

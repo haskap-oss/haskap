@@ -219,69 +219,6 @@ def _ui_state(tmp_path):
                                   tickets_root=tmp_path / "tickets")
 
 
-# A stopped run that ignores SIGTERM is killed with SIGKILL after the stop
-# grace period.
-def test_a_stopped_run_that_hangs_is_killed_after_its_grace(tmp_path, monkeypatch):
-    server, state = _ui_state(tmp_path)
-    monkeypatch.setattr(type(state), "RUN_STOP_GRACE", 1.0)
-    ignores_term = ("import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-                    "print('up', flush=True)\ntime.sleep(120)")
-    proc = subprocess.Popen([sys.executable, "-c", ignores_term],
-                            stdout=subprocess.PIPE, text=True, start_new_session=True)
-    try:
-        assert proc.stdout.readline().strip() == "up"
-        state.started["run-x"] = server.StartedRun(run_id="run-x", process=proc)
-        assert state.stop_run("run-x")["stopped"] is True
-        assert proc.wait(timeout=15) == -signal.SIGKILL, "a hung stop was left running"
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-
-
-# A run whose process is still stopping, started by this window or named by a
-# verified control record of another window, is not resumed beside itself;
-# once the process ends the resume starts.
-@pytest.mark.parametrize("started_by", ["this window", "another window"])
-def test_a_run_still_stopping_is_not_resumed_beside_itself(tmp_path, monkeypatch, started_by):
-    from harness.runtime import run_control
-
-    server, state = _ui_state(tmp_path)
-    monkeypatch.setattr(type(state), "RESUME_WAIT", 0.5)
-    (state.runs_root / "run-x").mkdir(parents=True)
-    token = run_control.new_token()
-    proc = subprocess.Popen(["sleep", "60"], env={**os.environ, run_control.TOKEN_ENV: token})
-    spawned = []
-    state.spawn_run = lambda argv: (spawned.append(argv) or (subprocess.Popen(["true"]), None))
-    if started_by == "this window":
-        state.started["run-x"] = server.StartedRun(run_id="run-x", process=proc)
-    else:
-        other = run_control.Registry(state.runs_root)      # its own descriptor: another window
-        assert other.take("run-x")
-        other.write("run-x", {"key": "run-x", "kind": "run", "token": token,
-                              "process": run_control.identify(proc.pid, token).as_dict()})
-    from harness.ui import reader, working_copy
-
-    try:
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(reader, "find_run", lambda *a, **k: state.runs_root / "run-x")
-            mp.setattr(reader, "record_restriction", lambda *a, **k: None)
-            mp.setattr(reader, "same_limit_refusal", lambda *a, **k: "")
-            mp.setattr(working_copy, "blocks_resume", lambda *a, **k: None)
-            mp.setattr(server, "search_args", lambda *a, **k: ([], None))
-            mp.setattr(state, "cli_argv", lambda *a, **k: ["true"])
-            mp.setattr(state, "recorded_repo", lambda *a, **k: None)
-            out = state.resume_run("run-x")
-            assert out["started"] is False and out["kind"] == "running", out
-            assert spawned == []
-            proc.kill()
-            proc.wait()
-            assert state.resume_run("run-x")["started"] is True
-            assert len(spawned) == 1
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-
-
 _UI = r"""
 import sys, time
 from pathlib import Path

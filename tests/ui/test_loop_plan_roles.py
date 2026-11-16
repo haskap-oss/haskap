@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-from harness.ui import loop_graph
 from harness.workflow import blueprints as bp
 from tests.planning.test_blueprints import CONFIG, world  # noqa: F401 - the fixed team
 
@@ -36,16 +35,6 @@ def _graph(world, stack):  # noqa: F811
     code, g = plan_preview.plan_graph({"stack": stack}, world["cfg"], CONFIG)
     assert code == 200, g
     return g
-
-
-# The engine's skip reason for each role the plan graph leaves out holds for every loop:
-# none says the run "did not reach" it.
-def test_the_loop_never_runs_what_its_plan_graph_leaves_out():
-    from harness.loop import engine
-
-    for role in loop_graph.NEVER_IN_A_LOOP:
-        stage = engine._STAGE_OF[role]
-        assert "did not reach" not in engine._UNUSED_WHY[stage], (role, engine._UNUSED_WHY[stage])
 
 
 # Refine against a rubric's blueprint text names the loops it follows (Build in milestones and

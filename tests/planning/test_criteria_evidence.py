@@ -471,32 +471,3 @@ def test_a_cad_check_criterion_the_check_cannot_read_goes_to_the_reviewer_and_st
     assert "so you judge them on Approve instead." in said, said
 
 
-# A criterion only a person can judge (review_only) never keeps a plan from starting, even in a
-# loop: the person judges it on Approve ("Judged by you on Approve", an accepted class that asks
-# for their acknowledgment), it is never counted met by Haskap, and the planner is told to
-# choose it last (a fact in a file is shown by a test that reads it).
-def test_a_person_judged_criterion_is_left_to_approve_and_never_blocks_start():
-    from harness.agents import prompts
-    from harness.decide import completeness
-    from harness.models import Role
-    from harness.ui import completeness_view
-
-    t = _ticket(acceptance_criteria=("README.md has no spelling mistakes.",
-                                     "The new wording reads naturally."),
-                protected_files=(),
-                criteria_checks=(CriterionCheck(id="AC1", verify_by="tests"),
-                                 CriterionCheck(id="AC2", verify_by="review_only")))
-    for cap in (criteria_plan.of_stack(["implement", "independent-review"]),
-                criteria_plan.of_stack(["long-horizon", "independent-review"]),
-                criteria_plan.of_definition(CAD_DEFINITION)):
-        assert criteria_plan.problems(t, cap) == [], cap
-    rep = completeness.assess(completeness.criteria_of(t)[0], kinds=criteria_plan.resolve(t))
-    ac2 = rep.criteria[1]
-    assert (ac2["status"], ac2["basis"], ac2["state"]) == ("review_only", "person",
-                                                          "reviewer_only")
-    assert completeness.acceptance_class(ac2["state"]) == "reviewer_supported"
-    assert ac2["reason"] == completeness.PERSON_JUDGES and "AC2" in rep.incomplete
-    assert completeness_view._criterion(ac2)["label"] == "Judged by you on Approve"
-    said = CriterionEvidenceOut.model_fields["verify_by"].description
-    assert "review_only: the last choice" in said and "a test that reads the file" in said
-    assert "`review_only` only as the last choice" in prompts._ROLE_PROMPTS[Role.SPEC]

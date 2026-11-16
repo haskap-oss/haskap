@@ -296,21 +296,6 @@ def test_a_reviewer_reads_its_snapshot_and_no_builders_working_folder(tmp_path, 
         out.stdout + out.stderr
 
 
-# A run recorded without confined tools (its agents could have written its
-# log) is shown as record only and publishing it is refused as "record_only".
-def test_a_run_recorded_without_confined_tools_is_history_not_a_candidate(tmp_path):
-    from harness.github import publish as pub
-    from harness.ui import reader
-    from tests.support import audit_fixture as af
-
-    run = af.write(tmp_path / "run-old", af.run_start(tool_confinement=0),
-                   af.outcome("awaiting_approval"), af.run_end())
-    assert reader.is_record_only(run)
-    with pytest.raises(pub.PublishRefused) as exc:
-        pub.candidate_of(run, pub.Locations(copy_roots=(), agent_writable=()))
-    assert exc.value.kind == "record_only" and "confined" in str(exc.value)
-
-
 # With Landlock ABI 5, sandbox.verify reports the ABI as too low, so agent
 # commands do not start.
 def test_agent_commands_refuse_to_start_without_enough_landlock(monkeypatch):

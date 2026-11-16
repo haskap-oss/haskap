@@ -24,26 +24,20 @@
 
 from __future__ import annotations
 
-import base64
 import colorsys
-import io
 import json
 import re
-import time
 from pathlib import Path
 
 import pytest
 
-from tests.support import signin
-from tests.support.browser import CHROME, Page
+from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
-from tests.ui.test_brand import _purple, _rgb, contrast
-from tests.ui.test_graph_browser import BUSY, DONE, FAILED, served
+from tests.ui.test_brand import _rgb
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 
-__all__ = ["served"]
 SHOTS = shots_folder("status-colours")
 STATES = ["planned", "queued", "running", "retrying", "repeating", "waiting", "paused", "stopped",
           "completed", "warning", "blocked", "failed", "interrupted", "not_reached", "skipped"]
@@ -54,17 +48,6 @@ NAMED = {"running": "--st-running", "retrying": "--st-retrying", "waiting": "--s
          "not_reached": "--st-not-reached", "skipped": "--st-skipped", "planned": "--st-planned"}
 GROUNDS = ("--bg", "--panel", "--raised", "--side")
 SCHEMES = ["light", "dark"]
-
-
-# Opens a signed-in Chrome page at path in the given colour scheme and waits for
-# HaskapStatus, HaskapGraph and the fonts.
-# Returns: the Page.
-def _page(served, tmp_path, scheme: str, path: str = "/", size=(1440, 1000)) -> Page:
-    page = Page(tmp_path / f"chrome-{time.monotonic_ns()}", width=size[0], height=size[1])
-    page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
-    signin.open_signed_in(page, served["base"], path, session=served["session"])
-    page.js("await until(() => window.HaskapStatus && window.HaskapGraph && document.body); await document.fonts.ready; return 1")
-    return page
 
 
 # Takes a screenshot named name after a short pause when HASKAP_TEST_SHOTS is set; does
@@ -118,67 +101,6 @@ def test_every_colour_the_page_names_is_one_it_defines():
     undefined = {(name, v) for name, s in text.items() for v in re.findall(r"var\((--[\w-]+)", s)
                  if v not in defined}
     assert not undefined, sorted(undefined)
-
-
-# In light and dark, every state has its named token, glyph and distinct word; every
-# token reaches 4.5:1 on each ground and on --st-on; running and retry differ from the
-# brand and each other; the family hues stay apart; only retrying and repeating share a
-# mark; each icon names its word.
-@pytest.mark.parametrize("scheme", SCHEMES)
-def test_every_state_has_its_own_token_glyph_and_word_with_readable_contrast(served, tmp_path, scheme):
-    page = _page(served, tmp_path, scheme)
-    try:
-        table = page.js("""const S = HaskapStatus.STATES, G = HaskapGraph.glyphs;
-            return Object.fromEntries(Object.entries(S).map(([k, v]) => [k, {token: v[0], word: v[1], glyph: G[v[2]] || '', hollow: !!v[3]}]))""")
-        tokens = sorted({v["token"] for v in table.values()} | set(NAMED.values()))
-        t = _colours(page, tokens + list(GROUNDS) + ["--st-on", "--accent", "--accent-fill", "--link"])
-        # Every mark the page draws for a state is that state's: an icon names its word.
-        icons = page.js("""return Object.keys(HaskapStatus.STATES).map(k => { const e = HaskapStatus.icon(k); document.body.append(e);
-            const cs = getComputedStyle(e), r = [k, e.getAttribute('aria-label'), cs.backgroundColor,
-              cs.maskImage || cs.webkitMaskImage, e.getBoundingClientRect().width]; e.remove(); return r; })""")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    assert set(STATES) <= set(table), set(STATES) - set(table)
-    for state, token in NAMED.items():
-        assert table[state]["token"] == token, (state, table[state])
-        assert t[token] and t[token][3] == 1, (token, t[token])
-    # Text-grade on every ground of the page (WCAG 2.x, 4.5:1); a glyph cut
-    # out of a filled disc shows the ground, and is drawn over --st-on in the
-    # graph: both 4.5:1 too.
-    for token in tokens:
-        for ground in GROUNDS:
-            assert contrast(t[token], t[ground]) >= 4.5, (scheme, token, ground, t[token], t[ground])
-        assert contrast(t[token], t["--st-on"]) >= 4.5, (scheme, token)
-        assert not _purple(t[token]), (token, t[token])
-    # Running and a retry are apart from each other. (Not from the accent: a person
-    # chooses that in Appearance, and states are told by glyph and word as well.)
-    run, retry = t["--st-running"], t["--st-retrying"]
-    assert _hue_gap(run, retry) >= 90
-    # The meanings stay apart: success green, warning amber, failure red, and
-    # running, retry and interrupted each their own hue.
-    fam = {k: t[NAMED[k]] for k in ("running", "retrying", "completed", "warning", "failed", "interrupted")}
-    for a, ca in fam.items():
-        for b, cb in fam.items():
-            if a < b:
-                assert _hue_gap(ca, cb) >= 14, (a, b, ca, cb)
-    assert fam["completed"][1] > fam["completed"][0] and fam["failed"][0] > fam["failed"][2] * 2
-    assert 30 <= _hue(fam["warning"]) <= 50 and (_hue(fam["failed"]) < 10 or _hue(fam["failed"]) > 350)
-    # Never colour alone: colour, glyph and word together tell every state apart,
-    # every word is distinct, and a state with no glyph is a ring (hollow).
-    looks = {(t[v["token"]][:3], v["glyph"], v["hollow"], v["word"]) for v in table.values()}
-    assert len(looks) == len(table)
-    # Without its word, only a retry and a repetition look alike (one treatment, two words).
-    marks = {}
-    for k, v in table.items():
-        marks.setdefault((t[v["token"]][:3], v["glyph"], v["hollow"]), []).append(k)
-    assert [ks for ks in marks.values() if len(ks) > 1] == [["retrying", "repeating"]], marks
-    assert len({v["word"] for v in table.values()}) == len(table)
-    assert all(v["glyph"] or v["hollow"] for v in table.values())
-    assert len({(v["glyph"], v["hollow"]) for v in table.values()}) == len(table) - 1  # repeating draws retrying's arrow
-    for k, word, bg, mask, w in icons:
-        assert word == table[k]["word"] and "data:image/svg+xml" in (mask or "") and w >= 12, (k, word, mask, w)
-        assert _rgb(bg)[:3] == t[table[k]["token"]][:3], (k, bg)
 
 
 # Returns a synthetic graph node of the API's shape with id nid, label and state;
@@ -267,86 +189,6 @@ def _mount_every(page) -> None:
             " await new Promise(r => setTimeout(r, 300)); return 1")
 
 
-# In light and dark, each card draws its state's glyph, word and colour readably (the
-# graph's state colours come from the workspace palette, so they are read inside it),
-# connectors and the key take their states' colours, and the 300-DPI export has its own
-# key and the light colours on each card's bar.
-@pytest.mark.parametrize("scheme", SCHEMES)
-def test_the_graph_draws_every_state_with_its_colour_glyph_and_word_and_exports_them(served, tmp_path, scheme):
-    from PIL import Image
-
-    page = _page(served, tmp_path, scheme, size=(1440, 1000))
-    try:
-        _mount_every(page)
-        drawn = page.js(DRAWN)
-        glyphs = page.js("return HaskapGraph.glyphs")
-        t = _colours(page, sorted(set(TOKEN_OF.values())) + ["--raised", "--bg", "--st-on", "--accent"],
-                     within=".g-host")
-        light = page.js("""const p = document.createElement('div'); p.className = 'light-theme-vars'; document.body.append(p);
-            const r = {}; for (const v of ARGS) { p.style.color = 'var(' + v + ')'; r[v] = getComputedStyle(p).color; } p.remove(); return r"""
-                        .replace("ARGS", json.dumps(sorted(set(TOKEN_OF.values())) + ["--bg"])))
-        _shot(page, f"graph-every-state-{scheme}-STAND-IN.png")
-        meta = page.js("""const r = await HaskapGraph.exportPng('every', {download: false});
-            const b = new Uint8Array(await r.blob.arrayBuffer()); let s = '';
-            for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
-            delete r.blob; r.png = btoa(s); return r""", timeout=120)
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    nodes = drawn["nodes"]
-    for nid, shown in SHOWN.items():
-        n = nodes[nid]
-        assert n["shown"] == shown, (nid, n)
-        # Its glyph: a shape of its own (a ring alone for planned).
-        assert n["path"] == (glyphs.get(shown) or ""), (nid, n["path"])
-        assert n["path"] or shown == "planned", nid
-        colour = _rgb(n["stroke"] if shown in HOLLOW else n["fill"])
-        if nid != "attempt:1":
-            assert colour[:3] == t[TOKEN_OF[shown]][:3], (nid, shown, colour, t[TOKEN_OF[shown]])
-        if nid in WORD:
-            assert n["word"] == WORD[nid], (nid, n["word"])
-            # The word is readable on its card.
-            assert contrast(_rgb(n["wordFill"]), _rgb(n["card"]) if _rgb(n["card"])[3] else t["--raised"]) >= 4.5, (nid, n)
-        assert float(n["opacity"]) == 1, (nid, n["opacity"])
-    # A retry and a repetition say so to a screen reader too; the records' state stays 'working'.
-    assert nodes["agent:retrying"]["state"] == "working" and "Retrying" in nodes["agent:retrying"]["label"]
-    assert "Repeating" in nodes["agent:repeating"]["label"]
-    # Connectors: work moving now, a retry, a revision round, a failure.
-    e = {k: _rgb(v)[:3] for k, v in drawn["edges"].items()}
-    assert e["e1"] == t["--st-running"][:3] and e["e2"] == t["--st-retrying"][:3]
-    assert e["e3"] == t["--st-retrying"][:3] and e["e4"] == t["--st-failed"][:3]
-    # The key: every state with its glyph and word, in its colour.
-    for k in ("working", "retrying", "waiting", "paused", "completed", "blocked", "failed", "interrupted",
-              "stopped", "skipped", "not_reached", "planned", "queued"):
-        entry = drawn["key"][k]
-        assert entry["word"] and entry["path"] == (glyphs.get(k) or ""), (k, entry)
-        c = _rgb(entry["stroke"] if k in HOLLOW else entry["fill"])
-        assert c[:3] == t[TOKEN_OF[k]][:3], (k, c)
-    assert drawn["key"]["retrying"]["word"] == "Retrying or repeating"
-    # The export: its own key (glyph and word per state drawn), and the states' colours, as light.
-    png = base64.b64decode(meta.pop("png"))
-    assert meta["key"]["states"] == ["working", "retrying", "waiting", "queued", "paused", "completed", "blocked",
-                                     "failed", "interrupted", "stopped", "skipped", "not_reached", "planned"], meta["key"]
-    assert "Retrying or repeating" in meta["key"]["words"] and {"retry", "revision", "failure"} <= set(meta["key"]["edges"])
-    assert meta["states"]["agent:retrying"] == "working"
-    im = Image.open(io.BytesIO(png)).convert("RGB")
-    ppu, (ox, oy) = meta["pxPerUnit"], meta["origin"]
-    for nid in ("agent:running", "agent:retrying", "agent:waiting", "agent:completed", "agent:failed",
-                "agent:interrupted", "agent:blocked"):
-        x, y = meta["pos"][nid]
-        _w, h = meta["size"][nid]
-        # The card's left bar, in its state's colour.
-        px = im.getpixel((int((x + 1.75 - ox) * ppu), int((y + h / 2 - oy) * ppu)))
-        want = _rgb(light[TOKEN_OF[SHOWN[nid]]])[:3]
-        assert max(abs(px[i] - want[i]) for i in range(3)) <= 40, (nid, px, want)
-    assert im.getpixel((2, 2)) == _rgb(light["--bg"])[:3]
-    # The key is inside the file, below the graph, and its rows are not at the edge.
-    assert meta["bounds"]["maxY"] > max(meta["pos"][k][1] + meta["size"][k][1] for k in meta["pos"]) + 20
-    if SHOTS.name:
-        SHOTS.mkdir(parents=True, exist_ok=True)
-        (SHOTS / f"graph-every-state-export-300dpi-from-{scheme}-STAND-IN.png").write_bytes(png)
-
-
 # ------------------------------------------------------------------ activity
 T0 = "2026-10-12T09:00:"
 
@@ -387,116 +229,3 @@ ACT = {"op:2": "failed", "op:3": "retrying", "op:4": "blocked", "op:5": "interru
        "event:gate": "waiting", "event:not_reached": "not_reached", "event:start": "completed"}
 
 
-# In light and dark, each Activity row in TIMELINE has its state's glyph, colour and
-# word (on its tag or in its sentence), retry, repetition and first-time work are told
-# apart, and a refused protected-file attempt shows as a warning.
-@pytest.mark.parametrize("scheme", SCHEMES)
-def test_activity_rows_say_each_state_by_glyph_and_word(served, tmp_path, scheme):
-    lv = {"run_id": "run-status-activity", "running": False, "timeline": TIMELINE, "delegation": [],
-          "protected_attempts": [{"ts": f"{T0}05.5+00:00", "by": "builder", "text": "The builder tried to change tests/test_app.py; refused."}]}
-    page = _page(served, tmp_path, scheme, size=(1100, 1000))
-    try:
-        rows = page.js(f"""const box = document.createElement('div'); box.id = 'abox';
-            box.style.cssText = 'position:fixed;left:0;top:0;width:1060px;padding:16px;background:var(--bg);z-index:9999;max-height:100vh;overflow:auto';
-            document.body.append(box); activityPanel({json.dumps(lv)}, box);
-            await new Promise(r => setTimeout(r, 200));
-            const bg = getComputedStyle(document.body).backgroundColor;
-            return [...box.querySelectorAll('li.tl')].map(li => {{ const b = li.querySelector('.tl-btn, .tl-btn'), ic = li.querySelector('.tl-what > .st-ic'),
-              tag = li.querySelector('.tl-tag'), what = li.querySelector('.tl-what'), cs = ic && getComputedStyle(ic);
-              return {{id: b && b.id, st: li.dataset.st || '', icon: ic ? ic.dataset.st : '', label: ic ? ic.getAttribute('aria-label') : '',
-                mask: cs ? (cs.maskImage || cs.webkitMaskImage) : '', colour: cs ? cs.backgroundColor : '',
-                tag: tag ? tag.textContent : '', tagColour: tag ? getComputedStyle(tag).color : '', text: what ? what.textContent : '',
-                bar: getComputedStyle(li).boxShadow, bg, protected: li.classList.contains('protected-row')}}; }})""")
-        t = _colours(page, sorted(set(TOKEN_OF.values())) + ["--st-warning", "--bg"])
-        _shot(page, f"activity-every-state-{scheme}-STAND-IN.png")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    by = {r["id"] or "protected": r for r in rows}
-    by.update({o["id"]: by.get("op-" + re.sub(r"[^A-Za-z0-9_-]", "_", o["id"])) for o in TIMELINE})
-    token = dict(TOKEN_OF, running="--st-running", warning="--st-warning")
-    seen = set()
-    for oid, st in ACT.items():
-        r = by[oid]
-        seen.add(st)
-        assert r["st"] == st and r["icon"] == st, (oid, r)
-        assert r["label"] and "data:image/svg+xml" in r["mask"], (oid, r)
-        assert _rgb(r["colour"])[:3] == t[token[st]][:3], (oid, r["colour"])
-        if st != "completed":
-            # Said in words: on its tag, or by the sentence itself.
-            assert r["label"].lower() in (r["tag"] + " " + r["text"]).lower(), (oid, r)
-            if r["tag"]:
-                assert contrast(_rgb(r["tagColour"]), t["--bg"]) >= 4.5, (oid, r["tagColour"])
-    # A retry, a repetition and first-time work are told apart in words.
-    assert by["op:3"]["tag"] == "Retrying" and by["op:10"]["tag"] == "Repeating · round 2" and by["op:11"]["tag"] == "Running"
-    # Work under way has a bar in its own colour, a retry's not running's.
-    assert t["--st-running"][:3] != t["--st-retrying"][:3]
-    assert "rgb" in by["op:3"]["bar"] and _rgb(by["op:3"]["bar"])[:3] == t["--st-retrying"][:3]
-    assert _rgb(by["op:11"]["bar"])[:3] == t["--st-running"][:3]
-    prot = by["protected"]
-    assert prot["icon"] == "warning" and prot["label"] == "Refused" and prot["tag"] == "Refused"
-    assert {"failed", "retrying", "blocked", "interrupted", "paused", "skipped", "completed", "repeating",
-            "running", "waiting", "not_reached"} <= seen
-
-
-# In light and dark, the busy run's header, sidebar dots and graph chip mark state by
-# shape, working and repeating cards use their own colours (not the brand), the paused
-# run's header says paused, and the state words of the Review, Files and Approve tabs carry
-# their marks.
-@pytest.mark.parametrize("scheme", SCHEMES)
-def test_a_runs_header_sidebar_graph_and_review_mark_state_by_shape(served, tmp_path, scheme):
-    page = _page(served, tmp_path, scheme, path=f"/#run/{BUSY}/graph", size=(1440, 960))
-    try:
-        page.js("await until(() => document.querySelector('#panel-graph .g-node[data-node]'), 20000);"
-                " await new Promise(r => setTimeout(r, 400)); return 1")
-        busy = page.js("""const m = e => { const cs = getComputedStyle(e); return {mask: cs.maskImage || cs.webkitMaskImage, w: e.getBoundingClientRect().width, bg: cs.backgroundColor}; };
-            const hl = document.querySelector('[data-part=run-headline]');
-            const side = [...document.querySelectorAll('#side .dot, .jobs .dot')].map(e => Object.assign(m(e), {cls: e.className}));
-            const chip = document.querySelector('#panel-graph .g-status .g-dot');
-            const work = [...document.querySelectorAll('#panel-graph .g-node[data-state=working]')].map(g => [g.dataset.shown,
-              getComputedStyle(g.querySelector('.g-glyph circle:not(.g-ring)')).fill, g.querySelector('.g-word, .g-meta').textContent]);
-            return {head: hl && hl.querySelector('.st-ic') ? Object.assign(m(hl.querySelector('.st-ic')), {st: hl.dataset.st, label: hl.querySelector('.st-ic').getAttribute('aria-label'), text: hl.textContent}) : null,
-              side, chip: chip ? m(chip) : null, work}""")
-        _shot(page, f"run-graph-busy-{scheme}-STAND-IN.png")
-        page.js(f"location.hash = '#run/{FAILED}/review'; await until(() => document.querySelector('[data-part=run-summary]'), 20000);"
-                " await new Promise(r => setTimeout(r, 600)); return 1")
-        paused = page.js("""const hl = document.querySelector('[data-part=run-headline]');
-            return {head: hl.dataset.st, icon: hl.querySelector('.st-ic') ? hl.querySelector('.st-ic').dataset.st : '', text: hl.textContent}""")
-        _shot(page, f"run-review-paused-{scheme}-STAND-IN.png")
-        page.js(f"location.hash = '#run/{DONE}/review'; await until(() => document.querySelector('#panel-review .cand-title .status'), 20000);"
-                " await new Promise(r => setTimeout(r, 600)); return 1")
-        review = page.js("""const out = [];
-            for (const s of document.querySelectorAll('#panel-review .status, #panel-files .status, #panel-approve .status')) { const cs = getComputedStyle(s, '::before');
-              out.push({cls: s.className, text: s.textContent, mask: cs.maskImage || cs.webkitMaskImage, w: parseFloat(cs.width),
-                colour: getComputedStyle(s).color, mark: cs.backgroundColor}); }
-            const hl = document.querySelector('[data-part=run-headline]');
-            return {status: out, head: hl.dataset.st, icon: !!hl.querySelector('.st-ic')}""")
-        _shot(page, f"run-review-candidate-{scheme}-STAND-IN.png")
-        t = _colours(page, ["--st-running", "--st-retrying", "--accent"])
-        in_graph = _colours(page, ["--st-running", "--st-retrying"], within="#panel-graph .g-host")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    # The header: the running run's mark and its words; the mark adds no text.
-    assert busy["head"] and busy["head"]["st"] == "running" and busy["head"]["label"] == "Running", busy["head"]
-    assert "data:image/svg+xml" in busy["head"]["mask"] and busy["head"]["w"] >= 14
-    # Sidebar dots are shapes (the running one too), and the running one is teal, not the brand.
-    assert busy["side"] and all("data:image/svg+xml" in d["mask"] and d["w"] >= 12 for d in busy["side"]), busy["side"]
-    runs = [d for d in busy["side"] if "run" in d["cls"].split()]
-    assert runs and all(_rgb(d["bg"])[:3] == t["--st-running"][:3] for d in runs), runs
-    assert busy["chip"] and "data:image/svg+xml" in busy["chip"]["mask"]
-    # Work under way in the graph: first-time work and work again (a later round of the
-    # busy run's builder) each in the graph's own state colour (from the workspace
-    # palette), told apart by their words.
-    assert {"working", "repeating"} <= {w[0] for w in busy["work"]}, busy["work"]
-    for shown, fill, word in busy["work"]:
-        want = in_graph["--st-running" if shown == "working" else "--st-retrying"][:3]
-        assert _rgb(fill)[:3] == want, (shown, fill)
-        assert word.startswith({"working": "Working", "repeating": "Repeating", "retrying": "Retrying"}[shown]), (shown, word)
-    # A run paused with its work saved says paused, by its mark as well as its words.
-    assert paused["head"] == "paused" and paused["icon"] == "paused" and paused["text"].startswith("Paused"), paused
-    # Review: each candidate's state word has its state's mark beside it, in the same colour.
-    assert review["icon"] and review["status"], review
-    for s in review["status"]:
-        assert "data:image/svg+xml" in s["mask"] and s["w"] >= 12, s
-        assert any(c.startswith("st-") for c in s["cls"].split()) and s["colour"] == s["mark"], s

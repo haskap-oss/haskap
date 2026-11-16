@@ -199,43 +199,6 @@ def test_one_search_finds_projects_and_conversations(ui, tmp_path):
     finally:
         page.close()
 
-# A project's name finds its conversations too, after those whose title matches. A run is found by
-# what its row says, its number and its state ("Run 1", "ready for review"), in a section of its
-# own: each row names its conversation, then the run and its state, and opens the run. A
-# conversation's result says where its newest run stands, not only the conversation's own state.
-def test_search_finds_conversations_by_project_and_runs_by_number_and_state(ui, tmp_path):
-    from tests.ui.test_waiting_sidebar_ui import _run
-
-    root = ui["state"].tickets_root
-    billing = conv.create_project(root, "Billing")
-    fix = _conversation(root, "Fix the rounding")
-    conv.set_project(root, fix, billing["id"])
-    export = _conversation(root, "Billing export")
-    _run(ui, "run-search-1", fix, "awaiting_approval")
-    page = _open(ui, tmp_path, "desktop")
-    try:
-        # The run's state as its row in the list says it.
-        state = page.js("const r = await until(() => document.querySelector('#list a.conv[data-id=run-search-1]'), 30000);"
-                        " return r.querySelector('.m').innerText.split(' · ')[0]")
-        assert state and not state.startswith("Run"), state
-        _search(page, "billing")
-        r = page.js(RESULTS)
-        assert r["projects"] == [[billing["id"], "Billing"]] and [c[0] for c in r["convs"]] == [export, fix], r
-        assert r["convs"][1][2].startswith(f"Billing · Run 1 · {state}"), r["convs"][1]
-        for q in (state.lower(), "run 1"):
-            _search(page, q)
-            r = page.js(RESULTS)
-            runs = [c for c in r["convs"] if c[0] == "run-search-1"]
-            assert runs and runs[0][1] == "Fix the rounding" and f"Run 1 · {state}" in runs[0][2], (q, r)
-            assert any(h.startswith("Runs ") for h in r["heads"]), (q, r)
-        _shot(page, "3-runs-by-number", "desktop")
-        page.click("#list a.conv[data-id=run-search-1]")
-        page.js("await until(() => view.kind === 'run' && view.id === 'run-search-1'); return 1")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-
-
 
 # The keyboard: Down and Up choose a result (said to screen readers through the search box), Enter
 # opens the chosen one, Escape ends the search, and the clear button empties it. At phone size the
@@ -313,9 +276,10 @@ def test_five_hundred_conversations_without_histories(ui, tmp_path):
         conv.set_project(root, cid, proj["id"])
     page = _open(ui, tmp_path, "desktop")
     try:
-        # The 30 and the world's run that waits for approval: the first five, and Show all for the 31.
+        # The 30: the first five, and Show all for the 30. (The world's run that waited for approval
+        # was the old run page's sidebar row, gone with it, M13 S4.)
         page.js("await until(() => document.querySelectorAll('#jobs [data-part=waiting] a.conv').length === 5"
-                " && (document.querySelector('[data-part=needs-more]') || {}).innerText === 'Show all 31', 60000); return 1")
+                " && (document.querySelector('[data-part=needs-more]') || {}).innerText === 'Show all 30', 60000); return 1")
         took = page.js("""const t0 = performance.now(); paintSidebar(false); const draw = performance.now() - t0;
           const i = document.getElementById('side-search'); i.value = 'item 377 of the bulk list';
           const t1 = performance.now(); i.dispatchEvent(new Event('input')); const search = performance.now() - t1;

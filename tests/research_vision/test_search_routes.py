@@ -758,34 +758,6 @@ def test_the_broker_refuses_a_search_grant_the_supervisor_did_not_give(tmp_path,
         b.stop()
 
 
-# Activity lines read the records the real paths write: a helper search, a search the
-# role's own runtime ran, and one refused at the run's limit.
-@pytest.mark.usefixtures("web_search_on")
-def test_the_activity_lines_read_what_the_recorder_writes(monkeypatch, tmp_path):
-    from harness.ui import search_activity
-
-    rts = rts_of(monkeypatch)
-    session, _ = session_factory(items=[ITEM])
-    setup, _policy = _setup(tmp_path, rts, {"search_connection": "claude-code",
-                                            "search_limit": 2}, session)
-    assert not WebSearchExecutor(setup)(HaskapWebSearchAction(query="haskap berry")).is_error
-    handle = install(setup)
-    try:
-        # A search a GLM role's own Claude Code ran (recorded as plan_role does).
-        note_native(handle, {**ITEM, "tool": "mcp__web-search-prime__web_search_prime",
-                             "query": "honeyberry"}, "glm-coding")
-        # The run's limit (2) is used up by the two above.
-        assert WebSearchExecutor(setup)(HaskapWebSearchAction(query="third")).is_error
-    finally:
-        uninstall(handle)
-    got = search_activity.lines(tmp_path)
-    assert [(g["query"], g["route"], g["results"], g["failed"], g["via"]) for g in got] == [
-        ("haskap berry", routes.route_for("claude-code", rts).name, 2, False, "helper"),
-        ("honeyberry", routes.route_for("glm-coding", rts).name, 2, False, "own"),
-        ("third", routes.route_for("claude-code", rts).name, 0, True, "helper")]
-    assert got[2]["failure"] == "limit" and "limit" in got[2]["reason"], (got[2], _rows(tmp_path)[-1])
-
-
 # Releasing an own-runtime grant's derived handle does not cancel the call's own handle.
 @pytest.mark.usefixtures("web_search_on")
 def test_ending_a_calls_own_grant_does_not_stop_the_calls_later_searches(monkeypatch, tmp_path):

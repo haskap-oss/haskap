@@ -290,24 +290,6 @@ def test_records_are_bound_to_their_commit_and_the_latest_supersedes(tmp_path):
     assert len(_rows(tmp_path, "run-r", "check_ended")) == 3
 
 
-# 12 (historical without fields): a check_ended written before provenance existed still
-# parses, reads as not recorded ({}), and the page's tests say so ({}), never a command.
-def test_a_record_without_provenance_reads_as_not_recorded(tmp_path):
-    from harness.ui import story
-
-    row = {"event": "check_ended", "ts": "2026-10-01T10:00:00+00:00", "run_id": "old",
-           "check": "tests", "outcome": "passed", "duration_ms": 5, "detail": "3 passed",
-           "ticket_id": "T-1", "round": 1, "candidate_id": "c1"}
-    e = events.parse(row)
-    assert e.provenance == {} and cp.of(row) == {}
-    checks = story._checks([e])
-    assert checks[("tests", 1, "c1", "")]["provenance"] == {}
-    run_dir = tmp_path / "old"
-    run_dir.mkdir()
-    (run_dir / "audit.jsonl").write_text(json.dumps({**row, "provenance": {}}) + "\n")
-    assert cp.of_candidate(run_dir, "a" * 40) == []
-
-
 # 15 (redaction): a command, argv and log carrying a token, a key assignment and a URL with a
 # user and password are recorded without any of them.
 def test_commands_and_logs_are_recorded_redacted(tmp_path):

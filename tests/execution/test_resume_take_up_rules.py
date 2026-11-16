@@ -425,35 +425,6 @@ def _rows():
              "detail": "rollout not found"}]
 
 
-# When the required helper contribution is missing, the preview says the finished research is
-# taken up and continued once in its own thread, and the other call at its place keeps its own
-# action (asked again: nothing marks it as not made); without the runtime's record of that thread
-# it continues in a new thread with a handoff.
-def test_the_preview_says_the_correction_goes_on_in_the_taken_up_call_s_thread(tmp_path):
-    from harness.record import resume_identity
-    from harness.ui import resume_words
-
-    run = _research_run(tmp_path)
-    audit = [json.loads(x) for x in (run / "audit.jsonl").read_text().splitlines()]
-    state = tmp_path / "state"
-    rollout = state / "codex" / "openai" / "sessions" / "2026" / "10" / "12"
-    rollout.mkdir(parents=True)
-    (rollout / f"rollout-2026-10-12T05-00-00-{THREAD}.jsonl").write_text("{}\n")
-    got = {r["conversation_id"][:1]: r for r in resume_identity.followups(
-        run, audit, _rows(), DEFINITION, state_dir=state)}
-    assert got["a"]["action"] == "take_up_then_continue" and got["a"]["thread_id"] == THREAD
-    assert "requires 1 helper contribution(s) and the run recorded 0" in got["a"]["detail"]
-    assert "requests on chatgpt (openai/gpt-6.1-sol)." in got["a"]["detail"]
-    assert got["b"]["action"] == "ask_again"
-    said = resume_words.words({"calls": list(got.values())})
-    assert said["continued"] == 1 and said["asked_again"] == 1 and "not_made" not in said
-    assert any("continued in its own thread" in line for line in said["lines"])
-    # Without the runtime's record of that thread: a new thread, with a handoff.
-    got = {r["conversation_id"][:1]: r for r in resume_identity.followups(
-        run, audit, _rows(), DEFINITION, state_dir=tmp_path / "elsewhere")}
-    assert "handoff" in got["a"]["detail"]
-
-
 # A lead whose helpers contributed is taken up as it is; a workflow that requires no helpers
 # leaves the rows unchanged.
 def test_a_lead_whose_helpers_contributed_is_taken_up_as_it_is(tmp_path):

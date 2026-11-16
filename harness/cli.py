@@ -1426,18 +1426,6 @@ def _key_source(name: str) -> str:
     return "set"
 
 
-# Returns: The list-view row of a finished run (reader.summary_of()), or None
-#   when its records cannot be read (the archive keeps such a run and lists it
-#   as unreadable).
-def _run_summary(run_dir: Path) -> dict | None:
-    from harness.ui import reader
-
-    try:
-        return reader.summary_of(reader.build_view(run_dir))
-    except (reader.UnreadableRun, OSError):
-        return None
-
-
 # Resolves the run's workflow definition: the --workflow-json one validated,
 # else the default from the configuration (approved to spend up to
 # --api-spending-limit when given); compiled too, so a team the
@@ -2879,7 +2867,6 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
                 runs_root=Path(config.runs_root), run_id=run_id,
                 destination_root=config.resolved_archive_root,
                 secrets=dict(_SECRETS),
-                summary=_run_summary(Path(config.runs_root) / run_id),
             )
             archive_summary = {
                 "path": str(result.path), "files": list(result.files),
@@ -2910,8 +2897,7 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
                     runs_root=Path(config.runs_root), run_id=run_id,
                     destination_root=config.resolved_archive_root,
                     secrets=dict(_SECRETS),
-                    summary=_run_summary(Path(config.runs_root) / run_id),
-                )
+                    )
                 print(f"  re-archived after {why}: {len(again.files)} artifact(s)")
             except (archive.SecretInArtifactError, archive.MissingArtifactError,
                     OSError) as exc:
@@ -2965,8 +2951,7 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
 
 
 # `harness audit RUN`: prints a run's audit trail as written (raw, not
-# redacted; --event filters, --verbose indents), or with --summary the
-# troubleshooting summary the page shows, redacted. Read-only and tolerant: a
+# redacted; --event filters, --verbose indents). Read-only and tolerant: a
 # damaged line is named on stderr and skipped, an unfinished last line is said,
 # and an id that is not a run is an error (no directory is created).
 # Returns: 0, or 1 when there is no such run or its log cannot be read.
@@ -2975,16 +2960,6 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
     config = _config_for(args)
     run_dir = Path(config.runs_root) / args.run_id
-    if getattr(args, "summary", False):
-        from harness.record import redaction
-        from harness.ui import run_troubleshooting
-
-        if not (run_dir / "audit.jsonl").is_file():
-            print(f"no such run: {args.run_id}", file=sys.stderr)
-            return 1
-        cleaner = redaction.Redactor(redaction.known_secrets())
-        print(json.dumps(cleaner.value(run_troubleshooting.build_run(run_dir, source="live")), indent=2, default=str))
-        return 0
     got = read_tolerant(run_dir / "audit.jsonl")
     if got.missing:
         print(f"no audit log for run {args.run_id}", file=sys.stderr)
@@ -2993,7 +2968,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         print(f"the audit log of {args.run_id} cannot be read: {got.unreadable}", file=sys.stderr)
         return 1
     # The raw trail is the evidence as written; it is not made shareable.
-    print("raw records, not redacted; use --summary for a shareable report", file=sys.stderr)
+    print("raw records, not redacted", file=sys.stderr)
     for entry in got.records:
         if args.event and entry.get("event") != args.event:
             continue
@@ -4451,12 +4426,10 @@ def build_parser() -> argparse.ArgumentParser:
     pb.add_argument("--github-git", default="", help=argparse.SUPPRESS)
     pb.set_defaults(func=cmd_publish)
 
-    a = sub.add_parser("audit", help="print a run's audit trail (--summary: the troubleshooting summary)")
+    a = sub.add_parser("audit", help="print a run's audit trail")
     a.add_argument("run_id")
     a.add_argument("--event", default=None)
     a.add_argument("-v", "--verbose", action="store_true")
-    a.add_argument("--summary", action="store_true",
-                   help="print the redacted troubleshooting summary instead of the raw records")
     a.set_defaults(func=cmd_audit)
 
     m = sub.add_parser("metrics", help="aggregates for one run")

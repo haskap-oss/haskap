@@ -50,16 +50,3 @@ async function drawApprovalSettings(page, mine){
   page.append(card);
 }
 
-// The run page's line about the approval mode: which mode applied and what it decided, or nothing
-// when no mode applies to this run (lv.approval_mode.state "none").
-function approvalModeNote(lv){
-  const a = lv && lv.approval_mode;
-  if (!a || a.state === 'none') return null;
-  const p = el('p', 'apm-note'); p.dataset.part = 'approval-mode-note'; p.dataset.state = a.state;
-  p.append(el('b', null, 'Approval mode: ' + a.mode_name + '.'), el('span', null, sentence(a.why)));
-  if (a.risk_tier && a.risk_tier !== 'R0') p.append(el('span', null, 'Risk tier ' + a.risk_tier + '.'));
-  const link = el('a', null, 'Change'); link.href = '#settings/approval';
-  link.onclick = ev => { ev.preventDefault(); open('settings', 'approval'); };
-  p.append(link);
-  return p;
-}

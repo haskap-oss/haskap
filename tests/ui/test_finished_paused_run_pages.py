@@ -34,8 +34,6 @@ from pathlib import Path
 import pytest
 
 from harness.record import checkpoints, events
-from harness.ui import reader, story
-from harness.ui import run_troubleshooting as ts
 from tests.support import audit_fixture as af
 from tests.support import trouble_world as tw
 from tests.support.browser import CHROME
@@ -166,78 +164,8 @@ def _kinds(report: dict) -> list[str]:
 
 # ------------------------------------------------------- 1. a limit is not a spending stop
 
-# A run paused when its chain was used up is reported as chain_exhausted for builder-a
-# with status paused_limit, never as a spending stop.
-def test_a_pause_at_a_usage_limit_is_not_reported_as_a_spending_stop(tmp_path):
-    run = paused_run(tmp_path)
-    s = ts.build_run(run, source="live")["summary"]
-    kinds = [p["kind"] for p in s["what_failed"]]
-    assert "spending" not in kinds, "the allowance did not refuse anything: a limit paused it"
-    [stop] = [p for p in s["what_failed"] if p["kind"] == "chain_exhausted"]
-    assert stop["agent"] == "builder-a" and stop["source"] == "chain_exhausted"
-    assert s["status"] == "paused_limit" and "spending" not in s["headline"].lower()
-    assert [e["cause_class"] for e in s["chain_exhausted"][0]["entries"]] == ["limit", "limit"]
-
-
-# A single-route limit is one plan_limit item naming the GLM Coding Plan, model and
-# role, read from the pause's checkpoint.
-def test_a_limit_on_a_single_route_is_a_usage_limit_naming_its_connection(tmp_path):
-    run = paused_run(tmp_path, kind="plan")
-    s = ts.build_run(run, source="live")["summary"]
-    assert [p["kind"] for p in s["what_failed"]] == ["plan_limit"]
-    [p] = s["what_failed"]
-    assert (p["connection"], p["model"], p["role"]) == ("GLM Coding Plan", "glm-5.3", "builder")
-    assert p["source"] == "budget_exceeded", "said from the pause's own checkpoint"
-
-
-# A spending checkpoint, or a budget_exceeded with no checkpoint at all, is reported as
-# a spending stop.
-def test_only_a_refused_allowance_is_a_spending_stop(tmp_path):
-    run = paused_run(tmp_path, kind="spending")
-    s = ts.build_run(run, source="live")["summary"]
-    assert [p["kind"] for p in s["what_failed"]] == ["spending"]
-    # With no checkpoint at all (a run that ended on the ceiling) it is the same.
-    log, bare = tw.start(tmp_path, "run-ceiling")
-    log.record(af.round_start(1))
-    log.record(events.BudgetExceeded(ticket_id="T-1", round=1, stage="build", detail="run exceeded its USD ceiling"))
-    log.record(af.outcome("budget_exceeded"))
-    log.record(af.run_end())
-    assert _kinds(ts.build_run(bare, source="live")) == ["spending"]
-
-
-# Activity's budget_exceeded row mentions spending only for a real spending stop.
-def test_the_activity_feed_does_not_call_a_pause_at_a_limit_a_spending_limit(tmp_path):
-    run = paused_run(tmp_path)
-    feed = reader.live_view(run)["activity"]
-    [row] = [r for r in feed if r["event"] == "budget_exceeded"]
-    assert "spend" not in row["what"]
-    spend = paused_run(tmp_path, "run-paused-spend", kind="spending")
-    [row] = [r for r in reader.live_view(spend)["activity"] if r["event"] == "budget_exceeded"]
-    assert "spend" in row["what"]
-
 
 # ------------------------------------------------- 2. the pause panel reads the chain records
-
-# The continuation view lists both chain routes in order as failed (limit, then balance)
-# with their resets, and names the GLM API as where the chain stopped; the live view
-# carries the same chain.
-def test_the_pause_panel_says_what_each_route_did_in_order_and_where_it_stopped(tmp_path):
-    from harness.subscription import continuation
-
-    run = paused_run(tmp_path)
-    c = continuation.view(run, account_state="connected")
-    chain = c["chain"]
-    assert chain["agent"] == "builder-a" and chain["role"] == "builder"
-    assert [(e["route"], e["connection"], e["outcome"], e["kind"]) for e in chain["entries"]] == [
-        ("glm-coding", "GLM Coding Plan", "failed", "limit"), ("glm", "GLM API", "failed", "balance")]
-    assert chain["entries"][0]["reset_at"] == RESET and chain["entries"][1]["reset_at"] is None
-    # Every route the chain tried says it was tried; none is "not used".
-    assert all(e["outcome"] == "failed" and e["kind"] != "not_used" for e in chain["entries"])
-    # The connection that actually stopped the run is the last one the chain used up.
-    assert chain["all_used"] is True and chain["stopped_on"]["route"] == "glm"
-    assert chain["stopped_on"]["kind"] == "balance"
-    # The panel the page draws is the same record.
-    assert reader.live_view(run)["continuation"]["chain"] == chain
 
 
 # A backup the spending check ruled out is "not_used" with the failed check and a
@@ -276,148 +204,8 @@ def test_a_single_route_limit_has_no_chain_to_describe(tmp_path):
 
 # --------------------------------------------- 3. a failure is a sentence, not an exception
 
-# Activity shows the API call's failure as "balance used up" on the GLM API, without
-# exception class names; the raw text stays in spans.jsonl.
-def test_the_activity_page_shows_a_failure_as_a_sentence_from_the_recorded_cause(tmp_path):
-    run = paused_run(tmp_path)
-    timeline = reader.live_view(run)["timeline"]
-    [failed] = [o for o in timeline if o["kind"] == "agent" and o["state"] == "failed"]
-    assert not story.is_raw_failure(failed["error"])
-    for fragment in ("ConversationRunError", "litellm", "OpenAIException", "RateLimitError"):
-        assert fragment not in failed["error"]
-    assert failed["failure"] == {"kind": "balance", "words": "balance used up", "connection": "GLM API"}
-    # The technical text is kept where it was recorded: in the span, which Troubleshooting reads.
-    assert "litellm.RateLimitError" in (run / "spans.jsonl").read_text()
-
-
-# story.plain_failure reads a raw exception text as its failure kind and the GLM API
-# connection, in words that are not raw.
-@pytest.mark.parametrize("text, kind", [
-    (RAW_ERROR, "balance"),
-    ("litellm.AuthenticationError: AuthenticationError: invalid x-api-key", "auth"),
-    ("litellm.RateLimitError: RateLimitError: Too many requests", "rate"),
-    ("litellm.ContextWindowExceededError: prompt is too long", "context"),
-    ("litellm.ServiceUnavailableError: the service is overloaded", "outage"),
-    ("litellm.NotFoundError: model_not_found", "unavailable"),
-    ("SomeUnheardOfError: boom", "failed"),
-])
-def test_an_exception_text_is_read_for_what_it_says_without_showing_it(text, kind):
-    got = story.plain_failure(text, model="glm/glm-5.3")
-    assert story.is_raw_failure(text) and not story.is_raw_failure(got["text"])
-    assert got["kind"] == kind and got["connection"] == "GLM API"
-
-
-# The recorded cause decides the kind: the same text is a usage limit on the GLM Coding
-# Plan and a balance on the GLM API.
-def test_the_recorded_cause_decides_over_the_exception_text():
-    # The same words on the subscription route are a usage limit, on the API a balance.
-    on_plan = story.plain_failure(RAW_ERROR, cause={**LIMIT_CAUSE, "route": "glm-coding"})
-    on_api = story.plain_failure(RAW_ERROR, cause={**BALANCE_CAUSE, "route": "glm"})
-    assert (on_plan["kind"], on_plan["connection"]) == ("limit", "GLM Coding Plan")
-    assert (on_api["kind"], on_api["connection"]) == ("balance", "GLM API")
-
-
-# A Z.ai business code in the error body (1113 on the API, 1308 on the plan) is read as
-# balance used up or usage limit.
-@pytest.mark.parametrize("model, code, kind, words", [
-    ("glm/glm-5.3", "1113", "balance", "balance used up"),
-    ("glm-coding/glm-5.3", "1308", "limit", "usage limit"),
-])
-def test_a_z_ai_business_code_in_the_text_is_read_as_z_ai_documents_it(model, code, kind, words):
-    body = json.dumps({"error": {"code": code, "message": "Usage limit reached for 5 hour."}})
-    text = f"litellm.RateLimitError: RateLimitError: OpenAIException - {body}"
-    got = story.plain_failure(text, model=model)
-    assert (got["kind"], got["words"]) == (kind, words)
-    assert got["connection"] == ("GLM API" if model.startswith("glm/") else "GLM Coding Plan")
-
-
-# A plain sentence is not treated as raw and is left unchanged by story.calm; a calmed
-# exception is no longer raw.
-def test_a_plain_sentence_is_left_as_it_is():
-    assert not story.is_raw_failure("the builder stopped before finishing")
-    assert story.calm("the builder stopped before finishing") == "the builder stopped before finishing"
-    assert not story.is_raw_failure(story.calm("RuntimeError: " + "x" * 50))
-
 
 # ------------------------------------------------- 4. damaged is not "another version"
-
-# A run with a non-JSON line 6 is unreadable as "damaged" naming line 6, never "another
-# version", and its phase says the same.
-def test_a_run_with_a_damaged_line_is_called_damaged_with_the_line(tmp_path):
-    run = tw.damaged(tmp_path)
-    with pytest.raises(reader.UnreadableRun) as err:
-        reader.build_view(run)
-    note = reader.unreadable_note(run, err.value.__cause__ or err.value)
-    assert note["kind"] == "damaged" and note["lines"] == [6]
-    assert "6" in note["sentence"] and "another version" not in note["sentence"]
-    phase = reader.phase_of("unreadable", running=False, unreadable=note)
-    assert phase["next"] == note["sentence"] and phase["label"] == note["label"]
-
-
-# A schema 3 log is unreadable as "unsupported": said only in the unsupported sentence,
-# read-only, with no damaged lines, and its file kept.
-def test_only_a_different_schema_is_another_versions(tmp_path):
-    from harness.record import run_build
-
-    run = tw.old_schema(tmp_path)
-    before = (run / "audit.jsonl").read_bytes()
-    with pytest.raises(reader.UnreadableRun) as err:
-        reader.build_view(run)
-    note = reader.unreadable_note(run, err.value.__cause__ or err.value)
-    assert note["kind"] == "unsupported" and note["lines"] == []
-    assert reader.phase_of("unreadable", running=False, unreadable=note)["next"] == note["sentence"]
-    assert note["sentence"] == run_build.SENTENCE and note["read_only"] is True
-    assert "schema 3" in note["detail"]
-    assert (run / "audit.jsonl").read_bytes() == before
-
-
-# A cut first record is "damaged" at line 1, not another version's.
-def test_a_damaged_first_record_is_not_called_another_version(tmp_path):
-    run = tw.mixed_team_completed(tmp_path, "run-head-cut")
-    lines = (run / "audit.jsonl").read_text().splitlines(keepends=True)
-    (run / "audit.jsonl").write_text("{cut\n" + "".join(lines[1:]))
-    with pytest.raises(reader.UnreadableRun):
-        reader.build_view(run)
-    note = reader.unreadable_note(run)
-    assert note["kind"] == "damaged" and note["lines"] == [1]
-
-
-# The run list and the live endpoint (HTTP 422) call the damaged run damaged and the
-# schema 3 run an older version's, with the phase repeating the sentence.
-def test_the_runs_list_and_the_run_page_say_the_same_true_thing(ui):
-    import urllib.error
-    import urllib.request
-
-    from tests.support import signin
-    from tests.support.github_world import get
-
-    root = Path(ui["state"].runs_root)
-    tw.damaged(root, "run-damaged-line")
-    tw.old_schema(root, "run-other-version")
-    rows = {r["run_id"]: r for r in get(ui, "/api/runs")["runs"]}
-    damaged, other = rows["run-damaged-line"], rows["run-other-version"]
-    assert damaged["status"] == "unreadable" and damaged["unreadable"]["kind"] == "damaged"
-    assert damaged["phase"]["next"] == damaged["unreadable"]["sentence"]
-    assert damaged["phase"]["label"] != other["phase"]["label"]
-    assert other["unreadable"]["kind"] == "unsupported"
-    assert other["phase"]["next"] == other["unreadable"]["sentence"]
-    assert "unsupported development version" in other["phase"]["next"]
-
-    # GETs the run's live view.
-    # Returns: (HTTP status, JSON body), for a success as for an HTTP error.
-    def live(run_id):
-        req = urllib.request.Request(ui["base"] + f"/api/run/{run_id}/live", headers=signin.headers(ui["session"]))
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.status, json.loads(resp.read())
-        except urllib.error.HTTPError as exc:
-            return exc.code, json.loads(exc.read())
-
-    status, body = live("run-damaged-line")
-    assert status == 422 and body["unreadable"]["kind"] == "damaged" and body["unreadable"]["lines"] == [6]
-    status, body = live("run-other-version")
-    assert status == 422 and body["unreadable"]["kind"] == "unsupported"
-    assert body["summary"] is None and body["error"] == body["unreadable"]["sentence"]
 
 
 # ------------------------------------------------------ 5. one id per agent
@@ -432,50 +220,6 @@ def _ids(report: dict) -> dict[str, set]:
         "transitions": {t["agent"] for t in s["transitions"] if t.get("agent")},
         "limits": {x["agent"] for x in s["limits"] if x.get("agent")},
     }
-
-
-# Every part of the report names Builder A as builder-a, keeping its recorded builder id
-# and the models it ran on beside it.
-def test_one_agent_has_one_id_in_a_report(tmp_path):
-    run = paused_run(tmp_path)
-    report = ts.build_run(run, source="live")
-    for where, names in _ids(report).items():
-        assert names <= {"builder-a"}, (where, names)
-    [row] = [a for a in report["summary"]["agents"] if a["role"] == "builder"]
-    # The model is a field of its own, and the id it was recorded under is kept beside it.
-    assert row["agent"] == "builder-a" and row["builder_id"] == "builder-glm-coding"
-    assert [x["model"] for x in row["ran_on"]] == [PLAN[1], API[1]]
-
-
-# A builder id that only the saved definition maps (builder-glm-coding) is reported as
-# its slot, builder-a.
-def test_the_id_comes_from_the_saved_definition_when_no_event_carries_both(tmp_path):
-    run = tw.mixed_team_completed(tmp_path, "run-defn-only")
-    # Its builders are recorded as builder-a and builder-b; a definition naming other models
-    # for the slots maps the ids the run compiled for them.
-    d = definition({"builder-a": agent("builder", entry("glm-coding", "glm-coding/glm-5.3")),
-                    "builder-b": agent("builder", entry("anthropic", "anthropic/claude-sonnet-5"))})
-    d["parameters"]["builders"] = 2
-    (run / "workflow.json").write_text(json.dumps(d))
-    log = tw.AuditLog(tmp_path, "run-defn-only")
-    log.record(af.role_started(builder_id="builder-glm-coding", candidate_id="candidate-z"))
-    log.record(af.role_ended(builder_id="builder-glm-coding", candidate_id="candidate-z"))
-    ids = {a["builder_id"]: a["agent"] for a in ts.build_run(run, source="live")["summary"]["agents"]
-           if a["builder_id"]}
-    assert ids["builder-glm-coding"] == "builder-a"
-
-
-# With no saved definition, an unexplained builder id is shown as recorded, while chain
-# events still join builder-glm-coding to builder-a.
-def test_an_id_no_record_or_definition_explains_is_shown_as_recorded(tmp_path):
-    run = paused_run(tmp_path, "run-no-defn", workflow={})
-    (run / "workflow.json").unlink()
-    log = tw.AuditLog(tmp_path, "run-no-defn")
-    log.record(af.role_started(builder_id="builder-mystery", candidate_id="candidate-q"))
-    names = {a["builder_id"]: a["agent"] for a in ts.build_run(run, source="live")["summary"]["agents"]}
-    assert names["builder-mystery"] == "builder-mystery", "nothing is invented"
-    # The chain events still join the builder id they carry to the agent they name.
-    assert names["builder-glm-coding"] == "builder-a"
 
 
 # workflow.agents.builder_ids_of maps builder-glm-coding to slot builder-a, letter A.
@@ -508,65 +252,6 @@ def _gated(root: Path, run_id: str, *, verdicts=("pass", "pass"), tests: bool | 
     log.record(af.outcome("awaiting_approval"))
     log.record(af.run_end())
     return run_dir
-
-
-# reader.code_checks reports tests and reviews (approved, missing or blocked) and the
-# reviewer count from the records.
-@pytest.mark.parametrize("verdicts, tests, expect", [
-    (("pass", "pass"), True, ("passed", "approved")),
-    ((), True, ("passed", "missing")),
-    (("pass", "block"), True, ("passed", "blocked")),
-    (("pass", "pass"), False, ("failed", "approved")),
-])
-def test_code_checks_are_what_the_records_show(tmp_path, verdicts, tests, expect):
-    code = reader.code_checks(_gated(tmp_path, "run-x", verdicts=verdicts, tests=tests))
-    assert (code["tests"], code["reviews"]) == expect and code["reviewers"] == len(verdicts)
-
-
-# With no review verdicts, eligibility reports reviews missing and its next step never
-# says the code passed its tests and reviews.
-def test_a_run_whose_reviews_never_ran_is_not_said_to_have_passed_them(tmp_path):
-    ready = _gated(tmp_path, "run-ready")
-    norev = _gated(tmp_path, "run-no-reviews", verdicts=())
-    indeterminate = {"state": "indeterminate", "reasons": ["x"], "warnings": [], "candidate": {}}
-    good = reader.eligibility("awaiting_approval", integrity=indeterminate, destination="o/r",
-                              code=reader.code_checks(ready))
-    bad = reader.eligibility("awaiting_approval", integrity=indeterminate, destination="o/r",
-                             code=reader.code_checks(norev))
-    assert good["facts"]["code"] == "passed" and good["code"] == {"tests": "passed", "reviews": "approved", "reviewers": 2,
-                                                                    "approval": "required", "gate_failures": [],
-                                                                    "reassessed": "", "candidate": ""}
-    assert bad["facts"]["code"] != "passed" and bad["code"]["reviews"] == "missing"
-    assert bad["next"] != good["next"]
-    assert "reviews" not in bad["next"].split(".")[0] or "no review" in bad["next"].split(".")[0]
-    # Never the sentence that says they passed.
-    assert not bad["next"].startswith("The code passed its tests and reviews")
-    assert good["next"].startswith("The code passed its tests and reviews")
-
-
-# The live view's eligibility carries reader.code_checks, and without reviews the phase
-# gives the same next step and does not say the code passed.
-def test_the_run_page_and_the_phase_say_the_same_about_the_code(tmp_path):
-    for verdicts in (("pass", "pass"), ()):
-        run = _gated(tmp_path, f"run-live-{len(verdicts)}", verdicts=verdicts)
-        lv = reader.live_view(run)
-        assert lv["eligibility"]["code"] == reader.code_checks(run)
-        if verdicts:
-            assert lv["eligibility"]["facts"]["code"] == "passed" or lv["eligibility"]["state"] != "eligible"
-        else:
-            assert lv["eligibility"]["facts"]["code"] != "passed"
-            assert lv["phase"]["next"] == lv["eligibility"]["next"]
-
-
-# A run with builds and no verdicts (trouble_world.mixed_team_completed) has reviews
-# missing and is never said to have passed them.
-def test_the_demo_runs_with_no_reviews_are_not_said_to_have_passed_them(tmp_path):
-    run = tw.mixed_team_completed(tmp_path)
-    code = reader.code_checks(run)
-    assert code["reviews"] == "missing"
-    el = reader.eligibility("awaiting_approval", integrity={"state": "indeterminate", "reasons": []},
-                            destination="o/r", code=code)
-    assert not el["next"].startswith("The code passed its tests and reviews")
 
 
 # ----------------------------------------------------- 7. the demo clears account-level limits
@@ -622,21 +307,6 @@ def test_the_demo_clears_the_account_limits_its_lanes_recorded_and_says_so(demo,
     assert demo._clear_account_limits(demo.Manifest(tmp_path / "x.json")) == []
 
 
-# Clearing the account limits leaves a paused run's reset time, chain, next step and
-# checkpoint unchanged.
-def test_clearing_the_account_limits_leaves_a_paused_runs_own_pause_record(demo, accounts_world, tmp_path):
-    from harness.subscription import continuation, glm_coding
-
-    run = paused_run(tmp_path / "runs")
-    glm_coding.update_account(limit={"kind": "allowance_exhausted", "reset_at": RESET, "at": time.time()})
-    before = continuation.view(run, account_state="connected")
-    demo._clear_account_limits(demo.Manifest(tmp_path / "m.json"))
-    after = continuation.view(run, account_state="connected")
-    assert after["reset_at"] == before["reset_at"] == RESET
-    assert after["chain"] == before["chain"] and after["next"] == before["next"]
-    assert reader.live_view(run)["continuation"]["checkpoint_id"] == before["checkpoint_id"]
-
-
 # In the demo's main(), the limits are cleared after the teams step and before
 # "prepared:" is printed (read from the source).
 def test_the_demos_main_clears_the_limits_after_every_lane_and_before_it_says_prepared():
@@ -660,47 +330,3 @@ PANEL = """
           sideways: c.scrollWidth - c.clientWidth};"""
 
 
-# Opens the run's page signed in at `size` and reads its pause panel (title, facts,
-# routes, buttons, sideways overflow).
-# Returns: the dict built by PANEL.
-def _panel(ui, tmp_path, run_id: str, size: str = "desktop") -> dict:
-    from tests.support import signin
-    from tests.support.browser import Page
-
-    w, h = SIZES[size]
-    page = Page(tmp_path / f"chrome-{run_id}-{size}", width=w, height=h)
-    try:
-        signin.open_signed_in(page, ui, f"/#run/{run_id}")
-        got = page.js(PANEL)
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    return got
-
-
-# In Chrome, the pause panel lists the GLM Coding Plan then the GLM API under "What
-# stopped", has no "API keys" fact, offers retry and does not scroll sideways.
-@pytest.mark.browser
-@BROWSER
-@pytest.mark.parametrize("size", ["desktop"])
-def test_the_pause_panel_lists_each_route_in_order_and_makes_no_legacy_claim(ui, tmp_path, size):
-    paused_run(Path(ui["state"].runs_root), "run-panel-chain")
-    got = _panel(ui, tmp_path, "run-panel-chain", size)
-    assert len(got["routes"]) == 2
-    assert got["routes"][0].startswith("GLM Coding Plan") and got["routes"][1].startswith("GLM API")
-    assert got["listed"] == 2 and "What stopped" in got["keys"], "the routes are one of the panel's facts"
-    assert "API keys" not in got["keys"], "a route the chain tried is not called unused"
-    assert "cont-retry" in got["buttons"] and got["sideways"] <= 0
-
-
-# In Chrome, a run with per-agent chains shows no "API keys" line or continue-on-API-keys
-# button, and shows what stopped.
-@pytest.mark.browser
-@BROWSER
-def test_no_pause_panel_offers_to_continue_on_api_keys(ui, tmp_path):
-    root = Path(ui["state"].runs_root)
-    paused_run(root, "run-panel-agents", kind="plan")
-    for run_id in ("run-panel-agents",):
-        got = _panel(ui, tmp_path, run_id)
-        assert "What stopped" in got["keys"], (run_id, got)
-        assert "API keys" not in got["keys"] and "cont-api" not in got["buttons"], (run_id, got)

@@ -134,23 +134,18 @@ def test_runs_are_numbered_per_conversation_with_their_relations(state, tmp_path
     assert _files(tmp_path) == before, "naming changed a record"
 
 
-# The run a later run continues waits for nothing: its row's resume action is dropped and the later
-# run named (as GET /api/runs gives it), and it says "continued in" by number. A later run that
-# refused to start continues nothing: the paused run keeps its action.
+# The run a later run continues is named as continued in it, by number. A later run that refused to
+# start continues nothing. (Its resume action, the old run page's, went with it, M13 S4.)
 def test_the_origin_of_a_continuation_waits_for_nothing(state):
     sid = _session(state, "spec-limit", "Count a partial last page on the plan")
     _run(state, "run-paused", 0, session=sid, status="paused_limit")
     _run(state, "run-kept", 1, session=sid, status="paused_limit")
     _run(state, "run-goes-on", 10, session=sid, resumed_from="run-paused")
     _run(state, "run-refused", 11, session=sid, resumed_from="run-kept", refused=True)
-    rows = [{"run_id": r, "live": False, "phase": {"phase": "awaiting", "paused": True,
-                                                    "action": "continue_limit"}}
-            for r in ("run-paused", "run-kept")]
-    run_naming.name_rows(state, rows)
-    paused, kept = rows
-    assert (paused["continued_in_run_id"], paused["continued_in_run_number"]) == ("run-goes-on", 3)
-    assert paused["phase"]["action"] == "" and paused["phase"]["resumed_as"] == "run-goes-on"
-    assert kept["continued_in_run_id"] == "" and kept["phase"]["action"] == "continue_limit"
+    names = _names(state)
+    assert (names["run-paused"]["continued_in_run_id"],
+            names["run-paused"]["continued_in_run_number"]) == ("run-goes-on", 3)
+    assert not names["run-kept"].get("continued_in_run_id")
     # The refused run is still listed under its conversation, numbered, continuing nothing.
     names = _names(state)
     assert names["run-refused"]["display_label"] == "Run 4 · Continued from Run 2"

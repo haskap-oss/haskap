@@ -30,7 +30,6 @@ from tests.support.github_world import (
     get,
     git,
     post,
-    publish_cmd,
     viewer_of,
 )
 
@@ -55,9 +54,9 @@ def _publish_argv(ui, auth_id: str) -> list[str]:
 
 # Checks that after disconnecting the token is gone, nothing reads as connected, the
 #   repository selection is cleared, every authenticated operation (listing, selecting,
-#   publishing from the page or the CLI) is refused without a request to GitHub or a push,
+#   publishing from the CLI) is refused without a request to GitHub or a push,
 #   an exported GITHUB_TOKEN is ignored, local clones, changes, runs and the provider key
-#   are kept, and connecting again allows selecting and publishing.
+#   are kept, and connecting again allows selecting.
 def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui, monkeypatch, capsys):
     from harness import cli
     from harness.runtime import provider_keys
@@ -67,10 +66,8 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
     clone = _connect_and_choose(ui)
     meta = get(ui, "/api/meta")
     assert meta["repo_chosen"] is True and meta["repo_clone_of"] == FULL
-    # A local change in the clone, made by hand, and the run's record.
+    # A local change in the clone, made by hand.
     (clone / "notes.txt").write_text("mine\n")
-    run_before = get(ui, "/api/run/run-1/live")
-    assert run_before["eligibility"]["destination"] == FULL
     # An approval recorded while connected, whose publisher had not started.
     w = ui["world"]
     approved = stages.authorize(w["run_dir"], approve_body(ui, "run-1", w["tip"]),
@@ -93,12 +90,7 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
     assert repos["repos"] == [] and repos["kind"] == "disconnected" and repos["recovery"]
     _, sel = post(ui, "/api/github/select", {"full_name": FULL})
     assert sel["ok"] is False and sel["kind"] == "disconnected"
-    _, started = post(ui, "/api/run/run-1/git/authorize",
-                      approve_body(ui, "run-1", ui["world"]["tip"]))
-    assert started["started"] is False and started["kind"] == "disconnected"
-    assert "disconnected" in started["error"] and started["recovery"]
-    # A publisher started anyway (the page bypassed) refuses on its own, and
-    # records why, so the run page can say it.
+    # A publisher started from the terminal refuses on its own, and records why.
     monkeypatch.setattr(gh_client, "urllib_transport", fake)
     monkeypatch.setattr(cli, "_config_for", lambda _args: ui["config"])
     assert cli.main(_publish_argv(ui, approved["auth_id"])) == 3
@@ -115,15 +107,11 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
     assert fake.calls[seen:] == []
     monkeypatch.delenv("GITHUB_TOKEN")
 
-    # Kept: the clone and its local change, the run and its repository reference,
-    # the Haskap sign-in (these requests carry it) and the provider connection.
+    # Kept: the clone and its local change, the run's folder, the Haskap sign-in (these
+    # requests carry it) and the provider connection.
     assert (clone / "notes.txt").read_text() == "mine\n" and (clone / ".git").is_dir()
-    run_after = get(ui, "/api/run/run-1/live")
-    assert run_after["eligibility"]["destination"] == FULL
+    assert (ui["world"]["run_dir"] / "audit.jsonl").is_file()
     assert provider_keys.saved_key("ANTHROPIC_API_KEY") == "sk-ant-unrelated-connection-000000000000"
-    diff = get(ui, "/api/run/run-1/diff")
-    assert diff["repo"] == FULL and diff["tip"] == ui["world"]["tip"]
-    assert diff["freshness"]["known"] is False and diff["freshness"]["kind"] == "disconnected"
 
     # Connecting again works: the repository can be chosen and published.
     (clone / "notes.txt").unlink()
@@ -132,9 +120,6 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
     _, s = post(ui, "/api/github/select", {"full_name": FULL})
     assert s["ok"] is True, s
     assert get(ui, "/api/meta")["repo_clone_of"] == FULL
-    assert publish_cmd("run-1", ui["world"]["tip"], ui) == 0, capsys.readouterr().err
-    assert git(ui["world"]["bare"], "rev-parse", "refs/heads/haskap/run-1^{tree}") == git(
-        ui["world"]["copy"], "rev-parse", f"{ui['world']['tip']}^{{tree}}")
 
 
 # Checks that a person's own checkout chosen by path stays chosen after disconnecting; only

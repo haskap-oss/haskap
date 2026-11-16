@@ -228,9 +228,8 @@ async function trashConversation(cid, dontAsk){
   if (!r.trashed) { projToast(r.error || 'The conversation was not deleted.'); return false; }
   if (dontAsk && convSettings) convSettings.ask_before_delete = false;
   await projLoad(); paintSidebar(false);
-  // Its own page closes; one of its runs open stays, and says it is in Trash (runHoldNote).
+  // Its own page closes.
   if (view.kind === 'session' && view.id === cid) open('none');
-  else if (view.kind === 'run') { lastLiveKey = ''; render(); }
   undoToast(cid, r.title || 'Conversation', (r.unapproved || []).length ? NOT_APPROVED : '');
   return true;
 }
@@ -249,7 +248,7 @@ function undoToast(cid, title, note){
   t.append(body, x); t.onclick = e => { if (e.target === t) t.remove(); };
   $('#toasts').append(toastLife(t, 12000)); announce('Moved to Trash: ' + title + '. Undo is available.');
 }
-// The refusal of a deletion while work is unfinished: each reason, what to do, and a link to its run.
+// The refusal of a deletion while work is unfinished: each reason and what to do.
 function showBlockers(r){
   const {wrap, body, foot, close} = sheet('This conversation cannot be deleted now', 'blocked-sheet');
   wrap.dataset.part = 'delete-blocked';
@@ -257,8 +256,6 @@ function showBlockers(r){
   const ul = el('ul', 'blockers');
   for (const b of r.blockers || []) {
     const li = el('li'); li.dataset.state = b.state; li.append(el('div', null, b.words), el('div', 'todo', b.todo));
-    if (b.run_id) { const a = el('a', null, 'Open the run'); a.href = '#run/' + b.run_id;
-      a.onclick = e => { e.preventDefault(); close(); open('run', b.run_id); }; li.append(a); }
     ul.append(li);
   }
   body.append(ul);
@@ -286,23 +283,6 @@ function trashNote(cid){
     await projLoad(); paintSidebar(false); render(); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); };
   n.append(b); return n;
 }
-// The note at the top of a run whose conversation (or which itself, started from a terminal) is in Trash,
-// with Restore, or was deleted permanently (lv.conversation_hold: harness.ui.conversation_care.run_hold).
-// The server refuses every write to such a run but Stop; the note says why. Returns the element, or null.
-function runHoldNote(lv){
-  const h = lv.conversation_hold; if (!h || !h.state) return null;
-  const n = el('div', 'conv-note warn trash-note'); n.dataset.part = 'run-hold'; n.dataset.state = h.state;
-  const what = h.kind === 'run' ? 'This run' : 'This run’s conversation' + (h.title ? ' “' + h.title + '”' : '');
-  if (h.state === 'deleted') {
-    n.append(el('span', null, what + ' was deleted permanently. Its record stays readable; it can no longer be approved, published or continued.'));
-    return n;
-  }
-  n.append(el('span', null, what + ' is in Trash. Restore it to approve, publish or continue this run.'));
-  const b = el('button', 'small', 'Restore'); b.type = 'button'; b.dataset.part = 'run-hold-restore';
-  b.onclick = async () => { b.disabled = true; const r = await post('/api/session/' + h.conversation_id + '/restore', {}).catch(() => ({}));
-    await projLoad(); paintSidebar(false); lastLiveKey = ''; render(); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); };
-  n.append(b); return n;
-}
 // The page of a conversation that cannot be read (GET /api/session/<id> answered 404, s.error): deleted
 // permanently, with the runs it kept, or not found; no composer (updateComposer). Draws it into th.
 function goneConversation(th, s){
@@ -311,8 +291,7 @@ function goneConversation(th, s){
   n.append(el('p', null, s.kind === 'deleted' ? s.error : 'This conversation does not exist. It may have been deleted.'));
   const runs = s.runs || [];
   if (runs.length) { const ul = el('ul', 'gone-runs');
-    for (const r of runs) { const li = el('li'), a = el('a', null, r.label || 'Its run'); a.href = '#run/' + r.run_id;
-      a.onclick = e => { e.preventDefault(); open('run', r.run_id); }; li.append(a); ul.append(li); }
+    for (const r of runs) { const li = el('li', null, r.label || 'Its run'); li.dataset.run = r.run_id; ul.append(li); }
     n.append(el('p', 'dim', runs.length === 1 ? 'Its run is kept:' : 'Its runs are kept:'), ul); }
   const back = el('button', null, 'New conversation'); back.type = 'button'; back.onclick = () => open('none');
   n.append(back); th.append(n);

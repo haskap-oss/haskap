@@ -88,8 +88,6 @@ def plan_journey(tmp_path, monkeypatch, request):
     yield {**started, "tmp": tmp_path, "world": world, "switches": switches}
     started["httpd"].shutdown()
     started["httpd"].server_close()
-    if started["state"].continuations is not None:
-        started["state"].continuations.stop()
     for child in list(started["state"].started.values()):
         try:
             child.process.wait(timeout=60)

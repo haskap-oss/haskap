@@ -13,9 +13,7 @@
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -150,95 +148,9 @@ def _start_up(monkeypatch, config, how: str, tmp: Path) -> None:
         server.UIState(config, CONFIG, tmp / "tickets")
 
 
-# Asserts that every lineage reader agrees with lineage.dirs(w.last): no run outside this
-# installation, no duplicates, within lineage.LIMIT, and the same runs in the graphs, context
-# view, evidence, candidates, claims, sandbox, stores, estimate, tree root and successors.
-def _consumers_agree(w: World, config, tmp: Path, tail: str) -> None:
-    from harness.agents import resume_lineage, sdk_stages
-    from harness.decide import execution_evidence
-    from harness.delegation import DelegationTree, Limits
-    from harness.record import claims
-    from harness.runtime import sandbox, workcopy_state
-    from harness.subscription import continuation
-    from harness.ui import context_view, process_graph, run_graph
-    from harness.workflow import estimate
-
-    want = lineage.dirs(w.last)
-    assert want == w.expected
-    found = [d for d in want if (d / "audit.jsonl").is_file()]
-    names = [d.name for d in want]
-    # Never into another installation, nothing twice, never past the limit.
-    assert all("elsewhere" not in str(d.resolve()) for d in want)
-    assert len(set(names)) == len(names) <= lineage.LIMIT
-    # The Graph tab and the context view: the same runs, oldest first.
-    assert [x["dir"] for x in process_graph.lineage(w.last)] == found[::-1]
-    assert [d for d, _ in context_view.lineage(w.last)] == found[::-1]
-    graph = run_graph.build(w.last)
-    assert [x["run_id"] for x in graph["run"]["lineage"]] == names[1:]
-    # The evidence a resumed run reads as its own: every run's records once.
-    rows = [json.loads(x) for x in (w.last / "audit.jsonl").read_text().splitlines()]
-    marks = [e["call_id"] for e in execution_evidence.lineage_audits(w.last, rows)
-             if e.get("event") == "plan_call"]
-    assert sorted(marks) == sorted(d.name for d in found if _worked(d))
-    # The candidates its working copy continues from.
-    got = {c["from_run_dir"] for c in workcopy_state.recorded(w.last, lineage=True)["candidates"]
-           if c.get("from_run_dir")}
-    assert got == {str(d) for d in found[1:]}
-    assert claims.facts(w.last, rows)["earlier_runs"] >= set(names[1:])
-    # The resume: what it mounts and reads, its stores, and its estimate.
-    assert sandbox.lineage(w.runs, w.last.name) == want
-    assert sdk_stages.resume_lineage(config, w.last.name) == want
-    resume_lineage.LINEAGE.pop(str(w.last / "conversations"), None)
-    assert [s.parent for s in resume_lineage.older_stores(w.last / "conversations")] == want[1:]
-    assert estimate.progress_of(w.last)["calls"].get("builder", 0) == sum(map(_worked, found))
-    # The tree's root, wherever it is named.
-    root = lineage.root(w.last)
-    assert root == want[-1].name
-    assert lineage.tree_root(config.runs_root, "run-next", w.last.name) == root
-    assert lineage.tree_root(config.runs_root, "run-next") == "run-next"
-    assert DelegationTree(Limits(), run_dir=tmp / "next", replay_from=w.last).root_run == root
-    # Each run's successor: the run that resumed it; a refused one only when asked.
-    for older, newer in itertools.pairwise(w.chain):
-        if (older / "audit.jsonl").is_file() and lineage.origin_of(newer) == older.name:
-            refused = [w.refused[older.name]] if older.name in w.refused else []
-            assert lineage.successors(older) == [newer.name]
-            assert continuation.resumed_by(older) == [newer.name]
-            assert lineage.successors(older, include_refused=True) == sorted([newer.name, *refused])
-    after = [w.chain[0].name] if tail == "loop" else []
-    assert lineage.successors(w.last) == after
-    assert lineage.successors(w.last, include_refused=True) == sorted(
-        [*after, *([w.refused[w.last.name]] if w.refused else [])])
-
-
 # True when the run's audit has a plan_call record (it did work, not just start).
 def _worked(d: Path) -> bool:
     return '"plan_call"' in (d / "audit.jsonl").read_text()
-
-
-# For every chain length 1 to 8 and place, every tail with a varying mix of unstarted,
-# refused and recorded runs gives one lineage to every reader; removing an older run's records
-# later keeps the tree's recorded root.
-@pytest.mark.parametrize("place", ["sibling", "archive", "legacy"])
-@pytest.mark.parametrize("n", range(1, 9))
-def test_every_reader_follows_the_one_lineage(tmp_path, monkeypatch, n, place):
-    config = _config(tmp_path, place)
-    _start_up(monkeypatch, config, "cli" if n % 2 else "ui", tmp_path)
-    # Every tail with one of the eight (unstarted, refused, recorded) mixes,
-    # each mix met by every tail across the chain lengths.
-    mixes = list(itertools.product((False, True), (False, True), (True, False)))
-    for k, tail in enumerate(TAILS):
-        if tail == "loop" and n == 1:
-            continue
-        unstarted, refused, recorded = mixes[(n + k) % len(mixes)]
-        w = World(tmp_path, config, n=n, place=place, tail=tail, unstarted=unstarted,
-                  refused=refused, recorded=recorded, tag=f"{k:02d}")
-        _consumers_agree(w, config, tmp_path, tail)
-        if recorded and n >= 3 and tail != "loop":
-            # An older run's records removed later: the tree keeps its root.
-            root = lineage.root(w.last)
-            shutil.rmtree(w.chain[1])
-            assert lineage.root(w.last) == root
-            assert lineage.dirs(w.last)[-1].name == w.chain[1].name
 
 
 # Before any place is registered, a run in an unregistered archive is named but looked for

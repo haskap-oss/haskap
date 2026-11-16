@@ -61,21 +61,6 @@ def test_an_unknown_mode_is_refused_by_name():
         load_config(CONFIG, mode="turbo")
 
 
-# Checks that the mode in RunStart reaches the UI run view and its summary row.
-def test_the_mode_is_recorded_on_the_run_and_shown_on_the_row(tmp_path):
-    from harness.record import events
-    from harness.ui import reader
-    from tests.support import audit_fixture as F
-
-    run = tmp_path / "run-m"
-    start = events.RunStart(objective="x", ticket_path="", config="c",
-                            resumed_from="", mode="trial")
-    F.write(run, start, F.outcome("ready_for_pr"), F.run_end())
-    view = reader.build_view(run)
-    assert view.mode == "trial"
-    assert reader.summary_of(view)["mode"] == "trial"
-
-
 # Checks that a RunStart without a mode field reads as the default mode.
 def test_a_log_written_before_modes_existed_reads_as_the_default():
     from harness.record import events

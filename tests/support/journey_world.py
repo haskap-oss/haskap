@@ -702,12 +702,13 @@ class JourneyWorld:
     # Returns: the run directory.
     # Errors: AssertionError when the run does not end within `timeout`.
     def wait_end(self, run_id: str, timeout: float = 600) -> Path:
-        from harness.ui import reader
+        from harness.decide import integrity
+        from harness.record import run_dirs
 
         run_dir = self.state.runs_root / run_id
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if (run_dir / "audit.jsonl").exists() and not reader.live_view(run_dir)["running"]:
+            if (run_dir / "audit.jsonl").exists() and not run_dirs.is_running(run_dir):
                 break
             time.sleep(0.5)
         else:
@@ -715,7 +716,7 @@ class JourneyWorld:
         proc = self.state.started[run_id].process
         proc.wait(timeout=120)
         while time.monotonic() < deadline:
-            if reader.integrity_of(run_dir)["state"] != "pending":
+            if integrity.state(run_dir)["state"] != "pending":
                 break
             time.sleep(0.5)
         return run_dir

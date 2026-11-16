@@ -82,6 +82,8 @@ def _run(state, run_id: str, objective: str = "", origin: Path | str = "", *, se
     if origin:
         rows.append({"event": "working_copy", "origin": str(origin), "path": "", "base_sha": "",
                      "reused": False})
+    # A run that ended (its run_end): Trash holds back a conversation whose run is still going.
+    rows.append({"event": "run_end", "ts": "2026-10-19T09:00:00+00:00"})
     (d / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     return run_id
 

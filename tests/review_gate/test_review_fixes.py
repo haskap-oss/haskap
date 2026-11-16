@@ -12,12 +12,10 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from harness import cli
 from harness.config import load_config
 from harness.decide.gate import resolve_consensus
 from harness.models import ReviewVerdict, Role, TestChangeAnalysis, Verdict
@@ -56,44 +54,9 @@ def _capture(state):
 # --------------------------------------------------------------------------
 
 
-
-# Checks that the UI starts `resume` without --mode and the CLI then runs it in the
-# mode the original run recorded.
-def test_resume_continues_under_the_mode_the_original_run_recorded(tmp_path, monkeypatch):
-    from tests.support import audit_fixture as af
-
-    state = _state(tmp_path, mode="balanced")
-    run = af.write(tmp_path / "runs" / "run-1", af.run_start(mode="trial"),
-                   af.outcome("interrupted"), af.run_end())
-    (run / "conversations").mkdir()
-    seen = _capture(state)
-    state.resume_run("run-1")
-    assert "--mode" not in seen["argv"], "the UI's mode must not override the recorded one"
-    ran = {}
-    config = state.config
-    monkeypatch.setattr(cli, "_config_for", lambda _args: config)
-    monkeypatch.setattr(cli, "SANDBOXED_COMMANDS", frozenset())
-    monkeypatch.setattr(cli, "cmd_run", lambda args: ran.setdefault("mode", args.mode) and 0)
-    cli.main(seen["argv"][3:])
-    assert ran["mode"] == "trial"
-
-
 # --------------------------------------------------------------------------
 # A run that ends before its record exists still says so
 # --------------------------------------------------------------------------
-
-# Checks that a started run whose process exited (code 7) before writing a record is
-# explained with its exit code and a recovery hint, and an unknown run id is named.
-def test_a_run_that_exited_before_writing_a_record_is_explained(tmp_path):
-    state = _state(tmp_path)
-    proc = subprocess.Popen(["sh", "-c", "exit 7"])
-    proc.wait()
-    state.started["run-x"] = server.StartedRun(run_id="run-x", process=proc)
-    handler = server.Handler.__new__(server.Handler)
-    handler.state = state
-    msg = handler._not_written_yet("run-x")
-    assert "exited (code 7)" in msg["error"] and msg["recovery"]
-    assert handler._not_written_yet("run-unknown") == {"error": "no run 'run-unknown'"}
 
 
 # --------------------------------------------------------------------------
@@ -174,8 +137,6 @@ def test_prune_keeps_runs_that_await_approval_by_default(tmp_path):
     plan = retention.plan(archive_root=tmp_path, older_than_days=-1)
     assert {c.run_id for c in plan.candidates} == {"run-done"}
     assert {name for name, _ in plan.protected} == {"run-wait", "run-ready"}
-
-
 
 
 # Checks that a new spec session records the repository chosen in the UI, resolved.

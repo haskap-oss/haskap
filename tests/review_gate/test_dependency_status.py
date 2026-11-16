@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -30,7 +29,6 @@ from harness.decide.gate import evaluate, resolve_consensus
 from harness.models import BuildResult, Diff, SuiteResults
 from harness.record import escalation_facts, events
 from harness.record.audit import AuditLog
-from harness.ui import check_words, dependency_view
 from tests.review_gate import test_gate_sent_back as sb
 
 ADDS = sb.LOOSE
@@ -80,44 +78,6 @@ def _gate(value, detail):
     return next(f for f in result.findings if f.check == "required_check:dependency_scan")
 
 
-# Checks, per answer, that its status, gate value, gate finding, gate wording kinds,
-# audit record and summary words all agree.
-@pytest.mark.parametrize("name,out,status,value", ANSWERS, ids=[a[0] for a in ANSWERS])
-def test_each_answer_has_one_status_in_every_reader(name, out, status, value):
-    answer = _assessment(out)
-    assert ds.of_answer(answer) == status
-    got, detail = ds.gate_entry(answer)
-    assert got is value
-    finding = _gate(got, detail)
-    assert finding.passed is bool(value)
-    assert ds.of_gate_finding(finding.model_dump()) == status
-    # The gate's record as Review and the ending read it.
-    kinds = check_words.gate_kinds([finding.model_dump()], [] if value else [finding.check])
-    assert kinds == {"incomplete": ["dependency check"] if value is None else [],
-                     "failed": ["dependency check"] if value is False else []}
-    rec = _record(answer)
-    assert ds.of_record(rec) == status
-    word = dependency_view.summary(rec)
-    assert ("approved" in word) is (status == ds.SATISFIED)
-    assert ("refused" in word) is (status == ds.FAILED)
-    assert ("could not complete" in word) is (status == ds.UNDETERMINED)
-    if status != ds.SATISFIED:
-        assert "approved" not in detail
-
-
-# Checks that a high risk with no finding is incomplete and worded as could not
-# complete, naming the risk and the missing finding, not as a refusal.
-def test_a_risk_rated_without_a_finding_is_undecided_not_a_refusal():
-    answer = _assessment(DependencyOut(risk="high"))
-    assert (answer.approved, answer.incomplete, answer.outcome) == (False, True, "incomplete")
-    _value, detail = ds.gate_entry(answer)
-    said = dependency_view.summary(_record(answer))
-    for words in (detail, said.lower()):
-        assert words.startswith("the dependency check could not complete"), words
-        assert "risk high" in words and "no finding" in words, words
-    assert "not a refusal" in said and "refused" not in said, said
-
-
 # Checks that caveats in unverified leave the answer undetermined and unsettled on resume,
 # the same content as notes is satisfied and settled, and a rated risk with no finding is
 # unsettled.
@@ -146,52 +106,6 @@ def test_unverified_caveats_are_undetermined_and_the_same_as_notes_pass():
 # when `out` is None.
 def _answer(out):
     return lambda patch: _assessment(out) if out is not None else None
-
-
-# Checks through the pipeline that no answer, a rated risk with nothing shown, or an
-# unestablished package ends escalated_gate as could not complete, is not sent back,
-# and is recorded and worded as undetermined everywhere with no unbacked claim.
-@pytest.mark.parametrize("which", ["no-answer", "rated-not-shown", "could-not-establish"])
-def test_an_undecided_check_ends_as_could_not_complete_never_refused(config, ticket, tmp_path,
-                                                                     which):
-    out = None if which == "no-answer" else {a[0]: a[1] for a in ANSWERS}[which]
-    stages, seen = sb._stages(answer=_answer(out))
-    outcome, entries = sb._go(config, ticket, stages, tmp_path, rounds=2)
-    assert outcome.status == "escalated_gate"
-    why = outcome.escalated.detail
-    assert why.startswith("the dependency check could not complete") and "did not refuse" in why, why
-    # Never sent back to the builders: round 2 was not run.
-    assert not [e for e in entries if e["event"] == "gate_sent_back"] and len(seen) == 1
-    gate = [e for e in entries if e["event"] == "gate"][-1]
-    finding = next(f for f in gate["findings"] if f["check"] == "required_check:dependency_scan")
-    assert finding["detail"].startswith("dependency_scan: incomplete")
-    assert ds.of_gate_finding(finding) == ds.UNDETERMINED
-    [rec] = [e for e in entries if e["event"] == "dependency_check"]
-    assert rec["outcome"] == "incomplete" and ds.of_record(rec) == ds.UNDETERMINED
-    if which == "no-answer":
-        assert finding["detail"].endswith(ds.NO_ANSWER)
-        assert dependency_view.summary(rec).startswith(
-            "The dependency check could not complete: it gave no answer;")
-    facts = escalation_facts.facts(tmp_path / "run-test" / "audit.jsonl")
-    assert [d["outcome"] for d in facts["dependency_checks"]] == ["incomplete"]
-    from harness.record import truthful
-
-    assert truthful.unbacked(tmp_path / "run-test") == []
-
-
-# Checks that with no dependency check stage the run says it did not run and did not
-# refuse, and the gate finding and candidate view read not checked.
-def test_an_unwired_check_is_not_checked_never_not_needed(config, ticket, tmp_path):
-    stages, _seen = sb._stages(answer=_answer(None))
-    stages = replace(stages, dependency_check=None)
-    outcome, entries = sb._go(config, ticket, stages, tmp_path, rounds=1)
-    assert outcome.escalated.detail == ("the dependency check did not run; it did not refuse "
-                                        "the change on evidence")
-    gate = [e for e in entries if e["event"] == "gate"][-1]
-    finding = next(f for f in gate["findings"] if f["check"] == "required_check:dependency_scan")
-    assert ds.of_gate_finding(finding) == ds.NOT_CHECKED
-    seen = dependency_view.for_candidate(entries, 1, "")
-    assert (seen["word"], seen["state"]) == ("not checked", "not_reached")
 
 
 # Checks that a refusal on evidence is still sent back to the builders.
@@ -382,20 +296,6 @@ def test_go_mod_and_gemfile_changes_are_assessed_not_inapplicable():
     assert _said(gomod) == [("go.mod", "github.com/acme/slugs", "v1.4.0", True)]
     gem = _diff("Gemfile", "@@ -1 +1,2 @@\n source 'https://rubygems.org'\n+gem 'rails', '~> 7.1'\n")
     assert _said(gem) == [("Gemfile", "rails", "~> 7.1", True)]
-
-
-# Checks that the Activity sentence for an undetermined check says could not complete
-# with what it could not establish, and for a refusal says refused.
-def test_the_activity_sentence_says_could_not_complete_never_refused():
-    from harness.ui import reader
-
-    undecided = events.DependencyCheck.model_validate(_record(_assessment(ANSWERS[3][1])))
-    said = reader._phrase(undecided)
-    assert said.startswith("the dependency check could not complete"), said
-    for fact in ("acme-slugs==4.2.0", "unreachable", "no search was allowed", "not a refusal"):
-        assert fact in said, (fact, said)
-    refused = events.DependencyCheck.model_validate(_record(_assessment(ANSWERS[1][1])))
-    assert reader._phrase(refused).startswith("the dependency check refused the dependency changes")
 
 
 # Checks that DependencyOut's schema descriptions tell the check that a missing

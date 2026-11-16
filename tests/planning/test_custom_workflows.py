@@ -374,37 +374,6 @@ def test_one_agent_per_role(team):
     assert _check(p["fix"]["record"])["ok"], _check(p["fix"]["record"])["problems"]
 
 
-# A custom agent whose capabilities fit the lead protocol may take a lead's place; a
-# built-in profile there that is not its lead is refused with the lead as the fix; a report
-# has no Documentation agent; and a builder's lead variant means the delegated workflow,
-# never converted.
-def test_lead_places_report_and_lead_variants(team):
-    exp = _agent("Computational Experimenter", "builder", team)
-    reader = _agent("Reader", "research", team)
-    rec = _scientific(exp)
-    rec["stages"][0]["agents"] = {"research": reader}
-    assert not [p for p in _check(rec)["problems"] if p["field"] == "stages[0].agents.research"]
-    rec["stages"][0]["agents"] = {"research": "research"}
-    p = _problem(_check(rec), "stages[0].agents.research")
-    assert p["message"] == "Research from sources runs this role as Lead Researcher."
-    assert _check(p["fix"]["record"])["ok"]
-
-    doc = _agent("Report Writer", "documentation", team)
-    rec = _scientific(exp)
-    rec["stages"][1]["agents"]["documentation"] = doc
-    p = _problem(_check(rec), "stages[1].agents.documentation")
-    assert p["message"] == ("In a report, Haskap writes the report from the recorded results; "
-                            "no agent writes it.")
-
-    rec = {"name": "Led", "stages": [{"workflow": "prepare"},
-                                     {"workflow": "implement", "agents": {"builder": "lead-builder"}},
-                                     {"workflow": "independent-review"}]}
-    p = _problem(_check(rec), "stages[1].agents.builder")
-    assert p["message"] == ("A Lead Builder runs with Build's How builders work = As a team. "
-                            "Select it for this stage.")
-    assert p["fix"]["record"]["stages"][1]["workflow"] == "implement-delegated"
-
-
 # A workflow listed twice and an unknown one are refused at their stage.
 def test_unknown_and_repeated_workflows(team):
     rec = {"name": "Twice", "stages": [{"workflow": "prepare"}, {"workflow": "implement"},
@@ -529,73 +498,6 @@ def test_an_untouched_blank_workflow_shows_no_problems(team):
     assert [p["message"] for p in found["problems"]] == ["Add a step to start."]
 
 
-# J3 through the real path: a workflow of two custom agents and a reviewer validates, its
-# parameters give each step's agent a slot of its own with its saved chain, the definition's
-# plan records the generated machine and the step table, and that recorded phase runs on the
-# loop engine (stand-in agents) handing the writer's candidate and document to the next step.
-def test_agent_steps_compile_to_a_recorded_loop_that_hands_artifacts_on(team, tmp_path):
-    import asyncio
-
-    from harness.loop import engine as le
-    from harness.loop.judge import Verdict
-    from tests.support import loop_world as lw
-
-    writer = _agent("Calculator Writer", "builder", team)
-    notes = _agent("Usage Notes Writer", "research", team, model=(tw.KIMI_API, tw.KIMI))
-    rec = _steps(_step("s1", writer, assignment="Write calc.py with add().",
-                       outputs=[{"kind": "files", "path": "calc.py"}, {"kind": "document"}]),
-                 _step("s2", notes, inputs=[{"kind": "files", "from": "s1"},
-                                            {"kind": "document", "from": "s1"}],
-                       outputs=[{"kind": "document"}]),
-                 _step("s3", "reviewer-architecture", do="review", of="s1", revisions=1))
-    found = _check(rec, for_run=True)
-    assert found["ok"] and found["ready"], found["problems"]
-    assert [s["mode"] for s in found["plan"]["stages"]] == ["write", "read", "review"]
-    params = cw.to_parameters(rec, tw.config())
-    assert params["stack"] == ["agent-steps", "independent-review"]
-    assert params["agents"]["step-s1"]["profile"] == writer
-    assert params["agents"]["step-s2"]["chain"] == [tw.sel(tw.KIMI_API, tw.KIMI)]
-    assert "builder-a" not in params["agents"] and set(params["custom_agents"]) == {writer, notes}
-    definition = d.validate(v4.canonical(params, tw.config(), CFG), tw.config(), CFG)
-    # A run of it is one this build resumes (its in-memory workflow is known).
-    assert run_build.definition_refusal(definition) == ""
-    assert run_build._unknown_workflows(definition) == ""
-    [phase] = le.phases_of(None, definition)
-    assert phase.roles["s2"].slots == ("step-s2",) and phase.steps["s1"]["mode"] == "write"
-    assert {s["id"]: s.get("agent") for s in definition["slots"]}["step-s1"] == writer
-
-    repo = lw.make_repo(tmp_path, {"README.md": "base\n"})
-    said = {"report": "calc.py", "artifacts": [{"kind": "files", "path": "calc.py"},
-                                               {"kind": "document", "text": "add(a, b) adds."}]}
-    agents = lw.Standin(repo, builds={"s1": [lw.write({"calc.py": "def add(a, b):\n"
-                                                                  "    return a + b\n"})]},
-                        calls={"s1": [said], "s2": [{"report": "notes", "artifacts": [
-                            {"kind": "document", "text": "add(2, 3) is 5."}]}],
-                               "s3": [{"verdict": "accept"}]})
-
-    # Stand-in judge: Haskap's final checks pass.
-    async def judge(**kw):
-        return Verdict(completeness={"criteria": [{"id": "AC1", "status": "covered",
-                                                   "verified_by": "haskap:tests",
-                                                   "evidence": [{"kind": "tests",
-                                                                 "ref": "rec:tests"}]}],
-                                     "complete": True, "incomplete": [], "acceptance": {}},
-                       reviewed=True, tests_passed=True, gate_passed=True, gate_failures=[])
-
-    log = lw.audit_for(tmp_path / "runs", "run-cw1")
-    agents.run_dir = tmp_path / "runs" / "run-cw1"
-    from harness.subscription import request_limit
-
-    request_limit.configure(limit=None, run_dir=agents.run_dir)
-    asyncio.run(le.run(ticket=lw.ticket(new=("calc.py",)), config=lw.Config(repo),
-                       config_path=tmp_path / "c.yaml", stages=None, audit=log, run_id="run-cw1",
-                       agents=agents, definition=definition, judge_fn=judge))
-    assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed"
-    reader = next(r for r in agents.seen if getattr(r, "state", "") == "s2")
-    assert reader.slot == "step-s2" and "add(a, b) adds." in reader.message
-    assert "calc.py in commit" in reader.message
-
-
 # J4: each rule of agent steps refuses with one sentence at the step and field it concerns:
 # kinds compatible by kind (never by label), sources earlier in the run, outputs an agent
 # may make, the agent's fit for the step from its capabilities, conditions after what they
@@ -696,39 +598,6 @@ def test_each_agent_step_rule_says_what_to_do(team, monkeypatch):
     assert found["ok"] and not found["ready"]
     p = next(p for p in found["problems"] if p["step"] == "s2")
     assert p["blocks"] == "run" and "Image Reviewer" in p["message"], found["problems"]
-
-
-# A custom agent in a lead's place: the workflow's delegation requirement holds for it (a
-# missing helper is said at save time, not first at the final checks), the lead's text and
-# the agent's own instructions both reach its role, and project context withheld from it is
-# withheld from the role of the slot it fills, never from its home role.
-def test_a_custom_lead_keeps_the_rules_of_its_slot(team):
-    from harness.workflow import blueprints as bp_mod
-
-    reader = _agent("Literature Lead", "research", team, instructions="Prefer primary sources.")
-    rec = _scientific(_agent("Experimenter", "builder", team))
-    rec["stages"][0]["agents"] = {"research": reader}
-    params = cw.to_parameters(rec, tw.config())
-    assert params["agents"]["research"]["profile"] == reader
-    assert not bp_mod.problems(params)
-    alone = {**params, "agents": {k: a for k, a in params["agents"].items()
-                                  if a.get("parent") != "research"}}
-    said = [p.message for p in bp_mod.problems(alone)]
-    assert any("requires a Research helper under" in m for m in said), said
-    text = v4.variant_instructions(params)["rnd_compare"]
-    assert "Prefer primary sources." in text
-    from harness import catalog as cat_mod
-
-    lead_text = cat_mod.catalog().variant("lead-researcher").instructions.strip()
-    assert text.startswith(lead_text[:60])
-
-    quiet = _agent("Quiet Reviewer", "research", team,
-                   capabilities=["read_files"])
-    rec = _independent("research", _agent("Judge", "coordinator", team))
-    rec["stages"][2]["agents"]["reviewer-security"] = quiet
-    params = cw.to_parameters(rec, tw.config())
-    assert params["agents"]["security-reviewer"]["profile"] == quiet
-    assert v4.context_withheld(params) == ("reviewer",)
 
 
 # Returns: a stand-in judge whose final checks pass on the candidate it is given.
@@ -844,44 +713,6 @@ def test_an_agent_step_hands_its_plan_to_a_long_horizon_block(team, tmp_path):
         lw.lines(log, "loop_outcome")[-1]["detail"]
 
 
-# The Activity of a workflow made agent by agent names its steps, not the engine roles they
-# run as: a step's role records and builds by the step's label, its loop decisions in step
-# labels, and a skipped role the workflow does not have is left out (the record keeps it for
-# the integrity check).
-def test_the_activity_of_agent_steps_names_the_steps(team, tmp_path):
-    from harness.models import Role
-    from harness.record import events
-    from harness.ui import reader
-
-    writer = _agent("Calculator Writer", "builder", team)
-    rec = _steps(_step("s1", writer, label="Write the calculator"),
-                 _step("s2", "reviewer-architecture", do="review", of="s1", revisions=0,
-                       label="Check the calculator"))
-    params = cw.to_parameters(rec, tw.config())
-    definition = d.validate(v4.canonical(params, tw.config(), CFG), tw.config(), CFG)
-    run_dir = tmp_path / "run-act"
-    run_dir.mkdir()
-    d.save(run_dir, definition)
-    from harness.workflow import composed
-
-    bid = next(k for k in composed.run_names(definition)["agents"] if k.startswith("builder-"))
-    audit = [events.RoleStarted(stage="evaluate", role=Role.EVALUATOR, agent="step-s2"),
-             # A build's records name its builder (the writing step's slot builds as it).
-             events.RoleEnded(stage="build", role=Role.BUILDER, outcome="ok", builder_id=bid),
-             events.StageSkipped(stage="compare", role=Role.RND_COMPARE, condition="no step"),
-             events.StageSkipped(stage="synthesize", role=Role.SYNTHESIZER, condition="loop"),
-             events.LoopDecision(ticket_id="T-1", blueprint="agent-steps", iteration=1,
-                                 from_state="s1", to_state="s2", guard="else", reason="",
-                                 state_version=3)]
-    rows = reader.activity(audit, [], run_dir=run_dir)
-    said = [(r["who"], r["what"]) for r in rows]
-    assert ("Check the calculator", "started") in said
-    assert any(who == "Write the calculator" for who, _ in said)
-    assert not any("compare" in what.lower() or who in ("Research", "Coordinator")
-                   for who, what in said), said
-    assert any("Write the calculator → Check the calculator" in what for _, what in said), said
-
-
 # The setup page's stack view of a workflow made agent by agent names its steps and finds
 # nothing wrong with them (never "There is no workflow 'agent-steps'").
 def test_the_stack_view_of_agent_steps_has_no_false_problem(team):
@@ -943,27 +774,6 @@ def test_project_context_is_withheld_per_step_not_per_role(team):
         finally:
             chain_mod.CURRENT_AGENT.reset(token)
     assert said["step-s1"] == "" and "Amounts are in cents." in said["step-s2"]
-
-
-# Two steps run at once are two calls on the run page: each ends as itself, neither shown as
-# interrupted or started again.
-def test_two_steps_at_once_are_two_calls_on_the_page(tmp_path):
-    from harness.models import Role
-    from harness.record import events
-    from harness.ui import reader
-    from tests.support import loop_world as lw
-
-    log = lw.audit_for(tmp_path, "run-par")
-    for agent in ("step-s1", "step-s2"):
-        log.record(events.RoleStarted(stage="compare", role=Role.RND_COMPARE, agent=agent))
-    for agent in ("step-s1", "step-s2"):
-        log.record(events.RoleEnded(stage="compare", role=Role.RND_COMPARE, outcome="ok",
-                                    agent=agent))
-    log.record(events.TicketOutcome(ticket_id="T-1", status="report_ready", rounds_used=1))
-    view = reader._live_view(tmp_path / "run-par")
-    calls = [x for x in view["execution"]["executions"] if x.get("role") == "rnd_compare"]
-    assert [(x["state"], bool(x.get("superseded"))) for x in calls] == \
-        [("completed", False), ("completed", False)], calls
 
 
 def test_person_step_requires_an_earlier_viewable_input(team):

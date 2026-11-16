@@ -17,8 +17,6 @@ import pytest
 
 from harness.github import publish as pub
 from harness.github import stages
-from harness.github.record import publication_state
-from harness.ui import reader
 from tests.support.github_world import FULL, TOKEN
 
 BRANCH = "haskap/fix-total-1"
@@ -81,31 +79,6 @@ def test_a_refused_push_quotes_the_line_that_says_why(out, kind, reason):
     # The default branch (a direct commit): the branch and pull request path.
     assert "feature branch and open a pull request" in stages._push_failed(
         out, "main", None, default=True).recovery
-
-
-# One vocabulary: a retryable failure of a recorded authorization resumes it; a refused push, a
-# taken name and an unaccepted criterion are a new approval; a record with no authorization to
-# resume is approved again; the page's phase action is the record's next step. (A failure to
-# resume follows a step its authorization started: one that never started expires.)
-@pytest.mark.parametrize("records, step", [
-    ([{"event": "authorized", "auth_id": "a1", "operation": "open_pr"},
-      {"event": "step", "auth_id": "a1", "step": "open_pr", "phase": "start"},
-      {"event": "failed", "auth_id": "a1", "kind": "pr_create_failed"}], "resume"),
-    ([{"event": "authorized", "auth_id": "a1", "operation": "open_pr"},
-      {"event": "step", "auth_id": "a1", "step": "open_pr", "phase": "start"},
-      {"event": "failed", "auth_id": "a1", "kind": "rate_limit"}], "resume"),
-    *[([{"event": "authorized", "auth_id": "a1", "operation": "push_branch"},
-        {"event": "failed", "auth_id": "a1", "kind": k}], "approve_again")
-      for k in ("protected", "push_rejected", "branch_diverged", "branch_taken", "incomplete")],
-    # A failure with no authorization: a record an unsupported development version made,
-    # never retried.
-    ([{"event": "failed", "kind": "network"}], "run_again"),
-    ([{"event": "failed", "kind": "drift"}], "run_again"),
-])
-def test_every_failure_has_one_next_step_in_one_vocabulary(records, step):
-    state = publication_state(records)
-    assert state["next_step"] == step, state
-    assert reader.phase_of("awaiting_approval", running=False, publication=state)["action"] == step
 
 
 # A push GitHub refused is never sent again as it was: the same push approved again (bound to

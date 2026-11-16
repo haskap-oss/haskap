@@ -17,7 +17,6 @@ from harness.agents import chain as chain_mod
 from harness.agents.chain import Cause, Entry, Tried
 from harness.record import checkpoints, events
 from harness.subscription import classify, continuation, policy
-from harness.ui import reader
 from tests.support import audit_fixture as af
 from tests.support import trouble_world as tw
 
@@ -92,34 +91,6 @@ def test_a_limit_or_a_connection_the_person_must_fix_pauses_and_nothing_else_doe
     assert isinstance(err, chain_mod.ChainExhaustedError)
     assert str(err).startswith("No model in Builder's chain could run it")
     assert "GLM API" in str(err) and "glm/glm-5.3" not in str(err) and "builder-a" not in str(err)
-
-
-# A run failed by an exhausted chain is headed by the agent's name, unlike the same run_failed
-# without the chain's record, and its detail holds no agent or model ids.
-def test_a_failure_of_a_chain_is_headed_by_the_agent_not_as_a_harness_fault(tmp_path):
-    log, run = tw.start(tmp_path, "run-chain-failed")
-    log.record(af.round_start(1))
-    c = agent_chain(API)
-    err = chain_mod.exhausted(c, [failed(API, classify.UNSUPPORTED, "zai_unknown_model", "gone")],
-                              role="builder", stage="build")
-    log.record(events.ChainExhausted(agent_id="builder-a", profile="builder", role="builder",
-                                     stage="build", entries=err.view["entries"], action="failed"))
-    log.record(events.RunFailed(stage="build", outcome="error", detail=str(err)))
-    log.record(af.run_end())
-    out = reader.live_view(run)["outcome"]
-    assert out["status"] == "run_failed"
-    from harness.runtime.agent_profiles import BY_ID
-
-    assert BY_ID["builder"].name in out["reason"], "headed by the agent"
-    # Not as the application's own fault is headed: the same failure without the
-    # chain's record.
-    flog, frun = tw.start(tmp_path, "run-fault")
-    flog.record(af.round_start(1))
-    flog.record(events.RunFailed(stage="build", outcome="error", detail=str(err)))
-    flog.record(af.run_end())
-    fault = reader.live_view(frun)["outcome"]
-    assert fault["status"] == "run_failed" and out["reason"] != fault["reason"]
-    assert "builder-a" not in out["detail"] and "glm/glm-5.3" not in out["detail"]
 
 
 # ------------------------------------------------------------------ one allowance, approved more

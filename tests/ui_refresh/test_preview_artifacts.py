@@ -169,14 +169,6 @@ class FixtureSafetyTests(unittest.TestCase):
             self.assertEqual(body["signed_in"], scenario not in {"signin", "setup"})
             self.assertTrue(body["preview"])
 
-    def test_real_credential_and_execution_actions_are_disabled_and_discarded(self):
-        state = {}
-        for path in ("/api/auth/sign-in", "/api/setup/owner", "/api/providers/openai/key",
-                     "/api/run/preview/git/authorize", "/api/run"):
-            status, body = preview.fixture_api(path, "POST", {"password": "do-not-store", "key": "do-not-store"}, state=state)
-            self.assertGreaterEqual(status, 400)
-            self.assertTrue(body["preview"])
-        self.assertEqual(state, {})
 
     def test_error_scenario_exercises_service_failure(self):
         status, body = preview.fixture_api("/api/providers", scenario="error")

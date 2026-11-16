@@ -67,8 +67,9 @@ def test_merged_pages_keep_former_cards_and_save_new_controls(journey, tmp_path,
 
         page.js("location.hash = '#settings/access'; await until(() => document.getElementById('access-devices')); return 1")
         assert page.js("return !!document.getElementById('access-signin')")
-        page.js("location.hash = '#settings/appearance'; await until(() => document.getElementById('hideUnreadable')); return 1")
-        assert "History" in page.js("return document.querySelector('[data-part=settings-body]').innerText")
+        # Appearance: its conversation settings (the old runs list's History choice went with it).
+        page.js("location.hash = '#settings/appearance'; await until(() => document.querySelector('[data-part=settings-body]')"
+                " && document.querySelector('[data-part=settings-body]').innerText.includes('Appearance')); return 1")
         overflow = page.js("return {width: document.documentElement.scrollWidth, viewport: innerWidth}")
         assert overflow["width"] <= overflow["viewport"]
         assert not page.errors, page.errors

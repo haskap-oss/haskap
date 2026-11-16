@@ -441,18 +441,6 @@ def test_the_role_ended_record_carries_the_stop_reason():
     assert ended_without_answer(object()) == "the agent stopped without reporting its work"
 
 
-# plain_stop turns a recorded MaxBudgetReached stop, final full stop included, into a
-# sentence with both amounts, and passes any other text through.
-def test_the_recorded_budget_stop_reads_as_a_sentence():
-    from harness.ui.story import plain_stop
-
-    got = plain_stop("MaxBudgetReached: Agent reached maximum budget limit ($0.8333); "
-                     "accumulated cost $0.8653.")
-    assert got == ("it reached its spending limit of $0.83 (it had spent $0.87) "
-                   "before it finished")
-    assert plain_stop("something else") == "something else"
-
-
 # ----------------------------------------------------------------------------
 # What the tie-break is, and is not, applied to
 # ----------------------------------------------------------------------------

@@ -53,15 +53,42 @@ IN_TRASH = "This conversation is in Trash."
 RESTORE_TODO = "Restore it from Trash to continue."
 
 
-# Returns: The run list's rows as the page has them (harness.ui.server Handler._run_list),
-#   built without a request.
-# Errors: Whatever building the list raises; a caller that cannot read the runs refuses.
+# Returns: One row per run folder (harness.record.run_dirs), with what Trash reads of it:
+#   {"run_id", "source", "session_id", "spec_turn_of", "conversation_id" (as the sidebar names
+#   it, harness.ui.run_naming), "resumed_from", "live" and "running" (a live run whose records
+#   do not say it ended, run_dirs.is_running), "started" and "ended" (its run_end's time, "")}. The old run page's list (its publication,
+#   approval and pause states) went with it (M13 S4): no loop run is published, approved or
+#   resumed from this page any more, and a run still going still holds its conversation.
+# Errors: Whatever reading the run folders raises; a caller that cannot read the runs refuses.
 def run_rows(state) -> list[dict]:
-    from harness.ui.server import Handler
+    from harness.record import run_dirs
+    from harness.ui import conversation_list, run_naming
 
-    shim = SimpleNamespace(state=state)
-    shim._run_rows = lambda: Handler._run_rows(shim)
-    return Handler._run_list(shim)
+    rows = []
+    for source, d in run_dirs.run_dirs(state.roots):
+        f = conversation_list.run_facts(d)
+        going = source == "live" and run_dirs.is_running(d)
+        turn = f.get("spec_turn_of") or ""
+        rows.append({"run_id": d.name, "source": source, "session_id": f.get("session_id") or "",
+                     "spec_turn_of": "" if turn == "-" else turn,
+                     "resumed_from": f.get("resumed_from") or "", "live": going,
+                     "running": going, "started": f.get("started") or "", "ended": _ended(d)})
+    names = run_naming.name_runs(run_naming.facts_of(state),
+                                 conversation_list.session_heads(state.tickets_root))
+    for row in rows:
+        row["conversation_id"] = (names.get(row["run_id"]) or {}).get("conversation_id") or ""
+    return rows
+
+
+# Returns: The time run_dir's audit log records its run_end, or "".
+def _ended(run_dir) -> str:
+    from harness.record.jsonl import read_jsonl
+
+    try:
+        ends = [r for r in read_jsonl(run_dir / "audit.jsonl") if r.get("event") == "run_end"]
+    except (OSError, ValueError):
+        return ""
+    return str(ends[-1].get("ts") or "") if ends else ""
 
 
 # Returns: The rows of conversation sid's runs: those linked to it, those it owns as the run

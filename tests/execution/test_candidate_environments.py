@@ -31,7 +31,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.record import events
 from harness.record.audit import AuditLog
 from harness.record.checks import checking
 from harness.runtime import confine, run_python, sandbox, toolchains, untrusted
@@ -247,58 +246,6 @@ def test_a_reviewer_uses_the_candidates_environment_and_cannot_change_it(env):
                        "touch \"$VIRTUAL_ENV/planted\"", tmp / "rev", tmp / "rev-home")
         assert run_python.identity() == before, tried.stdout + tried.stderr
         assert not (run_python.current().venv / "planted").exists()
-
-
-# An install after a check records run_python_superseded once for that candidate's checks only,
-# an install during a check marks it at once, and the run page reads both.
-def test_a_later_install_marks_what_was_checked_on_the_earlier_package_set(env):
-    from harness.ui import story
-
-    tmp, audit = env["tmp"], env["audit"]
-    for cid in ("candidate-a", "candidate-b"):
-        run_python.ensure_candidate(cid, audit)
-        with run_python.use(cid, writable=True):
-            _agent("pip install vpkg==1.0", tmp / cid, tmp / f"{cid}-home")
-            run_python.note_changes(audit, by=f"builder {cid}")
-            with checking(audit, "tests", ticket_id="T-1", round=1, candidate_id=cid) as c:
-                c.outcome = "passed"
-    [a1] = [e for e in _events(audit, "check_ended") if e["candidate_id"] == "candidate-a"]
-    # Round 2's builder of A changes A's environment.
-    with run_python.use("candidate-a", writable=True):
-        _agent("pip install vpkg==2.0", tmp / "candidate-a", tmp / "a-home")
-        run_python.note_changes(audit, by="builder-a r2", stage="build")
-    [said] = _events(audit, "run_python_superseded")
-    assert said["by"] == "builder-a r2"
-    assert said["environment"]["env"] == "run-cenv/candidate-a"
-    assert said["environment"]["packages"] != a1["environment"]["packages"]
-    assert [(x["check"], x["round"], x["candidate_id"], x["packages"]) for x in said["evidence"]] \
-        == [("tests", 1, "candidate-a", a1["environment"]["packages"])], "B's is not touched"
-    # Said once.
-    with run_python.use("candidate-a"):
-        run_python.note_changes(audit, by="again")
-    assert len(_events(audit, "run_python_superseded")) == 1
-    # A check during which its environment changes says so at once.
-    with run_python.use("candidate-a", writable=True), \
-            checking(audit, "efficacy", ticket_id="T-1", round=2, candidate_id="candidate-a") as c:
-        _agent("pip install vpkg==1.0", tmp / "candidate-a", tmp / "a-home")
-        c.outcome = "verified"
-    eff = next(e for e in _events(audit, "check_ended") if e["check"] == "efficacy")
-    assert eff["environment_after"] and \
-        eff["environment_after"]["packages"] != eff["environment"]["packages"]
-    later = _events(audit, "run_python_superseded")[-1]
-    assert later["by"] == "the efficacy check, while it ran"
-    assert [x["check"] for x in later["evidence"]] == ["efficacy"]
-    # The run page reads it: those checks are from an earlier package set.
-    typed = [events.parse(e) for e in _events(audit)
-             if e["event"] in ("check_started", "check_ended", "run_python_superseded")]
-    checks = story._checks(typed)
-    assert checks[("tests", 1, "candidate-a", "")]["earlier_package_set"] is True
-    from harness.ui import reader
-
-    feed = [r for r in reader.activity(typed, []) if r["event"] == "run_python_superseded"]
-    assert len(feed) == 2 and not any(r["mechanics"] for r in feed), feed
-    assert checks[("tests", 1, "candidate-b", "")]["earlier_package_set"] is False
-    assert checks[("efficacy", 2, "candidate-a", "")]["environment_changed"] is True
 
 
 # A resume in a fresh process finds the candidate's environment as it was, a taken-up check

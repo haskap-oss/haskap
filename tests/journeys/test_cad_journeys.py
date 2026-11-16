@@ -15,15 +15,12 @@
 
 from __future__ import annotations
 
-import json
 import os
-import subprocess
-from pathlib import Path
 
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import cad_world, earlier_planner, signin
+from tests.support import cad_world, signin
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 
@@ -94,96 +91,10 @@ def _stop(ui: dict) -> None:
 
 
 @pytest.fixture
-def cad_ui(tmp_path, monkeypatch):
-    ui = _start(tmp_path, monkeypatch, cad=True)
-    yield ui
-    _stop(ui)
-
-
-@pytest.fixture
 def plain_ui(tmp_path, monkeypatch):
     ui = _start(tmp_path, monkeypatch, cad=False)
     yield ui
     _stop(ui)
-
-
-# Opens the UI signed in, connects the stand-in GitHub and chooses its repository.
-# Returns: the Page.
-def _open(ui, tmp_path):
-    from tests.journeys.test_ui_journey import CONNECT_GITHUB, _repo_row
-    from tests.support.browser import Page
-    from tests.support.github_world import FULL, TOKEN
-
-    page = Page(tmp_path / "chrome", width=1440, height=900)
-    signin.open_signed_in(page, ui)
-    page.js(CONNECT_GITHUB)
-    page.js(f"const i = document.querySelector('input[type=password]'); i.value = '{TOKEN}';"
-            " document.querySelector('[role=dialog] [data-part=github-connect]').click();"
-            f" (await until(() => document.querySelector({_repo_row(FULL)!r}))).click();"
-            " (await until(() => document.querySelector('[data-part=github-access] [data-part=access-continue]'), 60000)).click();"
-            " return 1")
-    return page
-
-
-# Sends text to the earlier Task Planner, on purpose through its own routes (the conversation box
-# now sends to the Task Planner of the catalog): a new conversation, or the next message in the
-# open one once its turn has ended; then waits until `ready` (a JS expression) holds.
-# A step's question on a run is answered in the conversation box, which still sends that answer
-# to the run.
-def _say(page, text: str, ready: str, timeout: int = 120) -> None:
-    page.js("const s0 = view.kind === 'session' ? sessionData.get(view.id) : null;"
-            " if (s0 && typeof stepQuestion === 'function' && stepQuestion(s0)) {"
-            "   await until(() => { const s = document.getElementById('send');"
-            "     return s && s.dataset.mode === 'send' && !s.disabled; }, 60000);"
-            f"   const i = document.getElementById('input'); i.value = {json.dumps(text)};"
-            "   i.dispatchEvent(new Event('input', {bubbles: true}));"
-            "   document.getElementById('send').click(); }"
-            " else if (view.kind === 'session') {"
-            f" {earlier_planner.IDLE} {earlier_planner.say_js(text)} }}"
-            f" else {{ {earlier_planner.start_js(text)} }}"
-            f" await until(() => {ready}, {timeout * 1000}); return 1", timeout=timeout + 30)
-
-
-# Asks the earlier Task Planner for changes to the open conversation's result waiting for
-# approval, through its own revision route (page/plan.js sendRevision, as its conversation box
-# once sent it); then waits until `ready` holds.
-def _revise(page, text: str, ready: str, timeout: int = 120) -> None:
-    page.js("const t = reviseTarget(sessionData.get(view.id));"
-            f" const x = await sendRevision(t, {json.dumps(text)}, requestId());"
-            " if (!x.ok) throw new Error(JSON.stringify(x));"
-            f" await until(() => {ready}, {timeout * 1000}); return 1", timeout=timeout + 30)
-
-
-# Presses Start on the Proposed plan card and waits for the run page.
-# Returns: the run id.
-def _start_run(page, requests: int = 0) -> str:
-    # The stand-in routes are API routes: the run's spending limit is set, as a person does.
-    page.js("await until(() => document.getElementById('plan-start'), 90000);"
-            " await new Promise(r => setTimeout(r, 1500));"
-            " const i = document.getElementById('wf-allowance');"
-            " if (i) { i.value = '5'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); }"
-            " return 1", timeout=120)
-    if requests:
-        # A larger request limit for the task, as a person sets it ("change…"): enough for the
-        # revision after it too.
-        page.js("document.querySelector('#plan-request-limit [data-part=request-limit-change]').click();"
-                " const n = await until(() => document.getElementById('plan-request-limit-n'));"
-                f" n.value = '{requests}'; n.dispatchEvent(new Event('input')); return 1")
-    said = page.js("try { await until(() => document.getElementById('plan-start') && !document.getElementById('plan-start').disabled, 90000); }"
-                   " catch (e) { return 'Start waits: ' + ((document.getElementById('plan-card') || {}).innerText || ''); }"
-                   " document.getElementById('plan-start').click();"
-                   " try { await until(() => location.hash.startsWith('#run/'), 60000); }"
-                   " catch (e) { return document.getElementById('plan-card').innerText; } return ''", timeout=200)
-    assert said == "", said
-    return page.js("return location.hash.split('/')[1]")
-
-
-# Waits until run run_id's summary on its page is one of states. Returns the state.
-def _ended(page, states=("awaiting_approval", "failed", "report_ready", "blocked"), wait=900) -> str:
-    sel = ", ".join(f"[data-part=run-summary][data-state={s}]" for s in states)
-    page.js(f"await until(() => document.querySelector({sel!r}), {wait * 1000}); return 1",
-            timeout=wait + 60)
-    return page.js("return document.querySelector('[data-part=run-summary]').dataset.state")
 
 
 # Takes a desktop (1440) and a phone (390) screenshot named name when HASKAP_TEST_SHOTS is set.
@@ -196,38 +107,6 @@ def _shot(page, name: str) -> None:
         page.js("await new Promise(r => setTimeout(r, 400)); return 1")
         page.shot(SHOTS / f"{name}-{tag}-standin.png")
     page.size(1440, 900)
-
-
-# Returns: The CAD check records of run_dir, by commit (harness.cad.check validation.json).
-def _cad_records(run_dir: Path) -> dict[str, dict]:
-    out = {}
-    for f in sorted((run_dir / "cad").glob("*/validation.json")):
-        rec = json.loads(f.read_text())
-        out[rec["candidate"]["commit"]] = rec
-    return out
-
-
-# Returns: The audit records of run_dir.
-def _audit(run_dir: Path) -> list[dict]:
-    return [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines() if x.strip()]
-
-
-# Returns: The loop state's step outputs of run_dir (artifacts.steps), latest version.
-def _steps_state(run_dir: Path) -> dict:
-    from harness.loop import state
-
-    return (state.latest(run_dir) or {}).get("artifacts", {}).get("steps", {})
-
-
-# Returns: A git repository under tmp (the runs' working copies) that holds commit.
-def _repo_with(tmp: Path, commit: str) -> Path:
-    for g in sorted(tmp.rglob("HEAD")):
-        d = g.parent
-        if (d / "objects").is_dir() and subprocess.run(
-                ["git", "--git-dir", str(d), "cat-file", "-e", commit + "^{commit}"],
-                capture_output=True, check=False).returncode == 0:
-            return d
-    raise AssertionError(f"no repository under {tmp} holds {commit}")
 
 
 # The CAD Builder and CAD Reviewer are listed with the built-in agents (Building and Review), not

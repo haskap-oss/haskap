@@ -167,45 +167,6 @@ def _run(tmp: Path, *, session, replays, outcome="passed", summary="All 3 assert
     return run
 
 
-# Checks that truthful.replay_claims reports a recorded pass and a "failed the same way"
-# that the run's replays do not back, and the outcome resting on them; and reports
-# nothing when the replay agreed or the words are this version's.
-def test_the_truthfulness_check_reads_the_replays_the_run_made(tmp_path):
-    from harness.record import truthful
-
-    # As run-ad9032b3f75c recorded it: A2 corrected and held, A3 failed in
-    # every replay and is recorded as held.
-    session = [_a("A1", True), _a("A2", True, corrected={"from": "x"}), _a("A3", True)]
-    replays = {"replay": [_a("A1", True), _a("A2", False), _a("A3", False)],
-               "corrected": [_a("A1", True), _a("A2", True), _a("A3", False)]}
-    run = _run(tmp_path / "a", session=session, replays=replays,
-               evidence=[replay_agreement.SAME_WAY])
-    said = truthful.replay_claims(run)
-    assert said == [
-        ("browser acceptance (row 0, round 7, candidate-a): recorded passed; Haskap's replay "
-         "without the model did not pass A3, which held in the model's session"),
-        ("browser acceptance (row 0, round 7, candidate-a): says the replay \"failed the same "
-         "way\"; it also failed A3, which held in the model's session"),
-        ("outcome: 'awaiting approval' rests on a browser acceptance pass that Haskap's own "
-         "replay did not confirm")], said
-    # In the whole check too.
-    assert all(x in truthful.unbacked(run, view={"running": False}, graph={}) for x in said)
-    # As earlier live runs recorded it: the replay failed exactly what the session did.
-    session = [_a("A1", True), _a("A2", False), _a("A3", True)]
-    run = _run(tmp_path / "b", session=session, outcome="failed", status="escalated_gate",
-               summary="1 of 3 assertions failed; " + replay_agreement.SAME_WAY + ".",
-               replays={"replay": [_a("A1", True), _a("A2", False), _a("A3", True)]})
-    assert truthful.replay_claims(run) == []
-    # Said as this version says it: nothing unbacked.
-    rows = [_a("A1", True), _a("A2", True, corrected={"from": "x"}), _a("A3", True)]
-    for src, got in replays.items():
-        replay_agreement.note(rows, {"assertions": got}, by=src)
-    r = replay_agreement.apply(_result(rows))
-    run = _run(tmp_path / "c", session=r.assertions, replays=replays, outcome=r.outcome,
-               summary=r.summary, evidence=r.evidence, status="escalated_gate")
-    assert truthful.replay_claims(run) == []
-
-
 # Checks that a pass taken up from the origin whose corrected replay failed A2 becomes
 # incomplete for the gate and is recorded as such in the take-up and the result.
 def test_a_pass_taken_up_from_the_run_being_resumed_is_compared_with_its_replays(tmp_path):

@@ -454,6 +454,29 @@ old runs and demo mode.
   `spec` profile); where that choice lives next is the owner's decision with the coming Designer,
   tool library and custom-agent redesign. A host run's goal that looks like a flag (`--no-search`)
   is now bound to its flag (`--goal=…`): before, it stopped the run from starting.
+* **S4, done: the old loop run page is gone.** First (S4a) what stays moved out of it, behaviour
+  unchanged: a run's folders (`run_dirs`, `find_run`, and `is_running`, the liveness the Library's
+  delete reads instead of a run's whole view) to `harness.record.run_dirs`; a connection's name and
+  a conversation's Troubleshooting stay in `harness.ui.troubleshooting`, a run's report went to its
+  own module. Then deleted: the run page's modules (`harness/ui/reader.py`, `story`, `run_graph`,
+  `execution`, `context_view`, `process_graph`, `loop_graph`, `blueprint_graph`, `workflow_view`,
+  `composition`, `standing`, the Approve, evidence, pause, preview, board, interruption, working
+  copy and CAD model views, `run_troubleshooting`, `approval_mode`, and the loop records only it
+  read, `harness.record.truthful` and `claims`); its scripts (`page/changes.js`, `trust.js`,
+  `review.js`, `preview.js`, `board.js`, `interruptions.js`, `completeness.js`, `model.js`, and
+  `clarify.js` with Request changes); `#run/<id>` and the sidebar's runs; every `/api/run/<id>/*`
+  route of the server and `/api/runs` (a loop run's Approve, Git stages and drafts, publishing,
+  resume, checkpoints, continuation, revision and its clarification, steer, pause and stop,
+  criterion checks, context, graph, records) and the plan-limit scheduler that resumed loop runs.
+  Kept: a run's Results routes (`harness.ui.entries_routes`, used by the host run page through
+  `page/results.js`), `page/graph.js` (its glyphs draw `page/status.js`'s marks; the owner decides
+  with the coming Designer redesign) and host publishing on the host run page. A loop
+  blueprint's machine in words (the Library card) moved to `harness.workflow.loop_words`. Trash
+  still holds back a conversation whose run is going (from its records); the loop run's
+  publishing, approval, pause and revision blockers went with the Approve tab. The archive marker
+  no longer carries the run list's row, and `harness audit` lost `--summary` (the run report).
+  `tests/infra/test_new_system_boundary.py` holds the run page's modules and scripts to being gone
+  and imported by nothing, and the page and server to carrying none of its routes.
 * **Left, each on that list:**
   * in the new system's own packages: the loop engine's adapter step (`harness.entries.step`:
     `run_state`, `inputs_for`, `_route_and_model`) and entries as loop builders

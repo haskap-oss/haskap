@@ -35,10 +35,6 @@ def test_index_deduplicates_by_sha_and_delete_leaves_tombstone(tmp_path, monkeyp
     assert library.tombstone(rows[0]["sha256"])["size"] == 10
     state = SimpleNamespace(roots=[("live", run_dir.parent)], tickets_root=tmp_path / "tickets")
     assert library_view.answer(state)["items"][0]["deleted"] is True
-    from harness.ui import preview
-
-    with pytest.raises(ValueError, match="File deleted"):
-        preview.content(run_dir, artifacts.artifact_id("report.md", "report", "build"), 1)
 
 
 def test_active_run_file_cannot_be_deleted(tmp_path, monkeypatch):
@@ -92,21 +88,6 @@ def test_artifact_write_has_clean_stop_and_durable_pause(tmp_path, monkeypatch):
     with pytest.raises(interruptions.PersonPaused):
         artifacts.record(run_dir, name="report.md", kind="report", step="build",
                          store="rec/report.md", interrupts="approval")
-
-
-def test_storage_retry_records_decision_and_resumes(tmp_path, monkeypatch):
-    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
-    storage.set_limit(1e-9)
-    monkeypatch.setattr(storage, "used_bytes", lambda: 1)
-    with pytest.raises(interruptions.PersonPaused) as caught:
-        storage.check(tmp_path, 1, agent="builder-a", interrupts="approval")
-    made = caught.value.request
-    monkeypatch.setattr("harness.record.run_dirs.find_run", lambda _roots, _id: ("live", tmp_path))
-    state = SimpleNamespace(runs_root=tmp_path,
-                            resume_run=lambda _id, request_id: {"started": True, "request_id": request_id})
-    out = library_view.retry(state, "run-1", {"request_id": made["id"], "key": "person"})
-    assert out["ok"] and out["resume"]["started"] and out["decision"]["action"] == "approved"
-    assert interruptions.pending(tmp_path) == []
 
 
 def test_pipeline_records_storage_limit_outcome(tmp_path):

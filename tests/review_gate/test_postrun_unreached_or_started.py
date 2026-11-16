@@ -11,13 +11,11 @@
 
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 
 import pytest
 
 from harness.decide import postrun
-from harness.ui import run_troubleshooting as ts
 
 CONFIG = SimpleNamespace(budget=SimpleNamespace(stage_usd={
     "compare": 1.5, "test_design": 6.0, "acceptance": 6.0, "inspection": 6.0, "build": 15.0}))
@@ -133,28 +131,4 @@ def test_the_engine_records_a_launch_failure_as_the_candidate_s_failure_with_evi
 
 # ------------------------------------------------------------------ how it is shown
 
-# Writes an audit with a postrun_result of `recorded` and returns the troubleshooting
-# page's validation entry for a run with `status`.
-def _validation(tmp_path, status: str, recorded: str = "passed") -> dict:
-    (tmp_path / "audit.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [
-        {"ts": "2026-10-12T00:00:00Z", "event": "run_start"},
-        {"ts": "2026-10-12T00:01:00Z", "event": "postrun_result", "state": recorded,
-         "failed": [], "missing": []}]))
-    audit = ts.Audit(ts.Files(tmp_path).lines("audit.jsonl"))
-    return ts.validation_of(audit, integrity={"state": "passed"}, schema=7, current=7,
-                            status=status, running=False, damaged=[],
-                            head_ok=True)
 
-
-# Checks that a sound record of a failed, interrupted, paused, escalated or unknown-
-# status run is labelled sound, not Passed, and says the task has not passed.
-@pytest.mark.parametrize("status", ["run_failed", "interrupted", "paused_limit", "escalated", ""])
-def test_a_sound_record_of_a_run_that_did_not_pass_is_not_shown_as_passed(tmp_path, status):
-    v = _validation(tmp_path, status)
-    assert v["state"] == "sound" and v["label"] != "Passed"
-    assert "the task has not passed" in v["reason"]
-
-
-# Checks that a sound record of a run awaiting approval is shown as passed.
-def test_a_sound_record_of_a_run_whose_code_passed_is_a_pass(tmp_path):
-    assert _validation(tmp_path, "awaiting_approval")["state"] == "passed"

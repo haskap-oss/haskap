@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from harness.record import checkpoints, events, pause_claims
-from harness.ui import context_view, execution, pause_words, story
 
 TS = "2026-10-16T04:32:28.000000Z"
 
@@ -70,97 +69,7 @@ def typed(rows: list[dict]) -> list[events.AuditEvent]:
 # ------------------------------------------------------------------ the words
 
 
-# Each pause status has its own ending sentence; approval, round-cap and gate endings
-# have none.
-@pytest.mark.parametrize("status,said", [
-    ("paused_limit", "The run paused with its work saved"),
-    ("paused_budget", "The run paused at the spending threshold"),
-    ("paused_by_owner", "You paused the run"),
-    ("paused_scope", "The run paused before sending, with its work saved"),
-    ("awaiting_approval", ""), ("escalated_round_cap", ""), ("escalated_gate", "")])
-def test_a_pause_is_said_as_one_and_nothing_else_is(status, said):
-    assert pause_words.ending(status) == said
-
-
-# A pause before sending names the request limit (with the larger-budget offer) or the
-# call outside the approved resume plan.
-def test_a_pause_before_sending_names_what_it_paused_at():
-    assert pause_words.ending("paused_scope", [paused("limit")]) == (
-        "The run paused at its request limit: approve the larger budget to give it more model requests")
-    assert "outside its approved resume plan" in pause_words.ending(
-        "paused_scope", [paused("outside")])
-
-
-# A loop's ending is the run's ending only when its status is the run's status; a loop
-# that handed its work on, or any pause, is not.
-def test_a_loop_s_ending_is_the_run_s_only_when_it_ended_the_run():
-    assert pause_words.loop_ending_applies("awaiting_approval", "awaiting_approval")
-    # An earlier loop that handed its work on, and any pause: not the run's ending.
-    assert not pause_words.loop_ending_applies("awaiting_approval", "handed_on")
-    assert not pause_words.loop_ending_applies("paused_scope", "escalated_round_cap")
-
-
-# A limit checkpoint's Activity words name the request limit or the call outside the
-# resume plan when that pause precedes it, and a usage limit otherwise; a pause belongs
-# only to the checkpoint right after it.
-def test_a_checkpoint_at_a_limit_names_the_limit_the_run_paused_at():
-    words = context_view.activity_words(
-        events.parse(checkpoint(20, "limit")), previous=typed([paused("limit")]))
-    assert words == "Checkpoint saved (version 20) at the run's request limit.", words
-    words = context_view.activity_words(
-        events.parse(checkpoint(20, "limit")), previous=typed([paused("outside")]))
-    assert words.endswith("before a call outside the approved resume plan."), words
-    # No pause before sending recorded: the checkpoint says a usage limit.
-    assert context_view.activity_words(events.parse(checkpoint(20, "limit")), previous=[]) \
-        == "Checkpoint saved (version 20) at a usage limit."
-    # A request-limit pause belongs to its own checkpoint, not a later one.
-    earlier = typed([paused("limit"), checkpoint(19, "limit")])
-    assert pause_words.checkpoint_why("limit", earlier) == ""
-    assert pause_words.checkpoint_why("milestone", typed([paused("limit")])) == ""
-
-
 # ------------------------------------------------------------------ the checks
-
-
-# Returns the checks of round 3 by check name, as story._checks reads them from the
-# rows.
-def _checks(rows: list[dict]) -> dict:
-    return {k[0]: v for k, v in story._checks(typed(rows)).items() if k[1] == 3}
-
-
-# After a paused build, the efficacy check is not reached (keeping its recorded outcome)
-# while the tests check keeps its result.
-def test_the_regression_check_of_a_build_a_pause_cut_short_is_not_reached():
-    rows = [builder_end("paused"), *check("tests", "passed"), *check("efficacy", "unverified"),
-            outcome("paused_scope")]
-    got = _checks(rows)
-    assert (got["efficacy"]["outcome"], got["efficacy"]["recorded_outcome"]) == (
-        "not_reached", "unverified"), got
-    assert execution.check_state("efficacy", got["efficacy"]["outcome"]) == "not_reached"
-    # The tests ran and say what they found.
-    assert got["tests"]["outcome"] == "passed"
-
-
-# A builder ending in error is not read as a pause from other records: its efficacy check
-# keeps what it recorded.
-def test_a_build_ended_error_is_never_read_as_paused():
-    rows = [paused("limit"), builder_end("error"), *check("efficacy", "could_not_run"),
-            outcome("paused_scope")]
-    assert _checks(rows)["efficacy"]["outcome"] == "could_not_run"
-
-
-# After a finished build, or a failed build in a run that did not pause, the efficacy
-# check's unverified result stands and shows as failed.
-@pytest.mark.parametrize("rows", [
-    # A build that finished: its regression check is its verdict.
-    [builder_end("ok"), *check("efficacy", "unverified"), outcome("escalated_round_cap")],
-    # A builder that failed in a run that did not pause.
-    [builder_end("error"), *check("efficacy", "unverified"), outcome("agent_failed")],
-], ids=["finished", "failed"])
-def test_a_regression_check_of_a_build_no_pause_cut_short_stands(rows):
-    got = _checks(rows)["efficacy"]
-    assert got["outcome"] == "unverified" and "recorded_outcome" not in got, got
-    assert execution.check_state("efficacy", got["outcome"]) == "failed"
 
 
 # ------------------------------------------------------------------ the claims
@@ -269,16 +178,6 @@ def test_a_usage_limit_checkpoint_says_a_usage_limit(tmp_path):
                  activity=[])
     found = pause_claims.unbacked(run_dir, rows, view)
     assert any("'plan_limit', its usage limit" in x for x in found), found
-
-
-# The context panel's last checkpoint says "at the run's request limit" after a
-# request-limit pause, and "at a usage limit" without one.
-def test_the_context_panel_s_last_checkpoint_names_the_limit_too(tmp_path):
-    rows = [paused("limit"), checkpoint(20, "limit")]
-    got = context_view.view(tmp_path, raw=rows)["run"]["last_checkpoint"]
-    assert (got["reason"], got["why"]) == ("limit", "at the run's request limit"), got
-    got = context_view.view(tmp_path, raw=[checkpoint(20, "limit")])["run"]["last_checkpoint"]
-    assert got["why"] == "at a usage limit", got
 
 
 # An outcome shown in the words of a loop that handed its work on is reported; without

@@ -436,15 +436,20 @@ def test_model_text_in_the_pr_body_cannot_ping_or_link(world, monkeypatch):
 #   a symbolic link planted there is not written through, and the real record lives outside
 #   the runs root.
 def test_the_record_lives_where_agents_cannot_write_it(world, tmp_path):
-    from harness.github.record import publications_root
-    from harness.ui import reader
+    from harness.github.record import (
+        lock_held,
+        publication_state,
+        publications_root,
+        read_publication,
+    )
 
     target = tmp_path / "victim"
     target.write_text("untouched\n")
     (world["run_dir"] / "publication.jsonl").write_text(
         '{"event": "pr_opened", "url": "javascript:alert(1)"}\n')
     (world["run_dir"] / "publication.lock").symlink_to(target)
-    assert reader.publication_of(world["run_dir"])["state"] == "none"
+    assert publication_state(read_publication("run-1"),
+                             lock_present=lock_held("run-1"))["state"] == "none"
     assert _publish(world)["state"] == "published"
     assert target.read_text() == "untouched\n"
     assert (publications_root() / "run-1" / "publication.jsonl").exists()

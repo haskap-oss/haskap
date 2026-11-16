@@ -910,13 +910,12 @@ def _entry_node(wf) -> dict:
 #   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
 #   or null before a change was approved)}.
 def view(state, run_id: str) -> tuple[int, dict]:
-    from harness.host import runs
 
     if not RUN_ID.match(run_id or ""):
         return 404, {"error": "There is no such run."}
     folder = root_of(state) / run_id
     started = _read(_ui_dir(state, run_id) / "started.json")
-    desc = runs.describe(folder) if folder.is_dir() and not folder.is_symlink() else None
+    desc = _describe(folder) if folder.is_dir() and not folder.is_symlink() else None
     busy = _busy(run_id)
     if desc is None:
         if not isinstance(started, dict) or started.get("prepared") is False:
@@ -1075,6 +1074,7 @@ def listing(state) -> dict:
 
     out = []
     for r in runs.list_runs(root_of(state))[:50]:
+        r = _describe(Path(r["folder"])) or r if r.get("state") == "running" else r
         wf = _read(Path(r["folder"]) / "host" / "workflow.json")
         entry = _entry_node(wf).get("entry") or ""
         out.append({"run_id": r["run_id"], "state": r["state"], "entry": entry,
@@ -1182,6 +1182,24 @@ def resume(state, run_id: str, body: dict) -> tuple[int, dict]:
     return 202, {"ok": True}
 
 
+# Returns: harness.host.runs.describe of folder, with "running" only while the recorded pid is the
+#   process driving that run (_drives): a pid the run recorded whose process ended and whose
+#   number another process took is not the run's, so the run reads as its status says (else
+#   interrupted), with no pid. Nothing is held for that process, and nothing signals it.
+def _describe(folder: Path) -> dict | None:
+    from harness.host import runs
+
+    d = runs.describe(folder)
+    if d is None or d.get("state") != "running":
+        return d
+    pid = d.get("pid")
+    if pid and _drives(int(pid), Path(folder).name):
+        return d
+    said = (d.get("status") or {}).get("status")
+    return {**d, "state": said if said in ("waiting", "paused", "ended") else "interrupted",
+            "pid": None}
+
+
 # Returns: True when process pid is `harness host` driving run_id (its command line says so).
 def _drives(pid: int, run_id: str) -> bool:
     try:
@@ -1195,9 +1213,10 @@ def _drives(pid: int, run_id: str) -> bool:
 
 # Stops a running run (POST /api/entry-runs/<id>/stop): ends the process driving it and
 # everything under it (its entry's whole sandbox), as Stop ends a run's process tree
-# (harness.runtime.run_control.end_tree), and notes when in this window's folder. Its records
-# stay; resuming runs the step that was stopped again.
-# Returns: (202, {"ok"}) or (404 | 409, {"error"}).
+# (harness.runtime.run_control.end_tree), once per process whichever window asks, and notes
+# when in this window's folder. Its records stay; resuming runs the step that was stopped again.
+# Returns: (202, {"ok"}); (200, {"ok", "already_stopping"}) while an earlier Stop of the same
+#   process is ending it (nothing is sent again); or (404 | 409, {"error"}).
 def stop(state, run_id: str) -> tuple[int, dict]:
     from harness.runtime import run_control
 
@@ -1206,13 +1225,21 @@ def stop(state, run_id: str) -> tuple[int, dict]:
         return code, v
     if not v["can"]["stop"]:
         return 409, {"error": "This run is not running now."}
-    from harness.host import runs
 
-    pid = (runs.describe(root_of(state) / run_id) or {}).get("pid")
+    pid = (_describe(root_of(state) / run_id) or {}).get("pid")
     ident = run_control.identify(int(pid)) if pid else None
     if ident is None or not _drives(int(pid), run_id):
         return 409, {"error": "The process running it could not be identified, so nothing "
                               "was stopped."}
+    # Once only, whichever window asks: the first Stop of this process (its pid and start time)
+    # takes the claim, made atomically beside the run, and ends its tree; a Stop while that is
+    # still ending sends nothing and says so.
+    claim = _ui_dir(state, run_id) / f"stopping-{ident.pid}-{ident.start}"
+    claim.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.close(os.open(claim, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+    except FileExistsError:
+        return 200, {"ok": True, "already_stopping": True, "words": "It is already stopping."}
     _write(_ui_dir(state, run_id) / "stopped.json", {"at": time.time(), "pid": int(pid)})
     threading.Thread(target=run_control.end_tree, args=(ident,),
                      kwargs={"deadline": time.time() + 10, "leader": True},

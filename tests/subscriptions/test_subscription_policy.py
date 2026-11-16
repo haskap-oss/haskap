@@ -289,89 +289,6 @@ def test_a_run_paused_for_a_sign_in_waits_for_one_and_then_offers_to_resume(tmp_
         "a renewed sign-in is resumed by you, not by the scheduler"
 
 
-# Checks that four tabs pressing Resume at once start one run and all get the same
-# decision.
-def test_resume_requests_from_several_tabs_start_one_run(tmp_path):
-    from harness.ui import server
-
-    config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs"})
-    run = paused_run(tmp_path / "runs", "run-tabs", reset_at=None)
-    state = server.UIState(config, CONFIG, tmp_path / "tickets")
-    spawned: list = []
-
-    # Stand-in started process that never exits.
-    class Proc:
-        pid = 4242
-
-        # Returns None (still running).
-        def poll(self):
-            return None
-
-    # Stand-in spawn: records argv and returns a Proc.
-    def spawn(argv, **kw):
-        spawned.append(argv)
-        return Proc()
-
-    state.spawn = spawn
-    answers: list = []
-    barrier = threading.Barrier(4)
-
-    # One tab's Resume request after the barrier.
-    def tab(i):
-        barrier.wait()
-        answers.append(state.continuation_action("run-tabs", {"action": "resume", "key": f"tab-{i}"}))
-
-    ts = [threading.Thread(target=tab, args=(i,)) for i in range(4)]
-    for t in ts:
-        t.start()
-    for t in ts:
-        t.join()
-    assert len(spawned) == 1, spawned
-    ids = {a["decision"]["approval_id"] for a in answers}
-    assert len(ids) == 1 and all(a.get("run_id") for a in answers)
-    assert [r["state"] for r in checkpoints.records(run)] == ["approved"]
-
-
-# Checks that four concurrent resume requests for an interrupted run start one run.
-def test_two_tabs_resuming_an_interrupted_run_start_one(tmp_path):
-    from harness.ui import server
-
-    config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs"})
-    # An interrupted run as the harness writes one: a whole record of this
-    # version, which ends in the operator's stop.
-    from harness.record import events
-    from tests.support import trouble_world as tw
-
-    log, _run = tw.start(tmp_path / "runs", "run-stopped")
-    log.record(events.RunInterrupted())
-    state = server.UIState(config, CONFIG, tmp_path / "tickets")
-    spawned: list = []
-
-    # Stand-in started process that never exits.
-    class Proc:
-        pid = 4343
-
-        # Returns None (still running).
-        def poll(self):
-            return None
-
-    state.spawn = lambda argv, **kw: (spawned.append(argv), Proc())[1]
-    barrier = threading.Barrier(4)
-    answers: list = []
-
-    # One tab's resume request after the barrier.
-    def tab(i):
-        barrier.wait()
-        answers.append(state.resume_run("run-stopped", request_id=f"req-tab-{i:04d}"))
-
-    ts = [threading.Thread(target=tab, args=(i,)) for i in range(4)]
-    for t in ts:
-        t.start()
-    for t in ts:
-        t.join()
-    assert len(spawned) == 1 and len({a["run_id"] for a in answers}) == 1, answers
-
-
 # Checks that haskapTimeout is classified alike on Codex, Claude Code and the Kimi Code
 # CLI: the role's failure, not a pause.
 def test_a_turn_ended_by_its_time_limit_is_the_role_s_on_every_plan_runtime():
@@ -388,9 +305,10 @@ def test_a_turn_ended_by_its_time_limit_is_the_role_s_on_every_plan_runtime():
     assert codex.kind not in classify.PAUSES
 
 
-# Checks that closing the UI server ends its scheduler thread, since the scheduler reads
-# whatever environment is current at each scan.
+# Checks that the UI starts no plan-limit scheduler: nothing in it resumes a loop run by itself
+# (the scheduler went with the run page, M13 S4), and closing it leaves no scheduler thread.
 def test_a_closed_ui_stops_its_plan_limit_scheduler(tmp_path):
+    from harness.subscription.continuation import Scheduler
     from harness.ui import server
 
     config = load_config(ROOT / "config/pipeline.yaml").model_copy(
@@ -398,18 +316,16 @@ def test_a_closed_ui_stops_its_plan_limit_scheduler(tmp_path):
                 "copy_root": tmp_path / "copies"})
     srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
                        tickets_root=tmp_path / "tickets", port=0)
-    sched = srv.RequestHandlerClass.state.continuations
 
-    # Returns the live threads running this server's scheduler.
+    # Returns the live threads running a plan-limit scheduler.
     def scanning():
         return [t for t in threading.enumerate()
-                if getattr(getattr(t, "_target", None), "__self__", None) is sched and t.is_alive()]
+                if isinstance(getattr(getattr(t, "_target", None), "__self__", None), Scheduler)
+                and t.is_alive()]
 
-    assert scanning(), "the UI started its scheduler"
+    assert not scanning(), "the UI started a scheduler that resumes runs"
+    assert "Scheduler" not in (ROOT / "harness/ui/server.py").read_text()
     srv.server_close()
-    deadline = time.monotonic() + 5
-    while scanning() and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not scanning(), "the scheduler outlived its closed UI"
+    assert not scanning()
 
 

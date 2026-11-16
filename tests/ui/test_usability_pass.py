@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import json
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -206,95 +205,9 @@ def test_billing_is_said_directly_and_the_demo_says_it_is_simulated(journey, tmp
     assert "Simulated: nothing is billed." in demo and "Billed through" not in demo, demo
 
 
-# The ui fixture with a default workflow saved for its run, whose reviewer verdicts
-# carry a very long path and a planted API key in their reasoning.
-# Returns: the ui fixture's dict.
-@pytest.fixture
-def run_ui(ui):
-    from harness.workflow import definition as wf
-    from tests.ui.test_workflow_ui import CONFIG
-
-    run = ui["world"]["run_dir"]
-    wf.save(run, wf.default_definition(ui["config"], CONFIG))
-    # A long path and a planted key in a reviewer's recorded reasoning: the
-    # viewer must wrap the one and the report must not carry the other.
-    log = run / "audit.jsonl"
-    rows = [json.loads(x) for x in log.read_text().splitlines()]
-    for r in rows:
-        if r.get("event") == "verdict":
-            r["reasoning"] = ("Checked /" + "very-long-folder-name/" * 40 + " and found a leaked key sk-ant-api03-"
-                              + "A" * 48 + ".")
-    log.write_text("".join(json.dumps(r) + "\n" for r in rows))
-    return ui
-
-
-# The run menu offers Project details, Task settings and Troubleshooting; Task settings
-# are read only and show the recorded workflow; Troubleshooting opens on a summary with
-# raw events collapsed, no inner scrollers or slits, and one download whose report
-# redacts the planted key and holds no session.
-@pytest.mark.parametrize("size", ["desktop"])
-def test_run_menu_task_settings_and_a_readable_troubleshooting_with_a_redacted_report(run_ui, tmp_path, size):
-    from tests.support.browser import Page
-
-    ui = run_ui
-    page = Page(tmp_path / "chrome")
-    try:
-        page.size(*SIZES[size])
-        signin.open_signed_in(page, ui, "/#run/run-1")
-        page.click("#run-diagnostics")
-        menu = page.js("return [...(await until(() => document.querySelector('[role=menu]')))"
-                       ".querySelectorAll('button')].map(b => b.textContent)")
-        page.click("#menu-task-settings")
-        settings = page.js("""const m = await until(() => document.querySelector('.modal dl.facts-ro') && document.querySelector('.modal'));
-            const lv = await api('/api/run/run-1/live'), wf = (lv.context || {}).workflow || {};
-            const recorded = ((wf.stack || {}).components || []).map(c => c.name).join(', ');
-            const shown = [...m.querySelectorAll('dt')].find(dt => dt.innerText === 'Workflow');
-            return {text: m.innerText, controls: m.querySelectorAll('input,select,textarea').length,
-                    workflow: shown ? shown.nextElementSibling.innerText : '', recorded,
-                    buttons: [...m.querySelectorAll('button')].map(b => b.textContent)}""")
-        page.js("document.querySelector('.modal [data-part=dialog-actions] button').click(); return 1")
-        page.click("#run-diagnostics")
-        page.click("#menu-troubleshooting")
-        # One entry: a readable summary first, the events behind it collapsed
-        # until asked for. There is no second "audit records" control.
-        shown = page.js("""const m = await until(() => document.querySelector('.modal [data-part=report-headline]') && document.querySelector('.modal'));
-            const ev = m.querySelector('#dx-events');
-            return {text: m.innerText.slice(0, 4000), id: m.querySelector('[data-part=fact-value]').innerText,
-                    eventsOpen: ev.open, preBefore: m.querySelectorAll('pre.record').length,
-                    audit: [...m.querySelectorAll('button')].filter(b => /audit records/i.test(b.textContent)).length,
-                    download: [...m.querySelectorAll('button')].filter(b => /Download troubleshooting report/.test(b.textContent)).length}""")
-        page.click("#dx-events > summary")
-        opened = page.js("""const m = document.querySelector('.modal');
-            const pre = await until(() => m.querySelector('#dx-events pre.record'));
-            return {len: pre.innerText.length, hasVerdict: pre.innerText.includes('verdict')}""")
-        scroll = page.js(SCROLLERS)
-        got = page.js("""const r = await fetch('/api/run/run-1/report', {headers: {'X-Haskap-Session': SESSION}});
-            return {status: r.status, kind: r.headers.get('Content-Disposition'), body: await r.text()}""")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert menu == ["Project details", "Task settings", "Troubleshooting"], menu
-    # What the run recorded when it started, not what is configured now.
-    assert settings["workflow"] and settings["workflow"] == settings["recorded"], settings
-    assert settings["controls"] == 0, settings
-    assert settings["buttons"] == ["Close"], "nothing to change on a run that has started"
-    for k in ("Workflow", "Builder", "When an agent’s routes are used up", "API spending limit"):
-        assert k in settings["text"], k
-    assert shown["id"] == "run-1"
-    assert shown["audit"] == 0 and shown["download"] == 1, shown
-    assert shown["eventsOpen"] is False and shown["preBefore"] == 0, "no wall of raw records by default"
-    assert opened["len"] > 0 and opened["hasVerdict"], opened
-    assert scroll["own"] == [] and scroll["fields"] == 0 and scroll["cut"] == 0 and scroll["slits"] == 0, scroll
-    assert got["status"] == 200 and got["kind"] == 'attachment; filename="haskap-run-run-1-report.json"'
-    report = json.loads(got["body"])
-    assert "sk-ant-api03-" + "A" * 48 not in got["body"] and "[redacted " in got["body"]
-    assert report["run_id"] == "run-1" and report["workflow"]["sha256"]
-    assert signin.headers(ui["session"])["X-Haskap-Session"] not in got["body"], "no session in the report"
-
-
-# The run report download is refused with 401 without a signed-in session.
-def test_the_report_needs_the_owner_session(run_ui):
-    req = urllib.request.Request(run_ui["base"] + "/api/run/run-1/report")
+# A conversation's report download is refused with 401 without a signed-in session.
+def test_the_report_needs_the_owner_session(ui):
+    req = urllib.request.Request(ui["base"] + "/api/session/spec-x/report")
     try:
         urllib.request.urlopen(req, timeout=10)
         raise AssertionError("served without a session")

@@ -10,10 +10,6 @@ spec.loader.exec_module(fixture)
 
 
 class ReviewFixtureTests(unittest.TestCase):
-    def test_sidebar_and_review_route_refer_to_the_same_run(self):
-        run = fixture.review_runs()["runs"][0]
-        self.assertEqual(fixture.REVIEW_ROUTE, "#run/" + run["run_id"] + "/review")
-        self.assertEqual(fixture.review_fixture("/api/run/" + run["run_id"] + "/live")[0], 200)
 
     def test_actual_render_run_required_candidate_shape_is_present(self):
         live = fixture.review_live()
@@ -28,15 +24,6 @@ class ReviewFixtureTests(unittest.TestCase):
         self.assertEqual(live["completeness"]["total"], len(live["completeness"]["criteria"]))
         self.assertEqual({x["id"] for x in live["completeness"]["criteria"]}, {x["id"] for x in live["evidence"]["criteria"]})
 
-    def test_historical_preview_has_no_approval_subject_or_executable_checks(self):
-        live = fixture.review_live()
-        # Mirrors the real frontend's publishable prerequisite (runState).
-        publishable = live["outcome"]["status"] in {"awaiting_approval", "ready_for_pr"} and live["phase"]["phase"] != "record"
-        self.assertFalse(publishable)
-        self.assertNotIn(live["eligibility"]["state"], {"eligible", "no_destination"})
-        self.assertFalse(live["running"])
-        self.assertTrue(all(x["check_available"] is False for x in live["evidence"]["criteria"]))
-        self.assertIsNone(fixture.review_fixture("/api/run/preview/git/authorize"))
 
     def test_fixture_records_are_independent_copies(self):
         first = fixture.review_live()

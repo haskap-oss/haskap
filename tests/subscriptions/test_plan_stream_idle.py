@@ -30,7 +30,6 @@ from harness.subscription import classify, idle_bound
 from harness.subscription.codex_runtime import AppServer
 from tests.support.kimi_fixture import needs_real_cli
 from tests.support.plan_standin import needs_codex
-from tests.support.shots import shots_dir
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config/pipeline.yaml"
@@ -658,44 +657,6 @@ def test_the_scheduler_never_waits_for_a_reset_on_a_connection_pause(tmp_path, r
     assert continuation.due(other, account_state="connected")[1] != why
 
 
-# Checks that the activity, outcome, troubleshooting summary, post-run account and story
-# all describe a dropped connection, not a limit.
-def test_the_run_record_and_page_say_connection_not_limit(tmp_path):
-    from harness.decide import postrun
-    from harness.record.jsonl import read_jsonl
-    from harness.ui import reader, run_troubleshooting
-
-    run = _pause_run(tmp_path, reason="connection", failure=IDLE)
-    audit = list(read_jsonl(run / "audit.jsonl"))
-    view = reader.live_view(run)
-    said = [a["what"] for a in view.get("activity") or [] if a.get("event") == "budget_exceeded"]
-    assert said and all("connection to the provider dropped" in w and "usage limit" not in w.replace(
-        "not a usage limit", "") for w in said), said
-    assert "dropped" in view["outcome"]["meaning"]
-    report = run_troubleshooting.build_run(run)
-    summary = report["summary"]
-    labels = [p["label"] for p in summary.get("what_failed") or [] if p.get("kind") == "plan_limit"]
-    assert labels == ["The provider stopped responding; the run paused with its work saved"], labels
-    assert "limit" not in summary["headline"].lower(), summary["headline"]
-    assert "10 minutes" in summary["headline"], summary["headline"]
-    assert "connection to the provider dropped" in summary["integrity"]["validation"]["reason"]
-    del audit
-    # Post-run validation's account of the stages a pause left unreached.
-    paused_in_build = [{"event": "plan", "tickets": [{"id": "T-1"}]}, {"event": "round_start"},
-                       {"event": "build"}, {"event": "budget_checkpoint", "stage": "build"},
-                       {"event": "billing_transition", "billed_to": "paused",
-                        "reason": classify.AMBIGUOUS},
-                       {"event": "ticket_outcome", "status": "paused_limit"}, {"event": "run_end"}]
-    na = postrun.not_applicable(paused_in_build)
-    assert "the run paused when the connection to the provider dropped in its build stage" \
-        in na["review"], na
-    from harness.ui import story
-
-    entries = [e for e in story.timeline(reader.read_audit(run), {}, {}, {})
-               if e.get("event") == "budget"]
-    assert entries and all(e.get("connection") and e.get("plan") for e in entries), entries
-
-
 # The run page's pause panels (index.html), rendered in Chrome from the page's
 # own source with the few page helpers they call stubbed.
 _STUBS = """
@@ -707,45 +668,3 @@ const contRefused = new Map();
 """
 
 
-# Checks in Chrome that the page's own pausePanel renders "The provider stopped
-# responding" and says it is not a usage limit; saves a preview when a shots folder is
-# set.
-@pytest.mark.browser
-def test_the_pause_panel_says_the_provider_stopped_responding(tmp_path):
-    import re as _re
-
-    from harness.ui import reader
-    from tests.support.browser import CHROME, Page
-
-    if CHROME is None:
-        pytest.skip("no headless Chrome here")
-    src = (Path(reader.__file__).parent / "index.html").read_text()
-    fns = "".join(_re.search(r"\nfunction " + name + r"\(.*?\n\}\n", src, _re.DOTALL).group(0)
-                  for name in ("planWho", "dropSentence", "searchSwitch", "contRefusal", "pausePanel"))
-    lv = {"run_id": "run-x", "continuation": {
-        "next": "your_choice", "reset_at": None, "role": "browser_acceptance", "model": "gpt-6-sol",
-        "provider": "openai", "reason": "connection", "failure": IDLE,
-        "intent": {"mode": "manual", "set_by": "setup"}, "saved": {"thread": True},
-        "policy": "subscription_only"}}
-    page = Page(tmp_path / "profile")
-    try:
-        got = page.js(_STUBS + fns + f"""
-          const sec = pausePanel({json.dumps(lv)}); document.body.append(sec);
-          return {{text: sec.innerText, head: sec.querySelector('h3').textContent,
-                  buttons: [...sec.querySelectorAll('button')].map(b => b.id)}};""")
-        shots = shots_dir("plan-stream-idle")
-        if shots:
-            # The panel with the page's own styles, for a person to look at.
-            css = "\n".join(_re.findall(r"<style[^>]*>(.*?)</style>", src, _re.DOTALL))
-            page.js(f"const st = document.createElement('style'); st.textContent = {json.dumps(css)};"
-                    " document.head.append(st); document.body.style.padding = '24px'; return 1")
-            page.size(900, 640)
-            Path(shots).mkdir(parents=True, exist_ok=True)
-            page.shot(Path(shots) / "idle-pause-panel-preview.png")
-    finally:
-        page.quit()
-    assert got["head"] == "The provider stopped responding", got
-    assert ("OpenAI stopped responding for 10 minutes; Haskap paused with the work saved. "
-            "This is not a usage limit. Resume when you choose.") in got["text"], got
-    assert "OpenAI said" not in got["text"] and "Haskap: the provider sent nothing" in got["text"]
-    assert "limit resets" not in got["text"].lower() and "cont-mode" not in got["buttons"]

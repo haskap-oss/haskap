@@ -16,8 +16,6 @@ from __future__ import annotations
 import pytest
 
 from harness.decide import spec_session
-from harness.record import events
-from tests.support import audit_fixture as af
 from tests.support import signin
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
@@ -76,44 +74,9 @@ def test_the_tab_title_names_each_view_and_an_unknown_address_says_so(ui, tmp_pa
 
         doc = page.js(f"open('session', {c!r}); await until(() => document.title.startsWith('Add a word'), 10000); return document.title")
         assert doc == "Add a word counter to the text tools · Haskap"
-        run = page.js("open('run', 'run-1'); await until(() => document.querySelector('[data-part=crumb-run]'), 20000);"
-                      " await until(() => document.title !== 'Add a word counter to the text tools · Haskap', 5000);"
-                      " return [document.title, document.querySelector('[data-part=crumb-run]').textContent]")
-        assert run[0] == run[1] + " · Haskap" and run[1], run
         st = page.js("open('settings', 'appearance'); await until(() => /Settings|Appearance/.test(document.getElementById('title').textContent), 10000);"
                      " return [document.title, document.getElementById('title').textContent.trim()]")
         assert st[0] == st[1] + " · Haskap", st
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-
-
-# A ready task's row says where its newest run stands, never "Task ready" while that run works; the
-# conversation's next step for a run the person stopped says "Stopped by you.", not "The run ended."
-def test_a_conversation_row_follows_its_runs(ui, tmp_path):
-    root = ui["state"].tickets_root
-    c = _conversation(ui, "Count a partial last page.", status="ready")
-    d = ui["world"]["run_dir"].parent / "run-20261020-stop"
-    af.write(d, af.run_start(objective="Count a partial last page."),
-             events.SpecSessionLinked(ticket_path="", session_id=c, file="spec_session.jsonl"),
-             af.outcome("interrupted"), af.run_end())
-    (d / "spec_session.jsonl").write_text(spec_session.path_for(root, c).read_text())
-    page = _open(ui, tmp_path, "desktop")
-    try:
-        row = page.js(f"await until(() => document.querySelector(\"#list a.conv[href='#session/{c}']\"), 20000);"
-                      f" const s = sidebarData.sessions.find(x => x.session_id === {c!r}); return sessionItem(s).meta")
-        assert not row.startswith("Task ready"), row
-        nxt = page.js(f"open('session', {c!r}); await until(() => document.getElementById('next-action'), 20000);"
-                      " return document.getElementById('done').innerText")
-        assert "Stopped by you." in nxt and "The run ended." not in nxt, nxt
-        _shot(page, "2-stopped-next", "desktop")
-        # The same task with a newer run that works: the row says so.
-        working = page.js(f"""const s = sidebarData.sessions.find(x => x.session_id === {c!r});
-          sidebarData = {{...sidebarData, runs: [...sidebarData.runs, {{run_id: 'run-20261020-work', session_id: {c!r},
-            conversation_id: {c!r}, run_number: 2, display_label: 'Run 2', live: true, phase: {{phase: 'working'}},
-            started: '2099-01-01T00:00:00Z', publication: {{state: 'none'}}, status: ''}}]}};
-          const it = sessionItem(s); return [it.meta, it.dot]""")
-        assert working[0].startswith("Running") and working[1] == "run", working
         assert not page.errors, page.errors
     finally:
         page.close()

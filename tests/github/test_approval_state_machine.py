@@ -18,7 +18,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from harness.github import auth as gh_auth
 from harness.github import publish as pub
 from harness.github import record, stages
 from harness.github.client import GitHubClient
@@ -32,10 +31,8 @@ from tests.support.github_world import (
     _authorize,
     _execute,
     approve_body,
-    get,
     git,
     make_world,
-    post,
     reviewed,
     viewer_of,
 )
@@ -182,26 +179,6 @@ def test_working_words_never_guess_an_operation():
 # --------------------------------------------------------------------------
 # Decline and Request changes send nothing
 # --------------------------------------------------------------------------
-
-# Test 1 (decline before publication), through the real server: the page's Decline records a
-#   decline, sends nothing to GitHub, and every view reads the candidate as awaiting approval,
-#   never as opening a pull request.
-def test_decline_before_publication_sends_nothing_and_reads_truthfully(ui):
-    w, before = ui["world"], _refs(ui["world"])
-    status, d = post(ui, "/api/run/run-1/git/decline", {"operation": "open_pr",
-                                                         "request_id": "d-1"})
-    assert status == 200 and d["declined"] is True
-    assert d["approval"]["state"] == "awaiting_approval"
-    _s, again = post(ui, "/api/run/run-1/git/decline", {"operation": "open_pr",
-                                                        "request_id": "d-1"})
-    assert again["declined"] is True
-    assert [r["event"] for r in _journal(w)] == ["declined"], "a repeated decline records once"
-    live = get(ui, "/api/run/run-1/live")
-    assert live["publication"]["state"] == "none"
-    assert live["phase"]["phase"] != "working" and "Opening" not in live["phase"]["next"]
-    st = get(ui, "/api/run/run-1/git/status")
-    assert st["activity"] == "idle" and st["approval"]["state"] == "awaiting_approval"
-    assert _mutations(ui["fake"]) == [] and _refs(w) == before
 
 
 # Test 2 (decline while an approval is being prepared) and test 17 (an old authorization is
@@ -409,28 +386,6 @@ def test_repeated_decisions_are_idempotent(world):
     assert w["fake"].calls == []
 
 
-# The change request route, through the real server: Request changes records
-#   the feedback and starts the revision once (UIState.start_revision), a repeated submission
-#   starts nothing again, the run's approval is refused afterwards, and nothing reaches GitHub.
-def test_request_changes_route_records_once_and_starts_the_revision_once(ui):
-    w, before = ui["world"], _refs(ui["world"])
-    started = []
-    ui["state"].start_revision = lambda run_id, rec, body=None: started.append(
-        (run_id, rec["request_id"])) or {"started": True, "revision": rec["revision"]}
-    body = {**_named(w), "feedback": "Rename total() to sum_all().\nKeep the tests.",
-            "request_id": "rc-ui"}
-    _s, first = post(ui, "/api/run/run-1/git/request-changes", body)
-    _s, again = post(ui, "/api/run/run-1/git/request-changes", body)
-    assert first["ok"] and first["revision_start"] == {"started": True, "revision": 2}
-    assert again["ok"] and again["repeated"] and again["revision_start"]["started"] is False
-    assert started == [("run-1", "rc-ui")]
-    assert first["approval"]["state"] == "changes_requested"
-    assert first["approval"]["revision"]["feedback"] == body["feedback"]
-    a = ui["state"].git_authorize("run-1", approve_body(ui, "run-1", w["tip"]))[1]
-    assert a["started"] is False and a["kind"] == "changes_requested"
-    assert _mutations(ui["fake"]) == [] and _refs(w) == before
-
-
 # --------------------------------------------------------------------------
 # After publication: a revision is a separately authorized fast-forward
 # --------------------------------------------------------------------------
@@ -590,30 +545,6 @@ class _Running:
         return None
 
 
-# Test 2 on the run page: an approval whose publisher child is still starting when Request
-#   changes ends it is never shown as publishing ("Opening the draft pull request"): the child
-#   can only refuse it.
-def test_the_run_page_never_shows_publishing_for_an_ended_authorization(ui):
-    w = ui["world"]
-    gh_auth.save_token(TOKEN)  # connected: the commit's author is the account
-    ui["state"].spawn = lambda argv, **kw: _Running()
-    # The revision is under way (no revision loop runs in this test).
-    ui["state"].start_revision = lambda run_id, rec, body=None: {"started": True}
-    ui["state"].revision_view = lambda run_id: _lineage("revising", "rc-page")
-    a = ui["state"].git_authorize("run-1", approve_body(ui, "run-1", w["tip"]))[1]
-    assert a["started"] is True, a
-    _s, out = post(ui, "/api/run/run-1/git/request-changes",
-                   {**_named(w), "feedback": "Keep the +1.", "request_id": "rc-page"})
-    assert out["ok"], out
-    with ui["state"]._lock:
-        ui["state"].publishing["run-1"] = _Running()
-    live = get(ui, "/api/run/run-1/live")
-    assert live["publication"]["approval"]["state"] == "changes_requested", a
-    assert live["publication"]["state"] != "in_progress"
-    assert live["phase"]["phase"] != "working"
-    assert "Opening" not in live["phase"]["next"] and "Changes requested" in live["phase"]["next"]
-
-
 # --------------------------------------------------------------------------
 # A revision that ends without a candidate offers the original again
 # --------------------------------------------------------------------------
@@ -663,59 +594,6 @@ def test_a_revision_that_ended_offers_the_original_again(name, records, lineage,
                and r["auth_id"] == "a1"), None)
     if a1 is not None and record.auth_outcome(records, a1) != "done":
         assert stages.invalid(records, a1)[0] == "superseded", "a1 stays ended"
-
-
-# Server level: with the revision reported in each phase (UIState.revision_view), the Approve
-#   tab's state, the run page and the decisions agree: failed or stopped offer the original
-#   again (a fresh approval is recorded and started, a new change request is accepted, the
-#   approval made before the change request stays refused); needs_budget keeps the request
-#   open (a second one refused) but allows a fresh approval; revising
-#   allows neither approval nor a second request.
-@pytest.mark.parametrize("phase", ["failed", "stopped", "needs_budget", "revising"])
-def test_the_server_follows_the_revision_phase(ui, phase):
-    w, state, before = ui["world"], ui["state"], _refs(ui["world"])
-    gh_auth.save_token(TOKEN)  # connected: the commit's author is the account
-    state.spawn = lambda argv, **kw: _Running()
-    old = state.git_authorize("run-1", approve_body(ui, "run-1", w["tip"]))[1]
-    assert old["started"] is True
-    with state._lock:
-        state.publishing.pop("run-1", None)
-    state.start_revision = lambda run_id, rec, body=None: {"started": True}
-    _s, cr = post(ui, "/api/run/run-1/git/request-changes",
-                  {**_named(w), "feedback": "Keep the +1.", "request_id": "rc-p"})
-    assert cr["ok"], cr
-    state.revision_view = lambda run_id: {**_lineage(phase, "rc-p")}
-    st = get(ui, "/api/run/run-1/git/status")["approval"]
-    live = get(ui, "/api/run/run-1/live")
-    resumed = state.git_resume("run-1", {"auth_id": old["auth_id"]})[1]
-    assert resumed["started"] is False and resumed["kind"] == "superseded"
-    ended = phase in ("failed", "stopped")
-    if ended:
-        assert st["state"] == "awaiting_approval" and st["can"]["request_changes"]
-        assert "did not finish" in st["words"] and live["phase"]["action"] == "approve"
-        assert live["publication"]["approval"]["state"] == "awaiting_approval"
-    else:
-        assert st["state"] == "changes_requested"
-        assert live["phase"]["phase"] == "finished" and live["phase"]["action"] == ""
-    _s, again = post(ui, "/api/run/run-1/git/request-changes",
-                     {**_named(w), "feedback": "Rename it too.", "request_id": "rc-q"})
-    assert again["ok"] is ended, again
-    if not ended:
-        assert again["kind"] == "already_requested"
-    else:
-        # The new request is open (its own revision not reported yet): nothing to approve.
-        state.revision_view = lambda run_id: None
-        assert get(ui, "/api/run/run-1/git/status")["approval"]["state"] == "changes_requested"
-        state.revision_view = lambda run_id: {**_lineage(phase, "rc-q")}
-    fresh = state.git_authorize("run-1", approve_body(ui, "run-1", w["tip"]))[1]
-    if phase == "revising":
-        assert fresh["started"] is False and fresh["kind"] == "changes_requested"
-    else:
-        assert fresh["started"] is True and fresh["auth_id"] != old["auth_id"], fresh
-    if phase == "needs_budget":
-        with state._lock:
-            state.publishing.pop("run-1", None)
-    assert _mutations(ui["fake"]) == [] and _refs(w) == before
 
 
 # The publish child refuses an authorization that a decision rules out whenever that decision

@@ -1834,7 +1834,7 @@ def library_card(b: Blueprint) -> dict:
 #   state with what happens and who does it and the conditions it moves on,
 #   the bounds and the success conditions.
 def loop_card(b: Blueprint) -> dict:
-    from harness.ui import loop_graph as lg
+    from harness.workflow import loop_words as lg
 
     loop_spec = b.loop
     titles = {k: (r.title or r.profile) for r in b.roles for k in [r.key]}

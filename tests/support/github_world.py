@@ -762,25 +762,6 @@ def publish_cmd(run_id, tip, ui, destination=FULL, **kw):
     return code
 
 
-# Approves publishing run_id's candidate as a draft pull request on the new branch
-# haskap/<run_id> through UIState.git_authorize, as the Approve tab's default path sends it: the
-# candidate commit and tree from state.run_diff, a fixed message and title, and the first base
-# commit when the repository is empty; kw overrides any field. The child it starts is
-# whatever state.spawn starts.
-# Returns: git_authorize's answer.
-def authorize_draft_pr(state, run_id, destination=FULL, **kw):
-    from harness.ui import reader
-
-    d = state.run_diff(reader.find_run(state.roots, run_id)[1])
-    body = {"operation": "open_pr", "confirm": True, "repo": destination, "base": "main",
-            "head_branch": f"haskap/{run_id}", "branch_mode": "new",
-            "candidate_commit": d.get("tip"), "candidate_tree": d.get("tree"),
-            "commit_message": "fix: count a partial last page",
-            "pr_title": "fix: count a partial last page", "pr_body": "Summary", "draft": True,
-            "first_base_commit": bool((d.get("freshness") or {}).get("empty_remote"))}
-    return state.git_authorize(run_id, {**body, **kw})[1]
-
-
 # Runs a Git stage operation exactly as the Approve tab starts it: state.git_authorize (or
 # git_resume for action "resume") with spawn captured, then the `harness publish --authorization`
 # argv it built, parsed by the real CLI and run in this process against the UI's stand-in

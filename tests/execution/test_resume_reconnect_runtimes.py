@@ -251,56 +251,6 @@ def test_the_chatgpt_plan_signed_out_mid_turn_resumes_on_the_new_sign_in_in_a_ne
     assert (mine["generation"], mine["stale_thread"]) == (1, True)
 
 
-# A Claude sign-in that expires mid-run with renewal refused pauses the call for credentials:
-# the billing record, the chain_exhausted record, the checkpoint and the billing view all
-# say credentials, not a subscription limit, and the command's work is kept.
-@glm_coding_fixture.needs_claude()
-def test_a_claude_sign_in_that_ends_mid_run_pauses_for_its_credentials_never_for_a_limit(
-        claude, tmp_path, config, monkeypatch):
-    from harness.agents.schemas import BuilderOut
-    from harness.models import Role
-    from harness.subscription import classify, plan_role
-    from harness.ui import reader
-    from tests.providers.test_connection_switch import _worktree
-
-    monkeypatch.setattr(classify, "BACKOFF_SECONDS", (0.2,))
-    claude.sign_in()
-    wt = _worktree(tmp_path)
-    team = definition({"builder-a": agent("builder", entry("claude-code", SONNET))}, allowance=True)
-    done = {"implemented": True, "what_changed": "notes added", "test_added": "none"}
-
-    # Stand-in Claude Code answers: the first builder turn runs the command and expires the
-    # sign-in; the next finishes.
-    def reply(body, n):
-        schema = answer_schema(body)
-        if "implemented" not in set(schema.get("properties") or {}):
-            return {"structured": minimal(schema)}
-        if not acted(body):
-            # The command, then the sign-in ends before the next request.
-            claude.world.expire(refusable=True)
-            return {"tool": "mcp__haskap__terminal", "input": {"command": "echo once >> effects.txt"}}
-        return {"structured": minimal(schema, value=done)}
-
-    claude.world.reply = reply
-    w = cw.ChainWorld(tmp_path, config, team, monkeypatch, run_id="run-signed-out")
-    with pytest.raises(plan_role.PlanPaused) as paused:
-        w.call("builder-a", role=Role.BUILDER, schema=BuilderOut, stage="build",
-               message="Add notes.", workspace=wt.path, resume_dir=w.run_dir / "conversations")
-    stop = paused.value
-    assert stop.failure.kind == classify.AUTH and stop.reason == "credentials"
-    assert stop.checkpoint_extra()["reason"] == "credentials"
-    assert (wt.path / "effects.txt").read_text().splitlines() == ["once"], "its work is kept"
-    pauses = [r for r in w.billing_rows() if r.get("to") == "paused"]
-    assert pauses and {r["reason"] for r in pauses} == {"credentials_refused"}, pauses
-    [ran_out] = [r for r in w.billing_rows() if r.get("kind") == "chain_exhausted"]
-    assert (ran_out["action"], ran_out["reason"]) == ("paused", "credentials")
-    # The page reads the run's chains from its saved definition, as a run saves it.
-    (w.run_dir / "workflow.json").write_text(json.dumps(team))
-    view = reader.billing_view(w.run_dir)
-    assert view["state"] == "paused" and view["transitions"][-1]["reason"] == "credentials_refused"
-    assert view["now"] != "Paused at a subscription limit"
-
-
 # On every subscription route, a pause on a refused sign-in or key is checkpointed and
 # recorded as credentials, while a usage-limit pause keeps its own kind.
 @pytest.mark.parametrize("provider", ["claude-code", "chatgpt", "kimi-code", "glm-coding"])

@@ -234,33 +234,6 @@ def session_auto(h: dict | None) -> str:
         conversation_list.ticket_headline(str(h.get("ticket_path") or "")))
 
 
-# Adds each run's naming (name_runs) to the GET /api/runs rows, and leaves a run continued in a
-#   later run waiting for nothing: its resume action is dropped and the later run named
-#   ("resumed_as"), as the run page's resumed_later does for one run.
-# Returns: rows, changed in place.
-def name_rows(state, rows: list[dict]) -> list[dict]:
-    from harness.record.run_dirs import RESUMES
-    from harness.ui import conversation_list
-
-    names = name_runs(facts_of(state), conversation_list.session_heads(state.tickets_root))
-    for row in rows:
-        n = names.get(row.get("run_id") or "") or {}
-        row.update(conversation_id=n.get("conversation_id") or "",
-                   run_number=n.get("run_number"), relation=n.get("relation"),
-                   continued_in_run_id=n.get("continued_in_run_id") or "",
-                   continued_in_run_number=n.get("continued_in_run_number"),
-                   revised_in_run_id=n.get("revised_in_run_id") or "",
-                   revised_in_run_number=n.get("revised_in_run_number"),
-                   display_label=n.get("display_label") or "")
-        phase = row.get("phase") if isinstance(row.get("phase"), dict) else None
-        if row["continued_in_run_id"] and phase is not None and not row.get("live") \
-                and phase.get("action") in RESUMES:
-            row["phase"] = {**{k: v for k, v in phase.items() if k != "also"}, "action": "",
-                            "resumed_as": row["continued_in_run_id"],
-                            "next": "Resumed as a later run: its work continues there."}
-    return rows
-
-
 # Returns: (title, names, recs, store, heads, facts): title(cid) as the sidebar titles
 #   conversation cid (make_titler over the store, session header lines and run facts), the runs'
 #   names (name_runs), the store's records and the store, the session header lines and the runs'

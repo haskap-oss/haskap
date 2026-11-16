@@ -61,24 +61,6 @@ def test_the_clone_the_real_ui_asks_for_is_githubs_https_url(tmp_path, monkeypat
     assert seen["env"]["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
 
 
-# Checks that the publish command the UI starts carries no --github-git override.
-def test_publish_is_not_pointed_anywhere_but_github(tmp_path):
-    state = _state(tmp_path)
-    argv: list[str] = []
-
-    # Process stand-in returned by the stubbed spawn: pid 1, always running.
-    class _P:
-        pid = 1
-
-        # Returns: None (still running).
-        def poll(self):
-            return None
-
-    state.spawn = lambda a, **kw: argv.extend(a) or _P()
-    assert state._start_publisher("run-x", ["--authorization", "0" * 16])["started"]
-    assert "--github-git" not in argv and argv[-2:] == ["--", "run-x"]
-
-
 # Checks that git_url raises ValueError for a base that is not a git URL, and that
 #   ensure_clone turns it into a config GitHubError that says the fault is not in the token.
 @pytest.mark.parametrize("base", ["", "/", "github.com", "http://github.com"])

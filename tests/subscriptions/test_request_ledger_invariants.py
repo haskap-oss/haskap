@@ -131,10 +131,44 @@ class Model:
                 self.said[run] += 1
 
 
+# Checks plan_role.turn_requests over random turns: as reported for a turn that ended by
+# itself, one more within what it held for one Haskap stopped, and None when nothing was
+# reported.
+@pytest.mark.parametrize("seed", range(30))
+def test_a_turn_is_settled_at_least_at_what_it_reported_and_a_stopped_one_one_more(seed):
+    rng = random.Random(seed)
+    stop = rng.choice([None, {"status": "interrupted"}, {"error": {"code": "haskapTimeout"}},
+                       {"error": {"code": "haskapRuntimeExited"}}, {"error": {"code": "claude_refusal"}}])
+    turns = [{"status": rng.choice(["completed", "failed"]), "requests": rng.randint(0, 6)}
+             for _ in range(rng.randint(0, 3))]
+    if turns and stop is not None:
+        turns[-1] = {**turns[-1], "status": "failed", **stop}
+    granted = rng.choice([None, "plain", "held"])
+    n = rng.randint(1, 12)
+    g = None if granted is None else request_ledger.Grant(n, "r")
+    if g is not None:
+        g.held = n + (rng.randint(0, 3) if granted == "held" else 0)
+    single = len(turns) == 1 and rng.random() < 0.5
+    out, late = (turns[0], []) if single else (None, turns)
+    got = plan_role.turn_requests(out, late, g)
+    said = plan_role.reported_requests(out, late)
+    if not turns:
+        assert got is None and said is None
+        return
+    assert said == sum(t["requests"] for t in turns) and got >= said
+    stopped = turns[-1].get("status") == "interrupted" or (turns[-1].get("error") or {}).get(
+        "code") in ("haskapTimeout", "haskapRuntimeExited")
+    if not stopped:
+        assert got == said
+    elif g is None:
+        assert got == said + 1
+    else:
+        assert got == min(said + 1, max(said, g.held))
+
+
 # Asserts every invariant over the lineage's run folders: per-run counts, the lineage
 # total, the unknown runs, what the page shows and the resume's default limit.
 def _check(runs_dirs: list[Path], model: Model) -> None:
-    from harness.ui import reader
 
     total = confirmed = 0
     for d in runs_dirs:
@@ -147,15 +181,11 @@ def _check(runs_dirs: list[Path], model: Model) -> None:
             assert c["requests"] is None and c["confirmed"] is None, c     # never 0
             assert c["source"] == ("unsupported" if kind == "earlier" else "unrecorded"), c
             assert c["limit"] == (30 if kind == "unrecorded-limited" else None), c
-            assert reader._request_usage(d)["run"] is None
             continue
         sent, said = model.sent[d.name], model.said[d.name]
         assert c["requests"] >= sent, (d.name, c, sent)                       # never under
         assert said == c["confirmed"] <= sent <= c["requests"], (d.name, c, said, sent)
         assert c["requests"] - c["confirmed"] == c["unreported"] + c["stopped"], c
-        shown = reader._request_usage(d)
-        assert (shown["run"], shown["confirmed"]) == (c["requests"], c["confirmed"])
-        assert sum(shown["conservative"].values()) == c["requests"] - c["confirmed"]
         total += c["requests"]
         confirmed += c["confirmed"]
     lin = request_ledger.lineage_used(runs_dirs[-1])
@@ -163,12 +193,6 @@ def _check(runs_dirs: list[Path], model: Model) -> None:
     unknown = [d.name for d in reversed(runs_dirs) if model.unledgered.get(d.name, "unstarted")
                != "unstarted"]
     assert lin["unsupported"] == unknown, (lin, unknown)
-    shown = reader._request_usage(runs_dirs[-1])["lineage"]
-    if len(runs_dirs) > 1:
-        assert (shown["requests"], shown["confirmed"], shown["runs"], shown["unknown"]) == (
-            total, confirmed, len(runs_dirs), unknown)
-    else:
-        assert shown is None
     # A resume's default: unknown runs at their recorded limit; none recorded,
     # nothing left. Never as if they had sent nothing.
     from harness.subscription import request_budget
@@ -227,38 +251,3 @@ def test_the_ledger_never_under_counts_and_every_figure_is_its_own(tmp_path, see
             model.turn(run, d, "killed")
         request_limit.reset()                       # the process ends, killed or not
         _check(dirs, model)
-
-
-# Checks plan_role.turn_requests over random turns: as reported for a turn that ended by
-# itself, one more within what it held for one Haskap stopped, and None when nothing was
-# reported.
-@pytest.mark.parametrize("seed", range(30))
-def test_a_turn_is_settled_at_least_at_what_it_reported_and_a_stopped_one_one_more(seed):
-    rng = random.Random(seed)
-    stop = rng.choice([None, {"status": "interrupted"}, {"error": {"code": "haskapTimeout"}},
-                       {"error": {"code": "haskapRuntimeExited"}}, {"error": {"code": "claude_refusal"}}])
-    turns = [{"status": rng.choice(["completed", "failed"]), "requests": rng.randint(0, 6)}
-             for _ in range(rng.randint(0, 3))]
-    if turns and stop is not None:
-        turns[-1] = {**turns[-1], "status": "failed", **stop}
-    granted = rng.choice([None, "plain", "held"])
-    n = rng.randint(1, 12)
-    g = None if granted is None else request_ledger.Grant(n, "r")
-    if g is not None:
-        g.held = n + (rng.randint(0, 3) if granted == "held" else 0)
-    single = len(turns) == 1 and rng.random() < 0.5
-    out, late = (turns[0], []) if single else (None, turns)
-    got = plan_role.turn_requests(out, late, g)
-    said = plan_role.reported_requests(out, late)
-    if not turns:
-        assert got is None and said is None
-        return
-    assert said == sum(t["requests"] for t in turns) and got >= said
-    stopped = turns[-1].get("status") == "interrupted" or (turns[-1].get("error") or {}).get(
-        "code") in ("haskapTimeout", "haskapRuntimeExited")
-    if not stopped:
-        assert got == said
-    elif g is None:
-        assert got == said + 1
-    else:
-        assert got == min(said + 1, max(said, g.held))

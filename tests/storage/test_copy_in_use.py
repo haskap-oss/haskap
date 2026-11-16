@@ -157,7 +157,6 @@ def test_a_resume_whose_copy_another_run_holds_continues_in_a_restored_copy(tmp_
 # the run that holds it ("run <id>", which the page names by its conversation and number),
 # with no process id and no command-line flag; the page's preflight says the same.
 def test_a_held_copy_without_a_snapshot_is_refused_by_name(tmp_path):
-    from harness.ui import working_copy
 
     origin = _origin(tmp_path)
     p = _paused(tmp_path, origin, "run-paused", empty=False)
@@ -169,10 +168,6 @@ def test_a_held_copy_without_a_snapshot_is_refused_by_name(tmp_path):
         assert where is None and "run run-holder is working in this run's working copy" in why
         for word in ("pid", "--", "fresh"):
             assert word not in why, why
-        cfg = SimpleNamespace(resolved_copy_root=tmp_path / "copies")
-        answer = working_copy.blocks_resume(cfg, p["run_dir"])
-        assert answer["kind"] == "working_copy_busy" and "run run-holder" in answer["error"]
-        assert "pid" not in answer["error"] and "--" not in answer["error"] + answer["recovery"]
         # The run's own prepare, if it got that far, says the same without a pid.
         with pytest.raises(repo_copy.CopyError) as got:
             repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-x",

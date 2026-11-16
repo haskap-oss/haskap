@@ -79,8 +79,8 @@ _PLAN_ROLE = ("a loop role's call on a plan and its pauses (plan_role, continuat
               "recovery, the earlier agents' tools), deleted with the loop engine")
 _RESUME = ("a loop run's resume (preview, identity of its calls, the connections it needs, its "
            "work plan, a revision's requests), deleted with the loop engine")
-_LOOP_RECORDS = ("a loop run's records read again (its claims, reassessed checks, truthful "
-                 "pages, check records, its outcome's storage), deleted with the loop engine")
+_LOOP_RECORDS = ("a loop run's records read again (its reassessed checks, check records, its "
+                 "outcome's storage), deleted with the loop engine")
 _RUN_BUILD = ("whether a loop run was made by this build (its definition, blueprints and loop "
               "spec), deleted with the loop engine")
 _LOOP_DEF = ("a loop run's definition (its approvals, download rows, a newer base, "
@@ -185,14 +185,10 @@ KNOWN = {
     ("harness/record/run_build.py", "harness.workflow.definition"): _RUN_BUILD,
     ("harness/record/run_build.py", "harness.workflow.stack"): _RUN_BUILD,
     ("harness/record/checks.py", "harness.agents.resume_notes"): _LOOP_RECORDS,
-    ("harness/record/claims.py", "harness.specialists.baseline"): _LOOP_RECORDS,
-    ("harness/record/claims.py", "harness.specialists.replay_agreement"): _LOOP_RECORDS,
     ("harness/record/reassess.py", "harness.specialists.anchoring"): _LOOP_RECORDS,
     ("harness/record/reassess.py", "harness.specialists.replay_agreement"): _LOOP_RECORDS,
     ("harness/record/reassess.py", "harness.specialists.runners"): _LOOP_RECORDS,
     ("harness/record/storage.py", "harness.pipeline"): _LOOP_RECORDS,
-    ("harness/record/truthful.py", "harness.specialists.replay_agreement"): _LOOP_RECORDS,
-    ("harness/record/truthful.py", "harness.specialists.selector_fix"): _LOOP_RECORDS,
 }
 # The new system's own packages' files on the list: the loop engine's adapter step, an entry as
 # a loop run's builder, and converting the earlier formats (one migration step).
@@ -335,8 +331,8 @@ def test_the_built_in_workflows_artifacts_are_named_as_they_name_them():
 
 # The old loop run page's modules: its view model (reader), story, graphs, Approve and publish
 # views, the run's report and the loop records only the page read (truthful pages, claims).
-# Deleted with the run page; what the code that stays read of them moved out
-# (harness.record.run_dirs, harness.ui.troubleshooting).
+# Deleted with the run page (M13, S4); what the code that stays read of them moved out first
+# (harness.record.run_dirs, harness.ui.troubleshooting, harness.workflow.loop_words).
 RUN_PAGE = (*(f"harness.ui.{m}" for m in (
     "reader", "story", "run_graph", "execution", "context_view", "process_graph", "loop_graph",
     "blueprint_graph", "workflow_view", "composition", "standing", "reassessed_view",
@@ -346,28 +342,13 @@ RUN_PAGE = (*(f"harness.ui.{m}" for m in (
     "specialist_scope", "taken_up_said", "token_pause", "working_copy", "action_progress",
     "resume_words", "cad_model", "connections", "run_troubleshooting", "approval_mode")),
     "harness.record.truthful", "harness.record.claims")
-_RUN_ROUTES = ("the run page's own routes (/api/run/<id>/*, /api/runs) and its UIState actions, "
-               "deleted with it")
-_LOOP_CLI = ("the loop engine's commands (a run's archive row, audit --summary), deleted with "
-             "them")
-_LOOP_CARD = "a loop blueprint's machine in words (loop_card), deleted with harness.workflow"
-# (file, run-page module imported): why it is still imported. Exact, and it only shrinks.
-RUN_PAGE_KNOWN = {
-    **{("harness/ui/server.py", m): _RUN_ROUTES for m in (
-        "harness.ui.action_progress", "harness.ui.approval_mode", "harness.ui.cad_model",
-        "harness.ui.completeness_view", "harness.ui.context_view", "harness.ui.evidence_view",
-        "harness.ui.fault_view", "harness.ui.interruption_view", "harness.ui.preview",
-        "harness.ui.reader", "harness.ui.resume_words", "harness.ui.run_graph",
-        "harness.ui.run_troubleshooting", "harness.ui.standing", "harness.ui.story",
-        "harness.ui.token_pause", "harness.ui.working_copy")},
-    ("harness/cli.py", "harness.ui.reader"): _LOOP_CLI,
-    ("harness/cli.py", "harness.ui.run_troubleshooting"): _LOOP_CLI,
-    ("harness/workflow/blueprints.py", "harness.ui.loop_graph"): _LOOP_CARD,
-}
+# The run page's own scripts (harness/ui/page/), deleted with it.
+RUN_PAGE_SCRIPTS = ("changes", "trust", "review", "preview", "board", "interruptions",
+                    "completeness", "model", "clarify")
 
 
-# Returns: Every (file, run-page module) import in harness/, scripts/ and adapters/ outside the
-#   run page's own modules.
+# Returns: Every (file, run-page module) import in harness/, scripts/ and adapters/, by name
+#   (`from harness.ui import reader` names harness.ui.reader though the module is gone).
 def run_page_imports() -> set[tuple[str, str]]:
     out = set()
     for d in ("harness", "scripts", "adapters"):
@@ -375,23 +356,48 @@ def run_page_imports() -> set[tuple[str, str]]:
             if "__pycache__" in p.parts:
                 continue
             rel = str(p.relative_to(ROOT))
-            if _module_of(rel) in RUN_PAGE:
-                continue
-            out |= {(rel, m) for m in imports_of(rel) if _under(m, RUN_PAGE)}
+            named = imports_of(rel) | _from_names(rel)
+            out |= {(rel, m) for m in named if _under(m, RUN_PAGE)}
     return out
 
 
-# What stays (the sidebar, Settings, a conversation's Troubleshooting, the Library, the catalog's
-# routes, project context, the host run page) reads nothing of the old run page: a run's folders
-# from harness.record.run_dirs, a connection's name and a conversation's report from
+# Returns: Every `from x import y` of the source at rel as x.y, whether or not x.y is a module in
+#   the checkout (a run-page module deleted is still named as one where it is imported).
+def _from_names(rel: str) -> set[str]:
+    here = _module_of(rel).split(".")
+    package = here if rel.endswith("__init__.py") else here[:-1]
+    out = set()
+    for n in ast.walk(ast.parse((ROOT / rel).read_text(encoding="utf-8"))):
+        if isinstance(n, ast.ImportFrom):
+            base = n.module or ""
+            if n.level:
+                base = ".".join([*package[:len(package) - (n.level - 1)], *([base] if base else [])])
+            out |= {f"{base}.{a.name}" for a in n.names}
+    return out
+
+
+# The run page is gone and nothing reads it: the sidebar, Settings, a conversation's
+# Troubleshooting, the Library, the catalog's routes, project context and the host run page read a
+# run's folders from harness.record.run_dirs, a connection's name and a conversation's report from
 # harness.ui.troubleshooting.
-def test_what_stays_imports_nothing_of_the_old_run_page_but_what_is_listed():
-    got = run_page_imports()
-    assert got - set(RUN_PAGE_KNOWN) == set(), \
-        f"new imports of the old run page: {sorted(got - set(RUN_PAGE_KNOWN))}"
-    assert set(RUN_PAGE_KNOWN) - got == set(), \
-        f"no longer imported; take them off the list: {sorted(set(RUN_PAGE_KNOWN) - got)}"
-    assert all(why.strip() for why in RUN_PAGE_KNOWN.values())
+def test_the_old_run_page_is_gone_and_nothing_imports_it():
+    assert not [m for m in RUN_PAGE if _is_module(m)]
+    assert not [s for s in RUN_PAGE_SCRIPTS if (ROOT / "harness/ui/page" / f"{s}.js").exists()]
+    assert run_page_imports() == set()
+
+
+# The page has no run page and asks for none of its routes; the server answers none of them
+# (a run's Results, kept for the host run page, are harness.ui.entries_routes'). page/graph.js is
+# kept as it is for now (the owner's decision, with the coming Designer redesign): its glyphs draw
+# page/status.js's marks; nothing mounts its run graph any more.
+def test_the_page_and_the_server_have_no_run_page_routes():
+    page = "\n".join([(ROOT / "harness/ui/index.html").read_text(encoding="utf-8"),
+                      *(p.read_text(encoding="utf-8")
+                        for p in sorted((ROOT / "harness/ui/page").glob("*.js"))
+                        if p.name != "graph.js")])
+    assert "#run/" not in page and "renderRun" not in page and "'/api/runs'" not in page
+    server = (ROOT / "harness/ui/server.py").read_text(encoding="utf-8")
+    assert '"/api/run/"' not in server and '"/api/runs"' not in server
 
 
 # The modules the new system reads run folders and a connection's name from import nothing of the

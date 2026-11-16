@@ -131,14 +131,3 @@ def test_a_check_given_another_tree_than_the_candidate_s_commit_is_refused(tmp_p
     assert not lw.lines(log, "repair_requested")          # never sent to a builder
 
 
-# Checks that the live view marks both wrong-tree blocking reviews of the candidate
-# "examined the wrong tree: a Haskap defect".
-def test_the_review_tab_marks_each_wrong_tree_review_invalid(tmp_path):
-    from harness.ui import reader
-
-    _repo, _out, log, judged = _old_build(tmp_path)
-    key = built(log, judged)
-    lv = reader.live_view(log.dir)
-    [cand] = [c for c in lv["candidates"] if c["key"] == key]
-    assert {(r["role"], r["verdict"], r.get("invalid")) for r in cand["reviews"]} == {
-        (role, "block", "examined the wrong tree: a Haskap defect") for role in ROLES}

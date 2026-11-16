@@ -434,26 +434,6 @@ def _with_nested(p: dict, helper: bool = True) -> dict:
     return p
 
 
-# A lead nested under a delegated lead must delegate too: without its own helper it is refused
-# before Start, and the plan graph draws it as required.
-def test_a_lead_under_a_delegated_lead_is_required_to_delegate_too(world):
-    ids = ["prepare", "implement-delegated", "independent-review"]
-    ok = _with_nested(_params(world, ids))
-    assert v4.check_parameters(ok, world["cfg"], CONFIG) == []
-    # Without a helper of its own it could not delegate: said on it, before Start.
-    bad = _with_nested(_params(world, ids), helper=False)
-    probs = [x for x in v4.check_parameters(bad, world["cfg"], CONFIG)
-             if x.path == "parameters.agents.builder-a--lead-builder"]
-    assert probs and probs[0].code == "not_configured" and "must delegate too" in probs[0].message
-    # The team review draws it as required, not as available.
-    from harness.ui import run_graph
-
-    d = wf.validate(v4.canonical(ok, world["cfg"], CONFIG), world["cfg"], CONFIG)
-    g = run_graph.plan_graph(d)
-    nested = next(n for n in g["nodes"] if n["id"] == "agent:builder-a--lead-builder")
-    assert nested.get("required") and "delegates in turn" in nested["assignment"], nested
-
-
 # The delegation requirement needs a share from each lead under the lead, the correction names
 # the missing one, and the final gate holds a candidate to its own leads only.
 def test_the_requirement_counts_a_share_for_each_lead_under_the_lead():

@@ -33,7 +33,6 @@ from harness.research.records import ResearchLog
 from harness.research.search import UnavailableSearch
 from harness.runtime import search_settings as ss
 from harness.subscription import plan_role
-from harness.ui import search_activity
 from harness.workflow import v4
 from tests.support import team_world as tw
 from tests.support.team_world import CHATGPT, CLAUDE, CLAUDE_SUB, GPT2, sel
@@ -260,31 +259,6 @@ def _search_row(run_dir, agent="rnd_compare", n=2):
         "result_count": n, "results": [{"url": f"https://example.org/{i}"} for i in range(n)]})
 
 
-# A required search with no result is asked for once, then the call raises SearchPaused
-# with code no_result, and Activity says so.
-@pytest.mark.usefixtures("web_search_on")
-def test_a_required_search_with_no_result_asks_once_then_pauses_the_run(world):
-    d = _definition(world, search_required=True)
-    r = _research(world, d)
-
-    # Answers twice without searching, recording each follow-up question.
-    def answers_without_searching(kw, answer, seen):
-        seen["asked"] = roles.ask_followup(kw["followup"], answer, None)
-        seen["asked_again"] = roles.ask_followup(kw["followup"], answer, None)
-
-    got = _call(r, behave=answers_without_searching)
-    assert got["asked"] == evidence_gate.NOTE and got["asked_again"] is None
-    err = got["error"]
-    assert isinstance(err, plan_role.SearchPaused), err
-    extra = err.checkpoint_extra()
-    assert extra["reason"] == "search" and extra["search"]["code"] == "no_result"
-    assert "never" not in extra["search"]["reason"] and "no search result" in extra["search"]["reason"]
-    # Said on Activity.
-    lines = search_activity.lines(r.run_dir)
-    assert [x["failure"] for x in lines] == ["no_result"]
-    assert lines[0]["text"].startswith("Rnd compare has no web search result to rest on")
-
-
 # A required search made after the reminder lets the call complete.
 def test_a_required_search_answered_after_the_reminder_completes(world):
     d = _definition(world, search_required=True)
@@ -333,21 +307,3 @@ def test_a_resumed_call_counts_its_origins_search_results(world, tmp_path):
                            granted=True, model="anthropic/claude-opus-5", role="rnd_compare")
 
 
-# An optional search the provider refused does not stop the call and is disclosed in
-# Activity and the research report.
-def test_an_optional_search_that_failed_goes_on_and_is_disclosed(world, tmp_path):
-    from harness.specialists import engine
-
-    r = _research(world, _definition(world))
-
-    # Records a provider refusal of web search.
-    def refused(kw, answer, seen):
-        ResearchLog(r.run_dir, agent="rnd_compare").add_failure(
-            tool="web_search", target="q", reason="401", refused=True, failure="refused")
-
-    got = _call(r, behave=refused)
-    assert "error" not in got and got["followup"] is None
-    rows = [x for x in search_activity.lines(r.run_dir) if x["failure"] == sp.PROVIDER_REFUSED]
-    assert len(rows) == 1 and "refused web search" in rows[0]["text"]
-    report = engine._research_section([], r.run_dir)
-    assert "Limitation: The provider refused web search" in report

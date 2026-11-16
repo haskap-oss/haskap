@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import pytest
 
-from harness.github import auth, stages
 from harness.github import publish as pub
-from harness.github.record import publication_state, state_words, working_words
-from tests.support.github_world import FULL, TOKEN, approve_body, get, git, post
+from harness.github import stages
+from harness.github.record import publication_state, working_words
+from tests.support.github_world import FULL, TOKEN, git
 
 BRANCH = "haskap/fix-total-1"
 MESSAGE = "fix: total() no longer adds one\n\nRemoves the stray +1 from total()."
@@ -154,128 +154,6 @@ def test_mark_ready_and_merge_refuse_a_sentence_that_is_not_theirs(world, op):
     assert ok["sentence"] == shown["sentence"] and _authorizations(w) == before + 1
 
 
-# Resume is refused while GitHub is disconnected, as a new authorization is: nothing is started.
-# A prepared commit too: its author is the connected account, read again before it is made.
-def test_resume_is_refused_while_github_is_disconnected(ui):
-    import subprocess
-
-    state, tip = ui["state"], ui["world"]["tip"]
-    auth.save_token(TOKEN)
-    started: list = []
-
-    # Stands in for the publish child: it exits at once, having done nothing.
-    class _Exited:
-        pid = 1
-
-        # Exited.
-        def poll(self):
-            return 0
-
-    state.spawn = lambda argv, **kw: started.append(argv) or _Exited()
-    try:
-        _, opened = state.git_authorize("run-1", approve_body(ui, "run-1", tip))
-        assert opened["started"] is True, opened
-        _, prepared = state.git_authorize("run-1", approve_body(
-            ui, "run-1", tip, op="prepare_commit", head_branch="", commit_message="fix: local only"))
-        assert prepared["started"] is True, prepared
-        _, gone = post(ui, "/api/github/disconnect", {})
-        assert gone["connected"] is False
-        calls, n = len(ui["fake"].calls), len(started)
-        _, again = post(ui, "/api/run/run-1/git/resume", {"auth_id": opened["auth_id"]})
-        assert again["started"] is False and again["kind"] == "disconnected", again
-        assert len(started) == n and ui["fake"].calls[calls:] == []
-        _, local = post(ui, "/api/run/run-1/git/resume", {"auth_id": prepared["auth_id"]})
-        assert local["started"] is False and local["kind"] == "disconnected", local
-        assert len(started) == n and ui["fake"].calls[calls:] == []
-    finally:
-        state.spawn = subprocess.Popen
-
-
-# Every state the record reaches is said in one set of words by the record, the live status,
-# the Graph, the workflow view, Activity and the publish milestone, with every claim backed by
-# the records (harness.record.truthful): a prepared commit, a pushed branch, a draft pull
-# request, the same marked ready (its check failed, then running, then passed), then merged.
-def test_every_view_names_each_git_state_alike(world):
-    import json
-    from pathlib import Path
-
-    from harness.config import load_config
-    from harness.record import truthful
-    from harness.ui import reader, run_graph, story
-    from harness.workflow import definition as wf
-    from tests.support import audit_fixture as af
-
-    w = world
-    run_id = w["run_dir"].name
-    # The run's saved workflow (the workflow view reads it), part of the evidence its
-    # validation is bound to: validated again with it.
-    path = Path(__file__).resolve().parents[2] / "config/pipeline.yaml"
-    wf.save(w["run_dir"], wf.default_definition(load_config(path), path))
-    log = w["run_dir"] / "audit.jsonl"
-    log.write_text("".join(ln + "\n" for ln in log.read_text().splitlines()
-                           if json.loads(ln).get("event") != "postrun_result"))
-    af.validated(w["run_dir"])
-
-    # The words each view gives the run now.
-    def views():
-        st = stages.status(run_id, client=w["client"])
-        # (read after the live status, which records what GitHub reports: pr_observed)
-        rec = publication_state(stages.read_publication(run_id))
-        g = run_graph.build(w["run_dir"])
-        approve = next(n for n in g["nodes"] if n["id"] == "step:approve")
-        step = next(s for s in reader.workflow_view(w["run_dir"])["steps"] if s["id"] == "approve")
-        # (Activity's latest Git step: each step is an entry of its own)
-        entry = [x for x in story.timeline([], {}, {}, rec, None, w["run_dir"])
-                 if x["kind"] == "publication"][-1]
-        lv = reader.live_view(w["run_dir"])
-        ms = next(m for m in lv["milestones"] if m["id"] == "publish")
-        # Every claim the run page and its graph make is backed by the records.
-        assert truthful.unbacked(w["run_dir"], view=lv, graph=g) == [], st["git_state"]
-        return {"record": rec["words"], "status": st["words"], "graph": g["run"]["label"],
-                "graph_step": approve["result"], "workflow": step["detail"],
-                "activity": entry["words"], "milestone": ms["label"], "git_state": st["git_state"],
-                "milestone_state": ms["state"]}
-
-    seen = {}
-    prepared = _auth(w, "prepare_commit", head_branch="")
-    _run(w, prepared)
-    seen["commit_prepared_locally"] = views()
-    pushed = _auth(w, "push_branch", final_commit=prepared["final_commit"], now=NOW + 1)
-    _run(w, pushed)
-    seen["published_to_branch"] = views()
-    opened = _auth(w, "open_pr", branch_mode="existing", expected_remote_head=prepared["final_commit"],
-                   final_commit=prepared["final_commit"], now=NOW + 2)
-    _run(w, opened)
-    seen["draft_pr_opened"] = views()
-    _run(w, _auth(w, "mark_ready", pr_number=1, final_commit=prepared["final_commit"]))
-    runs = w["fake"].check_runs
-    runs[prepared["final_commit"]] = [{"name": "ci", "status": "completed", "conclusion": "failure"}]
-    seen["pr_ready_for_review"] = views()
-    runs[prepared["final_commit"]] = [{"name": "ci", "status": "in_progress", "conclusion": None}]
-    seen["checks_pending"] = views()
-    runs[prepared["final_commit"]] = [{"name": "ci", "status": "completed", "conclusion": "success"}]
-    seen["ready_to_merge"] = views()
-    _run(w, _auth(w, "merge_pr", pr_number=1, final_commit=prepared["final_commit"],
-                  merge_method="merge"))
-    seen["merged"] = views()
-    want = {"commit_prepared_locally": "Commit prepared locally",
-            "published_to_branch": f"Pushed to branch {BRANCH}",
-            "draft_pr_opened": "Draft pull request #1 opened",
-            "pr_ready_for_review": "Pull request #1 ready for review",
-            "checks_pending": "Pull request #1 open, checks pending",
-            "ready_to_merge": "Pull request #1 ready to merge",
-            "merged": "Pull request #1 merged"}
-    for gs, words in want.items():
-        v = seen[gs]
-        assert v["git_state"] == gs, (gs, v)
-        assert v["record"] == v["status"] == v["graph"] == v["graph_step"] == v["activity"] \
-            == v["milestone"] == words, (gs, v)
-        assert v["milestone_state"] == "passed", (gs, v)
-        assert v["workflow"] == "approved; " + words[0].lower() + words[1:], (gs, v)
-    assert state_words({"git_state": "closed_without_merge", "pr_number": 4}) \
-        == "Pull request #4 closed without merge"
-
-
 # What a publication in progress is doing is said from its record's operation, so the words
 # are the same after a reload: each operation its own, a ready-for-review pull request not a
 # draft one.
@@ -299,12 +177,3 @@ def test_the_in_progress_words_are_the_records_operation():
     assert publication_state(ready, lock_present=True)["words"] == "Opening the pull request…"
 
 
-# The run page's routes carry the same words: the live view's publication and the Git status.
-def test_the_routes_carry_the_words(ui):
-    from tests.support.github_world import publish_cmd
-
-    auth.save_token(TOKEN)
-    assert publish_cmd("run-1", ui["world"]["tip"], ui) == 0
-    lv = get(ui, "/api/run/run-1/live")
-    st = get(ui, "/api/run/run-1/git/status")
-    assert lv["publication"]["words"] == st["words"] == "Draft pull request #1 opened", (lv["publication"], st["words"])

@@ -464,37 +464,6 @@ def test_ctrl_c_at_the_spec_prompt_stops_the_session_and_records_it(tmp_path):
     assert "harness spec --session-id" in text
 
 
-# A cancelled metered spec run is shown as spec_interrupted, and its second-to-last audit
-# event is run_interrupted.
-def test_a_stopped_spec_run_reads_as_interrupted(tmp_path, config):
-    from harness.agents import spec
-    from harness.decide import spec_session
-    from harness.record import events
-    from harness.ui import reader
-
-    cfg = config.model_copy(update={"runs_root": tmp_path / "runs"})
-    session = spec_session.Session(session_id="spec-stop", objective="o")
-    spec_session.append(session, "human", "o")
-
-    driving = []
-
-    # Stand-in spec driver: marks that it started, then hangs until cancelled.
-    async def drive(tracer, ledger):
-        driving.append(True)
-        await asyncio.sleep(3600)
-
-    asyncio.run(_cancelled_when(spec.metered_run(
-        session=session, run_id="run-stop", config=cfg,
-        config_path=tmp_path / "c.yaml", tickets_root=tmp_path, drive=drive),
-        lambda: driving))
-    view = reader.build_view(tmp_path / "runs" / "run-stop")
-    assert view.decision.status == "spec_interrupted"
-    assert isinstance(events.parse_all(
-        [json.loads(line) for line in
-         (tmp_path / "runs" / "run-stop" / "audit.jsonl").read_text().splitlines()]
-    )[-2], events.RunInterrupted)
-
-
 # --------------------------------------------------------------------------
 # A planner that returns nothing still ends the run's record
 # --------------------------------------------------------------------------
@@ -531,49 +500,6 @@ _PLANNER_STUCK_RUN = textwrap.dedent('''
     from harness import cli
     raise SystemExit(cli.main(sys.argv[1:]))
 ''')
-
-
-# A planner the SDK stops as stuck (empty answers every time) records run_failed (stage
-# plan, outcome stuck) before run_end, prints the recorded failure, exits nonzero, and the
-# reader shows agent_failed as a terminal status rather than a damaged log.
-@pytest.mark.slow
-def test_a_stuck_planner_ends_the_run_with_a_record_and_a_loud_exit(tmp_path):
-    config = _scratch_config(tmp_path)
-    repo = _target(tmp_path)
-    script = tmp_path / "stuck_run.py"
-    script.write_text(_PLANNER_STUCK_RUN.format(root=str(ROOT)))
-    log = tmp_path / "run.log"
-    env = {**os.environ, "OPENHANDS_SUPPRESS_BANNER": "1", "PYTHONUNBUFFERED": "1", **_KEYS}
-    with log.open("w") as out:
-        proc = subprocess.run(
-            [sys.executable, str(script), "--config", str(config),
-             "--tickets-root", str(tmp_path / "tickets"), "--repo", str(repo),
-             "run", "make the thing work", *spending_approval(config)],
-            cwd=tmp_path, env=env, stdout=out, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, timeout=300, check=False)
-    text = log.read_text(errors="replace")
-    assert proc.returncode != 0, "a failed run exited 0"
-
-    runs = [d for d in (tmp_path / "runs").iterdir() if d.name.startswith("run-")]
-    assert len(runs) == 1
-    audit = [json.loads(line) for line in (runs[0] / "audit.jsonl").read_text().splitlines()]
-    names = [e["event"] for e in audit]
-    assert "run_failed" in names, names
-    assert "run_end" in names, "the record was left without an end"
-    assert names.index("run_failed") < names.index("run_end")
-    [failed] = [e for e in audit if e["event"] == "run_failed"]
-    assert failed["stage"] == "plan" and failed["outcome"] == "stuck", failed
-    # Loud: the failure it recorded is the one it printed.
-    assert failed["detail"] and failed["detail"].splitlines()[0] in text, text[-1500:]
-
-    # The reader sees an outcome, not a damaged log.
-    from harness.ui import reader
-    view = reader.build_view(runs[0])
-    # A planner the SDK found stuck is the agent's outcome, not a harness
-    # fault: shown as an agent that could not finish.
-    assert view.decision.status == "agent_failed"
-    assert "plan" in view.decision.reason
-    assert view.decision.status in reader.TERMINAL_STATUSES
 
 
 # The stuck-planner program with approaches answered and every other call raising, so every

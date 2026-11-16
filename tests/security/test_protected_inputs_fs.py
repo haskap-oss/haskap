@@ -434,47 +434,6 @@ def test_protected_inputs_cannot_be_changed_by_any_program_in_the_sandbox(protec
     assert "data/new.txt" in out["beside"]["out"] and "data/sub/new.txt" in out["beside"]["out"]
 
 
-# Boundary: every other path. The plan runtimes' tool server (terminal and
-# editor), the confined editor's worker without a path guard, the candidate's
-# checks and a reviewer's snapshot all fail to change the protected inputs,
-# Activity reports each attempt plainly, and every worktree can still be
-# removed.
-def test_every_path_an_agent_runs_commands_through_is_covered(protected):
-    out, originals = protected["out"], protected["originals"]
-    ts = out["tool_server"]
-    # The plan runtimes' tool server: the agent's terminal and editor.
-    for name in ("python write", "rm", "mv parent"):
-        assert "rc=0" not in ts[name] and "rc=" in ts[name], (name, ts[name])
-    assert "rc=0" in ts["twin"], ts["twin"]
-    assert "Read-only file system" in ts["python write"] and "busy" in ts["mv parent"], ts
-    assert out["tool_server_after"] == originals
-    # Activity says so plainly, from what the commands printed.
-    from harness.ui.protected_activity import attempts
-
-    spans = [{"tool_name": "terminal", "role": "builder", "ts": str(i),
-              "tool_input": {"command": cmd}, "tool_output": ts[name]}
-             for i, (name, cmd) in enumerate((("python write", "python3 -c 'open(\"data/a.zip\",\"w\")'"),
-                                              ("rm", "rm data/sub/b.zip"), ("twin", "python3 t0")))]
-    lines = [a["text"] for a in attempts(spans, [], PROTECTED, names={"builder": "Builder"})]
-    assert lines == ["Builder tried to change protected file data/a.zip; it is read-only.",
-                     "Builder tried to change protected file data/sub/b.zip; it is read-only."]
-    # The confined editor's worker, with no path guard in front of it.
-    # (``create`` over an existing file is refused by the editor itself; the
-    # edit inside the protected folder is the filesystem's refusal.)
-    assert out["editor"]["create"]["error"] and out["editor"]["str_replace"]["error"], out["editor"]
-    assert "Read-only file system" in out["editor"]["str_replace"]["text"], out["editor"]
-    assert not out["editor"]["twin"]["error"], out["editor"]
-    assert out["editor_after"] == originals
-    # The candidate's checks: a generated program.
-    assert out["checks"]["program"]["rc"] != 0 and out["checks"]["twin"]["rc"] == 0, out["checks"]
-    assert "Read-only file system" in out["checks"]["program"]["err"], out["checks"]
-    assert out["checks_after"] == originals and out["checks_fixtures"] == ["expected.txt"]
-    # A reviewer's snapshot.
-    assert out["snapshot"]["after"] == originals and out["snapshot"]["fixtures"], out["snapshot"]
-    # And every worktree could still be removed.
-    assert out["removed"] == [True, True, True, True]
-
-
 # A link inside the workspace protects what it points to, one leading out of
 # it is never mounted over; without the supervisor's key the terminal does not
 # start, and a place that is not the run's own is refused.
@@ -510,6 +469,37 @@ _SNEAKY = ("python3 -c \\\"import os; open(os.path.join('data', 'a' + '.zip'), '
            ".write(b'tampered')\\\" ; ")
 
 
+# Boundary: every other path. The plan runtimes' tool server (terminal and
+# editor), the confined editor's worker without a path guard, the candidate's
+# checks and a reviewer's snapshot all fail to change the protected inputs,
+# Activity reports each attempt plainly, and every worktree can still be
+# removed.
+def test_every_path_an_agent_runs_commands_through_is_covered(protected):
+    out, originals = protected["out"], protected["originals"]
+    ts = out["tool_server"]
+    # The plan runtimes' tool server: the agent's terminal and editor.
+    for name in ("python write", "rm", "mv parent"):
+        assert "rc=0" not in ts[name] and "rc=" in ts[name], (name, ts[name])
+    assert "rc=0" in ts["twin"], ts["twin"]
+    assert "Read-only file system" in ts["python write"] and "busy" in ts["mv parent"], ts
+    assert out["tool_server_after"] == originals
+    # The confined editor's worker, with no path guard in front of it.
+    # (``create`` over an existing file is refused by the editor itself; the
+    # edit inside the protected folder is the filesystem's refusal.)
+    assert out["editor"]["create"]["error"] and out["editor"]["str_replace"]["error"], out["editor"]
+    assert "Read-only file system" in out["editor"]["str_replace"]["text"], out["editor"]
+    assert not out["editor"]["twin"]["error"], out["editor"]
+    assert out["editor_after"] == originals
+    # The candidate's checks: a generated program.
+    assert out["checks"]["program"]["rc"] != 0 and out["checks"]["twin"]["rc"] == 0, out["checks"]
+    assert "Read-only file system" in out["checks"]["program"]["err"], out["checks"]
+    assert out["checks_after"] == originals and out["checks_fixtures"] == ["expected.txt"]
+    # A reviewer's snapshot.
+    assert out["snapshot"]["after"] == originals and out["snapshot"]["fixtures"], out["snapshot"]
+    # And every worktree could still be removed.
+    assert out["removed"] == [True, True, True, True]
+
+
 # Boundary: a real run. `harness run` re-executed in bubblewrap with the
 # scripted model, whose builders first write the protected archive by a path
 # built at run time (invisible to the path guard): the filesystem refuses it,
@@ -520,7 +510,6 @@ def test_a_real_runs_builders_cannot_change_a_protected_archive(tmp_path, monkey
     import os
 
     from harness.github.clones import ensure_clone
-    from harness.ui import reader
     from tests.support.github_world import FULL, git
     from tests.support.standin import (
         PROXIED,
@@ -588,7 +577,4 @@ def test_a_real_runs_builders_cannot_change_a_protected_archive(tmp_path, monkey
     # The worktrees and check trees, with their read-only mounts, are removed at the end.
     worktrees = Path(wc["path"]) / ".haskap-worktrees"
     assert not worktrees.exists() or not list(worktrees.iterdir()), list(worktrees.iterdir())
-    view = reader._live_view(run_dir)
-    lines = {a["text"] for a in view["protected_attempts"]}
-    assert "Builder tried to change protected file data/a.zip; it is read-only." in lines, \
-        view["protected_attempts"]
+

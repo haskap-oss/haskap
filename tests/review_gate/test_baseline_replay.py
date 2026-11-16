@@ -218,36 +218,6 @@ def test_a_baseline_failure_never_changes_the_candidate_s_outcome(tmp_path, monk
     assert calls == ["candidate-2", "base-1", "base-2"]
 
 
-# Checks that the engine records the comparison on specialist_checked and the live
-# view shows it beside the unchanged failed outcome.
-def test_the_engine_records_it_and_the_review_shows_it(tmp_path):
-    from harness.record.audit import AuditLog
-    from harness.specialists.engine import Hooks
-    from harness.ui import reader
-
-    run = tmp_path / "runs" / "run-1"
-    run.mkdir(parents=True)
-    from tests.support import audit_fixture as af
-
-    h = Hooks.__new__(Hooks)
-    h.audit = AuditLog(run.parent, run.name)
-    h.audit.record(af.run_start())
-    rec = {"by": baseline.BY, "model_requests": 0, "candidate_revision": CAND_SHA,
-           "base_revision": BASE_SHA, "items": [{"id": "A1", "classification": baseline.INTRODUCED,
-                                                 "words": "w"}]}
-    r = runners.SpecialistResult(
-        stage="acceptance", role="browser_acceptance", profile="p", candidate_id="candidate-a",
-        revision=CAND_SHA, outcome="failed", authority="blocking", summary="s",
-        assertions=[_a("A1", False)], baseline=rec)
-    h._record("T-1", 1, r)
-    [row] = [json.loads(x) for x in (run / "audit.jsonl").read_text().splitlines()
-             if '"specialist_checked"' in x]
-    assert row["baseline"] == rec and row["outcome"] == "failed"
-    view = reader._live_view(run)
-    [sp] = view["specialists"]
-    assert sp["baseline"] == rec and sp["outcome"] == "failed"
-
-
 # ------------------------------------------------------------------ real Chrome
 
 # Returns a static HTML page with heading `h1` and a "2 notes" paragraph.

@@ -4,7 +4,7 @@
 //   each slide (Haskap's preview) with its download, a glTF
 //   3D model in a sandboxed 3D viewer (other 3D formats downloaded), a PDF in a sandboxed PDF
 //   viewer, a web or game build in a sandboxed frame).
-// Used by: index.html runTabs (resultsPanel), page/entry_run.js; reads GET /api/run/<id>/results and
+// Used by: page/entry_run.js (the host run page); reads GET /api/run/<id>/results and
 //   /api/run/<id>/result?n=<i>, and POST /api/run/<id>/result-frame {n} for a build's frame
 //   (harness.ui.entries_routes, harness.ui.result_view).
 //
@@ -80,9 +80,8 @@ function resultTable(header, rows){
 async function resultViewer(runId, x, body){
   const v = x.viewer;
   if (v === 'diff' && !x.present) {
-    // A code change lives in the working copy: the Files tab shows it.
-    const b = el('button', 'ghost small', 'Open the change in Files'); b.type = 'button'; b.onclick = () => selectTab('files');
-    body.append(b); return;
+    // A code change lives in the run's working copy.
+    body.append(el('p', 'dim', 'A code change: it is in the run’s working copy.')); return;
   }
   if (x.inside === false) { body.append(el('p', 'res-problem', 'This result is recorded outside the run’s folder, so Haskap does not show it.')); return; }
   if (!x.present) { body.append(el('p', 'dim', 'This result is not in the run’s folder any more.')); return; }
@@ -104,7 +103,7 @@ async function resultViewer(runId, x, body){
   if (v === 'slides' && /\.pptx$/i.test(x.file || '')) { resultSlides(runId, x, body); return; }
   if (v === 'slides' || v === 'model3d' || v === 'document' || v === 'download') {
     const words = {slides: 'A slide deck: download it to open it in your presentation app.',
-      model3d: 'A 3D model in a format this page does not draw: download it to open it in your 3D app. (Haskap’s Model view shows models its CAD check made.)',
+      model3d: 'A 3D model in a format this page does not draw: download it to open it in your 3D app.',
       document: 'A document: download it to read it.', download: 'Download it to open it.'}[v];
     body.append(el('p', 'dim', words), resultDownload(runId, x)); return;
   }

@@ -104,35 +104,6 @@ def _audit(run_dir: Path, criteria=CRITERIA, failures=FAILURES) -> Path:
     return run_dir
 
 
-# The completeness report gives the failing criterion its own test's recorded failure
-# (not the decoy's), heads "Not ready" when a required acceptance test failed, names the
-# unmet criteria and says Haskap did not decide who is at fault; with nothing failing,
-# fault is not mentioned.
-def test_a_failing_criterion_carries_its_tests_recorded_failure_and_the_unmet_are_named(tmp_path):
-    from harness.ui import completeness_view as cv
-
-    r = cv.of(_audit(tmp_path / "run"))
-    by = {c["id"]: c for c in r["criteria"]}
-    # The failing test's own record, from this candidate's run: not the decoy's.
-    assert by["AC2"]["failures"] == [{"test": FAILING_TEST, "kind": "assertion", "cause": CAUSE,
-                                      "excerpt": EXCERPT}]
-    assert by["AC1"]["failures"] == [] and by["AC3"]["failures"] == []
-    assert by["AC2"]["label"] == "Failing"          # never softened
-    # A required acceptance test failed: not ready, even on a record that
-    # ended waiting for approval.
-    assert r["headline"] == "Not ready: 1 required acceptance check did not pass"
-    assert r["blocking"] == ["AC2"]
-    assert "AC2 (an acceptance test failed)" in r["why"] and "AC3 (no passing test" in r["why"]
-    assert r["why"].startswith("A required acceptance check did not pass on this change")
-    assert "did not decide whether a failing test or the change is at fault" in r["why"]
-    assert "no model" in r["not_judged"]
-    # Nothing failing: nothing said about who is at fault.
-    only_uncovered = [c for c in CRITERIA if c["id"] != "AC2"]
-    r2 = cv.of(_audit(tmp_path / "run2", only_uncovered, {}))
-    assert r2["headline"] == "Ready for your review: 1 criterion needs verification"
-    assert "at fault" not in r2["why"]
-
-
 # Builds a minimal live view awaiting approval with eligibility `state` (no_destination
 # or eligible) and code result `code`.
 def _view(state: str, code: str = "passed") -> dict:
@@ -146,63 +117,7 @@ def _view(state: str, code: str = "passed") -> dict:
             "summary": {"head": label.rstrip(".")}}
 
 
-# completeness_view.apply replaces "Change ready" with the unmet headline and names the
-# criteria in the next step, keeps the destination's words, does not claim passed checks
-# the record lacks, and leaves a fully covered run's words alone.
-def test_a_change_with_nowhere_to_publish_is_not_called_ready_while_criteria_are_unmet(tmp_path):
-    from harness.ui import completeness_view as cv
-
-    run = _audit(tmp_path / "run")
-    v = cv.apply(_view("no_destination"), run)
-    assert v["eligibility"]["label"] == HEADLINE != NO_DESTINATION
-    assert v["phase"]["label"] == HEADLINE and v["summary"]["head"] == HEADLINE
-    nxt = v["eligibility"]["next"]
-    assert nxt.startswith("A required acceptance check did not pass") and "AC2" in nxt and "AC3" in nxt
-    assert nxt.endswith("There is nowhere to open a draft PR.")      # the destination's words kept
-    assert v["phase"]["next"] == nxt
-    # Eligible: the same headline, and the decision.
-    e = cv.apply(_view("eligible"), run)
-    assert e["eligibility"]["label"] == HEADLINE == e["phase"]["label"]
-    assert e["eligibility"]["next"].endswith(cv.DECIDE)
-    # The code's results not all recorded as passed: not claimed.
-    only_uncovered = [c for c in CRITERIA if c["id"] != "AC2"]
-    u = cv.apply(_view("no_destination", code="No test result is recorded, but its reviews approved it"),
-                 _audit(tmp_path / "run-u", only_uncovered, {}))
-    assert not u["eligibility"]["next"].startswith("Every required check passed")
-    assert u["eligibility"]["next"].startswith("No test result is recorded")
-    # Every criterion covered: the old words stand.
-    done = [dict(c, status="covered", evidence=c["evidence"][:1] or [
-        {"kind": "review", "role": "security_reviewer", "result": "verified"}]) for c in CRITERIA]
-    ok = cv.apply(_view("no_destination"), _audit(tmp_path / "run3", done, {}))
-    assert ok["eligibility"]["label"] == NO_DESTINATION and ok["summary"]["head"] == NO_DESTINATION[:-1]
-
-
 # ------------------------------------------------- what the browser checked
-
-# specialist_scope counts browser acceptance's assertions by kind, the page-text-only
-# ones and the criteria they check (ignoring an unrecorded assertion), and says the
-# visual inspection saw only the first load unless a screenshot shows a later state.
-def test_browser_acceptance_says_what_it_checked_and_the_inspection_which_states_it_saw():
-    from harness.ui import specialist_scope as sc
-
-    a = sc.of("browser_acceptance", ASSERTIONS, ANSWER, [])
-    assert a["count"] == 4
-    assert {w: n for w, n in a["kinds"]} == {"text checks": 2, "visibility check": 1,
-                                             "count check": 1}
-    assert a["page_text"] == 1                       # A1 on body; A4 names an element
-    assert a["criteria"] == ["AC1", "AC2"]           # AC4 named an unrecorded assertion
-    assert a["not_checked"] == ["AC3", "AC4"]
-    assert "4 assertions" in a["sentence"] and "AC1 and AC2" in a["sentence"]
-    assert "only looks for text anywhere on the page" in a["sentence"]
-    assert sc.of("browser_acceptance", [], ANSWER, []) is None
-
-    i = sc.of("visual_inspector", [], None, TILES)
-    assert i["first_load_only"] and i["viewports"] == ["1280×800", "390×844"] and i["paths"] == ["/"]
-    assert i["sentence"].startswith("It saw only the page as it first loads")
-    # A screenshot of a state reached by using the page is named, and not "only".
-    j = sc.of("visual_inspector", [], None, TILES + [{"id": "S3", "name": "after adding",
-                                                      "viewport": [1280, 800], "url": "http://h/"}])
-    assert not j["first_load_only"] and "after adding" in j["sentence"]
 
 
 # ------------------------------------------------------- the page, rendered
@@ -260,91 +175,6 @@ REVIEW = """
   return [...document.querySelectorAll('[data-part=spec-scope]')].map(x =>
     [x.closest('.spec-card').dataset.stage, x.textContent]);
 """
-
-
-# With nowhere to publish, every API view (live, run, run list, graph) carries the
-# "Not ready" headline and the page head shows it in the warning tone; the page names the
-# criteria and shows the failing test's cause and excerpt, and the Review cards say what
-# each specialist checked.
-# In Chrome at desktop size; screenshots when HASKAP_TEST_SHOTS is set.
-@pytest.mark.browser
-@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
-@pytest.mark.parametrize("size", ["desktop"])
-def test_the_run_page_warns_names_the_criteria_and_shows_the_failures(ui, tmp_path, size):
-    from tests.support import signin
-    from tests.support.browser import Page
-    from tests.support.github_world import get, git
-
-    _with_records(ui["world"]["run_dir"])
-    git(ui["world"]["clone"], "remote", "remove", "origin")          # nowhere to publish
-    live = get(ui, "/api/run/run-1/live")
-    view = get(ui, "/api/run/run-1")
-    row = next(r for r in get(ui, "/api/runs")["runs"] if r["run_id"] == "run-1")
-    graph = get(ui, "/api/run/run-1/graph")
-    assert live["eligibility"]["state"] == "no_destination"
-    for where in (live["eligibility"], live["phase"], view["eligibility"], row["eligibility"],
-                  row["phase"]):
-        assert where["label"] == HEADLINE, where
-    assert live["summary"]["head"] == HEADLINE
-    run = graph.get("run") or {}
-    assert run.get("phase") == "waiting" and run.get("label") == HEADLINE, run
-    scopes = {x["role"]: x["scope"] for x in live["specialists"]}
-    assert scopes["browser_acceptance"]["criteria"] == ["AC1", "AC2"]
-    assert scopes["visual_inspector"]["first_load_only"] is True
-
-    w, h = {"desktop": (1280, 900), "phone": (390, 844)}[size]
-    page = Page(tmp_path / "chrome", w, h)
-    try:
-        signin.open_signed_in(page, ui, "/#run/run-1")
-        page.js("await until(() => document.querySelector('[data-part=completeness]'), 30000); return 1")
-        got = page.js(PAGE)
-        if SHOTS.parts:
-            SHOTS.mkdir(parents=True, exist_ok=True)
-            page.js("selectTab('review'); const c = document.querySelector('[data-part=criterion][data-status=failing]');"
-                    " c.querySelector('details.ck-more').open = true; c.querySelector('[data-part=completeness-failures] details').open = true;"
-                    " c.scrollIntoView(); await new Promise(r => setTimeout(r, 100)); return 1")
-            page.shot(SHOTS / f"unmet-1-header-{size}.png")
-        page.js("document.getElementById('tab-review').click();"
-                " await until(() => document.querySelectorAll('[data-part=spec-scope]').length >= 2, 30000);"
-                " return 1")
-        review = page.js(REVIEW)
-        if SHOTS.parts:
-            page.js("document.querySelector('[data-part=spec-scope]').scrollIntoView(); return 1")
-            page.shot(SHOTS / f"unmet-2-review-{size}.png")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-
-    assert got["head"].endswith(HEADLINE) and "Change ready" not in got["head"], got
-    assert "warn" in got["tone"].split() and "ok" not in got["tone"].split(), got
-    assert got["why"] and got["why"].startswith("A required acceptance check did not pass"), got
-    # Said once, in the headline; amber in the run list too.
-    assert not any(HEADLINE in w for w in got["whys"]), got
-    assert got["side"] == "warn", got
-    assert "AC2" in got["why"] and "AC3" in got["why"], got
-    assert got["fail"]["criterion"] == "AC2" and FAILING_TEST in got["fail"]["text"], got
-    assert CAUSE in got["fail"]["text"] and "(simulated)" in got["fail"]["excerpt"], got
-    assert "did not decide whether the test or the change is at fault" in got["fail"]["judged"], got
-    stages = dict(review)
-    assert "It checked 4 assertions" in stages["acceptance"] and "AC1 and AC2" in stages["acceptance"]
-    assert stages["inspection"].startswith("It saw only the page as it first loads")
-
-
-# With nowhere to publish, the completeness sentence uses the no-destination wording: it is
-# approved as incomplete with nothing published, or changes are requested.
-def test_without_a_destination_the_box_says_nothing_is_published(monkeypatch):
-    from harness.ui import completeness_view as cv
-
-    report = {"complete": False, "sentence": "1 acceptance criterion is not covered by any passing "
-              "test, check or review. " + cv.DECIDE, "why": cv.REQUIRED_PASSED + " AC1 is not.",
-              "headline": "Ready for your review: 1 criterion needs verification"}
-    view = {"status": next(iter(cv.PUBLISHABLE)), "eligibility": {"state": "no_destination",
-            "label": "Change ready.", "next": "No publishing destination configured."}}
-    monkeypatch.setattr(cv, "of", lambda run_dir: dict(report))
-    out = cv.apply(view, None)
-    assert cv.DECIDE not in out["completeness"]["sentence"]
-    assert cv.NO_DESTINATION_DECIDE in out["completeness"]["sentence"]
-    assert "nothing is published" in out["completeness"]["sentence"]
 
 
 # A notification naming a conversation with a long name cuts the name with an ellipsis

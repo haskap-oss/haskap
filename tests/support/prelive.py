@@ -66,7 +66,6 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("claude-code", "tests/subscriptions/test_claude_roles.py::test_the_visual_inspector_s_screenshots_and_closer_views_arrive_as_images", "R"),
         ("anthropic", "tests/research_vision/test_planner_sees_attachments.py::test_an_image_attachment_reaches_the_planner_request_as_an_image", "P"),
         ("glm-coding", "tests/research_vision/test_vision_no_glm_images.py::test_the_coding_plan_route_hands_claude_code_no_picture_and_starts_no_turn", "F"),
-        ("kimi", "tests/journeys/test_demo_walkthrough_lanes.py::test_the_planner_is_sent_the_picture_and_the_builder_gets_text", "P"),
         ("kimi-code kimi", "tests/journeys/test_prelive_routes.py::test_a_kimi_task_planner_is_sent_the_picture_itself", "R"),
     ]),
     ("nested delegation", [
@@ -106,7 +105,6 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("claude-code chatgpt glm-coding", "tests/execution/test_resume_reconnect_runtimes.py", "R"),
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_a_paused_call_resumes_its_own_thread_after_a_restart", "R"),
         ("anthropic", "tests/providers/test_disconnect_in_run.py::test_every_connection_disconnected_pauses_with_work_saved_and_reconnecting_starts_nothing", "P"),
-        ("kimi-code", "tests/journeys/test_prelive_runtime_interrupts.py::test_on_the_pinned_kimi_cli_a_sign_in_kimi_ended_pauses_until_signed_in_again_then_resume_continues", "R"),
     ]),
     ("malformed and interrupted responses: cut streams, missing usage", [
         ("glm-coding", "tests/subscriptions/test_glm_coding_runtime.py::test_an_interrupted_stream_is_not_a_completed_answer", "R"),
@@ -141,14 +139,12 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
          "tests/providers/test_limit_retry_world.py::test_an_unknown_reset_limit_recovers_through_try_again_and_every_consumer_follows", "R"),
         ("chatgpt",
          "tests/providers/test_limit_retry_world.py::test_try_again_never_moves_a_turn_to_an_api_model_or_spends_without_the_allowance[chatgpt]", "R"),
-        ("glm-coding",
-         "tests/providers/test_limit_retry_world.py::test_a_paused_run_recovers_through_try_again_without_the_click_sending_anything", "R"),
         ("kimi-code",
          "tests/providers/test_limit_retry_world.py::test_repeated_refusals_are_bounded_and_the_conversation_keeps_its_message", "F"),
         ("glm-coding", "tests/subscriptions/test_glm_coding_runtime.py::test_a_limit_without_a_zone_or_without_a_time_has_no_reset_time", "R"),
         ("claude-code", "tests/subscriptions/test_claude_runtime.py::test_an_unknown_rate_limit_or_an_ended_sign_in_never_hands_off", "R"),
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_a_bare_429_is_retried_with_backoff_then_pauses_as_unknown", "R"),
-        ("kimi-code", "tests/journeys/test_prelive_runtime_interrupts.py::test_on_the_pinned_kimi_cli_a_limit_with_no_reset_time_pauses_and_try_again_sends_nothing", "R"),
+        ("kimi-code", "tests/journeys/test_prelive_runtime_interrupts.py::test_on_the_pinned_kimi_cli_a_limit_with_no_reset_time_pauses_with_its_work_saved", "R"),
     ]),
     ("partial tool execution: no replayed commands", [
         ("claude-code", "tests/subscriptions/test_claude_runtime.py::test_a_killed_turn_resumes_its_session_with_the_tool_results_it_had", "R"),

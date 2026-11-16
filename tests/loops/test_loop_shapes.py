@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import json
-from typing import get_args
 
 import pytest
 import yaml
@@ -19,7 +18,7 @@ from pydantic import ValidationError
 
 from harness.loop import spec as loopspec
 from harness.loop import state
-from harness.record import events, statuses
+from harness.record import events
 
 ONE_OF_EACH = {
     "loop_started": {"ticket_id": "T", "blueprint": "measured-optimization", "phase_index": 0,
@@ -104,19 +103,6 @@ def test_a_line_outside_the_declared_shape_is_refused():
         events.parse({**line, "kind": "done"})          # not one of the five kinds
     with pytest.raises(events.UnreadableEvent):
         events.parse({**line, "verdict": "trust me"})   # no such field
-
-
-# Checks that the three loop statuses are TicketStatus values and terminal in the
-# UI, and that only paused_by_owner is resumable.
-def test_new_statuses_are_in_the_vocabulary_and_the_resumable_set():
-    from harness.pipeline import TicketStatus
-    from harness.ui.reader import TERMINAL_STATUSES
-
-    new = {"paused_by_owner", "target_unmet", "blocked_external"}
-    assert new <= set(get_args(TicketStatus))
-    assert new <= TERMINAL_STATUSES
-    assert "paused_by_owner" in statuses.RESUMABLE
-    assert not ({"target_unmet", "blocked_external"} & statuses.RESUMABLE)
 
 
 GOOD = """

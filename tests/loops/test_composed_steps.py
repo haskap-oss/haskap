@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 
 from harness.loop import engine as le
@@ -81,42 +80,6 @@ READER = {"id": "s2", "agent": "research", "label": "Notes writer", "mode": "rea
 REVIEW = {"id": "s3", "agent": "evaluator", "label": "Calculator reviewer", "mode": "review",
           "of": "s1", "revisions": 1, "inputs": [{"kind": "candidate", "from": "s1"}],
           "outputs": [{"kind": "review-findings"}]}
-
-
-# J3: two steps pass a real candidate commit and a recorded document; the reviewer sends the
-# first version back once and the revision is a new candidate on top of it; Haskap records each
-# output with its sha256 and the commit and tree it is in.
-def test_steps_hand_a_candidate_and_a_document_on_and_a_review_sends_work_back(tmp_path):
-    repo = lw.make_repo(tmp_path, {"README.md": "base\n"})
-    agents = lw.Standin(
-        repo,
-        builds={"s1": [lw.write({"calc.py": "def add(a, b):\n    return a - b\n"}),
-                       lw.write({"calc.py": "def add(a, b):\n    return a + b\n"})]},
-        calls={"s1": [lw.described(_said("calc.py with add", {"kind": "files", "path": "calc.py"},
-                                         {"kind": "document", "text": "add(a, b) adds."}),
-                                   "calc.py")],
-               "s2": [_said("notes", {"kind": "document", "text": "Call add(2, 3) to get 5."})],
-               "s3": [_review("revise", "add() subtracts; it must add."), _review("accept")]})
-    _out, log = _run(tmp_path, repo, agents, [WRITER, READER, REVIEW])
-    assert lw.lines(log, "loop_outcome")[-1]["kind"] == "completed", \
-        lw.lines(log, "loop_outcome")[-1]["detail"]
-    doc = state.latest(log.dir)
-    # The reader was given the writer's recorded document as data, and its commit.
-    reader = next(r for r in agents.seen if getattr(r, "state", "") == "s2")
-    first = doc["candidates"][0]["commit"]
-    assert "add(a, b) adds." in reader.message and reader.commit == first
-    # The review sent the work back once: a second build, based on the first candidate.
-    builds = [r for r in agents.seen if r.__class__.__name__ == "BuildRequest"]
-    assert len(builds) == 2 and builds[1].base_ref == first
-    assert "add() subtracts; it must add." in builds[1].brief
-    reviews = [r for r in agents.seen if getattr(r, "state", "") == "s3"]
-    assert [r.commit for r in reviews] == [first, doc["candidates"][1]["commit"]]
-    rec = doc["artifacts"]["steps"]["s1"]
-    files = [o for o in rec["outputs"] if o["kind"] == "files"]
-    blob = lw.git(repo, "show", f"{rec['commit']}:calc.py")
-    assert files[0]["sha256"] == hashlib.sha256((blob + "\n").encode()).hexdigest()
-    assert rec["tree"] == lw.git(repo, "rev-parse", f"{rec['commit']}^{{tree}}")
-    assert doc["bounds"]["used"]["step_rounds"] == {"s3": 1}
 
 
 # J3: a step that says it made a CAD model whose candidate holds none is sent back to make it
@@ -462,48 +425,6 @@ def test_the_cad_check_gates_the_builder_and_binds_the_reviewers_viewer(tmp_path
     end = lw.lines(log2, "loop_outcome")[-1]
     assert end["kind"] == "external_blocker" and "no CAD check result" in end["detail"]
     assert ("call", "s2") not in agents2.made
-
-
-# A CAD Reviewer that cannot verify the model ends the run with its own reason, said plainly
-# ("Not verified"), never as a blocker outside the work; the run page's head says the same.
-def test_a_review_that_cannot_verify_ends_with_the_reviewers_reason(tmp_path, monkeypatch):
-    from harness.agents import cad_view_tool
-    from harness.cad import check as cad_check
-    from harness.ui import check_words, reader
-
-    # Stand-in CAD check: passed on the current commit.
-    def passed(engine):
-        commit = engine.doc["artifacts"]["current"]["commit"]
-        engine.facts["cad_check"] = {"passed": True, "state": "passed", "commit": commit}
-        return {"state": "passed", "candidate": {"commit": commit}}
-
-    monkeypatch.setattr(cad_check, "for_engine", passed)
-    monkeypatch.setattr(cad_view_tool, "review_params",
-                        lambda run_dir, candidate, artifacts: {"candidate": candidate})
-    builder = {"id": "s1", "agent": "cad-builder", "label": "Build the model", "mode": "write",
-               "outputs": [{"kind": "cad-source", "path": "cad/model.py"}]}
-    looker = {"id": "s2", "agent": "cad-reviewer", "label": "Review the model in 3D",
-              "mode": "review", "of": "s1", "revisions": 2, "needs": ["vision"],
-              "cad_view": True, "outputs": [{"kind": "review-findings"}]}
-    repo = lw.make_repo(tmp_path, {"README.md": "base\n"})
-    blind = {"verdict": "cannot_verify", "change_requests": [], "findings": [
-        {"severity": "blocking", "claim": "cad_view and measure were not available."}]}
-    agents = lw.Standin(repo, builds={"s1": [lw.write({"cad/model.py": "PARTS = [1]\n"})]},
-                        calls={"s1": [_said("model")], "s2": [blind]},
-                        model="anthropic/claude-sonnet-5")
-    _out, log = _run(tmp_path, repo, agents, [builder, looker])
-    end = lw.lines(log, "loop_outcome")[-1]
-    assert end["kind"] == "external_blocker"
-    assert end["detail"] == ("Not verified: The reviewer could not verify the model: cad_view "
-                             "and measure were not available.")
-    assert "outside" not in end["detail"] and "external blocker" not in end["detail"]
-    rows = lw.lines(log)
-    said = check_words.ending("blocked_external", rows)
-    assert said["label"] == "Not verified" and said["next"].startswith(
-        "The reviewer could not verify the model: cad_view and measure were not available.")
-    assert reader.status_label("blocked_external", rows) == "Not verified"
-    phase = reader.gate_ending("blocked_external", rows, {"phase": "blocked", "label": "x"})
-    assert phase["unverified"] and phase["label"] == "Not verified"
 
 
 # A criterion only the CAD Reviewer's 3D review can show (records:cad_review) is put to the

@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
@@ -266,25 +265,6 @@ def test_a_claude_helper_search_keeps_claude_codes_count_and_anthropics(monkeypa
 
 
 # ------------------------------------------------------------------ the run's pages
-
-# Activity's lines and summary and the research report's web search line say the counts
-# in the same words.
-def test_activity_and_the_research_report_say_it_in_one_line(tmp_path):
-    from harness.specialists.engine import _research_section
-    from harness.ui import search_activity
-
-    rows = [_claude(3), _claude(None), _rec(routes.KIMI_CODE)]
-    (tmp_path / "research.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    lines = search_activity.lines(tmp_path)
-    assert lines[0]["text"].endswith("1 result. Claude ran 3 backend searches for it (reported).")
-    assert lines[1]["text"].endswith(
-        "1 result. Claude did not report how many backend searches it ran (up to 8).")
-    assert lines[2]["text"].endswith("1 result.")
-    said = search_activity.summary(tmp_path)
-    _says(said, "3 searches by Haskap's count", "reported 3 backend searches for 1 of its 2",
-          "1 not reported", "(up to 8 each)")
-    report = _research_section([], tmp_path)
-    assert f"Web search: {said}" in report
 
 
 # docs/research.md says backend searches are not capped and quotes the run line's

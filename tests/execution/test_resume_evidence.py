@@ -334,28 +334,6 @@ def test_one_journal_entry_is_never_two_calls(tmp_path, config):
 
 # ------------------------------------------------------------------ not checked is said, never counted
 
-# A call no rule settles is not_checked with its reason, makes later calls ask_again, and
-# counts as not taken up; with a place record it is taken up by the place rule.
-def test_a_call_none_of_the_rules_settles_is_not_checked_with_its_reason():
-    ids = [{"role": "planner", "round": None, "conversation_id": "p1", "state": "not checked",
-            "why": "how this call's identity is composed is not known here"},
-           {"role": "builder", "round": 1, "conversation_id": "b1", "state": "different call",
-            "at_place": 0}]
-    got = resume_identity.verdicts(ids, [])
-    assert got[0]["verdict"] == "not_checked" and "not known here" in got[0]["by"]
-    # What comes after it is no longer provably the origin's own.
-    assert got[1]["verdict"] == "ask_again" and "planner" in got[1]["by"], got[1]
-    # The run page and the resume's start checks count it as neither taken up
-    # nor settled.
-    from harness.ui import resume_words
-
-    said = resume_words.words({"finished": got})
-    assert said["taken_up"] == 0
-    # Where the run's record makes it the call finished at its place, and
-    # nothing before it differs, the place rule takes it, and says so.
-    got = resume_identity.verdicts([{**ids[0], "at_place": 0}], [])
-    assert got[0]["verdict"] == "take_up" and "not composed here" in got[0]["by"]
-
 
 # ------------------------------------------------------------------ a continuation used once
 

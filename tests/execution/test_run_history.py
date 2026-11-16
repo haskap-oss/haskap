@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from harness.decide import archive, spec_session
-from harness.ui import reader
 from tests.support import audit_fixture
 
 # The repository checkout, and an Anthropic-shaped key for the secret scan.
@@ -106,41 +105,6 @@ def test_a_hand_written_ticket_no_session_claims_copies_nothing(tmp_path):
         tickets_root=tickets, ticket_path=other, run_dir=tmp_path / "r") is None
 
 
-# The transcript is copied into the run, not referenced, so it survives the session's deletion;
-#   a reader during the copy finds no transcript, never an empty one.
-def test_the_transcript_is_copied_into_the_run_not_referenced(tmp_path, monkeypatch):
-    import shutil
-
-    tickets = tmp_path / "tickets"
-    tickets.mkdir()
-    ticket = tickets / "0001-T-1.md"
-    ticket.write_text("# T-1: x")
-    _session(tickets, ticket)
-    run_dir = tmp_path / "runs" / "run-x"
-    real, seen = shutil.copyfile, []
-
-    # Stand-in for shutil.copyfile: creates dst empty, reads the run's transcript as the run page
-    #   would, then copies.
-    def copying(src, dst, **kw):
-        Path(dst).write_text("")            # created, nothing written yet
-        seen.append(reader._read_spec(run_dir))
-        return real(src, dst, **kw)
-    monkeypatch.setattr(shutil, "copyfile", copying)
-
-    out = spec_session.copy_into_run(tickets_root=tickets, ticket_path=ticket,
-                                     run_dir=run_dir)
-    assert seen == [None]
-    assert out == run_dir / spec_session.IN_RUN_NAME
-    assert [p.name for p in run_dir.iterdir()] == [spec_session.IN_RUN_NAME]
-    assert out.exists()
-
-    # The original is untouched, and the copy survives its deletion.
-    spec_session.path_for(tickets, "spec-abc123def456").unlink()
-    convo = reader._read_spec(run_dir)
-    assert convo is not None
-    assert [t.who for t in convo.turns] == ["human", "spec"]
-
-
 # A secret in the copied transcript makes archive_run refuse and write nothing: it scans every
 #   file in the run directory, so the transcript needs no write path of its own.
 def test_the_copied_transcript_is_scanned_and_archived_like_any_artifact(tmp_path):
@@ -156,19 +120,6 @@ def test_the_copied_transcript_is_scanned_and_archived_like_any_artifact(tmp_pat
         "a refused archive still wrote something")
 
 
-# An archived run includes its transcript, readable from the archive.
-def test_an_archived_run_carries_its_transcript(tmp_path):
-    run_dir = _run_dir(tmp_path)
-    _transcript(run_dir, ("human", "fix it"))
-
-    result = archive.archive_run(runs_root=tmp_path / "runs", run_id="run-hist",
-                                 destination_root=tmp_path / "durable",
-                                 secrets={"ANTHROPIC_API_KEY": SECRET})
-    assert spec_session.IN_RUN_NAME in result.files
-    convo = reader._read_spec(result.path)
-    assert convo.turns[0].text == "fix it"
-
-
 # archive_run notes a missing transcript.
 def test_an_absent_transcript_is_reported_not_assumed_benign(tmp_path):
     _run_dir(tmp_path)
@@ -176,59 +127,6 @@ def test_an_absent_transcript_is_reported_not_assumed_benign(tmp_path):
                                  destination_root=tmp_path / "durable",
                                  secrets={"ANTHROPIC_API_KEY": SECRET})
     assert any(spec_session.IN_RUN_NAME in n for n in result.notes), result.notes
-
-
-# An unreadable transcript makes build_view raise UnreadableRun rather than show nothing.
-def test_a_transcript_that_cannot_be_read_raises_rather_than_showing_nothing(
-        tmp_path):
-    run_dir = _run_dir(tmp_path)
-    (run_dir / spec_session.IN_RUN_NAME).write_text("not json at all\n")
-    with pytest.raises(reader.UnreadableRun):
-        reader.build_view(run_dir)
-
-
-# A run with no run_end reports the cost of its spans: run_end carries the ledger summary, and
-#   reading cost only from it would report a killed run as free.
-def test_history_reports_cost_from_spans_not_from_the_end_event(tmp_path):
-    run_dir = _run_dir(tmp_path)
-    (run_dir / "audit.jsonl").unlink()
-    audit_fixture.write(run_dir, audit_fixture.run_start(),
-                        audit_fixture.outcome("escalated_gate"))
-
-    view = reader.build_view(run_dir)
-    assert view.cost_usd == pytest.approx(2.0)
-    assert not view.spend, "the fixture has no run_end; spend should be empty"
-
-
-# The detail view carries the spec conversation, the ticket, the approaches in order and the
-#   tool calls with their hook decisions and reasons.
-def test_the_detail_view_carries_the_run_in_logical_order(tmp_path):
-    from harness.record import events
-    from harness.runtime.pathguard import hook_line
-
-    run_dir = _run_dir(tmp_path)
-    (run_dir / "audit.jsonl").unlink()
-    audit_fixture.write(
-        run_dir, audit_fixture.run_start(),
-        events.Plan(tickets=[{"id": "T-1", "problem": "p"}], ticket_path=""),
-        events.Approaches(ticket_id="T-1", approaches=[
-            {"id": "A1", "summary": "one"}, {"id": "A2", "summary": "two"}],
-            offered=["A1", "A2"]),
-        audit_fixture.outcome("ready_for_pr"))
-    (run_dir / "hooks.jsonl").write_text(
-        json.dumps(hook_line({"tool_name": "terminal"}, "allow", "",
-                             run_id="run-hist")) + "\n"
-        + json.dumps(hook_line({"tool_name": "file_editor"}, "deny",
-                               "outside the worktree", run_id="run-hist")) + "\n")
-    _transcript(run_dir, ("human", "fix it"))
-
-    v = reader.build_view(run_dir)
-    assert v.spec.session_id == "spec-x"
-    assert v.ticket["id"] == "T-1"
-    assert [a["id"] for a in v.approaches] == ["A1", "A2"]
-    assert [t.tool_name for t in v.tool_calls] == ["terminal", "file_editor"]
-    assert v.tool_calls[1].decision == "deny"
-    assert v.tool_calls[1].reason == "outside the worktree"
 
 
 # --------------------------------------------------------------------------
@@ -503,8 +401,6 @@ def test_no_session_means_no_id_rather_than_a_guess(tmp_path):
     (tickets / "sessions").mkdir(parents=True)
     assert spec_session.session_id_for_ticket(tickets, None) == ""
     assert spec_session.session_id_for_ticket(tickets, tickets / "nope.md") == ""
-
-
 
 
 # The probe looks past leading VAR=value assignments to the runner, since the suite runs as

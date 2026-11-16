@@ -14,7 +14,7 @@ import time
 import pytest
 
 from harness.agents import chain
-from harness.subscription import plan_role, policy
+from harness.subscription import plan_role
 from tests.support import chain_world as cw
 from tests.support import limit_world as lw
 from tests.support import provider_standin
@@ -115,71 +115,3 @@ def _earlier_paused_run(tmp_path, *, approved=True, run_usd=40.0, spent=1.37):
     return run_dir, d
 
 
-# A paused run approved for $40 under an earlier build keeps that limit, keeps its paid
-# backup eligible on spending, carries its recorded and unresolved spend into the resumed
-# ledger against the same $40, and the run page shows the limit.
-def test_an_earlier_build_s_paused_run_resumes_with_its_approval_limit_and_ledger(tmp_path):
-    from harness import cli
-    from harness.record import prices
-    from harness.record.budget import Ledger
-    from harness.record.jsonl import read_jsonl
-    from harness.ui import reader
-
-    run_dir, d = _earlier_paused_run(tmp_path)
-    params = d["parameters"]
-    # The approval it was given is the limit it resumes with, untouched.
-    assert params["allowance_approved"] is True
-    assert chain.approved_allowance(params) == 40.0
-    billing = policy.RunBilling.from_definition(d, run_dir)
-    assert billing.allowance_usd == 40.0
-    # Its paid backup is still eligible on spending (nothing re-asks for approval).
-    c = chain.chains_of(params)["builder-a"]
-    checks = chain.evaluate(c, 1, billing=billing, role=c.role, routes={})
-    assert checks["spending"].ok
-    # What it spent (and the call it left unresolved) is carried into the resumed
-    # run's ledger and counts against the same $40.00.
-    prior = cli._spent_by(run_dir, read_jsonl(run_dir / "audit.jsonl"))
-    assert prior["usd"] == pytest.approx(1.37) and prior["unresolved"] == {"c2": 0.21}
-    led = Ledger(run_usd_ceiling=40.0)
-    led.envelope_usd = 40.0
-    led.prices = prices.snapshot_for([GPT])
-    led.carry(prior)
-    assert led.spent() == pytest.approx(1.58)
-    _, _, why, _ = led.reserve_request(call_id="x", request_id="r", input_usd=38.5,
-                                       output_rate=1e-5, requested=1000, minimum=1000, wait=0)
-    assert why, "the carried spend still counts: $38.51 more does not fit in $40.00"
-    _, held, why, _ = led.reserve_request(call_id="x", request_id="r2", input_usd=38.4,
-                                          output_rate=1e-5, requested=1000, minimum=1000, wait=0)
-    assert not why and held == pytest.approx(38.41), "what is left of the same limit does"
-    # The page reads the limit and the recorded API spend from the records.
-    b = reader.billing_view(run_dir)
-    assert b["chain_mode"] and b["paid_api"] is True and b["api_limit_usd"] == 40.0
-
-
-# An earlier build's approval recorded as an amount keeps that amount as the limit; a run
-# that approved nothing has a $0 allowance and no limit to show.
-@pytest.mark.parametrize("approved,limit", [(12.5, 12.5), (False, None)])
-def test_an_earlier_build_s_other_approvals_read_as_they_were_given(tmp_path, approved, limit):
-    from harness.ui import reader
-
-    run_dir, d = _earlier_paused_run(tmp_path, approved=approved)
-    assert chain.approved_allowance(d["parameters"]) == (limit or 0.0)
-    b = reader.billing_view(run_dir)
-    assert b["paid_api"] is True and b["api_limit_usd"] == limit
-
-
-# A run whose chains use only subscriptions shows no paid API and no dollar limit, even
-# though its definition carries a run_usd.
-def test_a_subscription_only_run_has_no_dollar_limit_to_show(tmp_path):
-    from harness.ui import reader
-    from harness.workflow import definition as wf
-
-    run_dir = tmp_path / "runs" / "subonly"
-    run_dir.mkdir(parents=True)
-    # The run_usd a setup always carries is not an approval and not a limit.
-    wf.save(run_dir, definition({"builder-a": agent("lead-builder", entry("claude-code", SONNET),
-                                                    entry("glm-coding", "glm-coding/glm-5.3"))},
-                                allowance=False, run_usd=40.0))
-    (run_dir / "audit.jsonl").write_text(json.dumps({"event": "run_start"}) + "\n")
-    b = reader.billing_view(run_dir)
-    assert b["paid_api"] is False and b["api_limit_usd"] is None

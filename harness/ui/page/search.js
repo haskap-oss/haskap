@@ -70,26 +70,3 @@ function searchCardLine(r){
   return p;
 }
 
-// Adds a run's searches to its Activity list, each placed by its timestamp among the entries already
-//   there, then one summary line (harness.ui.search_activity.summary): Haskap's count, and what a
-//   provider reported running for them.
-// Inputs: list is the Activity <ul>; lines are the run's search_lines; summary the summary text.
-// Returns: nothing. Side effects: inserts list items into list.
-function searchActivityRows(list, lines, summary){
-  for (const x of lines || []) {
-    const li = el('li', 'tl search-row ' + (x.failed ? 'tl-failed' : 'tl-done')); li.dataset.part = 'search-line';
-    li.dataset.ts = x.ts || ''; li.dataset.failed = String(!!x.failed); li.dataset.route = x.route || '';
-    const row = el('div', 'tl-btn'); const what = el('span', 'tl-what');
-    if (x.failed) { const tag = el('span', 'tl-tag warn', x.refused ? 'Refused' : 'Failed'); tag.dataset.state = 'warn'; what.append(tag); }
-    what.append(x.text || '');
-    if (window.HaskapStatus) what.prepend(HaskapStatus.icon(x.failed ? 'warning' : 'completed', x.failed ? 'Failed' : 'Done'));
-    row.append(whenCell({start: x.ts, kind: 'event'}), what, el('span', 'tl-meta', x.via === 'helper' ? 'separate search connection' : ''));
-    li.append(row);
-    const after = x.ts ? [...list.children].find(c => c.dataset.ts && c.dataset.ts > x.ts) : null;
-    if (after) list.insertBefore(li, after); else list.append(li);
-  }
-  if (summary && (lines || []).length) {
-    const li = el('li', 'tl dim search-summary'); li.dataset.part = 'search-summary';
-    li.append(el('span', 'tl-what', 'Web search: ' + summary)); list.append(li);
-  }
-}

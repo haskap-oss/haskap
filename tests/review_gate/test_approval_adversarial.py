@@ -21,18 +21,15 @@ from pathlib import Path
 
 import pytest
 
-from harness.github import publish as pub
-from harness.record import events, reassess, truthful
+from harness.record import events, reassess
 from harness.specialists import replay_agreement
-from harness.ui import process_graph, reader, reassessed_view, run_graph
 from tests.review_gate.test_replay_agreement import (  # noqa: F401
     PAUSE,
     TWO_NOTES,
     racy,
 )
 from tests.support import audit_fixture as af
-from tests.support import signin
-from tests.support.github_world import FULL, git
+from tests.support.github_world import git
 from tests.support.shots import shots_folder
 
 SHOTS = shots_folder("approval-adversarial")
@@ -192,120 +189,6 @@ CASES = {"false_success": _false_success, "missing_assertions": _missing,
          "stale": _stale, "wrong_candidate": _wrong_candidate}
 
 
-# Returns (live view, graph) of `run` as an earlier build showed it, with the
-# re-assessment switched off.
-def _as_recorded(run: Path) -> tuple[dict, dict]:
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(reassess, "not_approvable", lambda _run_dir: "")
-        view = reader._live_view(run, destination=FULL)
-        raw = reader._raw_audit(run)
-        graph = process_graph.apply(run_graph.grid(run, destination=FULL, raw=raw), run, raw)
-    return view, graph
-
-
-# Checks, per case, that the re-assessment changes the browser acceptance finding,
-# the Review data, final checks, eligibility, header and Graph say re-assessed and not
-# approvable beside what was recorded, the publisher refuses with the same reason, and
-# truthful.unbacked accepts these pages but catches the pages as recorded.
-@pytest.mark.parametrize("case", list(CASES))
-def test_every_view_and_the_publisher_agree_it_is_not_approvable(world, case):
-    result, replays, now, why = CASES[case](world["tip"])
-    run = _approvable(world, result, replays)
-
-    # The records, read under the current rules.
-    got = reassess.of_run(run)
-    [changed] = got["gate"]["changed"]
-    assert changed["check"] == "required_check:browser_acceptance"
-    assert changed["outcome"] == now and why in changed["why"], changed
-    assert got["outcome"]["now"] == "not_approvable"
-    assert got["outcome"]["words"].startswith(reassess.LEAD + ": not approvable")
-    assert "(recorded at the time as: waiting for your approval" in got["outcome"]["words"]
-    stale = case in ("stale", "wrong_candidate")
-    if not stale:
-        [c] = got["checks"]
-        assert c["outcome"] == now and c["recorded"]["outcome"] == "passed"
-        assert "(recorded at the time as: passed, “" in c["words"], c["words"]
-
-    # Review: the check as it reads now, with what it said then.
-    view = reader.live_view(run, destination=FULL)
-    [x] = [x for x in view["specialists"] if x["role"] == "browser_acceptance"]
-    if not stale:
-        assert x["outcome"] == now and x["reassessed"]["recorded"]["outcome"] == "passed"
-        assert x["reassessed"]["words"].startswith(reassess.LEAD)
-        # Never "N of N held" beside an assertion that did not hold.
-        count = x["count"]
-        assert count["held"] < count["counted"] or case == "missing_assertions", count
-        assert not count["head"].startswith("passed"), count
-    [cand] = [c for c in view["candidates"] if c.get("gate")]
-    [f] = [f for f in cand["gate"]["findings"] if f["check"] == changed["check"]]
-    assert f["passed"] is False and f["detail"].startswith("Browser acceptance: re-assessed")
-    [ms] = [m for m in view["milestones"] if m["id"] == "checks"]
-    assert ms["state"] == "failed" and why in ms["detail"]
-    # The approval: not offered, and why; the run's header says it.
-    assert view["eligibility"]["state"] == "reassessed", view["eligibility"]
-    assert view["eligibility"]["facts"]["code"].startswith(reassess.LEAD)
-    assert view["phase"]["action"] != "approve" and view["phase"]["label"] == \
-        reader.ELIGIBILITY_LABEL["reassessed"]
-    assert view["reassessed"]["words"] == got["outcome"]["words"]
-
-    # The Graph: the check, the final checks and the approval are marked.
-    graph = run_graph.build(run, destination=FULL)
-    nodes = {n["id"]: n for n in graph["nodes"]}
-    assert nodes["step:gate"]["result"].startswith(reassessed_view.MARK)
-    assert nodes["step:gate"]["state"] == ("failed" if now == "failed" else "warning")
-    assert nodes["step:approve"]["reassessed"] == got["outcome"]["words"]
-    assert nodes["step:approve"]["result"].startswith(reassessed_view.MARK + ": not approvable")
-    assert graph["run"]["label"] == reader.ELIGIBILITY_LABEL["reassessed"]
-    if not stale:
-        [b] = [n for n in graph["nodes"] if n.get("role") == "browser_acceptance"
-               and n.get("kind") == "agent"]
-        assert b["state"] != "completed" and b["reassessed"] and reassessed_view.MARK in b["line"]
-
-    # Approve runs the publisher, which refuses with the same words.
-    with pytest.raises(pub.PublishRefused) as e:
-        pub.candidate_of(run, world["where"])
-    assert e.value.kind == "not_approvable" and why in str(e.value), str(e.value)
-
-    # Every page agrees with the records; the pages as recorded do not.
-    assert not [u for u in truthful.unbacked(run, view=view, graph=graph, destination=FULL)
-                if u.startswith("re-assessed:")]
-    before = reassessed_view.claims(run, *_as_recorded(run))
-    assert any("approval: offered" in u for u in before), before
-    assert any("graph step:gate" in u for u in before), before
-    old_view, old_graph = _as_recorded(run)
-    assert [u for u in truthful.unbacked(run, view=old_view, graph=old_graph, destination=FULL)
-            if u.startswith("re-assessed: ")] == [f"re-assessed: {u}" for u in before]
-    if case == "withdrawn_illegal":
-        # Its row says its result, never "withdrawn".
-        assert x["withdrawn"] == {} and x["assertions"][2]["withdrawal_refused"]["why"]
-
-
-# Checks that a consistent run with a permitted withdrawal is not re-assessed, stays
-# eligible with Approve offered, and the publisher accepts it.
-def test_a_consistent_run_and_a_permitted_withdrawal_stay_approvable(world, tmp_path):
-    tip = world["tip"]
-    gone = {"reason": "it checks a page the task does not name", "round": 1,
-            "by": "browser_acceptance"}
-    result = _result(tip, [_a("A1", True), _a("A2", True),
-                           _a("A3", False, withdrawn=gone, unlinked=True, route="checker")],
-                     answer=_answer({"AC1": ["A1", "A2"]}),
-                     summary="2 of 3 assertions held, and the other 1 were withdrawn.")
-    run = _approvable(world, result, {"replay": ({"A1": True, "A2": True, "A3": False}, True)})
-    got = reassess.of_run(run)
-    assert got == {"checks": [], "gate": None, "outcome": None, "words": ""}
-    view = reader.live_view(run, destination=FULL)
-    [x] = [x for x in view["specialists"] if x["role"] == "browser_acceptance"]
-    assert x["outcome"] == "passed" and "reassessed" not in x
-    assert x["count"]["head"] == "passed, 2 of 2 held" and x["count"]["withdrawn"] == 1
-    assert view["eligibility"]["state"] == "eligible" and view["phase"]["action"] == "approve"
-    assert "reassessed" not in view
-    graph = run_graph.build(run, destination=FULL)
-    assert not [n for n in graph["nodes"] if n.get("reassessed")]
-    c = pub.candidate_of(run, world["where"])
-    assert c.commit == tip and [x["outcome"] for x in c.evidence["checks"]] == ["passed"]
-    assert truthful.unbacked(run, view=view, graph=graph, destination=FULL) == []
-
-
 # ------------------------------------------------------------------ real Chrome
 
 # Saves a screenshot to SHOTS when a shots directory is configured.
@@ -351,61 +234,6 @@ const gate = [...document.querySelectorAll('.g-node')].find(n => /^Final checks/
 card.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 const fact = await until(() => document.querySelector('[data-part="graph-reassessed"]'), 15000);
 return {card: card.textContent, gate: gate ? gate.textContent : '', fact: fact.innerText};"""
-
-
-# Checks in real Chrome that for the model-versus-replay case the Review, Approve and
-# Graph tabs say re-assessed and not approvable with no Approve button, while the
-# consistent control shows Approve and no re-assessment.
-@pytest.mark.browser
-@pytest.mark.parametrize("case", ["model_vs_replay", "control"])
-def test_real_chrome_review_changes_graph_and_the_approval_agree(ui, tmp_path, case):
-    from harness.github import auth
-    from tests.planning.test_specialists import _need_browser
-    from tests.support.browser import Page
-    from tests.support.github_world import TOKEN
-
-    _need_browser()
-    auth.save_token(TOKEN)
-    w = ui["world"]
-    if case == "control":
-        result, replays = _result(w["tip"], [_a("A1", True), _a("A2", True)]), {
-            "replay": ({"A1": True, "A2": True}, True)}
-    else:
-        result, replays, *_ = _model_vs_replay(w["tip"])
-    _approvable(w, result, replays)
-    page = Page(tmp_path / "chrome", 1280, 900)
-    try:
-        signin.open_signed_in(page, ui, "/#run/run-1/review")
-        rv = page.js(REVIEW)
-        _shot(page, f"approve-{case}-review-standin.png")
-        ch = page.js(CHANGES)
-        _shot(page, f"approve-{case}-changes-standin.png")
-        if case == "control":
-            assert ch["approve"] and not rv["note"] and "Re-assessed" not in rv["row"], (rv, ch)
-            return
-        gr = page.js(GRAPH)
-        _shot(page, f"approve-{case}-graph-standin.png")
-        assert page.errors == []
-    finally:
-        page.close()
-    # Review: the header, the check's row and its card say it, beside what was recorded.
-    assert rv["note"].startswith("Re-assessed under current rules") and \
-        "not approvable, because browser acceptance could not complete" in rv["note"].lower(), rv
-    assert "recorded at the time as: waiting for your approval" in rv["note"]
-    assert "Not approvable under current rules" in rv["head"], rv["head"]
-    assert "Re-assessed under current rules (recorded at the time as passed)" in rv["row"], rv
-    assert "2 of 3 held (1 held only in the model’s session)" in rv["row"].replace("'", "’"), rv
-    assert rv["spec"] and rv["replay"] == ["Haskap’s replay without the model: failed, found 2"]
-    assert "re-assessed as not passed (browser acceptance)" in rv["final"], rv["final"]
-    assert "failed" not in rv["final"].split("\n")[0], rv["final"]
-    # The Approve tab: no Approve, and one line saying why under the current rules (the
-    # re-assessment itself is told once, on Review and in the header).
-    assert not rv["approve"] and not ch["approve"], ch
-    assert ch["verdict"].startswith("Not approvable under current rules"), ch
-    assert "under the current rules" in ch["box"] and "Unavailable" in ch["box"], ch
-    # The Graph: the card, the final checks and the details.
-    assert "Re-assessed" in gr["card"] and "Re-assessed" in gr["gate"], gr
-    assert gr["fact"].startswith(reassess.LEAD), gr
 
 
 # ------------------------------------------------------------------ the runtime
@@ -622,44 +450,3 @@ def test_a_pass_taken_up_on_resume_is_read_under_the_current_rules(tmp_path):
     assert "it was recorded as passed (its outcome now: failed)" in took["detail"], took
 
 
-# Checks that a composed plan's final verdict card states the browser check and final
-# checks as re-assessed beside what was recorded.
-def test_a_composed_runs_final_verdict_says_the_re_assessment(tmp_path):
-    from harness.ui import composition
-    from tests.ui.test_loop_handoff_ui import composed_run
-
-    run = composed_run(tmp_path / "runs")
-    rows = [json.loads(x) for x in (run / "audit.jsonl").read_text().splitlines()]
-    for r in rows:
-        if r["event"] == "specialist_checked":
-            r.update(assertions=[_a("A1", True), _a("A2", True)], artifacts=ART,
-                     answer=_answer({"AC1": ["A1", "A2"]}))
-        if r["event"] == "gate":
-            r["findings"] = [{"check": "required_check:browser_acceptance", "passed": True,
-                              "detail": "browser_acceptance: passed"}]
-    (run / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    _replay(run, "replay", {"A1": True, "A2": False}, paced=False)
-    [fin] = [p for p in composition.read(run)["phases"] if p.get("final")]
-    assert ("Browser acceptance: could not complete (re-assessed under current rules; recorded "
-            "at the time as passed)") in fin["verdict"], fin["verdict"]
-    assert fin["verdict_headline"].startswith(
-        "final checks recorded as passed, re-assessed under current rules as not passed "
-        "(browser acceptance)"), fin["verdict_headline"]
-
-
-# Checks that a failed result whose replay also failed what the session passed keeps
-# its outcome but has its words re-assessed, without the "failed the same way" text.
-def test_a_failure_that_also_failed_more_in_the_replay_says_so_without_a_new_outcome(world):
-    tip = world["tip"]
-    result = _result(tip, [_a("A1", False), _a("A2", True)], outcome="failed", blocking=True,
-                     reproduced=True, evidence=[replay_agreement.SAME_WAY],
-                     summary="1 of 2 assertions failed; " + replay_agreement.SAME_WAY + ".")
-    run = _approvable(world, result, {"replay": ({"A1": False, "A2": False}, False)})
-    [c] = reassess.of_run(run)["checks"]
-    assert c["outcome"] == "failed" and not c["outcome_changed"]
-    assert c["words"].startswith(reassess.LEAD + ": still failed: Haskap's replay without the "
-                                 "model failed A2"), c["words"]
-    view = reader.live_view(run, destination=FULL)
-    [x] = [x for x in view["specialists"] if x["role"] == "browser_acceptance"]
-    assert x["reassessed"]["outcome_changed"] is False and x["outcome"] == "failed"
-    assert replay_agreement.SAME_WAY not in " ".join(x["evidence"])

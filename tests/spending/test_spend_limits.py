@@ -236,11 +236,3 @@ def test_a_resumed_run_starts_its_ledger_where_the_origin_left_off(tmp_path, mon
                                 "unresolved": {}, "history": {}}
 
 
-# Checks that the UI offers Resume for exactly the RESUMABLE statuses.
-def test_the_page_offers_resume_on_exactly_the_resumable_outcomes():
-    from harness.record.statuses import RESUMABLE
-    from harness.ui import reader
-
-    offered = {s for s in reader._PHASE_OF_STATUS
-               if reader.phase_of(s, running=False)["action"] == "resume"}
-    assert offered == set(RESUMABLE) - {"awaiting_review"}

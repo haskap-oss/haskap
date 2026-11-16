@@ -12,82 +12,24 @@
 
 from __future__ import annotations
 
-import json
 import threading
-import time
 from pathlib import Path
 
 import pytest
 
 from harness.loop import state as loop_state
-from harness.ui import context_view, execution, reader
 from tests.support import milestone_final_world as fw
 from tests.support import signin
-from tests.support.browser import CHROME, Page
 from tests.support.shots import shots_folder
 
 SHOTS = shots_folder("milestone-due-displays")
 SIZES = {"desktop": (1440, 1000), "phone": (390, 844)}
 
 
-# Returns the live view's candidates of the run folder `d`, with names filled in, keyed
-# by candidate key (e.g. "r1:candidate-a").
-def _cands(d: Path) -> dict[str, dict]:
-    lv = context_view.with_names(reader.live_view(d), d)
-    return {c["key"]: c for c in lv["candidates"]}
-
-
 # ------------------------------------------------------------------ reviews at the final verification
-
-# A milestone candidate without reviews says it is reviewed at the final verification,
-# naming milestone M1; the final build has its two reviews and no such note.
-def test_a_milestone_candidate_is_reviewed_at_the_final_verification_not_missing(tmp_path):
-    c = _cands(fw.milestone_review_run(tmp_path / "runs", "run-f"))
-    m1, final = c["r1:candidate-a"], c["r2:candidate-a"]
-    assert m1["reviews"] == [] and m1["reviews_at"].startswith(
-        "Reviewed at the final verification, not at each milestone"), m1["reviews_at"]
-    assert "milestone M1" in m1["reviews_at"]
-    # The build the final verification judged has its reviews: nothing to excuse.
-    assert len(final["reviews"]) == 2 and final["reviews_at"] == ""
-
-
-# Before the final verification, the milestone candidate says its reviews come at the
-# final verification, which the run has not reached.
-def test_before_the_final_verification_the_milestone_says_reviews_are_still_to_come(tmp_path):
-    c = _cands(fw.milestone_review_run(tmp_path / "runs", "run-p", final=False))
-    assert c["r1:candidate-a"]["reviews_at"].startswith(
-        "Reviews are at the final verification, which this run has not reached")
-
-
-# A run that is not a milestone loop gives no reviews-at note for any candidate.
-def test_a_run_that_is_no_milestone_loop_excuses_no_review(tmp_path):
-    from tests.support import due_world as dw
-
-    d = dw.review_run(tmp_path / "runs", "run-rv")
-    assert all(c["reviews_at"] == "" for c in _cands(d).values())
 
 
 # ------------------------------------------------------------------ why a loop build was not verified
-
-# An older record whose reason is an empty "blocking findings: " shows "not verified by
-# the loop" alone, and the clause appears nowhere in the timeline or execution view.
-def test_an_older_empty_blocking_findings_clause_is_left_out(tmp_path):
-    d = fw.milestone_review_run(tmp_path / "runs", "run-f")
-    rows = execution.loop_rows(d)
-    assert rows["candidate-a-b2"]["why"] == ""
-    said = _cands(d)["r2:candidate-a"]
-    assert said["loop_verdict"] == "not verified by the loop", said["loop_verdict"]
-    lv = reader.live_view(d)
-    words = json.dumps(lv["timeline"]) + json.dumps(lv["execution"])
-    assert "blocking findings:" not in words
-
-
-# A build refused at the final checks says "not verified by the loop:" followed by the
-# gate's reason.
-def test_a_build_refused_at_the_final_checks_says_why(tmp_path):
-    d = fw.milestone_review_run(tmp_path / "runs", "run-n", legacy=False)
-    said = _cands(d)["r2:candidate-a"]["loop_verdict"]
-    assert said == "not verified by the loop: " + fw.GATE_SAID, said
 
 
 # With a stand-in judge, a final verification blocked only by the gate's consensus
@@ -165,48 +107,3 @@ PANEL = """const id = %s;
           W: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth}"""
 
 
-# In Chrome, Review counts the milestone's later tests as not yet due, says when reviews
-# happen, and Activity names why the build was not verified without an empty clause.
-# Desktop 1440x1000; screenshots when HASKAP_TEST_SHOTS is set.
-@pytest.mark.browser
-@pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
-@pytest.mark.parametrize("size", ["desktop"])
-def test_the_review_and_activity_say_it(served, tmp_path, size):
-    w, h = SIZES[size]
-    page = Page(tmp_path / f"chrome-{time.monotonic_ns()}", width=w, height=h)
-    got = {}
-    try:
-        signin.open_signed_in(page, served["base"], "/", session=served["session"])
-        page.js("location.hash = '#run/run-f-legacy/review'; return 1")
-        got["m1"] = page.js(PANEL % json.dumps("cand-r1-candidate-a"))
-        _shot(page, f"final20-review-m1-{size}-standin.png")
-        page.js("[...document.querySelectorAll('[data-part=acceptance-groups]')].find(x => x.offsetParent).scrollIntoView({block: 'center'});"
-                " return 1")
-        _shot(page, f"final20-review-m1-tests-{size}-standin.png")
-        got["final"] = page.js(PANEL % json.dumps("cand-r2-candidate-a"))
-        page.js("location.hash = '#run/run-f-paused/review'; return 1")
-        got["paused"] = page.js(PANEL % json.dumps("cand-r1-candidate-a"))
-        _shot(page, f"final20-review-paused-{size}-standin.png")
-        page.js("location.hash = '#run/run-f-legacy/activity'; return 1")
-        got["activity"] = page.js("""await until(() => [...document.querySelectorAll('[data-part=timeline] li.tl')]
-            .some(li => li.textContent.includes('not verified by the loop')), 20000);
-          const li = [...document.querySelectorAll('[data-part=timeline] li.tl')]
-            .find(li => li.textContent.includes('not verified by the loop'));
-          li.scrollIntoView({block: 'center'});
-          return document.querySelector('[data-part=timeline]').innerText""")
-        _shot(page, f"final20-activity-refused-{size}-standin.png")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    m1 = got["m1"]
-    # Never "10 passed": the six tests a later milestone builds are counted apart.
-    assert m1["others"] == ["10 other test functions, one case each", "10",
-                            "4 passed · 6 not yet due"], m1
-    assert m1["tally"].startswith("10 tests in 10 test functions") and \
-        m1["tally"].endswith(": 4 passed · 6 not yet due."), m1
-    assert "Reviewed at the final verification, not at each milestone" in m1["at"] and not m1["missing"]
-    assert got["final"]["at"] == "" and got["final"]["others"][2] == "10 passed", got["final"]
-    assert "which this run has not reached" in got["paused"]["at"] and not got["paused"]["missing"]
-    assert all(x["scroll"] <= x["W"] for x in got.values() if isinstance(x, dict)), got
-    assert "not verified by the loop" in got["activity"]
-    assert "blocking findings:" not in got["activity"], got["activity"]

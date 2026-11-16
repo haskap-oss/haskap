@@ -30,8 +30,6 @@ import pytest
 
 from harness.record import heartbeat
 from harness.runtime import agent_profiles as ap
-from harness.ui import reader
-from harness.ui import run_troubleshooting as ts
 from tests.support import demo_records as rec
 from tests.support import glm_coding_fixture, standin
 
@@ -146,49 +144,6 @@ def records(tmp_path):
     beat.stop()
 
 
-# Each simulated record reads as running, stopped, resumed and completed; the historical
-# (schema 6) one is unsupported, and the older and damaged ones raise UnreadableRun with
-# their reason.
-def test_each_simulated_record_reads_as_the_state_it_stands_for(records):
-    root, ids = records
-    live = reader.live_view(root / ids["running"])
-    assert live["running"] is True and live["state"] == "running"
-    cut = reader.live_view(root / ids["interrupted"])
-    assert cut["running"] is False and cut["state"] == "stopped"
-    took_over = reader.live_view(root / ids["restarted"])
-    assert took_over["resumed_from"] == ids["interrupted"] and took_over["state"] == "completed"
-    # From an unsupported development version (schema 6): never opened, the record kept.
-    with pytest.raises(reader.UnreadableRun, match="unsupported development version"):
-        reader.live_view(root / ids["historical"])
-    definition = json.loads((root / ids["historical"] / "workflow.json").read_text())
-    assert "agents" not in definition["parameters"], "a definition with the legacy fields only"
-    # The earlier one and the damaged one cannot be opened as runs, and say why.
-    for name, why in (("historical_old", "unsupported development version"), ("damaged", "not JSON")):
-        with pytest.raises(reader.UnreadableRun) as err:
-            reader.live_view(root / ids[name])
-        assert why in str(err.value), name
-
-
-# Every simulated record has a Troubleshooting summary for its own run id, and the
-# damaged one's cut line is counted and named in the summary, not rewritten.
-def test_every_simulated_record_has_a_troubleshooting_summary_bound_to_it(records):
-    root, ids = records
-    for name, run_id in ids.items():
-        report = ts.build_run(root / run_id, source="live", with_events=True)
-        assert report["run_id"] == run_id, name
-        assert report["summary"], name
-    damaged = ts.build_run(root / ids["damaged"], source="live")
-    lines = (root / ids["damaged"] / "audit.jsonl").read_text().splitlines()
-    cut = next(i for i, x in enumerate(lines, start=1) if x.startswith("{this line was cut"))
-    # The cut line is counted as damaged, by its number, and said in the summary, not hidden.
-    assert damaged["records"]["audit"]["damaged_lines"] == [cut], damaged["records"]["audit"]
-    assert any("audit.jsonl" in g and str(cut) in g for g in damaged["summary"]["gaps"]), "said, not hidden"
-    # Nothing was rewritten to make it readable: the cut line is still in the file.
-    assert "{this line was cut and is not json" in (root / ids["damaged"] / "audit.jsonl").read_text()
-    old = ts.build_run(root / ids["historical_old"], source="live")
-    assert old["run_id"] == ids["historical_old"]
-
-
 # The historical record keeps its original date and schema version 6.
 def test_the_historical_run_is_dated_as_it_was(records):
     root, ids = records
@@ -223,28 +178,6 @@ def _events(run_dir: Path, name: str) -> list[dict]:
     return [r for r in rows if r.get("event") == name]
 
 
-# The GLM delegation lane puts a Lead Builder on the GLM Coding Plan with one helper on
-# the plan and one on the Kimi Platform, both done and integrated under the lead, and
-# creates no GLM API lead.
-@pytest.mark.toolchain
-@pytest.mark.slow
-@glm_coding_fixture.needs_claude()
-def test_the_glm_scenario_shows_each_helper_under_its_coding_plan_lead(tmp_path):
-    done = _scenario("glm", tmp_path / "glm", "both")
-    assert done.returncode == 0, done.stdout[-1500:]
-    assert not (tmp_path / "glm" / "glm-api-lead").exists()
-    name = "glm-coding-lead"
-    run_dir = tmp_path / "glm" / name / "runs" / f"run-{name}"
-    view = reader.live_view(run_dir)
-    helpers = view["delegation"]
-    assert {h["route"] for h in helpers} == {"kimi", "glm-coding"}
-    assert {h["billing"] for h in helpers} == {"api", "subscription"}
-    assert all(h["status"] == "done" and h["integrated"] for h in helpers)
-    saved = json.loads((run_dir / "workflow.json").read_text())["parameters"]["agents"]
-    assert saved["builder-a"]["chain"][0]["route"] == "glm-coding"
-    assert {a["parent"] for k, a in saved.items() if k.startswith("builder-a.")} == {"builder-a"}
-
-
 # A GLM Coding Plan call at its limit switches to the saved Kimi backup, which finishes
 # and leaves the run waiting for approval.
 @pytest.mark.toolchain
@@ -261,56 +194,6 @@ def test_a_plan_at_its_limit_moves_to_the_saved_backup_and_finishes_there(tmp_pa
     # The plan's own call, then the backup's: the record says which connection each ran on.
     assert [e["route"] for e in _events(run_dir, "plan_call")] == ["glm-coding"]
     assert [e["route"] for e in _events(run_dir, "call_dispatched")] == ["kimi"]
-
-
-# A chain that runs out pauses the run with a checkpoint on disk; the spending refusal
-# is named only when the allowance blocked the paid backup, and then nothing was sent.
-@pytest.mark.toolchain
-@pytest.mark.slow
-@glm_coding_fixture.needs_claude()
-@pytest.mark.parametrize("kind,spending_failed", [("exhausted", False), ("blocked", True)])
-def test_a_chain_that_runs_out_pauses_the_run_with_its_work_saved(tmp_path, kind, spending_failed):
-    done = _scenario(f"chain-{kind}", tmp_path / kind)
-    assert done.returncode == 0, done.stdout[-1500:]
-    run_dir = tmp_path / kind / "runs" / f"run-demo-chain-{kind}"
-    [out] = _events(run_dir, "chain_exhausted")
-    assert out["action"] == "paused" and [e["route"] for e in out["entries"]] == ["glm-coding", "kimi"]
-    refused = [e for e in out["entries"] if e.get("failed_checks") == ["spending"]]
-    assert bool(refused) is spending_failed, "the allowance's refusal is named only where it happened"
-    if not spending_failed:
-        assert [e["outcome"] for e in out["entries"]] == ["failed", "failed"], "the backup was tried"
-        assert _events(run_dir, "call_dispatched"), "and its call was made"
-    else:
-        assert not _events(run_dir, "call_dispatched"), "nothing was sent to the paid route"
-    assert _events(run_dir, "ticket_outcome")[-1]["status"] == "paused_limit"
-    [cp] = _events(run_dir, "budget_checkpoint")
-    assert (run_dir / cp["path"]).is_file(), "the checkpoint the pause points to is on disk"
-    assert reader.live_view(run_dir)["state"] == "stopped"
-
-
-# In the vision scenario the Task Planner is sent the picture as an image, the run keeps it,
-# and the builder's requests carry no image.
-@pytest.mark.slow
-def test_the_planner_is_sent_the_picture_and_the_builder_gets_text(tmp_path):
-    repo = tmp_path / "repo"
-    (repo / "src").mkdir(parents=True)
-    (repo / "src" / "paginate.py").write_text("def total_pages(items, per_page):\n    return len(items) // per_page\n")
-    (repo / "test_paginate.py").write_text("def test_nothing():\n    pass\n")
-    for args in (("init", "-q", "-b", "main"), ("add", "-A"),
-                 ("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base")):
-        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
-    done = _scenario("vision", tmp_path / "scenario", "--tickets", tmp_path / "tickets", "--runs",
-                     tmp_path / "runs", "--repo", repo)
-    assert done.returncode == 0, done.stdout[-1500:]
-    made = json.loads(done.stdout.strip().splitlines()[-1])
-    task, run = tmp_path / "runs" / made["task_run"], tmp_path / "runs" / made["run"]
-    assert list((run / "attachments").glob("att-*/original")), "the picture is kept with the run"
-    # What each request carried, from the proxy's own record: images only to the planner.
-    planner = [json.loads(x) for x in (task / "requests.jsonl").read_text().splitlines()]
-    built = [json.loads(x) for x in (run / "requests.jsonl").read_text().splitlines()]
-    assert planner and all(r["provider"] == "kimi" and r["images"] for r in planner)
-    assert built and not any(r["images"] for r in built)
-    assert reader.live_view(run)["state"] == "completed"
 
 
 # Without the CAD tools the lane is left out with the product's own repair sentence, and nothing

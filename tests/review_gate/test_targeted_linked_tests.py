@@ -21,13 +21,10 @@ import pytest
 
 from harness.decide import criterion_checks as cc
 from harness.github import publish as pub
-from harness.github import stages
 from harness.record import events
 from harness.runtime.git_ops import commit_all, create_worktree
-from harness.ui import evidence_view
-from tests.review_gate.test_criterion_evidence import _children_config
 from tests.support import audit_fixture as af
-from tests.support.github_world import FULL, TOKEN, approve_body, git, post, viewer_of
+from tests.support.github_world import FULL, git
 
 MODULE = '''\
 import re
@@ -192,166 +189,6 @@ def _candidate(w) -> dict:
                             if p.is_file() and ".git" not in p.parts)}
 
 
-# Returns: the evidence report's rows by id.
-def _rows(w) -> dict:
-    return {c["id"]: c for c in evidence_view.of(w["run_dir"], where=w["where"])["criteria"]}
-
-
-# Checks the recovery of evidence an older record missed: AC1-AC3 read reviewer-supported only with
-# a Run verification offer; one request runs their linked tests on the candidate in the sandboxed
-# child; one record per criterion is appended (linked_tests, the candidate's commit, no model
-# request, the tests named by their covers: markers); the Review and Approve evidence then reads
-# them verified by test, nothing needs acknowledgment and approval needs no acceptance; the
-# candidate and the old completeness record are unchanged.
-def test_run_verification_links_the_tests_that_name_each_criterion(ui, world, tmp_path):
-    _children_config(ui, tmp_path)
-    w, run_dir = world, world["run_dir"]
-    audit_before = (run_dir / "audit.jsonl").read_bytes()
-    before = _candidate(w)
-    ev = evidence_view.of(run_dir, where=w["where"])
-    assert [r["class"] for r in ev["criteria"]] == ["reviewer_supported"] * 3
-    assert {r["class_label"] for r in ev["criteria"]} == {"Reviewer-supported only"}
-    # The offer names the tests it would run (their covers: markers), one source for the page.
-    linked = {"AC1": ["tests/test_wordtools.py::CountWordsCases::test_blank",
-                      "tests/test_wordtools.py::CountWordsCases::test_runs_of_spaces"],
-              "AC2": ["tests/test_wordtools.py::CountLinesCases::test_trailing_newline"],
-              "AC3": ["tests/test_wordtools.py::TopWordsCases::test_ties_alphabetical"]}
-    assert all(r["verification"] == {"available": True, "kind": "linked_tests", "label": "Run verification",
-                                     "tests": linked[r["id"]]} for r in ev["criteria"]), ev["criteria"]
-    acc = ev["acceptance"]
-    assert acc["needs"] == ["AC1", "AC2", "AC3"] and acc["verification"]["available"] == acc["needs"]
-    assert acc["headline"] == "3 criteria need verification"
-    assert acc["line"] == "AC1, AC2, AC3 are not independently verified."
-    assert acc["acknowledgment"] == ("I understand that 3 criteria have not been independently "
-                                     "verified.")
-    assert pub.gated_candidate(run_dir, w["where"]).incomplete == ["AC1", "AC2", "AC3"]
-
-    status, out = post(ui, "/api/run/run-1/criterion-check", {"criteria": ["AC1", "AC2", "AC3"]})
-    assert status == 200 and out["ok"], out
-    assert [r["result"] for r in out["records"]] == ["passed"] * 3, out["records"]
-    assert [c["class"] for c in out["criteria"]] == ["verified"] * 3, out["criteria"]
-    assert out["needs_acknowledgment"] == [] and out["acceptance"]["acknowledgment"] is None
-    recs = cc.recorded(run_dir)
-    assert [r["criterion"] for r in recs] == ["AC1", "AC2", "AC3"]
-    for r in recs:
-        assert r["claims"] == [cc.LINKED] and r["commit"] == w["tip"] and r["model_requests"] == 0
-        assert r["result"] == "passed" and (run_dir / r["junit"]).is_file()
-        assert all(t["link"] == "marker" and t["result"] == "passed" for t in r["tests"])
-    assert [t["test"] for t in recs[0]["tests"]] == [
-        "tests/test_wordtools.py::CountWordsCases::test_blank",
-        "tests/test_wordtools.py::CountWordsCases::test_runs_of_spaces"]
-    rows = _rows(w)
-    for cid in ("AC1", "AC2", "AC3"):
-        assert rows[cid]["class"] == "verified" and rows[cid]["verified_how"] == "test", rows[cid]
-        assert rows[cid]["state"] == "supported_by_execution"
-        assert "names it (covers:)" in rows[cid]["reason"] and rows[cid]["missing"] == ""
-        assert rows[cid]["verification"] is None
-        # The reviewers' accounts are kept, as accounts.
-        assert rows[cid]["reviewers"] == ["security reviewer", "architecture reviewer"]
-    assert "run on request" in next(i["detail"] for i in rows["AC1"]["evidence"]
-                                    if i["kind"] == "test")
-    assert pub.gated_candidate(run_dir, w["where"]).incomplete == []
-    assert _candidate(w) == before
-    assert (run_dir / "audit.jsonl").read_bytes() == audit_before
-    assert not list(run_dir.parent.glob("criterion-check-*"))
-
-
-# Checks the refusals that record nothing: a criterion no test names or shares terms with
-# (no_check), one only a static test links (its pass shows no behaviour), and a mixed request
-# that runs the ones that link and lists the others as refused.
-@pytest.mark.parametrize("world", ["unlinked"], indirect=True)
-def test_nothing_linked_or_only_static_tests_is_refused(ui, world, tmp_path):
-    _children_config(ui, tmp_path)
-    # Offered only where a test that shows behaviour links.
-    offered = {r["id"]: r["verification"] for r in _rows(world).values()}
-    assert offered["AC1"]["kind"] == "linked_tests" and offered["AC4"] is None
-    assert offered["AC5"] is None
-    for cid, words in (("AC4", "no test in the change names AC4"),
-                       ("AC5", "only tests that inspect files or names link to AC5")):
-        status, out = post(ui, "/api/run/run-1/criterion-check", {"criterion": cid})
-        assert status == 200 and out["ok"] is False and out["kind"] == "no_check", out
-        assert words in out["error"], out
-    assert cc.recorded(world["run_dir"]) == []
-    status, out = post(ui, "/api/run/run-1/criterion-check", {"criteria": ["AC1", "AC4"]})
-    assert status == 200 and out["ok"], out
-    assert [r["criterion"] for r in out["records"]] == ["AC1"]
-    assert [r["criterion"] for r in out["refused"]] == ["AC4"]
-    assert [r["criterion"] for r in cc.recorded(world["run_dir"])] == ["AC1"]
-
-
-# Checks that a failing linked test is a failure, never missing evidence: the criterion reads
-# failed, is not offered for acceptance, and every approval of the candidate is refused.
-@pytest.mark.parametrize("world", ["failing"], indirect=True)
-def test_a_failing_linked_test_fails_the_criterion_and_blocks_approval(ui, world, tmp_path):
-    assert WRONG != TESTS
-    _children_config(ui, tmp_path)
-    w = world
-    status, out = post(ui, "/api/run/run-1/criterion-check", {"criteria": ["AC1", "AC2", "AC3"]})
-    assert status == 200 and out["ok"], out
-    assert {r["criterion"]: r["result"] for r in out["records"]} == {
-        "AC1": "passed", "AC2": "failed", "AC3": "passed"}
-    ac2 = _rows(w)["AC2"]
-    assert ac2["class"] == "failed" and ac2["missing"] == "" and ac2["verification"] is None
-    acc = evidence_view.of(w["run_dir"])["acceptance"]
-    assert acc["needs"] == [] and acc["failed"] == 1 and acc["acknowledgment"] is None
-    c = pub.gated_candidate(w["run_dir"], w["where"])
-    assert pub.failed_criteria(c) == ["AC2"]
-    with pytest.raises(pub.PublishRefused) as refused:
-        stages.authorize(w["run_dir"], {**approve_body(ui, "run-1", w["tip"]),
-                                        "accept_incomplete": "AC2"},
-                         where=w["where"], git_base=w["git_base"], viewer=viewer_of(w["fake"]))
-    assert refused.value.kind == "criterion_failed"
-
-
-# Checks that Run verification is refused while an approval is recorded and not finished, and while
-# a publication of the run runs (its publish lock held): nothing runs and nothing is recorded.
-def test_verification_is_refused_while_an_approval_is_open_or_publishing(ui, world, tmp_path):
-    from harness.github.record import hold_lock
-
-    _children_config(ui, tmp_path)
-    w = world
-    with hold_lock("run-1", wait=5.0) as taken:
-        assert taken
-        status, out = post(ui, "/api/run/run-1/criterion-check", {"criterion": "AC1"})
-        assert status == 200 and out["ok"] is False and out["kind"] == "busy", out
-        assert "publication of this run is running" in out["error"]
-        assert evidence_view.of(w["run_dir"])["acceptance"]["verification"]["busy"]
-    stages.authorize(w["run_dir"], {**approve_body(ui, "run-1", w["tip"]),
-                                    "accept_incomplete": "AC1,AC2,AC3"},
-                     where=w["where"], git_base=w["git_base"], viewer=viewer_of(w["fake"]))
-    status, out = post(ui, "/api/run/run-1/criterion-check", {"criteria": ["AC1", "AC2"]})
-    assert status == 200 and out["ok"] is False and out["kind"] == "busy", out
-    assert "approval of this run is recorded" in out["error"]
-    assert cc.recorded(w["run_dir"]) == []
-
-
-# Checks that an approval read before Run verification cannot be authorized: the preview accepted
-# AC1-AC3 as not independently verified; after they are verified, the same request (its words
-# and their digest echoed) is refused and records nothing, the old words with the new decision
-# are refused, and a new preview no longer accepts anything.
-def test_an_approval_read_before_verification_is_refused(ui, world, tmp_path):
-    _children_config(ui, tmp_path)
-    w, state = world, ui["state"]
-    post(ui, "/api/github/connect", {"token": TOKEN})
-    body = {**approve_body(ui, "run-1", w["tip"]), "accept_incomplete": "AC1,AC2,AC3"}
-    _, seen = state.git_preview("run-1", body)
-    assert seen["ok"], seen
-    assert seen["sentence"].endswith("You accept AC1, AC2, AC3 as not independently verified.")
-    assert seen["summary"]["accepts"] == ["AC1", "AC2", "AC3"]
-    status, out = post(ui, "/api/run/run-1/criterion-check", {"criteria": ["AC1", "AC2", "AC3"]})
-    assert status == 200 and out["ok"] and out["needs_acknowledgment"] == [], out
-    echoed = {**body, "sentence": seen["sentence"], "sentence_sha256": seen["sentence_sha256"],
-              "commit_time": seen["commit_time"]}
-    _, again = state.git_authorize("run-1", echoed)
-    assert again["started"] is False and again["kind"] == "approval_mismatch", again
-    _, again = state.git_authorize("run-1", {**echoed, "accept_incomplete": ""})
-    assert again["started"] is False and again["kind"] == "approval_mismatch", again
-    assert [r for r in stages.read_publication("run-1") if r.get("event") == "authorized"] == []
-    _, fresh = state.git_preview("run-1", {**body, "accept_incomplete": ""})
-    assert fresh["ok"] and "You accept" not in fresh["sentence"], fresh
-    assert fresh["summary"]["accepts"] == []
-
-
 # Checks that the overlay never rewrites history: the recorded completeness event is the same
 # before and after, a no_result linked check changes no state, and a later record of the same
 # criterion is the one applied.
@@ -383,28 +220,3 @@ def test_the_overlay_applies_the_latest_linked_record_only(world):
                             .splitlines()) if e["event"] == "completeness") == record
 
 
-# Checks that the Approve tab's draft (the Git plan's) is the current one: a draft recorded
-# before Run verification names AC1-AC3 as reviewer-supported only; after the verification the
-# plan's draft is made again from the records without a model call (no draft is started), and
-# its pull request text no longer says so. A plan read never creates a draft.
-def test_the_plan_reads_the_draft_made_again_after_verification(ui, world, tmp_path):
-    from harness.github import drafts
-    from tests.support.github_world import get
-
-    _children_config(ui, tmp_path)
-    state = ui["state"]
-    assert get(ui, "/api/run/run-1/git")["drafts"] is None
-    assert drafts.peek("run-1", "candidate-a") is None
-    run_dir, facts = state._draft_facts("run-1")
-    before = drafts.get(run_dir, facts, drafter=None)
-    assert "AC1, AC2, AC3 are supported only by a reviewer's account" in before["pr_body"]
-    status, out = post(ui, "/api/run/run-1/criterion-check", {"criteria": ["AC1", "AC2", "AC3"]})
-    assert status == 200 and out["ok"], out
-    spawned = []
-    state.spawn = lambda *a, **kw: spawned.append(a)
-    plan = get(ui, "/api/run/run-1/git")
-    d = plan["drafts"]
-    assert d["status"] == "ready" and d["source"] == before["source"] and spawned == []
-    assert "supported only by a reviewer's account" not in d["pr_body"], d["pr_body"]
-    assert "AC1, AC2, AC3" in d["pr_body"].split("## Verification")[1].split("##")[0]
-    assert d["facts_sha256"] != before["facts_sha256"]

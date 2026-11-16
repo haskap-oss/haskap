@@ -451,32 +451,6 @@ def test_a_fallback_to_another_route_cannot_go_past_the_limit(tmp_path, monkeypa
 
 # ------------------------------------------------------------------ scope expansion
 
-# Checks that a resume reaching a call outside its plan pauses unsent, the pause view
-# says what, why and how many, and ending it refuses a later larger resume.
-def test_a_scope_pause_says_what_why_and_how_many_and_can_be_kept_stopped(
-        tmp_path, monkeypatch):
-    from harness.cli import _request_limit_setup
-    from harness.models import Role
-    from harness.record import checkpoints
-    from harness.ui import scope_view
-
-    w = World(tmp_path, monkeypatch)
-    w.run("run-a", stop_after=2)
-    other = {Role.SYNTHESIZER: "openai/gpt-5.6-luna"}
-    b = w.run("run-b", "run-a", models=other)
-    assert b["paused"] is not None and b["paused"].reason == "outside" and b["sent"] == []
-    v = scope_view.view(w.runs / "run-b", "paused_scope")
-    assert v["work"] == "repeated" and v["role_words"] == "Coordinator"
-    assert v["why_needed"].startswith("The run being resumed finished this call")
-    assert v["extra_requests"] == 41 and v["new_limit"] == v["limit"] + 41
-    assert v["state"] == "" and v["checkpoint_id"]
-    # Keep it stopped: the run ends there; no larger resume is approved after.
-    checkpoints.end(w.runs / "run-b", checkpoint_id=v["checkpoint_id"], key="k")
-    assert scope_view.view(w.runs / "run-b", "paused_scope")["state"] == "ended"
-    args = SimpleNamespace(config=str(CONFIG), request_limit=0, approved_plan="",
-                           approve_larger=True, approved_by="", approve_larger_budget=False)
-    assert "was ended at this pause" in _request_limit_setup(args, w.config, None, None, "run-b")
-
 
 # Checks that one approval covers only the call it paused for; a second call outside the
 # plan pauses again unsent.

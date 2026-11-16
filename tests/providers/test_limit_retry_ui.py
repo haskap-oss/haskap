@@ -30,12 +30,6 @@ import pytest
 
 from harness.providers import accounts
 from harness.runtime import confine, sandbox
-from tests.execution.test_pause_panel_ui import (  # noqa: F401 - fixtures
-    PANEL,
-    open_run,
-    scenarios,
-    served,
-)
 from tests.planning.test_task_planner_plans_ui import (
     composer,
     loaded,
@@ -264,44 +258,3 @@ def test_a_failed_turn_offers_try_again_counts_each_refusal_and_then_says_when_i
     assert plan.recorded_limit()["attempts"] == 3
 
 
-# A run paused at the GLM Coding Plan's limit with no reset time offers Try
-# again (Wait disabled, nothing to wait for); after three refused tries the
-# panel says when Try again returns and offers none.
-@pytest.mark.parametrize("size", SIZES)
-def test_a_paused_run_panel_offers_try_again_for_a_limit_with_no_reset_time(served, tmp_path, size):  # noqa: F811
-    from tests.support import recovery_world as rw
-
-    run = served["runs"]["chain-exhausted"]
-    rw.connections("glm-coding", rw.API_ROUTE)
-    rw.limited("glm-coding", None)
-    page = open_run(served, tmp_path, run.name, size, "limit-none")
-    try:
-        got = page.js(PANEL)
-        got["tryAgain"] = page.js("""const b = document.getElementById('cont-try-again');
-            return b ? {disabled: b.disabled, text: b.innerText,
-                        hint: document.getElementById('cont-try-again-why').innerText} : null""")
-        shot(page, f"limit-pause-panel-try-again-{size}.png", "#continuation")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert got["routes"][0].startswith(
-        "GLM Coding Plan: Unavailable, usage limit, and Z.ai did not say when it resets")
-    assert got["tryAgain"] and got["tryAgain"]["disabled"] is False and got["tryAgain"]["text"] == "Try again"
-    assert "nothing is sent now" in got["tryAgain"]["hint"] and "three refused tries" in got["tryAgain"]["hint"]
-    assert got["wait"]["disabled"] is True, "nothing to wait for: the provider gave no time"
-    assert got["sideways"] <= 0 and got["doc"] <= 0
-    # Three refused tries: the panel says when Try again returns, and offers none.
-    rec = accounts.limit_of("glm-coding")
-    assert rec["can_retry"] is True
-    from harness.subscription import glm_coding
-
-    old = glm_coding.account()["limit"]
-    glm_coding.update_account(limit={**old, "attempts": 3, "last_refused_at": time.time() - 30})
-    page = open_run(served, tmp_path, run.name, size, "limit-cooling")
-    try:
-        text = page.js("return document.getElementById('continuation').innerText")
-        shot(page, f"limit-pause-panel-cooldown-{size}.png", "#continuation")
-        gone = page.js("return !document.getElementById('cont-try-again') || document.getElementById('cont-try-again').disabled")
-    finally:
-        page.close()
-    assert "3 tries in a row were refused" in text and "Try again returns at" in text and gone is True

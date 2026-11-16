@@ -18,9 +18,9 @@ from pathlib import Path
 import pytest
 
 from harness.loop.spec import LoopSpec
-from harness.ui import loop_graph
 from harness.workflow import blueprints, stack, v4
 from harness.workflow import definition as wf
+from harness.workflow import loop_words as loop_graph
 from tests.planning.test_blueprints import (  # noqa: F401 - the fixed team
     CONFIG,
     _definition,

@@ -14,11 +14,9 @@
 from __future__ import annotations
 
 import json
-import os
 import signal
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -205,46 +203,6 @@ def test_a_crashed_run_s_leftovers_are_ended_and_it_reads_orphaned(tmp_path, min
     assert all(p.poll() is None for p in bystanders)
 
 
-# Abrupt crash of the UI with two runs live: both go on; the restarted UI takes both over;
-# a resume beside a live run is refused; Stop ends one run's whole tree (the token-less
-# children in other sessions too) and leaves the other run running.
-def test_runs_outlive_a_crashed_ui_and_stop_from_the_next_one_ends_their_whole_tree(
-        tmp_path, mine, bystanders, request, monkeypatch):
-    ui = _ui(tmp_path, "run-one", "run-two", request=request)
-    one, two = _tree(tmp_path, "run-one", mine), _tree(tmp_path, "run-two", mine)
-    ui.kill()
-    ui.wait()
-    time.sleep(0.5)
-    assert all(_runs(p) for p in (*one.values(), *two.values())), "a run ended with its UI"
-    server, state = _state(tmp_path)
-    monkeypatch.setattr(type(state), "RUN_STOP_GRACE", 5.0)
-    state.control_scan()
-    for key in ("run-one", "run-two"):
-        assert state.control.holds(key)
-        assert len(_events(tmp_path, key, "control_reattached")) == 1
-    # Never a second worker beside a live run.
-    monkeypatch.setattr(type(state), "RESUME_WAIT", 0.3)
-    spawned: list = []
-    monkeypatch.setattr(state, "spawn_run", lambda argv: spawned.append(argv))
-    from harness.ui import reader, working_copy
-
-    monkeypatch.setattr(reader, "find_run", lambda *a, **k: tmp_path / "runs" / "run-two")
-    monkeypatch.setattr(reader, "record_restriction", lambda *a, **k: None)
-    monkeypatch.setattr(reader, "same_limit_refusal", lambda *a, **k: "")
-    monkeypatch.setattr(working_copy, "blocks_resume", lambda *a, **k: None)
-    monkeypatch.setattr(server, "search_args", lambda *a, **k: ([], None))
-    out = state.resume_run("run-two")
-    assert out["started"] is False and out["kind"] == "running" and spawned == [], out
-    assert state.stop_run("run-one")["stopped"] is True
-    _wait(lambda: not any(_runs(p) for p in one.values()), 30, "run-one's whole tree")
-    _wait(lambda: state.control.read("run-one").get("done"), 15, "run-one's record closed")
-    assert (tmp_path / "run-one.tree.signals").read_text() == "TERM\n"
-    assert all(_runs(p) for p in two.values()), "stopping one run touched the other"
-    assert all(p.poll() is None for p in bystanders)
-    assert state.stop_run("run-two")["stopped"] is True
-    _wait(lambda: not any(_runs(p) for p in two.values()), 30, "run-two's whole tree")
-
-
 # The keeper itself killed outright (the run dies with it): what the run left (a token carrier
 # in its session, token-less processes in two other sessions) is found from the record's
 # session and the keeper's member list and ended by the restarted UI; the run reads orphaned.
@@ -273,80 +231,6 @@ def test_a_killed_keeper_s_tree_is_ended_from_its_member_list(tmp_path, mine, by
     assert all(p.poll() is None for p in bystanders)
 
 
-# Stale pids, a reused pid, a member list naming strangers, a missing record, a record with no
-# evidence, a damaged record and a damaged member list: none of them ends anything, and a
-# damaged record is left exactly as it is. A record naming a live process whose token cannot
-# be seen blocks a resume.
-def test_missing_stale_reused_or_damaged_evidence_ends_nothing(tmp_path, mine, bystanders,
-                                                               monkeypatch):
-    server, state = _state(tmp_path)
-    reg = run_control.Registry(state.runs_root)
-    near, far = bystanders
-    boot = run_control.boot_id()
-    gone = subprocess.Popen(["true"])
-    gone.wait()
-    token = run_control.new_token()
-    # Stale: the pid of a process that ended.
-    assert reg.take("run-stale")
-    reg.write("run-stale", {"key": "run-stale", "kind": "run", "token": token, "session": gone.pid,
-                            "process": {"pid": gone.pid, "start": "1", "boot": boot,
-                                        "token": token}})
-    # Reused: a stranger's pid with another start time, its session number recorded as the
-    # run's, and a member list (with the run's token) naming the bystanders by their pids and
-    # true start times: they started before the recorded root, so they are not its.
-    st = run_control.proc_stat(far.pid)
-    assert reg.take("run-reused")
-    reg.write("run-reused", {"key": "run-reused", "kind": "run", "token": token,
-                             "session": far.pid,
-                             "process": {"pid": far.pid, "start": str(int(st["start"]) + 1),
-                                         "boot": boot, "token": token}})
-    (reg.dir / "run-reused.members").write_text(json.dumps({
-        "token": token, "boot": boot, "leads_session": True,
-        "keeper": {"pid": far.pid, "start": str(int(st["start"]) + 1)},
-        "members": {str(p.pid): run_control.proc_stat(p.pid)["start"] for p in bystanders}}))
-    # No evidence at all: no process, no token.
-    assert reg.take("run-bare")
-    reg.write("run-bare", {"key": "run-bare", "kind": "run"})
-    # Damaged.
-    assert reg.take("run-damaged")
-    (reg.dir / "run-damaged.json").write_text('{"key": "run-damaged", "process": {"pid": ')
-    damaged = (reg.dir / "run-damaged.json").read_bytes()
-    reg.release_all()
-    # Missing: a process carrying a token no record names.
-    loose = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"],
-                             env={**os.environ, run_control.TOKEN_ENV: run_control.new_token()},
-                             start_new_session=True)
-    mine.append(run_control.identify(loose.pid))
-    state.control_scan()
-    state.control_scan()
-    for key in ("run-stale", "run-reused", "run-bare"):
-        assert state.control.read(key)["done"] is True, key
-    assert (reg.dir / "run-damaged.json").read_bytes() == damaged
-    assert not state.control.holds("run-damaged")
-    time.sleep(0.3)
-    assert near.poll() is None and far.poll() is None and loose.poll() is None
-    # A live process at the recorded pid and start time whose token cannot be seen: neither
-    # running nor gone, so no resume starts beside it.
-    reg = run_control.Registry(state.runs_root)
-    assert reg.take("run-unseen")
-    reg.write("run-unseen", {"key": "run-unseen", "kind": "run", "token": token,
-                             "process": {**run_control.identify(near.pid).as_dict(),
-                                         "token": run_control.new_token()}})
-    reg.release_all()
-    spawned: list = []
-    monkeypatch.setattr(state, "spawn_run", lambda argv: spawned.append(argv))
-    from harness.ui import reader, working_copy
-
-    monkeypatch.setattr(reader, "find_run", lambda *a, **k: tmp_path / "runs" / "run-unseen")
-    monkeypatch.setattr(reader, "record_restriction", lambda *a, **k: None)
-    monkeypatch.setattr(reader, "same_limit_refusal", lambda *a, **k: "")
-    monkeypatch.setattr(working_copy, "blocks_resume", lambda *a, **k: None)
-    monkeypatch.setattr(server, "search_args", lambda *a, **k: ([], None))
-    out = state.resume_run("run-unseen")
-    assert out["started"] is False and out["kind"] == "unverified" and spawned == [], out
-    assert near.poll() is None
-
-
 # A damaged member list is no evidence: after the keeper is killed, only what the token and
 # the root's own session prove is ended; the token-less processes in other sessions are left
 # (the case that fails closed), and no bystander is touched.
@@ -365,34 +249,6 @@ def test_a_damaged_member_list_fails_closed(tmp_path, mine, bystanders, request)
     _wait(lambda: not _runs(tree["a"]), 10, "the token carrier ended")
     time.sleep(0.5)
     assert _runs(tree["b"]) and _runs(tree["c"]), "ended without evidence"
-    assert all(p.poll() is None for p in bystanders)
-
-
-# Concurrent cancellation: Stop pressed five times at once while scans run, on a run that
-# ignores SIGTERM: one SIGTERM reaches the run, the whole tree is killed at the deadline, the
-# record is closed once with one run_orphaned, and nothing else is signalled.
-def test_concurrent_stops_send_one_sigterm_and_end_the_tree_once(tmp_path, mine, bystanders,
-                                                                 monkeypatch):
-    _server, state = _state(tmp_path)
-    monkeypatch.setattr(type(state), "RUN_STOP_GRACE", 1.5)
-    proc, _tail = state._spawn_controlled("run-cancel",
-                                          _run_argv(tmp_path, "run-cancel", "ignore"), "run")
-    tree = _tree(tmp_path, "run-cancel", mine)
-    outs: list = []
-    threads = [threading.Thread(target=lambda: outs.append(state.stop_run("run-cancel")))
-               for _ in range(5)] + [threading.Thread(target=state.control_scan)
-                                     for _ in range(2)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(30)
-    assert len([o for o in outs if o.get("stopped")]) == 5, outs
-    assert proc.wait(timeout=30) == -signal.SIGKILL
-    _wait(lambda: not any(_runs(p) for p in tree.values()), 15, "the whole tree")
-    _wait(lambda: state.control.read("run-cancel").get("done"), 15, "the record closed")
-    assert (tmp_path / "run-cancel.tree.signals").read_text() == "TERM\n"
-    assert [e["reason"] for e in _events(tmp_path, "run-cancel", "run_orphaned")] \
-        == ["stop_escalated"]
     assert all(p.poll() is None for p in bystanders)
 
 
@@ -421,145 +277,3 @@ def test_a_session_is_gathered_only_when_the_root_led_its_own(mine):
     leader.wait()
 
 
-# An approved resume (the page's approval or the plan-limit scheduler) while the paused run's own
-# process still runs: the scheduler decides nothing for it and tries again at its next scan;
-# the page's resume is refused with a reason and nothing is used, so the same approval starts
-# the resume once the process has ended. No resume ever starts beside the live process.
-def test_an_approved_resume_waits_for_the_run_s_own_process_and_keeps_the_approval(
-        tmp_path, mine, bystanders, monkeypatch):
-    from harness.subscription import continuation
-    from harness.ui import working_copy
-
-    _server, state = _state(tmp_path)
-    monkeypatch.setattr(type(state), "RESUME_WAIT", 0.3)
-    proc, _tail = state._spawn_controlled("run-paused", _run_argv(tmp_path, "run-paused", "wait"),
-                                          "run")
-    tree = _tree(tmp_path, "run-paused", mine)
-    (tmp_path / "runs" / "run-paused" / "checkpoints").mkdir()
-    spawned: list = []
-    decided: list = []
-
-    # Starts nothing: a finished stand-in for the resume's process.
-    def spawn(argv):
-        spawned.append(argv)
-        p = subprocess.Popen(["true"])
-        p.wait()
-        return p, None
-
-    monkeypatch.setattr(state, "spawn_run", spawn)
-    monkeypatch.setattr(working_copy, "blocks_resume", lambda *a, **k: None)
-    monkeypatch.setattr(continuation, "due", lambda *a, **k: (True, ""))
-    monkeypatch.setattr(continuation, "paused_route", lambda *a, **k: "openai")
-    monkeypatch.setattr(continuation, "checkpoint",
-                        lambda *a, **k: {"checkpoint_id": "cp-1", "sha256": "0" * 64})
-    monkeypatch.setattr(continuation.checkpoints, "continue_plan", lambda *a, **k: decided.append(
-        k["key"]) or {"state": "approved", "approval_id": "appr-auto"})
-    state.start_continuations()
-    state.continuations.stop()                       # scanned by hand below
-    state.continuations.account_state = lambda: "connected"
-    assert state.continuations.tick() == [] and decided == [] and spawned == []
-    out = state._resume_with("run-paused", "appr-page")
-    assert out["started"] is False and out["kind"] == "running" and "kept" in out["error"], out
-    assert spawned == [] and ("resume-approved", "appr-page") not in state._requests
-    assert all(_runs(p) for p in tree.values())
-    # The run's process ends (its stop), and its keeper with what it left.
-    run_control.send(run_control.Identity.from_dict(state.control.read("run-paused")["process"]),
-                     signal.SIGTERM)
-    proc.wait(timeout=30)
-    _wait(lambda: not state._original_running("run-paused"), 15, "the run's process gone")
-    assert state.continuations.tick() == ["run-paused"] and decided == ["auto-cp-1"]
-    assert state._resume_with("run-paused", "appr-page")["started"] is True
-    assert len(spawned) == 2
-    assert all(p.poll() is None for p in bystanders)
-
-
-# The plan-limit scheduler scans a paused run whose own process is still ending (as it is just
-# after its pause is recorded): it decides nothing for it and does not wait for it, so another
-# due run in the same scan is resumed at once; the next scan after that process (and its keeper)
-# ended resumes it, never beside it.
-def test_the_scheduler_skips_a_run_still_ending_without_holding_up_the_others(
-        tmp_path, mine, monkeypatch):
-    from harness.subscription import continuation
-    from harness.ui import working_copy
-
-    _server, state = _state(tmp_path)
-    monkeypatch.setattr(type(state), "RESUME_WAIT", 20.0)
-    proc, _tail = state._spawn_controlled("run-ending", _run_argv(tmp_path, "run-ending", "wait"),
-                                          "run")
-    tree = _tree(tmp_path, "run-ending", mine)
-    for key in ("run-ending", "run-other"):
-        (tmp_path / "runs" / key / "checkpoints").mkdir(parents=True)
-    at_spawn: list = []
-    decided: list = []
-
-    # Starts nothing; notes the run's own process's exit code when a resume starts.
-    def spawn(argv):
-        at_spawn.append((argv[-1], proc.poll()))
-        p = subprocess.Popen(["true"])
-        p.wait()
-        return p, None
-
-    monkeypatch.setattr(state, "spawn_run", spawn)
-    monkeypatch.setattr(working_copy, "blocks_resume", lambda *a, **k: None)
-    monkeypatch.setattr(continuation, "due", lambda *a, **k: (True, ""))
-    monkeypatch.setattr(continuation, "paused_route", lambda *a, **k: "openai")
-    monkeypatch.setattr(continuation, "checkpoint",
-                        lambda run_dir, *a, **k: {"checkpoint_id": f"cp-{Path(run_dir).name}",
-                                                  "sha256": "0" * 64})
-    monkeypatch.setattr(continuation.checkpoints, "continue_plan", lambda *a, **k: decided.append(
-        k["key"]) or {"state": "approved", "approval_id": f"appr-{k['key']}"})
-    state.start_continuations()
-    state.continuations.stop()                       # scanned by hand below
-    state.continuations.account_state = lambda: "connected"
-    t0 = time.monotonic()
-    assert state.continuations.tick() == ["run-other"]
-    assert time.monotonic() - t0 < 5, "the scan waited for the run still ending"
-    assert decided == ["auto-cp-run-other"] and at_spawn == [("run-other", None)]
-    run_control.send(run_control.Identity.from_dict(state.control.read("run-ending")["process"]),
-                     signal.SIGTERM)
-    proc.wait(timeout=30)
-    _wait(lambda: not state._original_running("run-ending"), 15, "the run's process gone")
-    assert state.continuations.tick() == ["run-ending"]
-    assert decided == ["auto-cp-run-other", "auto-cp-run-ending"]
-    assert at_spawn[-1] == ("run-ending", 0), "the resume started beside the run's own process"
-    assert not any(_runs(p) for p in tree.values())
-
-
-# A record naming a live process at its pid and start time whose token cannot be seen holds a
-# resume back, unless that process is the run's keeper and the keeper's closed member list
-# (with the record's token, this boot, no members, "ended") says the run and all it left
-# ended. An open list, another keeper's or another token's closed list proves nothing. The
-# process is never signalled.
-def test_an_unverified_process_holds_a_resume_unless_its_keeper_closed_its_list(
-        tmp_path, mine, bystanders):
-    _server, state = _state(tmp_path)
-    near, far = bystanders
-    token = run_control.new_token()
-    reg = run_control.Registry(state.runs_root)
-    assert reg.take("run-closing")
-    reg.write("run-closing", {"key": "run-closing", "kind": "run", "token": token,
-                              "process": {**run_control.identify(near.pid).as_dict(),
-                                          "token": token}})
-    reg.release_all()
-    boot = run_control.boot_id()
-    start = run_control.proc_stat(near.pid)["start"]
-    path = reg.dir / "run-closing.members"
-
-    # Writes the member list: keeper (pid, start), its token, closed or open.
-    def listed(keeper: tuple[int, str], tok: str, closed: bool) -> None:
-        path.write_text(json.dumps({
-            "token": tok, "boot": boot, "leads_session": True,
-            "keeper": {"pid": keeper[0], "start": keeper[1]},
-            "members": {} if closed else {str(near.pid): start},
-            **({"ended": True} if closed else {})}))
-
-    assert state._original_running("run-closing") == "unverified"
-    far_start = run_control.proc_stat(far.pid)["start"]
-    for keeper, tok, closed in (((near.pid, start), token, False),
-                                ((far.pid, far_start), token, True),
-                                ((near.pid, start), run_control.new_token(), True)):
-        listed(keeper, tok, closed)
-        assert state._original_running("run-closing") == "unverified", (keeper, closed)
-    listed((near.pid, start), token, True)
-    assert state._original_running("run-closing") == ""
-    assert near.poll() is None and far.poll() is None

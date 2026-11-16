@@ -184,20 +184,6 @@ def _research_requests(messages: list[dict]) -> list[dict]:
             if "approaches" in (answer_schema(m["body"]).get("properties") or {})]
 
 
-# Returns what the run page says of how the run ended (the reader's decision, label and
-# next step).
-def _decision(run_dir: Path) -> dict:
-    from harness.record import events
-    from harness.ui import reader
-
-    view = reader.RunView(run_id=run_dir.name)
-    reader._fill_decision(view, events.parse_all(AuditLog(run_dir.parent, run_dir.name).entries()))
-    d = view.decision
-    return {"status": d.status, "reason": d.reason, "detail": d.detail, "meaning": d.meaning,
-            "label": reader.STATUS_LABEL.get(d.status, ""),
-            "next": reader._PHASE_OF_STATUS.get(d.status, ("", "", ""))[2]}
-
-
 # Asserts the repaired path: Person review, read-only tools only, the file read, the
 # send-back in the same session, one continued call within its bound, the report
 # written, the view guarded, no spend.
@@ -266,71 +252,6 @@ def test_on_the_claude_subscription_research_reads_the_repository_and_is_repaire
     assert call["provider"] == "claude-code"
     assert set(call["runtime"]["tools_offered"]) == READ_ONLY
     assert call["runtime"]["mcp_servers"] == {"haskap": "connected"}
-
-
-# Checks that a placeholder given again after the send-back ends the run agent_failed
-# with its reason on the page and no report.
-@pytest.mark.toolchain
-@_needs_claude()
-def test_on_the_claude_subscription_a_placeholder_twice_never_ends_report_ready(
-        claude, tmp_path, config):  # noqa: F811 - the routes module's fixture
-    from harness.decide import postrun
-
-    _needs_confined_shell()
-    claude.reply = researcher(_repo(tmp_path), repairs=False)
-    spec, billing = _claude_billing()
-    outcome, error, run_dir, _ = _investigate(tmp_path, config, spec, billing)
-    assert outcome is None and error is not None and error.outcome == "agent_failed"
-    bodies = _research_requests(claude.messages)
-    assert len(bodies) == 2, "sent back once, not again"
-    assert sum(json.dumps(b).count(CHECKED) for b in bodies[-1:]) == 1
-    assert all(offered(b) == READ_ONLY for b in bodies)
-    assert _events(run_dir, "ticket_outcome") == [] and _events(run_dir, "investigation_report") == []
-    assert not (run_dir / "report.md").exists()
-    [failed] = _events(run_dir, "run_failed")
-    assert failed["outcome"] == "agent_failed" and failed["stage"] == "compare"
-    assert len(_events(run_dir, "ledger_finding")) == 2
-    assert len(_events(run_dir, "repair_requested")) == 1
-    [stall] = _events(run_dir, "stall_diagnosed")
-    assert stall["cause"] == "model_output"
-    page = _decision(run_dir)
-    assert page["status"] == "agent_failed" and page["label"] == "An agent could not finish"
-    assert "returned no approaches" in page["detail"]
-    assert "even after Haskap sent it back once" in page["detail"]
-    assert "placeholder call" in page["detail"], "its own note, quoted"
-    audit = [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines()]
-    assert postrun.check_investigation_report(audit) == []
-
-
-# Checks that research made tool-less is not sent back and the failure is recorded as a
-# Haskap tool defect.
-@pytest.mark.toolchain
-@_needs_claude()
-def test_research_left_without_tools_is_recorded_as_haskaps_defect_not_sent_back(
-        claude, tmp_path, config, monkeypatch):  # noqa: F811 - the routes module's fixture
-    from harness import models
-    from harness.agents import roles
-
-    _needs_confined_shell()
-    tool_less = models.TOOL_LESS_ROLES | {models.Role.RND_COMPARE}
-    read_only = models.READ_ONLY_ROLES - {models.Role.RND_COMPARE}
-    for mod in (models, roles):
-        monkeypatch.setattr(mod, "TOOL_LESS_ROLES", tool_less)
-        monkeypatch.setattr(mod, "READ_ONLY_ROLES", read_only)
-    claude.reply = researcher(_repo(tmp_path))
-    spec, billing = _claude_billing()
-    outcome, error, run_dir, _ = _investigate(tmp_path, config, spec, billing)
-    assert outcome is None and error.outcome == "error" and error.cause == "tool_defect"
-    bodies = _research_requests(claude.messages)
-    assert len(bodies) == 1 and CHECKED not in json.dumps(bodies[0]), "never sent back"
-    assert offered(bodies[0]) == {"StructuredOutput"}, "the live boundary, reproduced"
-    assert _events(run_dir, "repair_requested") == []
-    [stall] = _events(run_dir, "stall_diagnosed")
-    assert stall["cause"] == "tool_defect" and "Haskap defect" in stall["signals"][0]
-    [failed] = _events(run_dir, "run_failed")
-    assert failed["outcome"] == "error" and failed["detail"].startswith("Haskap defect:")
-    page = _decision(run_dir)
-    assert page["status"] == "run_failed" and "Haskap defect" in page["detail"]
 
 
 # Checks that a tool-less role given the run's records is offered run_records from
@@ -424,6 +345,64 @@ def test_on_the_glm_coding_plan_research_reads_the_repository_and_is_repaired_on
             assert glm.key.encode() not in f.read_bytes(), f
 
 
+# Checks that a placeholder given again after the send-back ends the run agent_failed
+# with its reason on the page and no report.
+@pytest.mark.toolchain
+@_needs_claude()
+def test_on_the_claude_subscription_a_placeholder_twice_never_ends_report_ready(
+        claude, tmp_path, config):  # noqa: F811 - the routes module's fixture
+    from harness.decide import postrun
+
+    _needs_confined_shell()
+    claude.reply = researcher(_repo(tmp_path), repairs=False)
+    spec, billing = _claude_billing()
+    outcome, error, run_dir, _ = _investigate(tmp_path, config, spec, billing)
+    assert outcome is None and error is not None and error.outcome == "agent_failed"
+    bodies = _research_requests(claude.messages)
+    assert len(bodies) == 2, "sent back once, not again"
+    assert sum(json.dumps(b).count(CHECKED) for b in bodies[-1:]) == 1
+    assert all(offered(b) == READ_ONLY for b in bodies)
+    assert _events(run_dir, "ticket_outcome") == [] and _events(run_dir, "investigation_report") == []
+    assert not (run_dir / "report.md").exists()
+    [failed] = _events(run_dir, "run_failed")
+    assert failed["outcome"] == "agent_failed" and failed["stage"] == "compare"
+    assert len(_events(run_dir, "ledger_finding")) == 2
+    assert len(_events(run_dir, "repair_requested")) == 1
+    [stall] = _events(run_dir, "stall_diagnosed")
+    assert stall["cause"] == "model_output"
+    audit = [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines()]
+    assert postrun.check_investigation_report(audit) == []
+
+
+# Checks that research made tool-less is not sent back and the failure is recorded as a
+# Haskap tool defect.
+@pytest.mark.toolchain
+@_needs_claude()
+def test_research_left_without_tools_is_recorded_as_haskaps_defect_not_sent_back(
+        claude, tmp_path, config, monkeypatch):  # noqa: F811 - the routes module's fixture
+    from harness import models
+    from harness.agents import roles
+
+    _needs_confined_shell()
+    tool_less = models.TOOL_LESS_ROLES | {models.Role.RND_COMPARE}
+    read_only = models.READ_ONLY_ROLES - {models.Role.RND_COMPARE}
+    for mod in (models, roles):
+        monkeypatch.setattr(mod, "TOOL_LESS_ROLES", tool_less)
+        monkeypatch.setattr(mod, "READ_ONLY_ROLES", read_only)
+    claude.reply = researcher(_repo(tmp_path))
+    spec, billing = _claude_billing()
+    outcome, error, run_dir, _ = _investigate(tmp_path, config, spec, billing)
+    assert outcome is None and error.outcome == "error" and error.cause == "tool_defect"
+    bodies = _research_requests(claude.messages)
+    assert len(bodies) == 1 and CHECKED not in json.dumps(bodies[0]), "never sent back"
+    assert offered(bodies[0]) == {"StructuredOutput"}, "the live boundary, reproduced"
+    assert _events(run_dir, "repair_requested") == []
+    [stall] = _events(run_dir, "stall_diagnosed")
+    assert stall["cause"] == "tool_defect" and "Haskap defect" in stall["signals"][0]
+    [failed] = _events(run_dir, "run_failed")
+    assert failed["outcome"] == "error" and failed["detail"].startswith("Haskap defect:")
+
+
 # Checks on the GLM Coding Plan that a placeholder given twice ends agent_failed.
 @pytest.mark.toolchain
 @glm_coding_fixture.needs_claude()
@@ -440,4 +419,3 @@ def test_on_the_glm_coding_plan_a_placeholder_twice_never_ends_report_ready(
     bodies = _research_requests(glm.world.messages)
     assert len(bodies) == 2 and all(offered(b) == READ_ONLY for b in bodies)
     assert _events(run_dir, "ticket_outcome") == []
-    assert _decision(run_dir)["status"] == "agent_failed"

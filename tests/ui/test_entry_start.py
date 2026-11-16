@@ -259,6 +259,8 @@ def test_a_waiting_run_page_and_the_decision(ui, ready):  # noqa: F811
 # resumed.
 def test_pause_resume_and_stop_follow_the_runs_state(ui, ready, monkeypatch):  # noqa: F811
     import os
+    import subprocess
+    import sys
     import time
 
     from harness.host import runs
@@ -266,16 +268,28 @@ def test_pause_resume_and_stop_follow_the_runs_state(ui, ready, monkeypatch):  #
     state, started = ready
     d = _waiting(state.host_runs_root, "host-p1")
     real = runs.describe
+    # Its driver (a stand-in for `harness host` driving host-p1): the run is running.
+    driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
+                               "host-p1"], start_new_session=True)
+    pid = {"now": driver.pid}
     monkeypatch.setattr(runs, "describe", lambda run_dir: {**real(run_dir), "state": "running",
-                                                           "pid": os.getpid()})
-    status, v = call(ui, "GET", "/api/entry-runs/host-p1")
-    assert v["can"] == {"decide": False, "pause": True, "resume": False, "stop": True}
-    status, out = call(ui, "POST", "/api/entry-runs/host-p1/pause", {})
-    assert status == 200 and (d / "pause.json").is_file()
-    assert call(ui, "GET", "/api/entry-runs/host-p1")[1]["can"]["pause"] is False
-    # This test's own process is not `harness host` driving the run: nothing is stopped.
-    status, out = call(ui, "POST", "/api/entry-runs/host-p1/stop", {})
-    assert status == 409 and "could not be identified" in out["error"]
+                                                           "pid": pid["now"]})
+    try:
+        status, v = call(ui, "GET", "/api/entry-runs/host-p1")
+        assert v["can"] == {"decide": False, "pause": True, "resume": False, "stop": True}
+        status, out = call(ui, "POST", "/api/entry-runs/host-p1/pause", {})
+        assert status == 200 and (d / "pause.json").is_file()
+        assert call(ui, "GET", "/api/entry-runs/host-p1")[1]["can"]["pause"] is False
+        # A recorded pid that is not `harness host` driving the run (this test's own process):
+        # not the run's, so the run is not running and nothing can be stopped or signalled.
+        pid["now"] = os.getpid()
+        status, v = call(ui, "GET", "/api/entry-runs/host-p1")
+        assert v["state"] != "running" and not v["can"]["stop"], v
+        status, out = call(ui, "POST", "/api/entry-runs/host-p1/stop", {})
+        assert status == 409, out
+    finally:
+        driver.kill()
+        driver.wait()
     monkeypatch.setattr(runs, "describe", real)
     (d / "host" / "status.json").write_text(json.dumps({"status": "paused", "reason": "budget",
                                                         "detail": "allowance used"}))
@@ -294,6 +308,106 @@ def test_pause_resume_and_stop_follow_the_runs_state(ui, ready, monkeypatch):  #
     assert v["state"] == "stopped" and v["can"]["resume"] and not v["can"]["decide"]
 
 
+# Resume checks the recorded process's identity: a run whose recorded pid was taken by an unrelated
+# process (the run's driver ended; the number was reused) is not held as running, so Resume is
+# offered and starts, and that process is never signalled. While the real driver runs, Resume is
+# held.
+def test_resume_checks_the_recorded_process_is_the_runs_driver(ui, ready, monkeypatch):  # noqa: F811
+    import subprocess
+    import sys
+
+    from harness.host import runs
+
+    state, started = ready
+    d = _waiting(state.host_runs_root, "host-r1")
+    (d / "host" / "status.json").write_text(json.dumps({"status": "paused", "reason": "budget",
+                                                        "detail": "allowance used"}))
+    real = runs.describe
+    unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"],
+                                 start_new_session=True)
+    driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
+                               "host-r1"], start_new_session=True)
+    pid = {"now": driver.pid}
+    monkeypatch.setattr(runs, "describe", lambda run_dir: {**real(run_dir), "state": "running",
+                                                           "pid": pid["now"]})
+    try:
+        # Its driver runs: Resume is held.
+        v = call(ui, "GET", "/api/entry-runs/host-r1")[1]
+        assert v["state"] == "running" and not v["can"]["resume"], v
+        assert call(ui, "POST", "/api/entry-runs/host-r1/resume", {})[0] == 409
+        # The recorded pid is an unrelated process now: the run is paused, as its status says,
+        # Resume starts it, and the unrelated process is not signalled.
+        pid["now"] = unrelated.pid
+        v = call(ui, "GET", "/api/entry-runs/host-r1")[1]
+        assert v["state"] == "paused" and v["can"]["resume"] and not v["can"]["stop"], v
+        status, out = call(ui, "POST", "/api/entry-runs/host-r1/resume", {})
+        assert status == 202, out
+        assert started[-1][started[-1].index("host") + 1] == "resume"
+        assert call(ui, "POST", "/api/entry-runs/host-r1/stop", {})[0] == 409
+        assert unrelated.poll() is None and driver.poll() is None
+    finally:
+        for p in (unrelated, driver):
+            p.kill()
+            p.wait()
+
+
+# Two Stops at once (two windows, or a double press) end the run's tree once: one SIGTERM reaches
+# its driver, the other Stop sends nothing and says it is already stopping.
+def test_two_stops_at_once_send_one_sigterm(ui, ready, monkeypatch, tmp_path):  # noqa: F811
+    import os
+    import subprocess
+    import sys
+    import threading
+
+    from harness.host import runs
+
+    state, _started = ready
+    _waiting(state.host_runs_root, "host-c1")
+    seen = tmp_path / "sigterms"
+    # The driver counts each SIGTERM it gets (a line each) and ends after the grace's kill.
+    code = ("import signal, sys, time\n"
+            f"def on(*_):\n    open({str(seen)!r}, 'a').write('TERM\\n')\n"
+            "signal.signal(signal.SIGTERM, on)\n"
+            f"open({str(seen) + '.ready'!r}, 'w').close()\n"
+            "while True: time.sleep(0.05)\n")
+    driver = subprocess.Popen([sys.executable, "-c", code, "host", "host-c1"],
+                              start_new_session=True)
+    real = runs.describe
+    monkeypatch.setattr(runs, "describe", lambda run_dir: {**real(run_dir), "state": "running",
+                                                           "pid": driver.pid})
+    try:
+        # Its SIGTERM handler is in place before anything presses Stop.
+        deadline = time.monotonic() + 20
+        while not Path(str(seen) + ".ready").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        answers = []
+        go = threading.Barrier(2)
+
+        def press():
+            go.wait()
+            answers.append(call(ui, "POST", "/api/entry-runs/host-c1/stop", {}))
+
+        presses = [threading.Thread(target=press) for _ in range(2)]
+        for t in presses:
+            t.start()
+        for t in presses:
+            t.join(30)
+        codes = sorted(a[0] for a in answers)
+        assert codes == [200, 202], answers
+        assert next(a[1] for a in answers if a[0] == 200)["already_stopping"] is True
+        # A third press while it is still ending sends nothing either.
+        assert call(ui, "POST", "/api/entry-runs/host-c1/stop", {})[0] == 200
+        deadline = time.monotonic() + 30
+        while driver.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert driver.poll() is not None, "the tree did not end"
+        assert seen.read_text().splitlines() == ["TERM"], seen.read_text()
+    finally:
+        if driver.poll() is None:
+            os.killpg(driver.pid, 9)
+            driver.wait()
+
+
 # Each kind of event reads in words; an unknown one is left out.
 def test_event_words():
     assert host_runs.event_words({"event": "host_started", "resumed": True}) == "Resumed."
@@ -304,3 +418,89 @@ def test_event_words():
     assert "branch haskap/x" in host_runs.event_words(
         {"event": "host_applied", "branch": "haskap/x", "repo": "/r"})
     assert host_runs.event_words({"event": "something_else"}) == ""
+
+
+# The process driving a host run: `harness host` by its command line (a stand-in here), in its
+# own session, with a child of its own. Returns: the Popen.
+def _driver(rid: str):
+    import subprocess
+    import sys
+
+    # It ignores SIGTERM, as a hung process does: only the kill after Stop's grace ends it.
+    code = ("import signal, subprocess, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)']); "
+            "time.sleep(600)")
+    return subprocess.Popen([sys.executable, "-c", code, "host", rid], start_new_session=True)
+
+
+# Returns: The pids of the processes in session sid that still run.
+def _in_session(sid: int) -> list[int]:
+    import os
+
+    out = []
+    for p in Path("/proc").iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            if os.getsid(int(p.name)) == sid and (p / "stat").read_text().split()[2] != "Z":
+                out.append(int(p.name))
+        except (OSError, IndexError):
+            continue
+    return out
+
+
+# Stop ends a host run's whole process tree from a window that did not start it: the process is
+# found from the run's own record (its pid) and verified as the one driving that run before any
+# signal (harness.ui.host_runs.stop through harness.runtime.run_control.end_tree); its child
+# ends with it, and a process that ignores SIGTERM is killed once Stop's grace is over. While it
+# is still ending the run is not resumed beside it. A recorded pid that is gone, or is a process
+# not driving this run, stops nothing. (The old run page's loop-run stop from a later window,
+# tests/security/test_run_ownership.py and test_exec_paths.py, went with it, M13 S4.)
+def test_a_window_that_did_not_start_a_host_run_stops_its_whole_tree(ui, ready, monkeypatch):  # noqa: F811
+    import os
+    import subprocess
+    import sys
+
+    from harness.host import runs
+
+    state, _started = ready
+    _waiting(state.host_runs_root, "host-s1")
+    real = runs.describe
+    pid = {"now": 0}
+    monkeypatch.setattr(runs, "describe", lambda run_dir: {**real(run_dir), "state": "running",
+                                                           "pid": pid["now"]})
+    # Missing, gone, or not the run's driver: refused, and nothing is signalled.
+    bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)",
+                                  "host", "host-other"], start_new_session=True)
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    driver = None
+    try:
+        for p in (gone.pid, bystander.pid, os.getpid()):
+            pid["now"] = p
+            status, out = call(ui, "POST", "/api/entry-runs/host-s1/stop", {})
+            assert status == 409, (p, out)
+        assert bystander.poll() is None, "a process driving another run was signalled"
+        driver = _driver("host-s1")
+        deadline = time.monotonic() + 10
+        while len(_in_session(driver.pid)) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert len(_in_session(driver.pid)) == 2
+        pid["now"] = driver.pid
+        status, out = call(ui, "POST", "/api/entry-runs/host-s1/stop", {})
+        assert status == 202 and out["ok"], out
+        time.sleep(1)
+        assert driver.poll() is None, "SIGTERM is ignored: it lives until the grace is over"
+        status, out = call(ui, "POST", "/api/entry-runs/host-s1/resume", {})
+        assert status == 409, ("resumed beside the process still ending", out)
+        deadline = time.monotonic() + 30
+        while _in_session(driver.pid) and time.monotonic() < deadline:
+            driver.poll()
+            time.sleep(0.1)
+        driver.poll()
+        assert _in_session(driver.pid) == [], "the run's process tree outlived its Stop"
+    finally:
+        for p in (bystander, driver):
+            if p is not None and p.poll() is None:
+                os.killpg(p.pid, 9)
+                p.wait()

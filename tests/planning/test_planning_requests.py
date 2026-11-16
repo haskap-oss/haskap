@@ -553,46 +553,6 @@ def _ticketed(tmp_path, monkeypatch, used: int):
     return s, tickets, ticket
 
 
-# A run records its conversation's planning once, apart from its own count and limit; a resume's
-# lineage adds runs but not planning, and the run's page shows planning and run counts apart.
-def test_a_run_records_the_planning_it_came_from_and_counts_only_its_own(tmp_path, monkeypatch):
-    from harness.record import events
-    from harness.record.audit import AuditLog
-    from harness.ui import reader
-
-    s, tickets, ticket = _ticketed(tmp_path, monkeypatch, 9)
-    runs = tmp_path / "runs"
-    first = runs / "run-first"
-    request_limit.configure(limit=30, run_dir=first)
-    rec = planning_requests.associate(first, tickets, ticket)
-    assert rec["session_id"] == s.session_id and rec["requests"] == 9 and rec["limit"] == 50
-    assert rec["ledger"] == f"sessions/requests/{s.session_id}/request_ledger.jsonl"
-    # Written once, however often the run starts its setup again.
-    assert planning_requests.associate(first, tickets, ticket) == rec
-    assert sum(1 for x in (first / request_ledger.FILE).read_text().splitlines()
-               if json.loads(x)["op"] == "planning") == 1
-    g, _ = request_limit.reserve(5)
-    request_limit.settle(g, 5)
-    assert request_limit.used() == 5 and request_limit.left() == 25, (
-        "planning is not in the run's count or limit")
-    assert request_ledger.consumed(first)["requests"] == 5
-    # A resume of it: the lineage adds runs, never the planning.
-    AuditLog(runs, "run-first").record(events.RunStart(
-        objective="T", ticket_path=str(ticket), config=str(CONFIG), resumed_from="",
-        tool_confinement=events.MIN_CONFINEMENT, role_instructions=events.ROLE_INSTRUCTIONS))
-    AuditLog(runs, "run-second").record(events.RunStart(
-        objective="T", ticket_path=str(ticket), config=str(CONFIG), resumed_from="run-first",
-        tool_confinement=events.MIN_CONFINEMENT, role_instructions=events.ROLE_INSTRUCTIONS))
-    request_limit.configure(limit=10, run_dir=runs / "run-second")
-    g, _ = request_limit.reserve(2)
-    request_limit.settle(g, 2)
-    assert request_ledger.lineage_used(runs / "run-second")["requests"] == 7
-    # The run's page: planning N + run M, each as counted.
-    view = reader._request_usage(first)
-    assert (view["planning"]["requests"], view["run"], view["limit"]) == (9, 5, 30)
-    assert planning_requests.of_run(runs / "run-second")["requests"] == 9
-
-
 # The setup of `harness run --ticket` writes the run's own limit first, then one planning line from
 # the conversation that wrote the ticket; a resume does not record it again.
 def test_the_cli_records_the_planning_after_the_run_s_limit(tmp_path, monkeypatch):

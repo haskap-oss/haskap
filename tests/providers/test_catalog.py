@@ -481,22 +481,3 @@ def test_the_published_catalogue_is_the_library_as_it_is():
     assert r.returncode == 0, "docs/catalogue.md is out of date: run scripts/catalogue.py"
 
 
-# One name per agent: the agent profiles, the run's activity names, the usage
-# rows and the troubleshooting report all use the catalogue profile's display
-# name.
-def test_an_agent_is_called_by_its_catalogue_name_everywhere():
-    from harness.runtime import agent_profiles as ap
-    from harness.subscription import policy
-    from harness.ui import reader, troubleshooting
-
-    cat = catalog.load()
-    for p in ap.PROFILES:
-        if p.id in cat.profiles:
-            assert p.name == cat.profiles[p.id].name, p.id
-    for pid, prof in cat.profiles.items():
-        if pid in ap.BY_ID and prof.role in reader.ROLE_NAME and ap.BY_ID[pid].role == prof.role \
-                and not ap.BY_ID[pid].lead:
-            assert reader.profile_name_table().get(pid, reader.ROLE_NAME[prof.role]) == prof.name, pid
-    te = cat.profiles["test-engineer"].name
-    assert policy.ROLE_WORDS["test_engineer"] == te
-    assert troubleshooting.SLOT_NAMES["test-engineer"] == te

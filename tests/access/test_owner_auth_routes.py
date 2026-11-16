@@ -60,6 +60,12 @@ def routes() -> list[str]:
                    "/api/subscriptions/x", "/api/agent-profiles/x"):
         out |= {prefix + s for s in ("/report", "/artifact", "/patch", "/stop", "/key",
                                      "/test", "/events", "/stream", "/download")}
+    # A run's Results, answered for the host run page by harness.ui.entries_routes, and the
+    # host run routes (harness.ui.host_runs): behind the same session.
+    out |= {"/api/run/x/results", "/api/run/x/result", "/api/run/x/result-slides",
+            "/api/run/x/result-frame", "/api/entry-runs", "/api/entry-runs/x",
+            "/api/entry-runs/x/publish", "/api/entry-runs/x/stop", "/api/catalog",
+            "/api/catalog/x/start"}
     return sorted(out)
 
 
@@ -81,7 +87,7 @@ def _refused(w, path, *, method, session="", base="", headers=None):
 # more than 80 paths.
 def test_the_route_list_is_read_from_the_server():
     found = routes()
-    for expected in ("/api/meta", "/api/library", "/api/runs", "/api/access", "/api/providers",
+    for expected in ("/api/meta", "/api/library", "/api/sessions", "/api/access", "/api/providers",
                      "/api/attachments", "/api/agent-profiles/x", "/api/github/connect"):
         assert expected in found, expected
     assert len(found) > 80

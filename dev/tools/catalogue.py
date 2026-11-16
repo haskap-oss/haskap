@@ -86,7 +86,7 @@ def render() -> str:
     kinds = {"build": "change", "investigate": "report", "loop": "loop"}
     lines += [f"- **{g['label']}** ({' or '.join(kinds[w] for w in g['workflows'])}): {g['does']}"
               for g in bp.GATES.values()]
-    from harness.ui import loop_graph
+    from harness.workflow import loop_words as loop_graph
 
     lines += ["", "### Loop workflows", "",
               ("A loop workflow is a state machine Haskap runs from its records "

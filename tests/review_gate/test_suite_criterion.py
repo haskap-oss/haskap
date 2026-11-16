@@ -59,29 +59,6 @@ def test_the_suite_run_shows_a_criterion_that_names_the_suite(tmp_path, checks):
             in e["detail"]), e["detail"]
 
 
-# Checks that the reason a suite criterion is shown met says exactly what links it: what its
-# words name (or that the task states it) and the suite command Haskap ran, which exited 0;
-# never "a test that names it"; and that no evidence line on the page says its result twice.
-@pytest.mark.parametrize("checks", [(), (CriterionCheck(id="AC1", verify_by="tests", scope="suite"),)])
-def test_a_suite_criterions_reason_says_what_links_it(tmp_path, checks):
-    from harness.ui import completeness_view, evidence_view
-
-    c = _report(tmp_path, PASSED, checks=checks)
-    view = evidence_view.criterion(c, {"criteria": [c]})
-    linked = ("The task states it is the test suite" if checks else
-              "It names the test suite (\u201cpasses pytest -q\u201d)")
-    assert view["state"] == "supported_by_execution", view
-    assert view["reason"].startswith(
-        f"{linked}, and the suite command Haskap ran on the candidate (`python -m pytest -q`) "
-        "exited 0 in the run's checks;"), view["reason"]
-    assert "a test that names it" not in view["reason"].lower()
-    # As the Review tab's criterion Details write them (page/trust.js): the record's lines,
-    # then "From <source>: <detail> (<result>)".
-    lines = [*(x for e in c["evidence"] for x in completeness_view._evidence_lines(e)),
-             *(f"From {e['source']}: {e['detail']} ({e['result']})" for e in view["evidence"])]
-    assert lines and all(x.count("passed") == 1 for x in lines), lines
-
-
 # Checks that scope "suite" links a criterion whose words do not name the suite, and
 # that the same words without that scope stay uncovered with no evidence.
 def test_the_stated_suite_target_links_a_criterion_whatever_its_words(tmp_path):

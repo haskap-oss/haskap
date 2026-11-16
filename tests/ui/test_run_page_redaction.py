@@ -27,7 +27,6 @@ from harness import providers
 from harness.providers import accounts, availability
 from harness.record import events
 from harness.runtime import agent_profiles as ap
-from harness.ui import reader
 from harness.workflow import resolve
 from tests.support import audit_fixture as af
 from tests.support import signin
@@ -117,66 +116,7 @@ def _get(ui, path: str):
         return r.read().decode()
 
 
-# The run page and live view leave out every planted secret, change only strings that
-# held one (now marked redacted), and keep the alerts, the timeline and the auth failure
-# kind.
-def test_the_run_page_data_is_cleaned_of_secrets_and_nothing_else_changes(ui):
-    session = ui["session"]
-    run_dir = _plant(Path(ui["state"].runs_root), session)
-    planted = _secrets(session)
-    # The records do carry them: what the reader makes of them, uncleaned, leaks.
-    raw_live = json.loads(json.dumps(reader.live_view(run_dir), default=str))
-    source, _dir = reader.find_run(ui["state"].roots, RUN)
-    raw_view = json.loads(json.dumps(reader.build_view(run_dir, source=source).to_json(), default=str))
-    assert sum(s in json.dumps(raw_live) for s in planted) >= 3 and sum(s in json.dumps(raw_view) for s in planted) >= 2
-
-    for path, raw in ((f"/api/run/{RUN}/live", raw_live), (f"/api/run/{RUN}", raw_view)):
-        text = _get(ui, path)
-        for secret in planted:
-            assert secret not in text, (path, secret[:18])
-        cleaned = json.loads(text)
-        changed = _changed(raw, cleaned)
-        # Only strings that held something planted changed; every number, id,
-        # key and list length is exactly what the reader produced.
-        assert changed, path
-        for where, (before, after) in changed.items():
-            assert isinstance(before, str) and any(s in before for s in planted), (path, where, before)
-            assert "redacted" in after, (path, where, after)
-        # The run keeps its own id.
-        assert cleaned.get("run_id") == RUN, (path, cleaned.get("run_id"))
-
-    live = json.loads(_get(ui, f"/api/run/{RUN}/live"))
-    assert len(live["alerts"]) == len(raw_live["alerts"]) and len(live["timeline"]) == len(raw_live["timeline"])
-    # The failure is still named as the kind it was (auth), while the key is nowhere
-    # on the page; the exception text stays in the records.
-    kinds = [e["failure"]["kind"] for e in live["timeline"] if isinstance(e.get("failure"), dict)]
-    assert "auth" in kinds, live["timeline"]
-
-
-# The run list row keeps its objective without the planted key, and the run's graph
-# carries no planted secret.
-def test_the_run_list_and_graph_are_cleaned_too(ui):
-    session = ui["session"]
-    _plant(Path(ui["state"].runs_root), session)
-    rows = json.loads(_get(ui, "/api/runs"))["runs"]
-    row = next(r for r in rows if r["run_id"] == RUN)
-    assert KIMI not in json.dumps(row) and "fix totals" in row["objective"]
-    assert all(s not in _get(ui, f"/api/run/{RUN}/graph") for s in _secrets(session))
-
-
-# The report, troubleshooting, records, live view and run page all carry none of the
-# planted secrets.
-def test_the_report_and_the_run_page_agree_that_nothing_is_left(ui):
-    session = ui["session"]
-    _plant(Path(ui["state"].runs_root), session)
-    for path in (f"/api/run/{RUN}/report", f"/api/run/{RUN}/troubleshooting", f"/api/run/{RUN}/records",
-                 f"/api/run/{RUN}/live", f"/api/run/{RUN}"):
-        text = _get(ui, path)
-        assert not [s[:18] for s in _secrets(session) if s in text], path
-
-
-# `harness audit` prints the raw records and says on stderr they are not redacted;
-# `--summary` prints clean JSON without that warning.
+# `harness audit` prints the raw records and says on stderr they are not redacted.
 def test_raw_audit_stays_raw_and_says_so_and_summary_is_clean(tmp_path, monkeypatch, capsys):
     from harness import cli
 
@@ -186,12 +126,7 @@ def test_raw_audit_stays_raw_and_says_so_and_summary_is_clean(tmp_path, monkeypa
     assert cli.main(["audit", RUN]) == 0
     raw = capsys.readouterr()
     assert KIMI in raw.out, "the evidence is printed as written"
-    assert "raw records, not redacted" in raw.err and "--summary" in raw.err
-    assert cli.main(["audit", RUN, "--summary"]) == 0
-    summary = capsys.readouterr()
-    assert KIMI not in summary.out and ANT not in summary.out and OAI not in summary.out
-    assert "not redacted" not in summary.err
-    json.loads(summary.out)
+    assert "raw records, not redacted" in raw.err
 
 
 # --------------------------------------------------- what can read images

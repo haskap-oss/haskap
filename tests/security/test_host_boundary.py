@@ -287,11 +287,15 @@ def _get(url):
         return exc.code, json.loads(exc.read())
 
 
-# Boundary: planted run artifacts. A symlinked, FIFO or undecodable audit log,
-# and a symlinked run folder, are refused (404 or 422) or skipped; the runs
-# list still answers and the secret behind the link never appears.
+# Boundary: planted run artifacts. A symlinked, FIFO or undecodable audit log, and a symlinked
+# run folder, are refused or skipped wherever the page still reads run folders (the
+# conversations, a run's Results): every list still answers, a run's results are refused or
+# empty, and the secret behind the link never appears. (The old run page's list and live view
+# went with it, M13 S4.)
 def test_planted_artifacts_are_refused_and_the_list_still_answers(tmp_path):
     import os
+
+    from harness.record import run_dirs
 
     runs = tmp_path / "runs"
     af.write(runs / "run-good", af.run_start(), af.outcome("awaiting_approval"), af.run_end())
@@ -304,17 +308,18 @@ def test_planted_artifacts_are_refused_and_the_list_still_answers(tmp_path):
     (runs / "run-bytes").mkdir()
     (runs / "run-bytes" / "audit.jsonl").write_bytes(b"\xff\xfe[1]\n{}\n")
     (runs / "run-dirlink").symlink_to(runs / "run-good", target_is_directory=True)
+    assert "run-dirlink" not in {d.name for _s, d in run_dirs.run_dirs([("live", runs)])}
     srv, base = _list_server(tmp_path)
     try:
-        status, body = _get(base + "/api/runs")
-        assert status == 200
-        ids = {r["run_id"] for r in body["runs"]}
-        assert "run-good" in ids and "run-dirlink" not in ids
-        assert "ghp_SECRET" not in json.dumps(body)
-        for run in ("run-link", "run-fifo", "run-bytes"):
-            status, body = _get(base + f"/api/run/{run}/live")
-            assert status in (404, 422), (run, status)
+        for path in ("/api/sessions", "/api/conversations", "/api/trash"):
+            status, body = _get(base + path)
+            assert status == 200, (path, status)
             assert "ghp_SECRET" not in json.dumps(body)
+        for run in ("run-link", "run-fifo", "run-bytes", "run-dirlink"):
+            status, body = _get(base + f"/api/run/{run}/results")
+            assert status in (200, 404, 422), (run, status)
+            assert "ghp_SECRET" not in json.dumps(body)
+            assert not (body.get("results") if isinstance(body, dict) else None), (run, body)
     finally:
         srv.shutdown()
         srv.server_close()

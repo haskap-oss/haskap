@@ -523,32 +523,6 @@ def _write_glm_run(runs_root: Path, run_id: str) -> Path:
     return run_dir
 
 
-# A run recorded by an earlier version with only its billing policy (no agents' chains)
-# opens with no billing view made up from that policy, in the live view or the page.
-@pytest.mark.parametrize(("write", "size"), [(_write_kimi_run, "desktop"), (_write_glm_run, "desktop")])
-def test_an_earlier_builds_policy_billing_is_not_read_as_this_builds(glm, tmp_path, write, size):
-    from tests.support.browser import Page
-
-    run_id = "run-" + write.__name__.split("_")[2] + "-history"
-    write(glm["tmp"] / "runs", run_id)
-    view = _call(glm, "GET", f"/api/run/{run_id}/live")[1]
-    assert view.get("billing") is None, view.get("billing")
-    w, h = SIZES[size]
-    page = Page(tmp_path / "chrome", width=w, height=h)
-    try:
-        signin.open_signed_in(page, glm, f"/#run/{run_id}")
-        page.js("await until(() => document.querySelector('[data-part=run-summary]')"
-                " && document.querySelector('[role=tab][aria-selected=true]'), 30000);"
-                " await new Promise(r => setTimeout(r, 300)); return 1")
-        billing = page.js("return !!document.getElementById('billing-details')"
-                          " || !!document.querySelector('[data-part=run-billing]')")
-        _shot(page, f"glm-historical-{run_id}-{size}.png", target="thread")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert not billing
-
-
 # ------------------------------------------------------- team and task setup
 
 # Returns a new spec session in the ready state with a fixed objective.

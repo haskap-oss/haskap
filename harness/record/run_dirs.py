@@ -51,10 +51,6 @@ def find_run(roots: Sequence[tuple[str, Path]], run_id: str) -> tuple[str, Path]
     return None
 
 
-# The actions that continue a run (a resume, with more budget or requests).
-RESUMES = frozenset({"resume", "approve_budget", "continue_limit"})
-
-
 # Returns: Whether the run in run_dir may still be going, read from its records alone: False
 #   once its audit log records its end (run_end) or a Haskap window recorded its process gone
 #   (run_orphaned), or its heartbeat ended or went silent (operations.liveness says LOST); True

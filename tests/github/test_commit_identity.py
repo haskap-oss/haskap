@@ -24,12 +24,8 @@ from tests.support.github_world import (
     TOKEN,
     _authorize,
     _execute,
-    approve_body,
-    get,
     git,
-    git_cmd,
     make_world,
-    post,
     viewer_of,
 )
 
@@ -238,24 +234,6 @@ def test_a_restarted_publication_reuses_the_commit_and_its_author(world):
     assert git(w["bare"], "rev-list", "--count", f"{w['base_sha']}..{head}") == "1"
 
 
-# No account, or an account with neither a public email nor an id: nothing that makes a commit is
-# authorized (kind no_identity, with the fix: connect GitHub), and nothing is recorded. Through
-# the UI without GitHub connected, the preview answers the same refusal.
-def test_no_identity_is_refused_with_the_fix(world, ui):
-    w = world
-    for viewer in (None, Viewer(login="ghost", name="", scopes=None, id=0)):
-        with pytest.raises(pub.PublishRefused) as refused:
-            _auth(w, "prepare_commit", viewer=viewer, head_branch="")
-        assert refused.value.kind == "no_identity"
-        assert "connect GitHub" in refused.value.recovery
-    assert read_publication(w["run_dir"].name) == []
-
-    _s, pv = post(ui, "/api/run/run-1/git/preview",
-                  approve_body(ui, "run-1", ui["world"]["tip"], op="prepare_commit"))
-    assert pv["ok"] is False and pv["problems"][0]["kind"] == "no_identity", pv
-    assert "no GitHub account is connected" in pv["problems"][0]["error"]
-
-
 # Another account between approval and execution: the publication is refused as changed before
 # anything is pushed (and the next step is a new approval); an approval naming an author that
 # is not the connected account's is refused; a commit prepared as one account is not pushed as
@@ -407,43 +385,6 @@ def test_the_persons_edits_are_what_is_published(world):
     c = _by(w["bare"], pr["head"]["sha"], NOREPLY)
     assert c["message"] == mine["commit_message"]
     assert {k: drafts.peek("run-1", cid)[k] for k in mine} == mine
-
-
-# The Approve tab names the commit author before approval (Technical details), with where the email
-# is from, on a desktop and a phone; after Commit and push, the published facts show the author the commit
-# holds and that GitHub confirmed it.
-@pytest.mark.browser
-@pytest.mark.parametrize("size", ["desktop", "phone"])
-def test_the_approve_tab_shows_the_commit_author(ui, tmp_path, size):
-    from tests.support.browser import CHROME
-    from tests.ui.test_request_changes_ui import _open, _shot
-
-    if CHROME is None:
-        pytest.skip("no headless Chrome here")
-    page = _open(ui, tmp_path, size)
-    try:
-        # In Final approval's Technical details, opened.
-        line = page.js("""await until(() => document.querySelector('[data-part=approve-decision] [data-part=approve-identity]'), 30000);
-          document.querySelector('[data-part=approve-decision] [data-part=technical-details]').open = true;
-          return document.querySelector('[data-part=approve-identity]').textContent""")
-        assert line == NOREPLY + " (GitHub noreply address)", line
-        _shot(page, "commit-author", size, "[data-part=approve-identity]")
-    finally:
-        page.quit()
-    plan = get(ui, "/api/run/run-1/git")
-    body = approve_body(ui, "run-1", ui["world"]["tip"], op="push_branch",
-                        head_branch=plan["suggested_branch"])
-    answer, code = git_cmd(ui, "run-1", body)
-    assert code == 0, answer
-    page = _open(ui, tmp_path / "after", size, ready="""await until(() =>
-        document.querySelector('[data-part=pub-author]'), 30000); return 1""")
-    try:
-        said = page.js("return document.querySelector('[data-part=pub-author] .v').innerText")
-        assert said.startswith(NOREPLY + " (GitHub noreply address)"), said
-        assert "confirmed by GitHub as @octo" in said, said
-        _shot(page, "published-author", size, "[data-part=pub-author]")
-    finally:
-        page.quit()
 
 
 # --------------------------------------------------------------------------

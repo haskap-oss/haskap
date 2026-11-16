@@ -18,20 +18,12 @@
 
 from __future__ import annotations
 
-import hashlib
-
 import pytest
 
 from harness.providers import accounts
-from harness.runtime import agent_profiles as ap
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.planning.test_team_tree_ui import (
-    CONNECTIONS,
-    _api,
     _connect,
-    _open,
-    _save_profiles,
-    _task,
     world,  # noqa: F401 - the fixture
 )
 from tests.support import signin
@@ -220,68 +212,3 @@ def test_the_switch_works_from_the_keyboard_alone(world, tmp_path):  # noqa: F81
 
 # ------------------------------------------------------------------ the setup page
 
-# With the GLM Coding Plan off, the team marks the Kimi Platform backup as in
-# use with the primary listed first as Unavailable, and the turned-off
-# connection is said once above the team; with Kimi Platform off too, the agent
-# says it cannot start, links to turn GLM back on (opening the focused switch
-# from the keyboard) and to its Agent profiles, and saved profiles are never
-# rewritten.
-@pytest.mark.usefixtures("web_search_on")
-@pytest.mark.parametrize("size", ["desktop", "phone"])
-def test_the_team_says_which_backup_is_used_while_a_connection_is_off(world, tmp_path, size):  # noqa: F811
-    _connect(world, *CONNECTIONS)
-    _save_profiles(world)
-    saved = hashlib.sha256(ap._path().read_bytes()).hexdigest()
-    sid = _task(world)
-    assert _api(world, "POST", "/api/providers/glm-coding/switch", {"on": False})[0] == 200
-    page = _open(world, tmp_path, size, sid)
-    try:
-        note = page.js("""const n = document.querySelector('[data-part=agent-chain] [data-part=in-use-tag]');
-            const card = n && n.closest('[data-part=agent-card]'), agent = n && n.closest('li[data-agent]').dataset.agent;
-            return n ? {used: n.closest('dd').innerText, card: agent,
-                        at: [...card.querySelectorAll('[data-part=agent-chain] dd')].findIndex(d => d.contains(n)),
-                        text: card.innerText, spend: card.querySelectorAll('#effective-' + agent + ' #effective-spend-' + agent).length,
-                        route: card.querySelector('[data-part=agent-chain]').innerText,
-                        conn: (document.getElementById('connection-problems') || {}).innerText || ''} : null""")
-        primary = (note or {}).get("route", "")
-        shot(page, f"setup-effective-backup-{size}.png", f"agent-{note['card']}" if note else "team")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert note is not None
-    # The backup in use is marked on its own line; the primary's reason is said
-    # once in the agent's card; the paid backup's approval is the allowance section's.
-    assert " ".join(note["used"].split()).startswith("Kimi K3 · Kimi Platform") and note["at"] == 1, note
-    # (The connection turned off is said once, above the team, with the
-    # agents that need it; the card does not repeat it.)
-    assert " ".join(note["text"].split()).lower().count("turned off") == 0 and note["spend"] == 0, note
-    assert "Turn " in note["conn"] and "back on" in note["conn"], note
-    # The saved order is as saved: the primary is still listed first, said Unavailable.
-    assert primary.index("Primary") < primary.index("Backup 1") and "Unavailable" in primary
-    # Nothing left: Start says so, and the agent's card has the ways to fix it.
-    assert _api(world, "POST", "/api/providers/kimi/switch", {"on": False})[0] == 200
-    page = _open(world, tmp_path, size, sid, name="chrome2")
-    try:
-        blocked = page.js("""const n = document.querySelector('[data-part=agent-blocked]');
-            return n ? {id: n.id, text: n.innerText, card: n.closest('li[data-agent]').id,
-                        start: document.getElementById('start-blocked').innerText,
-                        links: [...n.querySelectorAll('a')].map(a => [a.innerText, a.getAttribute('href')])} : null""")
-        shot(page, f"setup-no-route-{size}.png", blocked["card"] if blocked else "team")
-        # The first link, followed from the keyboard, opens the connection with its switch focused.
-        page.js("document.querySelector('[data-part=agent-blocked] a').focus(); return 1")
-        key(page, "Enter")
-        page.js("await until(() => document.activeElement && document.activeElement.id === 'use-glm-coding', 30000); return 1")
-        landed = page.js("return document.activeElement.getAttribute('aria-checked')")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    # Why it cannot start is said once, as Start's reason; the card keeps the ways to fix it.
-    assert blocked is not None and "cannot start" in blocked["start"].lower(), blocked
-    assert "cannot start" not in blocked["text"].lower(), blocked
-    assert blocked["links"][0] == ["Turn GLM Coding Plan back on", "#settings/models/glm-coding"]
-    assert ["Agent profiles", "#agent-profiles/builder"] in blocked["links"] or any(
-        h.startswith("#agent-profiles/") for _, h in blocked["links"])
-    assert landed == "false"
-    for r in ("glm-coding", "kimi"):
-        assert _api(world, "POST", f"/api/providers/{r}/switch", {"on": True})[0] == 200
-    assert hashlib.sha256(ap._path().read_bytes()).hexdigest() == saved, "profiles never rewritten"

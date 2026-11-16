@@ -326,26 +326,6 @@ def test_the_test_engineer_at_its_bound_pauses_with_its_work_saved_not_a_fault(t
     assert partial["commit"], "its worktree was saved with the pause"
 
 
-# The run page shows the request-bound pause as resumable, never as a Haskap fault, without
-# naming a setting to edit or offering a spending approval panel.
-def test_the_run_page_offers_resume_and_never_says_harness_fault(tmp_path, monkeypatch):
-    from harness.record import statuses
-    from harness.ui import reader
-
-    run, _, _ = _paused_run(tmp_path, monkeypatch)
-    lv = reader.live_view(run.dir)
-    assert lv["outcome"]["status"] == "escalated_request_bound"
-    assert "used all 40 requests" in lv["outcome"]["reason"]
-    assert (lv["phase"]["phase"], lv["phase"]["action"]) == ("blocked", "resume")
-    # The page gives the requests itself: no setting to edit is named.
-    assert "max_iterations_per_agent" not in lv["phase"]["next"]
-    assert lv["request_bound"]["same_limit_ok"] is True
-    assert "escalated_request_bound" in statuses.RESUMABLE
-    assert reader.STATUS_LABEL["escalated_request_bound"] != reader.STATUS_LABEL["run_failed"]
-    # Not a spending checkpoint: no approval panel is offered for it.
-    assert lv.get("checkpoint") in (None, {})
-
-
 # Post-run checks excuse only the stages after test_design that the paused run never reached;
 # the research stage stays expected.
 def test_post_run_checks_excuse_only_the_stages_the_run_never_reached(tmp_path, monkeypatch):
@@ -385,56 +365,6 @@ def test_a_run_that_failed_after_reaching_a_ticket_is_scoped_too_and_reached_sta
     assert postrun.not_applicable([e for e in ev if e["event"] != "run_failed"]) == {}
 
 
-# The troubleshooting report heads the pause with the agent, model, connection and bound, points
-# recovery at more requests on the page, names the chain move, and summarises the agent's tool
-# calls with paths and secrets redacted.
-def test_the_report_names_the_agent_the_model_and_the_bound_and_what_it_spent_requests_on(
-        tmp_path, monkeypatch):
-    from harness.ui import run_troubleshooting as ts
-
-    run, _, _ = _paused_run(tmp_path, monkeypatch)
-    rep = ts.build_run(run.dir)
-    s = rep["summary"]
-    assert "haskap fault" not in s["headline"].lower() and "harness fault" not in s["headline"].lower()
-    assert s["headline"].startswith("Paused with its work saved.")
-    assert "Test engineer used all 40 requests on GLM-5.3-Flash" in s["headline"]
-    assert "GLM Coding Plan connection" in s["headline"]
-    assert "request bound was 40" in s["headline"]
-    assert s["recovery"]["action"] == "resume"
-    # The page gives more requests itself: the step is there, not a file to edit
-    # (where the limit is configured stays as evidence).
-    assert "max_iterations_per_agent" in s["recovery"]["bound_setting"]
-    assert "pipeline.yaml" not in s["recovery"]["what_to_do"]
-    assert "Continue with N more requests" in s["recovery"]["what_to_do"]
-    top = min(s["what_failed"], key=lambda p: ts.PROBLEM_RANK.get(p["kind"], 99))
-    assert top["kind"] == "request_bound" and top["connection"] == "GLM Coding Plan"
-    # The Kimi refusal before it ran on the sign-in, and is named as that.
-    refusal = next(p for p in s["what_failed"] if p.get("model") == KIMI_HS)
-    assert refusal["connection"] == "Kimi Code (Kimi sign-in)"
-    [move] = s["transitions"]
-    assert (move["from"]["connection"], move["to"]["connection"]) == (
-        "Kimi Code (Kimi sign-in)", "GLM Coding Plan"), "never 'Kimi Code membership'"
-    from harness.ui import reader
-
-    said = [a["what"] for a in reader.live_view(run.dir)["activity"]
-            if a.get("event") == "chain_transition"]
-    assert said == [("continued on GLM Coding Plan after Kimi Code (Kimi sign-in) stopped: "
-                     "model not available here")], said
-    act = s["failing_agent_activity"]
-    assert act["tool_calls"] == 43 and act["by_tool"] == {"terminal": 32, "file_editor": 11}
-    assert (act["requests"], act["bound"]) == (40, 40)
-    assert act["span_seconds"] > 0 and act["longest_gap_seconds"] > 0
-    assert act["worktree"]["changed"] is True
-    assert sorted(act["worktree"]["files"]) == ["pylibs.zip", "tests/test_defects.py"]
-    shown = act["first_calls"] + act["last_calls"]
-    assert all(len(c["attempted"]) <= ts.ACTIVITY_PREFIX for c in shown)
-    assert act["first_calls"][0]["attempted"] == "cd <worktree> && pip install cadquery"
-    assert {"command": "pip install", "count": 15} in act["repeated"]
-    text = json.dumps(act)
-    assert "sk-proj-" not in text, "redacted through harness.record.redaction"
-    assert str(run.dir) not in text
-
-
 # A resumed run puts the paused partial work back, uncommitted, in the worktree and continues
 # the test engineer's call from its origin's conversation.
 def test_resume_puts_the_partial_work_back_and_continues_that_agent(tmp_path, monkeypatch):
@@ -470,71 +400,6 @@ def test_resume_puts_the_partial_work_back_and_continues_that_agent(tmp_path, mo
     assert "?? pylibs.zip" in seen["head_is_base"]
     [tests] = [e for e in again.events() if e["event"] == "acceptance_tests"]
     assert tests["files"] == ["tests/test_defects.py"]
-
-
-# Outside a ticket, _record_run_failure records a request-bound stop as run_failed with outcome
-# request_bound (shown as the resumable pause); an agent's failure or refusal is agent_failed,
-# and only the harness's own exception is a Haskap fault.
-def test_outside_a_ticket_the_stop_is_recorded_as_the_request_bound_not_a_fault(tmp_path):
-    from harness import cli
-    from harness.agents.sdk_stages import PlannerFailed
-    from harness.record import events
-    from harness.record.audit import AuditLog
-    from harness.ui import reader
-
-    stop = _bound_stop()
-    for i, (exc, outcome, status) in enumerate((
-            (stop, "request_bound", "escalated_request_bound"),
-            (PlannerFailed(outcome="error"), "agent_failed", "agent_failed"),
-            (plan_role.PlanRefused(classify.Failure(classify.UNSUPPORTED, "no")), "provider_refused",
-             "agent_failed"),
-            (ExceptionGroup("every builder failed", [plan_role.PlanRefused(
-                classify.Failure(classify.ROLE, "x"))]), "agent_failed", "agent_failed"),
-            (RuntimeError("a bug in the harness"), "error", "run_failed"))):
-        rid = f"run-{i}-{outcome}".replace("_", "-")
-        log = AuditLog(tmp_path, rid)
-        log.record(events.RunStart(objective="o", ticket_path="t", config="c", mode="trial",
-                                   resumed_from="", tool_confinement=confine.abi(),
-                                   role_instructions=events.ROLE_INSTRUCTIONS))
-        cli._record_run_failure(log, exc)
-        log.record(events.RunEnd(spend=SPEND, active_seconds=1.0))
-        [rf] = [json.loads(x) for x in (tmp_path / rid / "audit.jsonl").read_text().splitlines()
-                if json.loads(x)["event"] == "run_failed"]
-        assert rf["outcome"] == outcome, exc
-        lv = reader.live_view(tmp_path / rid)
-        assert lv["outcome"]["status"] == status, exc
-        label = reader.STATUS_LABEL[status]
-        assert (label == "Haskap fault") == (status == "run_failed")
-
-
-# A run recorded by an earlier build (plan call role_failed with request-bound words, then
-# run_failed with outcome error and no ticket outcome) is read as that failure: no pause
-# headline, no request_bound problem, no Resume.
-def test_a_run_an_earlier_build_recorded_is_read_as_the_failure_it_recorded(tmp_path):
-    from harness.record import events
-    from harness.ui import reader
-    from harness.ui import run_troubleshooting as ts
-
-    run = Run(tmp_path / "runs", "run-legacy")
-    run.research_and_refusal()
-    detail = ("The role could not finish: stopped at the request bound: Reached maximum number "
-              "of turns (40)")
-    run.audit.record(events.PlanCall(
-        call_id="plan-g", conversation_id="480dbcbc", stage="test_design", role="test_engineer",
-        model=GLM_FLASH, provider="glm-coding", thread_id="7bb7", tool_calls=43, outcome="error",
-        requests=40, failure="role_failed", ticket_id="T-1", route="glm-coding",
-        agent_id="test-engineer", entry_index=1))
-    run.audit.record(events.RoleEnded(stage="test_design", role="test_engineer", outcome="error",
-                                      detail=detail, ticket_id="T-1"))
-    run.audit.record(events.RunFailed(stage=None, outcome="error", detail=detail))
-    run.end()
-    lv = reader.live_view(run.dir)
-    assert lv["outcome"]["status"] == "run_failed" and lv["phase"]["action"] != "resume"
-    s = ts.build_run(run.dir, live=lv)["summary"]
-    assert not s["headline"].startswith("Paused"), s["headline"]
-    assert not [p for p in s["what_failed"] if p["kind"] == "request_bound"]
-    rf = next(p for p in s["what_failed"] if p["kind"] == "run_failed")
-    assert rf.get("covered_by") != "request_bound"
 
 
 # ------------------------------------------------------------------ why it used its turns
@@ -589,30 +454,3 @@ def test_the_test_engineer_is_told_to_write_its_tests_where_they_are_kept():
 
 # ------------------------------------------------------------------ more requests: the person's choice
 
-# More requests are added only when --more-requests asks, on top of the bound the run stopped at,
-# for SDK and plan calls alike; the page is told the requests, bound, session and saved files.
-def test_more_requests_are_given_only_when_asked_and_on_top_of_the_bound_it_stopped_at(
-        tmp_path, monkeypatch):
-    from harness import cli
-    from harness.config import load_config
-    from harness.ui import reader
-
-    run, _, _ = _paused_run(tmp_path, monkeypatch)
-    args = cli.build_parser().parse_args(["resume", "--more-requests", "25", "--", run.run_id])
-    assert args.more_requests == 25
-    plain = cli.build_parser().parse_args(["resume", "--", run.run_id])
-    assert plain.more_requests == 0, "nothing is added unless asked"
-    config = load_config(Path(__file__).resolve().parents[2] / "config" / "pipeline.yaml")
-    raised = cli._raised_bound(run.dir, config, 25, "the run page")
-    assert raised == {"was": 40, "extra": 25, "bound": 65, "by": "the run page"}
-    monkeypatch.delenv("HASKAP_PLAN_MAX_REQUESTS", raising=False)
-    args.request_bound = raised
-    assert cli._with_request_bound(args, config).max_iterations_per_agent == 65
-    assert cli._with_request_bound(plain, config) is config
-    monkeypatch.setenv("HASKAP_PLAN_MAX_REQUESTS", "40")
-    cli._with_request_bound(args, config)
-    assert plan_role.request_bound(config)[0] == 65, "a plan call gets it too"
-    # The page is told what to offer.
-    rb = reader.live_view(run.dir)["request_bound"]
-    assert (rb["requests"], rb["bound"], rb["session"], rb["saved"]) == (40, 40, True, True)
-    assert rb["agent_name"] == "Test engineer" and "tests/test_defects.py" in rb["files"]

@@ -13,8 +13,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from harness.research import helper_search as hs
@@ -31,7 +29,7 @@ from tests.subscriptions.test_search_runtime_results import (  # noqa: F401
     claude,
 )
 from tests.subscriptions.test_search_runtimes import codex  # noqa: F401
-from tests.support.claude_standin import needs_claude_code, web_search_answer
+from tests.support.claude_standin import web_search_answer
 from tests.support.plan_standin import needs_codex
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 from tests.support.standin_responses import call
@@ -47,73 +45,6 @@ def _several(n: int, reported: int) -> dict:
         blocks += web_search_answer(f"{QUERY} {i}", RESULTS[i % 3:i % 3 + 1])["blocks"]
     blocks.append({"type": "text", "text": "Found httpx releases."})
     return {"blocks": blocks, "usage": {"server_tool_use": {"web_search_requests": reported}}}
-
-
-# Checks that one Claude WebSearch counts as one Haskap search, keeps the reported
-# backend searches and Anthropic's turn count apart, and is described in plain words.
-@pytest.mark.usefixtures("web_search_on")
-@needs_claude_code()
-def test_one_claude_websearch_is_one_search_and_what_anthropic_ran_for_it_is_kept(
-        claude, tmp_path, config):  # noqa: F811
-    import asyncio
-
-    from pydantic import BaseModel
-
-    from harness.config import ModelSpec
-    from harness.models import Role
-    from harness.research.tools import install, uninstall
-    from harness.subscription import plan_role
-    from harness.ui import search_activity
-
-    # Minimal response schema for the research role.
-    class Out(BaseModel):
-        answer: str
-
-    side: list[dict] = []
-
-    # Stand-in Anthropic reply: three searches in the side request, one WebSearch call
-    # from the role, then the structured answer.
-    def answer(body, _k):
-        if _is_search_request(body):
-            side.append(body)
-            # Three searches run; Anthropic's usage counts two (they may differ).
-            return _several(3, 2)
-        if "WebSearch" in [t.get("name") for t in body.get("tools") or []] and not _acted(body):
-            return {"tool": "WebSearch", "input": {"query": QUERY}}
-        return {"structured": {"answer": "done"}}
-
-    claude.reply = answer
-    run_dir = tmp_path / "run"
-    # One search left of the run's: Claude Code is told its cap is 1.
-    setup, policy = _policy_setup(run_dir, {"search_limit": 1}, _ready("claude-code"))
-    handle = install(setup)
-    cfg = config.model_copy(update={"repo_path": tmp_path, "runs_root": tmp_path / "runs"})
-    try:
-        out, plan = asyncio.run(plan_role.run_role_on_plan(
-            role=Role.RND_COMPARE, spec=ModelSpec(model="anthropic/claude-sonnet-5",
-                                                  api_key_env="ANTHROPIC_API_KEY"),
-            message="research it", response_schema=Out, config=cfg,
-            config_path=Path(__file__).resolve().parents[2] / "config/pipeline.yaml",
-            provider="claude-code", research=handle))
-    finally:
-        uninstall(handle)
-    assert out is not None
-    # What Haskap cannot change: Claude Code's own request lets Anthropic run
-    # up to 8 searches for the call, whatever its session cap.
-    [body] = side
-    assert [t.get("max_uses") for t in body["tools"]] == [routes.CLAUDE_BACKEND_MAX]
-    # One of Haskap's searches, with what Claude Code reported running for it.
-    [row] = [r for r in _rows(run_dir) if r["kind"] == "search"]
-    assert row["usage"]["searches"] == 1 and policy.counter.used == 1
-    assert (row["usage"]["backend_searches"], row["usage"]["backend_basis"],
-            row["usage"]["backend_max"]) == (3, search_usage.REPORTED, 8)
-    # Anthropic's own count for the turn, on the call's record.
-    assert plan.runtime["web_search_requests"] == 2
-    # Said in plain words, never as a cap.
-    assert search_activity.summary(run_dir) == (
-        "1 search by Haskap's count; Claude ran 3 backend searches (reported).")
-    [line] = search_activity.lines(run_dir)
-    assert line["text"].endswith("Claude ran 3 backend searches for it (reported).")
 
 
 # ------------------------------------------------------------------ Codex

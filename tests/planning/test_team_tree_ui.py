@@ -1,23 +1,11 @@
 # tests/planning/test_team_tree_ui.py
-# Purpose: Checks the setup page's team (the tree of agents, the routing summary and Start)
-#   through the real page in headless Chrome, with real clicks and keys, at desktop and phone
-#   widths and from the keyboard alone, plus the run page's views of a run's recorded team.
-# Used by: pytest (scripts/run_tests.py collects it); its world fixture and helpers are also
-#   imported by tests/delegation/test_delegation_ui.py, tests/ui/test_review_page.py and 7 other
-#   test modules.
-# What the tests hold, each as a person meets it: with no agent profile saved the page says what
-# is missing with a link to each profile, preselects nothing, writes nothing, and Start waits;
-# with profiles saved the tree shows each agent on its own model and connection (a lead and its
-# helpers on different providers, a subscription and API routes among them) with its ordered
-# backups; an edit made on the page is for this run only, and the saved profiles stay untouched
-# (read back through the API) until Save to profile writes exactly that; a change of who leads
-# whom is the validator's to accept or refuse, and a refusal says why and changes nothing; the
-# routing summary is the server's, lists each paid route once with the agents that start on it
-# or reach it as a backup, and Start waits for the spending limit; there are no usage-policy
-# radios, one vision-recovery message tells "not connected" from "not permitted", and the phone
-# layouts stack their label and value pairs. No provider is contacted: the server runs in this
-# process on the stand-ins (the `journey` fixture) and every route is judged from local records.
-# With HASKAP_TEST_SHOTS set, screenshots of each step go to its team-tree-ui folder.
+# Purpose: The world fixture and helpers of the earlier team pages' tests (a UI server on the
+#   stand-ins, saved agent profiles, the page in headless Chrome), shared by other test modules.
+# Used by: tests/compute/test_compute_api.py, tests/providers/test_card_details_ui.py and 9
+#   other test modules import its world fixture and helpers. Its own tests of the setup page's
+#   team and the run page's views went with those pages (M13 S3, S4).
+# No provider is contacted: the server runs in this process on the stand-ins (the `journey`
+# fixture) and every route is judged from local records.
 
 from __future__ import annotations
 
@@ -279,9 +267,7 @@ def _fits(page):
 # --------------------------------------------------------------- empty profiles
 
 
-
 # ------------------------------------------------------------------ the tree
-
 
 
 # ------------------------------------------------- run-specific edits, saving
@@ -299,9 +285,7 @@ def _choose(page, agent, slot, route, model):
 # --------------------------------------------------------------- hierarchy edits
 
 
-
 # --------------------------------------------------------------- routing summary
-
 
 
 # Writes a ChatGPT plan sign-in on record (what Continue with ChatGPT writes), so the route is
@@ -336,114 +320,21 @@ def _vision_task(w):
 # --------------------------------------------------------------- phone layouts
 
 
-
 # ------------------------------------------------------------------ keyboard
-
 
 
 # ---------------------------------------------------- mixed GLM and vision team
 
 
-
 # ------------------------------------------------- the run view's phone layouts
-
-# On a phone, the run's Usage details dialog puts each label above a value at least 200 px wide
-# and does not scroll sideways.
-def test_the_usage_dialog_stacks_label_above_value_on_a_phone(world, tmp_path):
-    from harness.record import events
-    from tests.support import audit_fixture as F
-    from tests.support.browser import Page
-
-    run_id = "run-glm-plan-phone"
-    F.write(
-        world["tmp"] / "runs" / run_id, F.run_start(),
-        events.BillingRoutes(policy="subscription_first", provider="glm-coding", fallback_usd=2.0,
-                             fallback_on=[], plan_roles=[["builder", "glm-coding/glm-5.3"]]),
-        events.PlanCall(call_id="c1", stage="build", role="builder", model="glm-coding/glm-5.3",
-                        provider="glm-coding", outcome="completed", requests=4,
-                        input_tokens=5000, output_tokens=700),
-        F.outcome("ready_for_pr"), F.run_end())
-    # The run's definition holds the agent's chain: where its work is billed.
-    from harness.workflow import definition as wf
-    from tests.support.chain_billing import agents_for
-
-    wf.save(world["tmp"] / "runs" / run_id, {"version": 4, "parameters": {
-        "stack": ["implement"], "agents": agents_for(("builder", "glm-coding", "glm-coding/glm-5.3")),
-        "on_chain_exhausted": "pause"}})
-    width, height = SIZES["phone"]
-    page = Page(tmp_path / "chrome", width=width, height=height)
-    try:
-        signin.open_signed_in(page, world, f"/#run/{run_id}")
-        page.js("await until(() => document.getElementById('billing-details'), 30000); return 1")
-        page.js("document.getElementById('billing-details').click(); await until(() => document.querySelector('[role=dialog] dl')); return 1")
-        pairs = page.js("""const out = [];
-            for (const dt of document.querySelectorAll('[role=dialog] dl > dt')) { const dd = dt.nextElementSibling;
-              const a = dt.getBoundingClientRect(), b = dd.getBoundingClientRect();
-              out.push({label: dt.innerText, stacked: b.top >= a.bottom - 1 && Math.abs(a.left - b.left) < 2, width: b.width}); }
-            return out""")
-        wide = page.js("const s = document.querySelector('[role=dialog]'); return [s.scrollWidth, s.clientWidth, document.documentElement.scrollWidth, innerWidth]")
-        _shot(page, "run-usage-details-phone.png", target="thread")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert pairs and all(p["stacked"] and p["width"] > 200 for p in pairs), pairs
-    assert wide[0] <= wide[1] and wide[2] <= wide[3], wide
 
 
 # ------------------------------------------------- links, and saved teams
 
 
-
 # ------------------------------------------------- the other edits
-
 
 
 # ------------------------------------------------- the run page, from its own records
 
-# An audit log whose last line is unfinished: the Raw records view says it is still being written
-# and shows the rest.
-def test_raw_records_say_when_the_last_line_was_unfinished(world, tmp_path):
-    from tests.support import audit_fixture as F
-    from tests.support.browser import Page
-
-    run_dir = world["tmp"] / "runs" / "run-unfinished-tail"
-    F.write(run_dir, F.run_start(objective="raw records"),
-            F.build(candidate_id="candidate-a", builder_id="builder-anthropic", branch="harness/x/a"),
-            F.outcome("ready_for_pr"), F.run_end())
-    with open(run_dir / "audit.jsonl", "a", encoding="utf-8") as fh:
-        fh.write('{"event": "run_e')            # a line still being written
-    page = Page(tmp_path / "chrome")
-    try:
-        signin.open_signed_in(page, world, "/#run/run-unfinished-tail/activity")
-        page.js("await until(() => document.querySelector('[data-part=activity-step]'), 30000); document.querySelector('[data-part=activity-step]').click(); return 1")
-        page.js("(await until(() => [...document.querySelectorAll('button')].find(b => b.textContent === 'Raw records'))).click(); return 1")
-        text = page.js("return (await until(() => [...document.querySelectorAll('.modal')].find(m => m.innerText.includes('Audit records')))).innerText")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert "still being written" in text and "Audit records" in text
-
-
-# builder_names reads a run's builder slots and models from its saved definition, never from the
-# current configuration (load_config is made to fail).
-def test_a_runs_builder_names_come_from_its_own_definition_not_todays_configuration(world, monkeypatch, tmp_path):
-    from harness import config as config_mod
-    from harness.workflow import definition as wf
-
-    saved = {"parameters": {"builders": 2, "models": {"builder-a": "anthropic/claude-opus-5"},
-                            "agents": {"builder-a": {"profile": "builder", "parent": None, "edited": False,
-                                                     "chain": [{"route": "glm-coding", "model": "glm-coding/glm-5.3"}]},
-                                       "builder-b": {"profile": "builder", "parent": None, "edited": False,
-                                                     "chain": [{"route": "anthropic", "model": "anthropic/claude-sonnet-5"},
-                                                               {"route": "kimi", "model": "kimi/kimi-k3"}]}}}}
-    monkeypatch.setattr(wf, "load_saved", lambda run_dir: saved)
-
-    # Fails the test if the current configuration is read.
-    def boom(*a, **k):
-        raise AssertionError("today's configuration was read")
-
-    monkeypatch.setattr(config_mod, "load_config", boom)
-    names = world["state"].builder_names(tmp_path / "run-x")
-    assert names == {"builder-glm-coding": {"slot": "builder-a", "letter": "A", "name": "Builder A", "model": "glm-coding/glm-5.3"},
-                     "builder-anthropic": {"slot": "builder-b", "letter": "B", "name": "Builder B", "model": "anthropic/claude-sonnet-5"}}
 

@@ -94,24 +94,23 @@ def test_settings_approval_saves_the_mode_on_the_server(journey, tmp_path):
         page.close()
 
 
-# The run page's Results tab shows each recorded result in its viewer: the report as text, the
+# The Results panel (page/results.js, the host run page's) shows each recorded result in its viewer: the report as text, the
 # image from a blob, the SARIF findings as a table, a web build only in a sandboxed frame, and a
 # file changed since it was recorded refused.
 def test_results_tab_shows_each_viewer(journey, tmp_path):
     results_run(journey["state"].runs_root)
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#run/run-r1/results';"
+        page.js("const p = document.createElement('div'); document.getElementById('thread').append(p);"
+                " resultsPanel({run_id: 'run-r1'}, p);"
                 " await until(() => document.querySelectorAll('[data-part=result]').length === 6, 20000);"
                 " await until(() => document.querySelector('[data-viewer=findings] table'), 15000);"
                 " await until(() => document.querySelector('[data-viewer=image] img[src^=\"blob:\"]'), 15000);"
                 " return 1")
         got = page.js("""const by = v => [...document.querySelectorAll('[data-part=result][data-viewer=' + v + ']')];
-            return {tab: document.getElementById('tab-results').getAttribute('aria-selected'),
-              report: by('markdown')[0].querySelector('.md h1, .md h2, .md h3, .md') ? by('markdown')[0].innerText : '',
+            return {report: by('markdown')[0].querySelector('.md h1, .md h2, .md h3, .md') ? by('markdown')[0].innerText : '',
               cells: [...by('findings')[0].querySelectorAll('td')].map(t => t.innerText),
               changed: by('text')[0].innerText}""")
-        assert got["tab"] == "true"
         assert "Findings" in got["report"] and "All good." in got["report"]
         assert got["cells"] == ["R1", "error", "bad", "a.py:3"]
         assert "changed after the run recorded it" in got["changed"]

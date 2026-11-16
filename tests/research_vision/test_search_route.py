@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from harness.research import evidence, refusals, routes, search_usage
 from harness.research import helper_search as hs
+from harness.research import refusals, routes, search_usage
 from harness.research import run as research_run
 from harness.research.tools import (
     HaskapWebSearchAction,
@@ -379,43 +379,6 @@ def test_signin_of_names_the_account_and_plan_and_never_a_secret(monkeypatch):
 
 
 # ------------------------------------------------------------------ cached and live (Codex)
-
-# Codex's search mode is cached by default and live for a required search; the record,
-# the handed-on evidence and Activity say which.
-@pytest.mark.usefixtures("web_search_on")
-def test_codex_searches_live_pages_only_where_the_run_needs_current_evidence(monkeypatch, tmp_path):
-    rts = rts_of(monkeypatch)
-    from harness.subscription import codex_runtime
-
-    cached = codex_runtime.config_args(base_url="http://127.0.0.1:9", catalog=Path("c"), mcp=None,
-                                       search=True)
-    live = codex_runtime.config_args(base_url="http://127.0.0.1:9", catalog=Path("c"), mcp=None,
-                                     search=True, search_mode="live")
-    off = codex_runtime.config_args(base_url="http://127.0.0.1:9", catalog=Path("c"), mcp=None,
-                                    search=False, search_mode="live")
-    assert 'web_search="cached"' in cached and 'web_search="live"' in live
-    assert 'web_search="disabled"' in off
-    # The record says which: a required search's helper turn on Codex is live.
-    for required, mode in ((False, "cached"), (True, "live")):
-        session, opened = session_factory(
-            items=[{"type": "webSearch", "id": "w", "query": "q", "status": "completed",
-                    "action": {"type": "search", "query": "q"},
-                    "results": [{"title": "T", "url": "https://example.org/t"}]}],
-            result=ANSWER)
-        d = tmp_path / mode
-        setup, _ = _setup(d, rts, {"search_connection": "chatgpt", "search_required": required},
-                          session)
-        assert not WebSearchExecutor(setup)(HaskapWebSearchAction(query="q")).is_error
-        assert opened[0].get("search_mode", "cached") == mode
-        [row] = _rows(d)
-        assert row["mode"] == mode and row["connection"] == "chatgpt"
-        [found] = evidence.searches(d)
-        assert found["freshness"] == routes.FRESHNESS_WORDS[mode]
-        assert routes.FRESHNESS_WORDS[mode] in "\n".join(evidence.untrusted_block([found]))
-        from harness.ui import search_activity
-
-        [line] = search_activity.lines(d)
-        assert ("(cached index)" if mode == "cached" else "(live)") in line["text"]
 
 
 # ------------------------------------------------------------------ provenance

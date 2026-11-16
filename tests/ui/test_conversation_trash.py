@@ -24,18 +24,13 @@ import pytest
 from harness.decide import conversation_trash as ct
 from harness.decide import conversations as conv
 from harness.decide import spec_session
-from harness.github import auth
-from harness.github.record import journal_entries, read_publication
+from harness.github.record import read_publication
 from harness.record import events
 from harness.ui import conversation_care as care
 from tests.support import audit_fixture as af
 from tests.support.github_world import (
-    TOKEN,
-    approve_body,
     get,
     post,
-    publish_cmd,
-    viewer_of,
 )
 
 DAY = timedelta(days=1)
@@ -52,13 +47,14 @@ def _conversation(ui, objective="Add a word counter to the text tools.", run_ids
     return s.session_id
 
 
-# Writes a finished run of conversation sid (its audit log names the session) with status.
+# Writes a run of conversation sid (its audit log names the session): finished with status, or
+# still going (no status, end False).
 # Returns: the run directory.
 def _run(ui, run_id, sid, status="no_change_needed", end=True):
     d = ui["world"]["run_dir"].parent / run_id
     recs = [af.run_start(objective="count words"),
             events.SpecSessionLinked(ticket_path="", session_id=sid, file="spec_session.jsonl"),
-            af.outcome(status)]
+            *([af.outcome(status)] if status else [])]
     if end:
         recs.append(af.run_end())
     af.write(d, *recs)
@@ -117,9 +113,6 @@ def test_trash_restore_and_permanent_deletion_remove_only_the_conversation(ui):
     assert code == 409 and r["kind"] == "trashed" and "Restore it" in r["error"]
     code, r = post(ui, f"/api/conversation/{sid}/rename", {"title": "x"})
     assert code == 409 and r["kind"] == "trashed"
-    code, r = post(ui, "/api/run/run-20261019-wc01/git/request-changes",
-                   {"feedback": "Add a test.", "request_id": "rc-t"})
-    assert code == 409 and r["kind"] == "trashed" and "Restore it" in r["error"]
     # Moving it again changes nothing.
     code, again = post(ui, f"/api/session/{sid}/trash", {})
     assert code == 200 and again["already"] and again["trashed_at"] == _rec(ui, sid)["trashed_at"]
@@ -150,7 +143,6 @@ def test_trash_restore_and_permanent_deletion_remove_only_the_conversation(ui):
     assert any(x["of"]["id"] == "run-20261019-wc01" for x in _rec(ui, other)["relations"])
     assert (run_dir / "audit.jsonl").is_file() and (run_dir / "spec_session.jsonl").is_file()
     assert (ledger / "request_ledger.jsonl").is_file()
-    assert get(ui, "/api/run/run-20261019-wc01")["run_id"] == "run-20261019-wc01"
     assert sid not in conv.read_all(root)["conversations"]
     assert sid in ct.hidden_sessions(root), "its runs stay out of the list"
     listed = get(ui, "/api/conversations")
@@ -227,20 +219,15 @@ def test_dont_ask_again_is_saved_and_reversible(ui):
 
 
 # Each kind of unfinished work blocks Trash and permanent deletion with its state and what to
-# do; nothing is approved, published, cancelled or changed by the attempt.
-@pytest.mark.parametrize("kind", ["publishing", "paused", "turn_running", "clarification",
-                                  "revision"])
+# do; nothing is approved, published, cancelled or changed by the attempt. A run of the
+# conversation still going ("running": its records say it has not ended) blocks too. (The loop
+# run's publishing, pause and revision blockers went with its Approve tab, M13 S4.)
+@pytest.mark.parametrize("kind", ["running", "turn_running", "clarification"])
 def test_unfinished_work_blocks_trash_and_deletion(ui, kind, monkeypatch):
-    st, root, w = ui["state"], ui["state"].tickets_root, ui["world"]
-    sid = _conversation(ui, run_ids=["run-1"] if kind in ("publishing", "revision") else [])
-    if kind == "publishing":
-        from harness.github import stages
-
-        auth.save_token(TOKEN)
-        stages.authorize(w["run_dir"], approve_body(ui, "run-1", w["tip"]), where=w["where"],
-                         git_base=w["git_base"], viewer=viewer_of(ui["fake"]))
-    elif kind == "paused":
-        _run(ui, "run-20261019-pz01", sid, status="paused_by_owner")
+    st, root = ui["state"], ui["state"].tickets_root
+    sid = _conversation(ui)
+    if kind == "running":
+        _run(ui, "run-20261019-go01", sid, status=None, end=False)
     elif kind == "turn_running":
         s = spec_session.load(root, sid)
         spec_session.begin_operation(s, op_id="op-1", request_id="r-9", kind="reply")
@@ -250,18 +237,6 @@ def test_unfinished_work_blocks_trash_and_deletion(ui, kind, monkeypatch):
         s = spec_session.load(root, sid)
         s.clarification = {"run_id": "run-1", "state": "open"}
         spec_session.save(s, root)
-    elif kind == "revision":
-        from harness.github import publish as pub
-        from tests.ui.test_request_changes_ui import _revisions
-
-        _revisions(ui, phase="planning")
-        c = pub.candidate_of(w["run_dir"], w["where"])
-        d = pub.candidate_diff(c)
-        code, r = post(ui, "/api/run/run-1/git/request-changes",
-                       {"candidate_id": c.candidate_id, "candidate_commit": d["tip"],
-                        "candidate_tree": d["tree"], "request_id": "rc-1",
-                        "feedback": "Add a test for an empty list."})
-        assert code == 200 and r["ok"], r
     records_before = read_publication("run-1")
     calls_before = list(ui["fake"].calls)
 
@@ -284,67 +259,6 @@ def test_unfinished_work_blocks_trash_and_deletion(ui, kind, monkeypatch):
     assert care.eligible(st, 1, ct.now_utc() + 400 * DAY) == []
     assert read_publication("run-1") == records_before, "nothing was decided or published"
     assert ui["fake"].calls == calls_before
-
-
-# A change that waits for an approval decision does not stop a person's deletion: the answer
-# names it as left unapproved, nothing is decided or published, the run and its candidate stay
-# readable, and the retention deletes it from Trash. Automatic cleanup never takes it.
-def test_a_change_waiting_for_approval_does_not_stop_a_manual_deletion(ui):
-    st, root = ui["state"], ui["state"].tickets_root
-    sid = _conversation(ui, run_ids=["run-1"])
-    records_before, calls_before = read_publication("run-1"), list(ui["fake"].calls)
-    assert [b["state"] for b in care.blockers_of(st, sid, spec_session.load(root, sid),
-                                                 care.run_rows(st))] == ["approval"]
-    # Automatic cleanup leaves it, however old.
-    post(ui, "/api/conversation-settings", {"auto_cleanup": True, "auto_cleanup_days": 1})
-    assert care.eligible(st, 1, ct.now_utc() + 400 * DAY) == []
-    assert care.sweep(st, now=ct.now_utc() + 400 * DAY)["trashed"] == []
-    assert _rec(ui, sid)["trashed_at"] == ""
-    # A person deletes it: moved, and the answer says the change was left unapproved.
-    code, r = post(ui, f"/api/session/{sid}/trash", {})
-    assert code == 200 and r["trashed"] and r["unapproved"] == ["run-1"], r
-    code, r = post(ui, f"/api/session/{sid}/restore", {})
-    assert code == 200 and r["restored"]
-    t0 = ct.now_utc()
-    assert care.trash(st, sid, now=t0)[0] == 200
-    assert care.sweep(st, now=t0 + 30 * DAY)["deleted"] == [sid], "retention deletes it from Trash"
-    assert not spec_session.path_for(root, sid).exists()
-    assert read_publication("run-1") == records_before and ui["fake"].calls == calls_before
-    live = get(ui, "/api/run/run-1/live")
-    assert live["phase"]["action"] == "approve", "the run and its candidate stay as they were"
-
-
-# A person's permanent deletion from Trash is not stopped by a change waiting for approval.
-def test_permanent_deletion_with_a_change_waiting_for_approval(ui):
-    root = ui["state"].tickets_root
-    sid = _conversation(ui, run_ids=["run-1"])
-    assert post(ui, f"/api/session/{sid}/trash", {})[0] == 200
-    code, r = post(ui, f"/api/session/{sid}/purge", {"confirm": True})
-    assert code == 200 and r["deleted"] and r["unapproved"] == ["run-1"] and r["kept_runs"] == ["run-1"]
-    assert not spec_session.path_for(root, sid).exists()
-    assert get(ui, "/api/run/run-1")["run_id"] == "run-1"
-
-
-# A conversation whose change was published can be deleted; its run, publication record and
-# Git journal stay readable afterwards.
-def test_runs_and_git_journals_stay_readable_after_deletion(ui, capsys):
-    root = ui["state"].tickets_root
-    sid = _conversation(ui, run_ids=["run-1"])
-    auth.save_token(TOKEN)
-    assert publish_cmd("run-1", ui["world"]["tip"], ui) == 0, capsys.readouterr().err
-    before = read_publication("run-1")
-    assert "pr_opened" in [r.get("event") for r in before], before
-    status_before = get(ui, "/api/run/run-1/git/status?live=0")
-    assert post(ui, f"/api/session/{sid}/trash", {})[0] == 200
-    code, r = post(ui, f"/api/session/{sid}/purge", {"confirm": True})
-    assert code == 200 and "run-1" in r["kept_runs"]
-    assert read_publication("run-1") == before
-    assert journal_entries(read_publication("run-1")) == journal_entries(before)
-    status_after = get(ui, "/api/run/run-1/git/status?live=0")
-    assert status_after["git_state"] == status_before["git_state"] == "draft_pr_opened"
-    assert status_after["activity"] == status_before["activity"]
-    assert get(ui, "/api/run/run-1")["run_id"] == "run-1"
-    assert not spec_session.path_for(root, sid).exists()
 
 
 # Retention: a conversation is deleted permanently 30 days after it went to Trash, not a
@@ -412,7 +326,7 @@ def test_cleanup_thresholds_pins_activity_and_preview(ui):
     for _poll in range(2):
         for path in ("/api/sessions", "/api/conversations", f"/api/session/{idle}", "/api/trash",
                      "/api/conversation-settings", "/api/conversation-settings/preview?days=7",
-                     "/api/runs", f"/api/session/{idle}/verification"):
+                     f"/api/session/{idle}/verification"):
             get_status(ui, path)
     assert {c: r["last_activity"] for c, r in conv.read_all(root)["conversations"].items()
             if r["last_activity"]} == {pinned: _rec(ui, pinned)["last_activity"]}
@@ -546,61 +460,15 @@ RUN_WRITES = ["git/authorize", "git/preview", "git/validate-branch", "git/declin
               "drafts/regenerate", "steer", "pause"]
 
 
-# A run of a conversation in Trash takes no write but Stop: approving and publishing, Request
-# changes, resuming, continuing and Run verification are each refused with how to restore it,
-# and nothing is decided or sent to GitHub; its page is told (conversation_hold). Restored, the
-# same approval publishes. Deleted permanently, its runs are read only for good, and the
-# conversation's address says it was deleted, with the runs it kept.
-def test_runs_of_a_trashed_or_deleted_conversation_take_no_write(ui, capsys):
-    root, w = ui["state"].tickets_root, ui["world"]
-    sid = _conversation(ui, run_ids=["run-1"])
-    auth.save_token(TOKEN)
-    assert post(ui, f"/api/session/{sid}/trash", {})[0] == 200
-    records_before, calls_before = read_publication("run-1"), list(ui["fake"].calls)
-    for tail in RUN_WRITES:
-        body = approve_body(ui, "run-1", w["tip"]) if tail == "git/authorize" else {"request_id": "x"}
-        code, r = post(ui, f"/api/run/run-1/{tail}", body)
-        assert code == 409 and r["kind"] == "trashed" and "Restore it" in r["error"], (tail, code, r)
-    code, r = post(ui, "/api/run/run-1/stop", {})
-    assert code == 200 and r.get("kind") != "trashed", r
-    hold = get(ui, "/api/run/run-1/live")["conversation_hold"]
-    assert hold["state"] == "trashed" and hold["conversation_id"] == sid and hold["kind"] == "session"
-    assert hold["title"] == "Add a word counter to the text tools"
-    # Linked by the session's run list only: still left out of the list with its conversation.
-    assert "run-1" in get(ui, "/api/conversations")["hidden_runs"]
-    assert read_publication("run-1") == records_before and ui["fake"].calls == calls_before
-
-    # Restored: the run takes its approval again.
-    assert post(ui, f"/api/session/{sid}/restore", {})[0] == 200
-    assert get(ui, "/api/run/run-1/live")["conversation_hold"] is None
-    assert publish_cmd("run-1", w["tip"], ui) == 0, capsys.readouterr().err
-    assert "pr_opened" in [r.get("event") for r in read_publication("run-1")]
-
-    # Deleted permanently: nothing more, and said so.
-    assert post(ui, f"/api/session/{sid}/trash", {})[0] == 200
-    assert post(ui, f"/api/session/{sid}/purge", {"confirm": True})[0] == 200
-    after = read_publication("run-1")
-    for tail in ("git/authorize", "git/request-changes", "resume", "criterion-check"):
-        code, r = post(ui, f"/api/run/run-1/{tail}", {"request_id": "y"})
-        assert code == 409 and r["kind"] == "deleted" and "deleted permanently" in r["error"], (tail, r)
-    assert get(ui, "/api/run/run-1/live")["conversation_hold"]["state"] == "deleted"
-    assert read_publication("run-1") == after
-    code, gone = get_status(ui, f"/api/session/{sid}")
-    assert code == 404 and gone["kind"] == "deleted" and gone["session_id"] == sid, gone
-    assert [r["run_id"] for r in gone["runs"]] == ["run-1"] and "deleted permanently" in gone["error"]
-    assert not spec_session.path_for(root, sid).exists()
-
-
 # Trash blocks on the runs a conversation owns as the run list names them, not only those that
-# name its session: a paused continuation of its run blocks deletion. Trash and its Undo name the
+# name its session: a continuation of its run still going blocks deletion. Trash and its Undo name the
 # conversation as the sidebar does (a clarification is "Changes to" its original's title).
 def test_trash_reads_ownership_and_titles_as_the_sidebar(ui):
     root = ui["state"].tickets_root
     sid = _conversation(ui, "Count a partial last page.")
     _run(ui, "run-20261020-own1", sid)
     d = ui["world"]["run_dir"].parent / "run-20261020-own2"
-    af.write(d, af.run_start(objective="count words", resumed_from="run-20261020-own1"),
-             af.outcome("paused_by_owner"), af.run_end())
+    af.write(d, af.run_start(objective="count words", resumed_from="run-20261020-own1"))
     assert [r["conversation_id"] for r in care.run_rows(ui["state"])
             if r["run_id"] == "run-20261020-own2"] == [sid]
     code, r = post(ui, f"/api/session/{sid}/trash", {})
@@ -614,33 +482,6 @@ def test_trash_reads_ownership_and_titles_as_the_sidebar(ui):
     assert code == 200 and r["title"] == 'Changes to "Count a partial last page"', r
     [item] = get(ui, "/api/trash")["items"]
     assert item["title"] == r["title"] == sidebar[clar]["title"]
-
-
-# A run started from a terminal (no conversation) is its own entry: it goes to Trash, comes back
-# and is deleted permanently by the same rules (a paused one is refused); its run folder stays.
-def test_a_run_started_from_a_terminal_is_deleted_by_the_same_rules(ui):
-    runs = ui["world"]["run_dir"].parent
-    af.write(runs / "run-20261020-term", af.run_start(objective="Tidy the logs."),
-             af.outcome("no_change_needed"), af.run_end())
-    af.write(runs / "run-20261020-tpau", af.run_start(objective="Paused job."),
-             af.outcome("paused_by_owner"), af.run_end())
-    code, r = post(ui, "/api/session/run-20261020-tpau/trash", {})
-    assert code == 409 and r["kind"] == "blocked" and r["error"].startswith("This run cannot"), r
-    code, r = post(ui, "/api/session/run-20261020-term/trash", {})
-    assert code == 200 and r["trashed"] and r["kind"] == "run" and r["title"] == "Tidy the logs", r
-    assert "run-20261020-term" in get(ui, "/api/conversations")["hidden_sessions"]
-    [item] = get(ui, "/api/trash")["items"]
-    assert item["id"] == "run-20261020-term" and item["kind"] == "run"
-    code, r = post(ui, "/api/run/run-20261020-term/resume", {"request_id": "z"})
-    assert code == 409 and r["hold"]["kind"] == "run" and r["error"].startswith("This run is in Trash")
-    assert post(ui, "/api/session/run-20261020-term/restore", {})[0] == 200
-    assert get(ui, "/api/trash")["items"] == []
-    assert post(ui, "/api/session/run-20261020-term/trash", {})[0] == 200
-    code, r = post(ui, "/api/session/run-20261020-term/purge", {"confirm": True})
-    assert code == 200 and r["deleted"] and r["removed"] == {}, r
-    assert "run-20261020-term" in get(ui, "/api/conversations")["hidden_sessions"]
-    assert (runs / "run-20261020-term" / "audit.jsonl").is_file()
-    assert get(ui, "/api/run/run-20261020-term")["run_id"] == "run-20261020-term"
 
 
 # Editing the opening message lets a stored automatic title follow it (the stored form, not only
@@ -659,38 +500,3 @@ def test_an_edit_clears_only_an_automatic_title(ui):
     assert conv.get(root, sid)["title_source"] == "user"
 
 
-# The terminal commands that act on a run refuse a run of a conversation in Trash or deleted with
-# the UI's own words (conversation_care.command_refusal): harness resume, harness publish and
-# harness run --rebase-from; harness run --ticket refuses a task whose conversation is in Trash.
-# Nothing is started, decided or sent to GitHub.
-def test_terminal_commands_refuse_a_run_of_a_trashed_conversation(ui, capsys, monkeypatch):
-    from harness import cli
-
-    root = ui["state"].tickets_root
-    sid = _conversation(ui, run_ids=["run-1"])
-    s = spec_session.load(root, sid)
-    ticket = root / "T-9.md"
-    ticket.write_text("# T-9: Count words\n")
-    s.ticket_path = str(ticket)
-    spec_session.save(s, root)
-    monkeypatch.setattr(cli, "_config_for", lambda _args: ui["config"])
-    base = ["--config", "config/pipeline.yaml", "--tickets-root", str(root),
-            "--repo", str(ui["world"]["clone"])]
-    assert post(ui, f"/api/session/{sid}/trash", {})[0] == 200
-    records_before, calls_before = read_publication("run-1"), list(ui["fake"].calls)
-    ui_words = post(ui, "/api/run/run-1/resume", {"request_id": "q"})[1]["error"]
-    for argv in (["resume", "run-1"], ["publish", "--authorization", "abc", "--", "run-1"],
-                 ["run", "--rebase-from", "run-1", "count words"]):
-        capsys.readouterr()
-        code = cli.main(base + argv)
-        err = capsys.readouterr().err
-        assert code == 2 and ui_words in err, (argv, code, err)
-    capsys.readouterr()
-    assert cli.main(base + ["run", "--ticket", str(ticket), "count words"]) == 2
-    assert "This task's conversation is in Trash." in capsys.readouterr().err
-    assert read_publication("run-1") == records_before and ui["fake"].calls == calls_before
-    # Deleted permanently: refused for good, with the same words as the UI.
-    assert post(ui, f"/api/session/{sid}/purge", {"confirm": True})[0] == 200
-    capsys.readouterr()
-    assert cli.main(base + ["resume", "run-1"]) == 2
-    assert "was deleted permanently" in capsys.readouterr().err

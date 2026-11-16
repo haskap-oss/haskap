@@ -300,23 +300,6 @@ class _Proc:
         return self.code
 
 
-# A started run whose process exited reads as interrupted with its exit code; a running
-# publisher reads as publishing, and a failed one with no authorization recorded offers a new
-# approval.
-def test_an_exited_process_and_a_publisher_are_reconciled(state):
-    state.started["run-a"] = server.StartedRun("run-a", _Proc(code=-9))
-    live = state.reconcile("run-a", {"running": True, "publication": {"state": "none"},
-                                     "phase": {"phase": "working"}})
-    assert live["state"] == operations.INTERRUPTED and live["running"] is False
-    assert "exited (code -9)" in live["phase"]["next"]
-    state.publishing["run-b"] = _Proc()
-    live = state.reconcile("run-b", {"running": False, "publication": {"state": "none"}})
-    assert live["publication"]["state"] == "in_progress", "approval fell back to the button"
-    state.publishing["run-b"] = _Proc(code=1)
-    live = state.reconcile("run-b", {"running": False, "publication": {"state": "none"}})
-    assert live["publication"]["state"] == "failed" and live["phase"]["action"] == "approve_again"
-
-
 # ----------------------------------------------------- signed-in browsers
 
 # The signed-in session is kept by the access module, not the server: a new server (a

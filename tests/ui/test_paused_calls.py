@@ -28,7 +28,6 @@ from harness.models import Role
 from harness.record import events
 from harness.record.audit import AuditLog
 from harness.subscription import plan_role, request_limit
-from harness.ui import reader
 from tests.support.resume_chain_world import CONFIG
 
 ROLES = (("compare", Role.RND_COMPARE, None), ("review", Role.SECURITY_REVIEWER, 2))
@@ -199,10 +198,3 @@ def _error_record(tmp_path, role: Role, rnd):
     return tmp_path / "runs" / "run-err"
 
 
-# A role_ended "error" reads as the failure it records, even in a run that paused: no
-# outcome is reinterpreted from other records.
-def test_an_error_outcome_is_never_read_as_a_pause(tmp_path):
-    run_dir = _error_record(tmp_path, Role.RND_COMPARE, None)
-    view = reader.live_view(run_dir)
-    states = [x["state"] for x in view["execution"]["executions"] if x.get("kind") == "agent"]
-    assert states == ["failed"], states

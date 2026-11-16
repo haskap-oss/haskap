@@ -19,8 +19,6 @@ from harness.research import helper_search as hs
 from harness.research import refusals, routes
 from tests.research_vision.test_search_refusals import REASON
 from tests.research_vision.test_search_routes import (
-    _rows,
-    _setup,
     _team,
     rts_of,
     session_factory,
@@ -96,29 +94,6 @@ def _strings(x):
     elif isinstance(x, (list, tuple)):
         for v in x:
             yield from _strings(v)
-
-
-# A refused native search passed on with the sentence already in it is recorded and
-# shown in Activity with the sentence once, and the route keeps the provider's words.
-def test_a_refused_own_search_reaches_activity_with_the_sentence_once(monkeypatch, tmp_path):
-    from harness.research.tools import install, native_grant, note_native, uninstall
-    from harness.ui import search_activity
-
-    rts = rts_of(monkeypatch)
-    setup, _policy = _setup(tmp_path, rts, {}, connection="")
-    handle = install(setup)
-    try:
-        own, _cap = native_grant(handle, "chatgpt")
-        note_native(own, {"type": "webSearch", "id": "ws1", "query": "haskap", "status": "failed",
-                          "error": {"message": _said()}}, "chatgpt")
-        uninstall(own)
-    finally:
-        uninstall(handle)
-    [row] = _rows(tmp_path)
-    assert row["failure"] == "refused" and _once(row["reason"]), row["reason"]
-    assert refusals.current("chatgpt")["reason"] == REASON
-    [line] = search_activity.lines(tmp_path)
-    assert line["refused"] and _once(line["text"]), line["text"]
 
 
 # The broker's session keeps the provider's words when it sees a refusal with the

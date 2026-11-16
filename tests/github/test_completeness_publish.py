@@ -67,23 +67,3 @@ def test_a_run_with_every_criterion_covered_needs_no_acceptance(world):
     assert approved["incomplete_accepted"] == []
 
 
-# Checks that the UI refuses an acceptance value that is not a list of criterion ids, records
-#   a valid one in the authorization, and that the publish child it starts records it with the
-#   approval.
-def test_the_cli_carries_the_decision_the_approve_button_sends(ui):
-    from harness.github import auth
-    from tests.support.github_world import TOKEN, approve_body, git_cmd
-
-    w = ui["world"]
-    make_incomplete(w["run_dir"])
-    auth.save_token(TOKEN)
-    refused, code = git_cmd(ui, "run-1", approve_body(ui, "run-1", w["tip"],
-                                                      accept_incomplete="AC4; rm -rf /"))
-    assert code is None and refused["started"] is False and refused["kind"] == "input"
-    missing, code = git_cmd(ui, "run-1", approve_body(ui, "run-1", w["tip"]))
-    assert code is None and missing["kind"] == "incomplete"
-    answer, code = git_cmd(ui, "run-1", approve_body(ui, "run-1", w["tip"],
-                                                     accept_incomplete="AC4"))
-    assert code == 0, answer
-    [approved] = [r for r in read_publication("run-1") if r["event"] == "approved"]
-    assert approved["incomplete_accepted"] == ["AC4"]

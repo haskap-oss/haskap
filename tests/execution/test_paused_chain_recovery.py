@@ -27,10 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents import chain
-from harness.record import checkpoints
 from harness.subscription import continuation
-from harness.ui import reader
 from tests.support import glm_coding_fixture
 from tests.support import recovery_world as rw
 from tests.support.browser import CHROME  # noqa: F401
@@ -108,31 +105,6 @@ def texts(rec: dict) -> list[str]:
 
 # ------------------------------------------------------------------ the pause
 
-# A chain whose every route refused its key pauses the run through the plan-limit lifecycle
-# (paused_limit, a credentials checkpoint, a billing transition) instead of failing it.
-def test_every_route_refused_its_key_pauses_the_run_instead_of_failing_it(scenarios):
-    run = scenarios["chain-failed"]
-    audit = [json.loads(x) for x in (run / "audit.jsonl").read_text().splitlines()]
-    names = [e["event"] for e in audit]
-    assert "run_failed" not in names, "a refused key is not a harness fault"
-    assert [e["status"] for e in audit if e["event"] == "ticket_outcome"] == ["paused_limit"]
-    [out] = [e for e in audit if e["event"] == "chain_exhausted"]
-    assert out["action"] == "paused" and out["reason"] == "credentials" and out["reset_at"] is None
-    assert [(e["route"], e["outcome"], e["problem"]) for e in out["entries"]] == [
-        ("glm-coding", "failed", "key_rejected"), (rw.API_ROUTE, "failed", "key_rejected")]
-    # Through the plan-limit lifecycle: a checkpoint with the work saved, kind and
-    # all, and the billing record says why it paused.
-    [cp] = [e for e in audit if e["event"] == "budget_checkpoint"]
-    body = json.loads((run / cp["path"]).read_text())
-    assert body["kind"] == "plan_limit" and body["reason"] == "credentials"
-    assert body["agent"] == "builder-a" and body["failure"]["kind"] == "auth_expired"
-    moves = [(e["billed_to"], e["reason"]) for e in audit if e["event"] == "billing_transition"]
-    assert ("paused", "credentials_refused") in moves
-    # Both stand-ins refused the key the run presented, and nothing else was asked.
-    assert [e["route"] for e in audit if e["event"] == "plan_call"] == ["glm-coding"]
-    view = reader.live_view(run)
-    assert view["state"] != "failed" and view["outcome"]["status"] == "paused_limit"
-
 
 # The recovery view names the agent and each route's connection in chain order, with an
 # update-credentials action per connection and no internal identifier in its text.
@@ -190,61 +162,6 @@ def test_a_corrected_key_makes_its_route_available_and_resume_starts_there(home,
     # Where the resumed run starts: the entry the run was last on, then the others in order.
     assert rec["order"] == [rw.API_CONNECTION, "GLM Coding Plan"]
     assert continuation.refusal_for(run, "retry") is None
-
-
-# Through the real server: the continuation endpoint refuses a retry while nothing is
-# available, starts `harness resume` of the same run with one plan approval once a key is
-# corrected through the provider-keys endpoint, and answers a repeated request as a duplicate.
-def test_the_resume_endpoint_starts_the_same_run_only_when_it_can_and_never_twice(
-        ui, scenarios, monkeypatch):
-    from harness.subscription import claude_code
-
-    monkeypatch.setenv("XDG_DATA_HOME", str(Path(ui["config"].runs_root).parent / "data"))
-    monkeypatch.setenv("HASKAP_GLM_CODING_HOME", str(Path(ui["config"].runs_root).parent / "glm"))
-    monkeypatch.setattr(claude_code, "installed", lambda: {
-        "version": "2.1.285", "home": Path("/nonexistent"), "binary": Path("/nonexistent/claude")})
-    rw.connections("openai", "anthropic", "glm-coding", rw.API_ROUTE,
-                   key_rejected=("glm-coding", rw.API_ROUTE))
-    state = ui["state"]
-    run = rw.install(scenarios["chain-failed"], Path(state.runs_root))
-    spawned: list[list[str]] = []
-
-    # Stand-in for the spawned resume process: a fixed pid that never exits.
-    class Started:
-        pid = 4242
-
-        # Returns: None (still running).
-        def poll(self):
-            return None
-
-    monkeypatch.setattr(state, "spawn", lambda argv, **kw: spawned.append(argv) or Started())
-
-    # Refused while nothing in the chain is available: no process, no approval.
-    refused = api(ui, f"/api/run/{run.name}/continuation", {"action": "retry", "key": "k-1"})
-    assert refused["ok"] is False and "GLM Coding Plan" in refused["error"]
-    assert spawned == [] and checkpoints.records(run) == []
-    live = api(ui, f"/api/run/{run.name}/live")["continuation"]
-    assert live["recovery"]["actions"]["retry"]["enabled"] is False
-
-    # The corrected key through the real provider-keys endpoint.
-    saved = api(ui, f"/api/providers/{rw.API_ROUTE}/key",
-                {"key": "sk-kimi-platform-corrected-api-key-0022"})
-    assert saved["ok"] is True, saved
-    live = api(ui, f"/api/run/{run.name}/live")["continuation"]
-    assert live["recovery"]["actions"]["retry"]["enabled"] is True
-
-    done = api(ui, f"/api/run/{run.name}/continuation", {"action": "retry", "key": "k-2"})
-    assert done["ok"] is True and done["resumed_from"] == run.name and done["run_id"]
-    [argv] = spawned
-    assert argv[1:3] == ["-m", "harness.cli"] and "resume" in argv
-    assert argv[argv.index("--") + 1] == run.name, "the same run, from its checkpoint"
-    [approval] = checkpoints.records(run)
-    assert approval["state"] == "approved" and approval["how"] == "plan" and approval["amount_usd"] == 0.0
-    assert argv[argv.index("--budget-approval") + 1] == approval["approval_id"]
-    # Once: another tab, or the same request again, gets the first answer and starts nothing.
-    again = api(ui, f"/api/run/{run.name}/continuation", {"action": "retry", "key": "k-3"})
-    assert again.get("duplicate") is True and again["run_id"] == done["run_id"] and len(spawned) == 1
-    assert len(checkpoints.records(run)) == 1, "one decision per checkpoint"
 
 
 # ------------------------------------------------------------------ recovery follows the chain
@@ -361,83 +278,6 @@ def test_approve_more_paid_work_names_the_amount_and_the_connection_it_pays(home
     assert api["state"] == "needs_more_allowance" and api["needed_usd"] > rec["figures"]["left_usd"]
     # Nothing paid happens without it: the retry does not offer the paid route.
     assert api["connection"] not in rec["actions"]["retry"]["uses"]
-
-
-# Every allowance figure comes from the one approval: the saved definition, the checkpoint,
-# the pause panel, the page's spend and billing agree, and the paused step's need comes from
-# the ledger's admission rule.
-def test_the_allowance_figures_mean_one_thing_wherever_they_are_shown(home, scenarios):
-    run = paused(home, scenarios, "chain-blocked")
-    rw.connections("glm-coding", rw.API_ROUTE)
-    definition = json.loads((run / "workflow.json").read_text())["parameters"]
-    cp = continuation.checkpoint(run)
-    fig = continuation.view(run)["recovery"]["figures"]
-    spend = reader.live_view(run)["spend"]
-    assert definition["run_usd"] == cp["content"]["envelope_usd"] == fig["approved_usd"]
-    assert fig["spent_usd"] == 0.0 and fig["left_usd"] == pytest.approx(
-        fig["approved_usd"] - fig["spent_usd"] - fig["reserve_usd"])
-    assert chain.approved_allowance(definition) == fig["approved_usd"]
-    assert spend["recorded_usd"] == fig["spent_usd"]
-    billing = reader.live_view(run)["billing"]
-    assert billing["api_limit_usd"] == fig["approved_usd"]
-    # What one call of the paused step needs, from the ledger's own admission rule.
-    needed = {k: v for k, v in fig["needed_usd"].items()}
-    assert list(needed) == ["kimi|kimi/kimi-k3"] and needed["kimi|kimi/kimi-k3"] > fig["left_usd"]
-
-
-# Through the real server: an approve_paid amount of zero, negative, over the maximum or
-# not a number is refused with nothing started; a valid one resumes the run with one
-# approval, and RunBilling applies it by raising the run's allowance.
-def test_approving_raises_the_one_allowance_and_the_resumed_run_admits_what_it_now_covers(
-        ui, scenarios, monkeypatch):
-    from harness.subscription import claude_code, policy
-
-    monkeypatch.setenv("XDG_DATA_HOME", str(Path(ui["config"].runs_root).parent / "data"))
-    monkeypatch.setenv("HASKAP_GLM_CODING_HOME", str(Path(ui["config"].runs_root).parent / "glm"))
-    monkeypatch.setattr(claude_code, "installed", lambda: {
-        "version": "2.1.285", "home": Path("/nonexistent"), "binary": Path("/nonexistent/claude")})
-    rw.connections("openai", "anthropic", "glm-coding", rw.API_ROUTE)
-    state = ui["state"]
-    run = rw.install(scenarios["chain-blocked"], Path(state.runs_root))
-    spawned: list[list[str]] = []
-
-    # Stand-in for the spawned resume process: a fixed pid that never exits.
-    class Started:
-        pid = 4343
-
-        # Returns: None (still running).
-        def poll(self):
-            return None
-
-    monkeypatch.setattr(state, "spawn", lambda argv, **kw: spawned.append(argv) or Started())
-    rec = continuation.view(run)["recovery"]
-    base = rec["figures"]["approved_usd"]
-    max_add = rec["actions"]["approve"]["max_usd"]
-
-    # More than one approval may add, or nothing: refused, nothing started.
-    for bad in (0, -1, max_add + 0.5, "x", None):
-        no = api(ui, f"/api/run/{run.name}/continuation",
-                  {"action": "approve_paid", "amount_usd": bad, "key": f"bad-{bad}"})
-        assert no["ok"] is False, bad
-    assert spawned == [] and checkpoints.records(run) == []
-    # Retry now would not spend: the paid route is not admitted, so it offers only the plan.
-    assert rec["actions"]["retry"]["uses"] == [] or rw.API_CONNECTION not in rec["actions"]["retry"]["uses"]
-
-    done = api(ui, f"/api/run/{run.name}/continuation",
-                {"action": "approve_paid", "amount_usd": max_add, "key": "ok-1"})
-    assert done["ok"] is True and done["resumed_from"] == run.name, done
-    [approval] = checkpoints.records(run)
-    assert (approval["how"], approval["amount_usd"]) == ("plan", max_add)
-    assert approval["envelope_before"] == base and approval["envelope_after"] == pytest.approx(base + max_add)
-    # The run that applies it: the allowance is the envelope as raised, never the one it began with.
-    definition = json.loads((run / "workflow.json").read_text())
-    b = policy.RunBilling.from_definition(definition, None)
-    assert b.allowance_usd == base
-    assert b.apply_approval({**approval, "kind": "plan_resume"}) == pytest.approx(base + max_add)
-    assert b.allowance_usd == pytest.approx(base + max_add)
-    # A spent-nothing approval (a plain retry) leaves it alone.
-    b2 = policy.RunBilling.from_definition(definition, None)
-    assert b2.apply_approval({"envelope_after": base}) == base
 
 
 # There is no resume_with_api action: paid work goes with the chain (approve_paid), never

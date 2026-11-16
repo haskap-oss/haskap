@@ -39,9 +39,9 @@ import pytest
 
 from harness.github import auth
 from harness.github import publish as pub
-from harness.github.record import publication_state, read_publication
+from harness.github.record import read_publication
 from harness.runtime import sandbox
-from harness.ui import reader, server
+from harness.ui import server
 from tests.support import audit_fixture as af
 from tests.support.github_world import TOKEN, _publish, git
 
@@ -321,70 +321,6 @@ def _headless(run_dir: Path, *, schema=7):
     return run_dir
 
 
-# An evaluation trial's record is displayed but is record only and never
-# publishable.
-def test_an_evaluation_trial_is_displayable_but_never_publishable(tmp_path):
-    run = _headless(tmp_path / "run-trial")
-    assert reader.build_view(run).decision.status == "ready_for_pr"
-    assert reader.is_record_only(run)
-    assert reader.phase_of("ready_for_pr", running=False, record_only=True)["phase"] == "record"
-    with pytest.raises(pub.PublishRefused) as exc:
-        pub.candidate_of(run, _NOWHERE)
-    assert exc.value.kind == "record_only"
-
-
-# A run recorded by another schema is record only and refused as an unsupported
-# development version's.
-def test_a_run_from_an_older_schema_is_never_publishable(tmp_path):
-    run = af.write(tmp_path / "run-old", af.run_start(), af.outcome("awaiting_approval"))
-    lines = [json.loads(x) for x in (run / "audit.jsonl").read_text().splitlines()]
-    lines[0]["schema_version"] = 6
-    (run / "audit.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
-    assert reader.is_record_only(run)
-    with pytest.raises(pub.PublishRefused) as exc:
-        pub.candidate_of(run, _NOWHERE)
-    assert exc.value.kind == "record_only" and "unsupported development version" in str(exc.value)
-
-
-# A run whose working copy is gone reads as record only.
-def test_a_run_whose_working_copy_is_gone_reads_as_a_record(world):
-    import shutil
-    shutil.rmtree(world["copy"])
-    assert reader.is_record_only(world["run_dir"])
-
-
-# The diff request for an unreadable candidate answers record_only with a
-# recovery step and nothing to approve, rather than failing the request.
-def test_an_unreadable_candidate_is_an_answer_not_a_crash(tmp_path):
-    from harness.config import load_config
-
-    run = _headless(tmp_path / "runs" / "run-trial")
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"runs_root": tmp_path / "runs"})
-    state = server.UIState(config, ROOT / "config/pipeline.yaml", tmp_path / "tickets")
-    d = state.run_diff(run)
-    assert d["kind"] == "record_only" and d["recovery"]
-    assert "patch" not in d and "tip" not in d, "nothing to approve"
-
-
-# A publication failure recorded with no authorization (an unsupported development
-# version's record) is never retried or resumed: the only step offered is running the task
-# again, whatever its kind.
-@pytest.mark.parametrize("kind, step, retryable", [
-    ("draft_unsupported", "run_again", False),
-    ("stale_view", "run_again", False),
-    ("stale_base", "run_again", False),
-    ("drift", "run_again", False),
-    ("record_only", "run_again", False),
-    ("network", "run_again", False),
-    ("permission", "run_again", False),
-])
-def test_after_a_failure_the_offered_step_is_one_that_can_work(kind, step, retryable):
-    state = publication_state([{"event": "failed", "kind": kind, "recovery": "r"}])
-    assert state["next_step"] == step and state["retryable"] is retryable
-    assert reader.phase_of("awaiting_approval", running=False, publication=state)["action"] == step
-
-
 # The page sends a spec reply under `text`, the name the server reads.
 def test_the_page_sends_the_spec_answer_under_the_name_the_server_reads():
     page = (ROOT / "harness" / "ui" / "index.html").read_text()
@@ -447,10 +383,11 @@ def _req(url, *, method="GET", body=None, session=None, cookie=None, origin=None
 # a session is refused with 401 and "locked".
 def test_the_page_itself_loads_but_every_api_call_needs_a_session(locked):
     assert _req(locked["base"] + "/")[0] == 200
-    for path in ("/api/runs", "/api/meta", "/api/github", "/api/github/repos"):
+    for path in ("/api/sessions", "/api/meta", "/api/github", "/api/github/repos",
+                 "/api/entry-runs", "/api/catalog"):
         status, _, body = _req(locked["base"] + path)
         assert status == 401 and json.loads(body)["locked"] is True, path
-    for path in ("/api/run", "/api/run/x/publish", "/api/run/x/git/authorize",
+    for path in ("/api/session", "/api/entry-runs/x/publish", "/api/catalog/x/start",
                  "/api/github/connect", "/api/target"):
         assert _req(locked["base"] + path, method="POST", body={})[0] == 401, path
 
@@ -470,17 +407,17 @@ def test_an_old_startup_link_opens_nothing_and_sets_no_cookie(locked):
         status, headers, body = _req(locked["base"] + f"/?key={key}")
         assert status == 200 and "Location" not in headers and "Set-Cookie" not in headers
         assert b"#s=" not in body
-    assert _req(locked["base"] + "/api/runs")[0] == 401
-    assert _req(locked["base"] + "/api/runs", session="guessed")[0] == 401
-    assert _req(locked["base"] + "/api/runs", session=_session(locked))[0] == 200
+    assert _req(locked["base"] + "/api/sessions")[0] == 401
+    assert _req(locked["base"] + "/api/sessions", session="guessed")[0] == 401
+    assert _req(locked["base"] + "/api/sessions", session=_session(locked))[0] == 200
 
 
 # Boundary: cookies. A session sent as a cookie opens nothing (another loopback
 # port could replay a cookie).
 def test_a_session_sent_as_a_cookie_is_not_a_session(locked):
     session = _session(locked)
-    assert _req(locked["base"] + "/api/runs", cookie=f"haskap_session={session}")[0] == 401
-    assert _req(locked["base"] + "/api/run", method="POST", body={},
+    assert _req(locked["base"] + "/api/sessions", cookie=f"haskap_session={session}")[0] == 401
+    assert _req(locked["base"] + "/api/session", method="POST", body={},
                 cookie=f"haskap_session={session}")[0] == 401
 
 
@@ -582,29 +519,6 @@ def test_publishing_a_stale_base_deliberately_says_so_in_the_record_and_the_pr(w
     sentence = next(r for r in recs if r["event"] == "authorized")["sentence"]
     assert "was not tested together with those commits" in sentence
     assert world["base_sha"][:12] in sentence and head[:12] in sentence
-
-
-# The approval endpoint takes the stale-base decision only as a commit sha (anything else is an
-# input error, with nothing recorded or started), and the authorization it records carries it.
-def test_the_publish_endpoint_carries_the_decision_only_as_a_commit(ui):
-    from harness.github import stages
-    from tests.support.github_world import approve_body
-
-    auth.save_token(TOKEN)  # connected: the commit's author is the account
-    seen = []
-    ui["state"].spawn = lambda argv, **kw: seen.append(argv) or type(
-        "P", (), {"pid": 1, "poll": lambda self: None})()
-    tip = ui["world"]["tip"]
-    _, bad = ui["state"].git_authorize("run-1", approve_body(ui, "run-1", tip,
-                                                             accept_stale_base="yes"))
-    assert bad["started"] is False and bad["kind"] == "input" and seen == []
-    assert stages.read_publication("run-1") == []
-    _, ok = ui["state"].git_authorize("run-1", approve_body(ui, "run-1", tip,
-                                                            accept_stale_base="b" * 40))
-    assert ok["started"], ok
-    assert seen[0][seen[0].index("--authorization") + 1] == ok["auth_id"]
-    recorded = stages.find_authorization(stages.read_publication("run-1"), ok["auth_id"])
-    assert recorded["accept_stale_base"] == "b" * 40
 
 
 # Publication errors never carry the token, and the redactor replaces it.

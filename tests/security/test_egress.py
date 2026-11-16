@@ -25,9 +25,7 @@ from harness.agents import roles, sdk_stages, spec
 from harness.config import ModelSpec, load_config
 from harness.decide import spec_session
 from harness.models import Role
-from harness.record import events
 from harness.record.audit import AuditLog
-from tests.support import audit_fixture as F
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -219,56 +217,6 @@ def ui(tmp_path, monkeypatch, planner_ready):
     srv.server_close()
 
 
-# Boundary: a UI spec turn over HTTP. Through the real handler, metered_run,
-# advance and run_traced_role (only the agent loop replaced, making a real HTTP
-# call with the credential it was given), the agent holds an "hx-" grant, not a
-# key, and the run's audit, one span and its proxy record share the grant and
-# read as a finished paused spec run.
-def test_a_ui_spec_turn_is_proxied_metered_and_joined(ui, monkeypatch):
-    from harness.agents.schemas import SpecOut
-    from harness.ui import reader
-
-    url, tmp = ui
-    handed: list[str] = []
-
-    # Agent loop stand-in: builds the LLM, posts to its base URL with the key it
-    # was handed (refused upstream) and answers a question.
-    async def agent_loop(*, spec, role, grant_sink=None, **_kw):
-        llm = roles.build_llm(spec, usage_id="spec", role=role, grant_sink=grant_sink)
-        key = llm.api_key.get_secret_value()
-        handed.append(key)
-        req = urllib.request.Request(
-            f"{llm.base_url}/v1/messages", data=b"{}", method="POST",
-            headers={"x-api-key": key, "Content-Type": "application/json"})
-        with pytest.raises(urllib.error.HTTPError):
-            # Blocking on purpose: this stands in for the SDK's own client.
-            urllib.request.urlopen(req, timeout=10)  # noqa: ASYNC210
-        return SpecOut(ready=False, reply="Which file is it in?", ticket=None), None
-
-    monkeypatch.setattr(sdk_stages, "run_role", agent_loop)
-    out = _post(url + "/api/session", {"objective": "fix the median bug"})
-
-    assert handed and handed[0].startswith("hx-"), "the spec agent held a real key"
-    assert out["awaiting_human"] is True
-    assert out["repo_path"], "a UI session does not say which repository it is about"
-    [run_id] = out["run_ids"]
-    run_dir = tmp / "runs" / run_id
-
-    audit = AuditLog(tmp / "runs", run_id).entries()
-    assert [e["event"] for e in audit] == ["spec_start", "spec_paused", "run_end"]
-    assert audit[0]["session_id"] == out["session_id"]
-
-    spans = [json.loads(x) for x in (run_dir / "spans.jsonl").read_text().splitlines()]
-    proxy = [json.loads(x) for x in (run_dir / "proxy.jsonl").read_text().splitlines()]
-    [span] = spans
-    assert span["role"] == "spec" and span["grant_id"]
-    assert [p["grant_id"] for p in proxy] == [span["grant_id"]]
-    assert proxy[0]["run_id"] == run_id
-
-    view = reader.build_view(run_dir)
-    assert (view.decision.status, view.liveness) == ("spec_paused", "finished")
-
-
 # A second turn on the same session is a second run, listed after the first.
 def test_a_second_turn_is_a_second_run_on_the_same_session(ui, monkeypatch):
     from harness.agents.schemas import SpecOut
@@ -390,22 +338,47 @@ def test_a_session_out_of_budget_ends_its_run_on_budget(tmp_path):
     assert entries[1]["event"] == "spec_no_ticket" and entries[1]["reason"] == "budget"
 
 
-# Each finished spec run (paused, ticket written, refused, no ticket) reads as
-# finished with its status and a meaning, not as live or stalled.
-@pytest.mark.parametrize("record,status", [
-    (lambda: events.SpecPaused(waiting_for="human", detail="?"), "spec_paused"),
-    (lambda: events.SpecTicket(ticket_id="T-1", ticket_path="t.md"),
-     "spec_ticket_written"),
-    (lambda: events.SpecRefused(refusals=[{"reason": "r", "detail": "d"}]),
-     "spec_refused"),
-    (lambda: events.SpecNoTicket(reason="exhausted", detail="d"), "spec_no_ticket"),
-])
-def test_a_finished_spec_run_reads_as_finished_not_stalled(tmp_path, record, status):
-    from harness.ui import reader
+# Boundary: a UI spec turn over HTTP. Through the real handler, metered_run,
+# advance and run_traced_role (only the agent loop replaced, making a real HTTP
+# call with the credential it was given), the agent holds an "hx-" grant, not a
+# key, and the run's audit, one span and its proxy record share the grant and
+# read as a finished paused spec run.
+def test_a_ui_spec_turn_is_proxied_metered_and_joined(ui, monkeypatch):
+    from harness.agents.schemas import SpecOut
 
-    d = tmp_path / "run-s"
-    F.write(d, events.SpecStart(objective="o", config="c", session_id="spec-x"),
-            record(), F.run_end())
-    view = reader.build_view(d)
-    assert (view.decision.status, view.liveness) == (status, "finished")
-    assert view.decision.meaning
+    url, tmp = ui
+    handed: list[str] = []
+
+    # Agent loop stand-in: builds the LLM, posts to its base URL with the key it
+    # was handed (refused upstream) and answers a question.
+    async def agent_loop(*, spec, role, grant_sink=None, **_kw):
+        llm = roles.build_llm(spec, usage_id="spec", role=role, grant_sink=grant_sink)
+        key = llm.api_key.get_secret_value()
+        handed.append(key)
+        req = urllib.request.Request(
+            f"{llm.base_url}/v1/messages", data=b"{}", method="POST",
+            headers={"x-api-key": key, "Content-Type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError):
+            # Blocking on purpose: this stands in for the SDK's own client.
+            urllib.request.urlopen(req, timeout=10)  # noqa: ASYNC210
+        return SpecOut(ready=False, reply="Which file is it in?", ticket=None), None
+
+    monkeypatch.setattr(sdk_stages, "run_role", agent_loop)
+    out = _post(url + "/api/session", {"objective": "fix the median bug"})
+
+    assert handed and handed[0].startswith("hx-"), "the spec agent held a real key"
+    assert out["awaiting_human"] is True
+    assert out["repo_path"], "a UI session does not say which repository it is about"
+    [run_id] = out["run_ids"]
+    run_dir = tmp / "runs" / run_id
+
+    audit = AuditLog(tmp / "runs", run_id).entries()
+    assert [e["event"] for e in audit] == ["spec_start", "spec_paused", "run_end"]
+    assert audit[0]["session_id"] == out["session_id"]
+
+    spans = [json.loads(x) for x in (run_dir / "spans.jsonl").read_text().splitlines()]
+    proxy = [json.loads(x) for x in (run_dir / "proxy.jsonl").read_text().splitlines()]
+    [span] = spans
+    assert span["role"] == "spec" and span["grant_id"]
+    assert [p["grant_id"] for p in proxy] == [span["grant_id"]]
+    assert proxy[0]["run_id"] == run_id

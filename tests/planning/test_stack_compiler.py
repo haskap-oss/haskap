@@ -22,7 +22,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.ui import run_graph
 from harness.workflow import definition as wf
 from harness.workflow import stack, v4
 from tests.support import team_world as tw
@@ -32,7 +31,6 @@ from tests.support.team_world import (
     CLAUDE2,
     GPT,
     GPT2,
-    KIMI,
     OPENAI_API,
     sel,
 )
@@ -104,51 +102,6 @@ def test_validation_refuses_a_reordered_stack_beside_the_blueprint(world):
 
 
 # ------------------------------------------------------------------ conditional branches
-
-# Conditional steps and slots stay conditional in the compiled plan and its preview graph, which
-# gives each its own condition and draws nothing as having run.
-def test_conditional_branches_stay_conditional_in_the_plan_and_its_graph(world):
-    d = _definition(world, CHANGE)
-    plan = d["stack"]["plan"]
-    when = {s["id"]: s["when"] for s in plan["steps"]}
-    assert when["decide"] and when["deps"] and when["approve"] and when["document"]
-    assert not when["build"] and not when["review"] and not when["checks"]
-    cond = {s["id"]: s["conditional"] for s in plan["slots"]}
-    assert cond["coordinator"] and cond["dependency-check"] and cond["escalation"]
-    assert not cond["builder-a"] and not cond["security-reviewer"]
-    g = run_graph.plan_graph(d)
-    nodes = {n["id"]: n for n in g["nodes"]}
-    assert {n["state"] for n in g["nodes"]} == {"planned"} and g["run"]["preview"] is True
-    assert nodes["agent:coordinator"]["conditional"] and nodes["agent:escalation"]["conditional"]
-    # The plan's own rule, not a generic "only when needed".
-    assert nodes["agent:dependency-check"]["detail"].startswith(
-        "Runs when the selected change modifies a dependency manifest")
-    assert nodes["agent:dependency-check"]["condition"]["short"] == "If a dependency manifest changed"
-    assert not nodes["agent:builder-a"]["conditional"]
-    edges = {e["id"]: e for e in g["edges"]}
-    rev = edges["revision:agent:coordinator->agent:builder-a"]
-    assert rev["state"] == "planned" and rev["label"].startswith("If no candidate is eligible")
-    assert edges["handoff:step:gate->agent:escalation"]["label"] == "If it stops without a change"
-    # Nothing is drawn as having run.
-    assert all(n["planned"] and not n["start"] for n in g["nodes"])
-
-
-# The plan graph shows the Lead Builder with its helper and delegation edge, each agent's
-# selected model, and the same top-level keys as the run graph.
-def test_the_plan_graph_shows_the_hierarchy_and_the_selected_models(world):
-    d = _definition(world, CHANGE)
-    g = run_graph.plan_graph(d)
-    nodes = {n["id"]: n for n in g["nodes"]}
-    lead = nodes["agent:builder-a"]
-    assert "Lead Builder" in (lead["label"], lead["sub"]) and lead["planned_model"]["ref"] == GPT
-    helpers = [n for n in g["nodes"] if n["parent"] == "agent:builder-a"]
-    assert helpers and helpers[0]["kind"] == "helper"
-    assert helpers[0]["planned_model"]["ref"] == GPT2
-    assert any(e["kind"] == "delegation" and e["to"] == helpers[0]["id"] for e in g["edges"])
-    assert nodes["agent:research"]["planned_model"]["ref"] == KIMI
-    assert nodes["agent:research"]["components"] == ["Plan a change"]
-    # The same model the run graph builds, so the page draws both alike.
-    assert set(g) >= {"rows", "loops", "nodes", "edges", "states", "run", "version"}
 
 
 # ------------------------------------------------------------------ persistence
@@ -229,25 +182,3 @@ def test_unknown_parameters_of_a_stack_are_refused(world):
 
 # ------------------------------------------------------------------ an unsupported record
 
-# A completed graph_world run rewritten as a version 3 template-named definition is not drawn:
-# the graph refuses it as an unsupported development version's, its selection reads as none,
-# and its definition file is kept as written.
-def test_a_run_recorded_on_a_template_definition_is_unsupported(tmp_path):
-    from harness.ui import reader
-    from tests.support import graph_world
-
-    run = graph_world.completed_run(tmp_path)
-    earlier = wf.load_saved(run)
-    earlier["parameters"].pop("stack", None)
-    earlier["version"] = 3
-    earlier["parameters"]["template"] = "test-backed-implementation"
-    earlier["template"] = {"id": "test-backed-implementation", "version": 1,
-                           "workflow": earlier.pop("workflow")["kind"]}
-    earlier.pop("stack", None)
-    (run / wf.FILE_NAME).write_bytes(wf.encode(earlier))
-    before = (run / wf.FILE_NAME).read_bytes()
-    with pytest.raises(reader.UnreadableRun, match="unsupported development version"):
-        run_graph.build(run, destination=None)
-    saved = wf.load_saved(run)
-    assert stack.selected_of(saved) == {} and wf.workflow_kind(saved) == ""
-    assert (run / wf.FILE_NAME).read_bytes() == before

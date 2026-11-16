@@ -11,10 +11,8 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
-from tests.cad.test_cad_check import MODEL, _check, _commit
 from tests.support.cad_world import cad_fixture  # noqa: F401 - the `cad` fixture
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,49 +61,3 @@ def test_no_tool_format_install_step_or_document_offers_a_mesh():
     assert not found, found
 
 
-# An export makes only STEP, assembly and drawing files, even when a request names mesh formats;
-# the driver has no mesh operation; the CAD check keeps those files; the CAD Python holds no mesh
-# library; the CAD reference holds no mesh page or API entry.
-def test_an_export_makes_only_model_assembly_and_drawing_files(cad, tmp_path):
-    from harness.cad import confined, reference
-    from harness.ui import cad_model
-
-    ws = tmp_path / "ws"
-    (ws / "cad").mkdir(parents=True)
-    (ws / "cad" / "model.py").write_text(MODEL)
-    out = ws / "out"
-    made = confined.request({"op": "export", "source": "cad/model.py", "out": str(out),
-                             "formats": ["stl", "3mf", "glb"]}, cwd=ws, writable=[out])
-    assert made["ok"], made.get("error")
-    step_only = ["assembly.json", "assembly.step", "parts/base.step", "parts/lid.step",
-                 "parts/pin.step"]
-    exported = ["assembly.json", "assembly.step", "drawing-elements.json", "drawing.pdf",
-                "drawing.svg", "parts/base.step", "parts/lid.step", "parts/pin.step"]
-    reported = [p for p in exported if p != "drawing-elements.json"]
-    assert sorted(f["path"] for f in made["files"]) == reported
-    assert {f["kind"] for f in made["files"]} == {"cad-model", "cad-assembly", "cad-drawing"}
-    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == exported
-    asked = confined.request({"op": "mesh", "source": "cad/model.py", "out": str(tmp_path / "m")},
-                             cwd=ws, writable=[tmp_path / "m"])
-    assert not asked["ok"] and "no operation 'mesh'" in asked["error"], asked
-    assert not (tmp_path / "m").exists() or not any((tmp_path / "m").iterdir())
-
-    repo, run_dir = tmp_path / "repo", tmp_path / "run"
-    rec = _check(repo, _commit(repo, {"cad/model.py": MODEL}), run_dir, "c1")
-    assert rec["state"] == "passed", rec["checks"]
-    assert "mesh" not in {c["id"] for c in rec["checks"]}
-    assert {f["kind"] for f in rec["exports"]} == {"cad-model", "cad-assembly", "cad-drawing"}
-    folder = run_dir / "cad" / rec["candidate"]["commit"][:12]
-    assert not [p for p in folder.rglob("*") if p.suffix.lower() in MESH_SUFFIXES]
-    assert sorted(d["name"] for d in cad_model.downloads(rec)) == step_only
-
-    for lib in ("trimesh", "manifold3d"):
-        got = subprocess.run([str(cad.python), "-I", "-c", f"import {lib}"], capture_output=True,
-                             text=True, timeout=60, check=False)
-        assert got.returncode != 0 and "ModuleNotFoundError" in got.stderr, lib
-    assert "trimesh" not in cad.versions and "manifold3d" not in cad.versions
-    db = cad.home / reference.DIR / reference.DB
-    ids = {e["id"] for e in reference.entries(db)}
-    offered = {f"api/{n}" for n in reference.MESH_API}
-    assert ids and not ids & offered, sorted(ids & offered)
-    assert not [i for i in ids if i.endswith(".mesh")]

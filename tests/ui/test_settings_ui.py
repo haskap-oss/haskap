@@ -139,7 +139,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
         appearance = page.js("""const bg = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number);
             return {dark: bg.reduce((a, b) => a + b, 0) < 3 * 96,
             stored: JSON.parse(localStorage.getItem('haskap.appearance.v1') || '{}').theme || '',
-            hide: !!document.getElementById('hideUnreadable')}""")
+            hide: !document.getElementById('hideUnreadable')}""")
         page.js("document.getElementById('settings-back').click();"
                 " await until(() => !document.querySelector('[data-part=settings]')); return 1")
         back = page.js("return location.hash")

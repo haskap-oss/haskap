@@ -76,7 +76,7 @@ class NativeRouteTests(unittest.TestCase):
     def test_setup_and_provider_answers_get_mac_wording(self):
         linux = 'Kimi sign-in needs the Kimi Code CLI on this computer; run ./setup.sh install kimi-code.'
         for path in ('/api/providers', '/api/setup/status', '/api/auth/sign-in', '/api/install',
-                     '/api/system/checks', '/api/agent-profiles', '/api/run', '/api/run/r1/model'):
+                     '/api/system/checks', '/api/agent-profiles', '/api/meta'):
             handler, _ = self.handler(path)
             handler._json(200, {'cards': [{'reason': linux}], 'error': 'run ./setup.sh link'})
             body = handler.response[1]

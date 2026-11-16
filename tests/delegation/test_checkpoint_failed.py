@@ -86,23 +86,6 @@ def test_asked_for_again_by_a_resumed_run_a_failed_helper_starts_over(tmp_path):
     assert by["d2"]["status"] == "done", "run again from the start, not taken up part-way"
 
 
-# The checkpoint panel shows the tree's checkpoint as it was written: nothing is moved or
-# converted, whatever its lists hold.
-def test_the_checkpoint_panel_shows_the_checkpoint_as_written(tmp_path):
-    import json
-
-    from harness.delegation import durable
-    from harness.ui import reader
-
-    cp = {"reason": "ended", "finished": [], "failed": [],
-          "remaining": [{"id": "d2", "status": "failed", "why": "RuntimeError: no answer"}],
-          "resumable": ["d2"]}
-    (tmp_path / durable.DIR).mkdir()
-    (tmp_path / durable.DIR / "tree.json").write_text(json.dumps(
-        {"format": "haskap-delegation-tree/1", "run_id": tmp_path.name, "nodes": [], "checkpoint": cp}))
-    assert reader.delegation_checkpoint(tmp_path) == cp
-
-
 # A helper the run's time limit stopped at work, or one that kept partial work, is not a
 # failed task: the checkpoint keeps it as work a resume can take up.
 def test_a_helper_stopped_by_the_time_limit_or_with_partial_work_is_not_a_failed_task():

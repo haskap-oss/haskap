@@ -236,33 +236,6 @@ def test_a_revision_round_paused_before_sending_is_not_used(config, ticket, tmp_
     assert cp["round"] == 2
 
 
-# Checks that ending the checkpoint of a round 2 pause before sending leaves one
-# round used, and the scope view shows the builder's round 2 call as ended.
-def test_a_rejected_expansion_ends_the_run_with_the_round_unused(config, ticket, tmp_path):
-    from harness.record import checkpoints
-    from harness.ui import scope_view
-
-    # Raises ScopePaused at the start of round 2.
-    def on_build(round_no):
-        if round_no == 2:
-            raise request_limit.ScopePaused("limit", "Paused before sending: stand-in.",
-                                            call={"role": "builder", "round": 2}, used=3, limit=3)
-
-    run_dir = tmp_path / "run-p"
-    tok = checkpoints.RUN_DIR.set(run_dir)
-    try:
-        with pytest.raises(request_limit.ScopePaused):
-            _pipeline(config, ticket, tmp_path, on_build)
-    finally:
-        checkpoints.RUN_DIR.reset(tok)
-    cp = checkpoints.latest(run_dir)
-    checkpoints.end(run_dir, checkpoint_id=cp["checkpoint_id"], key="owner")
-    v = scope_view.view(run_dir, "paused_scope")
-    assert (v["state"], v["role"], v["round"]) == ("ended", "builder", 2), v
-    [o] = [e for e in AuditLog(tmp_path, "run-p").entries() if e["event"] == "ticket_outcome"]
-    assert o["rounds_used"] == 1
-
-
 # Checks that a plan usage limit at round 2 before sending leaves one round used.
 def test_a_plan_limit_before_round_two_sends_is_not_a_used_round(config, ticket, tmp_path):
     from harness.subscription import classify, plan_role

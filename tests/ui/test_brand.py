@@ -10,10 +10,7 @@
 # In Chrome, light and dark: the primary button, links, focus rings and the graph's
 # accents use the brand tokens at readable contrast (WCAG 2.x, from the colours the
 # browser resolved); the symbol on screen is the served file and shows the brand blue;
-# no purple is left in any computed colour on home
-# or a run's graph.
-# Run graphs are simulated records (tests/support/graph_world.py, through the served
-# fixture of tests/ui/test_graph_browser.py). HASKAP_TEST_SHOTS names a directory for
+# no purple is left in any computed colour on home. HASKAP_TEST_SHOTS names a directory for
 # screenshots.
 
 from __future__ import annotations
@@ -32,17 +29,37 @@ import pytest
 from harness.ui import asset_version
 from tests.support import signin
 from tests.support.browser import CHROME, Page
-from tests.ui.test_graph_browser import BUSY, served
-from tests.ui.test_graph_modal import SHOTS
+from tests.support.shots import shots_folder
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 
-__all__ = ["served"]
+SHOTS = shots_folder("brand")
 ROOT = Path(__file__).resolve().parents[2]
 LOGO = ROOT / "assets" / "logo.png"
 ASSETS = ROOT / "harness" / "ui" / "assets"
 BRAND = (82, 107, 152)
+
+
+# A UI server with no runs, signed in: {"base", "session"}.
+@pytest.fixture
+def served(tmp_path):
+    import threading
+
+    from harness.config import load_config
+    from harness.ui import server
+
+    data = tmp_path / "brand-ui"
+    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
+        update={"runs_root": data / "runs"})
+    srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
+                       tickets_root=data / "tickets", port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        yield {"base": base, "session": signin.owner_session(base)}
+    finally:
+        srv.shutdown()
 
 
 # Fetches url with optional headers; an HTTP error status is returned, not raised.
@@ -163,7 +180,7 @@ return out;
 # In light and dark: the button, links and graph accents use the theme's accent tokens at
 # WCAG contrast, the symbol on screen is a served logo file in the brand blue, and no
 # computed colour is purple.
-# In Chrome at 1440x900 on home and a run's graph;
+# In Chrome at 1440x900 on home (the run page's graph went with it, M13 S4);
 # screenshots when HASKAP_TEST_SHOTS is set.
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme):
@@ -201,18 +218,6 @@ def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme
         # The composer focused: its ring is drawn.
         page.js("const c = document.querySelector('.composer textarea'); if (c) c.focus(); return 1")
         sweeps["home"] = page.js(SWEEP)
-        # A run's graph: delegation connectors and arrowheads, a selected card.
-        page.js(f"location.hash = '#run/{BUSY}/graph'; await until(() => document.querySelector('#panel-graph .g-node[data-node]'), 30000); return 1")
-        page.click("#panel-graph .g-node[data-kind=helper]")
-        seen["run"] = page.js("""const d = document.querySelector('#panel-graph path.g-edge.k-delegation:not(.e-planned):not(.e-active)');
-            const sel = document.querySelector('#panel-graph .g-node.g-sel .g-focus');
-            const arrow = document.querySelector('#panel-graph marker[id$=g-arrow-acc] path');
-            return {delegation: d ? getComputedStyle(d).stroke : '', selected: getComputedStyle(sel).stroke,
-              arrow: getComputedStyle(arrow).fill}""")
-        if SHOTS.name:
-            page.js("await new Promise(r => setTimeout(r, 300)); return 1")
-            page.shot(SHOTS / f"brand-run-graph-{scheme}.png")
-        sweeps["run"] = page.js(SWEEP)
         assert page.errors == [], page.errors
     finally:
         page.close()
@@ -238,9 +243,6 @@ def test_the_brand_tokens_contrast_symbol_and_no_purple(served, tmp_path, scheme
     assert "?v=" in seen["mark"]["url"]
     ink = [p for p in seen["mark_px"].get_flattened_data() if max(abs(p[i] - BRAND[i]) for i in range(3)) <= 20]
     assert len(ink) >= 0.25 * seen["mark_px"].width * seen["mark_px"].height, len(ink)
-    # The graph's accents are the token.
-    acc = seen["tokens"]["--accent"]
-    assert seen["run"]["selected"] == acc and seen["run"]["arrow"] == acc
     # No purple anywhere.
     for where, colours in sweeps.items():
         assert colours, where

@@ -16,7 +16,6 @@ import pytest
 
 from harness.config import load_config
 from harness.decide import retention
-from harness.ui import reader
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -85,63 +84,6 @@ def test_a_tilde_path_is_expanded_not_treated_as_a_relative_name():
 # --------------------------------------------------------------------------
 # Deleting a run by hand
 # --------------------------------------------------------------------------
-
-# Checks that building the view of a deleted run raises UnreadableRun ("does not exist")
-#   rather than reading as running.
-def test_a_hand_deleted_run_reads_as_absent_not_as_running(tmp_path):
-    with pytest.raises(reader.UnreadableRun, match="does not exist"):
-        reader.build_view(tmp_path / "run-gone", source="archive")
-
-
-# Checks that a run deleted after listing gives no summary rather than a partial one.
-def test_a_run_deleted_between_listing_and_reading_yields_no_summary(tmp_path):
-    d = _archived(tmp_path, "run-a")
-    assert reader.summary_from_marker(d) is not None
-    shutil.rmtree(d)
-    assert reader.summary_from_marker(d) is None, (
-        "a deleted run must produce no row rather than a partial one")
-
-
-# Checks that a malformed marker gives no summary instead of an error.
-def test_a_malformed_marker_is_unreadable_rather_than_fatal(tmp_path):
-    d = _archived(tmp_path, "run-a")
-    (d / "archive.json").write_text("{ not json")
-    assert reader.summary_from_marker(d) is None
-
-
-# Checks that a marker without a summary (written before summaries existed) gives no summary
-#   rather than empty fields.
-def test_a_marker_without_a_summary_is_unreadable_rather_than_blank(tmp_path):
-    d = _archived(tmp_path, "run-a", summary=False)
-    assert reader.summary_from_marker(d) is None
-
-
-# Checks that a summary missing a required field is refused.
-def test_a_partial_summary_is_refused(tmp_path):
-    d = _archived(tmp_path, "run-a")
-    marker = json.loads((d / "archive.json").read_text())
-    del marker["summary"]["cost_usd"]
-    (d / "archive.json").write_text(json.dumps(marker))
-    assert reader.summary_from_marker(d) is None
-
-
-# Checks that the stored summary holds every required field and only the allowed extra ones,
-#   and no prompt text from the spans (the marker is written after the secret scan).
-def test_the_stored_summary_carries_no_payload_text(tmp_path):
-    d = _archived(tmp_path, "run-a")
-    (d / "spans.jsonl").write_text(
-        json.dumps({"stage": "review", "prompt": "SECRET SOURCE CODE",
-                    "cost_usd": 1.0}) + "\n")
-    summary = reader.summary_of(reader.build_view(d, source="archive"))
-    blob = json.dumps(summary)
-    assert "SECRET SOURCE CODE" not in blob
-    # Every required field, and nothing carrying a prompt, a response or a
-    # diff. `label` is extra on purpose: markers written before it existed are
-    # still complete, so it cannot be required of them. `spec_turn_of` is a
-    # session id, not text from the session.
-    assert set(reader.SUMMARY_FIELDS) <= set(summary)
-    assert set(summary) - set(reader.SUMMARY_FIELDS) <= {"label", "efficacy_exempt", "mode",
-                                                          "spec_turn_of"}
 
 
 # --------------------------------------------------------------------------
@@ -244,42 +186,6 @@ def test_the_plan_is_printed_whether_or_not_delete_was_asked_for():
                    if isinstance(n, ast.If) and "delete" in ast.dump(n.test))
     assert printed < guarded, (
         "cmd_prune can delete without having printed the plan first")
-
-
-# Checks through a real server that the runs list serves an archived run's status, cost and
-#   liveness from its marker, with its spans made unparseable.
-def test_the_list_serves_archived_rows_from_the_marker(tmp_path):
-    import json as _json
-    import threading
-    import urllib.request
-
-    archive = tmp_path / "archive"
-    _archived(archive, "run-a", status="escalated_gate")
-    (archive / "run-a" / "spans.jsonl").write_text("<<< not json at all >>>\n")
-
-    cfg = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"archive_root": archive, "runs_root": tmp_path / "runs"})
-    (tmp_path / "runs").mkdir()
-    from harness.ui import server as server_mod
-    srv = server_mod.serve(config=cfg, config_path=ROOT / "config/pipeline.yaml",
-                           tickets_root=tmp_path / "tickets", port=0)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        from tests.support import signin
-
-        base = f"http://{srv.server_address[0]}:{srv.server_address[1]}"
-        signed = signin.headers(signin.owner_session(base))
-        rows = _json.loads(urllib.request.urlopen(urllib.request.Request(
-            base + "/api/runs", headers=signed)).read())["runs"]
-    finally:
-        srv.shutdown()
-        srv.server_close()
-
-    row = next(r for r in rows if r["run_id"] == "run-a")
-    assert row["status"] == "escalated_gate", (
-        f"the list did not read the stored summary: {row}")
-    assert row["cost_usd"] == 1.0
-    assert row["liveness"] == "finished"
 
 
 # Checks that an archive's age comes from the marker's recorded time, so a back-dated

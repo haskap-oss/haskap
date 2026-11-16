@@ -25,26 +25,13 @@ function libraryDate(value){
 }
 const libraryExactDate = value => value ? new Date(value).toLocaleString() : 'Date not recorded';
 
-function libraryPreviewUrl(item){
-  const use = (item.uses || []).find(u => u.artifact && u.run_id);
-  return use ? `/api/run/${encodeURIComponent(use.run_id)}/preview-content?artifact=${encodeURIComponent(use.artifact)}&version=${use.version || 1}` : '';
-}
-
 const LIBRARY_TYPE_ICONS = {archive: '▣', image: '▧', document: '▤', data: '▥', code: '‹›', cad: '⬡', other: '◇'};
 const libraryTypeLabel = item => item.label || (item.name.includes('.') ? item.name.split('.').pop().slice(0, 8).toUpperCase() : 'FILE');
 
+// A file's card picture: its type. (A run file's preview was the old run page's, gone with it,
+// M13 S4.)
 function libraryThumb(item){
-  const box = el('div', 'lib-thumb'), url = libraryPreviewUrl(item);
-  if (url && /\.(png|jpe?g|gif|webp|svg)$/i.test(item.name)) {
-    const img = el('img'); img.loading = 'lazy'; img.alt = item.name; img.src = url;
-    img.onerror = () => { img.remove(); box.replaceChildren(libraryFileType(item)); };
-    box.append(img, el('span', 'lib-type-badge', libraryTypeLabel(item))); return box;
-  }
-  if (url && /\.pdf$/i.test(item.name)) {
-    const frame = el('iframe'); frame.loading = 'lazy'; frame.title = item.name; frame.src = url;
-    frame.onerror = () => { frame.remove(); box.replaceChildren(libraryFileType(item)); };
-    box.append(frame, el('span', 'lib-type-badge', libraryTypeLabel(item))); return box;
-  }
+  const box = el('div', 'lib-thumb');
   box.append(libraryFileType(item)); return box;
 }
 

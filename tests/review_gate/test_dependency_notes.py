@@ -9,13 +9,10 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
-from pathlib import Path
 
 from harness.agents import sdk_stages
 from harness.agents.schemas import DependencyOut
-from harness.ui import dependency_view
 from tests.review_gate import test_dependency_policy as dep_policy
 
 CAVEATS = ["No advisory names acme-slugs; that is a reasonable negative, not proof.",
@@ -46,18 +43,6 @@ def test_only_unverified_makes_it_incomplete():
     assert risky.outcome == "refused"
 
 
-# Checks that an answer carrying only the removed `unknown_packages` list is not read as
-# unverified (nothing is converted), and that a recorded dependency_check naming packages
-# it could not assess reads as incomplete in dependency_view.
-def test_unknown_packages_is_not_an_answer_field_and_a_recorded_one_is_incomplete():
-    got = DependencyOut.model_validate({"risk": "low", "findings": [],
-                                        "unknown_packages": CAVEATS})
-    assert got.unverified == [] and not hasattr(got, "unknown_packages")
-    view = {"event": "dependency_check", "risk": "low", "approved": False,
-            "unknown_packages": CAVEATS}
-    assert dependency_view.outcome_of(view) == "incomplete"
-
-
 # Checks through the real pipeline that a low-risk check with notes is recorded as
 # approved with its notes and does not fail the dependency_scan required check.
 def test_the_gate_passes_a_check_with_notes_and_records_them(config, ticket, tmp_path):
@@ -77,41 +62,3 @@ def test_the_gate_passes_a_check_with_notes_and_records_them(config, ticket, tmp
     assert outcome.status in ("awaiting_approval", "ready_for_pr"), outcome.status
 
 
-# Checks that dependency_view's summary, reasons, notes and per-candidate view show
-# the notes as information, not as reasons.
-def test_notes_show_as_information():
-    rec = {"event": "dependency_check", "risk": "low", "approved": True, "outcome": "approved",
-           "round": 1, "candidate_id": "candidate-a", "notes": CAVEATS, "unknown_packages": []}
-    line = dependency_view.summary(rec, "Candidate A")
-    assert line.startswith("The dependency check approved") and "2 notes for information" in line
-    assert dependency_view.reasons(rec) == [] and dependency_view.notes(rec) == CAVEATS
-    got = dependency_view.for_candidate([rec], 1, "candidate-a")
-    assert got["outcome"] == "approved" and got["notes"] == CAVEATS
-    assert "for information (not blocking)" in got["line"]
-
-
-# Checks in harness/ui/index.html that the dependency-notes part is drawn with the
-# 'dim' style and that no "warn" text appears in the code around it.
-def test_the_activity_page_shows_notes_as_information_not_a_warning():
-    html = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text()
-    i = html.index("nd.dataset.part = 'dependency-notes'")
-    block = html[html.rindex("\n", 0, i - 120):i + 300]
-    assert "el('div', 'dim')" in block and "warn" not in block
-
-
-# Checks that escalation facts list the notes as not blocking and that the reader's
-# role output keeps unverified and notes apart.
-def test_the_escalation_and_the_answer_view_carry_the_notes(tmp_path):
-    from harness.record import escalation_facts
-    from harness.ui import reader
-
-    run = tmp_path / "run"
-    run.mkdir()
-    (run / "audit.jsonl").write_text(json.dumps(
-        {"event": "dependency_check", "round": 1, "risk": "low", "approved": True,
-         "outcome": "approved", "unknown_packages": [], "notes": CAVEATS}) + "\n")
-    [d] = escalation_facts.facts(run / "audit.jsonl")["dependency_checks"]
-    assert d["notes_not_blocking"] == CAVEATS and d["could_not_verify"] == []
-    out = reader.role_output("dependency_check", json.dumps(
-        {"risk": "low", "findings": [], "unverified": ["x==1"], "notes": CAVEATS}))
-    assert out["unknown"] == ["x==1"] and out["notes"] == CAVEATS

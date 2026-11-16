@@ -192,8 +192,6 @@ is not shown, resumed, approved or published.
 
 `make audit RUN=<run_id>` (or `.venv/bin/harness audit <run_id>`) prints the
 audit log as written, names any damaged line and writes nothing.
-`.venv/bin/harness audit <run_id> --summary` prints the redacted summary that
-the run's troubleshooting entry shows ([troubleshooting.md](troubleshooting.md)).
 
 **Backups.** When an agent's call leaves a model for the next saved one,
 `chain_transition` records the agent, role, the connection and model it left
