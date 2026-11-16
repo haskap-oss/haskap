@@ -55,12 +55,6 @@ PROTOCOL_PATHS: dict[str, tuple[str, ...]] = {
 
 API, SUBSCRIPTION = "api", "subscription"
 
-# What a route carries: model requests (the wire protocols above) or media requests
-# (images, video, voice, music: harness.providers.media, sent by
-# harness.runtime.media_proxy). A media route serves no model a role can be given.
-MODEL_KIND, MEDIA_KIND = "model", "media"
-
-
 # One of a provider's separately run platforms (Moonshot's and Z.ai's international
 # and China sites): its own accounts, keys and endpoint. A key is saved with the
 # region it was made on and sent to that region's endpoint only
@@ -91,8 +85,7 @@ class Adapter:
     protocols: tuple[str, ...]              # wire protocols the proxy forwards
     base_url: str                           # endpoint root the request path is appended to
     env: str = ""                           # credential name (key store, environment)
-    # How the key is presented: "bearer" (Authorization: Bearer), "x-api-key", "key"
-    # (Authorization: Key, fal.ai) or "xi-api-key" (ElevenLabs).
+    # How the key is presented: "bearer" (Authorization: Bearer) or "x-api-key".
     auth: str = "bearer"
     extra_headers: tuple[tuple[str, str], ...] = ()
     # A free request that says whether the credential is accepted (a model
@@ -160,9 +153,6 @@ class Adapter:
     session: str = ""
     toolchain: str = ""
     runtime_name: str = ""
-    # MODEL_KIND, or MEDIA_KIND for a media service (its requests are described in
-    # harness.providers.media, not by ``protocols``).
-    kind: str = MODEL_KIND
 
     # Whose model ids this route serves: ``models_of``, else its own id.
     @property
@@ -236,10 +226,8 @@ class Adapter:
         if not key:
             # A route whose key is optional (a local model's server started without one).
             pass
-        elif self.auth in ("x-api-key", "xi-api-key"):
+        elif self.auth == "x-api-key":
             out[self.auth] = key
-        elif self.auth == "key":
-            out["Authorization"] = f"Key {key}"
         else:
             out["Authorization"] = f"Bearer {key}"
         out.update(dict(self.extra_headers))
@@ -383,35 +371,6 @@ _ADAPTERS: tuple[Adapter, ...] = (
         notes=(("A model server you run on this computer or your network (llama.cpp's "
                 "server, Ollama, vLLM). Nothing is billed; each request still goes through "
                 "Haskap's proxy and your limits."),)),
-    # Media services (M6): images, video, voice and music for catalog entries, through
-    # Haskap's proxy like model requests (harness.runtime.media_proxy): the entry holds a
-    # grant token, the key is added by the proxy, each request is priced from the pinned
-    # media price table (config/media_prices.yaml) and admitted against the run's
-    # spending limit before it is sent. OpenAI Images is not one of these: it is served
-    # on the OpenAI API connection, with its key (harness.providers.media.OPENAI_IMAGES).
-    # fal.ai (docs read 2026-11-13: fal.ai/docs/model-endpoints/queue,
-    # fal.ai/docs/documentation/model-apis/common-parameters): "Authorization: Key".
-    Adapter(
-        id="fal", name="fal.ai", card="fal", card_label="Media", protocols=(),
-        base_url="https://queue.fal.run", env="FAL_KEY", auth="key", key_prefix=0,
-        kind=MEDIA_KIND, no_model_list="fal.ai",
-        notes=(("One key for many image and video models (FLUX, Wan, Kling...); billed by "
-                "fal.ai per image, megapixel or second of video."),)),
-    # Replicate (replicate.com/docs/reference/http, read 2026-11-13): Bearer token.
-    Adapter(
-        id="replicate", name="Replicate", card="replicate", card_label="Media", protocols=(),
-        base_url="https://api.replicate.com/v1", env="REPLICATE_API_TOKEN", key_prefix=3,
-        kind=MEDIA_KIND, no_model_list="Replicate",
-        notes=(("Runs image, video and audio models; billed by Replicate per output or per "
-                "second of the hardware a model runs on."),)),
-    # ElevenLabs (elevenlabs.io/docs/api-reference/introduction, read 2026-11-13):
-    # the ``xi-api-key`` header.
-    Adapter(
-        id="elevenlabs", name="ElevenLabs", card="elevenlabs", card_label="Media",
-        protocols=(), base_url="https://api.elevenlabs.io", env="ELEVENLABS_API_KEY",
-        auth="xi-api-key", key_prefix=3, kind=MEDIA_KIND, no_model_list="ElevenLabs",
-        notes=(("Voice, sound effects and music; billed in US dollars per character of text "
-                "or per minute of audio."),)),
 )
 
 
@@ -432,14 +391,6 @@ CARDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("local", "Local model", (
         ("A model server you run yourself, such as llama.cpp's server, Ollama or vLLM: its "
          "address and the models it serves. A key only if the server was started with one."),)),
-    # Media services: used only by catalog entries that make images, video or audio.
-    ("fal", "fal.ai", (("Used by media entries for images and video; uses your fal.ai "
-                        "balance and Haskap's approved API spending limit."),)),
-    ("replicate", "Replicate", (("Used by media entries; uses your Replicate balance and "
-                                 "Haskap's approved API spending limit."),)),
-    ("elevenlabs", "ElevenLabs", (("Used by media entries for voice and music; uses your "
-                                   "ElevenLabs balance and Haskap's approved API spending "
-                                   "limit."),)),
 )
 
 
@@ -462,14 +413,9 @@ def cards() -> list[dict]:
                         key=lambda a: (a.route != SUBSCRIPTION, a.id))
         out.append({"id": cid, "name": name, "notes": list(notes),
                     "routes": [{"id": a.id, "name": a.name, "label": a.card_label,
-                                "route": a.route, "key": bool(a.env), "kind": a.kind}
+                                "route": a.route, "key": bool(a.env)}
                                for a in routes]})
     return out
-
-
-# The supported media services (MEDIA_KIND adapters), in declaration order.
-def media_adapters() -> list[Adapter]:
-    return [a for a in _ADAPTERS if a.kind == MEDIA_KIND and not a.unsupported]
 
 
 # The adapter ``adapter_id``, or None.

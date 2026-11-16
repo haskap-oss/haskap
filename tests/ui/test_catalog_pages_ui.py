@@ -126,32 +126,6 @@ def test_results_tab_shows_each_viewer(journey, tmp_path):
         page.close()
 
 
-# Settings > Models & usage: the media connections are a Media group of their own after the model
-# providers, each with its key, its switch and its status and no models to choose; the OpenAI
-# card says its images use the same key; each media connection has its Help section.
-def test_media_connections_are_a_group_of_their_own(journey, tmp_path):
-    page = _page(journey, tmp_path)
-    try:
-        page.js("location.hash = '#settings/models';"
-                " await until(() => document.querySelector('#media-cards [data-part=media-route]'), 30000); return 1")
-        got = page.js("""const m = document.getElementById('media-cards');
-            return {ids: [...m.querySelectorAll('[data-part=media-card]')].map(c => c.id),
-              inModels: [...document.querySelectorAll('#provider-cards [data-part=provider-card]')].map(c => c.id),
-              switches: m.querySelectorAll('button[role=switch]').length,
-              keys: [...m.querySelectorAll('[data-part=media-route]')].map(r => !!r.querySelector('[id^=keyform-], [id^=key-], [id^=replace-], button')),
-              models: m.querySelectorAll('[data-part=model-state]').length,
-              heading: document.getElementById('media-heading').innerText,
-              openai: (document.querySelector('#provider-openai [data-part=openai-images-note]') || {}).innerText || '',
-              help: ['provider-fal', 'provider-replicate', 'provider-elevenlabs'].every(id => HELP.some(x => x.id === id))}""")
-        assert got["ids"] == ["provider-fal", "provider-replicate", "provider-elevenlabs"], got
-        assert not set(got["ids"]) & set(got["inModels"])
-        assert got["switches"] == 3 and all(got["keys"]) and got["models"] == 0
-        assert got["heading"] == "Media" and "same OpenAI API key" in got["openai"] and got["help"]
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-
-
 # The Task Planner of the catalog: opened from the home, started with a request (its box
 # takes voice), a question answered by its recommended option, the Proposed plan card with each
 # entry's credit, the Critic invited and @mentioned giving its verdict card, and a Designer conversation

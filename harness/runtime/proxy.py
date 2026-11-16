@@ -1065,27 +1065,6 @@ class _Handler(BaseHTTPRequestHandler):
                     request_limit.release_tokens(self._held_tokens)
             self.state.busy(False)
 
-    # A media job's poll and result (GET) and fal's cancel (PUT), and media downloads:
-    # answered by harness.runtime.media_proxy for a media grant, with this thread marked
-    # busy until recorded; any other GET or PUT gets the 501 it always got, unrecorded.
-    def do_GET(self) -> None:
-        self._media("GET")
-
-    def do_PUT(self) -> None:
-        self._media("PUT")
-
-    def _media(self, method: str) -> None:
-        from harness.runtime import media_proxy
-
-        if not media_proxy.claims(self):
-            self.send_error(501, f"Unsupported method ({method!r})")
-            return
-        self.state.busy(True)
-        try:
-            media_proxy.handle(self, method)
-        finally:
-            self.state.busy(False)
-
     # Handles one model request end to end.
     # Enforcement, in order, each refusal recorded and nothing sent upstream:
     # - an hx- token naming a minted grant is required (403); a grant with an adapter is
@@ -1107,16 +1086,11 @@ class _Handler(BaseHTTPRequestHandler):
     # Errors: Any other exception from a dependency ends the handler without a record.
     def _post(self) -> None:
         from harness.entries import search_service
-        from harness.runtime import media_proxy
 
         if search_service.claims(self):
             # A web search on an entry's search grant: Haskap's search service, counted
             # against the run's search limit (harness.entries.search_service).
             return search_service.handle(self)
-        if media_proxy.claims(self):
-            # A media request (images, video, voice, music) on a media grant: priced,
-            # reserved, sent and charged by harness.runtime.media_proxy.
-            return media_proxy.handle(self, "POST")
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
         route = self.path.split("?", 1)[0]

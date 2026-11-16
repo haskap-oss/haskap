@@ -379,27 +379,6 @@ proxy, which sends each request with Haskap's own user agent, as for any request
 Requests are priced and held to the conversation's spending limit. Kimi Code's membership key
 stays unused here, as above.
 
-## Media services
-
-fal.ai, Replicate and ElevenLabs are pay-per-use API connections, each on its own card
-labelled Media. OpenAI Images use the OpenAI API key connection.
-
-* **Keys:** a media request leaves Haskap only through its proxy, with the key added there.
-  The entry never holds the key.
-* **Spending:** a request is admitted only within the run's approved API spending limit, at
-  its worst-case cost from the pinned media price table.
-* **Refused unsent:**
-  * a model with no price;
-  * a request whose cost cannot be bounded;
-  * a Replicate deployment, which is billed for idle time;
-  * a webhook, which would send output outside Haskap.
-* **Switching off:** turning a media connection off or disconnecting it refuses its next
-  request, as for a model connection.
-* **Output files:** downloaded through the proxy, only from the service's own file hosts,
-  with no key sent.
-* **Prices:** read from each provider's pricing page on 2026-11-13. Where a provider's pages
-  disagree, the higher reading is used and marked provisional.
-
 ## What remains unresolved
 
 | Open question | Who can resolve it | Until then |

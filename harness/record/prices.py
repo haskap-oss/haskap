@@ -13,10 +13,7 @@
 # to runs/<run>/prices.json. Admission, reservations and each calculated cost in the run
 # come from that file, and a resumed run pins its origin's table again rather than
 # today's. A calculated cost is token counts times these rates: an estimate of what the
-# provider bills, not its invoice. Media prices (images, video, voice, music; from
-# config/media_prices.yaml, MediaPrice) are pinned in the same file under `media` when a
-# run can use them (`snapshot_for(..., media=...)`). Deterministic: no model, network or
-# SDK imports.
+# provider bills, not its invoice. Deterministic: no model, network or SDK imports.
 
 from __future__ import annotations
 
@@ -37,7 +34,6 @@ from typing import Any
 import yaml
 
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "prices.yaml"
-MEDIA_CONFIG = CONFIG.with_name("media_prices.yaml")
 FILE_NAME = "prices.json"
 SCHEMA = 1
 MTOK = 1_000_000
@@ -297,178 +293,6 @@ def price_of(model: str) -> Price | None:
     return configured().models.get(model) or _from_bundled(model)
 
 
-# ------------------------------------------------------------------ media prices
-
-# The units a media price is counted in (config/media_prices.yaml says what each means).
-MEDIA_UNITS = ("image", "megapixel", "video_second", "character", "minute", "gpu_second",
-               "token")
-# GPT Image token categories, USD per million tokens.
-MEDIA_TOKEN_RATES = ("text_in", "image_in", "image_out", "text_out")
-
-
-# One media model's price. For a per-unit price: `usd` a unit, or `tiers` by the value of
-# the request field `tier_field` (the highest when the request names none or another);
-# `default_units` and `max_units` are what one output counts as when the request does not
-# say, and the most it can. For GPT Image (`unit` "token"): `rates` per million tokens by
-# category, and `per_image`, the published price of one image by quality, reserved before
-# the usage is known (`scale_by_area`: it grows with the area asked for past 1024x1024).
-@dataclass(frozen=True)
-class MediaPrice:
-    unit: str
-    usd: float = 0.0
-    tiers: dict[str, float] = field(default_factory=dict)
-    tier_field: str = ""
-    default_units: float | None = None
-    max_units: float | None = None
-    rates: dict[str, float] = field(default_factory=dict)
-    per_image: dict[str, float] = field(default_factory=dict)
-    scale_by_area: bool = False
-    status: str = "documented"
-    source: str = ""
-
-    # Returns: The USD per unit for `tier` (a value of `tier_field`), the highest tier
-    #   when it is not one of them, else `usd`.
-    def rate(self, tier: str | None = None) -> float:
-        if self.tiers:
-            return self.tiers.get(str(tier), max(self.tiers.values())) if tier else \
-                max(self.tiers.values())
-        return self.usd
-
-    # Returns: The tier a request is charged at: `tier` when listed, else the highest's
-    #   name ("" without tiers).
-    def tier_of(self, tier: str | None) -> str:
-        if not self.tiers:
-            return ""
-        if tier and str(tier) in self.tiers:
-            return str(tier)
-        return max(self.tiers, key=lambda k: self.tiers[k])
-
-    # Returns: (units one output counts as, whether that is a default rather than what the
-    #   request asked for): `asked` when given, else `default_units`, else `max_units`;
-    #   (None, True) when none of them is known (the cost cannot be bounded).
-    def units_for(self, asked: float | None) -> tuple[float | None, bool]:
-        if asked is not None and asked > 0:
-            return float(asked), False
-        if self.default_units is not None:
-            return float(self.default_units), True
-        if self.max_units is not None:
-            return float(self.max_units), True
-        return None, True
-
-    # Returns: The USD cost of `units` at `tier`.
-    def cost(self, units: float, tier: str | None = None) -> float:
-        return max(0.0, float(units)) * self.rate(tier)
-
-    # Returns: The USD cost of a GPT Image answer's usage ({"text_in", "image_in",
-    #   "image_out", "text_out"} token counts) at `rates`; an output with no breakdown is
-    #   counted as image output.
-    def token_cost(self, counts: dict[str, int]) -> float:
-        return sum(int(counts.get(k) or 0) * float(self.rates.get(k) or 0.0)
-                   for k in MEDIA_TOKEN_RATES) / MTOK
-
-    # Returns: The price as stored in prices.json (read back by from_dict).
-    def as_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"unit": self.unit, "source": self.source}
-        if self.unit == "token":
-            out.update(self.rates)
-            out["per_image"] = dict(self.per_image)
-            if self.scale_by_area:
-                out["scale_by_area"] = True
-        elif self.tiers:
-            out.update(tiers=dict(self.tiers), tier_field=self.tier_field)
-        else:
-            out["usd"] = self.usd
-        for k in ("default_units", "max_units"):
-            if getattr(self, k) is not None:
-                out[k] = getattr(self, k)
-        if self.status != "documented":
-            out["status"] = self.status
-        return out
-
-    # Builds a media price from its stored form.
-    # Returns: The MediaPrice, or None when its unit is unknown or its price is missing or
-    #   not above 0 (a token price needs every rate but text_out and a per-image price for
-    #   at least one quality).
-    @classmethod
-    def from_dict(cls, d: dict[str, Any], source: str = "") -> MediaPrice | None:
-        unit = str(d.get("unit") or "")
-        if unit not in MEDIA_UNITS:
-            return None
-
-        def nums(v: Any) -> dict[str, float]:
-            return {str(k): float(x) for k, x in (v or {}).items()
-                    if _num(x) and float(x) > 0} if isinstance(v, dict) else {}
-
-        units = {k: _num(d.get(k)) for k in ("default_units", "max_units")}
-        common: dict[str, Any] = {"default_units": units["default_units"],
-                                  "max_units": units["max_units"],
-                                  "status": str(d.get("status") or "documented"),
-                                  "source": str(d.get("source") or source)}
-        if unit == "token":
-            rates = {k: float(d[k]) for k in MEDIA_TOKEN_RATES if _num(d.get(k)) is not None}
-            per_image = nums(d.get("per_image"))
-            if not all(rates.get(k) for k in ("text_in", "image_in", "image_out")) or not per_image:
-                return None
-            return cls(unit, rates=rates, per_image=per_image,
-                       scale_by_area=d.get("scale_by_area") is True, **common)
-        tiers = nums(d.get("tiers"))
-        usd = _num(d.get("usd"))
-        if not tiers and not usd:
-            return None
-        return cls(unit, usd=usd or 0.0, tiers=tiers, tier_field=str(d.get("tier_field") or ""),
-                   **common)
-
-
-# The configured media price table: its version, checked date, sources and prices.
-@dataclass(frozen=True)
-class MediaTable:
-    version: str
-    checked: str
-    sources: dict[str, str]
-    prices: dict[str, MediaPrice]
-
-
-# Reads config/media_prices.yaml as a MediaTable (cached by path and mtime). Each price's
-# source is its `source` key resolved to the sentence under `sources`, with the table's
-# version.
-# Returns: The table; an unreadable file gives an empty one, and an entry whose price is
-#   incomplete is left out (so it is refused, never priced at zero).
-@lru_cache(maxsize=4)
-def _media_at(path: str, mtime: float) -> MediaTable:
-    try:
-        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        raw = {}
-    version = str(raw.get("version") or "")
-    sources = {str(k): str(v) for k, v in (raw.get("sources") or {}).items()}
-    out = {}
-    for ref, v in (raw.get("media") or {}).items():
-        if not isinstance(v, dict):
-            continue
-        label = f"config/media_prices.yaml {version}: {sources.get(str(v.get('source')), '')}"
-        mp = MediaPrice.from_dict({**v, "source": label.rstrip(': ')})
-        if mp is not None:
-            out[str(ref)] = mp
-    return MediaTable(version, str(raw.get("checked") or ""), sources, out)
-
-
-# Returns: The configured media price table, read again when the file's mtime changes.
-def configured_media() -> MediaTable:
-    try:
-        mtime = MEDIA_CONFIG.stat().st_mtime
-    except OSError:
-        mtime = 0.0
-    return _media_at(str(MEDIA_CONFIG), mtime)
-
-
-# Returns: The media price of `ref` ("<service>/<model>"): the run's pinned one when
-#   `snap` has it, else today's configured one; None when neither knows it.
-def media_price_of(ref: str, snap: Snapshot | None = None) -> MediaPrice | None:
-    if snap is not None and ref in getattr(snap, "media", {}):
-        return snap.media[ref]
-    return configured_media().prices.get(ref)
-
-
 # ------------------------------------------------------------------ the snapshot
 
 # The prices one run charges at: every model it can route to, plus the models that had
@@ -482,11 +306,6 @@ class Snapshot:
     models: dict[str, Price]
     unpriced: tuple[str, ...] = ()
     _by_bare: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
-    # The media prices the run can use (MediaPrice, by "<service>/<model>"), and the
-    # media table's version; empty for a run that uses none (its file is then exactly
-    # what it was before media prices existed).
-    media: dict[str, MediaPrice] = field(default_factory=dict)
-    media_version: str = ""
 
     # Fills the bare-name index from the model ids.
     def __post_init__(self) -> None:
@@ -517,9 +336,7 @@ class Snapshot:
         return {"schema": SCHEMA, "version": self.version, "checked": self.checked,
                 "sources": dict(sorted(self.sources.items())),
                 "models": {m: p.as_dict() for m, p in sorted(self.models.items())},
-                "unpriced": sorted(self.unpriced),
-                **({"media": {m: p.as_dict() for m, p in sorted(self.media.items())},
-                    "media_version": self.media_version} if self.media else {})}
+                "unpriced": sorted(self.unpriced)}
 
     # Returns: The canonical bytes written to prices.json (sorted-key JSON plus a newline).
     def body(self) -> bytes:
@@ -543,22 +360,13 @@ class Snapshot:
             p = Price.from_dict(v) if isinstance(v, dict) else None
             if p is not None:
                 models[str(m)] = p
-        media = {}
-        for m, v in (d.get("media") or {}).items():
-            mp = MediaPrice.from_dict(v) if isinstance(v, dict) else None
-            if mp is not None:
-                media[str(m)] = mp
         return cls(str(d.get("version") or ""), str(d.get("checked") or ""),
-                   dict(d.get("sources") or {}), models, tuple(d.get("unpriced") or ()),
-                   media=media, media_version=str(d.get("media_version") or ""))
+                   dict(d.get("sources") or {}), models, tuple(d.get("unpriced") or ()))
 
 
 # Returns: Today's prices for `models`: the configured table first, then the installed
-#   litellm table; a model in neither is listed in `unpriced`. `media` names the media
-#   models ("<service>/<model>") or whole services ("fal") the run can use: their prices
-#   from config/media_prices.yaml are pinned too, and a named media model with none is
-#   listed in `unpriced` (never priced at zero).
-def snapshot_for(models, media=()) -> Snapshot:
+#   litellm table; a model in neither is listed in `unpriced`.
+def snapshot_for(models) -> Snapshot:
     t = configured()
     found, missing = {}, []
     for m in sorted(set(models)):
@@ -567,17 +375,7 @@ def snapshot_for(models, media=()) -> Snapshot:
             missing.append(m)
         else:
             found[m] = p
-    mt = configured_media() if media else MediaTable("", "", {}, {})
-    pinned_media: dict[str, MediaPrice] = {}
-    for want in sorted(set(media)):
-        hits = ({want: mt.prices[want]} if want in mt.prices else
-                {k: v for k, v in mt.prices.items() if k.startswith(want + "/")})
-        if hits:
-            pinned_media.update(hits)
-        else:
-            missing.append(want)
-    return Snapshot(t.version, t.checked, dict(t.sources), found, tuple(missing),
-                    media=pinned_media, media_version=mt.version if pinned_media else "")
+    return Snapshot(t.version, t.checked, dict(t.sources), found, tuple(missing))
 
 
 # Writes the run's price table to <run_dir>/prices.json atomically (temp file, fsync,

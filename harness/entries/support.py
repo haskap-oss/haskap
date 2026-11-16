@@ -12,8 +12,8 @@
 #   connection can take, a sandbox need Haskap does not build. The contract test holds
 #   every listed entry to no such refusal outside its exceptions.
 # * ``here_refusal``: what this computer, or its saved machines, lacks now: no saved machine
-#   that passed its test, no Xvfb, no seccomp user notification, a media connection not
-#   connected, another platform than the entry runs on. Never a gap of the adapter.
+#   that passed its test, no Xvfb, no seccomp user notification, another platform than
+#   the entry runs on. Never a gap of the adapter.
 # Refusals a run makes on top of a cell are declared too: a second connection
 # (``second_refusal``: an entry point that takes one, or a saved machine for an entry whose
 # two agents each need a jail of their own), and skills from the working copy on a saved
@@ -176,9 +176,9 @@ def gap(m: EntryManifest, connection: str, compute: str = "local") -> str:
 
 
 # Returns: Why this computer (or, for ``compute`` "remote", its saved machines) cannot run
-#   ``m`` on ``connection`` now, or "": its platform, a hosted media service not connected,
-#   a sandbox need it cannot give here, the exec check's kernel feature, no saved machine
-#   that passed its test. A skill pack's is its hosts' (the first that works) and its own.
+#   ``m`` on ``connection`` now, or "": its platform, a sandbox need it cannot give here,
+#   the exec check's kernel feature, no saved machine that passed its test. A skill pack's
+#   is its hosts' (the first that works) and its own.
 # Errors: ValueError for a connection or compute Haskap does not have.
 def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> str:
     _known(connection, compute)
@@ -194,9 +194,6 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
     if here not in m.platforms:
         return (f"{m.name} runs only on {', '.join(platform_name(p) for p in m.platforms)}, "
                 f"and this computer is {platform_name(here)}")
-    why = media_refusal(m)
-    if why:
-        return why
     if compute == "remote":
         from harness.entries import remote
 
@@ -280,36 +277,6 @@ def declared(m: EntryManifest) -> list[dict]:
     if set(m.platforms) != set(PLATFORMS):
         out.append({"what": "Where it runs",
                     "why": "Only on " + ", ".join(platform_name(p) for p in m.platforms)})
-    return out
-
-
-# Returns: Why a hosted media service ``m`` reaches (manifest media.services) cannot be used
-#   now: it is not connected, turned off, or has no approved spending limit (the same
-#   decision the proxy makes for each of its requests, harness.runtime.dispatch_gate); ""
-#   when every one can (and for an entry that names none).
-def media_refusal(m: EntryManifest) -> str:
-    services = getattr(getattr(m, "media", None), "services", ())
-    if not services:
-        return ""
-    from harness.runtime import dispatch_gate
-
-    for service in services:
-        try:
-            d = dispatch_gate.decide(service, purpose=dispatch_gate.MODEL, mode="runtime")
-        except Exception as exc:  # noqa: BLE001 - a switch that cannot be read refuses
-            return f"{m.name} needs the {service} media connection, which cannot be read: {exc}"
-        if not d.ok:
-            return f"{m.name} needs the {service} media connection: {d.reason or d.code}"
-    return ""
-
-
-# Returns: The hosted media services ``m`` needs, each with "" when it can be used now or
-#   why not, for `harness entries list` and the library ({service: reason}).
-def media_needs(m: EntryManifest) -> dict[str, str]:
-    out = {}
-    for service in getattr(getattr(m, "media", None), "services", ()):
-        out[service] = media_refusal(m.model_copy(update={"media": type(m.media)(
-            services=(service,))}))
     return out
 
 

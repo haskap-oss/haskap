@@ -166,9 +166,8 @@ def test_the_stand_in_shows_and_uses_only_its_own_dummy_keys(isolated):
     assert str(provider_keys_path()) not in json.dumps(listing)
     assert {p["id"]: p["connected"] for p in listing["providers"]} == {
         "anthropic": True, "openai": True, "chatgpt": False, "claude-code": False, "kimi": False,
-        "kimi-code": False, "glm-coding": False, "openrouter": False,
-        # The media providers (harness.providers.media), with no key here.
-        "elevenlabs": False, "fal": False, "replicate": False}, "the GLM API is no longer listed"
+        "kimi-code": False, "glm-coding": False, "openrouter": False, "local": False}, \
+        "the GLM API is no longer listed"
     # Reading the model list reaches the local provider stand-in, with the dummy key.
     stand_in = ui["isolation"]["provider_standin"]
     from tests.support import provider_standin

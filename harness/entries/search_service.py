@@ -275,6 +275,15 @@ def claims(handler) -> bool:
     return handler.path.split("?", 1)[0] in (PATH, FETCH_PATH)
 
 
+# Returns: The hx- grant token a search client presented: an Authorization header with any
+#   scheme (Bearer, Key, Token) or none, or x-api-key; None when there is none.
+def _presented_token(headers) -> str | None:
+    raw = headers.get("authorization") or ""
+    parts = raw.split(None, 1)
+    candidates = [parts[-1] if parts else "", headers.get("x-api-key") or ""]
+    return next((v.strip() for v in candidates if v.strip().startswith("hx-")), None)
+
+
 # Answers one search request on the run's proxy (see the module header).
 # Side effects: one search (a helper turn on a plan's own client) when allowed; takes one of
 #   the run's searches (given back when nothing was sent); one searches.jsonl row; one
@@ -282,12 +291,11 @@ def claims(handler) -> bool:
 def handle(handler) -> None:
     from harness.providers.search import helper_search
     from harness.providers.search.search import SearchError, SearchUnavailable
-    from harness.runtime.media_proxy import presented_token
     from harness.runtime.proxy import CallRecord
 
     state = handler.state
     route = handler.path.split("?", 1)[0]
-    token = presented_token(handler.headers)
+    token = _presented_token(handler.headers)
     grant = state.grant_for(token) if token else None
     call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
                       role=grant.role if grant else "<unknown>",

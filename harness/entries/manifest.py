@@ -402,32 +402,6 @@ class Network(_Strict):
         return v
 
 
-# The hosted media services (images, video, voice, music) an entry reaches through Haskap's
-# proxy (harness.runtime.media_proxy), each on a grant of its own minted for the run
-# (harness.entries.run): the media connections of harness.providers.media_adapters(), and
-# "openai" for OpenAI Images on the OpenAI connection. ``models`` optionally names the
-# priced media models the run pins (default: every priced model of each service).
-class Media(_Strict):
-    services: tuple[str, ...] = ()
-    models: tuple[str, ...] = ()
-
-    # Returns: ``v`` when it names media services Haskap declares, each once.
-    # Errors: ValueError naming the unknown ones.
-    @field_validator("services")
-    @classmethod
-    def _services(cls, v: tuple[str, ...]) -> tuple[str, ...]:
-        from harness import providers
-
-        known = {a.id for a in providers.media_adapters()} | {"openai"}
-        unknown = sorted(s for s in v if s not in known)
-        if unknown:
-            raise ValueError(f"media.services {unknown} are not media services Haskap "
-                             f"connects to ({', '.join(sorted(known))})")
-        if len(set(v)) != len(v):
-            raise ValueError("media.services names a service twice")
-        return v
-
-
 _DIGEST =re.compile(r"^sha256:[0-9a-f]{64}$")
 _IMAGE_REF = re.compile(r"^(?P<registry>[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?)/"
                         r"(?P<repository>[a-z0-9]+([._-]{1,2}[a-z0-9]+)*"
@@ -827,8 +801,6 @@ class EntryManifest(_Strict):
     # plan natively (harness.entries.support). () for every other entry.
     agents: tuple[str, ...] = ()
     network: Network = Network()
-    # The hosted media services it reaches through the proxy (none for most entries).
-    media: Media = Media()
     sandbox: Sandbox = Sandbox()
     compute: Compute = Compute()
     controls: dict[str, str]

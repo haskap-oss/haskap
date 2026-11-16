@@ -402,12 +402,10 @@ class Broker:
                                            or first.parent in SYSTEM_BIN):
             raise Refused(f"its command {argv[0]} is not in what it may run")
         # Its one way out: the socket the run made (the proxy relay, or a gate), behind the
-        # in-jail forwarder; none at all for an entry that calls no model, no hosted media
-        # service and reaches no host of its own (decided by its manifest, whatever socket
-        # the run names).
+        # in-jail forwarder; none at all for an entry that calls no model and reaches no host
+        # of its own (decided by its manifest, whatever socket the run names).
         offline = (getattr(getattr(entry.manifest, "models", None), "protocol", "") == "none"
-                   and not _hosts(entry.manifest) and not _web(entry.manifest)
-                   and not getattr(getattr(entry.manifest, "media", None), "services", ()))
+                   and not _hosts(entry.manifest) and not _web(entry.manifest))
         proxy_sock = (None if offline or req.get("no_way_out")
                       else self._tmp_path(str(req.get("proxy_socket") or "")))
         mounts = ([("--ro-bind", str(real), str(named)) for named, real in ro_named]

@@ -186,27 +186,17 @@ Next, in order:
    * an instrumented Rust clone of Codex, which needs a musl toolchain, OpenSSL and D-Bus
      headers.
 
-   **Done:** each grant an entry's run holds (its model's, a second connection's, a media
-   service's, and each safety check's) is recorded when it is revoked
+   **Done:** each grant an entry's run holds (its model's, a second connection's, and each
+   safety check's) is recorded when it is revoked
    (`adapter_grant_revoked`): what it was for, how many requests it carried, and why it
    ended (finished, stopped, failed or expired). It shows on the run page, and
    `scripts/live_entry.py` checks it.
-5. **M6** The media-provider connection: **the proxy side is done.**
-   * OpenAI Images (on the OpenAI API connection), fal.ai, Replicate and ElevenLabs are
-     reached through Haskap's proxy, like model requests. An entry holds a grant token per
-     service, and the proxy adds the key.
-   * Every image, video, voice or music request is priced from a pinned, dated media price
-     table (`config/media_prices.yaml`) and reserved against the run's spending limit
-     before it is sent.
-   * A fal or Replicate job's price is held from submission until it finishes, and each
-     request is charged at what the provider reports.
-
-   Remaining:
-   * the manifest's `media` section, with a grant per service minted in the runner;
-   * pinning media prices with the run;
-   * each media entry's client base URLs;
-   * live verification of the providers' usage headers;
-   * key checks for the three new connections.
+5. **M6** The media-provider connection: **removed on 2026-11-15.** The owner's scope is AI
+   subscriptions (the Claude and ChatGPT plans, API keys, OpenRouter and a local model
+   server) plus free, open software, with no third-party paid service accounts. The proxy
+   for fal.ai, Replicate, ElevenLabs and OpenAI Images, its media price table, the
+   manifest's `media` section and the Settings Media group are gone. Voice stays local
+   (Kokoro text-to-speech, local speech-to-text).
 6. **M7** Checking every program an entry starts: **built and connected**
    (`harness/runtime/execve_guard.py`).
    * A kernel filter hands every program an entry starts to a supervisor outside its jail.
@@ -331,7 +321,6 @@ Next, in order:
     * the catalog home, by outcome shelf;
     * entry pages: credit, risk, support per connection, and a compute picker;
     * the run page's Results viewers, with a sandboxed frame for web and game builds;
-    * the Media provider group;
     * voice in the chat boxes;
     * the new Task Planner, Designer and group chat at `#planner`, beside today's planner:
       guests, @mentions, verdict cards and workflow download.
@@ -564,9 +553,6 @@ help check is started; any other use of either is refused.
   from the images and clips you give. Its script comes from the run's model through
   Haskap's proxy, and its voice from Kokoro inside its sandbox. It never downloads stock
   footage. It was run live, re-hosted on the Claude plan, on 2026-11-14.
-* **Media services in the entry framework:** a manifest can name media services. The run
-  then makes a grant per service, refuses the entry when a service is not connected, and
-  pins media prices with the run.
 
 Next: music as code driven by a plan (a local music model such as ACE-Step is out: Haskap
 does not host local models other than voice).
@@ -588,8 +574,8 @@ Next: Playwright on arm64 and macOS, and its MCP test agents.
 
 **Image generation: dropped on 2026-11-15.** stable-diffusion.cpp (FLUX.2 [klein] 4B
 weights) was removed from the catalog. The owner's rule is that Haskap does not host local
-models, except voice (speech-to-text and text-to-speech, such as Kokoro). Images come from
-hosted media services on the run's connections instead.
+models, except voice (speech-to-text and text-to-speech, such as Kokoro). Hosted image
+services are out of scope too: they need a third-party service account.
 
 **Games and 3D shelf, run live on the Claude plan on 2026-11-14.** godogen and Blender
 MCP are skill packs on Claude Code that bring an engine. A pack may now give its host
@@ -1233,7 +1219,7 @@ rule are listed in docs/entries.md ("Full functionality").
   * Game Dev Skills' Godot and Bevy skills.
   * superpowers' sub-agent skills.
   * VideoLingo: subtitles and translation on the run's model, local speech-to-text (voice).
-* **(b) gaps:** out of scope, as above; the media connection's uses stay as they are.
+* **(b) gaps:** out of scope, as above.
 
 **Fixed: an orchestrator's agent could replace the next session's wrapper.** The programs
 Haskap writes for an orchestrator's run were in its writable scratch. These were Bernstein's,
@@ -1315,8 +1301,8 @@ published digest), and inside it its agents would be the image's own CLIs, outsi
 wrapper. Running it fully needs Haskap's container engine to serve the Docker CLI's calls and an
 image Haskap pins, with Haskap's Claude Code and its controls inside: the owner's decision. The
 live run on the Claude plan stopped at that preflight, before any model request.
-Concept figures need its Autoillustrate renderer (0.4.8, Apache-2.0) routed through the
-media-provider connection, also not built yet.
+Its concept figures stay out: its Autoillustrate renderer (0.4.8, Apache-2.0) needs a hosted
+image service, which is out of scope (no third-party service accounts).
 
 **Build, check and secure software shelf.** Four tools are entries:
 

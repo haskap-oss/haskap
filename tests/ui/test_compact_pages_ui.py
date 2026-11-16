@@ -33,7 +33,7 @@ HELP_PAGE = 12000
 # The providers page as drawn: its height, and per card whether its details show and its toggle.
 PROVIDERS = """const cards = [...document.querySelectorAll('[data-part=provider-route]')];
   return {height: document.getElementById('settings-group-providers').getBoundingClientRect().height,
-    media: (document.getElementById('media-fold') || {}).open, cards: cards.map(c => {
+    cards: cards.map(c => {
     const d = c.querySelector('.pdetails'), t = c.querySelector('.pdetails-toggle');
     return {id: c.id, details: !!d && !!d.offsetParent, toggle: t ? [t.offsetParent ? t.textContent : '', t.getAttribute('aria-expanded')] : null}; })}"""
 
@@ -48,9 +48,8 @@ def _open(w, tmp_path, width, address, ready):
 
 
 # On a phone each connection with models, web search or usage folds them under one button that
-# names them, the Media group (keys for media entries) is folded under its heading, and the
-# Model providers group lists every connection within PHONE_PER_CONNECTION each; an opened card
-# stays open when the page draws its cards again. On a desktop everything shows, with no button.
+# names them, and the Model providers group lists every connection within PHONE_PER_CONNECTION
+# each; an opened card stays open when the page draws its cards again. On a desktop everything shows, with no button.
 def test_model_providers_fold_their_details_on_a_phone(cards, tmp_path):  # noqa: F811
     page = _open(cards, tmp_path, 390, "/#settings/providers",
                  "document.querySelectorAll('[data-part=provider-route]').length > 5")
@@ -59,8 +58,6 @@ def test_model_providers_fold_their_details_on_a_phone(cards, tmp_path):  # noqa
         if SHOTS.parts:
             page.screenshot(SHOTS / "providers-phone.png", width=390)
         assert got["cards"] and got["height"] <= PHONE_PER_CONNECTION * len(got["cards"]), (got["height"], len(got["cards"]))
-        # The Media group folds on a phone too (page drawn again: folded again).
-        assert got["media"] is False, got
         folded = [c for c in got["cards"] if c["toggle"]]
         assert len(folded) >= 4 and all(not c["details"] and c["toggle"][1] == "false" for c in folded), got
         claude = next(c for c in folded if c["id"] == "route-claude-code")

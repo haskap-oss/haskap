@@ -3215,10 +3215,9 @@ class AdapterGrantRevoked(AuditEvent):
     ProxyState.revoke_grant): the grant (its proxy.jsonl rows carry this ``grant_id``), the
     entry whose run held it, the role the proxy records its requests under
     (``grant_role``: "entry:<id>", or the safety check's), and what it was for (``use``: the
-    entry's model requests, its second connection's, a hosted media service's, one
-    safety check of a command it ran, its web searches through Haskap's search service
-    (harness.entries.search_service), or one request of a result's review by another model
-    family, harness.checks.review, whose ``entry_id`` names the check node); how many requests the proxy carried on it (requests
+    entry's model requests, its second connection's, one safety check of a command it ran,
+    its web searches through Haskap's search service (harness.entries.search_service), or
+    one request of a result's review by another model family, harness.checks.review, whose ``entry_id`` names the check node); how many requests the proxy carried on it (requests
     refused because it had already ended are not counted); and why it ended: the entry
     finished, was stopped or failed (for a safety check: finished when its request was
     answered, failed otherwise), or the grant had expired (its keep-alive lapsed) before it
@@ -3231,7 +3230,7 @@ class AdapterGrantRevoked(AuditEvent):
     entry_id: str
     grant_id: str
     grant_role: str
-    use: Literal["model", "second_connection", "media", "safety_check", "review", "search",
+    use: Literal["model", "second_connection", "safety_check", "review", "search",
                  "explanation"]
     requests: int
     reason: Literal["finished", "stopped", "failed", "expired"]

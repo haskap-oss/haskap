@@ -608,7 +608,7 @@ STEP_WORDS = {"run": "the entry", "check": "Haskap's checks", "approve": "your d
 
 # What each use of a revoked grant is called, and why it ended (adapter_grant_revoked).
 GRANT_USE_WORDS = {"model": "its model access", "second_connection":
-                   "its second connection's model access", "media": "its media service access",
+                   "its second connection's model access",
                    "safety_check": "a safety check's model access",
                    "review": "a review's model access", "search": "its web search access"}
 GRANT_END_WORDS = {"finished": "it finished", "stopped": "it was stopped",

@@ -1231,7 +1231,8 @@ was left out comes back in one of these ways:
 * through the public-web way out (`network.web: public`), for an entry that reads arbitrary
   public pages;
 * through a pinned, open-source toolchain or data file;
-* through a connection the person makes in Settings: the media connection, or their own key;
+* through the run's AI connection (a Claude or ChatGPT plan, an API key, OpenRouter or a
+  local model server), for a feature that needs a language model;
 * through Haskap's own services: the host agents' web search and pages are Haskap's search
   and fetch, and their own sub-agents run under their parent's controls (the host agents'
   web search and sub-agents, above).

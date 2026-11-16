@@ -185,8 +185,6 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         more = (Connection(connection=second_connection, model=second[1],
                            proxy_token=token2),)
         second_grants = [grant2]
-    # A grant of its own for each hosted media service its manifest names (none for most).
-    media_tokens, media_grants = _media_grants(m, proxy_state, entry.id, call_id)
     # A grant of its own for Haskap's search service, for an entry that needs web search
     # (harness.entries.search_service); none when no search connection can be used. A skill
     # pack's need is its host's run's (its host is given the service as a tool), and an
@@ -224,8 +222,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             outputs_dir=outputs_dir, scratch=scratch, inputs=dict(inputs),
             connection=connection, model=model, proxy_port=broker.PROXY_PORT,
             proxy_token=token, risk_socket=broker.RISK_INSIDE if risky else "",
-            skills=skills, pack=pack.id if pack else "", media_tokens=media_tokens,
-            more=more, search_token=search_token, search_refusal=search_refusal)
+            skills=skills, pack=pack.id if pack else "", more=more,
+            search_token=search_token, search_refusal=search_refusal)
         try:
             plan = runner.prepare(ctx)
         except ValueError as exc:
@@ -250,13 +248,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         gate_conn = next((c for c in mine if _through_gate(m, c)), "")
         proxied = any(not _through_gate(m, c) for c in mine)
         gated = bool(gate_conn)
-        cut_off = (bool(apart) and not mine and not media_tokens and not search_token
+        cut_off = (bool(apart) and not mine and not search_token
                    and not m.network.hosts and not pack_hosts and not reads_web)
         gates: list = []
         way_out = (contextlib.nullcontext(None) if cut_off else
                    _way_out(m, gate_conn or connection, gated, tmp, emit, grant_id,
-                            proxy_port if calls_model or media_tokens or search_token
-                            else None,
+                            proxy_port if calls_model or search_token else None,
                             # The search service is on the model proxy: through a
                             # plan's gate, relayed there too.
                             relay_too=gated and (proxied or bool(search_token)),
@@ -350,12 +347,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                   **({"host": entry.id, "host_commit": m.pin} if pack else {})})
             searching = [search_grant] if search_grant else []
             exited = _launch_and_wait(request, broker_path,
-                                      _KeepAlive(proxy_state, [*second_grants, *media_grants,
-                                                               *searching]),
-                                      grant_id or next(iter([*media_grants, *searching]), ""),
+                                      _KeepAlive(proxy_state, [*second_grants, *searching]),
+                                      grant_id or next(iter(searching), ""),
                                       controls, point.timeout_s, emit, also=agents,
-                                      hold=_holder(proxy_state, [grant_id, *second_grants,
-                                                                 *media_grants, *searching],
+                                      hold=_holder(proxy_state,
+                                                   [grant_id, *second_grants, *searching],
                                                    gates),
                                       browser=browser,
                                       # Its public-web limit, reached, stops it; so does the
@@ -376,7 +372,6 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # carried: here, as failed, when the run did not get as far as an ending.
         revoked = [(r, use) for gid, use in ((grant_id, "model"),
                                              *((g, "second_connection") for g in second_grants),
-                                             *((g, "media") for g in media_grants),
                                              (search_grant, "search"))
                    if gid and (r := proxy_state.revoke_grant(gid)) is not None]
         if not ran:
@@ -556,36 +551,17 @@ def _second_refusal(m, provider: str, connection: str, second, compute: str,
     return kind
 
 
-# Mints one grant for each hosted media service ``m`` names (manifest media.services) on
-# ``proxy_state``, for entry ``entry_id`` and the admitted call ``call_id``; OpenAI's is
-# allowed image generation (its only media use).
-# Returns: ({service: grant token}, [grant ids]); both empty for an entry with none.
-def _media_grants(m, proxy_state, entry_id: str, call_id: str) -> tuple[dict, list]:
-    from harness.providers import media
-
-    tokens, grants = {}, []
-    for service in getattr(getattr(m, "media", None), "services", ()):
-        token, gid = proxy_state.mint(
-            role=f"entry:{entry_id}", entry_id=entry_id, adapter=service, call_id=call_id,
-            ttl=proxy_grant_ttl(), note={"media": service},
-            hosted_tools=(frozenset({media.IMAGE_PERMISSION}) if service == "openai"
-                          else frozenset()))
-        tokens[service] = token
-        grants.append(gid)
-    return tokens, grants
-
-
-# The grant keep-alive the wait loop calls: extends the grant it names and every media
-# grant of the same run.
+# The grant keep-alive the wait loop calls: extends the grant it names and every other
+# grant of the same run (its second connection's and its search grant).
 class _KeepAlive:
 
-    def __init__(self, state, media_grants: list[str]) -> None:
-        self.state, self.media_grants = state, media_grants
+    def __init__(self, state, grants: list[str]) -> None:
+        self.state, self.grants = state, grants
 
-    # Extends ``grant_id`` and each media grant by ``ttl`` seconds.
+    # Extends ``grant_id`` and each other grant by ``ttl`` seconds.
     def extend(self, grant_id: str, ttl: float) -> bool:
         ok = self.state.extend(grant_id, ttl)
-        for gid in self.media_grants:
+        for gid in self.grants:
             if gid != grant_id:
                 self.state.extend(gid, ttl)
         return ok

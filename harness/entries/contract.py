@@ -51,10 +51,6 @@ class RunContext:
     skills: tuple[tuple[str, Path], ...] = ()
     # That pack's id, which names its skills to the host ("" for any other run).
     pack: str = ""
-    # A grant token for each hosted media service its manifest names (media.services), by
-    # service id; an adapter points its media clients at the proxy with
-    # adapters/_shared/media_env.for_services(model_env.base_url(ctx), ctx.media_tokens).
-    media_tokens: dict[str, str] = field(default_factory=dict)
     # The run's further connections (an orchestrator whose agents may come from two model
     # families, manifest models.max_connections), each on a grant of its own: () for most.
     more: tuple[Connection, ...] = ()
