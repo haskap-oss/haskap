@@ -16,7 +16,6 @@ import asyncio
 import contextlib
 import json
 import os
-import signal
 import sys
 from pathlib import Path
 from typing import NamedTuple, NoReturn
@@ -29,36 +28,27 @@ from harness.decide import (
     spec_session,
     ticket_doc,
 )
-from harness.github.record import RUN_ID
 from harness.lifecycle import (
     Metered,
     interrupted_exit_code,
     rounds_started,
     stage_of,
-    stop_on_sigterm,
 )
-from harness.models import BuildResult, Diff, SuiteResults
 from harness.pipeline import (
     BudgetStop,
     Escalation,
     TicketOutcome,
     conclude,
-    new_run_id,
     run_investigation,
     run_ticket,
 )
 from harness.record import events, reclaim
 from harness.record import rounds as round_numbers
-from harness.record.aggregates import compute, weekly
 from harness.record.audit import AuditLog
 from harness.record.budget import BudgetExceeded, Ledger, find_budget_error
 from harness.record.deadline import Deadline
 from harness.record.jsonl import read_jsonl
-from harness.record.observability import TraceLog
-from harness.record.statuses import AGENT_RUN_FAILURES, RESUMABLE_WITH_APPROVAL
-from harness.record.statuses import RESUMABLE as RESUMABLE_OUTCOMES
-from harness.review.blind import select_reviewer_models
-from harness.review.families import model_family
+from harness.record.statuses import AGENT_RUN_FAILURES
 from harness.runtime import (
     confine,
     confine_check,
@@ -96,343 +86,6 @@ def unsupported_params(spec) -> list[str]:
     return unsupported(spec)
 
 
-# Returns: A synthetic BuildResult for a builder, used only to exercise
-#   reviewer routing in preflight.
-def _probe_build(builder) -> BuildResult:
-    return BuildResult(
-        builder_id=builder.id, approach_id="probe", branch="harness/preflight/probe",
-        model=builder.llm.model, family=model_family(builder.llm.model),
-        diff=Diff(patch="", files=(), lines_changed=0),
-        test_results=SuiteResults(passed=True, command="", summary=""),
-        worktree_path="",
-    )
-
-
-# `harness resume RUN`: continues a run that stopped, reusing the model calls
-# it completed and recorded. The resumed run is a new run with its own id and
-# records; it writes nothing into the old run, reads its conversation store
-# and copies each conversation it replays. The objective, ticket (by sha256),
-# mode, workflow definition (checked against its recorded digest), price table,
-# spending, time used and requirement approvals are read back from the old
-# run.
-# Inputs: --raise-loop-bound, --extend-minutes, --more-requests and
-#   --search-connection change what the person decided for this resume;
-#   --budget-approval names the approval a paused run needs.
-# Returns: Exit status 2 when the run cannot be resumed (missing, made by
-#   another build, no conversations, ended with a decision, already resumed,
-#   out of time, changed prices, another installation's ticket, a refused
-#   search switch, a missing approval); otherwise cmd_run()'s status.
-# Side effects: Prints; prepares the runtimes' records of unanswered calls.
-def cmd_resume(args: argparse.Namespace) -> int:
-    config = _config_for(args)
-    origin = Path(config.runs_root) / args.run_id / "audit.jsonl"
-    if not origin.exists():
-        print(f"no run {args.run_id!r} under {config.runs_root}", file=sys.stderr)
-        return 2
-    from harness.record.jsonl import read_jsonl
-
-    start = next((e for e in read_jsonl(origin) if e.get("event") == "run_start"), None)
-    if start is None:
-        print(f"run {args.run_id!r} has no run_start; nothing to continue",
-              file=sys.stderr)
-        return 2
-    # Only a run this build made is continued (harness.record.run_build): one
-    # an earlier build made is refused, its records left as they are.
-    from harness.record import run_build
-
-    earlier = run_build.refusal_of(origin.parent)
-    if earlier:
-        print(f"run {args.run_id!r} is not resumed: {earlier}.", file=sys.stderr)
-        return 2
-
-    conversations = Path(config.runs_root) / args.run_id / "conversations"
-    if not conversations.is_dir():
-        # Runs from before conversations were persisted, or a run that died
-        # before its first model call. Said plainly rather than resumed into a
-        # run that would silently redo everything at full price.
-        print(f"run {args.run_id!r} persisted no conversations; there is "
-              "nothing to replay. Start a fresh run instead.", file=sys.stderr)
-        return 2
-
-    # Only a run that stopped before anything was judged continues. A run that
-    # ended with a decision (a candidate waiting for approval, a block, a
-    # spent budget) would be re-run at full price for a question already
-    # answered; approving is the run's Approve tab, and more budget is a new run.
-    from harness.record.jsonl import read_jsonl
-
-    origin_dir = origin.parent
-    records = read_jsonl(origin)
-    outcomes = [e.get("status") for e in records if e.get("event") == "ticket_outcome"]
-    # A loop that ran out of its iterations or converged below its target goes
-    # on only with bounds the person raised (--raise-loop-bound), recorded as
-    # their decision on the new run (harness.loop.engine); the hard
-    # maxima in code still apply.
-    raised = _loop_bounds(getattr(args, "raise_loop_bound", None) or [])
-    if raised is None:
-        return 2
-    args.loop_bounds = raised
-    # A resumed loop run records no loop_started of its own: its decisions say it.
-    loop_run = any(e.get("event") in ("loop_started", "loop_decision", "loop_outcome")
-                   for e in records)
-    if raised and outcomes and loop_run and outcomes[-1] in ("escalated_round_cap", "target_unmet"):
-        outcomes = outcomes[:-1]
-    # A revision of the run's candidate after Request changes (harness.record.revision): a
-    # new run of the lineage on the reviewed candidate, not a continuation of the run.
-    revising = str(getattr(args, "revision", "") or "")
-    if revising:
-        why = _revision_setup(args, origin_dir, records, config)
-        if why:
-            print(f"run {args.run_id!r} is not revised: {why}.", file=sys.stderr)
-            return 2
-    else:
-        # A resume of a revision run is the same revision, continued.
-        _revision_continued(args, origin_dir)
-    # The answer to a step's question that stopped the run (harness.loop.steps needs_input):
-    # the run resumes from where it asked.
-    asked = _step_answer(args, origin_dir, outcomes)
-    if asked:
-        print(f"run {args.run_id!r} is not resumed: {asked}.", file=sys.stderr)
-        return 2
-    if not revising and not getattr(args, "step_answer", None) and outcomes and \
-            outcomes[-1] not in RESUMABLE_OUTCOMES | RESUMABLE_WITH_APPROVAL:
-        print(f"run {args.run_id!r} ended {outcomes[-1]}; only a run that was interrupted, "
-              "ran out of time or paused can be resumed. Start a new run instead.",
-              file=sys.stderr)
-        return 2
-    # Its pause's decision used by a later run: resumed once, as the page
-    # says. The resume that applied it is this one, not refused.
-    from harness.subscription.continuation import already_resumed
-
-    used = "" if revising else already_resumed(
-        origin_dir, getattr(args, "budget_approval", "") or "",
-        this_run=getattr(args, "new_run_id", "") or "")
-    if used:
-        print(f"run {args.run_id!r} is not resumed again: {used}.", file=sys.stderr)
-        return 2
-    # What it already spent counts against this run's ceilings: a resume is
-    # the same task continued, and a fresh ledger would let a run resumed
-    # again and again spend its ceiling each time. Calls it left unresolved
-    # count too, at what they are known or held to have cost.
-    args.prior_spend = _spent_by(origin_dir, records)
-    # The same clock: the time it used comes off this run's allowance. More
-    # time is a decision, made explicitly and recorded on the new run.
-    timing = _time_used_by(origin_dir, records, config)
-    if revising:
-        # A revision is new work the person asked for: its own time allowance.
-        timing = {**timing, "seconds": float(config.run_timeout_seconds), "used": 0.0}
-    extra = float(getattr(args, "extend_minutes", 0) or 0) * 60
-    if extra < 0:
-        print("--extend-minutes cannot be negative", file=sys.stderr)
-        return 2
-    if extra:
-        timing["extension"] = {"seconds": extra, "by": getattr(args, "extended_by", "")
-                               or "the command line"}
-        timing["seconds"] += extra
-    if timing["used"] >= timing["seconds"]:
-        print(f"run {args.run_id!r} used {_hm(timing['used'])} of its {_hm(timing['seconds'])} "
-              "time allowance; resume it with more time (--extend-minutes N)", file=sys.stderr)
-        return 2
-    args.prior_time = timing
-    # More requests per call, for a run that stopped at an agent's request
-    # bound: only when asked (the run page's "Continue with N more requests",
-    # or --more-requests), on top of the bound it stopped at; recorded on the
-    # new run. Never raised by itself.
-    more = int(getattr(args, "more_requests", 0) or 0)
-    if more:
-        if not 1 <= more <= MAX_MORE_REQUESTS:
-            print(f"--more-requests must be between 1 and {MAX_MORE_REQUESTS}", file=sys.stderr)
-            return 2
-        args.request_bound = _raised_bound(origin_dir, config, more,
-                                           getattr(args, "more_requests_by", "") or "the command line")
-    # The price table it charged at, so this run charges at the same one.
-    pinned_ev = [e for e in records if e.get("event") == "prices_pinned"]
-    if pinned_ev:
-        from harness.record import prices as prices_mod
-
-        snap = prices_mod.pinned(origin_dir, pinned_ev[-1].get("sha256") or "")
-        if snap is None:
-            print(f"run {args.run_id!r} recorded price table {pinned_ev[-1].get('sha256', '')[:12]} "
-                  f"but its {prices_mod.FILE_NAME} is missing or changed; not resuming with "
-                  "other prices", file=sys.stderr)
-            return 2
-        args.origin_prices, args.origin_prices_sha = snap, snap.sha256
-
-    args.objective = start.get("objective") or ""
-    # Where the ticket is now: a record names it where it was written (the
-    # tickets folder moved under the data root since, say), never rewritten.
-    from harness.paths import recorded_file
-    from harness.runtime import own_data
-
-    foreign = own_data.refusal(start.get("ticket_path") or "", "its ticket file")
-    if foreign:
-        print(f"run {args.run_id!r} is not resumed here: {foreign}.", file=sys.stderr)
-        return 2
-    args.ticket = recorded_file(start.get("ticket_path")) or None
-    # The same task, byte for byte: its notes carry the attachments' digests.
-    args.expect_ticket_sha256 = start.get("ticket_sha256") or ""
-    rev_ticket = (getattr(args, "revision_info", None) or {}).get("ticket_path") if revising else ""
-    if rev_ticket:
-        # The revised version of the task the revision plan wrote, by its digest.
-        args.ticket = recorded_file(rev_ticket) or None
-        args.expect_ticket_sha256 = args.revision_info.get("ticket_sha256") or ""
-    # The definition the run being resumed executed, so the resume runs it
-    # too, checked against the digest its run_start recorded. A run that
-    # recorded one and no longer has it, or has another, is refused (in the
-    # new run's session, so the refusal is recorded), never given today's
-    # defaults. A run that recorded no definition resumes with the mode's
-    # settings.
-    recorded_sha = start.get("workflow_sha256") or ""
-    saved = workflow_def.load_saved(origin_dir)
-    if recorded_sha:
-        if saved is None:
-            args.workflow_refusal = (f"run {args.run_id!r} recorded workflow definition "
-                                     f"{recorded_sha[:12]} but its {workflow_def.FILE_NAME} is "
-                                     "missing or unreadable; not resuming with other settings")
-        elif workflow_def.sha256(saved) != recorded_sha:
-            args.workflow_refusal = (f"run {args.run_id!r}'s {workflow_def.FILE_NAME} is not the "
-                                     f"definition it recorded ({recorded_sha[:12]}); not resuming")
-        else:
-            args.workflow_json = json.dumps(saved)
-            # Another search connection, chosen by the person for this resume
-            # (harness.research.search_switch): decided by the supervisor, which
-            # can read the connections, or here outside a sandbox; recorded on
-            # the new run, and selected in its definition for every later resume.
-            if getattr(args, "search_connection", ""):
-                switch, why = _search_switch(args, saved)
-                if why:
-                    print(f"run {args.run_id!r} is not resumed: {why}.", file=sys.stderr)
-                    return 2
-                from harness.research import search_switch
-
-                args.search_switch = switch
-                args.workflow_json = json.dumps(search_switch.apply(saved, switch))
-    # A run paused at its spending threshold continues only with an approval
-    # its supervisor applied for this new run (`_enter_sandbox`), read back
-    # here from the paused run's own record and checked again.
-    if outcomes and outcomes[-1] in ("paused_budget", "paused_limit"):
-        applied = _applied_approval(origin_dir, getattr(args, "budget_approval", "") or "",
-                                    getattr(args, "new_run_id", "") or "")
-        if isinstance(applied, str):
-            from harness.subscription.continuation import paused_on_connection
-
-            where = ("when the connection to the provider dropped"
-                     if outcomes[-1] == "paused_limit" and paused_on_connection(records)
-                     else "at a plan limit" if outcomes[-1] == "paused_limit"
-                     else "at its spending threshold")
-            print(f"run {args.run_id!r} paused {where}: {applied}", file=sys.stderr)
-            return 2
-        args.budget_applied = applied
-    # The approval the run being resumed was given, bound to the same sha:
-    # an edited ticket file refuses rather than resuming as another task.
-    approvals = [e for e in records if e.get("event") == "requirement_changes"]
-    if approvals:
-        args.requirement_change = [c["test_id"] for c in approvals[-1]["approved"]]
-        args.ticket_sha256 = approvals[-1]["ticket_sha256"]
-    # Continue under the mode the original run recorded (its ceilings and
-    # round cap) unless a mode was asked for explicitly.
-    if not getattr(args, "mode", None) and start.get("mode"):
-        args.mode = start["mode"]
-    args.resumed_from = args.run_id
-    # The new run's id, when a caller needs to know it before the run starts
-    # (the UI opens it); otherwise a fresh one.
-    args.run_id = getattr(args, "new_run_id", None) or None
-    if args.run_id is None:
-        from harness.runtime.sandbox import RUN_ID_ENV
-
-        args.run_id = args.new_run_id = os.environ.get(RUN_ID_ENV) or new_run_id()
-    # Outside a sandbox there is no supervisor to have read the runtimes'
-    # records of calls the run left without an answer: read them here.
-    from harness.subscription import runtime_records
-
-    runtime_records.ensure_prepared(origin_dir, Path(config.runs_root) / args.run_id)
-    for name, default in (("max_tickets", 1), ("fresh_copy", False)):
-        if not hasattr(args, name):
-            setattr(args, name, default)
-    if revising:
-        from harness.record.revision import shown_number
-
-        baseline = args.revision_info["baseline"]
-        start = f": its first round starts from commit {baseline['commit'][:12]}" \
-            if baseline.get("commit") else " with the recorded result and Preview notes"
-        print(f"revising {args.resumed_from}'s result as Revision "
-              f"{shown_number(args.revision_info['revision'])}{start}")
-    else:
-        print(f"resuming {args.resumed_from}: completed, recorded calls can be reused when "
-              "their replay identity matches; interrupted calls may run and cost again")
-    return cmd_run(args)
-
-
-# Prepares `harness resume --revision REQUEST_ID`: the request in origin_dir's revision
-# journal (harness.record.revision) must be one this new run was started for
-# (revision_started naming args.new_run_id), with a checked plan, of a run that ended with a
-# candidate awaiting approval or a viewable result awaiting Person review.
-# Returns: Why the revision cannot start, or "".
-# Side effects: Sets args.revision_info (revision.CURRENT's value, with the plan, the
-#   baseline and the builder's instructions).
-def _revision_setup(args, origin_dir: Path, records: list[dict], config) -> str:
-    from harness.record import revision as rev
-
-    try:
-        reqs = rev.requests(rev.read(origin_dir))
-    except ValueError as exc:
-        return f"its revision journal cannot be read ({exc})"
-    req = next((r for r in reqs if r["request_id"] == args.revision), None)
-    if req is None:
-        return f"no revision request {args.revision!r} is recorded for it"
-    me = getattr(args, "new_run_id", "") or ""
-    if req["phase"] != "started" or not me or req["run_id"] != me:
-        return ("this revision request was not started for this run "
-                f"({req['phase'].replace('_', ' ')})")
-    outcomes = [e.get("status") for e in records if e.get("event") == "ticket_outcome"]
-    if not outcomes or outcomes[-1] not in ("awaiting_approval", "ready_for_pr", "awaiting_review"):
-        return "it has no reviewed result waiting for a decision to revise"
-    report = outcomes[-1] == "awaiting_review"
-    if not report and any(e.get("event") in ("loop_started", "loop_decision", "loop_outcome")
-                          for e in records) and not _agent_steps(origin_dir):
-        # A workflow made agent by agent revises its candidate on the loop engine (its first
-        # work step builds on the reviewed candidate); the other loops cannot yet.
-        return "a loop workflow's candidate cannot be revised this way yet"
-    start = next((e for e in records if e.get("event") == "run_start"), {})
-    if not start.get("ticket_path"):
-        return "a run started without a task file cannot be revised this way"
-    plan = req.get("plan") or {}
-    if not plan or rev.plan_sha256(plan) != req.get("plan_sha256"):
-        return "its revision plan is missing or not the one recorded"
-    facts = next((r.get("facts") for r in reversed(rev.read(origin_dir))
-                  if r.get("event") in ("revision_requested", "revision_facts")
-                  and r.get("request_id") == args.revision and r.get("facts")), None) or {}
-    problems = rev.plan_problems(plan, facts)
-    if problems:
-        return "its revision plan does not pass Haskap's checks: " + "; ".join(problems)
-    cand = dict(req.get("candidate") or {})
-    if not report and (not cand.get("commit") or not cand.get("tree")):
-        return "the reviewed candidate's commit and tree are not on record"
-    args.revision_info = _revision_info(origin_dir, records, req, plan, facts)
-    return ""
-
-
-# Prepares `harness resume --answer TEXT`: the run must have stopped (blocked_external) for a
-# question one of its steps asked (its latest loop state's facts.needs_input).
-# Returns: Why it cannot be answered this way, or "" (also when no answer is given).
-# Side effects: Sets args.step_answer {"step", "question", "answer"}.
-def _step_answer(args, origin_dir: Path, outcomes: list) -> str:
-    text = str(getattr(args, "answer", "") or "").strip()
-    if not text:
-        return ""
-    if len(text) > 2000 or "\0" in text:
-        return "an answer must be text of at most 2000 characters"
-    from harness.ui import plan_view
-
-    ask = plan_view.step_question(origin_dir)
-    if ask is None or not outcomes or outcomes[-1] != "blocked_external":
-        return "it did not stop for a question of one of its steps"
-    args.step_answer = {"step": ask["step"], "label": ask["label"],
-                        "question": ask["question"], "answer": text,
-                        "request_id": str(ask.get("request_id") or ""),
-                        "legacy": bool(ask.get("legacy"))}
-    return ""
-
-
 # Returns: The task's notes with the person's answer to a legacy step's question
 #   (args.step_answer); a tool question's answer goes only to its own conversation.
 def _with_answer(args, notes: str) -> str:
@@ -460,132 +113,6 @@ def _record_step_answer(args, origin_dir: Path, new_dir: Path) -> None:
                          request_sha256=answer.get("request_sha256") or made["request_sha256"],
                          action="answered",
                          key=f"cli-answer-{answer['request_id']}", answer=answer["answer"], by="person")
-
-
-# Returns: Whether the run in run_dir ran a workflow made agent by agent (its saved
-#   definition's parameters.steps, harness.workflow.composed).
-def _agent_steps(run_dir: Path) -> bool:
-    from harness.workflow import composed
-    from harness.workflow import definition as wfdef
-
-    saved = wfdef.load_saved(run_dir) or {}
-    return bool(composed.steps_of(saved.get("parameters") or {}))
-
-
-# Returns: revision.CURRENT's value for a revision of origin_dir's candidate: the request's
-#   number, the run revised, the person's feedback, the baseline (with the authoring
-#   families and lineage its build recorded), the plan, the task version, and the builder's
-#   instructions and findings.
-def _revision_info(origin_dir: Path, records: list[dict], req: dict, plan: dict,
-                   facts: dict) -> dict:
-    from harness.record import revision as rev
-    from harness.review.families import model_family
-
-    cand = dict(req.get("candidate") or {})
-    build = next((e for e in reversed(records) if e.get("event") == "build"
-                  and e.get("branch") == cand.get("branch")), {})
-    fams = {str(build.get("family") or ""), *(model_family(m) for m in build.get("ran") or []),
-            *(str(h.get("family") or "") for h in build.get("helpers") or []),
-            *(str(c.get("family") or "") for c in build.get("contributors") or [])}
-    fams.discard("")
-    return {"revision": int(req["revision"]), "parent_run_id": origin_dir.name,
-            "request_id": req["request_id"], "feedback": req["feedback"],
-            "session_id": req.get("session_id") or "",
-            "baseline": {**{k: str(cand.get(k) or "") for k in
-                            ("candidate_id", "branch", "commit", "tree", "base")},
-                         "approach": str(build.get("approach") or ""),
-                         "families": sorted(fams),
-                         "lineage": list(build.get("lineage") or ([build["family"]]
-                                                                  if build.get("family") else []))},
-            "plan": plan, "plan_sha256": req.get("plan_sha256") or rev.plan_sha256(plan),
-            "ticket_path": req.get("ticket_path") or "",
-            "ticket_sha256": req.get("ticket_sha256") or "",
-            "instructions": rev.instructions(plan, req["feedback"], int(req["revision"]),
-                                             facts.get("annotations") or ()),
-            "findings": rev.findings_text(facts)}
-
-
-# A resume of a revision run continues the same revision: its revision_started and
-# revision_planned records give args.revision_info (with the run revised as
-# parent_run_id), so its first round still starts from the reviewed candidate.
-# Side effects: Sets args.revision_info when origin_dir is a revision run.
-def _revision_continued(args, origin_dir: Path) -> None:
-    from harness.record import revision as rev
-    from harness.record.jsonl import read_jsonl
-
-    got = rev.of_run(origin_dir)
-    if not got:
-        return
-    rows = read_jsonl(origin_dir / "audit.jsonl")
-    planned = next((e for e in rows if e.get("event") == "revision_planned"), {})
-    plan = planned.get("plan") or {}
-    base = dict(got.get("baseline") or {})
-    try:
-        parent_rows = rev.read(origin_dir.parent / str(got.get("parent_run_id") or ""))
-    except ValueError:
-        parent_rows = []
-    facts = next((r.get("facts") for r in reversed(parent_rows)
-                  if r.get("event") in ("revision_requested", "revision_facts")
-                  and r.get("request_id") == got.get("request_id") and r.get("facts")), {})
-    args.revision_info = {
-        "revision": int(got.get("revision") or 2), "parent_run_id": got.get("parent_run_id") or "",
-        "request_id": got.get("request_id") or "", "feedback": got.get("feedback") or "",
-        "session_id": got.get("session_id") or "", "baseline": base, "plan": plan,
-        "plan_sha256": got.get("plan_sha256") or "",
-        "ticket_path": planned.get("ticket_path") or "",
-        "ticket_sha256": planned.get("ticket_sha256") or "",
-        "instructions": rev.instructions(plan, got.get("feedback") or "",
-                                         int(got.get("revision") or 2),
-                                         (facts or {}).get("annotations") or ()),
-        "findings": str(base.get("findings") or ""), "continued": True}
-
-
-
-
-MAX_MORE_REQUESTS = 400
-
-
-# Returns: (the search connection change for this resume, why not): the one
-#   the supervisor decided (search_switch.ENV) when it names the asked
-#   connection, else search_switch.check()'s answer.
-def _search_switch(args, saved) -> tuple[dict | None, str]:
-    from harness.research import search_switch
-
-    raw = os.environ.get(search_switch.ENV, "")
-    if raw:
-        try:
-            got = json.loads(raw)
-        except ValueError:
-            got = None
-        if isinstance(got, dict) and got.get("to_connection") == args.search_connection:
-            return got, ""
-    return search_switch.check(saved, args.search_connection,
-                               by=getattr(args, "search_by", "") or "the command line",
-                               reason=getattr(args, "search_reason", "") or "",
-                               approve_usd=getattr(args, "search_approve_usd", None),
-                               origin_run_id=args.run_id)
-
-
-# Returns: {name: N} from NAME=N pairs for a loop's raised bounds; None (after
-#   printing why) when one does not read or exceeds Haskap's hard maximum.
-def _loop_bounds(values: list[str]) -> dict[str, int] | None:
-    from harness.loop import spec as loop_spec
-
-    out: dict[str, int] = {}
-    allowed = ("iterations", "requests", "patience", "repairs_per_requirement",
-               "design_revisions", "wall_seconds")
-    for v in values:
-        name, _, num = v.partition("=")
-        if name not in allowed or not num.isdigit():
-            print(f"--raise-loop-bound {v!r}: expected NAME=N with NAME one of "
-                  f"{', '.join(allowed)}", file=sys.stderr)
-            return None
-        if int(num) > loop_spec.HARD_MAX[name]:
-            print(f"--raise-loop-bound {v!r}: above Haskap's maximum of "
-                  f"{loop_spec.HARD_MAX[name]}", file=sys.stderr)
-            return None
-        out[name] = int(num)
-    return out
 
 
 MAX_REQUEST_LIMIT = 10000
@@ -825,21 +352,6 @@ def _paused_at_limit(origin: Path) -> bool:
     return content.get("kind") == request_limit.KIND and content.get("reason") == "limit"
 
 
-# Returns: The request bound a resumed run's calls get with more requests:
-#   {was, extra, bound, by}, where was is the bound the paused agent stopped at
-#   (its checkpoint's), else the one in force now.
-def _raised_bound(origin_dir: Path, config, more: int, by: str) -> dict:
-    from harness.record import checkpoints
-    from harness.subscription import plan_role
-
-    content = ((checkpoints.latest(origin_dir) or {}).get("content") or {})
-    was = int(content.get("bound") or 0) if content.get("kind") == "request_bound" else 0
-    if not was:
-        bound, _allowance, _ = plan_role.request_bound(config)
-        was = int(bound or config.max_iterations_per_agent)
-    return {"was": was, "extra": int(more), "bound": was + int(more), "by": by}
-
-
 # Returns: config with the request bound the person raised for this resumed
 #   run (args.request_bound): max_iterations_per_agent set to it; a browser
 #   role's bound and HASKAP_PLAN_MAX_REQUESTS (when the environment sets one)
@@ -931,63 +443,11 @@ def _resume_copy(config, resumed_from: str, original: Path) -> tuple[str, Path |
     return working_copy_refusal(resumed_from, st), None
 
 
-# The supervisor's half of _resume_copy(): locates a moved copy
-# (--locate-copy) or restores the verified snapshot (--restore-copy), recorded
-# on the paused run, then finds the copy. A copy another run holds now is not
-# shared: the verified snapshot is restored into a new folder for this run.
-# Returns: (refusal, path) as _resume_copy(), or the StateError's message.
-def _resume_copy_outside(args: argparse.Namespace, config) -> tuple[str, Path | None]:
-    from harness.runtime import workcopy_state
-
-    run_dir = Path(config.runs_root) / args.run_id
-    try:
-        if getattr(args, "locate_copy", ""):
-            rec = workcopy_state.locate(run_dir, args.locate_copy, by="the command line")
-            print(f"working copy located at {rec['path']} (verified: the run's branches at "
-                  "their recorded commits)")
-        elif getattr(args, "restore_copy", False):
-            st = workcopy_state.status(run_dir, default_path=Path(config.resolved_copy_root)
-                                       / repo_copy.key_for(Path(config.repo_path).resolve()))
-            if st["state"] == "missing":
-                rec = workcopy_state.restore(run_dir, copy_root=config.resolved_copy_root,
-                                             by="the command line")
-                print(f"working copy restored from its verified snapshot into {rec['path']}")
-            else:
-                print("the run's working copy is in place; nothing was restored")
-    except workcopy_state.StateError as exc:
-        return str(exc), None
-    why, path = _resume_copy(config, args.run_id, Path(config.repo_path).resolve())
-    if why or path is None or repo_copy.is_in_use(path) is False:
-        return why, path
-    # A later run works in the copy now (it reused the copy while this run was
-    # paused): this run continues in a folder of its own, its verified snapshot
-    # restored there, never beside that run's work in the same copy.
-    holder = repo_copy.holder_words(path)
-    try:
-        rec = workcopy_state.restore(run_dir, copy_root=config.resolved_copy_root,
-                                     by=f"Haskap, because {holder} is working in its copy")
-    except workcopy_state.StateError as exc:
-        return (f"{holder} is working in this run's working copy, and the copy cannot be made "
-                f"again in a folder of its own ({exc}). Nothing was started. Continue this run "
-                "once that run has finished."), None
-    print(f"{holder} is working in this run's working copy; its verified snapshot was restored "
-          f"into {rec['path']}, where it continues")
-    return _resume_copy(config, args.run_id, Path(config.repo_path).resolve())
-
-
 # Returns: How this process was invoked (sys.orig_argv's interpreter flags and
 #   script or -m module) followed by argv in place of its arguments.
 def _invoked_with(called: list[str], argv: list[str]) -> list[str]:
     lead = len(sys.orig_argv) - len(called)
     return [*sys.orig_argv[1:lead], *argv]
-
-
-# Returns: argv with option and value placed right after command (or at the
-#   end when command is absent).
-def _with_option(argv: list[str], command: str, option: str, value: str) -> list[str]:
-    out = list(argv)
-    at = out.index(command) + 1 if command in out else len(out)
-    return [*out[:at], option, value, *out[at:]]
 
 
 # Returns: Why a resume did not start because its working copy is not where it
@@ -1003,177 +463,6 @@ def working_copy_refusal(run_id: str, st: dict) -> str:
             f"(harness resume --locate-copy PATH {run_id}), or {restore}.")
 
 
-# Returns: The applied approval record for this resume, or a sentence saying
-#   why there is none: no approval id, not applied, applied by another run, or
-#   not for the run's latest checkpoint.
-def _applied_approval(origin_dir: Path, approval_id: str, new_run_id: str):
-    from harness.record import checkpoints
-
-    if not approval_id:
-        return "approve more budget on its page to continue it"
-    mine = [r for r in checkpoints.records(origin_dir) if r.get("approval_id") == approval_id]
-    applied = next((r for r in mine if r.get("state") == "applied"), None)
-    if applied is None:
-        return f"approval {approval_id} was not applied"
-    if new_run_id and applied.get("new_run_id") != new_run_id:
-        return f"approval {approval_id} was applied by {applied.get('new_run_id')}, not this run"
-    latest = checkpoints.latest(origin_dir)
-    if latest is None or latest["checkpoint_id"] != applied["checkpoint_id"]:
-        return "the approval is not for the run's latest checkpoint"
-    return applied
-
-
-# Computes what a run spent, as the run resuming it carries it, over its
-# lineage (harness.record.lineage.dirs()), nearest first: a run's run_end
-# ledger (which includes the runs before it) ends the walk; a run that died
-# before writing one adds its own charged calls and the walk goes on. Calls
-# dispatched and never charged count at what the proxy recorded, or their
-# hold.
-# Returns: {usd, tokens, usd_by_stage, unresolved, history}.
-def _spent_by(run_dir: Path, audit: list[dict]) -> dict:
-    from harness.record import lineage
-    from harness.record.jsonl import read_jsonl
-
-    out: dict = {"usd": 0.0, "tokens": 0, "usd_by_stage": {}, "unresolved": {}}
-    history: dict | None = None
-    for i, d in enumerate(lineage.dirs(Path(run_dir))):
-        if i:
-            try:
-                audit = read_jsonl(d / "audit.jsonl")
-            except (OSError, ValueError):
-                break
-        own, ended = _own_spend(d, audit)
-        out["usd"] += own["usd"]
-        out["tokens"] += own["tokens"]
-        for stage, usd in own["usd_by_stage"].items():
-            out["usd_by_stage"][stage] = out["usd_by_stage"].get(stage, 0.0) + usd
-        out["unresolved"] = {**own["unresolved"], **out["unresolved"]}
-        history = own["history"] if history is None else history
-        if ended:
-            break
-    out["history"] = history if history is not None else {"call_min": {}}
-    return out
-
-
-# Returns: (one run's spend, True when it came from its run_end, which includes
-#   the runs it continues). Without run_end: its call_charged records, else its
-#   spans.
-def _own_spend(run_dir: Path, audit: list[dict]) -> tuple[dict, bool]:
-    from harness.record import calls
-    from harness.record.jsonl import read_jsonl
-
-    open_calls = {c["call_id"]: c["counted_usd"] for c in calls.unresolved(run_dir)}
-    ends = [e for e in audit if e.get("event") == "run_end" and isinstance(e.get("spend"), dict)]
-    if ends:
-        sp = ends[-1]["spend"]
-        return {"usd": float(sp.get("usd") or 0.0), "tokens": int(sp.get("tokens") or 0),
-                "usd_by_stage": dict(sp.get("usd_by_stage") or {}),
-                "unresolved": {**(sp.get("unresolved") or {}), **open_calls},
-                "history": dict(sp.get("history") or {})}, True
-    out: dict = {"usd": 0.0, "tokens": 0, "usd_by_stage": {}, "unresolved": open_calls,
-                 "history": {"call_min": {}}}
-    charged = [e for e in audit if e.get("event") == "call_charged"]
-    if charged:
-        for e in charged:
-            cost = float(e.get("calculated_usd") or 0.0)
-            out["usd"] += cost
-            out["tokens"] += int(e.get("tokens") or 0)
-            stage = str(e.get("stage") or "?")
-            out["usd_by_stage"][stage] = out["usd_by_stage"].get(stage, 0.0) + cost
-            if e.get("outcome") == "ok" and cost > 0:
-                mins = out["history"]["call_min"]
-                mins[e["role"]] = min(mins.get(e["role"], cost), cost)
-    else:
-        try:
-            spans = read_jsonl(run_dir / "spans.jsonl")
-        except (OSError, ValueError):
-            spans = []
-        for sp in spans:
-            cost = float(sp.get("cost_usd") or 0.0)
-            out["usd"] += cost
-            out["tokens"] += int(sp.get("tokens_in") or 0) + int(sp.get("tokens_out") or 0)
-            stage = str(sp.get("stage") or "?")
-            out["usd_by_stage"][stage] = out["usd_by_stage"].get(stage, 0.0) + cost
-    return out, False
-
-
-# Returns: {seconds: the time allowance a run had, used: the active time it and
-#   the runs it continues used}: its run_end's active seconds, or for a run
-#   that died without one, its first to last record.
-def _time_used_by(run_dir: Path, audit: list[dict], config) -> dict:
-    from datetime import datetime
-
-    start = next((e for e in audit if e.get("event") == "run_start"), {})
-    seconds = (float(start.get("deadline_seconds") or 0.0)
-               or float(getattr(config, "run_timeout_seconds", 0) or 14400))
-    before = float(start.get("deadline_used_seconds") or 0.0)
-    ends = [e for e in audit if e.get("event") == "run_end"]
-    own = float((ends[-1].get("active_seconds") if ends else 0.0) or 0.0)
-    if not own:
-        stamps = [e.get("ts") for e in audit if e.get("ts")]
-        try:
-            own = (datetime.fromisoformat(stamps[-1]) - datetime.fromisoformat(stamps[0])
-                   ).total_seconds() if len(stamps) > 1 else 0.0
-        except ValueError:
-            own = 0.0
-    return {"seconds": seconds, "used": round(before + max(own, 0.0), 1)}
-
-
-# Returns: Seconds as "Nh MMm" or "Nm".
-def _hm(seconds: float) -> str:
-    m = int(seconds // 60)
-    return f"{m // 60}h {m % 60:02d}m" if m >= 60 else f"{m}m"
-
-
-# How long preflight waits for the target's suite before saying it does not
-# know. Long enough for a small project, short enough that preflight stays a
-# thing you run before every session.
-_SUITE_PROBE_SECONDS = 120
-
-
-# Runs the target's test command once (at most _SUITE_PROBE_SECONDS) to say
-# whether it has a suite: without one, revert-and-rerun verifies nothing.
-# Returns: A warning (no tests collected, the command did not run, timed out,
-#   or could not start), or None when the suite ran.
-def _suite_probe(config) -> str | None:
-    from harness.runtime.testing import run_tests
-
-    try:
-        results = run_tests(command=config.test_command,
-                            cwd=Path(config.repo_path).resolve(),
-                            timeout=_SUITE_PROBE_SECONDS)
-    except OSError as exc:
-        return f"could not run {config.test_command!r} here: {exc}"
-    if results.collected_nothing:
-        return (
-            "NO TEST SUITE HERE\n"
-            f"  {config.test_command!r} ran and collected no tests.\n"
-            "  A run against this repository is materially weaker: efficacy\n"
-            "  (revert the fix, re-run the suite, watch the candidate's own\n"
-            "  test fail) has no baseline to measure against, so it verifies\n"
-            "  nothing and is exempted at the gate. What is left holding the\n"
-            "  run is the reviewers, the secret scan and the diff limits.\n"
-            "  The first candidate to add a test changes that for the run\n"
-            "  after it, not for this one."
-        )
-    if results.runner_error:
-        # Not "this repository has no tests". The command did not run, which is
-        # a fact about the command, and silence here would let a stale path
-        # look like a repository property for the whole run.
-        return (
-            "THE TEST COMMAND DID NOT RUN\n"
-            f"  {config.test_command!r}: {results.runner_error}.\n"
-            "  This is a configuration error, not a property of the target.\n"
-            "  Left as it is, the baseline at the base commit cannot run\n"
-            "  either, so efficacy will refuse every candidate and the run\n"
-            "  will escalate at the gate."
-        )
-    if "timed out" in results.summary:
-        return (f"the suite did not finish within {_SUITE_PROBE_SECONDS}s, so "
-                "whether this repository has one was not established")
-    return None
-
-
 # One line of the readiness summary preflight ends with. `status` is "ok",
 # "missing" or "warn"; `action` is what to do about it, so the summary says
 # why a person is not ready, not only that they are not.
@@ -1182,248 +471,6 @@ class _Check(NamedTuple):
     name: str
     detail: str
     action: str = ""
-
-
-# Prints preflight's READINESS list, each item with what to do when it is not
-# ok, then what to do next or how many things to fix.
-def _print_readiness(checks: list[_Check], ok: bool, *, repo: str = "") -> None:
-    mark = {"ok": "[ok]  ", "warn": "[!!]  ", "missing": "[--]  "}
-    print("READINESS")
-    for c in checks:
-        print(f"  {mark[c.status]}{c.name:<22} {c.detail}")
-        if c.action and c.status != "ok":
-            print(f"        -> {c.action}")
-    print()
-    if ok:
-        print("READY. Next:")
-        print("  ./setup.sh   start Haskap and open it in the browser (its setup, the first time)")
-        print("  make demo    the same with scripted agents, free")
-        if not any(c.name == "providers answer" and c.status == "ok" for c in checks):
-            print("  (Check on each provider's card shows whether its key works; not billed)")
-    else:
-        blocking = [c for c in checks if c.status == "missing"]
-        print(f"NOT READY: {len(blocking)} thing(s) to fix, listed above with ->")
-    print()
-
-
-# `harness preflight`: checks the target repository and its test suite,
-# prints model routing, reviewer separation, the gate settings, the round cap,
-# parameter support, reviewer fallback chains and wall-clock ceilings, and
-# whether the API keys are present; sends no model or billable request.
-# Returns: Exit status 0 when ready, 1 when anything blocks a run.
-# Side effects: Prints the report and a READINESS summary; runs the target's
-#   test command once.
-def cmd_preflight(args: argparse.Namespace) -> int:
-    config = _config_for(args)
-    greenfield_mode = not (getattr(args, "repo", None)
-                           or getattr(args, "self_target", False))
-    checks: list[_Check] = []
-
-    print(f"config: {args.config}")
-    print(f"mode:   {config.mode}" + ("" if config.mode == "balanced" else
-          "  (a budget overlay: ceilings and rounds differ; the rules do not)"))
-    if not greenfield_mode:
-        print(f"repo:   {Path(config.repo_path).resolve()}")
-        print()
-
-    # First, because every later line assumes the target is usable and each of
-    # these failures otherwise surfaces somewhere far less legible: a missing
-    # commit as a git error inside a builder, a missing runner as an exit code
-    # the efficacy check reads as "could not run".
-    # In greenfield there is no target yet (`run` creates it), so there is
-    # nothing to check. Reported and skipped rather than returned on: keys and
-    # model routing are target-independent, and hiding them behind a repository
-    # that does not exist yet is the same short-circuit this function already
-    # avoids for a repository that exists and is wrong.
-    if greenfield_mode:
-        print("repo:   none given; `run` will create a project under "
-              f"{config.resolved_project_root}")
-        print("        (pass REPO= to work on a checkout, SELF=1 for this "
-              "harness)")
-        print()
-        problems: list = []
-    else:
-        problems = repo_target.check(
-            repo_path=Path(config.repo_path).resolve(),
-            snapshot_root=config.resolved_snapshot_root,
-            archive_root=config.resolved_archive_root,
-            test_command=config.test_command,
-            allow_self=getattr(args, "self_target", False),
-        )
-    # Reported, not returned on. `repo_target.check` deliberately gives every
-    # problem rather than the first, because someone pointing at an unfamiliar
-    # repository is usually wrong about more than one thing; stopping preflight
-    # here would throw that away one level up and hide the key check behind a
-    # missing directory.
-    target_ok = not problems
-    if problems:
-        print("TARGET REPOSITORY NOT USABLE")
-        print(repo_target.format_problems(
-            problems, repo_path=Path(config.repo_path).resolve()))
-        print()
-        checks.append(_Check("missing", "target repository",
-                             f"{len(problems)} problem(s), listed above",
-                             "fix them, or pass REPO=/path/to/a/git/checkout"))
-    elif greenfield_mode:
-        checks.append(_Check("warn", "target repository",
-                             "none given: `run` creates a new project",
-                             "pass REPO=/path/to/your/repo to work on existing code"))
-    else:
-        print(f"target repository OK ({config.test_command!r} runs there)")
-        checks.append(_Check("ok", "target repository",
-                             f"{Path(config.repo_path).resolve()}"))
-        suite = _suite_probe(config)
-        if suite is not None:
-            print()
-            print(suite)
-            headline = suite.splitlines()[0].strip().rstrip(".")
-            checks.append(_Check(
-                "warn", "test suite", headline.capitalize(),
-                ('set TEST="..." to the command that runs its tests'
-                 if "DID NOT RUN" in headline else
-                 "efficacy will be exempt; reviewers carry the run alone")))
-        else:
-            checks.append(_Check("ok", "test suite",
-                                 f"{config.test_command!r} runs and collects tests"))
-        print()
-
-    print("model routing")
-    for role, spec in sorted(config.roles.items(), key=lambda kv: kv[0].value):
-        print(
-            f"  {role.value:<21} {spec.model} [{model_family(spec.model)}] "
-            f"temp={spec.temperature} max_tok={spec.max_output_tokens} "
-            f"timeout={spec.timeout}s retries={spec.num_retries}"
-        )
-    for b in config.builders:
-        print(
-            f"  {b.id:<21} {b.llm.model} [{model_family(b.llm.model)}] "
-            f"temp={b.llm.temperature} max_tok={b.llm.max_output_tokens} "
-            f"timeout={b.llm.timeout}s retries={b.llm.num_retries}"
-        )
-    print()
-
-    print("reviewer separation (no reviewer of a builder's own family)")
-    ok = True
-    for b in config.builders:
-        try:
-            chosen = select_reviewer_models(build=_probe_build(b), config=config)
-        except Exception as exc:  # noqa: BLE001 - preflight reports any failure
-            ok = False
-            print(f"  {b.id}: FAIL: {exc}")
-            checks.append(_Check("missing", "reviewer separation",
-                                 f"{b.id} has no eligible reviewer",
-                                 "add a reviewer from another family to config/agents.yaml"))
-            continue
-        detail = ", ".join(
-            f"{r.value}={model_family(s.model)}" for r, s in chosen.items()
-        )
-        print(f"  {b.id} [{model_family(b.llm.model)}] -> {detail}  OK")
-    if not any(c.name == "reviewer separation" for c in checks):
-        checks.append(_Check("ok", "reviewer separation",
-                             "no reviewer shares its builder's family"))
-    print()
-
-    print("gate")
-    g = config.gate
-    print(f"  max_diff_files        {g.max_diff_files}")
-    print(f"  max_diff_lines        {g.max_diff_lines}")
-    print(f"  require_human_approval {g.require_human_approval}")
-    print(f"  denylist patterns     {len(g.denylist_paths)}")
-    print(f"  required checks       {', '.join(g.required_checks)}")
-    if not g.require_human_approval:
-        print("  WARNING: human approval is disabled; agents can reach PR unattended")
-        checks.append(_Check("warn", "human approval",
-                             "disabled in config/pipeline.yaml",
-                             "a run can reach ready-for-PR with nobody having said yes"))
-    print()
-
-    print(f"revision cap: {config.max_rounds} rounds, then escalation")
-    print()
-
-    print("model parameter support")
-    any_dropped = False
-    seen: set[str] = set()
-    for spec in config.all_specs():
-        for model in spec.chain():
-            if model in seen:
-                continue
-            seen.add(model)
-            checked = spec.at(model)
-            dropped = unsupported_params(checked)
-            if dropped:
-                any_dropped = True
-                print(f"  {model}: silently drops {', '.join(dropped)}")
-    if not any_dropped:
-        print("  every configured model accepts the parameters we send")
-    checks.append(_Check("warn" if any_dropped else "ok", "model parameters",
-                         "some models silently drop a parameter (above)"
-                         if any_dropped else "every model accepts what we send"))
-    print()
-
-    print("reviewer fallback chains (same family, so separation is unchanged)")
-    for label, pool in (("security", config.security_reviewers),
-                        ("architecture", config.architecture_reviewers)):
-        for spec in pool:
-            fam = model_family(spec.model)
-            steps = []
-            for model in spec.chain():
-                capped = spec.at(model)
-                note = (f" (max_out {capped.max_output_tokens})"
-                        if capped.max_output_tokens != spec.max_output_tokens else "")
-                steps.append(model.split("/", 1)[-1] + note)
-            depth = len(spec.chain())
-            flag = "" if depth > 1 else "   <- no within-family fallback"
-            print(f"  {label:<13}[{fam:<9}] " + " -> ".join(steps) + flag)
-    print()
-
-    # Haskap sends no billable request to find out whether a key works: a paid
-    # request leaves only for a task, through the dispatch decision
-    # (harness.runtime.dispatch_gate).
-    checks.append(_Check("warn", "providers answer",
-                         "not tested (a key being present is not a key that works)",
-                         "use Check on the provider's Model providers card: it reads the "
-                         "model list, which is not billed"))
-
-    print("wall-clock ceilings")
-    print(f"  per role  {config.role_timeout_seconds}s  "
-          "(a hung provider burns no tokens, so no cost ceiling catches it)")
-    print(f"  per run   {config.run_timeout_seconds}s  "
-          "(escalates with its own reason; finished work stays recorded)")
-    print()
-
-    missing = env_is_ready(config)
-    if missing:
-        print(f"missing API keys: {', '.join(missing)}")
-        print(f"  {KEY_HELP}")
-        ok = False
-        for name in credential_env_names(config):
-            checks.append(_Check("missing", name, "not set", KEY_HELP)
-                          if name in missing else _Check("ok", name, _key_source(name)))
-    else:
-        print("API keys: all present")
-        for name in credential_env_names(config):
-            checks.append(_Check("ok", name, _key_source(name)))
-
-    ok = ok and target_ok
-    print()
-    _print_readiness(checks, ok,
-                     repo="" if greenfield_mode else str(Path(config.repo_path).resolve()))
-    print("PREFLIGHT OK" if ok else "PREFLIGHT FAILED")
-    return 0 if ok else 1
-
-
-# Returns: Where a present key came from, in words (saved for this user, which
-#   every checkout shares; exported in this shell; or just "set").
-def _key_source(name: str) -> str:
-    from harness.paths import provider_keys_path
-    from harness.runtime import credentials
-
-    source = credentials.source_of(name)
-    if source == "saved":
-        return f"set (saved for this user in {provider_keys_path()}, shared by every checkout)"
-    if source == "environment":
-        return "set (exported in this shell)"
-    return "set"
 
 
 # Resolves the run's workflow definition: the --workflow-json one validated,
@@ -1578,26 +625,6 @@ def _unusable_target(config, *, allow_self: bool = False,
     return f"{where} is not usable: " + "; ".join(p.detail for p in problems)
 
 
-# Stops before any model call when the target cannot support a run (checked
-# here too, since nothing makes preflight a precondition).
-# Returns: 1 after printing the problems, or None when the target is usable.
-def _refuse_unusable_target(config, *, allow_self: bool = False,
-                            where: str = "the target repository") -> int | None:
-    problems = repo_target.check(
-        repo_path=Path(config.repo_path).resolve(),
-        snapshot_root=config.resolved_snapshot_root,
-        archive_root=config.resolved_archive_root,
-        test_command=config.test_command,
-        allow_self=allow_self,
-    )
-    if not problems:
-        return None
-    print(f"{where.upper()} NOT USABLE: nothing was run", file=sys.stderr)
-    print(repo_target.format_problems(
-        problems, repo_path=Path(config.repo_path).resolve()), file=sys.stderr)
-    return 1
-
-
 # Prints where the run's work is and, when a candidate was accepted, checks the
 # working copy out on it (otherwise the copy stays detached at the base and
 # nothing points at the work); prints the branch to inspect in every other
@@ -1718,111 +745,12 @@ def _record_interruption(audit: AuditLog, in_flight: list) -> None:
     audit.record(events.RunInterrupted())
 
 
-# `harness run`: one run, recorded however it ends. Moves exported provider
-# keys out of the environment first; a stop before the run's session opens is
-# recorded by _record_unstarted().
-# Returns: The run's exit code (interrupted_exit_code() for a stop before
-#   start).
-# Side effects: Installs a temporary SIGTERM handler; releases the working
-#   copy claim on the way out.
-def cmd_run(args: argparse.Namespace) -> int:
-    config = _config_for(args)
-    # Take exported provider keys off the subprocess inheritance path: a key
-    # the operator exported in their shell is inherited by every child
-    # otherwise. Saved keys are never put in os.environ.
-    note = moved_note(harden_environment(credential_env_names(config)))
-    if note:
-        print(note)
-
-    # Inside the sandbox, the id the sandbox was made for (its mounts name it).
-    from harness.runtime.sandbox import RUN_ID_ENV
-
-    run_id = args.run_id or os.environ.get(RUN_ID_ENV) or new_run_id()
-    # From here the attempt has an id, and an attempt with an id leaves a
-    # record, however it ends: the run's session (harness.lifecycle) opens
-    # before any check or preparation, and its refusals, failures and stops
-    # are recorded in it. The one window before the session exists (a few
-    # lines) is covered by this handler, which records the stop itself.
-    started: list[bool] = []
-    copies: list = []
-    previous = signal.signal(signal.SIGTERM, _stop_before_start)
-    try:
-        return _run_prepared(args, config, run_id, started, copies)
-    except KeyboardInterrupt:
-        if started:
-            raise
-        _record_unstarted(args, config, run_id)
-        print("stopped before the run started; recorded as interrupted", file=sys.stderr)
-        return interrupted_exit_code([True])
-    finally:
-        signal.signal(signal.SIGTERM, previous)
-        for c in copies:
-            repo_copy.release(c.path)
-
-
-# SIGTERM handler before the session opens: raises KeyboardInterrupt.
-def _stop_before_start(_signum, _frame) -> None:
-    raise KeyboardInterrupt
-
-
-# Records a run the UI started with a known id that was refused before its
-# sandboxed process existed (a run_start and a refused run_failed), so the
-# attempt is not only an exit code. Errors while recording are ignored.
-def _record_refused_before_sandbox(args, reason: str) -> None:
-    func = getattr(args, "func", None)
-    run_id = getattr(args, "run_id", None) if func is cmd_run else \
-        getattr(args, "new_run_id", None) if func is cmd_resume else None
-    if not run_id or not RUN_ID.fullmatch(run_id):
-        return
-    with contextlib.suppress(Exception):   # the refusal itself must still be printed
-        config = _config_for(argparse.Namespace(**{**vars(args), "_greenfield_create": False}))
-        metered = Metered(runs_root=Path(config.runs_root), run_id=run_id, ledger=Ledger(
-            run_usd_ceiling=config.budget.run_usd))
-        metered.audit.record(events.RunStart(
-            objective=getattr(args, "objective", "") or "", ticket_path=getattr(args, "ticket", "")
-            or "", config=str(Path(args.config).resolve()), mode=config.mode,
-            resumed_from=getattr(args, "run_id", "") if func is cmd_resume else "",
-            tool_confinement=0, role_instructions=events.ROLE_INSTRUCTIONS))
-        metered.audit.record(events.RunFailed(stage=None, outcome="refused", detail=reason[:500]))
-        metered.end()
-
-
 # Returns: RunStart's network and network_hosts: each kind of process's network
 #   permission and the registries the registry-only ones reach, read now.
 def _network_record() -> dict:
     from harness.runtime import terminal_net, untrusted
 
     return {"network": untrusted.permissions(), "network_hosts": terminal_net.hosts()}
-
-
-# Records an attempt stopped before its session opened: a run_start, the
-# interruption and its (zero) spend.
-def _record_unstarted(args, config, run_id: str) -> None:
-    from harness.record import run_build
-
-    metered = Metered(runs_root=Path(config.runs_root), run_id=run_id, ledger=Ledger(
-        run_usd_ceiling=config.budget.run_usd))
-    metered.audit.record(events.RunStart(
-        objective=args.objective or "", ticket_path=args.ticket or "",
-        config=str(Path(args.config).resolve()), mode=config.mode,
-        resumed_from=getattr(args, "resumed_from", "") or "",
-        tool_confinement=confine.abi(), role_instructions=events.ROLE_INSTRUCTIONS,
-        host_view=os.environ.get(host_view.VIEW_ENV, ""),
-        confinement=confine_check.LAST_PROBE, path_dropped=confine_check.path_notes(),
-        # This build's in-run behaviours (harness.record.run_build).
-        features=sorted(run_build.FEATURES),
-        **_network_record()))
-    metered.audit.record(events.RunInterrupted())
-    metered.end()
-
-
-# Returns: _run_prepared_in() run in a copy of the current context, so the
-#   run-scoped context variables it sets end with it.
-def _run_prepared(args, config, run_id: str, started: list[bool], copies: list) -> int:
-    import contextvars
-
-    return contextvars.copy_context().run(_run_prepared_in, args, config, run_id, started,
-                                          copies)
 
 
 # The run from its definition on: resolves and compiles the workflow
@@ -2950,288 +1878,6 @@ def _run_prepared_in(args, config, run_id: str, started: list[bool], copies: lis
     return asyncio.run(main())
 
 
-# `harness audit RUN`: prints a run's audit trail as written (raw, not
-# redacted; --event filters, --verbose indents). Read-only and tolerant: a
-# damaged line is named on stderr and skipped, an unfinished last line is said,
-# and an id that is not a run is an error (no directory is created).
-# Returns: 0, or 1 when there is no such run or its log cannot be read.
-def cmd_audit(args: argparse.Namespace) -> int:
-    from harness.record.jsonl import read_tolerant
-
-    config = _config_for(args)
-    run_dir = Path(config.runs_root) / args.run_id
-    got = read_tolerant(run_dir / "audit.jsonl")
-    if got.missing:
-        print(f"no audit log for run {args.run_id}", file=sys.stderr)
-        return 1
-    if got.unreadable:
-        print(f"the audit log of {args.run_id} cannot be read: {got.unreadable}", file=sys.stderr)
-        return 1
-    # The raw trail is the evidence as written; it is not made shareable.
-    print("raw records, not redacted", file=sys.stderr)
-    for entry in got.records:
-        if args.event and entry.get("event") != args.event:
-            continue
-        print(json.dumps(entry, indent=2 if args.verbose else None))
-    if got.problems:
-        print(f"{len(got.problems)} damaged line(s) were skipped (line "
-              + ", ".join(str(p["line"]) for p in got.problems[:10]) + "); the file is untouched.",
-              file=sys.stderr)
-    if got.incomplete:
-        print("the log ends in an unfinished line: it is still being written, or the writer stopped "
-              "mid-write.", file=sys.stderr)
-    return 0
-
-
-# Returns: (a run's spans, its audit entries).
-def _load_run(runs_root: Path, run_id: str) -> tuple[list[dict], list[dict]]:
-    spans = TraceLog(runs_root, run_id).read()
-    audit = AuditLog(runs_root, run_id).entries()
-    return spans, audit
-
-
-# `harness metrics RUN`: prints one run's aggregates as JSON.
-# Returns: 0, or 2 when its log cannot be read.
-def cmd_metrics(args: argparse.Namespace) -> int:
-    config = _config_for(args)
-    spans, audit = _load_run(Path(config.runs_root), args.run_id)
-    try:
-        agg = compute(spans=spans, audit=audit)
-    except events.UnreadableEvent as exc:
-        print(f"UNREADABLE: {args.run_id}: {exc}", file=sys.stderr)
-        return 2
-    print(json.dumps(agg.as_dict(), indent=2))
-    return 0
-
-
-# `harness weekly`: samples runs for the weekly human read and prints the
-# aggregates and threshold findings; runs written by another schema are
-# refused whole rather than aggregated around.
-# Returns: 0; 2 when any run is unreadable; 1 when a run's trace chain is
-#   broken.
-def cmd_weekly(args: argparse.Namespace) -> int:
-    import random
-
-    config = _config_for(args)
-    runs_root = Path(config.runs_root)
-    run_ids = sorted(
-        d.name for d in runs_root.iterdir()
-        if d.is_dir() and d.name.startswith("run-")
-    ) if runs_root.exists() else []
-
-    if not run_ids:
-        print(f"no runs found under {runs_root}")
-        return 0
-
-    # Refused whole rather than aggregated around. A weekly number computed
-    # over the runs this version happens to read is a number about a
-    # different, unstated sample.
-    unreadable = []
-    for r in run_ids:
-        try:
-            events.parse_all(AuditLog(runs_root, r).entries())
-        except events.UnreadableEvent as exc:
-            unreadable.append(f"{r}: {exc}")
-    if unreadable:
-        print("REFUSING: these runs were written by another schema and cannot "
-              "be aggregated with the rest. Prune or move them:", file=sys.stderr)
-        for line in unreadable:
-            print(f"  {line}", file=sys.stderr)
-        return 2
-
-    sample = random.sample(run_ids, min(args.sample, len(run_ids)))
-    agg = weekly([_load_run(runs_root, r) for r in run_ids])
-
-    print(f"{len(run_ids)} run(s) on record; {len(sample)} sampled for reading")
-    print()
-    print("READ THESE:")
-    for r in sorted(sample):
-        print(f"  harness --config {args.config} audit {r}")
-    print()
-
-    warnings = agg.warnings()
-    if warnings:
-        print("FINDINGS:")
-        for w in warnings:
-            print(f"  - {w}")
-    else:
-        print("no threshold findings this week")
-    print()
-    print(json.dumps(agg.as_dict(), indent=2))
-
-    # Chain integrity, per run.
-    broken = [
-        r for r in run_ids if not TraceLog(runs_root, r).verify_chain()[0]
-    ]
-    if broken:
-        print()
-        print(f"TRACE CHAIN BROKEN in: {', '.join(broken)}")
-        return 1
-    return 0
-
-
-# `harness spec`: talks to a person in the terminal until there is a ticket,
-# then writes it (through the same metered path as a UI turn). Refuses an
-# unusable target or missing keys first; --session-id continues a saved
-# conversation.
-# Returns: 0 when a ticket was written; 1 when refused, paused at the
-#   conversation's planning requests, or no ticket was written;
-#   interrupted_exit_code() when stopped.
-def cmd_spec(args: argparse.Namespace) -> int:
-    import harness.agents.spec as spec_mod
-    from harness.decide import spec_session
-
-    config = _config_for(args)
-    config_path = Path(args.config).resolve()
-    # The spec agent reads the repository now, and ticket_gate.validate checks
-    # expected_files against it, so a bad target produces a ticket about a
-    # repository that does not exist.
-    refused = _refuse_unusable_target(
-        config, allow_self=getattr(args, "self_target", False))
-    if refused is not None:
-        return refused
-
-    note = moved_note(harden_environment(credential_env_names(config)))
-    if note:
-        print(note)
-    missing = env_is_ready(config)
-    if missing:
-        print(
-            f"refusing to start: missing API keys {', '.join(missing)}.",
-            file=sys.stderr,
-        )
-        return 1
-
-    from harness.runtime import record_scope
-    from harness.runtime.sandbox import RUN_ID_ENV
-
-    run_id = args.run_id or os.environ.get(RUN_ID_ENV) or new_run_id()
-    print(f"run id: {run_id}   (spec session)")
-    print()
-
-    # Prompts the person; Python's default SIGINT handler is put back for the
-    # read, so Ctrl+C at the prompt cancels like everywhere else.
-    # Returns: The answer, or "(the human ended the session)" at end of input.
-    # Errors: Raises asyncio.CancelledError on Ctrl+C.
-    def ask(question: str) -> str:
-        print()
-        # The prompt blocks the event loop, and asyncio's Ctrl+C handler only
-        # cancels the task, which a blocked read never sees, so Ctrl+C at
-        # the prompt would do nothing until Enter. Python's default handler is put
-        # back for the read, and the interrupt leaves as the cancellation it
-        # would have been everywhere else.
-        previous = signal.signal(signal.SIGINT, signal.default_int_handler)
-        try:
-            return input("you > ").strip()
-        except EOFError:
-            return "(the human ended the session)"
-        except KeyboardInterrupt:
-            raise asyncio.CancelledError from None
-        finally:
-            signal.signal(signal.SIGINT, previous)
-
-    # Prints the spec agent's message.
-    def say(message: str) -> None:
-        print(f"\nspec > {message}")
-
-    tickets_root = Path(args.tickets_root)
-
-    # Returns: turn()'s exit code under SIGTERM-as-cancellation; on a cancellation,
-    #   the interrupted exit code (the session stays open on disk).
-    async def main() -> int:
-        terminated: list[bool] = []
-        started: list = []
-        try:
-            with stop_on_sigterm(terminated):
-                return await turn(started)
-        except asyncio.CancelledError:
-            # `metered_run` has already recorded the stop and `run_end`. The
-            # session is on disk as it stood, so it continues from there.
-            asyncio.current_task().uncancel()
-            print("\ninterrupted", file=sys.stderr)
-            if started:
-                print(f"the session is still open: harness spec --session-id "
-                      f"{started[0].session_id}", file=sys.stderr)
-            return interrupted_exit_code(terminated)
-
-    # Loads or creates the session, runs the metered spec conversation, and
-    # reports the result.
-    # Returns: The exit code (see cmd_spec()).
-    async def turn(started: list) -> int:
-        if args.session_id:
-            # Resuming is a read: load what is on disk and continue from it.
-            # Nothing is re-sent and no turn is repeated.
-            session = spec_session.load(tickets_root, args.session_id)
-            started.append(session)
-            print(f"resumed {session.session_id}: {len(session.turns)} turn(s), "
-                  f"status {session.status}")
-            if session.awaiting_human:
-                answer = args.objective or ask(session.turns[-1].text)
-                spec_session.append(session, "human", answer)
-        else:
-            # Inside the sandbox, the id its supervisor gave the new
-            # conversation (the one its view holds).
-            scope = record_scope.current()
-            session = spec_session.Session(
-                session_id=(scope.writable_sessions[0] if scope and scope.writable_sessions
-                            else spec_session.new_session_id()),
-                objective=args.objective,
-                # Which repository this conversation is about. Recorded so a
-                # later `run --ticket` with no --repo lands on the same project
-                # rather than starting a second one.
-                repo_path=str(Path(config.repo_path).resolve()),
-            )
-            spec_session.append(session, "human", args.objective)
-            started.append(session)
-
-        spent: list[float] = []
-
-        # Returns: The session after spec_mod.propose() advanced it in place; notes the
-        #   ledger's spend.
-        async def drive(tracer, ledger):
-            # `propose` advances this same session object in place.
-            await spec_mod.propose(
-                session=session,
-                config=config, config_path=config_path,
-                tickets_root=tickets_root, ask=ask, max_turns=args.max_turns,
-                tracer=tracer, ledger=ledger, on_message=say,
-            )
-            spent.append(ledger.usd)
-            return session
-
-        # The same metered path a UI turn takes: proxy, audit, trace, and an
-        # ending recorded whatever happens.
-        from harness.subscription import planning_requests
-
-        try:
-            session = await spec_mod.metered_run(
-                session=session, run_id=run_id, config=config,
-                config_path=config_path, tickets_root=tickets_root, drive=drive,
-            )
-        except BudgetExceeded as exc:
-            if not planning_requests.is_pause(exc):
-                raise
-            u = planning_requests.usage(tickets_root, session.session_id)
-            print(f"\npaused before sending: this conversation used its planning requests "
-                  f"({u['used']} of {u['limit']} model requests); the session is still open "
-                  "and the conversation page can approve a larger budget", file=sys.stderr)
-            return 1
-        print()
-        if session.status == "refused":
-            for r in session.refusals:
-                print(f"REFUSED: {r['reason']}: {r['detail']}")
-            return 1
-        if session.status != "ready":
-            print(f"no ticket written: session is {session.status}")
-            return 1
-        print(f"ticket written: {session.ticket_path}")
-        print(f"session:        {session.session_id}")
-        print(f"spend: ${spent[0]:,.4f}")
-        return 0
-
-    return asyncio.run(main())
-
-
 # Decides what to work on: --repo, --self, or neither (a new project created
 # under the project root and treated as any other target). The default
 # repo_path "." is never used as a target by accident.
@@ -3327,59 +1973,6 @@ def _config_refused(args: argparse.Namespace, exc: Exception) -> NoReturn:
     raise SystemExit(2)
 
 
-# `harness prune`: prints what a retention policy would remove (archived runs,
-# working copies with --copies, worktrees with --worktrees, never those of a
-# live run) and removes it only with --delete, so nothing is removed that was
-# not first named on stdout.
-# Returns: 0, or 1 when a deletion failed.
-def cmd_prune(args: argparse.Namespace) -> int:
-    from harness.decide import retention
-
-    config = _config_for(args)
-    if args.copies:
-        root = config.resolved_copy_root
-        plan = retention.copy_plan(copy_root=root, release=args.release)
-    elif args.worktrees:
-        # Resolved the way a run resolves it: inside each working copy, plus
-        # the configured location, where worktrees made without a working copy
-        # live. The configured value alone would miss every copy's worktrees.
-        roots = retention.worktree_roots(
-            configured=Path(config.worktree_root).resolve(),
-            copy_root=config.resolved_copy_root)
-        root = config.resolved_copy_root
-        # A run still going keeps its worktrees: its builders work in them.
-        # Live is what its heartbeat says (harness.record.heartbeat.live_runs).
-        from harness.record import heartbeat
-
-        plan = retention.worktree_plan(
-            worktree_root=roots, live_run_ids=heartbeat.live_runs(Path(config.runs_root)))
-    else:
-        root = config.resolved_archive_root
-        plan = retention.plan(
-            archive_root=root,
-            older_than_days=args.older_than_days,
-            keep_newest=args.keep_newest,
-            larger_than_mb=args.larger_than_mb,
-            protect=args.protect,
-        )
-    print(retention.format_plan(plan, archive_root=root))
-
-    if not args.delete:
-        if plan.candidates:
-            print()
-            print("nothing was deleted. Re-run with --delete to remove these.")
-        return 0
-    if not plan.candidates:
-        return 0
-
-    deleted, failed = retention.delete(plan)
-    print()
-    print(f"deleted {len(deleted)} run(s), freeing {plan.bytes / 1e6:.1f}MB")
-    for run_id, why in failed:
-        print(f"  FAILED {run_id}: {why}", file=sys.stderr)
-    return 1 if failed else 0
-
-
 # Returns: The global flags that chose the UI's target (--repo resolved,
 #   --self, --test-command), only those given, for the runs it starts.
 def ui_target_args(args: argparse.Namespace) -> list[str]:
@@ -3465,96 +2058,6 @@ def cmd_ui(args: argparse.Namespace) -> int:
     return 0
 
 
-# A run id as `new_run_id` makes them: letters, digits, dash, underscore, and
-# never a path component like "..". Defined beside the publication record.
-_RUN_ID = RUN_ID
-
-
-# `harness resume-preview`: what a resume would do, read only
-# (harness.record.resume_preview).
-# Returns: 0 when it would start, 3 when it would be refused, 2 for no run.
-def cmd_resume_preview(args: argparse.Namespace) -> int:
-    from harness.record import resume_preview
-
-    if args.run_dir:
-        run_dir = Path(args.run_dir)
-    else:
-        run_dir = Path(_config_for(args).runs_root) / args.run_id if args.run_id else None
-    if run_dir is None or not (run_dir / "audit.jsonl").is_file():
-        print(f"no run at {run_dir or '(give RUN_ID or --run-dir)'}", file=sys.stderr)
-        return 2
-    return resume_preview.main(run_dir, Path(args.config).resolve(), as_json=args.json,
-                               state_dir=Path(args.state_dir) if args.state_dir else None,
-                               ticket=Path(args.ticket_file) if args.ticket_file else None,
-                               check_ticket=not args.skip_ticket,
-                               request_limit=int(getattr(args, "request_limit", 0) or 0) or None)
-
-
-# `harness diff RUN`: prints a finished run's candidate diff (or a named
-# branch's), uncapped, read through a clean room as publishing does (never git
-# in the agent-written copy); says on stderr whether it is the diff the
-# reviewers read and the integrity validation's state.
-# Returns: 0; 1 for no such run; 3 when the candidate cannot be shown.
-def cmd_diff(args: argparse.Namespace) -> int:
-    from harness.github.client import GitHubError
-    from harness.github.publish import (
-        Locations,
-        any_candidate,
-        candidate_diff,
-        gated_candidate,
-    )
-
-    config = _config_for(args)
-    run_dir = next((d for d in (Path(config.runs_root) / args.run_id,
-                                Path(config.resolved_archive_root) / args.run_id)
-                    if (d / "audit.jsonl").exists()), None) \
-        if _RUN_ID.fullmatch(args.run_id) else None
-    if run_dir is None:
-        print(f"no such run: {args.run_id}", file=sys.stderr)
-        return 1
-    where = Locations.of(config, tickets_root=Path(args.tickets_root))
-    try:
-        c = (gated_candidate(run_dir, where) if not args.branch
-             else any_candidate(run_dir, args.branch, where))
-        d = candidate_diff(c)
-    except GitHubError as exc:
-        print(f"cannot show the candidate: {exc}", file=sys.stderr)
-        return 3
-    print(f"candidate {d['tip']} on base {d['base_sha']}"
-          # Judged in this run, built by an earlier run of its lineage
-          # (harness.record.taken_up_candidate).
-          + (f", branch {d['branch']}, built in {d['built_in']}" if d.get("built_in") else "")
-          + ("" if d["matches_run"] else "; NOT the diff the reviewers read"
-             + (f": {d['mismatch']}" if d.get("mismatch") else "")),
-          file=sys.stderr)
-    if not args.branch:
-        from harness.decide import integrity
-
-        st = integrity.state(run_dir)
-        print(f"integrity validation: {st['state']}"
-              + ("" if st["state"] == "passed" else ": not eligible for approval or publication: "
-                 + "; ".join(st["reasons"])), file=sys.stderr)
-    sys.stdout.write(d["patch"])
-    return 0
-
-
-# `harness check-target`: probes a target's test runner from inside the
-# sandbox (the runner is the target's own code, which the UI never runs
-# itself) and prints the problems as JSON.
-# Returns: 0.
-def cmd_check_target(args: argparse.Namespace) -> int:
-    from harness.decide import repo_target
-
-    repo = Path(args.repo).resolve()
-    problems = repo_target.check(
-        repo_path=repo, snapshot_root=Path(args.snapshot_root),
-        archive_root=Path(args.archive_root), test_command=args.test_command or "",
-        allow_self=True)
-    print(json.dumps([{"check": p.check, "detail": p.detail, "fix": p.fix}
-                      for p in problems]))
-    return 0
-
-
 # `harness sandbox-check`: run inside the sandbox, reports what an agent could
 # reach there: secret paths, daemon sockets, the GitHub token file, scrubbed
 # environment variables, the agents' confinement probe and dropped PATH
@@ -3619,136 +2122,6 @@ def cmd_sandbox_check(args: argparse.Namespace) -> int:
     return 0 if not problems else 7
 
 
-# `harness spec-turn`: takes the spec agent's turns on a saved session until a
-# person is needed (at most --max-turns calls). The UI's turns run here,
-# sandboxed like every agent command, because the UI process holds the GitHub
-# token; the UI saves the person's answer, runs this and reads the session
-# back.
-# Returns: 0; 4 for no session, a planner stop, a spec error, a plan pause, a
-#   paused or spent budget (a plan's stop, a plan pause and a planning-requests
-#   pause end with a marker line the UI reads); 5 when the message used every
-#   call it may take; 4 too, before any model call, when --operation names a turn
-#   that is no longer the conversation's current one (the person edited their
-#   message since: the edit's own turn answers it).
-def cmd_spec_turn(args: argparse.Namespace) -> int:
-    import harness.agents.spec as spec_mod
-    from harness.decide import spec_session
-    from harness.pipeline import new_run_id
-
-    config = getattr(args, "_config", None) or _config_for(args)
-    config_path = Path(args.config).resolve()
-    tickets_root = Path(args.tickets_root)
-    try:
-        session = spec_session.load(tickets_root, args.session_id)
-    except spec_session.SessionError as exc:
-        print(f"no such session: {exc}", file=sys.stderr)
-        return 4
-    want = getattr(args, "operation", "") or ""
-    if want and (session.operation or {}).get("id") != want:
-        print(f"not answering: turn {want} was superseded in this conversation", file=sys.stderr)
-        return 4
-
-    from harness.agents import reply_stream
-
-    # Advances the session up to max_turns times, streaming the reply draft.
-    # Returns: The session after the last turn.
-    async def drive(tracer, ledger):
-        # The turn's draft, streamed as the agent writes its reply
-        # (harness.decide.turn_stream); ended once the session is saved.
-        with reply_stream.for_turn(session, tickets_root) as stream:
-            current = session
-            for _ in range(args.max_turns):
-                current = await spec_mod.advance(
-                    session=current, config=config, config_path=config_path,
-                    tickets_root=tickets_root, tracer=tracer, ledger=ledger,
-                    reply_stream=stream)
-                if not current.needs_agent:
-                    break
-            reply_stream.finish(stream, current)
-            return current
-
-    from harness.subscription import plan_role
-
-    try:
-        from harness.runtime.sandbox import RUN_ID_ENV
-
-        # Inside the sandbox, the spec run its supervisor bound for it.
-        asyncio.run(spec_mod.metered_run(
-            session=session, run_id=os.environ.get(RUN_ID_ENV) or new_run_id(), config=config,
-            config_path=config_path, tickets_root=tickets_root, drive=drive))
-    except spec_mod.PlannerStop as exc:
-        print(str(exc), file=sys.stderr)
-        # What stopped it, per model, for the page to say and act on: the last
-        # line, which the UI reads (harness.ui.server.classify_turn_failure).
-        if exc.view.get("plan"):
-            print(exc.marker(), file=sys.stderr)
-        return 4
-    except spec_mod.SpecError as exc:
-        print(str(exc), file=sys.stderr)
-        return 4
-    except plan_role.PlanPaused as exc:
-        # A plan stopped the turn (its connection was interrupted): not a
-        # spending stop. The conversation is kept; the person retries.
-        view = spec_mod.paused_view(exc)
-        print(f"the Task Planner's plan stopped the turn: {exc.failure.label}", file=sys.stderr)
-        print(spec_mod.PlannerStop.MARKER + json.dumps(view, sort_keys=True), file=sys.stderr)
-        return 4
-    except BudgetExceeded as exc:
-        from harness.subscription import planning_requests
-
-        if planning_requests.is_pause(exc):
-            # The conversation's model requests are used: paused before
-            # sending; the page offers the larger budget (the last line).
-            print(f"paused before sending: {exc.detail}", file=sys.stderr)
-            print(planning_requests.pause_marker(tickets_root, args.session_id), file=sys.stderr)
-            return 4
-        print(f"spend ceiling reached: {exc}", file=sys.stderr)
-        return 4
-    try:
-        after = spec_session.load(tickets_root, args.session_id)
-    except spec_session.SessionError:
-        after = None
-    from harness.workflow import designer
-
-    if after is not None and after.needs_agent and not designer.pending(after):
-        # Every call this message may take was taken and the planner still has
-        # a next move (a drafted task the check sent back): nothing more is
-        # sent; the page says so and offers the next call as Try again.
-        print(f"the Task Planner used its {args.max_turns} call(s) for this message",
-              file=sys.stderr)
-        print(spec_mod.PlannerStop.CALL_LIMIT + str(args.max_turns), file=sys.stderr)
-        return 5
-    return 0
-
-
-# `harness git-draft`: one drafting call for a finished run's selected candidate
-# (harness.github.drafts.run_drafting): its commit message and pull request text, from
-# the request the UI staged, on the run's own models, in the call's own metered record.
-# Sandboxed like every agent command; the UI waits for it and reads the answer.
-# Returns: 0 with a draft; 4 without one (the answer says why: the UI then uses the
-#   records' own draft).
-def cmd_git_draft(args: argparse.Namespace) -> int:
-    from harness.github import drafts
-    from harness.runtime.sandbox import RUN_ID_ENV
-
-    config = getattr(args, "_config", None) or _config_for(args)
-    own = os.environ.get(RUN_ID_ENV) or args.drafting_id
-    root = Path(config.runs_root) / own
-    try:
-        request = json.loads((root / drafts.REQUEST).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        print(f"not drafting: no request: {exc}", file=sys.stderr)
-        return 4
-    try:
-        answer = asyncio.run(drafts.run_drafting(
-            request, record_root=root, config=config, config_path=Path(args.config).resolve(),
-            drafting_run_id=own))
-    except Exception as exc:  # noqa: BLE001 - said in the answer; Git never waits on it
-        answer = {"ok": False, "kind": "error", "error": f"{type(exc).__name__}: {exc}"[:300]}
-    drafts.write_answer(root, answer)
-    return 0 if answer.get("ok") else 4
-
-
 # `harness designer-draft`: one call in which Designer drafts a custom agent's text from a
 # person's notes (harness.workflow.drafting.run_drafting), on Designer's subscription
 # models, in the call's own metered record. Sandboxed like every agent command; the UI
@@ -3774,168 +2147,6 @@ def cmd_designer_draft(args: argparse.Namespace) -> int:
         answer = {"ok": False, "kind": "error", "error": f"{type(exc).__name__}: {exc}"[:300]}
     drafting.write_answer(root, answer)
     return 0 if answer.get("ok") else 4
-
-
-# `harness criterion-check --check-dir DIR`: the tests of one targeted objective check of
-# an acceptance criterion (harness.decide.criterion_checks.run_targeted), run inside the
-# run sandbox on the candidate's exported tree the UI staged in DIR (DIR/tree and
-# DIR/request.json: the test files, the interpreter, the timeout). It runs them with
-# completeness.run_marked_tests (confined, kind TESTS) and writes DIR/report/junit.xml and
-# DIR/answer.json; the UI reads those and judges the check itself. No model call, no key.
-# Returns: 0, or 2 for a directory or request it refuses.
-def cmd_criterion_check(args: argparse.Namespace) -> int:
-    from harness.decide import completeness, criterion_checks
-
-    where = Path(args.check_dir)
-    if not criterion_checks.CHECK_ID.fullmatch(where.name) or not where.is_dir():
-        print("not checking: not a criterion check's directory", file=sys.stderr)
-        return 2
-    try:
-        request = json.loads((where / "request.json").read_text(encoding="utf-8"))
-        files = [str(f) for f in request["files"]]
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        print(f"not checking: no request: {exc}", file=sys.stderr)
-        return 2
-    report, note = completeness.run_marked_tests(
-        where / "tree", overlay={}, files=files, keep=where / "report",
-        timeout=int(request.get("timeout") or 300), python=str(request.get("python") or "python"))
-    tmp = where / ".answer.json.tmp"
-    tmp.write_text(json.dumps({"ok": report is not None, "note": note}), encoding="utf-8")
-    os.replace(tmp, where / "answer.json")
-    return 0
-
-
-# `harness publish RUN --authorization ID`: carries out one Git authorization
-# recorded for the run on its Approve tab (harness.github.stages.execute():
-# prepare the final commit, push it, open a pull request, mark it ready or merge
-# it), as the child the UI starts does. Nothing here approves anything: without
-# --authorization, or with the removed one-step options (--tip, --destination,
-# --accept-stale-base, --accept-incomplete), it changes nothing and prints how
-# to approve, with the run's approvals that can still be carried out.
-# Returns: 0 with the resulting Git state printed; 1 for no such run; 2 when no
-#   authorization was named (nothing done); 3 when it was refused or failed.
-def cmd_publish(args: argparse.Namespace) -> int:
-    config = _config_for(args)
-    # The live directory first, then the archive: the reader opens whichever
-    # still exists, and the publication record is kept by run id, not in it.
-    dirs = [d for d in (Path(config.runs_root).resolve() / args.run_id,
-                        Path(config.resolved_archive_root) / args.run_id)
-            if (d / "audit.jsonl").exists()] if RUN_ID.fullmatch(args.run_id) else []
-    if not dirs:
-        print(f"no such run: {args.run_id}", file=sys.stderr)
-        return 1
-    removed = [f"--{k.replace('_', '-')}" for k in ("tip", "destination", "accept_stale_base",
-                                                     "accept_incomplete") if getattr(args, k, "")]
-    if removed or not getattr(args, "authorization", ""):
-        print("not published: " + (f"{', '.join(removed)} {'is' if len(removed) == 1 else 'are'} "
-                                   "no longer accepted; " if removed else "")
-              + "`harness publish` carries out only an approval recorded on the run's Approve "
-                "tab", file=sys.stderr)
-        _publish_how_to(args.run_id)
-        return 2
-    return _publish_authorized(args, config, dirs[0])
-
-
-# Prints to stderr how to approve a run's Git operation, and the approvals of the
-# run that can still be carried out (not done, not declined, superseded or expired:
-# harness.github.stages.invalid()), each with its id, operation and sentence.
-def _publish_how_to(run_id: str) -> None:
-    from harness.github import stages
-
-    print(f"  1. Open the run in Haskap (harness ui), read the change and approve the operation "
-          f"on its Approve tab. Haskap carries it out.\n"
-          f"  2. To carry out a recorded approval again (after a failure or a restart):\n"
-          f"       harness publish {run_id} --authorization ID", file=sys.stderr)
-    try:
-        records = stages.read_publication(run_id)
-    except (OSError, ValueError):
-        records = []
-    open_ = [a for a in records if a.get("event") == "authorized"
-             and stages.outcome_of(records, a) != "done" and not stages.invalid(records, a)[0]]
-    if open_:
-        print("  approvals of this run that can be carried out:", file=sys.stderr)
-    for a in open_:
-        print(f"    {a.get('auth_id')}  {a.get('operation')}: {str(a.get('sentence') or '')[:200]}",
-              file=sys.stderr)
-
-
-# Carries out the Git authorization args.authorization of the run in run_dir
-# (harness.github.stages.execute()), with a live client on the saved token, the one the UI
-# uses: every operation reads the connected account through it, and execute() refuses one
-# that is not the account the authorization's identity names (identity_changed) before any
-# commit is made or pushed. The commit's author is that bound identity only; no git config
-# is read or written. An authorization the run does not have, or one no longer valid
-# (stages.refuse_invalid()), is refused before the token is read; execute() checks it all
-# again under the run's publish lock.
-# Returns: 0 with the resulting Git state printed; 3 when it was refused or failed.
-# Side effects: Prints; a token that cannot be used (misplaced, disconnected or none) is
-#   recorded as a "failed" step of the authorization, so the run page says why nothing was
-#   sent.
-def _publish_authorized(args: argparse.Namespace, config, run_dir: Path) -> int:
-    from harness.github import stages
-    from harness.github.auth import TokenPlacementError, load_token
-    from harness.github.client import GitHubClient, GitHubError
-    from harness.github.publish import Locations
-    from harness.github.remote import GITHUB_WEB
-
-    records = stages.read_publication(args.run_id)
-    auth = stages.find_authorization(records, args.authorization)
-    try:
-        if auth is None:
-            raise stages.PublishRefused(
-                f"no authorization {args.authorization} was recorded for this run",
-                kind="not_authorized", recovery="approve the operation on the run's Approve tab")
-        stages.refuse_invalid(records, auth)
-    except GitHubError as exc:
-        print(f"not done: {exc}", file=sys.stderr)
-        _publish_how_to(args.run_id)
-        return 3
-    token, client = None, None
-    # Carrying out a finished one again is a no-op, and needs no token.
-    if stages.outcome_of(records, auth) != "done":
-        try:
-            token, _source = load_token()
-        except TokenPlacementError as exc:
-            # Recorded against the authorization, so the page says why nothing was sent.
-            from harness.github.publish import _append
-
-            _append(args.run_id, {"event": "failed", "auth_id": args.authorization,
-                                  "step": "start", "kind": "token_placement",
-                                  "error": str(exc), "pushed_nothing": True,
-                                  "operation": auth.get("operation"),
-                                  "recovery": "move the token out of the file named above, "
-                                              "then resume"})
-            print(f"not published: {exc}", file=sys.stderr)
-            return 3
-        if not token:
-            # Disconnected in the UI: said so, rather than "no token", and recorded against
-            # the authorization so the page explains why its approval went nowhere.
-            from harness.github.publish import _append
-
-            why = ("GitHub was disconnected in Haskap, so nothing was sent to GitHub"
-                   if _source == "disconnected" else "no GitHub token is connected")
-            _append(args.run_id, {"event": "failed", "auth_id": args.authorization,
-                                  "step": "start", "pushed_nothing": True,
-                                  "kind": "disconnected" if _source == "disconnected" else "auth",
-                                  "error": why, "operation": auth.get("operation"),
-                                  "recovery": "connect GitHub again in the UI, then resume"})
-            print(f"not published: {why}", file=sys.stderr)
-            return 3
-        client = GitHubClient(token, api=args.github_api, live=True)
-    try:
-        state = stages.execute(run_dir, args.authorization,
-                               where=Locations.of(config, tickets_root=Path(args.tickets_root)),
-                               token=token, client=client,
-                               git_base=args.github_git or GITHUB_WEB)
-    except GitHubError as exc:
-        print(f"not done: {exc}", file=sys.stderr)
-        if exc.recovery:
-            print(f"  next: {exc.recovery}", file=sys.stderr)
-        return 3
-    print(f"git state: {state.get('git_state')}")
-    if (state.get("pr") or {}).get("url"):
-        print(f"pull request: {state['pr']['url']}")
-    return 0
 
 
 # Where a missing provider key is given to Haskap.
@@ -3970,58 +2181,12 @@ def _definition_key_names(args: argparse.Namespace, config) -> list[str]:
     names: set[str] = set()
     with contextlib.suppress(Exception):
         refs: list[str] = []
-        if args.func in (cmd_run, cmd_resume):
-            if args.func is cmd_resume:
-                saved = workflow_def.load_saved(Path(config.runs_root) / args.run_id)
-            else:
-                text = getattr(args, "workflow_json", None)
-                saved = json.loads(text) if text else None
-            if isinstance(saved, dict) and saved.get("version") == workflow_def.CURRENT:
-                from harness.workflow import v4 as wf4
-
-                refs = wf4.chosen_models(saved["parameters"])
-            # Paid web search's key reaches the run only when paid search's one
-            # rule allows it now (``search_policy.paid_refusal``: selected,
-            # enabled, an agent allowed to search and the spending approved).
-            from harness.research import run as research_run
-            from harness.research import search_policy
-            from harness.runtime import search_settings
-
-            team = saved if isinstance(saved, dict) else None
-            if (team is not None
-                    and not search_policy.paid_refusal(team, settings=search_settings.saved())
-                    and any("web_search" in t for t in
-                            research_run.web_tools_by_role(team).values())):
-                found = research_run.search_route()
-                if found is not None and found["env"]:
-                    names.add(found["env"])
-        elif args.func is cmd_designer_draft:
+        if args.func is cmd_designer_draft:
             from harness.workflow import drafting
 
             staged = drafting.staged_dir(args.drafting_id) / drafting.REQUEST
             refs = [e["model"] for e in json.loads(staged.read_text(encoding="utf-8"))
                     .get("entries") or [] if isinstance(e, dict) and e.get("model")]
-        elif args.func is cmd_git_draft:
-            from harness.github import drafts
-
-            staged = drafts.staged_request(args.drafted_run, args.drafting_id)
-            refs = [e["model"] for e in json.loads(staged.read_text(encoding="utf-8"))
-                    .get("entries") or [] if isinstance(e, dict) and e.get("model")]
-        elif args.func is cmd_spec_turn:
-            from harness.decide import spec_session
-
-            s = spec_session.load(Path(args.tickets_root), args.session_id)
-            # Every model of the Task Planner's saved chain: any of them may
-            # be the one that answers a turn, so each one's key reaches it.
-            chain = [e.get("model", "") for e in (s.planner or {}).get("chain") or []
-                     if isinstance(e, dict)]
-            refs = [*(chain or [(s.planner or {}).get("model", "")])]
-            if _planner_runs_on_plans(args):
-                # A chain with a plan in it hands the turn the keys of its API
-                # entries and no other: the plans' own credentials stay with
-                # the turn's broker, outside the sandbox, and an API key the
-                # chain does not use is not given to a turn that never spends.
-                return _planner_key_names(args)
         for m in refs:
             a = providers.adapter_of(m)
             # A subscription route the plan path runs keeps its key with the
@@ -4083,40 +2248,6 @@ def _planner_search(args: argparse.Namespace) -> tuple[dict, dict]:
         env[planner_search.SEARCHED_ENV] = str(planner_search.searched_before(
             Path((getattr(args, "_config", None) or _config_for(args)).runs_root), s))
     return params, env
-
-
-# Returns: True when any model a conversation turn may call is on a
-#   subscription route (served by the turn's broker, not the egress proxy).
-def _planner_runs_on_plans(args: argparse.Namespace) -> bool:
-    from harness import providers
-
-    for a in _planner_agents(args).values():
-        for e in a["chain"]:
-            adapter = providers.adapter(e.get("route") or "")
-            if adapter is not None and adapter.route == providers.SUBSCRIPTION:
-                return True
-    return False
-
-
-# Returns: The credential names a conversation turn with a plan among its
-#   models is given: its API entries' keys, and Kimi Code's membership key only
-#   when Kimi Code is reached with it rather than the Kimi sign-in.
-def _planner_key_names(args: argparse.Namespace) -> list[str]:
-    from harness import providers
-    from harness.subscription import kimi_signin
-
-    names: set[str] = set()
-    for a in _planner_agents(args).values():
-        for e in a["chain"]:
-            adapter = providers.adapter(e.get("route") or "") or providers.adapter_of(e["model"])
-            if adapter is None or not adapter.env:
-                continue
-            if adapter.route == providers.SUBSCRIPTION and (
-                    not adapter.protocols or (adapter.id == "kimi-code"
-                                              and kimi_signin.via() == "signin")):
-                continue
-            names.add(adapter.env)
-    return sorted(names)
 
 
 # Returns: The names to strip from os.environ before any command is
@@ -4196,164 +2327,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     usage_command.register(sub)
 
-    p = sub.add_parser("preflight", help="validate wiring without any model calls")
-    p.set_defaults(func=cmd_preflight)
-
-    r = sub.add_parser("run", help="run the pipeline against an objective")
-    r.add_argument("objective", nargs="?", default="",
-                   help="what to work on; omit when passing --ticket")
-    r.add_argument("--ticket", default=None,
-                   help="run a ticket file written by `harness spec` instead "
-                        "of decomposing an objective")
-    r.add_argument("--run-id", default=None)
-    # The author of the empty base commit for a repository with no commits, "Name <email>":
-    # the connected GitHub account, which the UI names (harness.github.identity.resolve).
-    r.add_argument("--empty-base-author", default="", help=argparse.SUPPRESS)
-    r.add_argument(
-        "--requirement-change", action="append", default=[], metavar="TEST_ID",
-        help="approve one requirement change the ticket declares under "
-             "'## Requirement changes' (repeat per test id). Needs --ticket-sha256")
-    r.add_argument(
-        "--ticket-sha256", default=None,
-        help="the sha256 of the ticket file you approved; the run refuses a ticket "
-             "file with any other content")
-    r.add_argument("--max-tickets", type=int, default=1)
-    r.add_argument("--request-limit", type=int, default=0, metavar="N",
-                   help="the most model requests this run may make, every agent together "
-                        "(hard: it pauses before sending past it). Default: the workflow's "
-                        "expected requests plus the safety margin in Settings → Execution "
-                        "(50%% unless changed), at least its floor, or the fallback where it "
-                        "cannot be estimated; never above the ceiling there (500 unless changed)")
-    r.add_argument("--approve-larger-budget", action="store_true",
-                   help="approve a --request-limit above the most a run may be given without your "
-                        "approval (twice its default unless changed; recorded)")
-    r.add_argument("--api-spending-limit", type=float, default=None, metavar="USD",
-                   help="approve paid API use for this run up to USD (at most budget.run_usd). "
-                        "Without it a team with a paid API route is not started: the "
-                        "configuration's budget is a limit, never an approval")
-
-    r.add_argument(
-        "--workflow-json", default=None, metavar="JSON",
-        help="the coding/pipeline definition to run, complete (see "
-             "harness/workflow/definition.py); refused unless it is valid for this mode. "
-             "Omitted: the default workflow definition for the mode")
-    r.add_argument(
-        "--reviewed-workflow-sha256", default=None, metavar="SHA256",
-        help="the digest of the resolved definition you reviewed before Start; the "
-             "run refuses a definition that resolves to any other")
-    r.add_argument(
-        "--human-approved", action="store_true",
-        help="record human approval for the gate (does not merge anything)",
-    )
-    r.add_argument(
-        "--fresh-copy", action="store_true",
-        help="discard the reused working copy and clone the target again. "
-             "Slower and larger; use when run independence matters more than "
-             "disk.")
-    # Start again from the newer commit (harness.runtime.newer_base): the run
-    # whose candidates are re-applied, the commit approved, and the allowance
-    # approved for the new run. Refused if the target is not at that commit.
-    r.add_argument("--rebase-from", default="", metavar="RUN_ID", help=argparse.SUPPRESS)
-    r.add_argument("--rebase-onto", default="", metavar="SHA", help=argparse.SUPPRESS)
-    r.add_argument("--rebase-approved-usd", type=float, default=None, help=argparse.SUPPRESS)
-    r.add_argument("--rebase-ticket-sha256", default="", metavar="SHA", help=argparse.SUPPRESS)
-    # Only `run` and `spec` may create a project. Every other command
-    # goes through the same loader, and `harness audit` starting a
-    # repository is a side effect nobody asked for.
-    r.set_defaults(func=cmd_run, _greenfield_create=True)
-
-    rs = sub.add_parser(
-        "resume",
-        help="continue a run that died, replaying the model calls it already made")
-    rs.add_argument("run_id", help="the run to continue")
-    rs.add_argument("--human-approved", action="store_true")
-    rs.add_argument("--new-run-id", default=None, help=argparse.SUPPRESS)
-    rs.add_argument("--budget-approval", default="",
-                    help="continue a run paused at its spending threshold with this approval")
-    rs.add_argument("--extend-minutes", type=float, default=0.0,
-                    help="add this much to the run's time allowance (recorded on the new run); "
-                         "a run that used all of its time needs it")
-    rs.add_argument("--extended-by", default="", help=argparse.SUPPRESS)
-    rs.add_argument("--more-requests", type=int, default=0,
-                    help="a run paused at an agent's request bound: give each call this many "
-                         "more model requests than the bound it stopped at (recorded on the "
-                         "new run); without it the bound in force now applies")
-    rs.add_argument("--more-requests-by", default="", help=argparse.SUPPRESS)
-    # A revision the person asked for with Request changes (harness.record.revision): the
-    # UI names the request it recorded in the run's revision journal.
-    rs.add_argument("--revision", default="", metavar="REQUEST_ID", help=argparse.SUPPRESS)
-    rs.add_argument("--answer", default="", metavar="TEXT",
-                    help="a run that stopped for a question one of its steps asked: the answer, "
-                         "given to the steps in the task's notes (the task file is unchanged)")
-    rs.add_argument("--request-limit", type=int, default=0, metavar="N",
-                    help="the most model requests this resume may make, every agent together "
-                         "(hard: it pauses before sending past it). Default: what is left of the "
-                         "task's authorized budget (larger budgets you approved included), at "
-                         "most its work plan's estimate (see harness resume-preview)")
-    rs.add_argument("--approve-larger-budget", action="store_true",
-                    help="approve a --request-limit above the resume's default (recorded)")
-    rs.add_argument("--approve-larger", action="store_true",
-                    help="a run that paused before sending: approve the larger resume (the "
-                         "call outside its approved work plan) or, at its request limit, the "
-                         "larger budget (twice the limit it paused at)")
-    rs.add_argument("--approved-plan", default="", metavar="SHA256",
-                    help="the digest of the work plan you looked at (harness resume-preview); "
-                         "the resume refuses to start if its plan is not that one")
-    rs.add_argument("--approved-by", default="", help=argparse.SUPPRESS)
-    rs.add_argument("--raise-loop-bound", action="append", default=[], metavar="NAME=N",
-                    help="a loop run that used its iterations or time, or ended below its "
-                         "target: continue it with this bound raised (iterations, requests, "
-                         "patience, repairs_per_requirement, design_revisions, wall_seconds); "
-                         "recorded as your decision")
-    rs.add_argument("--continue-on-plan", action="store_true",
-                    help="a run paused at a subscription plan limit: continue its agents' "
-                         "chains on their subscriptions (after a reset, or on the next "
-                         "connection in a chain), with no paid allowance; the decision is "
-                         "recorded on the paused run as made at this computer")
-    rs.add_argument("--locate-copy", default="", metavar="PATH",
-                    help="the run's working copy was moved to PATH: verify it is the same copy "
-                         "and continue there")
-    rs.add_argument("--restore-copy", action="store_true",
-                    help="the run's working copy is gone: restore its verified snapshot into a "
-                         "new folder and continue there")
-    # Another search connection for the resumed run (harness.research.search_switch):
-    # only one the run's kept permissions allow; a paid one needs its own cap.
-    rs.add_argument("--search-connection", default="", metavar="CONNECTION",
-                    help="continue with this search connection instead of the one the run used "
-                         "(recorded as your choice; earlier searches keep their connection)")
-    rs.add_argument("--search-reason", default="", help="why the search connection is changed")
-    rs.add_argument("--search-approve-usd", type=float, default=None, metavar="USD",
-                    help="a paid search connection: approve its searches up to this amount")
-    rs.add_argument("--search-by", default="", help=argparse.SUPPRESS)
-    rs.set_defaults(func=cmd_resume, _greenfield_create=False)
-
-    rp = sub.add_parser(
-        "resume-preview",
-        help="say what `harness resume RUN_ID` would take up, recover or ask again, "
-             "without starting anything")
-    rp.add_argument("run_id", nargs="?", default="", help="the run (under the runs folder)")
-    rp.add_argument("--run-dir", default="", help="a run's directory anywhere (a copy)")
-    rp.add_argument("--state-dir", default="",
-                    help="read the runtimes' session records from this state folder "
-                         "(default: Haskap's own)")
-    rp.add_argument("--ticket-file", default="",
-                    help="check this ticket file instead of the one the run recorded")
-    rp.add_argument("--skip-ticket", action="store_true",
-                    help="do not read the ticket file (a copy whose ticket is elsewhere)")
-    rp.add_argument("--json", action="store_true")
-    rp.add_argument("--request-limit", type=int, default=0, metavar="N",
-                    help="show the plan under this request limit instead of its default")
-    rp.set_defaults(func=cmd_resume_preview, _greenfield_create=False)
-
-    sp = sub.add_parser("spec", help="talk to a human and write a ticket")
-    sp.add_argument("objective", nargs="?", default="",
-                    help="what you want, in your own words")
-    sp.add_argument("--run-id", default=None)
-    sp.add_argument("--max-turns", type=int, default=12)
-    sp.add_argument("--session-id", default=None,
-                    help="resume a saved spec session by id")
-    sp.set_defaults(func=cmd_spec, _greenfield_create=True)
-
     from harness import install
 
     u = sub.add_parser("ui", help="serve the browser UI on 127.0.0.1, in this terminal "
@@ -4381,86 +2354,10 @@ def build_parser() -> argparse.ArgumentParser:
                                                "the sandbox")
     sc.set_defaults(func=cmd_sandbox_check)
 
-    st = sub.add_parser("spec-turn", help=argparse.SUPPRESS)
-    st.add_argument("--session-id", required=True)
-    st.add_argument("--max-turns", type=int, default=4)
-    st.add_argument("--operation", default="")
-    st.set_defaults(func=cmd_spec_turn, _greenfield_create=False)
-
-    cc = sub.add_parser("criterion-check", help=argparse.SUPPRESS)
-    cc.add_argument("--check-dir", required=True)
-    cc.set_defaults(func=cmd_criterion_check, _greenfield_create=False)
-
-    gd = sub.add_parser("git-draft", help=argparse.SUPPRESS)
-    gd.add_argument("--drafted-run", required=True)
-    gd.add_argument("--drafting-id", required=True)
-    gd.set_defaults(func=cmd_git_draft, _greenfield_create=False)
-
     wd = sub.add_parser("designer-draft", help=argparse.SUPPRESS)
     wd.add_argument("--drafting-id", required=True)
     wd.set_defaults(func=cmd_designer_draft, _greenfield_create=False)
 
-    df = sub.add_parser("diff", help="print a finished run's candidate diff, read safely")
-    df.add_argument("run_id")
-    df.add_argument("--branch", default="",
-                    help="a candidate branch this run built, approvable or not")
-    df.set_defaults(func=cmd_diff)
-
-    ct = sub.add_parser("check-target", help="(internal) probe a target's test runner "
-                                             "inside the sandbox")
-    ct.add_argument("--snapshot-root", required=True)
-    ct.add_argument("--archive-root", required=True)
-    ct.set_defaults(func=cmd_check_target)
-
-    pb = sub.add_parser("publish", help="carry out a Git operation you approved on the run's "
-                                        "Approve tab (commit, push, pull request, merge)")
-    pb.add_argument("run_id")
-    pb.add_argument("--authorization", default="", metavar="ID",
-                    help="the recorded approval to carry out; without it, prints how to approve "
-                         "and the run's approvals that can be carried out")
-    # The removed one-step options: accepted only to be refused with the way to approve.
-    for removed in ("--tip", "--destination", "--accept-stale-base", "--accept-incomplete"):
-        pb.add_argument(removed, default="", help=argparse.SUPPRESS)
-    # Overridable so the whole path can be exercised against a local stand-in.
-    pb.add_argument("--github-api", default="https://api.github.com", help=argparse.SUPPRESS)
-    pb.add_argument("--github-git", default="", help=argparse.SUPPRESS)
-    pb.set_defaults(func=cmd_publish)
-
-    a = sub.add_parser("audit", help="print a run's audit trail")
-    a.add_argument("run_id")
-    a.add_argument("--event", default=None)
-    a.add_argument("-v", "--verbose", action="store_true")
-    a.set_defaults(func=cmd_audit)
-
-    m = sub.add_parser("metrics", help="aggregates for one run")
-    m.add_argument("run_id")
-    m.set_defaults(func=cmd_metrics)
-
-    pr = sub.add_parser(
-        "prune", help="propose archived runs for deletion (deletes nothing "
-                      "without --delete)")
-    pr.add_argument("--older-than-days", type=float, default=None)
-    pr.add_argument("--keep-newest", type=int, default=None)
-    pr.add_argument("--larger-than-mb", type=float, default=None)
-    pr.add_argument("--protect", action="append", default=[],
-                    metavar="RUN_ID", help="never delete this run; repeatable")
-    pr.add_argument("--release", action="append", default=[], metavar="COPY",
-                    help="delete this working copy even though it holds work "
-                         "the origin does not have; repeatable. The branches "
-                         "it destroys are printed first.")
-    pr.add_argument("--copies", action="store_true",
-                    help="propose working copies of target repositories that "
-                         "no live run holds")
-    pr.add_argument("--worktrees", action="store_true",
-                    help="propose leftover builder worktrees instead of "
-                         "archived runs (a killed run leaves its own behind)")
-    pr.add_argument("--delete", action="store_true",
-                    help="actually remove what the plan named")
-    pr.set_defaults(func=cmd_prune)
-
-    w = sub.add_parser("weekly", help="weekly review: sample runs and aggregate")
-    w.add_argument("--sample", type=int, default=20)
-    w.set_defaults(func=cmd_weekly)
     en = sub.add_parser("entries", help="the catalog's entries: list them with where they "
                                         "work, check their pinned sources, install one")
     en.add_argument("action", choices=("list", "check", "install"))
@@ -4519,13 +2416,6 @@ def cmd_entries(args: argparse.Namespace) -> int:
     return 0
 
 
-# Returns: The default tickets folder (harness.paths.resolve("tickets")).
-def _tickets_default() -> str:
-    from harness.paths import resolve
-
-    return str(resolve("tickets"))
-
-
 # Loads this process's keys saved from Settings, Model providers; exported
 # keys are moved in over them afterwards (harden_environment()).
 def load_credentials() -> None:
@@ -4564,26 +2454,9 @@ def main(argv: list[str] | None = None) -> int:
     # below moves exported keys in over the saved ones
     # (harness.runtime.provider_keys).
     load_credentials()
-    # Before *dispatch*, so every command is covered: `preflight`, for one,
-    # runs the target's entire test suite, which would otherwise inherit every
-    # provider key the operator exported.
-    #
-    # Hardening here removes the question of what each command does first.
-    # The per-command calls are kept: they are no-ops after this one, and they
-    # still protect a caller that invokes cmd_run() directly rather than
-    # through main().
-    if args.func in (cmd_run, cmd_resume):
-        # The keys this shell exported are the run's own: its connections are
-        # judged with them (harness.runtime.provider_keys.effective_key).
-        from harness.runtime import provider_keys
-
-        provider_keys.command_line_run()
     note = moved_note(harden_environment(_credential_names_for(args)))
     if note:
         print(note)
-    refused = _trash_refused(args)
-    if refused:
-        return refused
     if args.func in SANDBOXED_COMMANDS:
         contained = _enter_sandbox(args, sys.argv[1:] if argv is None else list(argv))
         if contained is not None:
@@ -4591,48 +2464,13 @@ def main(argv: list[str] | None = None) -> int:
     return args.func(args)
 
 
-# Refuses a command that acts on a run (resume, publish, run --rebase-from) or starts a task
-#   (run --ticket) whose conversation, or the run's own entry, is in Trash or was deleted, with
-#   the UI's words (harness.ui.conversation_care.command_refusal). Checked before the sandbox,
-#   where the tickets are readable; not again inside it.
-# Returns: 2 after printing the refusal, or None to go on.
-def _trash_refused(args: argparse.Namespace) -> int | None:
-    from harness.runtime import sandbox
-
-    func = getattr(args, "func", None)
-    if func not in (cmd_resume, cmd_publish, cmd_run) or os.environ.get(sandbox.MARKER) == "1":
-        return None
-    run_id = str((getattr(args, "rebase_from", "") if func is cmd_run
-                  else getattr(args, "run_id", "")) or "")
-    ticket = str(getattr(args, "ticket", "") or "") if func is cmd_run else ""
-    if not run_id and not ticket:
-        return None
-    from harness.ui import conversation_care
-
-    try:
-        config = _config_for(argparse.Namespace(**{**vars(args), "_greenfield_create": False}))
-    except Exception:  # noqa: BLE001 - the command itself says what is wrong with its config
-        return None
-    why = conversation_care.command_refusal(
-        Path(args.tickets_root),
-        [("live", Path(config.runs_root)), ("archive", Path(config.resolved_archive_root))],
-        run_id=run_id, ticket=ticket)
-    if not why:
-        return None
-    said = {cmd_resume: f"run {run_id} is not resumed", cmd_publish: "not published"}
-    print(f"{said.get(func, 'not started')}: {why}", file=sys.stderr)
-    return 2
-
-
 # Every command that runs a model agent or the target repository's code.
 # They run only inside `harness.runtime.sandbox`; see its header comment for what
 # that boundary is and is not. `ui` and `publish` are deliberately absent: they
 # are the two processes that hold the GitHub token, and they run neither.
-SANDBOXED_COMMANDS = frozenset({cmd_run, cmd_resume, cmd_spec, cmd_spec_turn, cmd_preflight,
-                                cmd_sandbox_check, cmd_check_target, cmd_git_draft,
-                                cmd_designer_draft, cmd_criterion_check})
+SANDBOXED_COMMANDS = frozenset({cmd_sandbox_check, cmd_designer_draft})
 # Sandboxed commands that make no model call, and so get no provider key.
-_KEYLESS = frozenset({cmd_sandbox_check, cmd_check_target, cmd_criterion_check})
+_KEYLESS = frozenset({cmd_sandbox_check})
 
 
 # Runs a sandboxed command inside the sandbox, or lets an already-contained
@@ -4656,23 +2494,9 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
     run_id = None
     given = os.environ.get(sandbox.RUN_ID_ENV)      # set when this is the inside
     func = getattr(args, "func", None)
-    if func is cmd_run:
-        run_id = args.run_id = getattr(args, "run_id", None) or given or new_run_id()
-    elif func is cmd_resume:
-        run_id = args.new_run_id = getattr(args, "new_run_id", None) or given or new_run_id()
-    elif func in (cmd_spec, cmd_spec_turn):
-        # A conversation turn's own spec run: the one run record it may write
-        # (sandbox.binds_for hides every other).
-        run_id = (getattr(args, "run_id", None) if func is cmd_spec else None) or given \
-            or new_run_id()
-        if func is cmd_spec:
-            args.run_id = run_id
-    elif func in (cmd_git_draft, cmd_designer_draft):
+    if func is cmd_designer_draft:
         # A drafting call's own record, named by the UI that staged its request.
         run_id = given or args.drafting_id
-    elif func is cmd_criterion_check:
-        # A targeted check's own directory, which the UI staged and names.
-        run_id = given or Path(args.check_dir).name
     problems = sandbox.verify()
     if not problems:
         # Contained. Then the confinement every agent process gets, started
@@ -4687,8 +2511,6 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
             print("AGENT CONFINEMENT NOT AVAILABLE: refusing to run agents:", file=sys.stderr)
             for p in refused:
                 print(f"  {p}", file=sys.stderr)
-            _record_refused_before_sandbox(args, "the agents' confinement could not be "
-                                           "established: " + "; ".join(refused))
             return 7
         confine_check.LAST_PROBE = summary
         return None
@@ -4696,12 +2518,9 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
         print("SANDBOX NOT CONTAINED: refusing to run agents:", file=sys.stderr)
         for p in problems:
             print(f"  {p}", file=sys.stderr)
-        _record_refused_before_sandbox(args, "the sandbox is not contained: "
-                                       + "; ".join(problems))
         return 7
     ok, why = sandbox.available()
     if not ok:
-        _record_refused_before_sandbox(args, f"no sandbox could be made: {why}")
         print(f"cannot run agents without the sandbox: {why}", file=sys.stderr)
         print("  agents and the target's code would be able to read your GitHub token, "
               "SSH keys and keyring; see harness/runtime/sandbox.py", file=sys.stderr)
@@ -4721,26 +2540,6 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
     resume_copy_env: dict[str, str] = {}
     extra_rw: list[Path] = []
     extra_ro: list[Path] = []
-    if args.func is cmd_criterion_check:
-        why, staged, env_dir = _criterion_check_places(args, config)
-        if why:
-            print(f"not checking: {why}", file=sys.stderr)
-            return 2
-        # Beside what every sandboxed command is shown (sandbox.binds_for): its staged
-        # directory writable (its export, request and report) and the candidate's own
-        # Python environment read-only when it named one; no other run's record.
-        extra_rw = [staged]
-        extra_ro = [env_dir] if env_dir is not None else []
-    if args.func is cmd_resume:
-        why, where = _resume_copy_outside(args, config)
-        if why:
-            print(f"not resuming: {why}", file=sys.stderr)
-            return 2
-        if where is not None:
-            from harness.runtime import workcopy_state
-
-            resume_copy_env = {workcopy_state.RESUME_COPY_ENV: str(where)}
-            extra_rw = [where]
     # The config's own directory, read-only: the command inside loads it again
     # (pipeline.yaml, its agents file and modes/), which may lie outside the
     # working directory.
@@ -4749,11 +2548,10 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
     from harness.record import lineage as runs
 
     lineage = sandbox.lineage(Path(config.runs_root),
-                              args.run_id if args.func is cmd_resume
-                              else str(getattr(args, "rebase_from", "") or ""))
+                              str(getattr(args, "rebase_from", "") or ""))
     # A resume continues its tree, named by its first run.
     tree = runs.tree_root(config.runs_root, run_id or "",
-                          args.run_id if func is cmd_resume else "")
+                          "")
     # The saved records this command is for, decided out here where every one
     # can be read: its own ticket, conversation and attachments
     # (harness.runtime.record_scope). The tickets folder inside is a view of
@@ -4764,21 +2562,9 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
         scope = _record_scope_for(args, config, run_id, [d.name for d in lineage])
     except Exception as exc:  # noqa: BLE001 - nothing starts on records it cannot establish
         reason = f"the records this command is for could not be established: {exc}"
-        _record_refused_before_sandbox(args, f"not started: {reason}")
         print(f"not starting: {reason}", file=sys.stderr)
         return 2
     records = record_scope.View(scope)
-    # The run's own Python environment (harness.runtime.run_python): its tree's
-    # folder, made out here and bound writable; every other run's stays hidden
-    # with the rest of Haskap's data. A resume continues in its tree's.
-    python_place = _python_place(func, run_id, tree)
-    if python_place:
-        from harness.runtime import run_python
-
-        resume_copy_env = {**resume_copy_env, run_python.ENV: str(python_place[0])}
-    place = _copy_place(args, config, run_id, extra_rw)
-    if place is not None:
-        resume_copy_env = {**resume_copy_env, repo_copy.PLACE_ENV: str(place)}
     from harness.sources import library as source_library
 
     resume_copy_env = {**resume_copy_env, source_library.MOUNTS_ENV: source_library.handoff()}
@@ -4787,9 +2573,7 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
                               extra_ro=[Path(args.config).resolve().parent, *extra_ro],
                               extra_rw=extra_rw,
                               read_runs=lineage, records=records,
-                              own=[*_own_places(args, config, run_id, extra_rw, place),
-                                   *python_place],
-                              delegation_root=tree)
+                              own=[], delegation_root=tree)
     try:
         return _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
                                      resume_copy_env)
@@ -4797,126 +2581,17 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
         records.close()
 
 
-# Returns: (why not, the staged directory, the Python environment folder to bind
-#   read-only or None) for `criterion-check`: the directory must be a criterion check's
-#   (criterion_checks.CHECK_ID) directly in the runs folder, not a link; the interpreter
-#   its request names is "python" (nothing more is bound) or a venv's bin/python under
-#   Haskap's run environments folder (that venv is bound); any other is refused.
-def _criterion_check_places(args: argparse.Namespace, config) -> tuple[str, Path, Path | None]:
-    from harness.decide import criterion_checks
-    from harness.runtime import run_python
-
-    staged = Path(args.check_dir)
-    runs = Path(config.runs_root).expanduser().resolve()
-    if (not criterion_checks.CHECK_ID.fullmatch(staged.name) or staged.is_symlink()
-            or not staged.is_dir() or staged.resolve().parent != runs):
-        return "not a criterion check's directory in the runs folder", staged, None
-    try:
-        python = str(json.loads((staged / "request.json").read_text(encoding="utf-8"))
-                     .get("python") or "python")
-    except (OSError, ValueError, AttributeError):
-        return "no request was staged", staged, None
-    if python == "python":
-        return "", staged.resolve(), None
-    venv = Path(python).parent.parent
-    try:
-        inside = venv.resolve().is_relative_to(run_python.root().resolve())
-    except (OSError, ValueError):
-        inside = False
-    if not inside or Path(python).name != "python" or Path(python).parent.name != "bin":
-        return "the interpreter is not a run environment's", staged, None
-    return "", staged.resolve(), venv
-
-
-# Returns: [the folder of the run's own Python environment] made out here (its
-#   tree's; a resume's is its first run's) so the sandbox mounts it and no
-#   other run's; [] for any other command or when it cannot be made.
-def _python_place(func, run_id: str | None, tree: str) -> list[Path]:
-    if func not in (cmd_run, cmd_resume) or not run_id:
-        return []
-    from harness.runtime import run_python
-
-    place = run_python.make_place(tree or run_id)
-    return [place] if place is not None else []
-
-
-# Returns: The folder a run's or resume's new working copy goes in (repo_copy.place_for: the
-#   repository's copy, or a sibling while another run holds it), handed in through
-#   repo_copy.PLACE_ENV; None for other commands and for a resume whose verified copy is
-#   already bound.
-def _copy_place(args: argparse.Namespace, config, run_id: str | None,
-                resume_copy: list[Path]) -> Path | None:
-    if args.func not in (cmd_run, cmd_resume) or not run_id or resume_copy:
-        return None
-    origin = Path(config.repo_path).resolve()
-    try:
-        place = repo_copy.place_for(origin, config.resolved_copy_root)
-    except repo_copy.CopyError:
-        # Every one held: the run's own prepare says so, in its record.
-        return Path(config.resolved_copy_root).expanduser().resolve() / repo_copy.key_for(origin)
-    # The extra copies a run made while another held this one, once no run needs them
-    # (retention.sibling_plan). Never a reason for this run not to start.
-    from harness.decide import retention
-
-    with contextlib.suppress(Exception):
-        retention.prune_siblings(origin=origin, copy_root=config.resolved_copy_root,
-                                 runs_root=Path(config.runs_root), keep=place)
-    return place
-
-
-# Returns: The parts of the shared places a run or resume works in, for the
-#   sandbox to mount: its snapshot-root folder and its working copy's folder (place, else
-#   _copy_place; none when a resume's verified copy is already bound); [] for other
-#   commands.
-def _own_places(args: argparse.Namespace, config, run_id: str | None,
-                resume_copy: list[Path], place: Path | None = None) -> list[Path]:
-    if args.func not in (cmd_run, cmd_resume) or not run_id:
-        return []
-    out = [Path(config.resolved_snapshot_root).expanduser() / run_id]
-    place = place or _copy_place(args, config, run_id, resume_copy)
-    return [*out, place] if place is not None else out
-
-
 # Returns: The allow-list of saved records for the command
 #   (record_scope.build()): a run's ticket, a resume's recorded ticket where it
 #   is now, a conversation's session (writable), or nothing else.
 def _record_scope_for(args: argparse.Namespace, config, run_id: str | None,
                       lineage: list[str]):
-    from harness.paths import recorded_file
-    from harness.record.jsonl import read_jsonl
     from harness.runtime import record_scope
 
     func = getattr(args, "func", None)
     tickets_root = Path(args.tickets_root)
     common = {"tickets_root": tickets_root, "runs_root": Path(config.runs_root),
               "run_id": run_id or "", "lineage": lineage}
-    if func is cmd_run:
-        return record_scope.build("run", ticket=getattr(args, "ticket", None) or None, **common)
-    if func is cmd_resume:
-        # The ticket the run being continued recorded, where it is now.
-        start = next((e for e in read_jsonl(Path(config.runs_root) / args.run_id / "audit.jsonl")
-                      if e.get("event") == "run_start"), {}) \
-            if (Path(config.runs_root) / args.run_id / "audit.jsonl").exists() else {}
-        ticket = recorded_file(start.get("ticket_path")) or None
-        if getattr(args, "revision", ""):
-            # A revision on the revised version of the task its plan wrote.
-            from harness.record import revision as rev
-
-            with contextlib.suppress(ValueError):
-                got = next((r for r in rev.requests(rev.read(Path(config.runs_root) / args.run_id))
-                            if r["request_id"] == args.revision), None)
-                if got and got.get("ticket_path"):
-                    ticket = recorded_file(got["ticket_path"]) or ticket
-        return record_scope.build("resume", ticket=ticket, **common)
-    if func is cmd_spec_turn:
-        return record_scope.build("spec-turn", session_id=args.session_id, writable=True, **common)
-    if func is cmd_spec:
-        from harness.decide import spec_session
-
-        # A new conversation's id is given to it from out here, so the view
-        # can hold it before it exists.
-        sid = getattr(args, "session_id", None) or spec_session.new_session_id()
-        return record_scope.build("spec", session_id=sid, writable=True, **common)
     return record_scope.build(getattr(func, "__name__", "command").removeprefix("cmd_")
                               .replace("_", "-"), **common)
 
@@ -4939,82 +2614,6 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
     # approval decided here, --continue-on-plan): what runs inside is that
     # same invocation with the additions, never a different program.
     called = list(argv)
-    if args.func is cmd_resume:
-        # The run being resumed is read-only inside. It is dead, so no agent of
-        # it is left to change a mode again; restore its records out here.
-        reclaim.restore_tree(Path(config.runs_root) / args.run_id)
-        # What the runtimes recorded of the calls it left without an answer,
-        # read out here where their homes are; the run takes up what passes
-        # validation (harness.subscription.runtime_records).
-        from harness.subscription import runtime_records
-
-        with contextlib.suppress(Exception):
-            runtime_records.prepare(Path(config.runs_root) / args.run_id,
-                                    Path(config.runs_root) / run_id)
-        # A run paused at a plan limit, continued from the terminal on its own
-        # chain (--continue-on-plan): the decision the run page's "continue on
-        # the plan" records (no paid allowance) made here by the person at
-        # this computer, under the same checks the page asks, then applied
-        # below like the page's approval.
-        if getattr(args, "continue_on_plan", False) and not getattr(args, "budget_approval", ""):
-            import uuid
-
-            from harness.record import checkpoints
-            from harness.subscription import continuation
-
-            paused = Path(config.runs_root) / args.run_id
-            why = (continuation.already_resumed(paused, this_run=run_id or "")
-                   or continuation.refusal_for(paused, "retry"))
-            cp = checkpoints.latest(paused)
-            if why or cp is None:
-                print(f"not resuming: {why or 'this run is not paused at a plan limit'}",
-                      file=sys.stderr)
-                return 2
-            try:
-                rec = checkpoints.continue_plan(
-                    paused, checkpoint_id=cp["checkpoint_id"], checkpoint_sha=cp["sha256"],
-                    key=f"cli-{uuid.uuid4().hex}", by="the command line")
-            except checkpoints.AuthorisationError as exc:
-                print(f"not resuming: {exc}", file=sys.stderr)
-                return 2
-            if rec.get("state") != "approved":
-                print(f"not resuming: the checkpoint was already decided ({rec.get('state')})",
-                      file=sys.stderr)
-                return 2
-            args.budget_approval = rec["approval_id"]
-            # The run inside reads the approval it was given, as the page's.
-            argv = _with_option(argv, "resume", "--budget-approval", rec["approval_id"])
-        # An approval to continue a paused run is applied out here, where the
-        # paused run's record is writable: once, by compare-and-set, for this
-        # new run. A second resume presenting it is refused.
-        if getattr(args, "budget_approval", ""):
-            from harness.record import checkpoints
-
-            try:
-                checkpoints.apply(Path(config.runs_root) / args.run_id,
-                                  approval_id=args.budget_approval, new_run_id=run_id)
-            except checkpoints.AuthorisationError as exc:
-                print(f"not resuming: {exc}", file=sys.stderr)
-                return 2
-    if func is cmd_run:
-        # The person's approval to spend on paid API routes, typed for this
-        # run (--api-spending-limit): the only one a terminal run has.
-        why = _api_limit_refusal(args, config)
-        if why:
-            _record_refused_before_sandbox(args, f"not started: {why}")
-            print(f"not starting: {why}", file=sys.stderr)
-            return 2
-    if func is cmd_run and not getattr(args, "workflow_json", None) \
-            and not getattr(args, "workflow_refusal", ""):
-        # The team a run without --workflow-json gets (the person's saved agent
-        # profiles, else the configuration's models: ``default_definition``),
-        # resolved out here where the profiles can be read, and handed in, so
-        # this supervisor and the run inside judge the same chains.
-        with contextlib.suppress(workflow_def.WorkflowError):
-            args.workflow_json = json.dumps(workflow_def.default_definition(
-                config, Path(args.config).resolve(), from_config=True,
-                approved_usd=getattr(args, "api_spending_limit", None)))
-            argv = _with_option(argv, "run", "--workflow-json", args.workflow_json)
     # Re-run exactly what was invoked when this process *is* the CLI call:
     # a wrapper script that sets things up before calling main() must run
     # again inside. A program calling main() with its own argv gets the CLI.
@@ -5027,16 +2626,9 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
     # The run's own provider keys, which hardening moved out of os.environ;
     # never a publishing credential (the sandbox unsets those regardless).
     from harness.runtime.credentials import secret_for
-    on_plans = func is cmd_spec_turn and _planner_runs_on_plans(args)
-    # A turn whose Task Planner may search has the broker too: its own plan's
-    # search, or a helper turn on a subscription that can search.
-    planner_search = (_planner_search(args) if func in (cmd_spec, cmd_spec_turn)
-                      else ({}, {}))
-    brokered = on_plans or bool(planner_search[0])
     # A drafting call is given the keys of the request's own API entries alone
     # (_definition_key_names), never the configuration's.
-    keys = ({} if args.func in _KEYLESS or on_plans
-            or args.func in (cmd_git_draft, cmd_designer_draft) else
+    keys = ({} if args.func in _KEYLESS or args.func is cmd_designer_draft else
             {n: v for n in credential_env_names(config) if (v := secret_for(n))})
     if args.func not in _KEYLESS:
         # A version 4 team, or a conversation's chosen model, can name a
@@ -5075,170 +2667,7 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
             _agent_profiles.SPREAD_REVIEWERS_ENV: _agent_profiles.spread_reviewers_handoff()}
     if run_id:
         keys = {**keys, sandbox.RUN_ID_ENV: run_id, **resume_copy_env}
-    if func in (cmd_spec, cmd_spec_turn):
-        # The Task Planner's search permission is decided inside from the
-        # person's settings, which the sandbox hides: handed in.
-        keys = {**keys, **planner_search[1]}
-        # So is the conversation's request allowance (Settings → Execution,
-        # harness.subscription.planning_requests).
-        from harness.runtime import request_settings as _req_settings
-
-        keys = {**keys, _req_settings.ENV: _req_settings.handoff()}
     services = None
-    if run_id and func in (cmd_run, cmd_resume):
-        # Browser sessions for the run's browser roles start out here: inside
-        # the sandbox no further namespace can be made (harness.specialists.browser).
-        from harness.specialists import browser as browser_sessions
-        from harness.subscription import broker as plan_broker
-
-        run_dir = Path(config.runs_root) / run_id
-        # Plan sessions too, for a team that runs on a subscription plan: the
-        # runtime holds the user's token, so it runs out here. The team is
-        # checked against the account as it is now; a team that can no longer
-        # run as set up is refused, never moved to API keys without a word.
-        if func is cmd_resume:
-            saved = workflow_def.load_saved(Path(config.runs_root) / args.run_id)
-            if getattr(args, "search_connection", "") and isinstance(saved, dict):
-                # Another search connection for the resumed run, decided out here
-                # where the connections can be read; what the broker may grant is
-                # the new one's (harness.research.search_switch).
-                switch, why = _search_switch(args, saved)
-                if why:
-                    _record_refused_before_sandbox(args, f"not started: {why}")
-                    print(f"not starting: {why}", file=sys.stderr)
-                    return 2
-                from harness.research import search_switch
-
-                saved = search_switch.apply(saved, switch)
-                keys = {**keys, search_switch.ENV: json.dumps(switch)}
-        else:
-            text = getattr(args, "workflow_json", None)
-            try:
-                saved = json.loads(text) if text else None
-            except json.JSONDecodeError:
-                saved = None
-        settled: dict = {}
-        if isinstance(saved, dict) and saved.get("version") == workflow_def.CURRENT:
-            # The run's own custom agents (its snapshot), here as in the run.
-            from harness.catalog import custom as _custom
-
-            _custom.install(saved)
-            # A version 4 team is checked against the accounts as they are
-            # now, out here where they can be read: a model whose route was
-            # disconnected, withdrawn or stopped offering it since setup is
-            # refused with the reason, never swapped for another.
-            from harness.record import resume_needs
-            from harness.workflow import v4 as wf4
-
-            if func is cmd_resume and not getattr(args, "revision", ""):
-                # (A revision makes new calls of every agent: each is checked.)
-                # A resume makes no request for an agent whose every call it
-                # takes up from the records: its connection is not needed
-                # (harness.record.resume_needs). Said, with what is needed.
-                try:
-                    needs = resume_needs.of_run(Path(config.runs_root) / args.run_id,
-                                                Path(args.config).resolve())
-                except Exception:  # noqa: BLE001 - not known: every agent is checked
-                    needs = {"settled": {}, "needed": {}}
-                settled = needs["settled"]
-                with contextlib.suppress(Exception):
-                    for line in resume_needs.routes_line(saved["parameters"], needs):
-                        print(line, file=sys.stderr)
-            try:
-                problems = resume_needs.without_settled(wf4.availability_problems(
-                    saved, tickets_root=Path(getattr(args, "tickets_root", "") or _tickets_default()),
-                    ticket_path=str(getattr(args, "ticket", "") or "")), settled)
-            except Exception as exc:  # noqa: BLE001 - not checked: never started unchecked
-                # The Start check could not be made (a malformed team, a record
-                # it could not read): the run is refused, never started on a
-                # team nobody checked, paid routes and approval included.
-                problems = [(f"the Start check could not be made ({type(exc).__name__}: "
-                             f"{str(exc)[:300]}); nothing was sent")]
-            if problems:
-                reason = "the team cannot start as resolved: " + "; ".join(str(p) for p in problems)
-                _record_refused_before_sandbox(args, f"not started: {reason}")
-                print(f"not starting: {reason}", file=sys.stderr)
-                return 2
-            with contextlib.suppress(Exception):
-                keys = {**keys, "HASKAP_RESOLVED_ROUTES": json.dumps(wf4.resolved_routes(saved))}
-        # Web search settings, which the sandboxed run cannot read: handed in,
-        # so a run with no kept permissions works them out from the person's
-        # settings, never from defaults (harness.runtime.search_settings).
-        from harness.runtime import search_settings as _web_settings
-
-        keys = {**keys, _web_settings.ENV: _web_settings.handoff()}
-        # The ceiling of a run's default request limit (Settings → Execution,
-        # harness.runtime.request_settings), which the sandbox hides: handed in.
-        from harness.runtime import request_settings as _req_settings
-
-        keys = {**keys, _req_settings.ENV: _req_settings.handoff()}
-        plan_env, refusal, plan_start = plan_broker.supervise(
-            saved, config, Path(args.config).resolve(),
-            settled=resume_needs.with_helpers(saved["parameters"], settled) if settled else frozenset())
-        if refusal:
-            _record_refused_before_sandbox(args, f"not started: {refusal}")
-            print(f"not starting: {refusal}", file=sys.stderr)
-            return 2
-        keys = {**keys, **plan_env}
-
-        # Starts the browser-session broker (and the plan broker, when the team
-        # runs on a plan) in private_tmp for the sandboxed run.
-        # Returns: (the environment naming the browser-session socket, a
-        #   function that stops what was started).
-        def services(private_tmp: Path):
-            from harness.runtime import run_python
-
-            broker = browser_sessions.Broker(
-                private_tmp / browser_sessions.SOCKET_NAME, list(binds.writable), run_dir,
-                # Every record root of this configuration, wherever it is.
-                hide=[Path(config.runs_root), Path(config.resolved_archive_root),
-                      Path(args.tickets_root), *sandbox.shared_roots(config)],
-                python=(resume_copy_env or {}).get(run_python.ENV) or None)
-            stops = [broker.stop]
-            # The catalog-entry broker (harness.entries.broker): starts the run's entries
-            # each in a jail of its own, which the sandboxed run cannot do itself.
-            from harness.entries import broker as entry_broker
-
-            entry_env, entry_stop = entry_broker.start(private_tmp, list(binds.writable))
-            stops.append(entry_stop)
-            if plan_start is not None:
-                # A picture a plan session is sent must be the run's own: in
-                # its directories, or one of its conversation's attachments.
-                stops.append(plan_start(private_tmp, [*binds.writable,
-                                                      *records.readable_roots()],
-                                        searched=_searched_before(
-                                            Path(config.runs_root),
-                                            args.run_id if func is cmd_resume else "")).stop)
-            return ({browser_sessions.SOCKET_ENV: "/tmp/" + browser_sessions.SOCKET_NAME,
-                     **entry_env},
-                    lambda: [stop() for stop in stops])
-    if func is cmd_git_draft:
-        # A drafting call: its request, staged by the UI where no agent can write,
-        # handed into its own run directory; its connections served by a broker as a
-        # run's are (a plan's session runs out here), refused with why when none of
-        # its entries can run now.
-        from harness.github import drafts as git_drafts
-        from harness.subscription import broker as plan_broker
-
-        own = Path(config.runs_root) / str(run_id)
-        why, request = git_drafts.hand_in(args.drafted_run, str(run_id), own)
-        if why:
-            print(f"not drafting: {why}", file=sys.stderr)
-            return 2
-        plan_env, refusal, plan_start = plan_broker.supervise(
-            git_drafts.definition_for(request), config, Path(args.config).resolve())
-        if refusal:
-            git_drafts.write_answer(own, {"ok": False, "kind": "no_eligible_model",
-                                          "error": refusal[:300]})
-            print(f"not drafting: {refusal}", file=sys.stderr)
-            return 2
-        keys = {**keys, **plan_env}
-
-        # Starts the drafting call's broker in private_tmp.
-        # Returns: ({} (no extra environment), the broker's stop function).
-        def services(private_tmp: Path):
-            started = plan_start(private_tmp, [*binds.writable, *records.readable_roots()])
-            return {}, started.stop
     if func is cmd_designer_draft:
         # A Designer drafting call: as a git-draft call, its request staged by the UI in
         # the data folder's designer-drafting directory (harness.workflow.drafting) and
@@ -5265,57 +2694,6 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
         def services(private_tmp: Path):
             started = plan_start(private_tmp, [*binds.writable, *records.readable_roots()])
             return {}, started.stop
-    if func is cmd_spec_turn and brokered:
-        # A conversation turn whose models include a plan (or whose Task
-        # Planner may search): its sessions run
-        # outside the sandbox, started by this supervisor, which holds the
-        # plans' credentials; the turn is given the broker's socket and the
-        # key to it, and each connection as it is now (``chain.snapshot``).
-        # A chain with no model that can run now is refused here with why.
-        import re
-
-        from harness.agents.spec import PlannerStop
-        from harness.subscription import broker as plan_broker
-
-        plan_env, refusal, plan_start = plan_broker.supervise(
-            _planner_definition(args), config, Path(args.config).resolve())
-        if refusal:
-            why = re.sub(r" \((?:spec|visual-inspector)\)", "", refusal)
-            print(f"not asking the Task Planner: {why}", file=sys.stderr)
-            print(PlannerStop.MARKER + json.dumps(
-                {"agent": "spec", "stop": "unavailable", "plan": True, "reason": why,
-                 "reset_at": None, "entries": []}), file=sys.stderr)
-            return 2
-        # When each plan's recorded limit resets, which the sandboxed turn
-        # cannot read for itself: a plan at a limit with a time still ahead is
-        # not asked.
-        from harness.agents.spec import LIMITS_ENV
-        from harness.providers import availability
-
-        limits = {e["route"]: r for a in _planner_agents(args).values() for e in a["chain"]
-                  if (r := availability.limit_reset(e["route"])) is not None}
-        keys = {**keys, **plan_env, **({LIMITS_ENV: json.dumps(limits)} if limits else {})}
-
-        # Starts the conversation turn's plan broker in private_tmp.
-        # Returns: ({} (no extra environment), the broker's stop function).
-        def services(private_tmp: Path):
-            # The conversation's searches so far count against its limit.
-            from harness.research.planner_search import SEARCHED_ENV
-
-            started = plan_start(private_tmp, [*binds.writable, *records.readable_roots()],
-                                 searched=int(planner_search[1].get(SEARCHED_ENV) or 0))
-            return {}, started.stop
-    elif func is cmd_spec_turn:
-        # A turn on API keys alone has no broker: what their providers already
-        # refused (``harness.providers.api_limits``), which the sandboxed turn
-        # cannot read, is handed to it, so a key at its limit is not asked again.
-        with contextlib.suppress(Exception):
-            from harness.agents import chain as chain_mod
-
-            kept = {rid: row for rid, row in chain_mod.snapshot().items()
-                    if row.get("limit") or row.get("model_limits")}
-            if kept:
-                keys = {**keys, chain_mod.CHAIN_ROUTES_ENV: json.dumps(kept)}
     if args.func not in _KEYLESS:
         # Every provider request the sandboxed command makes is sent under a
         # lease on its connection's switch, read by this supervisor for it
@@ -5335,19 +2713,6 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
         ("live", Path(config.runs_root)), ("archive", Path(config.resolved_archive_root))])
     code = sandbox.run_supervised([sys.executable, *invoked], binds, env_extra=keys,
                                   services=services)
-    if run_id and func in (cmd_run, cmd_resume):
-        # The run could not write the provider records (its home is empty): a key
-        # its record shows the provider refused is kept as refused out here, so
-        # the page judges that connection as it is (harness.agents.chain).
-        with contextlib.suppress(Exception):
-            from harness.agents import chain as chain_mod
-
-            chain_mod.remember_run_refusals(Path(config.runs_root) / run_id)
-        # The run's local model evidence: counts only, never sent (model_evidence).
-        with contextlib.suppress(Exception):
-            from harness.providers import model_evidence
-
-            model_evidence.record_run(Path(config.runs_root) / run_id)
     return code
 
 

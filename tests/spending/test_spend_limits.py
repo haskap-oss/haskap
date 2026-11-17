@@ -192,47 +192,4 @@ def test_parallel_reviewers_each_get_a_share_of_what_the_review_stage_has_left(
 # Resume continues the same task, under the same ceiling
 # --------------------------------------------------------------------------
 
-# Runs `harness resume <run>` with cmd_run replaced by a recorder and no sandbox.
-# Returns: (exit code, the args cmd_run would have received or None).
-def _resume(tmp_path, run_dir_name, monkeypatch):
-    from harness import cli
-
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"runs_root": tmp_path / "runs"})
-    seen = {}
-    monkeypatch.setattr(cli, "_config_for", lambda _args: config)
-    monkeypatch.setattr(cli, "cmd_run", lambda args: seen.setdefault("args", args) and 0)
-    monkeypatch.setattr(cli, "SANDBOXED_COMMANDS", frozenset())
-    code = cli.main(["resume", run_dir_name])
-    return code, seen.get("args")
-
-
-# Checks that a run that ended with an answer is refused for resume (exit 2), so
-# no paid re-run is started.
-@pytest.mark.parametrize("status", ["awaiting_approval", "ready_for_pr", "budget_exceeded",
-                                    "escalated_gate", "no_change_needed"])
-def test_a_run_that_ended_with_an_answer_is_not_resumed(tmp_path, monkeypatch, status):
-    from tests.support import audit_fixture as af
-
-    run = af.write(tmp_path / "runs" / "run-a", af.run_start(), af.outcome(status),
-                   af.run_end(usd=3.0))
-    (run / "conversations").mkdir()
-    code, args = _resume(tmp_path, "run-a", monkeypatch)
-    assert code == 2 and args is None, "a paid re-run of an answered question"
-
-
-# Checks that resuming an interrupted run passes the origin's recorded spend as
-# prior_spend.
-def test_a_resumed_run_starts_its_ledger_where_the_origin_left_off(tmp_path, monkeypatch):
-    from tests.support import audit_fixture as af
-
-    run = af.write(tmp_path / "runs" / "run-b", af.run_start(), af.outcome("interrupted"),
-                   af.run_end(usd=4.25, tokens=900, usd_by_stage={"build": 4.0, "plan": 0.25}))
-    (run / "conversations").mkdir()
-    code, args = _resume(tmp_path, "run-b", monkeypatch)
-    assert code == 0
-    assert args.prior_spend == {"usd": 4.25, "tokens": 900,
-                                "usd_by_stage": {"build": 4.0, "plan": 0.25},
-                                "unresolved": {}, "history": {}}
-
 

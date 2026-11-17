@@ -5,23 +5,19 @@
 #
 # Checked from both ends: structurally, no path to a model call exists that
 # does not pass through roles.egress, and spec turns are taken only inside a
-# metered run; behaviourally, a UI turn driven over HTTP holds only a proxy
-# grant and produces a proxied, metered, joined run with its audit, span and
-# proxy records.
+# metered run. (The UI no longer takes a spec turn, M13 S5; the Task Planner's turn holding
+# only a proxy grant is tests/haskap_agents/test_gateway.py's.)
 
 from __future__ import annotations
 
 import ast
 import asyncio
-import json
 import threading
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 import pytest
 
-from harness.agents import roles, sdk_stages, spec
+from harness.agents import roles, spec
 from harness.config import ModelSpec, load_config
 from harness.decide import spec_session
 from harness.models import Role
@@ -106,25 +102,29 @@ def test_nothing_but_egress_starts_a_proxy():
     assert not offenders, offenders
 
 
-# Boundary: metered spec turns. Every advance and propose call in cli.py (where
-# `harness spec-turn` takes the UI's turns) sits inside the `drive` handed to
-# metered_run, and every metered_run call passes a drive.
-@pytest.mark.parametrize("path,turn_calls", [
-    # The UI's turns are taken by `harness spec-turn` (in cli.py), in a
-    # sandboxed child; server.py takes none (tests/security/test_boundaries.py).
-    ("harness/cli.py", "advance"),
-    ("harness/cli.py", "propose"),
-])
-def test_spec_turns_are_only_taken_inside_a_metered_run(path, turn_calls):
-    tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
-    drives = [n for n in ast.walk(tree)
-              if isinstance(n, ast.AsyncFunctionDef) and n.name == "drive"]
-    assert drives, f"{path} has no drive function"
-    for call in _calls(tree, turn_calls):
-        assert any(d.lineno <= call.lineno <= d.end_lineno for d in drives), (
-            f"{path}:{call.lineno} takes a spec turn outside a metered run")
-    metered = _calls(tree, "metered_run")
-    assert metered and all(any(k.arg == "drive" for k in c.keywords) for c in metered)
+# Boundary: metered spec turns. The UI's turns were taken by `harness spec-turn` inside the
+# `drive` handed to metered_run; since M13 S5 nothing outside the spec agent's own module
+# takes a spec or Designer turn at all, so none can be taken outside a metered run: no module
+# under harness/ but harness/agents/spec.py and designer.py imports or calls their advance,
+# propose or metered_run.
+def test_spec_turns_are_only_taken_inside_a_metered_run():
+    own = {"harness/agents/spec.py", "harness/agents/designer.py"}
+    turns = {"advance", "propose", "metered_run"}
+    offenders = []
+    for path in (ROOT / "harness").rglob("*.py"):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in own:
+            continue
+        for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.ImportFrom) and n.module in (
+                    "harness.agents.spec", "harness.agents.designer") \
+                    and any(a.name in turns for a in n.names):
+                offenders.append(f"{rel}:{n.lineno}")
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
+                    and n.func.attr in turns and isinstance(n.func.value, ast.Name) \
+                    and n.func.value.id in ("spec", "designer"):
+                offenders.append(f"{rel}:{n.lineno}")
+    assert not offenders, offenders
 
 
 # Metered.session installs the proxy for its whole body and removes it after;
@@ -157,80 +157,6 @@ def test_a_run_session_holds_egress_for_its_whole_life_and_ends_once(tmp_path):
     assert seen == {"inside": True, "after": None}
     names = [e["event"] for e in m.audit.entries()]
     assert names == ["run_interrupted", "run_end"]
-
-
-# --------------------------------------------------- a UI turn, over HTTP
-
-# The owner's session header for the UI the fixture below started.
-SIGNED: dict = {}
-
-
-# Posts JSON to `url` with the owner session headers and returns the answer.
-def _post_now(url, body):
-    req = urllib.request.Request(
-        url, data=json.dumps(body).encode(), method="POST",
-        headers={"Content-Type": "application/json", "Host": "127.0.0.1", **SIGNED})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read())
-
-
-# Gets `url` with the owner session headers and returns the JSON answer.
-def _get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"Host": "127.0.0.1",
-                                                                     **SIGNED}),
-                                timeout=30) as r:
-        return json.loads(r.read())
-
-
-# Posts, then waits for any agent turn it started, as the page does.
-def _post(url, body):
-    from tests.support.ui_helpers import settle
-    return settle(_post_now, _get, url, body)
-
-
-# Provides the real UI server on config/pipeline.yaml with no provider keys
-# (the proxy refuses upstream, enough to prove the call reached it), spec turns
-# in process and a signed-in owner session; yields the base URL and tmp_path.
-# Function scope.
-@pytest.fixture
-def ui(tmp_path, monkeypatch, planner_ready):
-    from harness.runtime import credentials
-    from harness.ui import server
-
-    # No real keys in reach: the proxy refuses upstream, which is enough to
-    # prove the call went to it and was logged.
-    monkeypatch.setattr(credentials, "_SECRETS", {})
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"runs_root": tmp_path / "runs"})
-    srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
-                       tickets_root=tmp_path / "tickets", port=0)
-    from tests.support import signin
-    from tests.support.ui_helpers import spec_turns_in_process
-    spec_turns_in_process(srv.RequestHandlerClass.state)
-    srv.RequestHandlerClass.state.target_override = ROOT
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
-    SIGNED.update(signin.headers(signin.owner_session(base)))
-    yield base, tmp_path
-    SIGNED.clear()
-    srv.shutdown()
-    srv.server_close()
-
-
-# A second turn on the same session is a second run, listed after the first.
-def test_a_second_turn_is_a_second_run_on_the_same_session(ui, monkeypatch):
-    from harness.agents.schemas import SpecOut
-
-    url, _ = ui
-
-    # Agent loop stand-in that answers a question.
-    async def agent_loop(**_kw):
-        return SpecOut(ready=False, reply="and?", ticket=None), None
-
-    monkeypatch.setattr(sdk_stages, "run_role", agent_loop)
-    first = _post(url + "/api/session", {"objective": "o"})
-    second = _post(url + f"/api/session/{first['session_id']}/turn", {"text": "src/a.py"})
-    assert len(second["run_ids"]) == 2 and second["run_ids"][0] == first["run_ids"][0]
 
 
 # --------------------------------------------------- how a spec run ends
@@ -338,47 +264,3 @@ def test_a_session_out_of_budget_ends_its_run_on_budget(tmp_path):
     assert entries[1]["event"] == "spec_no_ticket" and entries[1]["reason"] == "budget"
 
 
-# Boundary: a UI spec turn over HTTP. Through the real handler, metered_run,
-# advance and run_traced_role (only the agent loop replaced, making a real HTTP
-# call with the credential it was given), the agent holds an "hx-" grant, not a
-# key, and the run's audit, one span and its proxy record share the grant and
-# read as a finished paused spec run.
-def test_a_ui_spec_turn_is_proxied_metered_and_joined(ui, monkeypatch):
-    from harness.agents.schemas import SpecOut
-
-    url, tmp = ui
-    handed: list[str] = []
-
-    # Agent loop stand-in: builds the LLM, posts to its base URL with the key it
-    # was handed (refused upstream) and answers a question.
-    async def agent_loop(*, spec, role, grant_sink=None, **_kw):
-        llm = roles.build_llm(spec, usage_id="spec", role=role, grant_sink=grant_sink)
-        key = llm.api_key.get_secret_value()
-        handed.append(key)
-        req = urllib.request.Request(
-            f"{llm.base_url}/v1/messages", data=b"{}", method="POST",
-            headers={"x-api-key": key, "Content-Type": "application/json"})
-        with pytest.raises(urllib.error.HTTPError):
-            # Blocking on purpose: this stands in for the SDK's own client.
-            urllib.request.urlopen(req, timeout=10)  # noqa: ASYNC210
-        return SpecOut(ready=False, reply="Which file is it in?", ticket=None), None
-
-    monkeypatch.setattr(sdk_stages, "run_role", agent_loop)
-    out = _post(url + "/api/session", {"objective": "fix the median bug"})
-
-    assert handed and handed[0].startswith("hx-"), "the spec agent held a real key"
-    assert out["awaiting_human"] is True
-    assert out["repo_path"], "a UI session does not say which repository it is about"
-    [run_id] = out["run_ids"]
-    run_dir = tmp / "runs" / run_id
-
-    audit = AuditLog(tmp / "runs", run_id).entries()
-    assert [e["event"] for e in audit] == ["spec_start", "spec_paused", "run_end"]
-    assert audit[0]["session_id"] == out["session_id"]
-
-    spans = [json.loads(x) for x in (run_dir / "spans.jsonl").read_text().splitlines()]
-    proxy = [json.loads(x) for x in (run_dir / "proxy.jsonl").read_text().splitlines()]
-    [span] = spans
-    assert span["role"] == "spec" and span["grant_id"]
-    assert [p["grant_id"] for p in proxy] == [span["grant_id"]]
-    assert proxy[0]["run_id"] == run_id

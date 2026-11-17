@@ -90,18 +90,6 @@ def test_a_run_id_is_a_plain_name_and_a_relative_path_stays_inside(tmp_path):
         assert own_data.inside(root, bad) is None, bad
 
 
-# Boundary: a resumed run's spend (cli._spent_by). A resumed_from naming another
-# installation's run by absolute path adds nothing and touches nothing there.
-def test_the_spend_of_a_resumed_lineage_does_not_follow_an_absolute_origin(tmp_path, other):
-    from harness.cli import _spent_by
-
-    audit = [{"event": "run_start", "run_id": "run-ours0000001", "resumed_from": str(other.run)}]
-    run = _ours(tmp_path, *audit)
-    spent = _spent_by(run, audit)
-    assert spent["usd"] == 0.0
-    assert other.seen == []
-
-
 # Boundary: lineage_audits. An absolute resumed_from is not followed; only the
 # run's own audit is returned and nothing there is touched.
 def test_the_lineage_audits_do_not_follow_an_absolute_origin(tmp_path, other):

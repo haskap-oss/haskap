@@ -345,122 +345,14 @@ def test_change_task_shows_the_planner_its_loop_inputs_and_takes_the_correction(
 
 # ================================================================== the pinned runtimes, the real server path
 
-from harness.runtime import confine, sandbox
-from tests.support import planner_world as pw
+from harness.runtime import sandbox
 from tests.support import probes
-from tests.support.claude_standin import needs_claude_code
-from tests.support.plan_standin import needs_codex
 
 # The Kimi Code planner's dormant path, exercised against stand-ins only
 # (docs/providers-policy.md), as tests/planning/test_task_planner_plans.py does.
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 
 CAN, WHY = sandbox.available()
-CONNECTIONS = [pytest.param("chatgpt", marks=needs_codex()),
-               pytest.param("claude-code", marks=needs_claude_code()),
-               "kimi-code"]
-BENCH = {"bench/__init__.py": "",
-         "bench/evaluate.py": "import json, os\n\njson.dump({'seconds': 0.1}, open(os.path.join("
-                              "os.environ['HASKAP_OUT'], 'metrics.json'), 'w'))\n",
-         "bench/pages.json": "[3, 2]\n"}
-PAGING = {"id": "T-1", "problem": "src/paginate.py:total_pages is slow on long lists. Make it "
-                                  "faster on the fixed benchmark without changing its answers.",
-          "expected_files": ["src/paginate.py"],
-          "definition_of_done": "1. total_pages answers as before. 2. bench/evaluate.py reports "
-                                "seconds at or below the target.",
-          "acceptance_criteria": [("total_pages answers as before on every case in "
-                                  "test_paginate.py"),
-                                  "bench/evaluate.py reports at most 0.05 seconds"],
-          "new_files": [], "new_symbols": [], "external_names": [], "protected_files": [],
-          "limitations": [], "constraints": ["No third-party dependencies."],
-          "evaluator": {"command": "python bench/evaluate.py", "metric": "seconds",
-                        "direction": "min", "target": 0.05, "min_delta": 0.001, "repeats": 3,
-                        "files": ["bench/evaluate.py", "bench/pages.json", "bench/__init__.py"],
-                        "tests": ["test_paginate.py"]},
-          "rubric": ""}
-
-
-# Provides plan_ui_for(route): the real UI server on that plan's stand-in, stopped after the test.
-@pytest.fixture
-def plan_ui_for(tmp_path, monkeypatch):
-    yield from pw.plan_ui_factory(tmp_path, monkeypatch)
-
-
-# Writes `files` into `repo` and commits them.
-# Side effects: writes files and makes a git commit in `repo`.
-def _commit(repo: Path, files: dict[str, str]) -> None:
-    for rel, text in files.items():
-        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        (repo / rel).write_text(text)
-    subprocess.run(["git", "-C", str(repo), "add", *files], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.org",
-                    "commit", "-qm", "bench"], check=True, capture_output=True)
-
-
-# On each plan's runtime the strict schema given to it holds the evaluator, constraints and rubric
-# fields, and the measured-optimisation answer comes back as a ticket the loop accepts.
-@pytest.mark.slow
-@pytest.mark.toolchain
-@pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
-@pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
-@pytest.mark.parametrize("route", CONNECTIONS)
-def test_each_plan_s_runtime_carries_the_loop_inputs_through_the_strict_schema(
-        plan_ui_for, monkeypatch, route):
-    ui, plan = plan_ui_for(route)
-    _commit(ui["repo"], BENCH)
-    monkeypatch.setattr(pw, "spec_fields", lambda transcript: {
-        "ready": True, "reply": "Ticket ready.", "ticket": PAGING, "notes": "", "refusal": "",
-        "setup": {"stack": ["measured-optimization", "independent-review"], "builders": 1,
-                  "verification": ["the fixed evaluator"]}})
-    sid = pw.open_conversation(ui, "total_pages is slow; make it faster on bench/evaluate.py.")
-    done = pw.settle(ui, sid)
-    assert done["status"] == "ready" and done["ticket_path"], done.get("turn")
-    sent = plan.requests()[-1]["schema"]
-    defs = sent.get("$defs") or {}
-    ticket = defs.get("TicketOut") or {}
-    assert {"constraints", "evaluator", "rubric"} <= set(ticket.get("properties") or {}), sent
-    assert set(defs["EvaluatorOut"]["properties"]) == {
-        "command", "metric", "direction", "target", "target_ratio", "min_delta", "repeats",
-        "files", "tests"}
-    parsed, _ = ticket_doc.parse(Path(done["ticket_path"]).read_text())
-    assert parsed.constraints == ("No third-party dependencies.",)
-    ev = parsed.evaluator
-    assert (ev.command, ev.metric, ev.target, ev.repeats) == ("python bench/evaluate.py",
-                                                              "seconds", 0.05, 3)
-    assert set(parsed.protected_files) >= {"bench/evaluate.py", "bench/pages.json",
-                                           "test_paginate.py"}
-    assert done["recommendation"]["stack"] == ["measured-optimization", "independent-review"]
-    assert blueprints.ticket_problems(done["recommendation"]["stack"], parsed) == []
-
-
-# A target relative to the baseline ("5x faster") is written as target_ratio 5 with no absolute
-# target, through the plan runtime's strict schema (ChatGPT plan and Claude Code).
-@pytest.mark.slow
-@pytest.mark.toolchain
-@pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
-@pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
-@pytest.mark.parametrize("route", CONNECTIONS[:2])
-def test_a_target_relative_to_now_is_a_ratio_the_loop_fixes_from_its_baseline(
-        plan_ui_for, monkeypatch, route):
-    ui, _plan = plan_ui_for(route)
-    _commit(ui["repo"], BENCH)
-    ticket = {**PAGING, "evaluator": {**PAGING["evaluator"], "target": None, "target_ratio": 5},
-              "acceptance_criteria": [PAGING["acceptance_criteria"][0],
-                                      ("bench/evaluate.py reports seconds at most a fifth of the "
-                                       "measured baseline")]}
-    monkeypatch.setattr(pw, "spec_fields", lambda transcript: {
-        "ready": True, "reply": "Ticket ready.", "ticket": ticket, "notes": "", "refusal": "",
-        "setup": {"stack": ["measured-optimization", "independent-review"], "builders": 1,
-                  "verification": ["the fixed evaluator"]}})
-    sid = pw.open_conversation(ui, "total_pages is slow; make it 5x faster on bench/evaluate.py.")
-    done = pw.settle(ui, sid)
-    assert done["status"] == "ready" and done["ticket_path"], done.get("turn")
-    text = Path(done["ticket_path"]).read_text()
-    assert "- target_ratio: 5" in text and "- target:" not in text
-    ev = ticket_doc.parse(text)[0].evaluator
-    assert (ev.target, ev.target_ratio) == (None, 5.0)
-
-
 # ------------------------------------------------------------------ a report-only task's scope
 
 REPORT = {"id": "T-Q", "problem": "Which de-duplication approaches keep first-occurrence order, "

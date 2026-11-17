@@ -30,11 +30,10 @@
 # What the server does: reads run records (this package writes no file itself;
 # tests/ui/test_ui.py checks the ASTs for write-mode open() and the Path/shutil write
 # calls; os.open, used for the children's stderr files, is not among them); starts
-# runs, resumes and publishes as detached child processes with an argv list and no
-# shell, stdout to DEVNULL and stderr to a 0600 file beside the control record; runs a
-# "harness spec-turn" child per conversation message (at most planner_max_calls Task
-# Planner calls) and a sandboxed "harness git-draft" child per drafting call, each of
-# which dies with the thread waiting for it; keeps control of what it
+# host runs (harness.ui.host_runs) and a sandboxed "harness designer-draft" child per Designer
+# drafting call, with an argv list and no shell, each of which dies with the thread waiting
+# for it (the loop runs, resumes, publishes, Task Planner turns and git drafts it started
+# went with the old system, M13 S4 and S5); keeps control of what it
 # started across restarts (harness.runtime.run_control: control records in the state
 # directory, control_reattached and run_orphaned appended to a run's audit log); and
 # causes the writes a person asks for, each made by the module that owns it
@@ -148,35 +147,11 @@ SESSION_HEADER = "X-Haskap-Session"
 _FORWARDING_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
                        "X-Forwarded-Port", "Forwarded", "X-Real-IP", "Via")
 
-# The longest one spec request may take before its child is stopped. Several
-# agent turns, each normally well under a minute; a turn that runs this long
-# has hung, and without a limit it would hold the session's lock until restart.
-SPEC_TURN_SECONDS = 20 * 60
-
 
 # Where a person deletes (revokes) a personal access token on GitHub: Haskap
 # forgets the token on Disconnect, and revoking it there is the owner's step.
 # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#deleting-a-personal-access-token
 GITHUB_TOKEN_SETTINGS = "https://github.com/settings/tokens"
-
-# How many agent turns one request may take before handing control back. Bounds
-# a model that keeps producing tickets the gate rejects: without it, one click
-# could spend the stage ceiling on a loop nobody is watching. The default of
-# ``HASKAP_PLANNER_MAX_CALLS`` (``planner_max_calls``).
-MAX_AGENT_TURNS_PER_REQUEST = 4
-
-
-# Returns the Task Planner calls one message may take: HASKAP_PLANNER_MAX_CALLS (at
-# least 1), else MAX_AGENT_TURNS_PER_REQUEST when it is unset or not a number. Read at
-# each turn.
-def planner_max_calls() -> int:
-    from harness.paths import env
-
-    try:
-        return max(1, int((env("PLANNER_MAX_CALLS", "") or "").strip()))
-    except ValueError:
-        return MAX_AGENT_TURNS_PER_REQUEST
-
 
 # Ends proc and every process under it (run_control.end_tree): SIGTERM first, then
 # SIGKILL after grace seconds for whatever of the tree still runs, each process verified
@@ -476,39 +451,6 @@ class UIState:
             with contextlib.suppress(Exception):
                 indexer.wake()
 
-    # Hands conversation sid's next Task Planner turn the person's enabled workflows as they
-    # are now (harness.agents.spec.custom_set, saved in Session.custom_workflows, at most
-    # spec.CUSTOM_SET_MAX): the turn runs in a sandbox that cannot read the saved workflows,
-    # so it proposes and resolves them from this set. The setup and Start read the saved ones
-    # again. A failure leaves the set as it was (a workflow not in it is said "could not be
-    # used", never replaced unseen).
-    def _hand_workflows(self, sid: str) -> None:
-        from harness.agents import spec
-        from harness.decide import spec_session
-
-        try:
-            handed = spec.custom_set()
-            with self._conv_lock:
-                s = spec_session.load(self.tickets_root, sid)
-                if s.custom_workflows != handed:
-                    s.custom_workflows = handed
-                    spec_session.save(s, self.tickets_root)
-        except Exception as exc:  # noqa: BLE001 - the turn runs with the set it had
-            print(f"handing the workflows to the turn failed: {type(exc).__name__}",
-                  file=sys.stderr)
-
-    # Places conversation `session` in its project before its Task Planner turn runs
-    # (harness.context.project_context.place_for_turn: automatic grouping of this one
-    # conversation; a person's own choice is kept), so the turn's project context is that
-    # project's and not decided at the next sidebar read. A failure leaves it where it is.
-    def _place_for_turn(self, session) -> None:
-        try:
-            from harness.context import project_context
-
-            project_context.place_for_turn(self, session)
-        except Exception as exc:  # noqa: BLE001 - the turn runs; its context says where it is
-            print(f"placing the conversation in its project failed: {type(exc).__name__}",
-                  file=sys.stderr)
 
     # Ends every targeted criterion-check child this window started that still runs, as
     # stop_drafts ends the drafting children: by verified identity (run_control.pin_child,
@@ -1300,86 +1242,6 @@ class UIState:
                 "--tickets-root", str(self.tickets_root.resolve()),
                 *where, *(["--mode", mode] if mode else []), *command]
 
-    # Runs the agent's turns of a conversation in a "harness spec-turn" child (at most
-    # planner_max_calls calls) and waits for it, under run control (key "turn-<sid>"): one
-    # window runs a conversation's turn at a time. The child dies with this thread
-    # (_dies_with_this_thread), is stopped at SPEC_TURN_SECONDS, and is ended when the owner
-    # presses Stop (stop_turn) or this window stops (stop_turns; none starts after that).
-    # Inputs: mode and repo are the conversation's own, as it recorded them; max_turns
-    #   (default planner_max_calls) bounds the child's calls.
-    # Returns: (exit code, stderr); (75, why) when another window is answering in this
-    #   conversation.
-    def run_spec_turn(self, sid: str, *, mode: str | None = None,
-                      repo: str | None = None, max_turns: int | None = None) -> tuple[int, str]:
-        # This thread waits for the turn: a UI killed outright takes the
-        # turn with it, rather than leaving it calling models unwatched.
-        # Written down under control too (``_controlled``): one window runs a
-        # conversation's turn at a time, and a restarted one knows at once
-        # that the turn ended with the window.
-        from harness.runtime import run_control
-
-        # The turn this thread runs (_take_turn): the child answers only while it is the
-        # conversation's current one, so a turn an edit superseded never calls a model.
-        op = getattr(self._spawn_local, "turn_op", "")
-        argv = _dies_with_this_thread(self.cli_argv("spec-turn", "--session-id", sid,
-                                                    "--max-turns",
-                                                    str(max_turns or planner_max_calls()),
-                                                    *(["--operation", op] if op else []),
-                                                    mode=mode, repo=repo))
-        key = f"turn-{sid}"
-        started_with: list[str] = [""]
-
-        # Spawns the turn child with the control token, its output to pipes this thread reads,
-        # and registers it, under the lock stop_turns takes: once this window stops, no child
-        # starts (_WindowStopping), and one started before is registered for it to end.
-        def start(token: str) -> subprocess.Popen:
-            started_with[0] = token
-            with self._lock:
-                if self._turns_stopping.is_set():
-                    raise _WindowStopping
-                child = subprocess.Popen(
-                    argv, cwd=str(Path.cwd()),
-                    env={**subprocess_env(), run_control.TOKEN_ENV: token},
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True)
-                self._turn_procs[sid] = child
-            return child
-
-        if self._turns_stopping.is_set():
-            return 1, "this Haskap window is stopping; nothing was sent"
-        try:
-            proc = self._controlled(key, "turn", start, lambda p: p)
-        except _WindowStopping:
-            return 1, "this Haskap window is stopping; nothing was sent"
-        except RuntimeError:
-            return 75, ("the Task Planner is already answering in this conversation in another "
-                        "Haskap window; wait for it there, then reload")
-        # Known by session for as long as it runs, so Stop (``stop_turn``) can
-        # end it and every runtime process under it.
-        with self._lock:
-            self._turn_procs[sid] = proc
-        try:
-            _out, err = proc.communicate(timeout=SPEC_TURN_SECONDS)
-        except subprocess.TimeoutExpired:
-            # The child and everything under it is killed; the session keeps
-            # every turn already saved.
-            from harness.runtime import switchgate
-
-            switchgate.kill_tree(proc)
-            proc.communicate()
-            return 124, (f"the Task Planner took longer than {SPEC_TURN_SECONDS // 60} minutes "
-                         "and was stopped; reload to see what it saved, then answer again")
-        finally:
-            with self._lock:
-                if self._turn_procs.get(sid) is proc:
-                    self._turn_procs.pop(sid, None)
-            # Only this turn's record: a next turn started while this one's
-            # process was still ending holds the key now, and finishing it
-            # here would kill that turn's process.
-            rec = self.control.read(key) or {}
-            if rec.get("token") == started_with[0]:
-                self._finish(key, rec, self._identity(key, rec))
-        return proc.returncode, err
 
     # How long a stopped turn's process has to write its record (SIGTERM, as
     # Stop run does) before it and everything under it is killed.
@@ -1465,12 +1327,6 @@ class UIState:
         return (found["command"] if found["source"] == "detected" and found["command"]
                 and found["command"] != self.config.test_command else None)
 
-    # Returns the test command chosen with the target, or "".
-    def target_test_command(self) -> str:
-        if self.target_override:
-            return self.test_command_override
-        args = list(self.target_args)
-        return args[args.index("--test-command") + 1] if "--test-command" in args else ""
 
     # Returns requested, else the UI's mode, else "balanced".
     # Errors: ValueError for a mode that is not committed.
@@ -2070,312 +1926,6 @@ class UIState:
                 "connections": connections,
                 "why": why, "allowance_usd": self.allowance_for(self.config.mode)}
 
-    # Returns why the next turn of a conversation whose chain includes a plan cannot start,
-    # as harness.agents.spec.stop_view says it (a connection signed out or disconnected, a
-    # plan at its recorded limit with the reset time, a paid model with no allowance), or
-    # None. Judged from local records with the checks a move along the chain makes; a chain
-    # with no plan is never judged here.
-    def planner_blocker(self, session) -> dict | None:
-        from harness import providers
-        from harness.agents import spec as spec_mod
-
-        chain = spec_mod.planner_chain(session)
-        if not any((a := providers.adapter(e["route"])) is not None
-                   and a.route == providers.SUBSCRIPTION for e in chain):
-            return None
-        tried: list[dict] = []
-        if spec_mod.next_entry(chain, 0, tried, spec_mod.planner_gate(session, self.config)) \
-                is not None:
-            return None
-        return spec_mod.stop_view(tried)
-
-    # Builds the conversation's planner record from the saved Task Planner profile: model,
-    # route, billing, the paid backups shown before sending, the chain of entries that can
-    # run now (those that cannot are named in "unavailable_at_open"), the allowance and the
-    # time of authorisation. choice (a model a page sent) is not read: the model is the
-    # person's saved one.
-    # Returns: (planner, "") or (None, why none can run).
-    def _planner_for(self, choice: dict | None) -> tuple[dict | None, str]:
-        import time as _time
-
-        opts = self.planner_options()
-        sel = opts["selected"]
-        if sel is None:
-            return None, opts["why"]
-        usable = [c for c in opts["chain"] if c["available"]]
-        return {"model": sel["model"], "name": sel["name"], "route": sel["route"],
-                "route_name": sel["route_name"], "route_kind": sel["route_kind"],
-                "billing": sel["billing"], "profile": "spec",
-                # What the person was shown before the first message and sent
-                # it knowing: the models behind the first that bill per token
-                # (a plan's limit never moves a turn to a paid one otherwise).
-                "paid_backups": [{"route": c["route"], "model": c["model"]}
-                                 for c in opts["paid_backups"]],
-                "chain": [{"route": c["route"], "model": c["model"]} for c in usable],
-                "unavailable_at_open": [{"route": c["route"], "model": c["model"],
-                                         "reason": c["reason"]}
-                                        for c in opts["chain"] if not c["available"]],
-                "allowance_usd": opts["allowance_usd"], "authorized_at": _time.time()}, ""
-
-
-    # Opens a conversation about objective on the current target: the person's message is
-    # saved (spec_session.save, under the tickets root), its attachments bound, and the Task
-    # Planner's first turn started in the background (_start_turn), all under _conv_lock.
-    # planner is not read (see _planner_for). A resent request_id returns the conversation
-    # it opened. project_id: the project it was started in ("New conversation here"), set as
-    # the person's own choice before the first turn starts, so that turn uses that project's
-    # context; an unknown project leaves it Ungrouped. workflow: one of the person's own
-    # workflows ("cw-...", Use in a new task on the Workflows page), chosen for the task
-    # before the first turn (spec_session.choose_workflow): the Task Planner plans for it.
-    # Returns: (202, the conversation view); (200, ... "duplicate") for a resent request;
-    #   400 for an empty objective or unknown mode; 409 with no target, no Task Planner
-    #   model, or a workflow that is missing or turned off; 422 for attachments that cannot
-    #   be sent.
-    def open_conversation(self, objective: str, mode: str,
-                          request_id: str, attachments: tuple = (),
-                          acknowledged: tuple = (), planner: dict | None = None,
-                          project_id: str = "", workflow: str = "",
-                          designer: dict | None = None) -> tuple[int, dict]:
-        from harness.decide import spec_session
-
-        if designer is not None:
-            return self._open_designer(objective, request_id, designer, attachments,
-                                       acknowledged)
-        if not objective:
-            return 400, {"error": "Describe what you want changed first.", "kind": "input"}
-        if not self.target_chosen():
-            return 409, {"error": "Choose a repository first.",
-                         "recovery": "Nothing is targeted until you pick one: connect "
-                                     "GitHub and choose a repository, or use a local "
-                                     "checkout.", "kind": "no_target"}
-        try:
-            mode = self.conversation_mode(mode)
-        except ValueError as exc:
-            return 400, {"error": str(exc), "kind": "input"}
-        with self._conv_lock:
-            found = spec_session.find_by_request(self.tickets_root, request_id)
-            if found is not None:
-                return 200, {**self.session_view(found), "duplicate": True}
-            recs, refused = self._sendable(attachments, acknowledged)
-            if refused:
-                return refused
-            chosen, why = self._planner_for(planner)
-            if chosen is None:
-                return 409, {"error": why, "kind": "no_planner",
-                             "anchor": "#agent-profiles/spec",
-                             "recovery": "Choose the Task Planner's model in Agent profiles "
-                                         "(connect a provider first if none is), then send again."}
-            chosen_workflow = None
-            if workflow:
-                from harness.workflow import custom_workflows
-
-                chosen_workflow = custom_workflows.get(workflow)
-                if chosen_workflow is None or not chosen_workflow.enabled:
-                    return 409, {"error": "That workflow cannot be used: it was deleted or "
-                                          "turned off.", "kind": "workflow",
-                                 "recovery": "Remove it above the message, or choose another "
-                                             "on the Workflows page, then send again."}
-            session = spec_session.Session(
-                session_id=spec_session.new_session_id(), objective=objective,
-                repo_path=str(self.target_path().resolve()), mode=mode,
-                request_id=request_id, test_command=self.target_test_command(),
-                planner=chosen)
-            if chosen_workflow is not None:
-                spec_session.choose_workflow(session, chosen_workflow.id, chosen_workflow.name)
-            spec_session.append(session, "human", objective, request_id=request_id,
-                                attachments=tuple(r["id"] for r in recs))
-            spec_session.begin_operation(session, op_id=_op_id(), request_id=request_id,
-                                         kind="first")
-            spec_session.save(session, self.tickets_root)
-            self._bind(recs, session)
-            if project_id:
-                from harness.decide import conversations
-
-                try:
-                    conversations.set_project(self.tickets_root, session.session_id, project_id)
-                except (conversations.ConversationError, OSError):
-                    pass
-            self._start_turn(session.session_id)
-            return 202, self.session_view(session)
-
-    # Opens a conversation with Designer (harness.workflow.designer) with the person's first
-    # message: to create a workflow, or (designer {"workflow": id}) to change a saved one.
-    # Its chain is Designer's subscription entries that may run now (designer.chain_for: no
-    # paid entry, no allowance); no repository is needed. The turn starts in the background.
-    # Returns: (202, view); 200 with "duplicate" for a resent request; 400 for an empty
-    #   message; 404 for a workflow that does not exist; 409 "no_model" when Designer has no
-    #   model it can use; 422 for attachments that cannot be sent.
-    def _open_designer(self, objective: str, request_id: str, designer: dict,
-                       attachments: tuple = (), acknowledged: tuple = ()) -> tuple[int, dict]:
-        from harness.decide import spec_session
-        from harness.workflow import designer as designer_mod
-
-        if not objective:
-            return 400, {"error": "Say what the workflow should do first.", "kind": "input"}
-        wid = str(designer.get("workflow") or "")
-        with self._conv_lock:
-            found = spec_session.find_by_request(self.tickets_root, request_id)
-            if found is not None:
-                return 200, {**self.session_view(found), "duplicate": True}
-            try:
-                start = designer_mod.start_record(wid)
-            except KeyError:
-                return 404, {"error": "That workflow no longer exists.", "kind": "workflow"}
-            chosen, tried = designer_mod.chain_for()
-            if chosen is None:
-                return 409, {"error": designer_mod.no_model_message(tried), "kind": "no_model",
-                             "anchor": "#agent-profiles/designer",
-                             "recovery": "Choose a subscription model for Designer in Agent "
-                                         "profiles (connect a plan first if none is), then "
-                                         "send again."}
-            recs, refused = self._sendable(attachments, acknowledged,
-                                           designer=list(chosen.get("chain") or []))
-            if refused:
-                return refused
-            # A workflow draft is repository-independent: whatever repository is
-            # selected now is not attached to it, and none is needed to create,
-            # edit or revisit one. The session's head carries no repo_path, so
-            # grouping keeps it in the Workflow drafts folder rather than the
-            # selected repository's project; a repository is chosen only when a
-            # run of the approved workflow actually needs one.
-            session = spec_session.Session(
-                session_id=spec_session.new_session_id(), objective=objective,
-                repo_path="",
-                mode=self.conversation_mode(""), request_id=request_id, planner=chosen,
-                designer=start)
-            spec_session.append(session, "human", objective, request_id=request_id,
-                                attachments=tuple(r["id"] for r in recs))
-            spec_session.begin_operation(session, op_id=_op_id(), request_id=request_id,
-                                         kind="first")
-            spec_session.save(session, self.tickets_root)
-            self._bind(recs, session)
-            self._start_turn(session.session_id)
-            return 202, self.session_view(session)
-
-
-    # Saves the person's next message in conversation sid, binds its attachments and starts
-    # the agent's turn in the background, under _conv_lock. A resent request_id returns the
-    # conversation as it is; a conversation with no recorded mode gets the UI's mode.
-    # Returns: (202, view); 400 for an empty message; 404 for an unknown session; 409 when
-    #   the conversation has finished or a turn is still running; 422 for attachments that
-    #   cannot be sent. An answer in a clarification conversation goes to
-    #   clarification_answer (no turn runs there).
-    def answer(self, sid: str, text: str, request_id: str, attachments: tuple = (),
-               acknowledged: tuple = ()) -> tuple[int, dict]:
-        from harness.decide import spec_session
-
-        try:
-            if spec_session.load(self.tickets_root, sid).clarification:
-                # A clarification of Request changes on a loop run, which went with the run
-                # page: kept to read.
-                return 409, {"error": "This clarification belongs to a run that is no longer "
-                                      "shown here; it is kept to read."}
-        except spec_session.SessionError as exc:
-            return 404, {"error": str(exc)}
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            if spec_session.turn_for_request(session, request_id) is not None:
-                return 200, {**self.session_view(session), "duplicate": True}
-            if not session.open:
-                return 409, {"error": "This conversation has finished, so a message here "
-                                      "would not be read.",
-                             "recovery": "Start a new conversation with it.",
-                             "kind": "finished", "session": self.session_view(session)}
-            if not text:
-                return 400, {"error": "The message is empty.", "kind": "input"}
-            view = self.session_view(session)
-            if view["in_flight"]:
-                return 409, {"error": "Haskap is still working on the last message.",
-                             "recovery": "Your text is kept in the box; send it when the "
-                                         "agent has answered.", "kind": "busy",
-                             "session": view}
-            if not session.mode:
-                # A conversation with no recorded mode runs in the UI's mode,
-                # which is recorded on it with this message.
-                session.mode = self.conversation_mode("")
-            from harness.agents import spec as spec_mod
-
-            recs, refused = self._sendable(
-                attachments, acknowledged,
-                designer=spec_mod.planner_chain(session) if session.designer else None)
-            if refused:
-                return refused[0], {**refused[1], "session": view}
-            spec_session.append(session, "human", text, request_id=request_id,
-                                attachments=tuple(r["id"] for r in recs))
-            spec_session.begin_operation(session, op_id=_op_id(), request_id=request_id,
-                                         kind="reply")
-            spec_session.save(session, self.tickets_root)
-            self._bind(recs, session)
-            self._start_turn(sid)
-            return 202, self.session_view(session)
-
-    # Handles "Change task": the person corrects the task the Task Planner proposed. The same
-    # conversation opens again with everything kept; the proposed task becomes a kept,
-    # linked version (its sha256 and text recorded); the correction is the next message and
-    # the planner's next turn revises the task. An approval to spend is of one version of the
-    # task and never starts another (start_run) unless it carries over to the revised plan
-    #   (harness.ui.plan_view.carry_over). Adjust plan is this same change: plan is the plan as
-    #   the person has it now (plan_view.clean_plan keeps only its known fields), kept as the
-    #   conversation's plan_state and said to the planner as its CURRENT PLAN.
-    # Returns: (202, view); 400 for an empty correction; 404 unknown session; 409 with no
-    #   proposed task, a turn in flight, a live run of this task started here, or an
-    #   unreadable task file; 422 for attachments that cannot be sent.
-    def change_task(self, sid: str, text: str, request_id: str, attachments: tuple = (),
-                    acknowledged: tuple = (), plan: dict | None = None) -> tuple[int, dict]:
-        from harness.decide import spec_session
-        from harness.decide.requirement_changes import ticket_sha256
-        from harness.ui import plan_view
-
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            if spec_session.turn_for_request(session, request_id) is not None:
-                return 200, {**self.session_view(session), "duplicate": True}
-            view = self.session_view(session)
-            if session.status != "ready" or not session.ticket_path:
-                return 409, {"error": "There is no proposed task to change in this conversation.",
-                             "recovery": "Answer the Task Planner in the conversation instead.",
-                             "kind": "not_ready", "session": view}
-            if not text:
-                return 400, {"error": "Say what should change in the task.", "kind": "input"}
-            if view["in_flight"]:
-                return 409, {"error": "Haskap is still working on the last message.",
-                             "kind": "busy", "session": view}
-            live = [r for r, child in list(self.started.items())
-                    if child.process.poll() is None and self._run_session(r) == sid]
-            if live:
-                return 409, {"error": "A run of this task is working, so the task cannot change "
-                                      "under it.",
-                             "recovery": "Stop the run first, or start a new conversation.",
-                             "kind": "run_active", "session": view}
-            recs, refused = self._sendable(attachments, acknowledged)
-            if refused:
-                return refused[0], {**refused[1], "session": view}
-            try:
-                raw = Path(session.ticket_path).read_bytes()
-            except OSError as exc:
-                return 409, {"error": f"The proposed task could not be read: {exc}",
-                             "kind": "unreadable", "session": view}
-            if not session.mode:
-                session.mode = self.conversation_mode("")
-            spec_session.reopen_for_change(session, sha256=ticket_sha256(raw),
-                                           ticket_text=raw.decode("utf-8", "replace"),
-                                           request_id=request_id,
-                                           plan=plan_view.clean_plan(plan, text))
-            spec_session.append(session, "human", text, request_id=request_id,
-                                attachments=tuple(r["id"] for r in recs))
-            spec_session.begin_operation(session, op_id=_op_id(), request_id=request_id,
-                                         kind="reply")
-            spec_session.save(session, self.tickets_root)
-            self._bind(recs, session)
-            self._start_turn(sid)
-            return 202, self.session_view(session)
-
 
     # Returns the conversation a run belongs to (its spec_session_linked record within the
     # first 50 audit lines), or "".
@@ -2422,9 +1972,9 @@ class UIState:
 
     # Says how a conversation's task will be verified: the effective test command (the
     # conversation's override, else the one detected in the repository), where it came
-    # from, what it covers, and whether it can run here ("unsupported", "missing_runtime",
-    # "no_tests_yet" or "ready"). Nothing from the repository is run except the runner probe
-    # of "harness check-target", which runs inside the sandbox (_probe_runner).
+    # from, what it covers, and whether it can run here ("not_needed", "unsupported",
+    # "no_tests_yet" or "ready"). Nothing from the repository is run. (The sandboxed runner
+    # probe, `harness check-target`, went with the loop CLI, M13 S5.)
     def verification(self, session) -> dict:
         import shlex
 
@@ -2456,10 +2006,6 @@ class UIState:
         if paths:
             out["scope"] = ", ".join(paths)
         tests = facts(repo, command)["test_files"]
-        problems = self._probe_runner(repo, command) if repo.is_dir() else []
-        if problems:
-            return {**out, "status": "missing_runtime", "detail": problems[0].detail,
-                    "fix": problems[0].fix}
         if not tests:
             return {**out, "status": "no_tests_yet",
                     "detail": "No tests exist yet. The tests the task creates must run "
@@ -2591,38 +2137,6 @@ class UIState:
             spec_session.save(session, self.tickets_root)
             return 200, self.session_view(session)
 
-    # Takes the agent's turn again after one failed: a new paid turn, so only on a request
-    # that says so and never twice for one request_id.
-    # Returns: (202, view); (200, ... "duplicate") for a resent request; 404 unknown session;
-    #   409 when finished, busy, or the agent has answered.
-    def retry_turn(self, sid: str, request_id: str) -> tuple[int, dict]:
-        from harness.decide import spec_session
-
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            op = session.operation or {}
-            if request_id and op.get("request_id") == request_id:
-                return 200, {**self.session_view(session), "duplicate": True}
-            if not session.open:
-                return 409, {"error": "This conversation has finished.", "kind": "finished",
-                             "session": self.session_view(session)}
-            view = self.session_view(session)
-            if view["in_flight"]:
-                return 409, {"error": "Haskap is already working on it.",
-                             "kind": "busy", "session": view}
-            if not session.needs_agent:
-                return 409, {"error": "Nothing to retry: the agent has answered.",
-                             "kind": "nothing_to_retry", "session": view}
-            if not session.mode:
-                session.mode = self.conversation_mode("")
-            spec_session.begin_operation(session, op_id=_op_id(), request_id=request_id,
-                                         kind="retry")
-            spec_session.save(session, self.tickets_root)
-            self._start_turn(sid)
-            return 202, self.session_view(session)
 
     # Returns: (target, "") when the person's latest message may be edited now, target being
     #   {"message_id", "revision"}; else (None, a reason id of _EDIT_REFUSALS). Editable: the
@@ -2669,400 +2183,11 @@ class UIState:
                   and self._run_session(r) == session.session_id]
         return found
 
-    # Handles "Edit" on the person's latest message (POST /api/session/<sid>/edit): the edited
-    #   text replaces it as its next revision (spec_session.record_edit: the earlier version
-    #   and the turns after it are kept in the session's edits, out of the transcript; a task
-    #   proposed from it is withdrawn) and one new Task Planner turn answers it, through the
-    #   same dispatch, routing, allowance and request accounting as answer(). A turn in
-    #   flight is ended first (_start_turn superseding): its late answer never lands (its
-    #   child answers only its own turn, cmd_spec_turn, and the supervisor promotes only the
-    #   current turn's transcript, record_scope.View.promote). Under _conv_lock, as Retry is,
-    #   so one of two at once wins and the other is refused.
-    # Inputs: body {"message_id", "revision" (as the page shows them), "turn" (the turn id the
-    #   page shows, "" for none), "text", "attachments" (ids kept from the message, and new
-    #   ones), "acknowledge_partial"}; request_id names the edit.
-    # Returns: (202, view with "edited"); (200, view with "duplicate") for a resent request;
-    #   400 empty or unchanged text; 404 unknown session; 409 "not_editable" with "why", or
-    #   "conflict" (another revision, message or turn is current now) with "current" (the
-    #   message as it is now); 422 attachments that cannot be sent.
-    # Side effects: Saves the conversation; binds new attachments; ends the superseded turn's
-    #   process; an automatic conversation title follows an edited opening message.
-    def edit_message(self, sid: str, body: dict, request_id: str) -> tuple[int, dict]:
-        from harness.decide import spec_session
-        from harness.decide.requirement_changes import ticket_sha256
-
-        text = str(body.get("text") or "").strip()
-        attached = _attached(body)
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            if spec_session.edit_for_request(session, request_id) is not None \
-                    or spec_session.turn_for_request(session, request_id) is not None:
-                return 200, {**self.session_view(session), "duplicate": True}
-            view = self.session_view(session)
-            i, latest = spec_session.latest_human(session)
-            current = None if latest is None else {
-                "message_id": spec_session.message_id(latest, i), "revision": latest.rev,
-                "text": latest.text, "attachments": list(latest.attachments)}
-            target, why = view["edit"], view["edit_blocked"]
-            if target is not None and str(body.get("message_id") or "") != target["message_id"]:
-                target, why = None, "not_latest"
-            if target is None:
-                error, recovery = _EDIT_REFUSALS.get(why, ("This message cannot be edited.", ""))
-                return 409, {"error": error, "recovery": recovery, "kind": "not_editable",
-                             "why": why, "current": current, "session": view}
-            seen_turn = str(body.get("turn") or "")
-            now_turn = str((session.operation or {}).get("id") or "")
-            if str(body.get("revision") or "") != str(target["revision"]) \
-                    or ("turn" in body and seen_turn != now_turn):
-                return 409, {"error": "This message changed after you opened it, so your edit "
-                                      "was not saved.",
-                             "recovery": "Your text is kept. Read the current message, then "
-                                         "edit it again.",
-                             "kind": "conflict", "current": current, "session": view}
-            if not text:
-                return 400, {"error": "The message is empty.", "kind": "input"}
-            kept = [a for a in attached["attachments"] if a in latest.attachments]
-            added = [a for a in attached["attachments"] if a not in latest.attachments]
-            if text == latest.text and kept == list(latest.attachments) and not added:
-                return 400, {"error": "The message is the same as before.", "kind": "unchanged",
-                             "recovery": "Change it, or press Cancel."}
-            from harness.agents import spec as spec_mod
-
-            recs, refused = self._sendable(
-                tuple(added), attached["acknowledged"],
-                designer=spec_mod.planner_chain(session) if session.designer else None)
-            if refused:
-                return refused[0], {**refused[1], "session": view}
-            sha = ""
-            if session.ticket_path:
-                try:
-                    sha = ticket_sha256(Path(session.ticket_path).read_bytes())
-                except OSError:
-                    sha = ""
-            new_op = _op_id()
-            in_flight = bool(view["in_flight"])
-            old_op = dict(view["turn"] or session.operation or {})
-            if old_op:
-                old_op["superseded_by"] = new_op
-                if in_flight:
-                    old_op.update(state="interrupted", failure="superseded",
-                                  ended=spec_session._now(),
-                                  error="Replaced by your edited message before it answered.")
-            old_objective = session.objective
-            spec_session.record_edit(session, text=text, request_id=request_id,
-                                     attachments=tuple(kept + [r["id"] for r in recs]),
-                                     operation=old_op or None, task_sha256=sha)
-            if not session.mode:
-                session.mode = self.conversation_mode("")
-            spec_session.begin_operation(session, op_id=new_op, request_id=request_id,
-                                         kind="edit")
-            spec_session.save(session, self.tickets_root)
-            self._bind(recs, session)
-            if session.objective != old_objective:
-                self._retitle_after_edit(sid, old_objective)
-            with self._lock:
-                old_thread = self._turns.get(sid)
-                # A Stop of the superseded turn is that turn's, not the edit's: only a Stop
-                # pressed from now on stops the edit's turn.
-                self._turn_stops.discard(sid)
-            if in_flight or (old_thread is not None and old_thread.is_alive()):
-                self._start_turn(sid, superseding=True, after=old_thread)
-            else:
-                self._start_turn(sid)
-            return 202, {**self.session_view(session),
-                         "edited": {"message_id": session.turns[-1].mid,
-                                    "revision": session.turns[-1].rev}}
-
-    # Lets an automatic title follow an edited opening message: a title the person gave is
-    #   kept; a stored automatic one made from the earlier text is cleared, so the title is
-    #   made from the conversation again (harness.ui.conversation_list).
-    def _retitle_after_edit(self, sid: str, old_objective: str) -> None:
-        import contextlib
-
-        from harness.decide import conversations
-
-        # A title only: the edit itself is saved whatever happens here. Compared and cleared
-        # in one change of the store, so a rename made meanwhile is kept.
-        with contextlib.suppress(Exception):
-            conversations.clear_automatic_title(self.tickets_root, sid, old_objective)
-
-    # Handles POST /api/session/<sid>/planning-requests for a conversation paused at its
-    # request allowance: {"approve": true, "request_id"} is the person's "Approve the larger
-    # budget" (planning_requests.approve_more, recorded as theirs) and retries the saved
-    # message; {"keep": true} keeps it stopped (nothing is sent). A resent request does it once.
-    # Returns: retry_turn's answer, (200, view) for keep or a duplicate, 404, 409 when not
-    #   paused there, 422 for neither choice.
-    def planning_budget(self, sid: str, body: dict) -> tuple[int, dict]:
-        from harness.decide import spec_session
-        from harness.subscription import planning_requests
-
-        rid = str(body.get("request_id") or "")
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            op = session.operation or {}
-            if rid and op.get("request_id") == rid:
-                return 200, {**self.session_view(session), "duplicate": True}
-            if op.get("failure") != "planning_requests" or op.get("state") != "failed":
-                return 409, {"error": "This conversation is not paused at its planning "
-                                      "requests; nothing was changed.",
-                             "kind": "not_paused", "session": self.session_view(session)}
-            if body.get("keep") is True:
-                session.operation = {**op, "kept_stopped": True}
-                spec_session.save(session, self.tickets_root)
-                return 200, self.session_view(session)
-            if body.get("approve") is not True:
-                return 422, {"error": "say approve or keep", "kind": "input"}
-            planning_requests.approve_more(self.tickets_root, sid, request_id=rid)
-        return self.retry_turn(sid, rid)
-
-    # Handles POST /api/session/<sid>/paid-backups: {"approve": true} is the person's explicit
-    # "Allow" for this conversation's paid Task Planner backups up to its limit
-    # (spec.approve_paid_backups; nothing else lets one take a turn). A turn that stopped for
-    # want of it is retried; a resent request does it once.
-    # Returns: (200, view) or retry_turn's answer; 404 unknown session; 422 without approve.
-    def allow_paid_backups(self, sid: str, body: dict) -> tuple[int, dict]:
-        from harness.agents import spec as spec_mod
-        from harness.decide import spec_session
-
-        if body.get("approve") is not True:
-            return 422, {"error": "say approve", "kind": "input"}
-        rid = str(body.get("request_id") or "")
-        with self._conv_lock:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-            except spec_session.SessionError as exc:
-                return 404, {"error": str(exc)}
-            op = session.operation or {}
-            if rid and op.get("request_id") == rid:
-                return 200, {**self.session_view(session), "duplicate": True}
-            spec_mod.approve_paid_backups(session, self.config)
-            spec_session.save(session, self.tickets_root)
-            waiting = op.get("state") == "failed" and bool(op.get("approval"))
-        if waiting:
-            return self.retry_turn(sid, rid)
-        return 200, self.session_view(session)
-
-    # Runs _take_turn for the session's current operation in a daemon thread, recorded in
-    # _turns by session. superseding: an edit (edit_message) ended the turn that was running,
-    # whose thread here is after (None when none): the new turn's child starts only once that
-    # turn's thread and process have ended, so two turns of one conversation never run at once.
-    def _start_turn(self, sid: str, *, superseding: bool = False,
-                    after: threading.Thread | None = None) -> None:
-        from harness.decide import spec_session
-
-        op_id = (spec_session.load(self.tickets_root, sid).operation or {}).get("id", "")
-
-        # Waits out the superseded turn, then takes this one. A superseded turn that does not
-        # end in time fails this one (nothing is sent) rather than run beside it; Stop pressed
-        # while it waited stops it before anything is sent.
-        def run() -> None:
-            ended = self._superseded_ended(sid, after) if superseding else True
-            with self._lock:
-                stopped = sid in self._turn_stops
-                if stopped or not ended:
-                    self._turn_stops.discard(sid)
-            if stopped or not ended:
-                try:
-                    with self._conv_lock:
-                        s = spec_session.load(self.tickets_root, sid)
-                        if (s.operation or {}).get("id") == op_id:
-                            if stopped:
-                                spec_session.end_operation(
-                                    s, "interrupted", failure="stopped",
-                                    error="You stopped this turn.",
-                                    recovery="Nothing was sent for the edited message. Try "
-                                             "again starts a new turn (a new model call).")
-                            else:
-                                spec_session.end_operation(
-                                    s, "failed", failure="failed",
-                                    error="The earlier answer did not stop in time, so your "
-                                          "edited message was not sent.",
-                                    recovery="Try again. Nothing was sent for the edited message.")
-                            spec_session.save(s, self.tickets_root)
-                finally:
-                    with self._lock:
-                        if self._turns.get(sid) is threading.current_thread():
-                            self._turns.pop(sid, None)
-                return
-            self._take_turn(sid, op_id)
-
-        t = threading.Thread(target=run if superseding else self._take_turn,
-                             args=() if superseding else (sid, op_id),
-                             name=f"spec-{sid}", daemon=True)
-        with self._lock:
-            self._turns[sid] = t
-        t.start()
-
-    # Takes a Designer conversation's turn (harness.workflow.designer): hands it the catalogue,
-    # runs the sandboxed turn for one answer, and judges a proposal with Haskap's check
-    # (designer.check) before anything of it is shown. A proposal the check sends back is
-    # answered again in the same turn, at most designer.MAX_ATTEMPTS answers in all, while
-    # the conversation's requests last, nobody pressed Stop and no edit superseded the turn.
-    # Returns: (exit code, stderr) as run_spec_turn's; (5, designer.check_limit_line()) when
-    #   every proposal was sent back.
-    def _designer_turns(self, sid: str, op_id: str) -> tuple[int, str]:
-        from harness.decide import spec_session
-        from harness.subscription import planning_requests
-        from harness.workflow import designer
-
-        for _ in range(designer.MAX_ATTEMPTS):
-            with self._conv_lock:
-                s = spec_session.load(self.tickets_root, sid)
-                if op_id and (s.operation or {}).get("id") != op_id:
-                    return 0, ""
-                designer.hand(s)
-                spec_session.save(s, self.tickets_root)
-            self._spawn_local.turn_op = op_id
-            try:
-                code, err = self.run_spec_turn(sid, mode=s.mode or None,
-                                               repo=s.repo_path or None, max_turns=1)
-            finally:
-                self._spawn_local.turn_op = ""
-            if code != 0:
-                return code, err
-            with self._conv_lock:
-                s = spec_session.load(self.tickets_root, sid)
-                if op_id and (s.operation or {}).get("id") != op_id:
-                    return 0, ""
-                outcome = designer.check(s, config=self._workflow_config(),
-                                         config_path=self.config_path)
-                spec_session.save(s, self.tickets_root)
-            if outcome != "returned":
-                return 0, ""
-            with self._lock:
-                if sid in self._turn_stops:
-                    return 1, "stopped before Designer was asked again"
-            if planning_requests.usage(self.tickets_root, sid)["left"] <= 0:
-                return 4, planning_requests.pause_marker(self.tickets_root, sid)
-        return 5, designer.check_limit_line()
 
     # How long an edit's turn waits for the turn it superseded to end: its stop's grace
     # and the time its thread takes to see it was superseded.
     SUPERSEDED_WAIT = TURN_STOP_GRACE + 30.0
 
-    # Ends the superseded turn the way Stop does (SIGTERM, then whatever still runs after
-    # TURN_STOP_GRACE is killed; a turn another window started, by its verified identity) and
-    # waits until its thread has ended and no process of the conversation's turn is alive. A
-    # process it starts meanwhile is ended too (and refuses to answer anyway, cmd_spec_turn).
-    # It is not recorded as the owner's Stop: the edit's record says what happened to it.
-    # Returns: True when it ended within SUPERSEDED_WAIT.
-    def _superseded_ended(self, sid: str, thread: threading.Thread | None) -> bool:
-        import time
-
-        key = f"turn-{sid}"
-        deadline = time.monotonic() + self.SUPERSEDED_WAIT
-        ended: set[int] = set()
-        other_window = True
-        while time.monotonic() < deadline:
-            with self._lock:
-                proc = self._turn_procs.get(sid)
-            if proc is not None and proc.poll() is None and id(proc) not in ended:
-                ended.add(id(proc))
-                threading.Thread(target=_end_process_tree, args=(proc, self.TURN_STOP_GRACE),
-                                 name=f"stop-{sid}", daemon=True).start()
-            alive = thread is not None and thread.is_alive()
-            ident = self.live_identity(key)
-            if ident is not None and proc is None and not alive and other_window:
-                other_window = False
-                if self.control.take(key):
-                    self._begin_stop(key, ident, {"requested_at": time.time(),
-                                                  "grace": self.TURN_STOP_GRACE})
-            if not alive and ident is None:
-                return True
-            if thread is not None and alive:
-                thread.join(0.1)
-            else:
-                time.sleep(0.1)
-        return False
-
-    # Runs the turn's child, then records how the turn ended (completed, interrupted by the
-    # owner's Stop, or failed with its classification), after the child exits and before
-    # this thread says it is done, so a reader never sees neither. No child starts when none
-    # of a plan chain's models can answer (planner_blocker) or the conversation's model
-    # requests are used up. A failure is recorded only on the operation it belongs to. Before
-    # the child starts, the conversation is placed in its project (_place_for_turn).
-    # Side effects: Saves the conversation; an authentication failure is recorded against
-    #   the provider's key (provider_keys.record_rejection); wakes the project context index.
-    def _take_turn(self, sid: str, op_id: str = "") -> None:
-        from harness.decide import spec_session
-
-        try:
-            try:
-                session = spec_session.load(self.tickets_root, sid)
-                if op_id and (session.operation or {}).get("id") != op_id:
-                    return        # superseded before it started (edit_message): nothing sent
-                # A conversation whose models include a plan is not started
-                # while none of its models can answer (every one at a limit,
-                # signed out or disconnected): said at once with when it
-                # resets, instead of a request that is certain to be refused.
-                blocked = self.planner_blocker(session)
-                from harness.subscription import planning_requests
-
-                if blocked is not None:
-                    from harness.agents.spec import PlannerStop
-
-                    code, err = 4, PlannerStop.MARKER + json.dumps(blocked, sort_keys=True)
-                elif planning_requests.usage(self.tickets_root, sid)["left"] <= 0:
-                    # The conversation's model requests are used: nothing is
-                    # started; the page offers the larger budget.
-                    code, err = 4, planning_requests.pause_marker(self.tickets_root, sid)
-                elif session.designer:
-                    code, err = self._designer_turns(sid, op_id)
-                else:
-                    self._place_for_turn(session)
-                    self._hand_workflows(sid)
-                    self._spawn_local.turn_op = op_id
-                    try:
-                        code, err = self.run_spec_turn(sid, mode=session.mode or None,
-                                                       repo=session.repo_path or None)
-                    finally:
-                        self._spawn_local.turn_op = ""
-            except Exception as exc:  # noqa: BLE001 - recorded as the turn's failure
-                code, err = 1, f"{type(exc).__name__}: {exc}"
-            with self._conv_lock:
-                try:
-                    session = spec_session.load(self.tickets_root, sid)
-                except spec_session.SessionError:
-                    return
-                if op_id and (session.operation or {}).get("id") != op_id:
-                    return        # a later turn is the current one; this one ended long ago
-                with self._lock:
-                    stopped = sid in self._turn_stops
-                    self._turn_stops.discard(sid)
-                if code == 0:
-                    spec_session.end_operation(session, "completed")
-                elif stopped:
-                    # The owner's Stop: on the record as theirs, not as a fault.
-                    spec_session.end_operation(
-                        session, "interrupted", failure="stopped",
-                        error="You stopped this turn.",
-                        recovery="What the agent saved before is kept, and nothing more was "
-                                 "sent. Try again starts a new turn (a new model call).")
-                else:
-                    f = classify_turn_failure(code, err, session,
-                                              self.allowance_for(session.mode))
-                    spec_session.end_operation(session, "failed", **f)
-                    if f["failure"] == "auth" and f["provider"]:
-                        # The Providers page shows it against the key that
-                        # was in place when this turn started, and only that.
-                        from harness.runtime import provider_keys
-
-                        provider_keys.record_rejection(
-                            f["provider"], "during a conversation turn",
-                            started_at=_epoch((session.operation or {}).get("started", "")))
-                spec_session.save(session, self.tickets_root)
-        finally:
-            with self._lock:
-                if self._turns.get(sid) is threading.current_thread():
-                    self._turns.pop(sid, None)
-            # What the turn added is indexed for the project's other conversations.
-            self.wake_context()
 
     # ---- Revisions after Request changes (harness.record.revision) -----------
     #
@@ -3970,31 +3095,6 @@ class UIState:
                 "problems": [{"check": p.check, "detail": p.detail, "fix": p.fix}
                              for p in problems]}
 
-    # Runs "harness check-target", which probes the test runner inside the sandbox, as a
-    # child of this process (at most 120 seconds).
-    # Returns: its problems, or one test_command_runs problem when the check itself fails.
-    def _probe_runner(self, repo: Path, command: str) -> list:
-        from harness.decide.repo_target import Problem
-
-        argv = self.cli_argv("--repo", str(repo), "--test-command", command, "check-target",
-                             "--snapshot-root", str(self.config.resolved_snapshot_root),
-                             "--archive-root", str(self.archive_root), mode="")
-        try:
-            proc = subprocess.run(argv, cwd=str(Path.cwd()), env=subprocess_env(),
-                                  capture_output=True, text=True, check=False, timeout=120)
-            lines = [x for x in proc.stdout.splitlines() if x.startswith("[")]
-            found = json.loads(lines[-1]) if lines else None
-        except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as exc:
-            found, proc = None, None
-            why = f"{type(exc).__name__}: {exc}"
-        if not isinstance(found, list):
-            why = (why if proc is None else
-                   ((proc.stderr or proc.stdout).strip().splitlines() or ["no output"])[-1])
-            return [Problem("test_command_runs",
-                            f"the test runner could not be checked in the sandbox: {why}",
-                            "run `harness sandbox-check` to see why the sandbox fails")]
-        return [Problem(p.get("check", ""), p.get("detail", ""), p.get("fix", ""))
-                for p in found if isinstance(p, dict)]
 
     # Points later runs at a repository after inspect_target's checks (with test_command,
     # which replaces the config's for this target and is checked too); refused with the
@@ -4154,12 +3254,6 @@ def _refusal_words(reason: str) -> str:
     if "may hold credentials" in reason:
         return "may hold credentials"
     return reason.split(".")[0][:120]
-
-
-# Returns a new turn operation id ("turn-<12 hex>").
-def _op_id() -> str:
-    import uuid
-    return f"turn-{uuid.uuid4().hex[:12]}"
 
 
 # Returns the seconds since an ISO time, or infinity when it does not parse.
@@ -5575,16 +4669,6 @@ class Handler(BaseHTTPRequestHandler):
                                              str(body.get("test_command") or ""))
             return self._json(200 if found.get("ok") else 400, found)
 
-        if path == "/api/session":
-            planner = body.get("planner") if isinstance(body.get("planner"), dict) else None
-            # Started from a project: in that project, as the person's own choice, before its
-            # first turn runs (open_conversation).
-            code, opened = self.state.open_conversation(
-                str(body.get("objective") or "").strip(), str(body.get("mode") or "").strip(),
-                _request_id(body), **_attached(body), planner=planner,
-                project_id=str(body.get("project_id") or ""),
-                workflow=str(body.get("workflow") or ""))
-            return self._json(code, opened)
 
         if path.startswith("/api/project/") and path.endswith("/knowledge"):
             # The person's correction, exclusion, outdated mark, removal or restore of one item
@@ -5601,31 +4685,6 @@ class Handler(BaseHTTPRequestHandler):
             if answered is not None:
                 return self._json(*answered)
 
-        if path.startswith("/api/session/") and path.endswith("/turn"):
-            sid = path[len("/api/session/"):-len("/turn")]
-            return self._json(*self.state.answer(
-                sid, str(body.get("text") or "").strip(), _request_id(body), **_attached(body)))
-
-        if path.startswith("/api/session/") and path.endswith("/change-task"):
-            sid = path[len("/api/session/"):-len("/change-task")]
-            return self._json(*self.state.change_task(
-                sid, str(body.get("text") or "").strip(), _request_id(body), **_attached(body),
-                plan=body.get("plan") if isinstance(body.get("plan"), dict) else None))
-
-        if path.startswith("/api/session/") and path.endswith("/planning-requests"):
-            sid = path[len("/api/session/"):-len("/planning-requests")]
-            return self._json(*self.state.planning_budget(
-                sid, {**body, "request_id": _request_id(body)}))
-        if path.startswith("/api/session/") and path.endswith("/retry"):
-            sid = path[len("/api/session/"):-len("/retry")]
-            return self._json(*self.state.retry_turn(sid, _request_id(body)))
-        if path.startswith("/api/session/") and path.endswith("/edit"):
-            sid = path[len("/api/session/"):-len("/edit")]
-            return self._json(*self.state.edit_message(sid, body, _request_id(body)))
-        if path.startswith("/api/session/") and path.endswith("/paid-backups"):
-            sid = path[len("/api/session/"):-len("/paid-backups")]
-            return self._json(*self.state.allow_paid_backups(
-                sid, {**body, "request_id": _request_id(body)}))
 
         if path.startswith("/api/session/") and path.endswith("/stop"):
             sid = path[len("/api/session/"):-len("/stop")]

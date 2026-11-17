@@ -39,14 +39,6 @@ ROOT = Path(__file__).resolve().parents[2]
 CHATGPT = tw.sel("chatgpt", "openai/gpt-5.6-terra")
 
 
-# Resets the process's request limit state before and after every test in this module (autouse).
-@pytest.fixture(autouse=True)
-def _fresh_limit():
-    request_limit.reset()
-    yield
-    request_limit.reset()
-
-
 # Sets the conversation allowance to n model requests, through the environment the supervisor
 # hands a sandboxed turn (request_settings.ENV), and checks the default reads it.
 def _allowance(monkeypatch, n: int) -> None:
@@ -328,97 +320,6 @@ def test_at_the_allowance_the_turn_pauses_before_sending(world, tmp_path, monkey
     assert planning_requests.usage(tickets, s.session_id)["used"] == 6
 
 
-# `cli.cmd_spec_turn` exits 4 at the allowance with the MARKER line last on stderr, which
-# `server.classify_turn_failure` turns into a planning_requests failure offering 10 in all.
-def test_the_spec_turn_says_the_pause_on_its_last_line_and_the_page_offers_more(
-        world, tmp_path, monkeypatch, capsys):
-    import argparse
-
-    from harness import cli
-    from harness.ui import server
-
-    _allowance(monkeypatch, 5)
-    world.requests = 5
-    s, tickets = _conversation(tmp_path)
-    ns = argparse.Namespace(session_id=s.session_id, max_turns=4, tickets_root=str(tickets),
-                            config=str(CONFIG), _config=world.config)
-    assert cli.cmd_spec_turn(ns) == 0
-    _answer(spec_session.load(tickets, s.session_id), tickets)
-    assert cli.cmd_spec_turn(ns) == 4
-    last = capsys.readouterr().err.strip().splitlines()[-1]
-    assert last.startswith(planning_requests.MARKER)
-    f = server.classify_turn_failure(4, last, s, 0.5)
-    assert f["failure"] == "planning_requests"
-    assert "5 of 5 model requests" in f["error"] and "Approve the larger budget" in f["recovery"]
-    assert "10 in all" in f["recovery"]
-
-
-# Builds a UIState that takes spec turns in this process and has no planner blocker.
-# Returns: The state.
-def _state(tmp_path, world, monkeypatch):
-    from harness.ui import server
-    from tests.support.ui_helpers import spec_turns_in_process
-
-    st = server.UIState(config=world.config, config_path=CONFIG, tickets_root=tmp_path / "tickets")
-    spec_turns_in_process(st)
-    monkeypatch.setattr(st, "planner_blocker", lambda session: None)
-    return st
-
-
-# Polls the session's view until no turn is in flight, for up to 60 seconds.
-# Returns: The view.
-# Errors: AssertionError when the turn does not end in time.
-def _wait(st, sid: str) -> dict:
-    import time
-
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        view = st.session_view(spec_session.load(st.tickets_root, sid))
-        if not view["in_flight"]:
-            return view
-        time.sleep(0.05)
-    raise AssertionError("the turn did not end")
-
-
-# On the page, a retry at the allowance starts no turn and shows the pause; "Keep it stopped"
-# sends nothing; approving doubles the limit once (a resend is a duplicate) and retries the message.
-def test_the_page_pauses_without_starting_a_turn_and_approving_doubles_and_retries(
-        world, tmp_path, monkeypatch):
-    _allowance(monkeypatch, 5)
-    world.requests = 5
-    s, tickets = _conversation(tmp_path)
-    st = _state(tmp_path, world, monkeypatch)
-    s = _turn(world, s, tickets, "run-spec-p1")
-    _answer(s, tickets)
-    spawned = []
-    real_run = st.run_spec_turn
-    st.run_spec_turn = lambda sid, **kw: (spawned.append(sid), real_run(sid, **kw))[1]
-    code, view = st.retry_turn(s.session_id, "req-retry-0001")
-    assert code == 202
-    view = _wait(st, s.session_id)
-    assert spawned == [], "no turn was started: the allowance is used"
-    assert view["turn"]["failure"] == "planning_requests"
-    assert view["planning_requests"]["used"] == 5 and view["planning_requests"]["limit"] == 5
-    # "Keep it stopped": nothing is sent, the conversation says so.
-    n = len(world.turns)
-    code, kept = st.planning_budget(s.session_id, {"keep": True, "request_id": "req-keep-0001"})
-    assert code == 200 and kept["turn"]["kept_stopped"] is True and len(world.turns) == n
-    # Approve the larger budget: twice the limit, recorded as the person's,
-    # and the saved message is retried (once, however often it is resent).
-    code, _ = st.planning_budget(s.session_id, {"approve": True, "request_id": "req-more-0001"})
-    assert code == 202
-    view = _wait(st, s.session_id)
-    code, again = st.planning_budget(s.session_id, {"approve": True, "request_id": "req-more-0001"})
-    assert code == 200 and again.get("duplicate")
-    assert spawned == [s.session_id]
-    pr = view["planning_requests"]
-    assert (pr["limit"], pr["used"], pr["approved_larger"]) == (10, 10, True)
-    approvals = [r for r in _lines(tickets, s.session_id)
-                 if r["op"] == "limit" and r.get("approved_larger")]
-    assert len(approvals) == 1 and approvals[0]["by"] == planning_requests.APPROVED_BY
-    assert view["turn"]["state"] == "completed" and view["turns"][-1]["who"] == "spec"
-
-
 # ------------------------------------------------------------------ durable, concurrent, crash-safe
 
 _CHILD = textwrap.dedent("""
@@ -581,38 +482,6 @@ from tests.execution.test_run_frame import (
     frame,  # noqa: F401 - the run's frame, as a fixture
 )
 
-
-# `cmd_run --ticket` driven through the run frame (tests/execution/test_run_frame.py): the run's
-# ledger has its own limit, then the planning line of the conversation that wrote the ticket, and
-# the run's count is its own.
-def test_harness_run_from_the_conversation_s_ticket_records_its_planning(
-        frame, tmp_path, monkeypatch):  # noqa: F811
-    from harness.decide import ticket_doc
-    from tests.execution.test_run_frame import _ticket
-
-    tickets = tmp_path / "t"
-    _allowance(monkeypatch, 50)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="fix total")
-    ticket = tickets / "0001-T-1.md"
-    ticket.parent.mkdir(parents=True, exist_ok=True)
-    ticket.write_text("x")
-    s.status, s.ticket_path = "ready", str(ticket)
-    spec_session.save(s, tickets)
-    planning_requests.begin(s, tickets)
-    g, _ = request_limit.reserve(6)
-    request_limit.settle(g, 6)
-    request_limit.reset()
-    monkeypatch.setattr(ticket_doc, "parse", lambda _t: (_ticket(1), ""))
-    frame.args.ticket = str(ticket)
-    frame.cli.cmd_run(frame.args)
-    run_dir = tmp_path / "runs" / "run-f"
-    ops = [json.loads(x)["op"] for x in (run_dir / request_ledger.FILE).read_text().splitlines()]
-    assert ops[0] == "limit" and ops.count("planning") == 1
-    rec = planning_requests.of_run(run_dir)
-    assert rec["session_id"] == s.session_id and rec["requests"] == 6
-    assert request_ledger.consumed(run_dir)["requests"] == 0, "planning is not the run's"
-
-
 # ------------------------------------------------------------------ the sandbox's view
 
 # A spec turn's sandbox view binds its own conversation's ledger writable and a run's binds it
@@ -689,66 +558,3 @@ def test_check_again_s_helper_turn_is_on_a_durable_request_ledger(tmp_path, monk
 
 # ------------------------------------------------------------------ the sandboxed turn, end to end
 
-# Provides `plan_ui_for(route)`, which starts the real UI on that plan's stand-ins; stops each UI
-# started, after the test.
-@pytest.fixture
-def plan_ui_for(tmp_path, monkeypatch):
-    from tests.support.planner_world import plan_ui_factory
-
-    yield from plan_ui_factory(tmp_path, monkeypatch)
-
-
-# Marks a test slow and toolchain, skipped without a sandbox or Landlock ABI 6.
-# Returns: The marked test.
-def _live(test):
-    from harness.runtime import confine, sandbox
-
-    can, why = sandbox.available()
-    for mark in (pytest.mark.slow, pytest.mark.toolchain,
-                 pytest.mark.skipif(not can, reason=f"no sandbox here: {why}"),
-                 pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")):
-        test = mark(test)
-    return test
-
-
-# Returns: The skip mark for when the pinned Codex runtime is not installed.
-def _codex():
-    from tests.support.plan_standin import needs_codex
-
-    return needs_codex()
-
-
-# The real UI, each turn a sandboxed `harness spec-turn` on the plan's runtime: the conversation's
-# ledger in the tickets folder (outside the sandbox) holds exactly the requests each turn's record
-# says it made, under the person's saved allowance of 37, and the page shows them.
-@_live
-@pytest.mark.parametrize("route", [pytest.param("chatgpt", marks=_codex()), "kimi-code"])
-def test_a_sandboxed_conversation_counts_every_turn_in_its_own_ledger(plan_ui_for, route):
-    from harness.runtime import request_settings
-    from tests.support.planner_world import (
-        ANSWER,
-        api,
-        audit_of,
-        open_conversation,
-        send,
-        settle,
-    )
-
-    ui, _plan = plan_ui_for(route)
-    # The person's setting, saved where the sandboxed turn cannot read it:
-    # handed in by its supervisor.
-    assert request_settings.save({"planning": 37})["ok"]
-    sid = open_conversation(ui)
-    asked = settle(ui, sid)
-    assert asked["turn"]["state"] == "completed", asked["turn"]
-    done = send(ui, sid, ANSWER)
-    assert done["status"] == "ready"
-    made = sum(int(e.get("requests") or 0) for run_id in done["run_ids"]
-               for e in audit_of(ui, run_id) if e["event"] == "plan_call")
-    tickets = ui["state"].tickets_root
-    u = planning_requests.usage(tickets, sid)
-    assert made > 0 and u["used"] == made and u["open"] == 0, (u, made)
-    assert u["limit"] == 37 and _lines(tickets, sid)[0]["limit"] == 37
-    assert {r["op"] for r in _lines(tickets, sid)} >= {"limit", "reserve", "settle"}
-    _, view = api(ui, "GET", f"/api/session/{sid}")
-    assert view["planning_requests"]["used"] == made

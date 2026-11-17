@@ -8,10 +8,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
-import re
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -40,110 +36,20 @@ def test_make_setup_is_setup_sh():
 
 # ------------------------------------------ preflight says what to do
 
-# Runs `harness preflight` in process against a small git repository with the two
-# API keys set or removed, and the credential store emptied.
-# Returns: (captured stdout, exit code).
-def _preflight(monkeypatch, tmp_path, *, keys: bool) -> tuple[str, int]:
-    from harness import cli
-
-    repo = tmp_path / "target"
-    (repo / "tests").mkdir(parents=True)
-    (repo / "tests" / "test_a.py").write_text("def test_a():\n    assert True\n")
-    for args in (["init", "-q", "."], ["config", "user.email", "t@t.t"],
-                 ["config", "user.name", "t"], ["add", "-A"], ["commit", "-qm", "base"]):
-        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
-
-    from harness.runtime import credentials
-    monkeypatch.setattr(credentials, "_SECRETS", {})
-    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
-        if keys:
-            monkeypatch.setenv(name, "not-a-real-key-but-present")
-        else:
-            monkeypatch.delenv(name, raising=False)
-    monkeypatch.chdir(ROOT)
-
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        code = cli.main(["--repo", str(repo), "--test-command",
-                         "python -m pytest -q", "preflight"])
-    return out.getvalue(), code
-
-
-# Wraps cli._print_readiness to capture the readiness checks preflight prints.
-# Returns: a dict filled at print time with "checks" (by name) and "ok".
-def _readiness(monkeypatch) -> dict:
-    from harness import cli
-
-    seen: dict = {}
-    real = cli._print_readiness
-
-    # Records the checks and the result, then prints them with the real printer.
-    def keep(checks, ok, **kw):
-        seen.update(checks={c.name: c for c in checks}, ok=ok)
-        return real(checks, ok, **kw)
-
-    monkeypatch.setattr(cli, "_print_readiness", keep)
-    return seen
-
-
-# Checks that without keys preflight exits 1 and ends with a READINESS block that
-# names each missing key with an action and comes before PREFLIGHT FAILED.
-def test_preflight_ends_with_a_readiness_block_that_names_every_gap(
-        monkeypatch, tmp_path):
-    seen = _readiness(monkeypatch)
-    text, code = _preflight(monkeypatch, tmp_path, keys=False)
-    assert code == 1
-    block = text[text.index("READINESS"):]
-    checks = seen["checks"]
-    assert seen["ok"] is False
-    assert checks["ANTHROPIC_API_KEY"].status == checks["OPENAI_API_KEY"].status == "missing"
-    assert checks["ANTHROPIC_API_KEY"].action and checks["OPENAI_API_KEY"].action
-    assert "ANTHROPIC_API_KEY" in block and "OPENAI_API_KEY" in block
-    assert "->" in block, "a missing item carries no action"
-    assert re.search(r"NOT READY: \d+ thing", block)
-    assert block.index("READINESS") < block.index("PREFLIGHT FAILED"), (
-        "the readiness block is not the last thing on screen")
-
-
-# Checks that with keys preflight exits 0, names ./setup.sh as the next step and
-# does not claim the providers answer (that check is not billed).
-def test_preflight_says_ready_and_what_to_run_next(monkeypatch, tmp_path):
-    seen = _readiness(monkeypatch)
-    text, code = _preflight(monkeypatch, tmp_path, keys=True)
-    assert code == 0, text[-800:]
-    block = text[text.index("READINESS"):]
-    checks = seen["checks"]
-    assert seen["ok"] is True
-    assert checks["ANTHROPIC_API_KEY"].status == checks["target repository"].status == "ok"
-    assert "./setup.sh" in block, "the next step is the UI, where a first task is described"
-    # Keys present is not keys working; said, with the check that is not billed.
-    assert checks["providers answer"].status != "ok" and "not billed" in block
-
-
-# Checks that preflight without a repository warns, with an action naming REPO=,
-# because no repository does not mean the current directory.
-def test_preflight_warns_that_no_repo_means_a_new_project(monkeypatch, tmp_path):
-    from harness import cli
-
-    seen = _readiness(monkeypatch)
-    monkeypatch.chdir(ROOT)
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        cli.main(["preflight"])
-    target = seen["checks"]["target repository"]
-    assert target.status == "warn" and "REPO=" in target.action, target
-
 
 # ------------------------------------------------------- the first screen
 
-# Checks that the README names setup, the demo, the UI and preflight commands and
-# that every relative link it has exists.
+# Checks that the README names setup, the demo, the UI and the sandbox check commands (the
+# loop's `make preflight` and `make demo` went with it, M13 S5) and that every relative link
+# it has exists.
 def test_the_readme_names_the_supported_commands_and_its_links_resolve():
     import re
 
     readme = (ROOT / "README.md").read_text()
-    for cmd in ("./setup.sh", "make demo", "make ui", "make preflight"):
+    for cmd in ("./setup.sh", "make demo-empty", "make ui", "make sandbox-check"):
         assert cmd in readme, cmd
+    for gone in ("make preflight", "make run", "make spec", "make metrics", "make weekly"):
+        assert gone not in readme, gone
     links = re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", readme)
     assert "docs/providers.md" in links and "docs/access.md" in links
     for rel in links:

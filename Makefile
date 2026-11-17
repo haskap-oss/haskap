@@ -2,10 +2,9 @@
 #
 #     ./setup.sh       install, start Haskap and open its setup in the browser
 #
-# The targets below are for running from the command line, inspecting and
-# testing. `make run` runs the saved agent profiles; an agent with no saved
-# profile uses its model in config/agents.yaml, which needs Anthropic and OpenAI
-# keys, saved in Settings > Model providers or exported in the shell.
+# The targets below are for running the UI from the command line, inspecting and
+# testing. (The loop engine's run, spec, preflight, metrics, weekly, audit, prune and demo
+# targets went with it, M13 S5; a catalog workflow runs through `harness host`.)
 #
 # No target here publishes, pushes, or registers anything anywhere.
 
@@ -13,8 +12,7 @@ PY_VERSION := 3.12
 VENV       := .venv
 PYTHON     := $(VENV)/bin/python
 CONFIG     ?= config/pipeline.yaml
-# Point a run at any checkout without editing a committed config:
-#   make run TICKET=... REPO=/path/to/repo APPROVE=1
+# Point a command at any checkout without editing a committed config: REPO=/path/to/repo.
 REPO_FLAG  := $(if $(REPO),--repo "$(REPO)",)
 # TEST=... names the target's suite; SELF=1 allows the harness itself, which is
 # refused by default so that working on it is a decision, not a forgotten flag.
@@ -24,18 +22,8 @@ SELF_FLAG  := $(if $(SELF),--self,)
 MODE_FLAG  := $(if $(MODE),--mode "$(MODE)",)
 HARNESS    := $(PYTHON) -m harness.cli --config $(CONFIG) $(REPO_FLAG) $(TEST_FLAG) $(SELF_FLAG) $(MODE_FLAG)
 
-# Human approval is a deliberate act, so it is opt-in on the command line and
-# never a default. `make run ... APPROVE=1` records it; without it the gate
-# refuses on `human_approval` and the run escalates, which is correct.
-APPROVE_FLAG := $(if $(APPROVE),--human-approved,)
-
-# Approval to spend on paid API routes is also deliberate: `make run ... API_LIMIT=10`
-# gives the run its API spending limit in USD (`harness run --api-spending-limit`, at
-# most budget.run_usd). Without it a team with a paid API route is not started.
-API_LIMIT_FLAG := $(if $(API_LIMIT),--api-spending-limit $(API_LIMIT),)
-
 .DEFAULT_GOAL := help
-.PHONY: help setup lock test test-fast test-release test-serial test-prune test-group test-seed test-prelive lint preflight sandbox-check spec run ui demo demo-empty dev audit metrics weekly prune clean test-browser
+.PHONY: help setup lock test test-fast test-release test-serial test-prune test-group test-seed test-prelive lint sandbox-check ui demo-empty dev clean test-browser
 
 help:
 	@echo "Install and set up (safe to repeat):"
@@ -45,31 +33,18 @@ help:
 	@echo "  make setup                     install only: ./setup.sh --no-start"
 	@echo ""
 	@echo "Run:"
-	@echo "  make run OBJECTIVE=\"...\"        plan a ticket from an objective and build it"
-	@echo "  make run TICKET=tickets/x.md    build a ticket the spec agent already wrote"
-	@echo "    add APPROVE=1 to record human approval (the gate refuses without it)"
-	@echo ""
-	@echo "  make spec OBJECTIVE=\"...\"       talk to the spec agent; it writes a ticket"
 	@echo "  make ui                        the UI in this terminal (./setup.sh runs it in the background)"
 	@echo "    add PORT=8770 for another port"
-	@echo "  make demo                      the free demo: scripted agents, runs in every state; no keys"
-	@echo "  make demo-empty                the same, starting with nothing"
+	@echo "  make demo-empty                the UI on scripted agents, starting with nothing; no keys"
 	@echo "  make dev                       the UI on isolated development state; no real keys or email"
 	@echo ""
 	@echo "Inspect:"
-	@echo "  make preflight                 validate wiring and keys. No model calls."
 	@echo "  make sandbox-check             what an agent inside the sandbox can reach"
 	@echo "    add REPO=/path/to/repo to point any command at another checkout"
 	@echo "    add TEST=\"npm test\" if its suite is not run with pytest"
 	@echo "    add SELF=1 to work on this harness itself (refused otherwise)"
 	@echo "    add MODE=trial for the small trial budget (config/modes/trial.yaml)"
 	@echo "    with no REPO= a new project is created under haskap-data/projects"
-	@echo "  make audit RUN=run-abc         one run's decision trail"
-	@echo "  make metrics RUN=run-abc       aggregates for one run"
-	@echo "  make weekly                    sample runs, aggregate, verify trace chains"
-	@echo "  make prune ARGS=\"--keep-newest 200\"   propose old runs for deletion"
-	@echo "  make prune ARGS=--copies       working copies no run is using"
-	@echo "  make prune ARGS=--worktrees    builder worktrees a killed run left"
 	@echo ""
 	@echo "Test (in parallel: half the cores, at most 12 workers; N=... to change):"
 	@echo "  make test-fast                 lint and every test but the browser, toolchain and whole-run ones; under a minute"
@@ -104,27 +79,11 @@ lock:
 
 # --- running ---------------------------------------------------------------
 
-run:
-	@test -n "$(OBJECTIVE)$(TICKET)" || \
-		(echo 'usage: make run OBJECTIVE="..."  or  make run TICKET=tickets/0001-T-1.md'; \
-		 echo '       add APPROVE=1 to record human approval'; \
-		 echo '       add API_LIMIT=USD to approve paid API use up to USD'; exit 1)
-	$(HARNESS) run $(if $(TICKET),--ticket "$(TICKET)",) "$(OBJECTIVE)" $(APPROVE_FLAG) $(API_LIMIT_FLAG)
-
-spec:
-	@test -n "$(OBJECTIVE)" || (echo 'usage: make spec OBJECTIVE="what you want"'; exit 1)
-	$(HARNESS) spec "$(OBJECTIVE)"
-
 ui:
 	$(HARNESS) ui --open $(if $(PORT),--port $(PORT),)
 
-# The real UI on scripted agents and a local stand-in for GitHub: no keys, no
-# cost. `demo` prepares runs in every state first (a few minutes);
-# `demo-empty` starts with nothing.
-DEMO_PORT ?= 8790
-demo:
-	$(PYTHON) scripts/demo_walkthrough.py --port $(DEMO_PORT)
-
+# The real UI on scripted agents and a local stand-in for GitHub, starting with nothing: no
+# keys, no cost.
 demo-empty:
 	$(PYTHON) scripts/demo_ui.py
 
@@ -136,23 +95,9 @@ dev:
 
 # --- inspecting ------------------------------------------------------------
 
-preflight:
-	$(HARNESS) preflight
-
 # Runs inside the sandbox and lists what an agent there can and cannot reach.
 sandbox-check:
 	$(HARNESS) sandbox-check
-
-audit:
-	@test -n "$(RUN)" || (echo "usage: make audit RUN=run-abc123"; exit 1)
-	$(HARNESS) audit "$(RUN)"
-
-metrics:
-	@test -n "$(RUN)" || (echo "usage: make metrics RUN=run-abc123"; exit 1)
-	$(HARNESS) metrics "$(RUN)"
-
-weekly:
-	$(HARNESS) weekly --sample $(or $(SAMPLE),20)
 
 # The suite runs in parallel (scripts/run_tests.py): N worker processes share
 # the test files, longest first. Tests marked browser or toolchain skip where
@@ -220,5 +165,3 @@ lint:
 clean:
 	rm -rf .pytest_cache .ruff_cache **/__pycache__ *.egg-info
 
-prune:
-	$(HARNESS) prune $(ARGS)

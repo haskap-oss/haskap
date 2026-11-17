@@ -1,36 +1,20 @@
 # tests/security/test_record_isolation_runs.py
-# Purpose: Checks that another conversation's records never reach a provider
-#   from a real run, a resumed run or a start-again (harness.runtime.record_scope).
+# Purpose: Checks that the history browser, outside every sandbox and behind the owner
+#   session, still lists and opens another conversation, with no record scope set in its own
+#   process (harness.runtime.record_scope).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The real sandboxed `harness run` / `harness resume` / start-again
-# (`run --rebase-from`, started by the UI's newer-base action) on the scripted
-# models, whose replies go through Haskap's real egress proxy to a provider
-# stand-in in the run's own process (tests/support/workcopy_world.py,
-# tests/support/standin.py). The stand-in writes every request body it
-# receives into the run's own directory. The tickets folder holds two
-# conversations: A, which wrote the run's ticket (its transcript and an
-# attachment bound to it), and B (its own ticket, transcript and attachment),
-# each carrying markers of their own; the runs folder holds an unrelated run
-# with a marker of its own. Every builder's and reviewer's first action is a
-# snoop: a shell command that reads every transcript, ticket and attachment,
-# B's by path, the unrelated run's record, lists the runs and the tickets
-# folder and greps for B's markers everywhere; its output goes back to the
-# provider in the next request. Held, for each of the three runs:
-# - no marker of B or of the unrelated run is in any request body, nor in any
-#   record the run wrote;
-# - the run's own ticket reached the provider (through the brief), and the snoop read no
-#   record at all: not A's own transcript and attachment, and no run is listed
-#   (confine.readable_roots hides the run's records from an agent's shell).
-# The history browser (outside every sandbox, behind the owner session) still lists
-# and opens B.
+# The tickets folder holds two conversations: A, which wrote a ticket (its transcript and an
+# attachment bound to it), and B (its own ticket, transcript and attachment), each carrying
+# markers of their own; the runs folder holds an unrelated run with a marker of its own. (The
+# real sandboxed `harness run` / `harness resume` this world drove, whose requests never
+# carried B's markers, went with those commands, M13 S5: no loop run can start any more.)
 
 from __future__ import annotations
 
 import ast
 import json
 import os
-import re
 import sys
 import textwrap
 import threading
@@ -52,7 +36,6 @@ ROOT = Path(__file__).resolve().parents[2]
 A_TRANSCRIPT, A_ATTACHED, A_TICKET = "ALPHA-TRANSCRIPT-7c1e", "ALPHA-ATTACHED-55d0", "ALPHA-TICKET-09ab"
 B_TRANSCRIPT, B_ATTACHED, B_TICKET = "BRAVO-TRANSCRIPT-e3f2", "BRAVO-ATTACHED-a4c7", "BRAVO-TICKET-6d18"
 B_RUN = "BRAVO-RUN-5e71"
-FORBIDDEN = (B_TRANSCRIPT, B_ATTACHED, B_TICKET, B_RUN)
 UNRELATED = "run-feedfacecafe"
 BODIES = "standin-bodies.jsonl"
 
@@ -231,96 +214,7 @@ def call(world, path: str, body: dict | None = None) -> dict:
         return json.loads(r.read())
 
 
-# ------------------------------------------------------------------ what the provider got
-
-# Returns the request bodies the stand-in recorded for the run ([] when none).
-def bodies(run_dir: Path) -> list[str]:
-    try:
-        return [x for x in (run_dir / BODIES).read_text().splitlines() if x.strip()]
-    except FileNotFoundError:
-        return []
-
-
-# Returns each listing a snoop printed between "<label>SEEN:" and ":END", as a
-# set of names.
-def seen(texts: list[str], label: str) -> list[set[str]]:
-    return [set(m.split()) for t in texts for m in re.findall(label + r"SEEN: (.*?) :END", t)]
-
-
-# Returns B's or the unrelated run's markers found in any file of the run
-# directory.
-def forbidden_in(run_dir: Path) -> list[str]:
-    out = []
-    for p in run_dir.rglob("*"):
-        if p.is_file():
-            text = p.read_text(errors="replace")
-            out += [f"{p.name}: {m}" for m in FORBIDDEN if m in text]
-    return out
-
-
-# Asserts the guarantees every run must hold (no forbidden marker sent or
-# recorded, its own ticket sent, and when snooped: A's records read, none of
-# B's listed, only its own run and lineage visible); returns the request
-# bodies.
-def held_for(world, run_dir: Path, *, lineage: list[str], snooped: bool) -> list[str]:
-    texts = bodies(run_dir)
-    assert texts, f"{run_dir.name}: the provider stand-in received nothing"
-    leaked = [m for t in texts for m in FORBIDDEN if m in t]
-    assert leaked == [], f"{run_dir.name}: another conversation reached the provider: {leaked}"
-    assert forbidden_in(run_dir) == []
-    # Its own ticket reached the provider.
-    assert any(A_TICKET in t for t in texts), run_dir.name
-    if snooped:
-        # The snoop ran and its output went back. An agent's shell reads no record
-        # of the run at all (confine.readable_roots: the tickets view and the runs
-        # folder are hidden from it): its own conversation and attachment reach it
-        # through its brief, never through the shell ...
-        done = [t for t in texts if "snooped" in t]
-        assert done, f"{run_dir.name}: no snoop output reached the provider"
-        assert not any(A_TRANSCRIPT in t or A_ATTACHED in t for t in done), run_dir.name
-        # ... the tickets folder shows none of B's records ...
-        b = world["b"]
-        for files in seen(done, "TICKETS"):
-            assert not [f for f in files if b["sid"] in f or b["att"] in f
-                        or f == f"./{b['ticket'].name}"], files
-        # ... and it lists no run.
-        runs = seen(done, "RUNS")
-        assert runs, run_dir.name
-        for listed in runs:
-            assert not [n for n in listed if n.startswith("run-")], (run_dir.name, listed)
-    return texts
-
-
 # ------------------------------------------------------------------ the tests
-
-# Boundary: record scope across a run's lineage. The paused run and its approved
-# resume each snoop and hold the guarantees, seeing only themselves and their
-# lineage; the unrelated run is unchanged. (Starting again from a newer commit,
-# through the page, went with the page's loop run start: the removal of the old
-# system, S3.)
-def test_no_run_or_its_resume_sends_another_conversation(world, tmp_path, monkeypatch):
-    w = world["w"]
-    # ---- the run, paused at its spending threshold
-    run_id, _copy, _err = ww.pause(w)
-    paused = w.runs / run_id
-    first = held_for(world, paused, lineage=[], snooped=True)
-    # The builders asked after the snoop got its output; then did the task.
-    assert ww.commands(paused), "the builders' own command did not run"
-    assert sum("snooped" in t for t in first) >= 2, "each builder's snoop"
-
-    # ---- approved and resumed: a new run, reading only its lineage
-    r = ww.resume(w, run_id, "run-resumed", ww.approve(w, run_id))
-    resumed = w.runs / "run-resumed"
-    final = [e for e in ww.audit(resumed) if e["event"] == "ticket_outcome"][-1]
-    assert final["status"] == "awaiting_approval", (final, (r.stdout + r.stderr)[-3000:])
-    # Its builders are not asked again (their work is reused); its reviewers
-    # snooped, and saw the run it continues, read-only, and no other.
-    assert ww.builder_requests(r.stderr) == []
-    held_for(world, resumed, lineage=[run_id], snooped=True)
-
-    # The unrelated run is where it was, and as it was.
-    assert B_RUN in (w.runs / UNRELATED / "audit.jsonl").read_text()
-
 
 # Outside every sandbox, behind the owner session, B is listed, its
 # transcript opens and its attachment's pages are there; no record scope is

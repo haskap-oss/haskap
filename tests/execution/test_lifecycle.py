@@ -82,62 +82,6 @@ def _events(tmp_path):
     return [json.loads(x)["event"] for x in path.read_text().splitlines()]
 
 
-# A stop while the copy is being prepared records an interrupted run with run_end and exits
-# 128 + SIGTERM; the copy the preparation took is released once preparation returns.
-def test_a_stop_while_the_copy_is_prepared_is_recorded_and_the_copy_released(
-        tmp_path, monkeypatch):
-    import time
-
-    # Stub preparation: signals SIGTERM, keeps going as a running clone would, then returns the copy.
-    def prepare(**_kw):
-        os.kill(os.getpid(), signal.SIGTERM)
-        time.sleep(0.5)                  # a clone still running when the stop lands
-        return copy
-
-    cli, args, copy, released = _stubbed_run(tmp_path, monkeypatch,
-                                             prepare=lambda **k: prepare(**k))
-    assert cli.cmd_run(args) == 128 + signal.SIGTERM
-    names = _events(tmp_path)
-    assert names[0] == "run_start" and "run_interrupted" in names
-    assert names.index("run_end") > names.index("run_interrupted")
-    assert set(released) == {copy.path}   # release is idempotent; the session and the caller both call it
-
-
-# A refusal (here an unusable working copy) exits 1 with run_failed recorded, after both the
-# original repository and the working copy were probed; the copy is released.
-def test_a_refusal_is_a_recorded_ending_not_a_silent_exit(tmp_path, monkeypatch):
-    seen = []
-
-    # Stub target check that refuses only the working copy and notes each place it probed.
-    def unusable(config, *, allow_self=False, where="the target repository"):
-        seen.append(where)
-        return "the working copy has no test runner" if where == "the working copy" else None
-
-    cli, args, copy, released = _stubbed_run(tmp_path, monkeypatch, unusable=unusable)
-    assert cli.cmd_run(args) == 1
-    assert seen == ["the target repository", "the working copy"]
-    names = _events(tmp_path)
-    assert names[0] == "run_start" and "run_failed" in names and names[-1] in ("run_end",
-                                                                              "archived")
-    assert set(released) == {copy.path}   # release is idempotent; the session and the caller both call it
-
-
-# A KeyboardInterrupt before the session opens still records run_start, run_interrupted
-# and run_end.
-def test_a_stop_before_the_session_opens_still_leaves_a_record(tmp_path, monkeypatch):
-    from harness import cli
-
-    _cli, args, _copy, _released = _stubbed_run(tmp_path, monkeypatch)
-
-    # Stub for _run_prepared that is stopped at once.
-    def stopped(*_a, **_k):
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(cli, "_run_prepared", stopped)
-    assert cli.cmd_run(args) == 128 + signal.SIGTERM
-    assert _events(tmp_path) == ["run_start", "run_interrupted", "run_end"]
-
-
 # stage_of reads the stage stamped on an error, searches an exception group, takes a
 # BudgetExceeded's own stage, and gives None for an unstamped error. A context overflow
 # carries no stage of its own; run_traced_role stamps the one it passed through.
@@ -156,7 +100,6 @@ def test_rounds_are_counted_from_what_the_ticket_started():
                {"event": "round_start", "ticket_id": "T-2"},
                {"event": "round_start", "ticket_id": "T-1"}]
     assert rounds_started(entries, "T-1") == 2
-
 
 
 # run_traced_role stamps its stage on an error raised by the role and re-raises it.
@@ -179,17 +122,3 @@ def test_a_role_stamps_its_stage_on_an_error_passing_through(monkeypatch, config
         raise AssertionError("the error was swallowed")
 
 
-# A run the UI started with an id, refused because the host cannot make a sandbox, is
-# recorded as run_start, run_failed, run_end, and _enter_sandbox returns 7.
-def test_a_run_refused_before_its_sandbox_exists_is_recorded(tmp_path, monkeypatch):
-    from harness import cli
-    from harness.runtime import sandbox
-
-    _cli, args, _copy, _released = _stubbed_run(tmp_path, monkeypatch)
-    monkeypatch.setattr(sandbox, "verify", lambda: ["not started inside the harness sandbox"])
-    monkeypatch.setattr(sandbox, "available", lambda: (False, "bubblewrap is not installed"))
-    monkeypatch.delenv(sandbox.MARKER, raising=False)
-    args.func, args.tickets_root = cli.cmd_run, str(tmp_path / "t")
-    assert cli._enter_sandbox(args, ["run"]) == 7
-    names = _events(tmp_path)
-    assert names == ["run_start", "run_failed", "run_end"]

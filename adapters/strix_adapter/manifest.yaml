@@ -1,0 +1,101 @@
+# adapters/strix_adapter/manifest.yaml
+# Purpose: Strix ("Test my app for security vulnerabilities"): usestrix/strix, an AI
+#   penetration testing agent, unmodified at v1.7.1 in upstream/strix, run headless on the
+#   run's model. It starts its own containers through Haskap's container engine (its Docker
+#   socket), which pins their image, risk-checks every command, and tears them down after.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_strix_adapter.py.
+#
+# Strix uses the OpenAI Agents SDK with LiteLLM to drive its own security-testing agent
+# loop: it creates sandbox containers (the strix-sandbox image, based on Kali with nmap,
+# nuclei, opengrep, sqlmap and more), runs commands in them against the target, and writes
+# findings as SARIF 2.1.0 (native output).
+#
+# The target must be the person's own app, started inside the run or confirmed by the
+# person. Every run asks for that confirmation (R3 / always-ask) before anything starts.
+# Strix's containers reach only that target plus the proxy for model requests, through
+# Haskap's container engine.
+#
+# Telemetry is off (DO_NOT_TRACK, STRIX_TELEMETRY=off). The --fail-on flag gates the exit
+# code on severity.
+schema: 1
+id: strix
+name: Strix
+summary: >-
+  An AI penetration tester: Strix's agent creates security-testing containers, runs tools
+  against the target app, and reports each vulnerability it finds with its severity and
+  evidence.
+outcome: Test my app for security vulnerabilities
+kind: own-client
+upstream:
+  repo: https://github.com/usestrix/strix
+  commit: 685bbc8138d35fc9fe378ac37ec0d9198b9c46a3
+  tag: v1.7.1
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Strix and the Strix contributors
+source:
+  path: upstream/strix
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: package
+entry_points:
+  - id: test
+    summary: >-
+      Runs Strix's AI penetration testing agent against the target, reporting each
+      vulnerability with its severity and evidence.
+    argv: [python, -m, strix.interface.main]
+    inputs:
+      - {name: target, kind: task}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: report, kind: data, glob: report.md, required: false}
+    timeout_s: 7200
+    check: {findings: findings}
+models:
+  protocol: litellm
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY, model: STRIX_LLM}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  needs: [container-engine]
+  engine_images:
+    - ref: ghcr.io/usestrix/strix-sandbox
+      digest: "sha256:69755eba2748fef0e998077018b71733a1f75fb2690bb6662c8a23612ac4f74a"
+      tag: "1.4.1"
+compute:
+  local: true
+  remote: true
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R3
+  reasons:
+    - "Penetration testing tool. Every run asks the person to confirm the target is their
+      own app before anything starts."
+    - Strix's containers run as Haskap container sandboxes (pinned image, every command
+      risk-checked, memory-limited, torn down after the run).
+    - Its containers reach only the target app plus the proxy for model requests.
+tests:
+  offline: [tests/entries/test_strix_adapter.py]

@@ -1,0 +1,13 @@
+{
+  "repo": "https://github.com/zaproxy/zaproxy.git",
+  "commit": "8a1bff313f4d183dba5aa154ecbe89ad751c9153",
+  "tag": "v2.17.0",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-17",
+  "tree_sha256": "c70ca33236cefe021acc9ac4063aff9bc61db1fa6e3c332e2e8756b849d5cea5",
+  "paths": [
+    "LEGALNOTICE.md",
+    "LICENSE",
+    "README.md"
+  ]
+}

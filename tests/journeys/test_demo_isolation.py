@@ -13,9 +13,7 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -23,7 +21,6 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine
-from harness.runtime.provider_keys import fingerprint
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support import signin
 
@@ -40,7 +37,6 @@ SAVED = {"anthropic": "sk-ant-api03-planted-saved-0000000000000000000000000PLC1"
 TOKEN = "ghp_plantedsaved000000000000000000000PLC4"
 PLANTED = [*EXPORTED.values(), *SAVED.values(), TOKEN]
 MARKERS = [v[-4:] for v in PLANTED]
-FINGERPRINTS = {fingerprint(v) for v in PLANTED}
 
 
 # Makes socket.create_connection record and refuse every connection to an address other
@@ -225,31 +221,17 @@ def test_a_real_endpoint_by_mistake_is_never_contacted(isolated, monkeypatch):
     assert sent == []
 
 
-# The Model providers page and HTML show no planted secret, and a conversation turn's
-# own process holds none (by fingerprints the stand-in model reports).
+# The Model providers page and HTML show no planted secret. (That an earlier Task Planner
+# turn's own process held none went with those turns, M13 S5; a credential's absence from
+# what a sandboxed command is handed is tests/security/test_credential_leak.py's.)
 @pytest.mark.browser
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
 @pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
 @pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
 def test_the_page_and_the_processes_it_starts_hold_no_planted_secret(isolated, tmp_path):
-    from harness.decide import spec_session
     from tests.support.browser import Page
 
     ui, _ = isolated
-    st = ui["state"]
-    # Somewhere the turn can write from inside its sandbox (its /tmp is private,
-    # and of the saved records it sees only its own): its own spec run.
-    os.environ["HASKAP_JOURNEY_KEY_REPORT"] = str(Path(st.runs_root) / "{run}" / "keys-held.json")
-    _, s = st.open_conversation("Count a partial last page in total_pages", "trial", "req-isolation")
-    for _ in range(240):
-        v = st.session_view(spec_session.load(st.tickets_root, s["session_id"]))
-        if not v["in_flight"] and v["turns"] and v["turns"][-1]["who"] != "human":
-            break
-        time.sleep(0.5)
-    assert v["turns"][-1]["who"] == "spec", v["turns"]
-    run_id = spec_session.load(st.tickets_root, s["session_id"]).run_ids[-1]
-    held = json.loads((Path(st.runs_root) / run_id / "keys-held.json").read_text())
-    assert set(held.values()).isdisjoint(FINGERPRINTS), "the conversation's process held a planted secret"
     page = Page(tmp_path / "chrome")
     try:
         signin.open_signed_in(page, ui)

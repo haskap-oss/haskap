@@ -1,0 +1,8 @@
+{
+  "name": "codex-security-adapter",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@openai/codex-security": "0.8.3"
+  }
+}

@@ -87,7 +87,7 @@ limit."). The most you can type is `budget.run_usd` in `config/pipeline.yaml`
 ($40 by default; the field says "At most $40 on this setup.").
 
 From a terminal, give the amount with the run:
-`harness run --ticket FILE --api-spending-limit 10`. Without it, a team with a
+the removed harness run command. Without it, a team with a
 paid API route is not started ("Set the API spending limit before starting").
 `budget.run_usd` is the most you can give; it is never an approval itself.
 If the Start check cannot be made, the run is not started.
@@ -272,7 +272,7 @@ usage** card.
    **Approve the larger budget**.
 4. Select **Start run**.
 
-From a terminal, `harness run --request-limit 300 --approve-larger-budget`
+From a terminal, the removed harness run command
 does the same for a limit of 300.
 
 ### Change the request settings
@@ -392,7 +392,6 @@ in the shell, then start Haskap again (for example with
 | Variable | Default | Effect |
 |---|---|---|
 | `HASKAP_PLAN_MAX_REQUESTS` | unset | Model requests per agent call on a subscription connection, exactly, in place of the per-call bound above. |
-| `HASKAP_PLANNER_MAX_CALLS` | 4 | Task Planner calls per message (at least 1). |
 | `HASKAP_PLAN_MAX_CONCURRENT` | 2 | Sessions at the same time per subscription account (1 to 16). |
 | `HASKAP_PLAN_RETRIES` | unset | `0`: no Haskap retry on a subscription after a limit or an outage. |
 | `HASKAP_API_RETRIES` | unset | `n`: `n` retries after a 429 or a 5xx on a paid API (`0`: one attempt). Unset: the connection's own setting. |

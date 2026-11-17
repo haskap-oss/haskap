@@ -477,6 +477,23 @@ old runs and demo mode.
   no longer carries the run list's row, and `harness audit` lost `--summary` (the run report).
   `tests/infra/test_new_system_boundary.py` holds the run page's modules and scripts to being gone
   and imported by nothing, and the page and server to carrying none of its routes.
+* **S5, done: the old system's commands are gone.** Removed from `harness`: `run`, `resume`,
+  `resume-preview`, `spec`, `spec-turn`, `criterion-check`, `git-draft`, `check-target`,
+  `publish` (a loop run's; a host run publishes with `harness host publish`), `diff`, `metrics`,
+  `weekly`, `prune`, `preflight` and `audit` (it read only a loop run's folder, never a host
+  run's). Removed from the Makefile: `run`, `spec`, `preflight`, `metrics`, `weekly`, `demo`, and
+  `audit` and `prune` with their commands. Kept: `designer-draft` and `profiles` (the Agent
+  profiles page), `ui`, `sandbox-check`, `entries`, `host`. The server no longer starts a Task
+  Planner or Designer turn of an earlier conversation (`POST /api/session`, `/turn`,
+  `/change-task`, `/retry`, `/edit`, `/planning-requests`, `/paid-backups`): such a conversation is
+  kept to read, and a message there continues it with the Task Planner. With no `run` or
+  `resume`, nothing can start the loop engine any more; S6 deletes it. Left open by it: the
+  pre-live index has no real-runtime Task Planner turn on the ChatGPT, Claude and GLM Coding
+  plans, and no Kimi Code limit with no reset time, any more (pinned as KNOWN_GAPS in
+  tests/journeys/test_prelive_index.py). That another conversation's records never reach the
+  Task Planner of harness.haskap_agents (nor its sandboxes) is held on a connection through
+  Haskap's proxy by tests/haskap_agents/test_planner_isolation.py; on a plan's own runtime
+  (the broker's sessions) it is not yet.
 * **Left, each on that list:**
   * in the new system's own packages: the loop engine's adapter step (`harness.entries.step`:
     `run_state`, `inputs_for`, `_route_and_model`) and entries as loop builders

@@ -6479,215 +6479,13 @@ function bubble(turn, extra){
   if (av) m.append(av);
   m.append(b); return m;
 }
-// ---- Edit and resend the person's latest message (POST /api/session/<id>/edit) ----------------
-// The server says which message may be edited now (s.editable, s.edit {message_id, revision});
-// the page never decides it. The editor open on a message: {sid, message_id, revision, turn (the
-// turn id shown when it opened), text, files (attachment ids kept), base (text and files as
-// opened, or as the server last said), rid (the save's request id, kept until it is answered, so
-// a double click or a resend is one request), state ('editing' or 'saving'), error, current (the
-// message as it is now, after a conflict), blocked, node, parts, height, focus}.
-let msgEditing = null;
-// The brief confirmation after a save: {sid, message_id, until}.
-let editSent = null;
-// Draws one of the person's messages: its editor while one is open on it, else its bubble with
-// "Edited" on a message that was, the brief confirmation after a save, and Edit (a pencil on
-// hover or focus; a "⋯" menu on touch and narrow screens) when the server says it may be edited
-// now. Returns the element.
+// Draws one of the person's messages: its bubble, with "Edited" on a message that was. (Editing
+// and resending went with the earlier Task Planner's turns, M13 S5.) Returns the element.
 function personMessage(s, t){
-  const ed = msgEditing;
-  if (ed && ed.sid === s.session_id && ed.message_id === t.message_id) return msgEditor(t);
   const m = bubble({...t, files: s.attachments || {}});
   const body = m.querySelector('.body');
   if ((t.revision || 1) > 1) { const e2 = el('div', 'state', 'Edited'); e2.dataset.part = 'edited'; body.append(e2); }
-  if (editSent && editSent.sid === s.session_id && editSent.message_id === t.message_id && Date.now() < editSent.until) {
-    const st = el('div', 'state', 'Sent. Haskap is answering.'); st.dataset.part = 'edit-sent'; body.append(st); }
-  if (s.editable && s.edit && s.edit.message_id === t.message_id && s.edit.revision === t.revision) {
-    const row = el('div', 'msg-actions'); row.dataset.part = 'message-actions';
-    const pen = el('button', 'msg-edit'); pen.type = 'button'; pen.id = 'edit-message';
-    pen.setAttribute('aria-label', 'Edit message'); pen.title = 'Edit message'; pen.append(pencilIcon());
-    pen.onclick = () => openEditor(s, t);
-    const more = el('button', 'msg-more', '⋯'); more.type = 'button'; more.id = 'message-actions';
-    more.setAttribute('aria-label', 'Message actions'); more.setAttribute('aria-haspopup', 'menu');
-    more.onclick = () => actionMenu(more, [{id: 'menu-edit-message', label: 'Edit message', run: () => openEditor(s, t)}], 'Message');
-    row.append(pen, more); body.append(row);
-  }
   return m;
-}
-// A small pencil (a copy of the page's #pencil-icon SVG, hidden from assistive technology: its
-// button is named). Returns the element.
-function pencilIcon(){
-  return $('#pencil-icon').content.firstElementChild.cloneNode(true);
-}
-// Returns where the open editor's caret is when its text box has focus ([start, end]), else null:
-// a redraw of the conversation takes the editor out and puts it back (restoreEditorFocus).
-function editorFocus(){
-  const ta = msgEditing && msgEditing.parts && msgEditing.parts.ta;
-  return ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
-}
-// Gives the editor's text box its focus and caret back after a redraw (editorFocus).
-function restoreEditorFocus(at){
-  const ta = at && msgEditing && msgEditing.parts && msgEditing.parts.ta;
-  if (ta && ta.isConnected) { ta.focus({preventScroll: true}); ta.setSelectionRange(at[0], at[1]); }
-}
-// Opens the editor on message t of conversation s, prefilled, at the height of its bubble.
-function openEditor(s, t){
-  const shown = [...document.querySelectorAll('#thread [data-part=message][data-who=person] .txt')].pop();
-  const files = [...(t.attachments || [])];
-  // A conversation of the earlier Task Planner (not one with Designer): the edit goes to the Task
-  // Planner, which continues the conversation from before this message (saveEdit).
-  msgEditing = {sid: s.session_id, earlier: !s.designer, message_id: t.message_id, revision: t.revision, turn: (s.turn || {}).id || '',
-    text: t.text, files, base: {text: t.text, files: [...files]}, names: {...(s.attachments || {})}, rid: '',
-    state: 'editing', error: null, current: null, blocked: false, node: null, parts: null,
-    height: shown ? shown.offsetHeight : 0, focus: true};
-  drawSession(sessionData.get(s.session_id) || s);
-}
-// The editor for message t (built once; a redraw of the conversation reuses it, so what is typed,
-// the caret and focus are kept). Enter makes a new line, Ctrl+Enter (Cmd+Enter) saves, Escape
-// cancels. Returns the element.
-function msgEditor(t){
-  const ed = msgEditing;
-  if (ed.node) { refreshEditor(); return ed.node; }
-  const m = el('div', 'msg me editing'); m.dataset.part = 'message'; m.dataset.who = 'person'; m.dataset.editing = 'true';
-  const b = el('div', 'body'); b.append(el('div', 'who sr-only', 'You'));
-  const box = el('div', 'msg-editor'); box.dataset.part = 'message-editor';
-  const lab = el('label', 'sr-only', 'Edit your message'); lab.htmlFor = 'edit-message-text';
-  const ta = el('textarea'); ta.id = 'edit-message-text'; ta.rows = 1; ta.value = ed.text;
-  ta.setAttribute('aria-describedby', 'edit-message-hint');
-  const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight + 2, ed.height || 0) + 'px'; };
-  ta.oninput = () => { ed.text = ta.value; fit(); refreshEditor(); };
-  ta.onkeydown = e => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelEdit(); }
-    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); saveEdit(); }
-  };
-  const files = el('div', 'sent-files'); files.setAttribute('aria-label', 'Files sent with this message');
-  // The message's files, each kept unless removed here (a removed one stays in the conversation's record).
-  const drawFiles = () => { files.textContent = '';
-    for (const id of ed.files) { const r = ed.names[id] || {}, name = r.name || 'file';
-      const x = el('button', 'small', name); x.type = 'button'; x.dataset.part = 'edit-file';
-      x.setAttribute('aria-label', 'Remove ' + name + ' from this message'); x.title = 'Remove from this message';
-      const mark = el('span', 'x', '×'); mark.setAttribute('aria-hidden', 'true'); x.append(mark);
-      x.onclick = () => { ed.files = ed.files.filter(f => f !== id); drawFiles(); refreshEditor(); ta.focus(); };
-      files.append(x); }
-    files.hidden = !ed.files.length; };
-  const note = el('div', 'msg-edit-note'); note.dataset.part = 'edit-note';
-  const acts = el('div', 'msg-editor-actions');
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform || '');
-  const hint = el('span', 'dim msg-edit-hint', (mac ? '⌘' : 'Ctrl') + '+Enter to save. Esc to cancel.'); hint.id = 'edit-message-hint';
-  const cancel = el('button', 'small', 'Cancel'); cancel.type = 'button'; cancel.id = 'edit-cancel'; cancel.onclick = cancelEdit;
-  const save = el('button', 'primary small', 'Save and resend'); save.type = 'button'; save.id = 'edit-save'; save.onclick = saveEdit;
-  acts.append(hint, cancel, save);
-  box.append(lab, ta, files, note, acts);
-  if (ed.earlier) { const w = el('div', 'dim'); w.dataset.part = 'edit-goes-to-planner';
-    w.textContent = 'Sent to the Task Planner, which continues this conversation from before this message. This conversation stays as it is.';
-    box.insertBefore(w, acts); }
-  b.append(box); m.append(b);
-  ed.node = m; ed.parts = {ta, save, cancel, note, fit};
-  drawFiles(); refreshEditor();
-  requestAnimationFrame(() => { fit();
-    if (ed.focus && msgEditing === ed) { ed.focus = false; ta.focus({preventScroll: true}); ta.setSelectionRange(ta.value.length, ta.value.length); } });
-  return m;
-}
-// Brings the open editor's buttons and note up to date: Save only with a changed, non-empty message
-// while nothing is being saved; a refusal in words, with the message as it is now after a conflict.
-function refreshEditor(){
-  const ed = msgEditing; if (!ed || !ed.parts) return;
-  const {ta, save, cancel, note} = ed.parts;
-  const same = ed.text.trim() === ed.base.text.trim() && ed.files.join('\u0000') === ed.base.files.join('\u0000');
-  const saving = ed.state === 'saving';
-  save.disabled = saving || ed.blocked || !ed.text.trim() || same;
-  save.textContent = saving ? 'Saving…' : ed.earlier ? 'Send to the Task Planner' : 'Save and resend';
-  save.setAttribute('aria-busy', String(saving));
-  cancel.disabled = saving; ta.readOnly = saving;
-  note.textContent = '';
-  if (!ed.error) return;
-  const box = errorBox(ed.error); box.setAttribute('role', 'alert'); box.dataset.kind = ed.error.kind || '';
-  note.append(box);
-  if (ed.current && ed.error.kind === 'conflict') {
-    const cur = el('div', 'msg-edit-current', ed.current.text); cur.dataset.part = 'edit-current';
-    const use = el('button', 'link small', 'Use the current message'); use.type = 'button'; use.id = 'edit-use-current';
-    use.onclick = () => { ed.text = ta.value = ed.current.text; ed.files = [...(ed.current.attachments || [])];
-      ed.error = null; ed.current = null; ed.parts.fit(); refreshEditor(); ta.focus(); };
-    note.append(el('div', 'dim', 'The current message:'), cur, use);
-  }
-}
-// Closes the editor with the message unchanged and gives focus back to its Edit control.
-function cancelEdit(){
-  const ed = msgEditing; if (!ed || ed.state === 'saving') return;
-  msgEditing = null;
-  const s = sessionData.get(ed.sid); if (s) drawSession(s);
-  const back = [$('#edit-message'), $('#message-actions')].find(x => x && x.offsetParent);
-  if (back) back.focus({preventScroll: true});
-}
-// Save and resend: POST /api/session/<id>/edit with the message's id, revision and the turn shown
-// (so a newer version, message or turn wins and this one is refused as a conflict), its kept files
-// and the request id. Saved: the conversation is drawn as the server has it, with the new turn
-// working. Refused: the editor stays open with the text and the reason.
-async function saveEdit(){
-  const ed = msgEditing;
-  if (!ed || ed.state === 'saving' || !ed.parts || ed.parts.save.disabled) return;
-  ed.rid = ed.rid || requestId(); ed.state = 'saving'; ed.error = null; refreshEditor();
-  if (ed.earlier) return saveEditToPlanner(ed);
-  let r;
-  try { r = await post('/api/session/' + ed.sid + '/edit', {message_id: ed.message_id, revision: ed.revision,
-    turn: ed.turn, text: ed.text.trim(), attachments: ed.files, request_id: ed.rid}); }
-  catch (e) { r = {error: 'Could not reach Haskap.', kind: 'network',
-    recovery: 'Your text is kept. Save again when Haskap is reachable; it is sent once.'}; }
-  if (msgEditing !== ed) return;
-  ed.state = 'editing';
-  if (r.session_id && !r.error) {
-    msgEditing = null;
-    editSent = {sid: ed.sid, message_id: ed.message_id, until: Date.now() + 4000};
-    setTimeout(() => { const x = document.querySelector('[data-part=edit-sent]'); if (x) x.remove(); }, 4000);
-    drawSession(r, true);
-    announce(r.duplicate ? 'Already sent.' : 'Sent. Haskap is answering.');
-    loadSidebar().catch(() => {});
-    $('#input').focus({preventScroll: true});
-    return;
-  }
-  // A refusal is answered: the next save is a new request. A lost connection may have saved it:
-  // the same request again is safe.
-  if (r.kind !== 'network') ed.rid = '';
-  ed.error = r;
-  if (r.kind === 'conflict' && r.current) {
-    ed.current = r.current; ed.message_id = r.current.message_id; ed.revision = r.current.revision;
-    ed.turn = ((r.session || {}).turn || {}).id || '';
-    ed.base = {text: r.current.text, files: [...(r.current.attachments || [])]};
-  }
-  if (r.kind === 'not_editable') ed.blocked = true;
-  if (r.session) drawSession(r.session); else refreshEditor();
-  announce('Not saved. ' + (r.error || ''));
-  if (ed.parts) ed.parts.ta.focus({preventScroll: true});
-}
-// An edit in a conversation of the earlier Task Planner, which no longer answers: POST
-// /api/agents/planner with the edited text, the files kept, the conversation and the message
-// (from_session, edit_of), so the Task Planner continues the conversation from before the message.
-// The earlier conversation is not changed. Started: its Task Planner conversation opens; refused:
-// the editor stays open with the text and the reason.
-async function saveEditToPlanner(ed){
-  if (!plannerOpts || plannerStale()) await loadPlanner();
-  const cat = ((plannerOpts || {}).catalog) || {};
-  let r;
-  if (!cat.connection) r = {error: sentence(cat.why || 'The Task Planner has no model yet.'), kind: 'no_planner',
-    recovery: 'Choose the Task Planner’s model in Agent profiles, then send again. Your text is kept.'};
-  else {
-    try { r = await post('/api/agents/planner', {request: ed.text.trim(), connection: cat.connection,
-      from_session: ed.sid, edit_of: ed.message_id, attachments: ed.files, request_id: ed.rid}); }
-    catch (e) { r = {error: 'Could not reach Haskap.', kind: 'network', recovery: 'Your text is kept. Send again; it is sent once.'}; }
-  }
-  if (msgEditing !== ed) return;
-  ed.state = 'editing';
-  if (r.id && !r.error) {
-    msgEditing = null;
-    if (typeof agentViews !== 'undefined' && !agentViews.has(r.id)) agentViews.set(r.id, {id: r.id, speaking: true});
-    open('planner', r.id);
-    announce('Sent. The Task Planner is reading it.');
-    loadSidebar().catch(() => {});
-    return;
-  }
-  if (r.kind !== 'network') ed.rid = '';
-  ed.error = r; refreshEditor();
-  announce('Not sent. ' + (r.error || ''));
-  if (ed.parts) ed.parts.ta.focus({preventScroll: true});
 }
 const TURN_DOING = {first: 'Reading the repository and your request', reply: 'Reading your answer',
   retry: 'Trying again', edit: 'Reading your edited message', revision: TURN_WORD.revising};
@@ -6874,32 +6672,11 @@ function agentTurn(text, {working, steps, checks, started, doing, liveness, pass
   const cu = !working && context && projCtxUsed(context); if (cu) b.append(cu);
   m.append(av, b); return m;
 }
-// Retrying the agent's turn is a paid request, so it names itself: pressing
-// it again, or the page sending it again after a dropped connection, is the
-// same request, and the server starts at most one turn for it.
-const retryIds = new Map();
-// A button that retries the conversation's agent turn (POST /api/session/<id>/retry with a request
-// id kept per conversation until it succeeds, so a repeated press is the same request). On success
-// the conversation is drawn again; else the error is shown beside the button.
-function retryButton(s, label = 'Try again', cls = 'primary'){
-  const b = el('button', cls, label);
-  b.onclick = async () => {
-    b.disabled = true; b.textContent = 'Starting…';
-    const rid = retryIds.get(s.session_id) || requestId(); retryIds.set(s.session_id, rid);
-    let r;
-    try { r = await post('/api/session/' + s.session_id + '/retry', {request_id: rid}); }
-    catch (e) { r = {error: 'Could not reach Haskap.', recovery: 'Check that the UI is running, then try again.'}; }
-    if (r.session_id) { retryIds.delete(s.session_id); drawSession(r); loadSidebar(); return; }
-    b.disabled = false; b.textContent = label; b.after(errorBox(r));
-  };
-  return b;
-}
-// A failed agent turn, where the reply would have been: what happened, the one step that fixes it,
-//   and an explicit retry. The redacted exception and identifiers are behind Error details, not in
-//   the conversation. Returns the message element.
-// Side effects (on click): Retry (POST /api/session/<id>/retry), Allow paid backups (POST
-//   /api/session/<id>/paid-backups with approve), Try again on a limit with no reset time, or the
-//   planning-requests pause's choices.
+// A failed agent turn of a conversation kept to read, where the reply would have been: what
+//   happened, where a connection is fixed, and the details. The earlier Task Planner and Designer
+//   no longer answer (M13 S5): nothing is retried here, and a message continues the conversation
+//   with the Task Planner. The redacted exception and identifiers are behind Error details.
+//   Returns the message element.
 function failedTurn(s){
   const t = s.turn || {};
   const m = el('div', 'msg agent turn-failed'); m.id = 'failed-turn'; m.dataset.state = t.failure || t.state || 'failed';
@@ -6909,22 +6686,9 @@ function failedTurn(s){
   const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
   box.append(el('b', null, t.state === 'interrupted' ? 'The turn was stopped before the agent answered.'
     : t.error || 'The agent’s turn failed.'));
-  // The earlier Task Planner no longer answers (a conversation with Designer still does): its
-  // turn is not retried, and a message continues the conversation with the Task Planner
-  // (updateComposer, the send handler). What happened, where to fix a connection and the error's
-  // details are still shown.
-  const earlier = !s.designer;
-  // A plan at a limit that came with no reset time: what can be done is read from the limit as it stands now
-  // (the one rule, `limit_help`), not from what was written when the turn failed.
-  const stuck = t.failure === 'plan_limit' && !t.reset_at ? (s.limit_help || []).find(x => x.limit && x.limit.unknown_reset) : null;
-  const backupHint = ' Or add a backup model for the Task Planner in Agent profiles.';
-  if (stuck && !earlier) box.append(el('div', null, stuck.name + ' did not say when it resets'
-    + (stuck.limit.retry_granted ? '. One attempt is allowed: retry this saved message.'
-      : stuck.limit.cooldown_until ? ', and ' + stuck.limit.attempts + ' tries in a row were refused.'
-      : '. Choose Try again when you are ready: it allows one attempt and retries this saved message.') + backupHint));
-  else if (t.recovery && t.failure !== 'planning_requests' && !earlier) box.append(el('div', null, t.recovery));
-  if (earlier) { const n = el('div', 'dim', 'The earlier Task Planner no longer answers here. Send a message to continue this conversation with the Task Planner.');
-    n.dataset.part = 'earlier-planner-retired'; box.append(n); }
+  const n = el('div', 'dim', (s.designer ? 'The earlier Designer' : 'The earlier Task Planner')
+    + ' no longer answers here. Send a message to continue this conversation with the Task Planner.');
+  n.dataset.part = 'earlier-planner-retired'; box.append(n);
   // A plan's limit: when it resets, in this browser's own time.
   if (t.failure === 'plan_limit' && t.reset_at) {
     const when = el('div', 'dim', 'Resets ' + whenText(new Date(t.reset_at * 1000).toISOString()) + '.'); when.id = 'plan-reset';
@@ -6942,38 +6706,6 @@ function failedTurn(s){
     const prof = el('button', 'ghost', 'Open Agent profiles'); prof.id = 'open-planner-profile'; prof.type = 'button';
     prof.onclick = () => goHash('#agent-profiles/' + (t.agent === 'designer' ? t.agent : 'spec')); row.append(prof);
   }
-  // Paused before sending at the conversation's planning requests (harness.subscription.planning_requests):
-  // the run page's choice, Approve the larger budget (twice the limit, then this saved message is retried) or Keep it stopped.
-  if (t.failure === 'planning_requests' && !earlier) { box.append(planningPause(s, t)); b.append(box); m.append(av, b); return m; }
-  const r = retryButton(s, 'Retry this saved message', ''); r.id = 'retry-turn';
-  // A paid backup can take over only once the person allows paid backups for this conversation
-  // (the limit shown before the first message is not that approval): Allow, then this message is retried.
-  if ((t.approval || []).length && !earlier) {
-    const allow = el('button', 'primary', 'Allow paid backups for this conversation'); allow.id = 'allow-paid-backups'; allow.type = 'button';
-    // Allow paid backups: POST /api/session/<id>/paid-backups {approve, request_id}; the server then
-    // retries this saved message.
-    allow.onclick = async () => {
-      allow.disabled = true;
-      const rid = retryIds.get(s.session_id) || requestId(); retryIds.set(s.session_id, rid);
-      let res; try { res = await post('/api/session/' + s.session_id + '/paid-backups', {approve: true, request_id: rid}); }
-      catch (e) { res = {error: 'Could not reach Haskap.', recovery: 'Check that the UI is running, then try again.'}; }
-      if (res.session_id) { retryIds.delete(s.session_id); drawSession(res); loadSidebar(); return; }
-      allow.disabled = false; allow.after(errorBox(res));
-    };
-    row.append(allow);
-  }
-  // A plan at a limit that came with no reset time: Try again lets it take one attempt, and then this
-  // message is retried (the attempt is that turn's own call; the click itself sends nothing).
-  if (earlier) { /* nothing is retried */ }
-  else if (stuck && stuck.limit.can_retry) {
-    const ta = tryAgain(stuck.route, stuck.name, stuck.limit, {id: 'turn-try-again', cls: 'primary',
-      scope: {session: s.session_id},
-      after: async res => { if (res && res.ok) r.click(); }});
-    if (ta) row.append(ta);
-  } else if (stuck) {
-    const note = tryAgain(stuck.route, stuck.name, stuck.limit, {id: 'turn-try-again'}); if (note) row.append(note);
-  }
-  if (!earlier) row.append(r, el('span', 'dim', 'Your message is kept and not sent twice.'));
   const more = el('button', 'link small', 'Error details'); more.id = 'error-details';
   more.onclick = () => openDiagnostics('Error details', [['What failed', t.failure || t.state || ''],
     ['Provider', t.provider || 'unknown'], ['Detail (secrets removed)', t.detail || t.error || ''],
@@ -6981,30 +6713,9 @@ function failedTurn(s){
     ['Turn', (t.id || '') + (t.request_id ? ' · request ' + t.request_id : '')],
     ['Agent run', (s.run_ids || []).slice(-1)[0] || ''], ['Started', t.started || ''], ['Ended', t.ended || '']]);
   row.append(more);
-  if (!row.parentNode) box.append(row);
+  box.append(row);
   b.append(box);
   m.append(av, b); return m;
-}
-// The actions of a conversation paused at its planning requests: approve a larger budget, or keep it
-// stopped (POST /api/session/<id>/planning-requests with a request id; a new id after a failure).
-// Returns the row (only a note once kept stopped).
-function planningPause(s, t){
-  const pr = s.planning_requests || {}, row = el('div', 'row turn-error-actions'); row.dataset.part = 'planning-pause';
-  if (t.kept_stopped) { const d = el('div', 'dim', 'You kept this conversation stopped here. Nothing more was sent; your messages are kept.');
-    d.dataset.part = 'planning-kept'; row.append(d); return row; }
-  const label = 'Approve the larger budget';
-  const big = el('button', 'primary', label); big.type = 'button'; big.dataset.part = 'planning-approve';
-  const keep = el('button', null, 'Keep it stopped'); keep.type = 'button'; keep.dataset.part = 'planning-keep';
-  let rid = requestId();
-  // Sends the choice; on success draws the conversation again, else shows the error by the button.
-  const go = async (what, btn) => { big.disabled = keep.disabled = true; if (what.approve) big.textContent = 'Starting…';
-    const r = await post('/api/session/' + s.session_id + '/planning-requests', {request_id: rid, ...what})
-      .catch(() => ({error: 'Could not reach Haskap.', recovery: 'Nothing was changed; try again.'}));
-    if (r.session_id) { drawSession(r); loadSidebar(); return; }
-    big.disabled = keep.disabled = false; big.textContent = label; rid = requestId(); btn.after(errorBox(r)); };
-  big.onclick = () => go({approve: true}, big); keep.onclick = () => go({keep: true}, keep);
-  row.append(big, keep, el('span', 'dim', 'Approving allows ' + (pr.new_limit || 'twice the') + ' planning requests in all, for this conversation only. Your message is kept and not sent twice.'));
-  return row;
 }
 // How many model requests the conversation's Task Planner (or, in a conversation with Designer,
 // Designer) used of its allowance: one quiet line (text).
@@ -7070,7 +6781,6 @@ function drawSession(s, fresh){
   if (!s.in_flight) finishSeen('session', s.session_id);
   if (rowStale) paintSidebar(false);
   const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
-  const editFocus = editorFocus();
   // The Proposed plan card is the same node across redraws (page/plan.js): a control in it keeps focus.
   const ae = document.activeElement, cardFocus = ae && ae.closest && ae.closest('#plan-card') ? ae : null;
   th.textContent = ''; $('#hdrright').textContent = ''; sessionDrawn = '';
@@ -7143,8 +6853,7 @@ function drawSession(s, fresh){
         li.append(' ', b); }
       ul.append(li); }
     c.append(ul);
-    c.append(el('div', 'dim', 'Answer below to steer the task, or try the agent’s turn again (a new model call).'));
-    const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(retryButton(s)); c.append(r);
+    c.append(el('div', 'dim', 'A message below continues this conversation with the Task Planner.'));
     th.append(c);
   }
   if (s.in_flight) { const pr = s.progress || {};
@@ -7155,8 +6864,8 @@ function drawSession(s, fresh){
   else if (s.needs_agent && s.status === 'awaiting_human' && !pendingChecks.length)
     th.append(turn.state === 'failed' || turn.state === 'interrupted' ? failedTurn(s)
       : (() => { const c = el('div', 'card warn'); c.append(el('h3', null, 'The agent has not answered yet'),
-          el('div', 'dim', 'Its last turn ended before it replied. Trying again starts a new agent turn.'));
-        const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(retryButton(s)); c.append(r); return c; })());
+          el('div', 'dim', 'Its last turn ended before it replied. A message below continues this conversation with the Task Planner.'));
+        return c; })());
   if (pendingOut && pendingOut.where === s.session_id) { th.append(pendingBubble());
     if (pendingOut.state === 'sending') th.append(agentTurn('', {working: true, doing: 'Starting', started: new Date().toISOString()})); }
   if (s.status === 'refused') {
@@ -7168,7 +6877,6 @@ function drawSession(s, fresh){
     th.append(c);
   }
   sessionDrawn = s.session_id;
-  restoreEditorFocus(editFocus);
   if (cardFocus && cardFocus.isConnected && document.activeElement !== cardFocus) cardFocus.focus({preventScroll: true});
   const key = JSON.stringify([(s.turns || []).length, s.status, turn.state, turn.liveness,
     (s.progress || {}).step_count, (s.progress || {}).model_calls, s.spend_usd, pendingOut]);
@@ -7667,11 +7375,6 @@ async function stopTurn(){
 // Conversations whose ready task the person chose to change (Adjust plan, "Change task"):
 // the composer opens again there, and what is sent revises the task and its plan.
 const changingTask = new Set();
-// The adjustments offered as one-press text in the composer (they fill the box; Send sends).
-const ADJUST_CHIPS = ['Use two independent builders', 'No web research', 'Keep it under 40 requests'];
-// The plan as each conversation's Proposed plan or Plan details shows it now, by session id:
-// a function returning the body Adjust plan sends (planBody).
-const planNow = new Map();
 // Brings the composer up to the open page: hidden outside a conversation or the start page, else
 // its draft, placeholder, Send or Stop, the Task Planner's line (with Try again on a limit with no
 // reset time), attached files, the Change task note, a finished conversation's next step, and what
@@ -7784,10 +7487,10 @@ function updateComposer(){
   if (!s || s.error) { send.disabled = true; if (s && s.error) box.hidden = true; return; }
   // A clarification of Request changes on a loop run (gone with the run page) is kept to read.
   if (s.clarification) { box.hidden = true; return; }
-  // A conversation started with the earlier Task Planner (not one with Designer) is kept to read.
-  // A message here continues it with the Task Planner, which is given what was said here (the
-  // send handler: toPlanner).
-  if (!s.designer && !s.in_flight) {
+  // A conversation started with the earlier Task Planner or Designer is kept to read (they no
+  // longer answer, M13 S5). A message here continues it with the Task Planner, which is given what
+  // was said here (the send handler).
+  if (!s.in_flight) {
     changingTask.delete(s.session_id);
     if (plannerStale()) loadPlanner();
     const goes = plannerContinuing(s.session_id), cat = ((plannerOpts || {}).catalog) || {};
@@ -7801,32 +7504,6 @@ function updateComposer(){
     else hint.textContent = 'This conversation was with the earlier Task Planner and is kept to read. A message here continues it with the Task Planner, which reads what was said here.';
     send.disabled = sending || !!blocked;
     send.title = 'Send (Enter)';
-    send.setAttribute('aria-busy', String(sending));
-    return;
-  }
-  if (s.status === 'ready' && changingTask.has(s.session_id)) {
-    // Adjust plan: the same conversation, the same composer; what is sent is the correction the
-    // Task Planner revises the plan from, with the plan as it is now (planNow). The chips only
-    // fill in the text: nothing is sent until Send.
-    inp.placeholder = 'What should change in the plan?';
-    done.hidden = false;
-    const row = el('div', 'row change-task-note'); row.id = 'change-task-note';
-    const ver = s.task_version || 1;
-    row.append(el('span', 'dim', 'Haskap revises the plan in this conversation. Version ' + ver
-      + ' stays saved; your agent edits and settings are kept.'));
-    const cancel = el('button', 'ghost small', 'Cancel'); cancel.id = 'change-task-cancel';
-    cancel.onclick = () => { changingTask.delete(s.session_id); updateComposer(); };
-    row.append(cancel); done.append(row);
-    const chips = el('div', 'row adjust-chips'); chips.dataset.part = 'adjust-chips';
-    for (const w of ADJUST_CHIPS) { const c = el('button', 'ghost small', w); c.type = 'button';
-      c.onclick = () => { inp.value = (inp.value.trim() ? inp.value.trim() + ' ' : '') + w + '.';
-        inp.dispatchEvent(new Event('input', {bubbles: true})); inp.focus(); };
-      chips.append(c); }
-    done.append(chips);
-    const blocked = filesBlockSend(where);
-    send.disabled = sending || !!blocked;
-    if (blocked) hint.textContent = blocked;
-    send.title = 'Send the change (Enter)';
     send.setAttribute('aria-busy', String(sending));
     return;
   }
@@ -8043,8 +7720,8 @@ function filesBlockSend(where){
   return '';
 }
 
-// Send (or Stop while a turn runs): POST /api/session for a first message, else
-// /api/session/<id>/turn (or /change-task while changing the task), with the draft's request id
+// Send (or Stop while a turn runs): POST /api/agents/planner (or the planner conversation's own
+// /say), with the draft's request id
 // (the same text and files resent is the same request) and its attachments. Saved: the draft is
 // cleared (text typed meanwhile is kept) and the conversation drawn; not sent: the text, files and
 // reason stay.
@@ -8087,19 +7764,14 @@ $('#send').onclick = async () => {
     if (focused && !$('#send').disabled && [document.body, null].includes(document.activeElement)) $('#send').focus();
     return;
   }
-  const s0 = where === 'new' ? null : sessionData.get(where);
   // What is typed here goes to the Task Planner (page/new_planner.js, harness.haskap_agents) on
   // the connection GET /api/planner "catalog" names: a new conversation's first message with
   // its files and the workflow of yours chosen for it, and a message in a conversation started
-  // with the earlier Task Planner, which the Task Planner continues with what was said there.
-  // Only a conversation with the earlier Designer goes elsewhere.
-  const designing = where === 'new' ? !!(typeof designerNewInBody === 'function' && Object.keys(designerNewInBody()).length)
-    : !!(s0 && s0.designer);
-  const toPlanner = !designing;
-  if (toPlanner && !plannerOpts) await loadPlanner();
+  // with the earlier Task Planner or Designer, which the Task Planner continues with what was
+  // said there.
+  if (!plannerOpts) await loadPlanner();
   const catalog = ((plannerOpts || {}).catalog) || {};
-  const catalogConn = toPlanner ? catalog.connection || '' : '';
-  const changing = !toPlanner && !!(s0 && s0.status === 'ready' && changingTask.has(where));
+  const catalogConn = catalog.connection || '';
   sending = true; pendingOut = {where, text, state: 'sending'};
   // The first message: the steps stay above it until the server has it.
   if (where === 'new') paintNewPending();
@@ -8107,25 +7779,16 @@ $('#send').onclick = async () => {
   updateComposer();
   let r;
   try {
-    r = toPlanner && !catalogConn
+    r = !catalogConn
       // No connection the Task Planner can run on: said here, nothing is sent.
       ? {error: sentence(catalog.why || 'The Task Planner has no model yet.'), kind: 'no_planner',
          recovery: 'Your text is still in the box. Choose the Task Planner’s model in Agent profiles, then send it again.'}
-      : catalogConn
-      ? await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
+      : await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
           attachments: files, acknowledge_partial: ack,
           workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',
           from_session: where === 'new' ? '' : where})
           .then(x => x.id ? {planner_id: x.id} : {error: x.error || 'Not sent.', kind: x.kind || '',
-            recovery: x.recovery || 'Your text and files are still in the box. Send it again.'})
-      : where === 'new'
-      ? await post('/api/session', {objective: text, request_id: rid,
-          attachments: files, acknowledge_partial: ack, project_id: projNewIn,
-          workflow: typeof wfNewInId === 'function' ? wfNewInId() : '',
-          ...(typeof designerNewInBody === 'function' ? designerNewInBody() : {})})
-      : await post('/api/session/' + where + (changing ? '/change-task' : '/turn'),
-          {text, request_id: rid, attachments: files, acknowledge_partial: ack,
-           ...(changing && planNow.has(where) ? {plan: planNow.get(where)()} : {})});
+            recovery: x.recovery || 'Your text and files are still in the box. Send it again.'});
   } catch (e) {
     r = {error: 'Could not reach Haskap.', kind: 'network',
          recovery: 'Your text is still in the box. Check the UI is running, then send it again.'};

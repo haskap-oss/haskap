@@ -23,9 +23,7 @@ import pytest
 
 from harness.config import load_config
 from harness.decide import spec_session
-from harness.record import events
 from harness.ui import server
-from tests.support import audit_fixture as F
 
 ROOT = Path(__file__).resolve().parents[2]
 UI_DIR = ROOT / "harness" / "ui"
@@ -124,10 +122,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "spec_session.save": "persists the conversation after every turn",
         "ticket_doc.write": "writes a task the Task Planner wrote in a run, after the task check "
                             "passes again",
-        "spec_mod.approve_paid_backups": "records the Allow for a conversation's paid backups on "
-                                         "the session, which spec_session.save writes",
-        "spec_session.record_edit": "replaces the person's latest message with its edited "
-                                    "revision on the session, which spec_session.save writes",
         # Connecting GitHub and choosing a repository, each only on request.
         "auth.save_token": "stores the token, 0600, after GitHub accepted it",
         "auth.forget_token": "removes it when the person disconnects",
@@ -143,7 +137,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "accounts.disconnect": "removes a connection's saved key or sign-in",
         "accounts.set_permitted": "writes a connection's Use this connection switch",
         "accounts.grant_retry": "writes one Try again allowance for a connection at a limit",
-        "provider_keys.record_rejection": "records that a provider refused the current key",
         "quota.set_tier": "records which plan an account has",
         # Remote access and execution hosts, each only when a person on this
         # computer changes them.
@@ -170,7 +163,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "search_settings_view.save_profile": "saves one profile's Web search mode",
         "search_settings_view.save_profile_settings": "saves one profile's Downloads, Communication "
                                                        "and Interrupts",
-        "planning_requests.approve_more": "writes the approval of a conversation's larger budget",
         # This PC's per-run compute limits, saved only when the owner changes them.
         "settings.save_defaults": "saves the local compute resource's default limits",
         # Library deletion and its limit, each only on an explicit owner action.
@@ -189,12 +181,10 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "drafting.remove_leftovers": "removes what interrupted Designer drafting calls left in "
                                      "the runs folder, once their process is gone",
         # Approve on a proposal of Designer's (harness.workflow.designer): the shown record,
-        # checked again, saved by harness.workflow.custom_workflows.
-        # The sidebar's Projects (harness.decide.conversations): a conversation opened from
-        # a project is put in it, as the person's own choice, in <tickets>/conversations.json.
-        "conversations.set_project": "puts a conversation started from a project in that project",
-        "conversations.clear_automatic_title": "lets a stored automatic title follow an edited "
-                                               "opening message; a person's title is kept",
+        # checked again, saved by harness.workflow.custom_workflows. (A conversation's paid
+        # backups, its larger budget, an edited message, a project chosen at its start and a
+        # refused key recorded during its turn went with the earlier Task Planner's turns,
+        # M13 S5.)
     }
     # Names that match the verb and write nothing.
     not_writes = {
@@ -267,34 +257,12 @@ def test_the_ui_never_calls_into_a_running_pipeline():
 # Reading real artifacts
 # --------------------------------------------------------------------------
 
-# Writes a run directory "run-test" under tmp_path with the real writers.
-# Inputs: records are audit events (a run_start is prepended when the first is not a
-# RunStart or SpecStart); files maps an artifact name to the rows of <name>.jsonl.
-# Returns: the run directory.
-def _write_run(tmp_path: Path, records: list, **files) -> Path:
-    d = tmp_path / "run-test"
-    d.mkdir(parents=True, exist_ok=True)
-    if not records or not isinstance(records[0], (events.RunStart, events.SpecStart)):
-        records = [F.run_start(), *records]
-    F.write(d, *records)
-    for name, rows in files.items():
-        (d / f"{name}.jsonl").write_text(
-            "".join(json.dumps(r) + "\n" for r in rows))
-    return d
-
-
-# Returns build records for candidates a, b and c on branches b0, b1 and b2.
-def _three_builds():
-    return [F.build(branch=f"b{i}", candidate_id=f"candidate-{c}")
-            for i, c in enumerate("abc")]
-
-
 # --------------------------------------------------------------------------
 # The server
 # --------------------------------------------------------------------------
 
-# The real UI server on a free loopback port, runs and tickets under tmp_path, spec
-# turns taken in this process and the harness checkout as the chosen target.
+# The real UI server on a free loopback port, runs and tickets under tmp_path and the
+# harness checkout as the chosen target.
 # Fills SIGNED with a signed-in session's headers; clears them and stops the server
 # afterwards.
 @pytest.fixture
@@ -306,8 +274,6 @@ def httpd(tmp_path):
     srv = server.serve(config=config, config_path=ROOT / "config/pipeline.yaml",
                        tickets_root=tmp_path / "tickets", port=0)
     from tests.support import signin
-    from tests.support.ui_helpers import spec_turns_in_process
-    spec_turns_in_process(srv.RequestHandlerClass.state)
     # Chosen, as a person would before talking: nothing is targeted until
     # someone picks it. These tests' tickets name the harness's own files.
     srv.RequestHandlerClass.state.target_override = ROOT
@@ -663,58 +629,6 @@ def _post(url, body):
     return settle(_post_now, _get, url, body)
 
 
-# A ticket the gate rejects within one request is retried by the agent in the same
-# request, which ends ready with a ticket.
-def test_one_request_runs_until_a_person_is_needed(monkeypatch, live, tmp_path, planner_ready):
-    from harness.agents import sdk_stages
-    from harness.agents.schemas import SpecOut, TicketOut
-
-    calls = []
-
-    # Stand-in model call: a ticket the gate rejects, then a valid one.
-    async def scripted(**kw):
-        calls.append(kw)
-        if len(calls) == 1:      # a ticket the gate will reject
-            t = TicketOut(id="T-1", problem="p",
-                          expected_files=["src/does_not_exist.py"],
-                          definition_of_done="a test covers the new behaviour")
-        else:                    # then a good one
-            t = TicketOut(id="T-1", problem="p",
-                          expected_files=["harness/agents/spec.py"],
-                          definition_of_done="a test covers the new behaviour",
-                          acceptance_criteria=["a test covers the new behaviour"])
-        return SpecOut(ready=True, reply="here it is", ticket=t), None
-
-    monkeypatch.setattr(sdk_stages, "run_traced_role", scripted)
-    out = _post(live + "/api/session", {"objective": "fix the thing"})
-    assert len(calls) == 2, "the request stopped before the agent could recover"
-    assert out["status"] == "ready"
-    assert out["ticket_path"]
-    assert out["needs_agent"] is False
-
-
-# A model that keeps failing validation is called server.MAX_AGENT_TURNS_PER_REQUEST
-# times in one request, which ends needing the agent with its problems shown.
-def test_the_agent_turn_loop_is_bounded(monkeypatch, live, tmp_path, planner_ready):
-    from harness.agents import sdk_stages
-    from harness.agents.schemas import SpecOut, TicketOut
-
-    calls = []
-
-    # Stand-in model call that always returns a ticket the gate rejects.
-    async def always_bad(**kw):
-        calls.append(kw)
-        return SpecOut(ready=True, reply="here it is", ticket=TicketOut(
-            id="T-1", problem="p", expected_files=["src/does_not_exist.py"],
-            definition_of_done="a test covers the new behaviour")), None
-
-    monkeypatch.setattr(sdk_stages, "run_traced_role", always_bad)
-    out = _post(live + "/api/session", {"objective": "fix the thing"})
-    assert len(calls) == server.MAX_AGENT_TURNS_PER_REQUEST
-    assert out["needs_agent"] is True, "the operator has no way to continue"
-    assert out["problems"], "no reason was surfaced for why it stopped"
-
-
 # Returns harness/ui/index.html with CSS and JS block comments and JS line comments
 # removed, so a comment cannot fail the page tests.
 def _page_code() -> str:
@@ -749,53 +663,9 @@ def test_the_page_loads_nothing_from_the_network():
 # In-flight builders, read from the log
 # --------------------------------------------------------------------------
 
-# Returns n identical proxy rows for builder_id on provider, with grant g-<builder_id>.
-def _builder_calls(builder_id: str, provider: str, n: int) -> list[dict]:
-    return [F.proxy_row(role="builder", builder_id=builder_id, grant_id=f"g-{builder_id}",
-                        provider=provider)] * n
-
-
 # --------------------------------------------------------------------------
 # Runs started from the UI work on the UI's target
 # --------------------------------------------------------------------------
-
-# Runs harness's CLI on argv with cmd_<command> replaced, stopping before the command
-# runs.
-# Returns: the parsed argparse namespace.
-def _parsed(monkeypatch, argv, command):
-    from harness import cli
-
-    seen = {}
-    monkeypatch.setattr(cli, f"cmd_{command}", lambda args: seen.setdefault("args", args) and 0)
-    cli.main(argv)
-    return seen["args"]
-
-
-# Parses the UI's argv, starts a run from a UIState with that target and captures the
-# spawned argv instead of starting a process.
-# Returns: the run command's parsed arguments, as the child process would parse them.
-def _launched(monkeypatch, tmp_path, ui_argv, **run):
-    from harness import cli
-
-    ui_args = _parsed(monkeypatch, ui_argv, "ui")
-    argv = []
-
-    # Stand-in spawned process that never exits.
-    class _Proc:
-        pid = 4242
-
-        # Returns None: still running.
-        def poll(self):
-            return None
-
-    state = server.UIState(load_config(ROOT / "config/pipeline.yaml"),
-                           ROOT / "config/pipeline.yaml", tmp_path / "tickets",
-                           cli.ui_target_args(ui_args))
-    state.spawn = lambda a, **kw: argv.extend(a) or _Proc()
-    state.start_run(**run)
-    assert argv[1:3] == ["-m", "harness.cli"]
-    return _parsed(monkeypatch, argv[3:], "run")
-
 
 # --------------------------------------------------------------------------
 # Choosing what runs work on

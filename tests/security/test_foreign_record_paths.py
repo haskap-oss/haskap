@@ -199,34 +199,6 @@ def test_a_link_from_our_folder_into_theirs_is_theirs(tmp_path, monkeypatch):
         == str(tmp_path / "real" / "haskap-data")
 
 
-# Boundary: `harness resume`. A copied run naming another installation's
-# ticket is refused with exit 2 and "is not resumed here", cmd_run is never
-# started, and nothing there is touched.
-def test_harness_resume_refuses_a_copied_run_naming_another_installations_ticket(
-        tmp_path, monkeypatch, capsys, watched):
-    from harness import cli
-    from harness.config import load_config
-    from tests.support import audit_fixture as af
-
-    other = _other_installation(tmp_path)
-    run = af.write(tmp_path / "runs" / "run-copied", af.run_start(ticket_path=str(other["ticket"]),
-                                                                   ticket_sha256="x"),
-                   af.outcome("interrupted"))
-    (run / "conversations").mkdir()
-    root = Path(__file__).resolve().parents[2]
-    config = load_config(root / "config/pipeline.yaml").model_copy(update={"runs_root": tmp_path / "runs"})
-    started = []
-    monkeypatch.setattr(cli, "_config_for", lambda _args: config)
-    monkeypatch.setattr(cli, "cmd_run", lambda args: started.append(args) or 0)
-    monkeypatch.setattr(cli, "SANDBOXED_COMMANDS", frozenset())
-    seen = watched(other["data"])
-    assert cli.main(["resume", "run-copied"]) == 2
-    assert started == []
-    err = capsys.readouterr().err
-    assert "is not resumed here" in err and "another Haskap installation's data" in err
-    assert seen == []
-
-
 # Boundary: the checks. The execution evidence lists no git repositories, starting again is
 # refused, and nothing there is touched. (The old run page, which also read it as a record with
 # no origin, went with it, M13 S4.)

@@ -388,25 +388,24 @@ def test_the_runs_probe_reports_a_confinement_that_fails(monkeypatch):
     assert summary == "" and any("Landlock ABI 0" in p for p in problems)
 
 
-# Boundary: the run's start. When the probe fails, _enter_sandbox refuses with
-# exit 7 before any agent, records why, and cmd_run never runs.
+# Boundary: a sandboxed command's start. When the probe fails, _enter_sandbox refuses with
+# exit 7 before any agent and says why, and the command never runs.
 def test_a_run_whose_probe_fails_is_refused_before_any_agent(monkeypatch, capsys):
     from harness import cli
 
     monkeypatch.setattr(sandbox, "verify", list)
     monkeypatch.setattr(confine_check, "probe",
                         lambda: ("", ["open: no seccomp filter"]))
-    recorded = []
-    monkeypatch.setattr(cli, "_record_refused_before_sandbox",
-                        lambda args, reason: recorded.append(reason))
     ran = []
-    monkeypatch.setattr(cli, "cmd_run", lambda a: ran.append(a) or 0)
-    args = cli.argparse.Namespace(func=cli.cmd_run, run_id="run-20261016-000000-abcdef",
+    monkeypatch.setattr(cli, "cmd_designer_draft", lambda a: ran.append(a) or 0)
+    # The sandboxed command left that calls a model (the loop's run went with the loop CLI,
+    # M13 S5): refused before it runs, saying why.
+    args = cli.argparse.Namespace(func=cli.cmd_designer_draft, drafting_id="designer-draft-abc123",
                                   tickets_root="tickets", config="config/pipeline.yaml")
-    assert cli._enter_sandbox(args, ["run"]) == 7 and ran == []
-    assert recorded and "open: no seccomp filter" in recorded[0]
-    assert "could not be established" in recorded[0]
-    assert "refusing to run agents" in capsys.readouterr().err
+    assert cli._enter_sandbox(args, ["designer-draft", "designer-draft-abc123"]) == 7
+    assert ran == []
+    err = capsys.readouterr().err
+    assert "refusing to run agents" in err and "open: no seccomp filter" in err
 
 
 # `harness sandbox-check` reports the confinement, the verified platform, the

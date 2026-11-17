@@ -100,9 +100,8 @@ checkout folder while Haskap is stopped.
 
 ## Try it without keys
 
-Run `make demo`: the real UI with scripted agents and local stand-ins for the
+Run `make demo-empty`: the real UI with scripted agents and local stand-ins for the
 providers and GitHub. No model is called and nothing leaves the computer. It
 prints the address, the demo sign-in and where to try each feature.
 
-To check the configuration and the sandbox without model requests, run
-`make preflight`.
+To see what an agent inside the sandbox can reach, run `make sandbox-check`.

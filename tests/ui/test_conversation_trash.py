@@ -453,13 +453,6 @@ def test_damaged_cleanup_settings_never_delete():
     assert ct.settings_of(None) == ct.DEFAULTS
 
 
-# Every write a run takes, as the page sends it (the server refuses each before its own route).
-RUN_WRITES = ["git/authorize", "git/preview", "git/validate-branch", "git/decline", "git/resume",
-              "git/request-changes", "resume", "continuation", "revision",
-              "newer-base", "working-copy", "checkpoint/approve", "criterion-check", "drafts",
-              "drafts/regenerate", "steer", "pause"]
-
-
 # Trash blocks on the runs a conversation owns as the run list names them, not only those that
 # name its session: a continuation of its run still going blocks deletion. Trash and its Undo name the
 # conversation as the sidebar does (a clarification is "Changes to" its original's title).
@@ -482,21 +475,5 @@ def test_trash_reads_ownership_and_titles_as_the_sidebar(ui):
     assert code == 200 and r["title"] == 'Changes to "Count a partial last page"', r
     [item] = get(ui, "/api/trash")["items"]
     assert item["title"] == r["title"] == sidebar[clar]["title"]
-
-
-# Editing the opening message lets a stored automatic title follow it (the stored form, not only
-# a shortened one), and never undoes a person's rename.
-def test_an_edit_clears_only_an_automatic_title(ui):
-    root = ui["state"].tickets_root
-    sid = _conversation(ui, "Fix the totals. Then add a test.")
-    conv.relate(root, sid, relation="clarification", of_kind="run", of_id="run-1",
-                title="Fix the totals. Then add a test.")
-    assert conv.get(root, sid)["title"] == "Fix the totals. Then add a test."
-    ui["state"]._retitle_after_edit(sid, "Fix the totals. Then add a test.")
-    assert conv.get(root, sid)["title"] == ""
-    conv.set_title(root, sid, "Totals")
-    ui["state"]._retitle_after_edit(sid, "Totals")
-    assert conv.get(root, sid)["title"] == "Totals"
-    assert conv.get(root, sid)["title_source"] == "user"
 
 

@@ -944,7 +944,7 @@ in `<tickets>/project_knowledge.json`.
   after it is deleted permanently, its runs take no action: Haskap refuses to
   approve, publish, mark ready, merge, request changes, resume, continue or
   run a verification on them, and says why. Only **Stop** stays. The
-  terminal commands `harness resume`, `harness publish` and `harness run`
+  terminal commands the removed harness resume command, the removed harness publish command and the removed harness run command
   (from such a run or with its task) refuse with the same reason. The run page
   says that its conversation is in Trash and has **Restore**; after
   **Restore**, the actions are available again.
@@ -1029,7 +1029,7 @@ definition. **Start run** sends that digest back. If the team, its models or
 the task's workflow now resolve to another definition, nothing starts ("The
 team or its plan changed after you reviewed it, so nothing was started."),
 and the run itself refuses any other digest
-(`harness run --reviewed-workflow-sha256 SHA256`). The run records the plan
+(the removed harness run command). The run records the plan
 and its digest in `workflow.json` ([artifacts.md](artifacts.md#run-records)).
 
 ## Hand-offs
@@ -1238,11 +1238,11 @@ the working copy starts from an empty base commit.
 **Time limits.** Each agent call has `role_timeout_seconds` (5400 by
 default). A run has `run_timeout_seconds` (14400), checked between rounds. A
 run that used all its time resumes only with more time (**Resume with more
-time**, or `harness resume RUN_ID --extend-minutes 60`).
+time**, or the removed harness resume command).
 
-**Terminal runs.** `harness run --ticket FILE` runs a task file from a
+**Terminal runs.** the removed harness run command runs a task file from a
 terminal, with the team described in [agents.md](agents.md). The objective
-splitter (`harness run "OBJECTIVE"` without `--ticket`, which divides an
+splitter (the removed harness run command without `--ticket`, which divides an
 objective into tasks) is experimental. The page does not offer it, but the
 local API accepts an objective in place of a task file.
 
@@ -1352,9 +1352,9 @@ resume reads every earlier run of the lineage.
   shows the resume's work plan, read from the whole lineage: the finished
   calls it takes up (no request), the calls it makes again or new and why, an
   estimate of the model requests per agent, and what may be asked again.
-  `harness resume-preview RUN_ID` prints the same plan.
+  the removed harness resume-preview command prints the same plan.
 * **Held to the plan.** The page sends the digest of the plan you saw
-  (`harness resume RUN_ID --approved-plan SHA256`). The resumed run computes
+  (the removed harness resume command). The resumed run computes
   the plan again and refuses to start if it differs, or if it cannot compute
   the plan. The plan holds the calls it lists. For a run that stopped before
   its end, it also holds the rest of the workflow: new work from the round
@@ -1409,16 +1409,16 @@ pauses with its work saved and can continue later
   **Resume**.
 * **The working copy moved or is gone.** The run page shows **Working copy not
   found**. Type the new folder and press **Locate working copy**
-  (`harness resume RUN_ID --locate-copy PATH`), or press **Restore verified
+  (the removed harness resume command), or press **Restore verified
   snapshot** to restore it into a new folder (`--restore-copy`). Haskap checks
   that it is the same copy before the run continues.
 * **An agent used all its requests.** The run pauses with the agent's work
   saved ("Paused: an agent used all its requests"). Use **Requests to add (this
   run only)** and **Continue with N more requests**
-  (`harness resume RUN_ID --more-requests 100`). See
+  (the removed harness resume command). See
   [billing-and-limits.md](billing-and-limits.md#request-limits).
 * **A loop used its bound.** From a terminal,
-  `harness resume RUN_ID --raise-loop-bound NAME=N` continues it with one
+  the removed harness resume command continues it with one
   bound raised (`iterations`, `requests`, `patience`,
   `repairs_per_requirement`, `design_revisions`). The decision is recorded.
 * **Helpers that did not finish.** The run page lists them under **Helpers
@@ -2143,10 +2143,10 @@ publishing is refused ("busy") before anything is recorded. Publishing problems 
 
 ### From a terminal
 
-`harness publish` approves nothing. Approve the operation on the run's
+the removed harness publish command approves nothing. Approve the operation on the run's
 **Approve** tab; Haskap then carries it out.
 
-`harness publish RUN_ID --authorization ID` carries out one operation that
+the removed harness publish command carries out one operation that
 was approved on the **Approve** tab, for example again after a failure or a
 restart. It does the same checks as the page. Before anything is sent to
 GitHub, it refuses an authorization that this run does not have, one that
@@ -2156,7 +2156,7 @@ page. It reads the connected account with the saved GitHub token, as the
 page does, and makes the commit only as the identity that the approval
 names, and only when that account is still connected.
 
-`harness publish RUN_ID` without an ID changes nothing. It tells you how to
+the removed harness publish command without an ID changes nothing. It tells you how to
 approve, and lists the approvals of the run that can still be carried out,
 with their IDs. No command makes a new authorization. The earlier one-step
 options (`--tip`, `--destination`, `--accept-stale-base`,

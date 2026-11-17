@@ -7,10 +7,8 @@
 #   _refuses_loose and LOOSE are imported by tests/review_gate/test_dependency_files.py
 #   and test_dependency_status.py.
 #
-# Two kinds of test: the pipeline with stand-in stages for the boundaries, and real
-# sandboxed runs of the `harness` CLI with only the model provider replaced by the
-# local recorder (tests/support/model_recorder.py): deps_loose (the builder pins the
-# dependency after the send-back) and deps_stubborn (it never pins).
+# The pipeline with stand-in stages for the boundaries. (The real sandboxed `harness run`s
+# went with that command, M13 S5.)
 
 from __future__ import annotations
 
@@ -31,7 +29,6 @@ from harness.models import (
 )
 from harness.pipeline import DependencyAssessment, Stages, run_ticket
 from harness.record.audit import AuditLog
-from tests.support import dependency_runs
 from tests.support.reviews import substantive
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -193,70 +190,5 @@ def test_a_dependency_check_that_did_not_answer_is_not_sent_back(config, ticket,
     assert outcome.status == "escalated_gate"
     assert outcome.rounds_used == 1
     assert not [e for e in entries if e["event"] == "gate_sent_back"]
-
-
-# ------------------------------------------------------- real sandboxed runs
-
-# Provides, for the module, the real sandboxed runs deps_loose and deps_stubborn made
-# by tests/support/dependency_runs.
-@pytest.fixture(scope="module")
-def runs(tmp_path_factory):
-    yield from dependency_runs.runs(tmp_path_factory, "sentback", ("deps_loose", "deps_stubborn"))
-
-
-# Returns the audit entries named `name`.
-def _of(audit, name):
-    return [e for e in audit if e["event"] == name]
-
-
-# Checks on the real deps_loose run that round 1's refusal is recorded with its
-# finding, sent back, given to round 2's builders in their task, and the pinned
-# candidate passes, with no post-run failure.
-def test_a_real_run_sends_the_refusal_back_and_the_fixed_candidate_passes(runs):
-    from harness.models import Role
-    from tests.support.model_recorder import LOOSE_FINDING, PINNED
-
-    r = runs["deps_loose"]
-    a = r["audit"]
-    outcome, = _of(a, "ticket_outcome")
-    assert outcome["status"] in ("awaiting_approval", "ready_for_pr"), r["tail"]
-    assert outcome["rounds_used"] == 2
-    deps = _of(a, "dependency_check")
-    assert [(d["round"], d["approved"]) for d in deps] == [(1, False), (2, True)], deps
-    # What the check said is recorded, not only that it refused.
-    assert deps[0]["findings"] == [LOOSE_FINDING] and deps[0]["risk"] == "high"
-    assert any("attrs >=20" in s for s in deps[0]["specs"])
-    sent, = _of(a, "gate_sent_back")
-    assert (sent["round"], sent["next_round"], sent["findings"]) == (1, 2, [LOOSE_FINDING])
-    assert [g["passed"] or set(g["failures"]) <= {"human_approval"} for g in _of(a, "gate")] \
-        == [False, True]
-    base, = _of(a, "repair_baseline")
-    assert base["chosen_by"] == "gate" and base["candidate_id"] == sent["candidate_id"]
-    # Round 2's builders were given the finding, as the check said it, in their task.
-    round2 = [q for q in r["requests"] if q.role is Role.BUILDER
-              and "FINDINGS FROM THE LAST ROUND" in "\n".join(q.user)]
-    assert round2, "no round-2 builder request carried the findings"
-    assert all(LOOSE_FINDING in "\n".join(q.user) for q in round2)
-    # And the selected candidate is the pinned one.
-    builds2 = [b for b in _of(a, "build") if b["round"] == 2]
-    assert builds2 and all(b["dependency_changes"] for b in builds2)
-    assert PINNED.split("==")[0] in builds2[0]["dependency_changes"]
-    # No postrun invariant broke.
-    assert not _of(a, "postrun_failed"), _of(a, "postrun_failed")
-
-
-# Checks on the real deps_stubborn run two refusals, one send-back, and an
-# escalated_gate end with reason gate, with no post-run failure.
-def test_a_real_run_still_ends_escalated_gate_when_the_last_round_is_refused(runs):
-    r = runs["deps_stubborn"]
-    a = r["audit"]
-    outcome, = _of(a, "ticket_outcome")
-    assert outcome["status"] == "escalated_gate", r["tail"]
-    assert outcome["rounds_used"] == 2
-    assert [d["approved"] for d in _of(a, "dependency_check")] == [False, False]
-    assert [s["round"] for s in _of(a, "gate_sent_back")] == [1]
-    escalated = _of(a, "escalated")
-    assert escalated and escalated[-1]["reason"] == "gate"
-    assert not _of(a, "postrun_failed"), _of(a, "postrun_failed")
 
 

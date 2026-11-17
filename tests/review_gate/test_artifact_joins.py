@@ -235,8 +235,6 @@ def test_plan_and_compare_persist_their_conversations(monkeypatch, tmp_path, con
     assert seen["run_id"] == "run-p"
 
 
-
-
 # Checks through the real run_traced_role that a builder's spend is charged once with
 # stage, role, builder id, the table-priced cost and the token total.
 def test_a_builder_s_spend_is_charged_to_its_role_and_its_id(monkeypatch, tmp_path,
@@ -362,30 +360,6 @@ def test_the_dependency_check_carries_the_run_s_identity(monkeypatch, tmp_path, 
         Diff(patch=patch, files=("requirements.txt",), lines_changed=1)))
     assert (seen["run_id"], seen["ticket_id"]) == ("run-d", "T-4")
     assert seen["resume_dir"] == tmp_path / "run-d" / "conversations"
-
-
-# Checks that `harness weekly` exits 2 and names the run whose log is from another
-# schema, not the readable one.
-def test_weekly_refuses_runs_from_another_schema_rather_than_aggregating_around(
-        monkeypatch, tmp_path, config, capsys):
-    import argparse
-    import json as _json
-
-    from harness import cli
-    from tests.support import audit_fixture as F
-
-    runs = tmp_path / "runs"
-    F.finished(runs / "run-new")
-    (runs / "run-old").mkdir(parents=True)
-    (runs / "run-old" / "audit.jsonl").write_text(
-        _json.dumps({"event": "run_start", "objective": "x"}) + "\n")
-    monkeypatch.setattr(cli, "_config_for",
-                        lambda args: config.model_copy(update={"runs_root": runs}))
-
-    code = cli.cmd_weekly(argparse.Namespace(config="c", sample=5))
-    assert code == 2
-    err = capsys.readouterr().err
-    assert "run-old" in err and "run-new" not in err
 
 
 # Writes a version 1 spec session file (which has no run ids) under `root`.

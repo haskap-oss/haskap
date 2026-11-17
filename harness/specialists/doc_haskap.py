@@ -59,30 +59,10 @@ EFFECTS: dict[str, object] = {
                                     "sign-in")),
     "usage show": (SAFE, "shows the usage last read; sends nothing"),
     "usage endpoints": (SAFE, "lists what refresh would call; sends nothing"),
-    "preflight": (CREDENTIALS, "checks the configured keys and the target"),
-    "run": (CREDENTIALS, "runs agents on model connections"),
-    "resume": (CREDENTIALS, "runs agents on model connections"),
-    "resume-preview": (SAFE, "reads a run's record: what a resume would do"),
-    "spec": (CREDENTIALS, "talks to the spec agent on a model connection"),
-    "spec-turn": (CREDENTIALS, "takes the spec agent's turns on a model connection"),
-    "git-draft": (CREDENTIALS, ("drafts a commit message and pull request text on a model "
-                                "connection (internal)")),
     "designer-draft": (CREDENTIALS, ("drafts a custom agent's text from notes on a "
                                      "subscription connection (internal)")),
     "ui": (LONG_RUNNING, "serves the browser UI until stopped"),
     "sandbox-check": (SAFE, "reports what an agent in the sandbox can reach; changes nothing"),
-    "diff": (CONSEQUENTIAL, ("fetches a run's candidate into a repository in Haskap's data "
-                             "folder")),
-    "check-target": (UNKNOWN, "runs the target repository's test runner (internal)"),
-    "criterion-check": (UNKNOWN, ("runs a candidate's named tests for one acceptance criterion "
-                                  "(internal)")),
-    "publish": (CONSEQUENTIAL, ("pushes an approved commit, opens or merges a pull request, "
-                                "as approved")),
-    "audit": (SAFE, "reads a run's audit trail"),
-    "metrics": (SAFE, "reads a run's record"),
-    "prune": {"--delete": (CONSEQUENTIAL, "deletes runs or copies"),
-              None: (SAFE, "prints what would be removed; deletes nothing")},
-    "weekly": (SAFE, "reads runs and prints an aggregate"),
     # Any positional word counts as "<backup>", so list, check and install are not told apart:
     # the one that changes something decides.
     "entries": (CONSEQUENTIAL, ("lists or checks the catalog's entries, or downloads and "

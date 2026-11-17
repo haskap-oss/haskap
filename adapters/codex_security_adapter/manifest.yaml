@@ -1,0 +1,87 @@
+# adapters/codex_security_adapter/manifest.yaml
+# Purpose: Codex Security ("Scan my code for vulnerabilities"): OpenAI's Codex Security CLI
+#   (openai/codex-security), unmodified at npm-v0.8.3 in upstream/codex-security, run headless
+#   on the run's model. It scans the working copy for security vulnerabilities using an
+#   AI-driven find-validate-patch pipeline, and reports its findings as SARIF 2.1.0.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_codex_security_adapter.py.
+#
+# Codex Security uses a model (through OpenAI's chat completions API) to find, validate and
+# optionally fix vulnerabilities. It scans the workspace, writes findings to its output
+# directory as SARIF, and gates its exit code on severity (--fail-on-severity).
+#
+# No login or account: the CLI uses OPENAI_API_KEY and OPENAI_BASE_URL, both set by Haskap's
+# proxy grant. No telemetry (DO_NOT_TRACK). No install scripts (npm ci --ignore-scripts).
+schema: 1
+id: codex-security
+name: Codex Security
+summary: >-
+  An AI-driven security scanner: Codex Security scans the codebase for vulnerabilities,
+  validates each finding with a model, and reports them as SARIF with severity and evidence.
+outcome: Scan my code for vulnerabilities
+kind: own-client
+upstream:
+  repo: https://github.com/openai/codex-security
+  commit: e5d5f2c7d4986c5aeb3bb773dfbd334dfee47d2d
+  tag: npm-v0.8.3
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: OpenAI
+source:
+  path: upstream/codex-security
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+entry_points:
+  - id: scan
+    summary: >-
+      Scans the codebase for security vulnerabilities with Codex Security's AI-driven
+      find-validate pipeline, reporting each finding with its severity and evidence.
+    argv: [node, node_modules/.bin/codex-security, scan]
+    inputs:
+      - {name: target, kind: task}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 7200
+    check: {findings: findings}
+models:
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  platforms: [linux-x64, linux-arm64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "Read-only scan: Codex Security reads the codebase and reports vulnerabilities. It does
+      not modify the working copy."
+    - Its model requests go only through Haskap's proxy, with the run's grant token and
+      budget.
+    - No login or account needed. No telemetry (DO_NOT_TRACK=1).
+tests:
+  offline: [tests/entries/test_codex_security_adapter.py]

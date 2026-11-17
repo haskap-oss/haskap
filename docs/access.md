@@ -161,4 +161,4 @@ The files are in `haskap-data/config/` in the checkout (`$HASKAP_HOME/config` wh
 
 Codes and sign-ins in progress exist only in the memory of the running Haskap, as keyed hashes. Haskap does not write a password, mail credential, code, session id or setup token to a log, a request URL or a command line, and the troubleshooting report does not contain them ([troubleshooting.md](troubleshooting.md#what-is-removed-from-the-report)).
 
-The demo (`make demo`, `make demo-empty`) and `make dev` send no email: the code arrives in a simulated mailbox page whose address the command prints.
+The demo (`make demo-empty`) and `make dev` send no email: the code arrives in a simulated mailbox page whose address the command prints.

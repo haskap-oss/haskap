@@ -1,13 +1,9 @@
 # tests/support/workcopy_world.py
-# Purpose: A real run paused with work in its working copy, for the moved-copy tests.
-# Used by: tests/storage/test_moved_working_copy_run.py, tests/storage/test_origin_moved_during_pause.py,
-#   tests/security/test_record_isolation_runs.py, tests/spending/test_checkpoint_names.py.
-# The real sandboxed `harness run` on the scripted models (tests/support/standin.py, every model
-# request logged: LOGGER), against a stand-in GitHub, with its working copies in a custom
-# copy_root. Its builders change the target as a person's working tree changes: a tracked file
-# edited, a new file that was never in the repository, a tracked file deleted, and a backup of an
-# edited file (*.orig) that the harness keeps out of the candidate and sets aside. It pauses at its
-# spending threshold in review, with its builders' commands done and their work saved.
+# Purpose: The world of a real run with work in its working copy: its folders, settings, scripted
+#   models (tests/support/standin.py, every model request logged: LOGGER) and stand-in GitHub,
+#   with its working copies in a custom copy_root. (Its paused run and resume went with
+#   `harness run` and `harness resume`, M13 S5.)
+# Used by: tests/security/test_record_isolation_runs.py.
 
 from __future__ import annotations
 
@@ -49,10 +45,6 @@ def requests(output: str) -> list[dict]:
             if line.startswith("STAND-IN-REQUEST ")]
 
 
-# The run's audit events.
-def audit(run_dir: Path) -> list[dict]:
-    return [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines()]
-
 # The builders' one command: an edit, a new file, a deletion and a backup.
 BUILD = ("printf 'def total_pages(items, per_page):\\n    return -(-len(items) // per_page)\\n'"
          " > src/paginate.py.new && cp src/paginate.py src/paginate.py.orig"
@@ -79,16 +71,6 @@ async def _workcopy(**kw):
 
 llm_mod.litellm_acompletion = _workcopy
 '''
-
-# What the paused run's builders left, by path: the exact working state a
-# resume must continue from (None: deleted).
-EXPECTED = {
-    "src/paginate.py": "def total_pages(items, per_page):\n    return -(-len(items) // per_page)\n",
-    "PAGES.md": "Pages round up: a partial last page is a page.\n",
-    "src/legacy_pages.py": None,
-}
-ORIG = "def total_pages(items, per_page):\n    return len(items) // per_page\n"
-
 
 # Writes the CLI with the scripted models, every request logged, and the builders' command above,
 # to <where>/scripted_harness.py. The SCRIPTED and PROXIED texts are read from this checkout's
@@ -218,50 +200,8 @@ def make(tmp: Path) -> World:
                  copy_root=copy_root, env=env, script=script(work / "bin"), work=work)
 
 
-# Runs until it pauses.
-# Returns: (run id, its working copy, its stderr).
-# Errors: AssertionError when no run id is printed or the outcome is not paused_budget.
-def pause(w: World) -> tuple[str, Path, str]:
-    first = w.harness("run", "--ticket", str(w.ticket))
-    out = first.stdout + first.stderr
-    ids = [line.split()[2] for line in out.splitlines() if line.startswith("run id:")]
-    assert ids, out[-3000:]
-    run_dir = w.runs / ids[0]
-    log = audit(run_dir)
-    [outcome] = [e for e in log if e["event"] == "ticket_outcome"]
-    assert outcome["status"] == "paused_budget", out[-3000:]
-    [wc] = [e for e in log if e["event"] == "working_copy"]
-    return ids[0], Path(wc["path"]), first.stderr
-
-
-# Approves the paused run's latest checkpoint for 40 USD.
-# Returns: the approval id.
-def approve(w: World, run_id: str) -> str:
-    from harness.record import checkpoints
-
-    paused = w.runs / run_id
-    cp = checkpoints.latest(paused)
-    return checkpoints.approve(paused, checkpoint_id=cp["checkpoint_id"],
-                               checkpoint_sha=cp["sha256"], amount_usd=40.0, key=f"tab-{run_id}",
-                               base_usd=float(cp["envelope_usd"]))["approval_id"]
-
-
-# Resumes `run_id` as `new_id` with the budget approval.
-# Returns: the completed process.
-def resume(w: World, run_id: str, new_id: str, approval: str) -> subprocess.CompletedProcess:
-    return w.harness("resume", "--new-run-id", new_id, "--budget-approval", approval, run_id)
-
-
 # The logged requests that were builders' (their finish tool has `implemented`).
 def builder_requests(stderr: str) -> list[dict]:
     return [r for r in requests(stderr) if "implemented" in r["props"]]
 
 
-# The run's terminal spans whose input names legacy_pages (the builders' command); [] without spans.
-def commands(run_dir: Path) -> list[dict]:
-    try:
-        spans = [json.loads(x) for x in (run_dir / "spans.jsonl").read_text().splitlines()]
-    except FileNotFoundError:
-        return []
-    return [s for s in spans if s.get("tool_name") == "terminal"
-            and "legacy_pages" in json.dumps(s.get("tool_input"))]

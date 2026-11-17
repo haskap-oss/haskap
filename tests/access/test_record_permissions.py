@@ -172,39 +172,6 @@ def test_a_frozen_candidate_whose_modes_were_taken_is_still_read(tmp_path):
     assert (out / "a.py").read_text() == "x = 1\n"
 
 
-# Checks that when an agent removes the modes of spans and audit files mid-run, the
-# run completes, records record_access_restored with the modes found, and the
-# archive matches the live record.
-def test_a_runs_end_restores_its_records_and_says_so(frame, monkeypatch):
-    from harness.runtime import confine as confine_mod
-
-    # Removes every mode of the run's spans.jsonl and audit.jsonl from a confined
-    # process.
-    def agent_takes_the_modes(run_dir: Path) -> None:
-        ws = run_dir.parent.parent / "ws"
-        ws.mkdir(exist_ok=True)
-        subprocess.run(confine_mod.command(
-            ["/bin/sh", "-c", f"chmod 000 {run_dir}/spans.jsonl {run_dir}/audit.jsonl"],
-            [ws]), check=True)
-
-    # Stand-in run_ticket that removes the modes, then concludes no_change_needed.
-    async def chmodding_ticket(**kw):
-        frame.seen["run_ticket"].append(kw)
-        agent_takes_the_modes(Path(frame.config.runs_root) / "run-f")
-        from harness.pipeline import TicketOutcome, conclude
-        return conclude(kw["audit"], TicketOutcome(ticket_id=kw["ticket"].id,
-                                                   status="no_change_needed", rounds_used=1))
-
-    monkeypatch.setattr(frame.cli, "run_ticket", chmodding_ticket)
-    frame.seen["tickets"] = 1
-    frame.cli.cmd_run(frame.args)
-    [restored] = [e for e in frame.audit() if e["event"] == "record_access_restored"]
-    assert {p["mode_found"] for p in restored["paths"]} == {"0000"}
-    archived = Path(frame.config.archive_root) / "run-f" / "audit.jsonl"
-    live = Path(frame.config.runs_root) / "run-f" / "audit.jsonl"
-    assert archived.read_text() == live.read_text()
-
-
 # Proves in a real sandbox for one run that its own folder takes a mode change,
 # while another run's records and the archive are absent (the shared roots are
 # hidden), so no change reaches them.
@@ -253,7 +220,6 @@ def test_the_mount_layout_for_a_run(tmp_path):
     # The shared roots are hidden (an empty directory), not mounted read-only.
     assert str(tmp_path / "runs") not in {str(p) for p in b.read_only}
     assert {tmp_path / "runs", tmp_path / "archive"} <= set(b.hidden)
-
 
 
 # Checks that a working copy whose .git modes a builder removed is still reused by

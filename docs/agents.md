@@ -10,10 +10,8 @@ with two builders has two builder agents, and each candidate gets its own
 reviewer agents.
 
 In the app, an agent uses the model saved in its [agent
-profile](#agent-profiles) and nothing else. A run started from the command
-line (`harness run`) uses `config/agents.yaml` for a role with no saved
-profile. That file also holds each model's settings (temperature, output
-limit, timeouts).
+profile](#agent-profiles) and nothing else. `config/agents.yaml` holds each
+model's settings (temperature, output limit, timeouts).
 
 The final checks and the owner's approval are not agents. The final checks
 are code in `harness/decide/` and make no model request
@@ -29,7 +27,7 @@ its instructions, inputs, outputs, tools and limits. This table is a summary.
 | Agent | What it does | Tools | Can stop approval |
 |---|---|---|---|
 | Task Planner | Talks with the owner and writes the task ([workflows.md](workflows.md#task-planner)). It sees attached pictures itself, so its models must read images ([Attachments](#attachments)). It can send a [repository reader](#repository-reader). | File viewer (`view` only), code search and git history on the target repository; document reading and data queries on the repository and the conversation's attached files. | No. |
-| Objective splitter | Splits a command-line objective into tasks (`harness run "objective"`). The app always starts from a task. | File viewer. | No. |
+| Objective splitter | Splits an objective into tasks. The app always starts from a task. | File viewer. | No. |
 | Research | Investigates the task and returns approaches with sources, one for each builder. In an investigation, its approaches are the report. | File viewer on the working copy; web tools when the run allows them. | No. |
 | Builder | Implements the task and adds tests in its own working copy. | Terminal, file editor, task list, test runner, code search, git history, document reader, data queries, charts. | No. |
 | Documentation | Keeps the project's Markdown documentation true to the candidate ([below](#documentation-role)). | Terminal without network, file editor limited to Markdown, code search, git history. | No. |

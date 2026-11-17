@@ -27,6 +27,7 @@ import pytest
 
 from harness import paths
 from harness.runtime import confine, python_index, record_scope, sandbox, toolchains
+from tests.support import run_sandbox
 from tests.support.pypi_standin import Index
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -152,16 +153,14 @@ def _no_system_pip() -> bool:
 # use only the named indexes, PIP_CONFIG_FILE is /dev/null, /etc/pip.conf is
 # absent and pip reports only environment settings.
 def test_inside_a_run_both_installers_use_the_indexes_named_to_haskap(world):
-    from harness import cli
     from harness.runtime import run_python
 
     cfg, run_id = world["cfg"], "run-pyidx" + uuid.uuid4().hex[:6]
-    args = SimpleNamespace(func=cli.cmd_run, ticket=None, tickets_root=str(world["tickets"]))
-    records = record_scope.View(cli._record_scope_for(args, cfg, run_id, []))
-    place = cli._python_place(cli.cmd_run, run_id, [])
+    records = record_scope.View(run_sandbox.scope(cfg, world["tickets"], run_id))
+    place = run_sandbox.python_place(run_id)
     binds = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, tickets_root=world["tickets"],
                               run_id=run_id, records=records,
-                              own=[*cli._own_places(args, cfg, run_id, []), *place])
+                              own=[*run_sandbox.own(cfg, run_id), *place])
     report = Path(cfg.runs_root) / run_id / "probe.json"
     probe = {"run_id": run_id, "runs_root": str(cfg.runs_root), "report": str(report)}
     try:

@@ -304,25 +304,6 @@ def test_cannot_read_the_uis_secrets():
 """
 
 
-# Checks the structure the isolation rests on: `criterion-check` is a sandboxed, keyless
-# command, and neither the UI server nor the targeted check runs a candidate's tests itself.
-def test_the_targeted_checks_tests_never_run_in_the_ui_process():
-    import ast
-
-    from harness import cli
-    from tests.support.github_world import ROOT
-
-    assert cli.cmd_criterion_check in cli.SANDBOXED_COMMANDS
-    assert cli.cmd_criterion_check in cli._KEYLESS
-    for rel in ("harness/ui/server.py", "harness/decide/criterion_checks.py"):
-        tree = ast.parse((ROOT / rel).read_text())
-        called = {ast.unparse(n.func).rsplit(".", 1)[-1] for n in ast.walk(tree)
-                  if isinstance(n, ast.Call)}
-        assert not called & {"run_marked_tests", "run_confined"}, rel
-        assert not any(ast.unparse(n.func).endswith("untrusted.run") for n in ast.walk(tree)
-                       if isinstance(n, ast.Call)), rel
-
-
 # --------------------------------------------------------------- documentation results
 
 # A documentation_update record like a module's first README: one python block checked by

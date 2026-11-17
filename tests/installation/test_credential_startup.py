@@ -5,9 +5,7 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -31,28 +29,6 @@ def test_dotenv_file_is_gitignored():
             ["git", "check-ignore", name], cwd=ROOT, capture_output=True, check=False
         )
         assert proc.returncode == 0, f"{name} is not gitignored"
-
-
-# Checks that `harness.cli preflight` reports key names only: none of the three
-# planted key values appears in its output.
-def test_preflight_never_prints_a_key_value(tmp_path):
-    env = dict(
-        os.environ,
-        OPENHANDS_SUPPRESS_BANNER="1",
-        ANTHROPIC_API_KEY="sk-secret-anthropic-value",
-        OPENAI_API_KEY="sk-secret-openai-value",
-        GEMINI_API_KEY="sk-secret-gemini-value",
-    )
-    proc = subprocess.run(
-        [sys.executable, "-m", "harness.cli", "--config",
-         "config/example-scratch.yaml", "preflight"],
-        cwd=ROOT, capture_output=True, text=True, env=env, check=False,
-    )
-    combined = proc.stdout + proc.stderr
-    for secret in ("secret-anthropic-value", "secret-openai-value",
-                   "secret-gemini-value"):
-        assert secret not in combined
-    assert "API keys: all present" in combined
 
 
 # Checks that assert_no_phone_home raises RuntimeError when AUTOMATION_CALLBACK_URL

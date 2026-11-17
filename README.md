@@ -151,10 +151,9 @@ steps is in [Getting started](docs/getting-started.md).
    ([Model providers](docs/providers.md)).
 3. Connect GitHub or choose a local repository, then describe the change.
 
-To try Haskap without keys, run `make demo`: the real UI with scripted agents
-and local stand-ins. Other commands: `make ui` runs the UI in a terminal, and
-`make preflight` checks the configuration and the sandbox without model
-requests.
+To try Haskap without keys, run `make demo-empty`: the real UI with scripted
+agents and local stand-ins. Other commands: `make ui` runs the UI in a terminal,
+and `make sandbox-check` shows what an agent inside the sandbox can reach.
 
 ## Preview and customize the interface
 

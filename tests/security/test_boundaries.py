@@ -54,25 +54,26 @@ needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {W
 # 1. Credentials
 # --------------------------------------------------------------------------
 
-# Every agent-running command is in cli.SANDBOXED_COMMANDS, and the
-# token-holding commands (ui, publish) are not.
+# Every agent-running command is in cli.SANDBOXED_COMMANDS (since M13 S5, the Designer's
+# draft and the sandbox check; a catalog workflow runs under `harness host`'s own boundary),
+# and the token-holding commands (ui, host, entries) are not.
 def test_every_agent_running_command_is_sandboxed_and_the_token_holders_are_not():
     from harness import cli
 
     names = {f.__name__ for f in cli.SANDBOXED_COMMANDS}
-    assert {"cmd_run", "cmd_resume", "cmd_spec", "cmd_spec_turn", "cmd_preflight"} <= names
-    assert "cmd_ui" not in names and "cmd_publish" not in names
+    assert {"cmd_designer_draft", "cmd_sandbox_check"} <= names
+    assert not names & {"cmd_ui", "cmd_entries", "cmd_host"}
 
 
 # The UI server never calls spec.advance or spec.metered_run itself (it holds
 # the GitHub token, and the spec agent's file tool runs in whichever process
-# drives it): it hands the turn to a `spec-turn` child.
+# drives it). Since M13 S5 it starts no spec turn at all, not even in a child.
 def test_the_ui_never_drives_an_agent_in_its_own_process():
     src = (ROOT / "harness" / "ui" / "server.py").read_text()
     tree = ast.parse(src)
     calls = {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     assert "spec.advance" not in calls and "spec.metered_run" not in calls
-    assert '"spec-turn"' in src
+    assert '"spec-turn"' not in src
 
 
 # Runs `python -m harness.cli` with `args` and extra environment; returns the
@@ -321,13 +322,16 @@ def _headless(run_dir: Path, *, schema=7):
     return run_dir
 
 
-# The page sends a spec reply under `text`, the name the server reads.
+# The page sends what the person says under `request`, the name the Task Planner's route reads
+# (a spec reply went to `/turn` as `text` until M13 S5).
 def test_the_page_sends_the_spec_answer_under_the_name_the_server_reads():
     page = (ROOT / "harness" / "ui" / "index.html").read_text()
-    src = (ROOT / "harness" / "ui" / "server.py").read_text()
-    call = page[page.index("'/turn'"):page.index("'/turn'") + 120]
-    assert "{text," in call
-    assert 'body.get("text")' in src
+    src = (ROOT / "harness" / "ui" / "agents_routes.py").read_text()
+    at = page.index("post('/api/agents/planner', {")
+    assert "{request: text," in page[at:at + 80]
+    assert "'/turn'" not in page
+    route = src[src.index('if path == "/api/agents/planner":'):]
+    assert 'text("request")' in route[:400]
 
 
 # --------------------------------------------------------------------------

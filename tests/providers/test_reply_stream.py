@@ -3,29 +3,18 @@
 #   from the decoder to the page.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The turns go through the production path: `harness spec-turn`'s own function
-# (cli.cmd_spec_turn), advance, run_traced_role, the SDK with stream=True and
-# its token callback, litellm, and the egress proxy, which passes the stream on
-# as it arrives. Only the provider is a stand-in, streaming in the documented
-# shapes: Kimi Code (tests/support/kimi_standin.py, with reasoning_content) and
-# Anthropic Messages (tests/support/stream_standin.py, with thinking blocks).
-# The page's side is the real UI server's endpoint, asked with a signed-in
-# browser's session. Checked: the reply's text reaches the turn's stream file
-# in order while the model is still answering, and the endpoint gives a page
-# the text so far; reasoning never reaches either; the finished reply is the
-# session's, and the stream says when it is; an attempt the harness did not
-# accept is dropped from the draft; a resent request and a reconnecting page
-# find the same turn and its draft; a route that does not stream says so.
+# Checked below the turn: the decoder and the stream file (the reply's text in order while the
+# model is still answering, reasoning never in it, an attempt the harness did not accept dropped
+# from the draft, a route that does not stream saying so), and the stream endpoint (it needs a
+# signed-in browser; a turn that ended without saying so reads as ended). The whole path from `harness
+# spec-turn` to the page went with that command and its routes, M13 S5.
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import contextlib
-import io
 import json
 import threading
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -33,7 +22,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness import cli
 from harness.agents import reply_stream as rs
 from harness.agents import roles as roles_mod
 from harness.config import ModelSpec, load_config
@@ -41,12 +29,11 @@ from harness.decide import spec_session, turn_stream
 from harness.models import Role
 from harness.runtime import credentials
 from harness.runtime import proxy as proxy_mod
-from tests.support import kimi_standin, stream_standin
+from tests.support import kimi_standin
 
 # The dormant path the provider rules keep Haskap from using, exercised
 # against stand-ins only (docs/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
-from tests.support.shots import shots_folder
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config/pipeline.yaml"
@@ -179,124 +166,12 @@ def kimi(monkeypatch):
     srv.shutdown()
 
 
-# Provides the streaming Anthropic stand-in as the upstream with a key; shuts
-# it down afterwards. Function scope.
-@pytest.fixture
-def anthropic(monkeypatch):
-    srv = stream_standin.start()
-    monkeypatch.setitem(proxy_mod.UPSTREAM, "anthropic", srv.base)
-    monkeypatch.setitem(credentials._SECRETS, "ANTHROPIC_API_KEY", "sk-ant-standin-000000000000")
-    yield srv
-    srv.shutdown()
-    srv.server_close()
-
-
-# Returns finish arguments asking a question with `reply`.
-def _finish(reply: str, **fields) -> dict:
-    return {"message": "asked", "ready": False, "reply": reply, "ticket": None, **fields}
-
-
 # Creates a repository with app.py under tmp_path and returns it.
 def _repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir(exist_ok=True)
     (repo / "app.py").write_text("def total(xs):\n    return sum(xs) + 1\n")
     return repo
-
-
-# Takes one turn on `planner` with its route connected; returns the exit code,
-# the session id and the tickets folder.
-def _turn(tmp_path: Path, planner: str, *, op_id: str = "turn-0001") -> tuple:
-    from tests.support.planner_world import connected
-
-    with pytest.MonkeyPatch.context() as mp:
-        connected(mp, planner.split("/")[0])
-        return _turn_connected(tmp_path, planner, op_id=op_id)
-
-
-# Saves a session as the server leaves it when a message starts a turn, then
-# runs cli.cmd_spec_turn on it; returns the exit code, session id and tickets
-# folder.
-def _turn_connected(tmp_path: Path, planner: str, *, op_id: str = "turn-0001") -> tuple:
-    repo = _repo(tmp_path)
-    tickets = tmp_path / "tickets"
-    config = load_config(CONFIG).model_copy(update={"runs_root": tmp_path / "runs",
-                                                    "repo_path": repo})
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="total() is off",
-                             repo_path=str(repo),
-                             planner={"model": planner, "route": planner.split("/")[0],
-                                      # Room for the planner's first request at its
-                                      # worst case (its instructions, ~$0.40 on Opus 5).
-                                      "allowance_usd": 1.0})
-    spec_session.append(s, "human", "total() is off", request_id="req-1")
-    spec_session.begin_operation(s, op_id=op_id, request_id="req-1", kind="first")
-    spec_session.save(s, tickets)
-    ns = argparse.Namespace(session_id=s.session_id, max_turns=3, tickets_root=str(tickets),
-                            config=str(CONFIG), _config=config)
-    with contextlib.redirect_stderr(io.StringIO()):
-        code = cli.cmd_spec_turn(ns)
-    return code, s.session_id, tickets
-
-
-# Returns the turn's stream file lines as dicts.
-def _lines(tickets: Path, sid: str, turn: str) -> list[dict]:
-    return [json.loads(x) for x in turn_stream.path_for(tickets, sid, turn).read_text().splitlines()]
-
-
-# On Kimi Code and Anthropic, a turn's stream file is numbered in order: start,
-# attempt (streamed), the reply in several deltas, end "answered"; the deltas
-# join to the reply, no reasoning or other finish field is written, the
-# session's reply is the same, and the streamed request was accounted.
-@pytest.mark.parametrize("route", ["kimi-code", "anthropic"])
-def test_a_turn_streams_its_reply_in_order_and_never_its_reasoning(route, request, tmp_path):
-    if route == "kimi-code":
-        srv = request.getfixturevalue("kimi")
-        srv.fragment, srv.delay = 9, 0.02
-        srv.replies = [{"tool_call": ("finish", _finish(REPLY)), "reasoning": REASONING}]
-        planner = "kimi-code/kimi-for-coding"
-    else:
-        srv = request.getfixturevalue("anthropic")
-        srv.fragment, srv.delay = 9, 0.02
-        srv.tool, srv.reasoning = ("finish", _finish(REPLY)), REASONING
-        planner = "anthropic/claude-opus-5"
-    code, sid, tickets = _turn(tmp_path, planner)
-    assert code == 0
-    lines = _lines(tickets, sid, "turn-0001")
-    assert [ln["seq"] for ln in lines] == list(range(1, len(lines) + 1))
-    assert all(ln["turn"] == "turn-0001" for ln in lines)
-    kinds = [ln["type"] for ln in lines]
-    assert kinds[:2] == ["start", "attempt"] and kinds[-1] == "end"
-    assert set(kinds[2:-1]) == {"delta"} and len(kinds) - 3 > 2, "written as it came, in pieces"
-    assert lines[1]["streamed"] is True and lines[-1]["outcome"] == "answered"
-    assert "".join(ln["text"] for ln in lines if ln["type"] == "delta") == REPLY
-    raw = turn_stream.path_for(tickets, sid, "turn-0001").read_text()
-    assert "PRIVATE" not in raw and "asked" not in raw
-    session = spec_session.load(tickets, sid)
-    assert session.turns[-1].who == "spec" and session.turns[-1].text == REPLY
-    [run_id] = session.run_ids
-    [row] = [json.loads(x) for x in (tmp_path / "runs" / run_id / "proxy.jsonl")
-             .read_text().splitlines()]
-    assert row["usage"] and not row["usage_unknown"], "the streamed request was accounted"
-
-
-# A first answer whose ticket fails validation is not for the person: the agent
-# tries again, the draft starts over (reset), and the session gets the second
-# reply.
-def test_an_attempt_the_harness_did_not_accept_is_dropped_from_the_draft(kimi, tmp_path):
-    bad = {"id": "T-1", "problem": "total() adds one.", "expected_files": [],
-           "definition_of_done": "total([1, 2]) returns 3 and the suite passes.",
-           "new_files": ["app.py"], "new_symbols": [], "external_names": []}
-    kimi.replies = [{"tool_call": ("finish", _finish("Here is your task.", ready=True,
-                                                     ticket=bad))},
-                    {"tool_call": ("finish", _finish("Which file should change?"))}]
-    code, sid, tickets = _turn(tmp_path, "kimi-code/kimi-for-coding")
-    assert code == 0
-    kinds = [ln["type"] for ln in _lines(tickets, sid, "turn-0001")]
-    assert kinds.count("attempt") == 2
-    got = turn_stream.read(tickets, sid, "turn-0001")
-    assert got["text"] == "Which file should change?" and got["outcome"] == "answered"
-    assert turn_stream.read(tickets, sid, "turn-0001", after=3)["reset"] is True
-    assert spec_session.load(tickets, sid).turns[-1].text == "Which file should change?"
 
 
 # The OpenAI Responses path cannot stream the reply (it passes on no tool-call
@@ -359,14 +234,13 @@ def test_a_route_that_does_not_stream_says_so_before_its_first_request(tmp_path,
 
 # ------------------------------------------------------------- the page's side
 
-# Provides the real UI server signed in as the owner's browser is, with spec
-# turns taken in this process and the Task Planner saved on Kimi Platform;
+# Provides the real UI server signed in as the owner's browser is, with the Task Planner
+# saved on Kimi Platform;
 # yields the base URL, session, state and the Kimi stand-in. Function scope.
 @pytest.fixture
 def ui(tmp_path, kimi, monkeypatch):
     from harness.runtime import agent_profiles, provider_keys
     from harness.ui import server
-    from tests.support.ui_helpers import spec_turns_in_process
 
     # The conversation runs on the model the person saved for the Task Planner:
     # an API connection (Kimi Platform here), never a plan.
@@ -376,7 +250,6 @@ def ui(tmp_path, kimi, monkeypatch):
     srv = server.serve(config=config, config_path=CONFIG, tickets_root=tmp_path / "tickets",
                        port=0)
     state = srv.RequestHandlerClass.state
-    spec_turns_in_process(state)
     state.target_override = _repo(tmp_path)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -401,75 +274,6 @@ def _call(ui, path: str, body: dict | None = None, *, signed_in: bool = True):
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as exc:
         return exc.code, json.loads(exc.read())
-
-
-# Polls `fn` every 50 ms until it returns something truthy and returns it;
-# raises AssertionError naming `what` after `timeout`.
-def _until(fn, what: str, timeout: float = 30.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        got = fn()
-        if got:
-            return got
-        time.sleep(0.05)
-    raise AssertionError(f"timed out waiting for {what}")
-
-
-# With the model held part-way through the reply, the page already reads the
-# text so far for that turn, a resent request and a reconnecting page find the
-# same turn and draft, polling returns only later deltas; then the reply
-# finishes, the stream says answered, and the session has it.
-def test_a_page_reads_the_draft_while_the_turn_runs_then_the_reply(ui):
-    kimi = ui.kimi
-    kimi.fragment, kimi.delay = 9, 0.02
-    # Held in the middle of the reply: six chunks of reasoning, the call, and
-    # the arguments nine characters at a time, the reply from the sixth.
-    kimi.gate, kimi.gate_at = threading.Event(), 20
-    kimi.replies = [{"tool_call": ("finish", _finish(REPLY)), "reasoning": REASONING}]
-    first = {"objective": "total() is off by one", "request_id": "req-open-1",
-             "planner": {"model": "kimi/kimi-k3"}}
-    status, opened = _call(ui, "/api/session", first)
-    assert status == 202, opened
-    sid, turn = opened["session_id"], opened["turn"]["id"]
-    url = f"/api/session/{sid}/stream?turn={turn}"
-
-    # Returns the stream answer once it has some text, else None.
-    def draft():
-        _, got = _call(ui, url + "&after=0")
-        return got if got["text"] else None
-
-    during = _until(draft, "the first words of the reply")
-    assert during["done"] is False and during["streamed"] is True and during["started"]
-    assert REPLY.startswith(during["text"]) and len(during["text"]) < len(REPLY)
-    assert kimi.gate_opened is None, "the model has not finished: it is still held"
-    # A resent request finds the same conversation and turn; a page that
-    # reconnects with no turn named gets the current one's draft.
-    status, again = _call(ui, "/api/session", first)
-    assert status == 200 and again["duplicate"] is True and again["turn"]["id"] == turn
-    _, current = _call(ui, f"/api/session/{sid}/stream")
-    assert current["turn"] == turn and current["text"].startswith(during["text"])
-    # Polling from what it has: only what came after.
-    _, later = _call(ui, url + f"&after={during['seq']}")
-    assert later["reset"] is False and all(d["seq"] > during["seq"] for d in later["deltas"])
-
-    kimi.gate.set()
-
-    # Returns the stream answer once it is done, else None.
-    def finished():
-        _, got = _call(ui, url + "&after=0")
-        return got if got["done"] else None
-
-    done = finished() or _until(finished, "the end of the turn")
-    assert done["outcome"] == "answered" and done["text"] == REPLY
-    assert "".join(d["text"] for d in done["deltas"]) == REPLY
-    assert "PRIVATE" not in json.dumps(done)
-    # Returns the session view once no turn is in flight, else None.
-    def settled():
-        _, v = _call(ui, f"/api/session/{sid}")
-        return v if not v["in_flight"] else None
-
-    view = _until(settled, "the conversation to settle")
-    assert view["turns"][-1]["who"] == "spec" and view["turns"][-1]["text"] == REPLY
 
 
 # The stream endpoint needs a signed-in browser (401), answers 404 for an
@@ -510,98 +314,3 @@ def test_a_turn_that_ended_without_saying_so_reads_as_ended(ui):
     assert new["streamed"] is False, "no attempt has said it streams yet"
 
 
-# In Chrome, while the model is held, the working bubble shows the draft and the
-# transcript has no reply; when it finishes the saved reply is shown once and
-# the draft is gone, with no reasoning shown.
-def test_the_page_shows_the_draft_as_it_arrives_and_the_reply_once(ui, tmp_path):
-    from tests.support.browser import CHROME
-
-    if CHROME is None:
-        pytest.skip("no headless Chrome here")
-    from tests.support.browser import Page
-
-    kimi = ui.kimi
-    kimi.fragment, kimi.delay = 9, 0.02
-    kimi.gate, kimi.gate_at = threading.Event(), 20
-    kimi.replies = [{"tool_call": ("finish", _finish(REPLY)), "reasoning": REASONING}]
-    status, opened = _call(ui, "/api/session", {"objective": "total() is off by one",
-                                                "request_id": "req-page-1",
-                                                "planner": {"model": "kimi/kimi-k3"}})
-    assert status == 202, opened
-    sid = opened["session_id"]
-    page = Page(tmp_path / "chrome")
-    try:
-        from tests.support import signin
-
-        signin.open_signed_in(page, ui.base, session=ui.session)
-        page.js(f"await until(() => document.getElementById('input')); location.hash = '#session/{sid}';"
-                " return 1")
-        during = page.js("const d = await until(() => { const x = document.querySelector('.working-turn .draft');"
-                         " return x && !x.hidden && x.textContent.trim() ? x : null; }, 30000);"
-                         " return {draft: d.textContent.trim(),"
-                         " replies: document.querySelectorAll('[data-part=message][data-who=agent]:not(.working-turn) .txt').length}")
-
-        shots = shots_folder("reply-stream")
-        if shots.name:
-            shots.mkdir(parents=True, exist_ok=True)
-            for wd, ht, tag in ((1280, 800, "desktop"), (390, 844, "mobile")):
-                page.size(wd, ht)
-                page.shot(shots / f"{tag}-10-conversation-streaming.png")
-            page.size(1280, 900)
-        kimi.gate.set()
-        after = page.js("await until(() => !document.querySelector('.working-turn')"
-                        " && document.querySelector('[data-part=message][data-who=agent] .txt'), 30000);"
-                        " return {texts: [...document.querySelectorAll('[data-part=message][data-who=agent] .txt')].map(t => t.textContent.trim()),"
-                        " drafts: document.querySelectorAll('.draft').length}")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert during["replies"] == 0, "the draft is not in the transcript"
-    assert after["texts"][0].startswith(during["draft"][:12]), (during, after)
-    assert len(during["draft"]) < len(after["texts"][0]), "the draft was part of the reply"
-    assert after["drafts"] == 0 and len(after["texts"]) == 1, after
-    assert "PRIVATE" not in during["draft"] and "PRIVATE" not in " ".join(after["texts"])
-
-
-# The draw polls (poll and pollStream) redraw the open conversation with drawSession, which reaches
-# the page parts added after the inline script (page/trash.js trashNote and the rest). They must not
-# start until the page has finished parsing those parts, or a tick that fires mid-parse draws a
-# conversation and calls a part not defined yet ("trashNote is not defined"). Both timers are started
-# in startApp, which runs on DOMContentLoaded, not at the top level.
-def test_the_draw_polls_wait_for_the_page_parts(ui, tmp_path):
-    from tests.support.browser import CHROME
-
-    if CHROME is None:
-        pytest.skip("no headless Chrome here")
-    from tests.support import signin
-    from tests.support.browser import Page
-
-    # A conversation the page would draw: its planner turn is still running, so a poll that fired too
-    # early would take the drawSession path through the page parts.
-    status, opened = _call(ui, "/api/session", {"objective": "total() is off by one",
-                                                "request_id": "req-early-draw",
-                                                "planner": {"model": "kimi/kimi-k3"}})
-    assert status == 202, opened
-    sid = opened["session_id"]
-    page = Page(tmp_path / "chrome")
-    try:
-        # Before any page script runs, record which interval timers are scheduled while the document
-        # is still parsing (readyState 'loading'), by the callback's name.
-        page.call("Page.enable")
-        page.call("Page.addScriptToEvaluateOnNewDocument", source=(
-            "window.__intervalsWhileLoading = [];"
-            "const __si = window.setInterval;"
-            "window.setInterval = function(fn, ms){"
-            "  if (document.readyState === 'loading')"
-            "    window.__intervalsWhileLoading.push((fn && fn.name) || '(anonymous)');"
-            "  return __si.apply(this, arguments); };"))
-        signin.open_signed_in(page, ui.base, session=ui.session)
-        page.js(f"await until(() => document.getElementById('input')); location.hash = '#session/{sid}';"
-                " await until(() => document.getElementById('thread').textContent); return 1")
-        early = page.js("return window.__intervalsWhileLoading")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    # The one-second time ticker may start during parsing (it touches no page part); the draw polls
-    # must not.
-    assert "poll" not in early and "pollStream" not in early, early

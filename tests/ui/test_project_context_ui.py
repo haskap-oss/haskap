@@ -2,8 +2,8 @@
 # Purpose: Checks the project context on the UI server: each Task Planner reply's "Used context from
 #   N project conversations." view (only what was supplied, each source's state now, the excerpt of a
 #   permanently deleted source hidden), the project context routes (readiness, knowledge, overrides,
-#   refusals), the sharing switches, the index woken after writes and never on a read, the
-#   conversation placed in its project before its first turn, the page script, and the sheets in
+#   refusals), the sharing switches, the index woken after writes and never on a read, the page
+#   script, and the sheets in
 #   Chrome at desktop and phone size.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Every conversation, run and project is a synthetic record in the test's own tickets and runs
@@ -24,8 +24,8 @@ from harness.config import load_config
 from harness.decide import conversation_trash as ct
 from harness.decide import conversations as conv
 from harness.decide import project_knowledge, spec_session
-from harness.ui import conversation_list, server
 from harness.ui import project_context_view as pcv
+from harness.ui import server
 from tests.support import phone_layout, signin
 from tests.support.browser import CHROME, Page
 from tests.support.planner_world import api
@@ -272,57 +272,6 @@ def test_the_index_is_woken_by_writes_and_never_by_reads(journey, monkeypatch):
     assert woken == [1]
 
 
-# A conversation started from a project ("New conversation here") is in that project when its
-# first turn starts, not after it.
-def test_a_conversation_started_in_a_project_is_there_before_its_first_turn(journey, monkeypatch,
-                                                                            tmp_path):
-    from tests.ui.test_projects import _checkout
-
-    ui, state = journey, journey["state"]
-    root = Path(state.tickets_root)
-    state.target_override = _checkout(tmp_path / "w" / "here", "https://github.com/octo/here.git")
-    pid = conv.create_project(root, "Here")["id"]
-    at_start: list[str] = []
-    monkeypatch.setattr(state, "_start_turn",
-                        lambda sid, **kw: at_start.append(conv.get(root, sid)["project_id"]))
-    status, out = api(ui, "POST", "/api/session", {"objective": "Add a word counter.",
-                                                   "project_id": pid, "request_id": "req-here-1"})
-    assert status == 202, out
-    assert at_start == [pid]
-    assert conv.get(root, out["session_id"])["project_source"] == "manual"
-
-
-# A conversation that belongs in a project by its repository is placed there before its Task
-# Planner turn runs (the turn's context is that project's), and a person's own choice is kept.
-def test_a_turn_runs_after_its_conversation_is_placed_in_its_project(state, tmp_path, monkeypatch):
-    from tests.ui.test_projects import _checkout
-
-    root = Path(state.tickets_root)
-    repo = _checkout(tmp_path / "w" / "exports", "https://github.com/octo/exports.git")
-    pid = conv.create_project(root, "Exports")["id"]
-    _session(root, "spec-ui-first", "Add the export.", [("spec", "Noted.", None)], repo=str(repo))
-    # Listed (grouped automatically by its repository), then moved by the person into their own
-    # project, which takes the repository (harness.decide.conversations).
-    conversation_list.listing(state)
-    conv.set_project(root, "spec-ui-first", pid)
-    assert conv.read_all(root)["projects"][pid]["repo"] == "octo/exports"
-    _session(root, "spec-ui-mine", "Add docs for the export.", repo=str(repo))
-    conv.set_project(root, "spec-ui-mine", "")
-    _session(root, "spec-ui-next", "Add a client for the export.", repo=str(repo))
-    seen: dict[str, str] = {}
-
-    # The turn's child, stood in: records where its conversation is when it starts.
-    def child(sid, **kw):
-        seen[sid] = conv.get(root, sid)["project_id"]
-        return 0, ""
-
-    monkeypatch.setattr(state, "run_spec_turn", child)
-    monkeypatch.setattr(state, "planner_blocker", lambda s: None)
-    state._take_turn("spec-ui-next")
-    state._take_turn("spec-ui-mine")
-    assert seen == {"spec-ui-next": pid, "spec-ui-mine": ""}
-
-
 # The page script is valid JavaScript.
 def test_the_page_script_parses():
     import shutil
@@ -459,85 +408,3 @@ def test_the_reply_line_the_sources_and_the_project_sheet_in_chrome(journey, tmp
 
 # ------------------------------------------------------------------ the window stopping
 
-# Returns: the Task Planner turn processes running with this UI's mark (tests/support/ui_leaks).
-def _turn_children() -> list[int]:
-    import os
-
-    from tests.support import ui_leaks
-
-    mark = os.environ.get(ui_leaks.MARK, "")
-    return [p for p in ui_leaks.marked(mark) if b"spec-turn" in ui_leaks._read(f"/proc/{p}/cmdline")]
-
-
-# Opens a conversation about "Add a word counter." on a chosen repository and returns its id,
-# with the turn's thread started.
-def _open(ui: dict, tmp_path, rid: str) -> str:
-    from tests.ui.test_projects import _checkout
-
-    ui["state"].target_override = _checkout(tmp_path / "w" / rid, "https://github.com/octo/w.git")
-    status, out = api(ui, "POST", "/api/session", {"objective": "Add a word counter.",
-                                                   "request_id": rid})
-    assert status == 202, out
-    return out["session_id"]
-
-
-# The window stops (its server shut down) while a turn is still placing its conversation in its
-# project (before its child starts): the turn starts no child, ends at once with the reason, and nothing it would
-# have started is running.
-def test_a_window_stopping_during_placement_starts_no_turn_child(journey, tmp_path, monkeypatch):
-    import threading
-
-    from harness.context import project_context
-
-    ui, state = journey, journey["state"]
-    placing, go = threading.Event(), threading.Event()
-    real = project_context.place_for_turn
-
-    # Placement held until the test lets it go.
-    def held(st, session):
-        placing.set()
-        go.wait(30)
-        return real(st, session)
-
-    monkeypatch.setattr(project_context, "place_for_turn", held)
-    journey["spec_hold"].write_text("hold")
-    try:
-        sid = _open(ui, tmp_path, "req-stop-placing")
-        assert placing.wait(30), "the turn never placed its conversation"
-        thread = state._turns[sid]
-        journey["httpd"].shutdown()
-        go.set()
-        thread.join(15)
-        assert not thread.is_alive(), "the turn started a child after the window stopped"
-        assert state._turn_procs == {} and _turn_children() == []
-        turn = spec_session.load(Path(state.tickets_root), sid).operation or {}
-        assert turn.get("state") == "failed" and "stopping" in json.dumps(turn), turn
-    finally:
-        go.set()
-        journey["spec_hold"].unlink(missing_ok=True)
-
-
-# The window stops (its server shut down) while a turn's child runs (held): the child and every
-# process it started end with the window. Letting go of control (stop_control alone, as a window
-# does for another to take its runs over) ends no turn.
-def test_a_window_stopping_ends_its_running_turn_child(journey, tmp_path):
-    ui, state = journey, journey["state"]
-    journey["spec_hold"].write_text("hold")
-    try:
-        sid = _open(ui, tmp_path, "req-stop-running")
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline and not state._turn_procs.get(sid):
-            time.sleep(0.05)
-        proc = state._turn_procs.get(sid)
-        assert proc is not None and proc.poll() is None, "the turn's child did not start"
-        state.stop_control()
-        time.sleep(0.5)
-        assert proc.poll() is None, "letting go of control ended the turn"
-        journey["httpd"].shutdown()
-        assert proc.poll() is not None, "the turn's child outlived the window"
-        deadline = time.monotonic() + 10
-        while _turn_children() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert _turn_children() == []
-    finally:
-        journey["spec_hold"].unlink(missing_ok=True)

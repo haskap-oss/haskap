@@ -1,0 +1,24 @@
+{
+  "repo": "https://github.com/morluto/rea.git",
+  "commit": "d74549e495c58eb4a560279fd9f05508401ea0a0",
+  "tag": "rea-agents-6.9.0",
+  "licence": "MIT",
+  "imported": "2026-11-17",
+  "tree_sha256": "821c5c78c5665f9b8365a6c328bda0c37584d8b40c0e806e8ddfc823c9694602",
+  "paths": [
+    "DISCLAIMER.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses",
+    "mcp.json",
+    "package-lock.json",
+    "package.json",
+    "patches",
+    "scripts",
+    "server.json",
+    "src",
+    "tsconfig.build.json",
+    "tsconfig.json",
+    "turbo.json"
+  ]
+}

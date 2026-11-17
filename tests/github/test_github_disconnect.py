@@ -17,8 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.github import auth, stages
-from harness.github import client as gh_client
+from harness.github import auth
 from harness.github.client import GitHubClient, GitHubError
 from harness.github.clones import ensure_clone
 from harness.github.record import read_publication
@@ -26,11 +25,9 @@ from tests.support.github_world import (
     FULL,
     TOKEN,
     _publish,
-    approve_body,
     get,
     git,
     post,
-    viewer_of,
 )
 
 
@@ -45,20 +42,13 @@ def _connect_and_choose(ui) -> Path:
     return Path(s["clone"])
 
 
-# Returns: the `harness publish --authorization ID` arguments, built by hand, for a publisher
-#   of authorization auth_id started some other way than the page.
-def _publish_argv(ui, auth_id: str) -> list[str]:
-    return ["publish", "--authorization", auth_id, "--github-api", "https://api.test",
-            "--github-git", ui["world"]["git_base"], "--", "run-1"]
-
-
 # Checks that after disconnecting the token is gone, nothing reads as connected, the
-#   repository selection is cleared, every authenticated operation (listing, selecting,
-#   publishing from the CLI) is refused without a request to GitHub or a push,
+#   repository selection is cleared, every authenticated operation (listing, selecting) is
+#   refused without a request to GitHub or a push (a host run's publishing reads the same
+#   token and refuses without one: tests/host/test_publish_routes.py),
 #   an exported GITHUB_TOKEN is ignored, local clones, changes, runs and the provider key
 #   are kept, and connecting again allows selecting.
-def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui, monkeypatch, capsys):
-    from harness import cli
+def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui, monkeypatch):
     from harness.runtime import provider_keys
 
     fake = ui["fake"]
@@ -68,11 +58,6 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
     assert meta["repo_chosen"] is True and meta["repo_clone_of"] == FULL
     # A local change in the clone, made by hand.
     (clone / "notes.txt").write_text("mine\n")
-    # An approval recorded while connected, whose publisher had not started.
-    w = ui["world"]
-    approved = stages.authorize(w["run_dir"], approve_body(ui, "run-1", w["tip"]),
-                                where=w["where"], git_base=w["git_base"],
-                                viewer=viewer_of(ui["fake"]))
 
     _, r = post(ui, "/api/github/disconnect", {})
     seen = len(fake.calls)
@@ -90,13 +75,6 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
     assert repos["repos"] == [] and repos["kind"] == "disconnected" and repos["recovery"]
     _, sel = post(ui, "/api/github/select", {"full_name": FULL})
     assert sel["ok"] is False and sel["kind"] == "disconnected"
-    # A publisher started from the terminal refuses on its own, and records why.
-    monkeypatch.setattr(gh_client, "urllib_transport", fake)
-    monkeypatch.setattr(cli, "_config_for", lambda _args: ui["config"])
-    assert cli.main(_publish_argv(ui, approved["auth_id"])) == 3
-    assert "disconnected" in capsys.readouterr().err
-    [failed] = [e for e in read_publication("run-1") if e.get("event") == "failed"]
-    assert failed["kind"] == "disconnected" and failed["step"] == "start"
     assert fake.calls[seen:] == [], "a request reached GitHub after the disconnection"
     assert git(ui["world"]["bare"], "branch", "--list", "haskap/*") == "", "something was pushed"
 

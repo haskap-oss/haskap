@@ -11,10 +11,6 @@
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -183,46 +179,6 @@ total_pages([1,2,3], 2) == 2, built by delegated helpers.
 
 (none)
 """
-
-
-# `harness run` (a subprocess on the scripted stand-in entry) refuses a ticket whose delegation
-# criterion its plan cannot show: exit 1, run_failed outcome refused, and no agent started.
-@pytest.mark.slow
-def test_a_run_whose_plan_cannot_show_a_criterion_refuses_to_start_before_any_agent(tmp_path,
-                                                                                   monkeypatch):
-    from harness.runtime import confine, sandbox
-    from tests.execution.test_claims_task_identity import _script, _target
-    from tests.support.standin import spending_approval, write_config
-
-    can, why = sandbox.available()
-    if not can or confine.abi() < 6:
-        if os.environ.get("HASKAP_SANDBOX_TESTS") == "required":
-            pytest.fail(f"the sandbox is required here: {why or 'no Landlock ABI 6'}")
-        pytest.skip(f"no sandbox here: {why or 'no Landlock ABI 6'}")
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    tickets = tmp_path / "tickets"
-    tickets.mkdir()
-    ticket = tickets / "0001-T-1.md"
-    ticket.write_text(TICKET)
-    env = {**os.environ, "OPENHANDS_SUPPRESS_BANNER": "1", "PYTHONUNBUFFERED": "1",
-           "ANTHROPIC_API_KEY": "sk-test", "OPENAI_API_KEY": "sk-test",
-           "XDG_DATA_HOME": str(tmp_path / "data")}
-    run_id = "run-dddddddddddd"
-    config_path = write_config(tmp_path)
-    done = subprocess.run(
-        [sys.executable, str(_script(tmp_path, "")), "--config", str(config_path),
-         "--tickets-root", str(tickets), "--repo", str(_target(tmp_path / "repo")),
-         "run", "--run-id", run_id, "--ticket", str(ticket), *spending_approval(config_path)],
-        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=600, check=False)
-    audit = [json.loads(x) for x in (tmp_path / "runs" / run_id / "audit.jsonl")
-             .read_text().splitlines()]
-    names = [e["event"] for e in audit]
-    assert done.returncode == 1, (done.stdout + done.stderr)[-3000:]
-    [failed] = [e for e in audit if e["event"] == "run_failed"]
-    assert failed["outcome"] == "refused" and failed["detail"].startswith(
-        "this plan cannot show every acceptance criterion met: AC2 asks for delegated work, "
-        "but this plan does not require delegation"), failed
-    assert not {"role_started", "plan_call", "ticket_outcome"} & set(names), names
 
 
 # A criterion with two stated parts keeps both in the ticket file and is covered only when both are

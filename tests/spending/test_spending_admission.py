@@ -863,22 +863,6 @@ def test_a_call_cut_off_is_resolved_from_the_proxy_s_record(tmp_path):
     assert got["call-2"]["counted_usd"] == 0.0, "it sent nothing before the run ended"
 
 
-# Checks that a resume passes the origin's unresolved calls, which then count
-# against the new ledger's allowance.
-def test_a_resume_carries_unresolved_calls_against_its_allowance(tmp_path, monkeypatch):
-    from tests.spending.test_spend_limits import _resume
-
-    run = af.write(tmp_path / "runs" / "run-c", af.run_start(), _dispatched("call-1", 0.5),
-                   af.outcome("interrupted"))
-    (run / "conversations").mkdir()
-    code, args = _resume(tmp_path, "run-c", monkeypatch)
-    assert code == 0
-    assert args.prior_spend["unresolved"] == {"call-1": 0.5}
-    led = _ledger(run=1.0)
-    led.carry(args.prior_spend)
-    assert led.committed() == pytest.approx(0.5) and led.left() == pytest.approx(0.5)
-
-
 # Checks that calls still holding at the end of a run are recorded as unresolved
 # in run_end.
 def test_calls_still_holding_at_the_end_of_a_run_are_recorded_unresolved(tmp_path):
@@ -1047,44 +1031,6 @@ def test_a_run_s_table_is_pinned_and_a_changed_file_is_not_it(tmp_path):
     assert prices.pinned(tmp_path, sha) is None
 
 
-# Proves a resume uses its origin's pinned price table, not today's changed one.
-def test_a_resumed_run_charges_at_its_origin_s_table_after_the_file_changed(tmp_path,
-                                                                           monkeypatch):
-    from tests.spending.test_spend_limits import _resume
-
-    run = tmp_path / "runs" / "run-p"
-    snap = prices.snapshot_for([SONNET, TERRA])
-    sha = prices.pin(run, snap)
-    af.write(run, af.run_start(), events.PricesPinned(
-        version=snap.version, checked=snap.checked, sha256=sha, path=prices.FILE_NAME,
-        taken_from="config/prices.yaml today", models=sorted(snap.models)),
-        af.outcome("interrupted"))
-    (run / "conversations").mkdir()
-    # Today's table prices the same model differently.
-    real = prices.configured()
-    changed = prices.Table(real.version + "-b", real.checked, real.sources, {
-        **real.models, SONNET: prices.Price(prices.Rates(3.0, 15.0, 0.3, 3.75, 6.0), "x")})
-    monkeypatch.setattr(prices, "configured", lambda: changed)
-    code, args = _resume(tmp_path, "run-p", monkeypatch)
-    assert code == 0
-    assert args.origin_prices_sha == sha
-    assert args.origin_prices.price(SONNET).rates.output == 10.0, "not today's $15"
-
-
-# Proves a resume whose pinned table is missing is refused (exit 2) rather than run
-# with other prices.
-def test_a_resume_whose_pinned_table_is_gone_is_refused(tmp_path, monkeypatch, capsys):
-    from tests.spending.test_spend_limits import _resume
-
-    run = af.write(tmp_path / "runs" / "run-q", af.run_start(), events.PricesPinned(
-        version="v", checked="c", sha256="0" * 64, path=prices.FILE_NAME,
-        taken_from="config/prices.yaml today", models=[SONNET]), af.outcome("interrupted"))
-    (run / "conversations").mkdir()
-    code, args = _resume(tmp_path, "run-q", monkeypatch)
-    assert code == 2 and args is None
-    assert "not resuming with other prices" in capsys.readouterr().err
-
-
 # Checks, in a child process with litellm's local cost map, that after use_prices
 # the cost the SDK compares with a call's ceiling is the pinned one (cache reads
 # and the long-context tier included; a router's model at the rates its client
@@ -1159,53 +1105,6 @@ def test_the_deadline_continues_the_time_already_used():
     assert d.elapsed() == 3000 and not d.expired()
     t[0] += 601
     assert d.expired() and "3000s of it in the runs this one continues" in d.detail()
-
-
-# Writes a run record with a deadline, used time, an outcome and its active
-# seconds, ready to resume.
-# Returns: the run folder.
-def _timed_run(tmp_path, name, status, *, used=0.0, seconds=3600.0, active=1000.0):
-    run = af.write(tmp_path / "runs" / name,
-                   af.run_start(deadline_seconds=seconds, deadline_used_seconds=used),
-                   af.outcome(status),
-                   events.RunEnd(spend=af.spend(), active_seconds=active))
-    (run / "conversations").mkdir()
-    return run
-
-
-# Checks that a resume passes the deadline and the time its origins used.
-def test_a_resume_starts_with_the_time_its_origins_used(tmp_path, monkeypatch):
-    from tests.spending.test_spend_limits import _resume
-
-    _timed_run(tmp_path, "run-t", "interrupted", used=500.0, active=1000.0)
-    code, args = _resume(tmp_path, "run-t", monkeypatch)
-    assert code == 0
-    assert args.prior_time == {"seconds": 3600.0, "used": 1500.0}
-
-
-# Checks that a run that ran out of time resumes only with --extend-minutes, and
-# the extension is added and recorded as given on the command line.
-def test_a_run_out_of_time_resumes_only_with_more_time_recorded(tmp_path, monkeypatch, capsys):
-    from tests.spending.test_spend_limits import _resume
-
-    _timed_run(tmp_path, "run-d", "escalated_deadline", active=3600.0)
-    code, args = _resume(tmp_path, "run-d", monkeypatch)
-    assert code == 2 and args is None
-    assert "--extend-minutes" in capsys.readouterr().err
-    monkeypatch.setattr("sys.argv", ["harness"])
-    from harness import cli
-    from harness.config import load_config
-
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"runs_root": tmp_path / "runs"})
-    seen = {}
-    monkeypatch.setattr(cli, "_config_for", lambda _a: config)
-    monkeypatch.setattr(cli, "cmd_run", lambda a: seen.setdefault("args", a) and 0)
-    monkeypatch.setattr(cli, "SANDBOXED_COMMANDS", frozenset())
-    assert cli.main(["resume", "run-d", "--extend-minutes", "30"]) == 0
-    timing = seen["args"].prior_time
-    assert timing["seconds"] == 3600.0 + 1800.0 and timing["used"] == 3600.0
-    assert timing["extension"] == {"seconds": 1800.0, "by": "the command line"}
 
 
 # ------------------------------------------------------------------ a real interruption

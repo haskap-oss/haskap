@@ -38,7 +38,6 @@ def _in_process(monkeypatch):
     monkeypatch.setattr(cli, "_enter_sandbox", lambda *a, **k: None)
 
 
-
 # Saves and restores the process-global credential registry, secret store and
 # os.environ around a test; function scope.
 @pytest.fixture
@@ -88,25 +87,6 @@ def _dumped(env_file: Path) -> str:
 
 # ------------------------------------------------------- preflight and command dispatch
 
-# Boundary: preflight through cli.main. With a provider key exported in the
-# operator's shell, the target's test command must receive neither the key's
-# value nor its name.
-def test_preflight_never_hands_a_credential_to_the_targets_test_command(
-        target, tmp_path, monkeypatch, clean_credential_state):
-    from harness import cli
-
-    repo, command, env_file = target
-    # A key exported in the operator's shell.
-    monkeypatch.setenv(SENTINEL_NAME, SENTINEL_VALUE)
-
-    cli.main(["--repo", str(repo), "--test-command", command, "preflight"])
-
-    dumped = _dumped(env_file)
-    assert SENTINEL_VALUE not in dumped, (
-        "the target's test command was handed a credential value")
-    assert SENTINEL_NAME not in dumped, (
-        "the credential's name survived into the child environment")
-
 
 # Boundary: command dispatch. By the time any command function runs (cmd_audit,
 # replaced by a spy), main() has removed the key from os.environ.
@@ -118,15 +98,15 @@ def test_the_environment_is_hardened_before_the_command_is_dispatched(
 
     seen: dict[str, str | None] = {}
 
-    # Spy for cmd_audit: records the key's value as the command sees it.
+    # Spy for cmd_entries: records the key's value as the command sees it.
     def _spy(args):
         seen["value"] = os.environ.get(SENTINEL_NAME)
         return 0
 
-    monkeypatch.setattr(cli, "cmd_audit", _spy)
-    # cmd_audit is replaced by the spy, so only main()'s own hardening can have
+    monkeypatch.setattr(cli, "cmd_entries", _spy)
+    # cmd_entries is replaced by the spy, so only main()'s own hardening can have
     # removed the key.
-    cli.main(["audit", "run-does-not-need-to-exist"])
+    cli.main(["entries", "list"])
     assert "value" in seen, "the command never ran"
     assert seen["value"] is None, (
         "the credential was still in os.environ when the command was dispatched")
@@ -142,7 +122,7 @@ def test_only_credentials_the_person_exported_are_counted_as_moved(
     from harness.runtime import credentials
 
     seen: list[dict] = []
-    monkeypatch.setattr(cli, "cmd_audit", lambda args: seen.append(
+    monkeypatch.setattr(cli, "cmd_entries", lambda args: seen.append(
         {n: os.environ.get(n) for n in (SENTINEL_NAME, *credentials.SESSION_NAMES)}) or 0)
     service_keys = ("HASKAP_SWITCH_KEY", "HASKAP_RECORDS_KEY", "HASKAP_PROTECT_KEY")
 
@@ -156,7 +136,7 @@ def test_only_credentials_the_person_exported_are_counted_as_moved(
         if provider_key:
             monkeypatch.setenv(SENTINEL_NAME, SENTINEL_VALUE)
         capsys.readouterr()
-        cli.main(["audit", "run-does-not-need-to-exist"])
+        cli.main(["entries", "list"])
         return capsys.readouterr().out
 
     assert "exported credential" not in started(sandboxed=False, provider_key=False)

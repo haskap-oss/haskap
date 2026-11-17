@@ -8,7 +8,7 @@
 # clones as Haskap keeps them. Run B, on the second, has left its working copy
 # (with a builder's worktree in it), its reviewers' snapshots, a greenfield
 # project and a ticket claim, each with a marker of its own. Run A, on the
-# first, is started in a sandbox made the way harness.cli makes one for
+# first, is started in a sandbox made the way harness.cli made one for
 # `harness run` (_record_scope_for, _own_places, binds_for). From inside, A's
 # orchestrator prepares its own working copy, builds in a worktree and writes a
 # reviewer's snapshot; and every way A could reach B's (listing the shared
@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import subprocess
 import sys
@@ -30,6 +29,7 @@ import pytest
 
 from harness import paths
 from harness.runtime import confine, record_scope, repo_copy, sandbox
+from tests.support import run_sandbox
 
 CAN, WHY = sandbox.available()
 pytestmark = pytest.mark.skipif(not CAN or confine.abi() < 6,
@@ -163,21 +163,19 @@ Path(args["report"]).write_text(json.dumps(out))
 """
 
 
-# Runs run A's PROBE program in a supervised sandbox built as for
-# `harness run`, scoped to A's own places unless scoped=False; returns the
+# Runs run A's PROBE program in a supervised sandbox built as a run's
+# (tests/support/run_sandbox.py), scoped to A's own places unless scoped=False; returns the
 # probe's report with the run id.
 def _run_a(world, *, scoped: bool = True) -> dict:
-    from harness import cli
 
     cfg, b = world["cfg"], world["b"]
     run_id = "run-a" + uuid.uuid4().hex[:6]
-    args = argparse.Namespace(func=cli.cmd_run, ticket=None, tickets_root=str(world["tickets"]))
     records = services = None
     own: list[Path] = []
     if scoped:
-        records = record_scope.View(cli._record_scope_for(args, cfg, run_id, []))
+        records = record_scope.View(run_sandbox.scope(cfg, world["tickets"], run_id))
         services = record_scope.with_service(records)
-        own = cli._own_places(args, cfg, run_id, [])
+        own = run_sandbox.own(cfg, run_id)
     binds = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, tickets_root=world["tickets"],
                               run_id=run_id, records=records, own=own)
     report = cfg.runs_root / run_id / "probe.json"

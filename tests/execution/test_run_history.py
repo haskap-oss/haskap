@@ -49,18 +49,6 @@ def _run_dir(tmp_path: Path) -> Path:
     return d
 
 
-# Writes an in-run spec transcript with turns, in the shape spec_session.save writes.
-def _transcript(run_dir: Path, *turns: tuple[str, str], session_id="spec-x") -> None:
-    s = spec_session.Session(session_id=session_id, objective="o", status="ready")
-    for who, text in turns:
-        spec_session.append(s, who, text)
-    head = {"v": spec_session.FORMAT_VERSION,
-            **{k: v for k, v in s.to_json().items() if k != "turns"}}
-    (run_dir / spec_session.IN_RUN_NAME).write_text(
-        "\n".join(json.dumps(x) for x in [head, *(t.to_json() for t in s.turns)])
-        + "\n")
-
-
 # find_for_ticket finds the session that claims a ticket.
 def test_a_ticket_is_traced_back_to_the_session_that_wrote_it(tmp_path):
     tickets = tmp_path / "tickets"
@@ -209,35 +197,6 @@ def test_a_subdirectory_of_a_repo_is_refused_with_the_root_named(tmp_path):
     assert named and str(target.resolve()) in named[0].fix
 
 
-# cmd_preflight returns 1 for a target with problems, not only prints them.
-def test_preflight_fails_when_the_target_is_unusable(tmp_path):
-    import argparse
-
-    from harness import cli
-
-    args = argparse.Namespace(config=str(ROOT / "config/pipeline.yaml"),
-                              repo=str(tmp_path))
-    assert cli.cmd_preflight(args) == 1
-
-
-# The run repeats the target check, since nothing makes preflight a precondition: an unusable
-#   target, or this harness without allow_self, is refused.
-def test_a_run_refuses_an_unusable_target_before_any_model_call(tmp_path):
-    from harness.cli import _refuse_unusable_target
-    from harness.config import load_config
-
-    empty = tmp_path / "norepo"
-    empty.mkdir()
-    config = load_config(ROOT / "config/pipeline.yaml", repo_path=empty)
-    assert _refuse_unusable_target(config) == 1
-
-    # The shipped config points at this harness, which is refused unless the
-    # operator says so.
-    itself = load_config(ROOT / "config/pipeline.yaml")
-    assert _refuse_unusable_target(itself) == 1
-    assert _refuse_unusable_target(itself, allow_self=True) is None
-
-
 # Targeting this harness (what the shipped config's repo_path "." gives when run from this
 #   checkout without --repo) is a target_is_the_harness problem unless allow_self is set.
 def test_forgetting_the_repo_flag_does_not_run_against_the_harness(tmp_path):
@@ -316,29 +275,14 @@ def test_the_cli_threads_both_overrides_into_the_config(tmp_path):
     assert cfg.test_command == "npm test"
 
 
-# --tickets-root is a global option, given before the command, that run, spec, ui and resume
-#   all receive (run --ticket passes args.tickets_root to spec_session.copy_into_run).
-@pytest.mark.parametrize("argv", [["run"], ["spec", "x"], ["ui"], ["resume", "r"]])
+# --tickets-root is a global option, given before the command, that the UI receives (run,
+#   spec and resume did too until M13 S5).
+@pytest.mark.parametrize("argv", [["ui"]])
 def test_every_command_that_reads_tickets_can_find_them(argv):
     from harness.cli import build_parser
 
     parsed = build_parser().parse_args(["--tickets-root", "/elsewhere", *argv])
     assert parsed.tickets_root == "/elsewhere"
-
-# cmd_spec, read from harness/cli.py's syntax tree, passes repo_path when it creates a Session.
-def test_a_spec_session_records_the_repository_it_was_about():
-    import ast
-
-    src = (ROOT / "harness/cli.py").read_text()
-    fn = next(n for n in ast.walk(ast.parse(src))
-              if isinstance(n, ast.FunctionDef) and n.name == "cmd_spec")
-    made = next(
-        n for n in ast.walk(fn)
-        if isinstance(n, ast.Call)
-        and getattr(n.func, "attr", "") == "Session")
-    assert "repo_path" in {k.arg for k in made.keywords}, (
-        "cmd_spec creates a Session without recording its repository")
-
 
 # harness.config.harness_root equals pathguard's own root, and repo_target uses the same
 #   function. pathguard computes the root to put it on sys.path, which makes `harness` importable,

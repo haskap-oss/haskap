@@ -380,7 +380,7 @@ adapters and child commands.
 
 **Backend → Check backend sandbox** runs `launcher.py --doctor`: the same
 real probes, read-only (no backend, VM, install or agent command), in
-`harness preflight`'s READINESS shape (`[ok]`, `[!!]`, `[--]` with `->`
+the removed harness preflight command's READINESS shape (`[ok]`, `[!!]`, `[--]` with `->`
 actions), ending in READY or NOT READY. Its verdict is exactly the startup
 decision. **Status** reports whether the local API runs and the agent
 execution state its verified startup handshake published.

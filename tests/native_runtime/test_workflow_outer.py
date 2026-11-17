@@ -38,47 +38,6 @@ class NativeRecordView(unittest.TestCase):
         self.tickets = self.root / "tickets"
         (self.tickets / "sessions").mkdir(parents=True)
 
-    def test_native_view_only_stages_own_records_and_canonicalizes_paths(self):
-        own = self.tickets / "own.md"
-        foreign = self.tickets / "foreign.md"
-        own.write_text("ours")
-        foreign.write_text("other task")
-        (self.tickets / "sessions" / "alpha.jsonl").write_text(
-            json.dumps({"ticket_path": str(own)}) + "\n"
-        )
-        (self.tickets / "sessions" / "bravo.jsonl").write_text("foreign transcript")
-        scope = record_scope.Scope(
-            str(self.tickets),
-            sessions=["alpha"],
-            writable_sessions=["alpha"],
-            tickets=[str(own)],
-        )
-        view = record_scope.View(scope)
-        self.addCleanup(shutil.rmtree, view.stage, True)
-        binds = sandbox.Binds()
-        view.mount(binds)
-        self.assertEqual(binds.views, [])
-        self.assertFalse((view.stage / "foreign.md").exists())
-        self.assertFalse((view.stage / "sessions" / "bravo.jsonl").exists())
-        self.assertEqual((view.stage / "own.md").read_text(), "ours")
-        staged = (view.stage / "sessions" / "alpha.jsonl").read_text()
-        self.assertEqual(json.loads(staged)["ticket_path"], str(view.stage / "own.md"))
-        self.assertEqual(
-            json.loads(view._rewrite_record(staged, view.stage, self.tickets))[
-                "ticket_path"
-            ],
-            str(own),
-        )
-        self.assertTrue(view.child_scope().allows("ticket", str(view.stage / "own.md")))
-        argv = [
-            sys.executable,
-            "-m",
-            "harness.cli",
-            "--tickets-root",
-            str(self.tickets),
-            "spec-turn",
-        ]
-        self.assertEqual(macos_sandbox._record_argv(argv, binds)[4], str(view.stage))
 
     def test_live_outer_denials_and_own_write(self):
         binds = sandbox.Binds()

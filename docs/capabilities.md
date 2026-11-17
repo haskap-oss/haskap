@@ -50,7 +50,7 @@ backend health do not establish complete platform feature acceptance.
   against a local mail stand-in.
 * **GitHub.** Connecting, listing and cloning repositories were used with real
   GitHub. One draft pull request was opened on a real GitHub repository with
-  an earlier one-step publishing command (`harness publish --tip`), now
+  an earlier one-step publishing command (the removed harness publish command), now
   removed. The separate Git
   operations of the **Approve** tab (prepare commit, push to a branch, draft or
   ready pull request, mark ready, merge, direct commit) were tested only
@@ -75,7 +75,7 @@ backend health do not establish complete platform feature acceptance.
 * **Delegation**: the `delegate` tool with admission and tree limits, on by
   default ([workflows.md](workflows.md#delegation)).
 * **Stop, resume and recovery**: stop, resume with a work plan
-  (`harness resume-preview`), take-up of finished calls, control of runs across
+  (the removed harness resume-preview command), take-up of finished calls, control of runs across
   UI restarts ([workflows.md](workflows.md#stopping-pausing-and-resuming)).
 * **Approval and publishing**: candidate identity, re-assessment under current
   rules, then separate steps that you approve one at a time: prepare the
@@ -106,7 +106,7 @@ backend health do not establish complete platform feature acceptance.
 * **Installation**: `./setup.sh` and the Makefile on Linux x86_64 with apt;
   pinned toolchains and hashed Python dependencies. The toolchain pins also
   cover Linux ARM64 (aarch64), which has not been verified.
-* **Command line**: `harness run`, `resume`, `resume-preview`, `spec`, `ui`,
+* **Command line**: the removed harness run command, `resume`, `resume-preview`, `spec`, `ui`,
   `preflight`, `sandbox-check`, `diff`, `publish`, `audit`, `access`, `setup`,
   `models`, `profiles`, and the operator commands `metrics`, `prune` and
   `weekly`.
@@ -154,8 +154,8 @@ These work and are tested, but are less complete or less verified.
 * **SSH hosts**: register, pin and test a host ([remote.md](remote.md#ssh-hosts)).
 * **Mail services other than Gmail** for sign-in codes.
 * **Reviewer exposure**: the observed tool use recorded on each verdict.
-* **The demo** (`make demo`, `make demo-empty`), which uses local stand-ins only.
-* **A run from an objective** without a task (`harness run` without `--ticket`).
+* **The demo** (`make demo-empty`, `make demo-empty`), which uses local stand-ins only.
+* **A run from an objective** without a task (the removed harness run command without `--ticket`).
   The page does not offer it.
 * **Catalog entries** ([entries.md](entries.md)): mini-swe-agent, run unmodified in
   its own jail through the model proxy on API keys and OpenRouter, verified with a

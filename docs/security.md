@@ -273,7 +273,7 @@ git configuration, a model's commands, a downloaded package.
 | git in a working copy or worktree | its config and attributes | `host_git.run_confined` (Landlock, no network), reads included. `host_git.run` (command settings off, no global configuration) is used only in repositories that Haskap made: managed clones, clean copies and the commit store |
 | Browser checks: the application, its preparation, Chrome | yes | bubblewrap with no network but its own loopback (`--unshare-net`) |
 | Claude Code, Codex, Kimi Code CLI | model output | each in its own bubblewrap sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`, home hidden), without Landlock or seccomp, on the computer's network (GLM: only `api.z.ai`) |
-| A Git step (`harness publish`) | no | your account; it holds the GitHub token |
+| A Git step (the removed harness publish command) | no | your account; it holds the GitHub token |
 | The OpenHands SDK inside a run | the workspace | its plugin and discovery mechanisms are switched off; its tmux terminal is replaced by the confined one |
 | Setup: uv, the pinned runtimes, Chrome through `sudo apt-get` | no (pinned digests) | your shell, when you run `./setup.sh` |
 | The UI server, SSH host checks, the demo | no | your account |
@@ -451,11 +451,11 @@ uses that list and the recorded session to end what is left. A process that
 started less than half a second before that, or any process when the list is
 missing or damaged, is not signalled. A process that no record proves to be the
 run's is not signalled. A conversation turn and a Git step
-(`harness publish --authorization`) have a control record but no keeper. A
-commit message draft (`harness git-draft`), Designer's draft of an agent's text
-(`harness designer-draft`) and a **Run check** (`harness criterion-check`) have
-neither; each ends with the UI that started it. A run that you start from a terminal (`harness run`,
-`harness resume`) has no keeper and no control record. Haskap signals a run's
+(the removed harness publish command) have a control record but no keeper. A
+commit message draft (the removed harness git-draft command), Designer's draft of an agent's text
+(`harness designer-draft`) and a **Run check** (the removed harness criterion-check command) have
+neither; each ends with the UI that started it. A run that you start from a terminal (the removed harness run command,
+the removed harness resume command) has no keeper and no control record. Haskap signals a run's
 process only after it checks the process's identity through a pidfd. On a
 kernel without pidfd group signals, it signals the group by number only while
 the checked process still runs.

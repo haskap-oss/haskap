@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -366,57 +365,6 @@ def _successor(tmp_path: Path, run_id: str, *, refused: bool = False,
               if refused else [{"event": "role_started", "stage": "build", "role": "builder"}])]
     (run / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     return run
-
-
-# Runs `harness resume run-origin` (cli.cmd_resume and the supervisor's checks) up to the
-# run it would start, with cmd_run stubbed.
-# Returns: (exit code, whether a run was started, standard error).
-def _resume(tmp_path, monkeypatch, capsys, new_run_id: str = "run-new") -> tuple[int, bool, str]:
-    from harness import cli
-
-    started: list = []
-    monkeypatch.setattr(cli, "_config_for", lambda _a: type("C", (), {
-        "runs_root": tmp_path / "runs"})())
-    monkeypatch.setattr(cli, "_spent_by", lambda *_a: {})
-    monkeypatch.setattr(cli, "_time_used_by", lambda *_a: {"used": 0, "seconds": 3600})
-    monkeypatch.setattr(cli, "cmd_run", lambda a: started.append(a) or 0)
-    code = cli.cmd_resume(argparse.Namespace(run_id="run-origin", new_run_id=new_run_id))
-    return code, bool(started), capsys.readouterr().err
-
-
-# For each paused or stopped kind, an origin a later run already continued is refused alike
-# by already_resumed, the resume preview and cmd_resume (exit 2, nothing started).
-@pytest.mark.parametrize("kind", KINDS)
-def test_a_continuation_already_used_is_refused_by_preview_resume_and_check(
-        tmp_path, monkeypatch, capsys, kind):
-    from harness.record import resume_preview
-    from harness.subscription.continuation import already_resumed
-
-    origin = _origin(tmp_path, kind)
-    _successor(tmp_path, "run-next")
-    said = "it was already resumed as run-next; continue from that run"
-    assert already_resumed(origin) == said
-    rep = resume_preview.preview(origin, config_path=CONFIG, check_ticket=False)
-    assert said in rep["refusals"] and not rep["starts"]
-    code, started, err = _resume(tmp_path, monkeypatch, capsys)
-    assert code == 2 and not started and said in err, err
-
-
-# A continuation not used is resumed: with no later run, with a later run refused before it
-# used anything, and when the resume asks about itself; another resume after that is refused.
-@pytest.mark.parametrize("kind", ["paused_by_owner", "interrupted"])
-def test_a_continuation_not_used_is_resumed(tmp_path, monkeypatch, capsys, kind):
-    from harness.subscription.continuation import already_resumed
-
-    origin = _origin(tmp_path, kind)
-    assert already_resumed(origin) is None
-    assert _resume(tmp_path, monkeypatch, capsys, new_run_id="run-first")[:2] == (0, True)
-    _successor(tmp_path, "run-refused", refused=True)
-    assert already_resumed(origin) is None
-    _successor(tmp_path, "run-new")
-    assert already_resumed(origin, this_run="run-new") is None
-    assert _resume(tmp_path, monkeypatch, capsys, new_run_id="run-new")[:2] == (0, True)
-    assert already_resumed(origin) is not None, "another resume is refused"
 
 
 # A successor in the registered archive folder also counts as having used the continuation.

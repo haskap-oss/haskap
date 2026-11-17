@@ -59,11 +59,22 @@ def test_the_index_names_only_routes_haskap_has_and_covers_each_of_them():
             seen |= names
     assert seen == ROUTES, ROUTES - seen
     # Every subscription route is verified on its real runtime for the paths
-    # a live test will exercise first.
+    # a live test will exercise first, but for the known gap below.
     for first in ("planning", "tools", "interruption", "limits without a reset time"):
         entries = next(e for p, e in prelive.PATHS if p.startswith(first))
         on_runtime = set().union(*(set(r.split()) for r, _, how in entries if how == "R"))
-        assert set(prelive.PLAN_ROUTES) <= on_runtime, (first, set(prelive.PLAN_ROUTES) - on_runtime)
+        missing = set(prelive.PLAN_ROUTES) - on_runtime
+        assert missing == KNOWN_GAPS.get(first, set()), (first, missing)
+
+
+# Real-runtime coverage the index is known to lack, kept exact so that a route lost elsewhere
+# fails, and closing a gap means removing it here. Both went with the old system's commands
+# (M13 S5): the earlier Task Planner's real-runtime turns on these plans with its
+# `harness spec-turn` (the Task Planner that replaced it, harness.haskap_agents, has a
+# real-runtime check on an API key only, tests/haskap_agents/test_gateway.py), and a Kimi Code
+# limit with no reset time in a whole `harness run`.
+KNOWN_GAPS = {"planning": {"chatgpt", "claude-code", "glm-coding"},
+              "limits without a reset time": {"kimi-code"}}
 
 
 # With Codex and Claude Code missing, prelive --check exits 1 and names each missing

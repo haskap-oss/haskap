@@ -116,19 +116,6 @@ def _get(ui, path: str):
         return r.read().decode()
 
 
-# `harness audit` prints the raw records and says on stderr they are not redacted.
-def test_raw_audit_stays_raw_and_says_so_and_summary_is_clean(tmp_path, monkeypatch, capsys):
-    from harness import cli
-
-    runs = tmp_path / "runs"
-    _plant(runs, "PlantedOwnerSession0123456789abcdefghijklmnop")
-    monkeypatch.setattr(cli, "_config_for", lambda _a: type("C", (), {"runs_root": runs})())
-    assert cli.main(["audit", RUN]) == 0
-    raw = capsys.readouterr()
-    assert KIMI in raw.out, "the evidence is printed as written"
-    assert "raw records, not redacted" in raw.err
-
-
 # --------------------------------------------------- what can read images
 
 CARD_OF = {a.id: a.card for a in providers.registry().values()}

@@ -41,6 +41,7 @@ from harness.runtime import sandbox, switchgate
 from tests.planning.test_team_tree_ui import _api
 from tests.support import kimi_standin, provider_standin, race_world
 
+ROOT = Path(__file__).resolve().parents[2]
 CAN, WHY = sandbox.available()
 needs_sandbox = pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}")
 PAIRS = [("claude-code", "anthropic"), ("chatgpt", "openai"), ("kimi-code", "kimi")]
@@ -319,17 +320,59 @@ def test_an_off_message_for_a_connection_that_is_on_holds_up_no_request():
         t.join()
 
 
-# A Task Planner turn on API keys alone (no plan broker) gets its supervisor's
-# lease service socket and key in its sandbox, and that key is a registered
-# credential name, so no agent process inherits it.
+# A sandboxed command that may make a model request gets its supervisor's switch lease
+# service socket and key in its sandbox, and that key is a registered credential name, so no
+# agent process inherits it. (Since M13 S5 the sandboxed commands that call a model are the
+# Designer's drafting call alone; a Task Planner `spec-turn` was checked here before.)
 def test_every_sandboxed_command_reads_the_switch_from_its_supervisor(monkeypatch, tmp_path):
-    from harness.runtime import credentials
-    from tests.planning.test_task_planner_plans import KEYS, OPENAI_API, _supervised
-    from tests.support import team_world as tw
+    import shutil
+    import tempfile
 
-    assert switchgate.KEY_ENV in credentials.credential_names()
-    tw.routes(monkeypatch, connected=("openai",))
-    code, env, brokers = _supervised(monkeypatch, tmp_path, [OPENAI_API], secrets=KEYS)
-    assert code == 0 and brokers == [] and "HASKAP_PLAN_SOCKET" not in env
+    from harness import cli
+    from harness.config import load_config
+    from harness.subscription import broker as plan_broker
+    from harness.workflow import drafting
+
+    assert switchgate.KEY_ENV in credentials_names()
+    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
+        update={"runs_root": tmp_path / "runs"})
+    monkeypatch.setattr(cli, "_config_for", lambda _args: config)
+    monkeypatch.setattr(sandbox, "verify", lambda: ["not contained"])
+    monkeypatch.setattr(sandbox, "available", lambda: (True, ""))
+    monkeypatch.setattr(drafting, "hand_in", lambda run_id, own: ("", {"entries": []}))
+    monkeypatch.setattr(drafting, "definition_for", lambda request: {})
+    monkeypatch.setattr(plan_broker, "supervise",
+                        lambda *a, **k: ({}, None, lambda *a2, **k2: type(
+                            "Started", (), {"stop": staticmethod(lambda: None)})()))
+    got: dict = {}
+
+    # Stand-in sandbox.run_supervised: keeps the extra environment and runs the services hook
+    # in a short private directory, as the real supervisor makes, to collect what it adds.
+    def run_supervised(argv, binds, *, env_extra=None, services=None, **kw):
+        got["env"] = dict(env_extra or {})
+        private = Path(tempfile.mkdtemp(prefix="pv-"))
+        try:
+            extra, stop = services(private)
+            got["env"].update(extra)
+            stop()
+        finally:
+            shutil.rmtree(private, ignore_errors=True)
+        return 0
+
+    monkeypatch.setattr(sandbox, "run_supervised", run_supervised)
+    (tmp_path / "tickets").mkdir()
+    args = cli.build_parser().parse_args([
+        "--config", str(ROOT / "config/pipeline.yaml"), "--tickets-root", str(tmp_path / "tickets"),
+        "designer-draft", "--drafting-id", "designer-draft-abc123"])
+    assert cli._enter_sandbox(args, ["designer-draft", "--drafting-id",
+                                     "designer-draft-abc123"]) == 0
+    env = got["env"]
+    assert "HASKAP_PLAN_SOCKET" not in env
     assert env[switchgate.SOCKET_ENV] == "/tmp/" + switchgate.SOCKET_NAME
     assert env[switchgate.KEY_ENV]
+
+
+# Returns: every credential name the hardening knows.
+def credentials_names():
+    from harness.runtime import credentials
+    return credentials.credential_names()

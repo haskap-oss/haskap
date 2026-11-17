@@ -29,11 +29,11 @@ around it.
 | Loops and run state | `harness/loop/` (the engine, `spec.py` the closed vocabulary, `state.py`, the ledger, detectors, measurements); previews in `harness/ui/loop_graph.py`; a run's graph in `harness/ui/process_graph.py` | A loop workflow's `loop:` state machine; the approved plan's `phases`; `loop_*`, `ledger_*` and `measurement` events | Haskap decides every transition from its records and refuses one the approved plan does not declare; every cycle is bounded; the Evaluator is of another family than the work it judges |
 | Workflow execution | `harness/pipeline.py` (`run_ticket`), `harness/agents/sdk_stages.py`, `harness/specialists/` | `Stages` callables | The engine runs only what the definition names; rounds, thresholds and deadlines are enforced here |
 | Run records and evidence | `harness/record/` (events in `events.py`, spans in `observability.py`), `runs/<run_id>/` | Append-only records | A reader shows what was recorded; nothing is reconstructed from a model's account ([artifacts.md](artifacts.md)) |
-| Git publishing | `harness/github/stages.py` (the operations), `branches.py`, `drafts.py`, `client.py`, `record.py`, `feedback.py` (what GitHub reports on an open pull request, quoted as a change request); `harness/github/publish.py` (the candidate checks) | `/api/run/<id>/git*` routes; `harness publish RUN_ID --authorization ID` carries out one recorded authorization | Each operation is a separate authorization that names the repository, branches, commits, texts and decisions; the final commit is the reviewed tree on the run's base; pushes are by commit id, never forced; every step is journaled so a retry makes nothing twice ([workflows.md](workflows.md#publishing)) |
+| Git publishing | `harness/github/stages.py` (the operations), `branches.py`, `drafts.py`, `client.py`, `record.py`, `feedback.py` (what GitHub reports on an open pull request, quoted as a change request); `harness/github/publish.py` (the candidate checks) | A host run's publishing: `/api/entry-runs/<id>/publish` on its run page and `harness host publish` (`harness/host/publish.py` through `harness/github/publishing.py`); the loop run's Approve tab and the removed harness publish command went with the old system (M13 S4, S5) | Each operation is a separate authorization that names the repository, branches, commits, texts and decisions; the final commit is the reviewed tree on the run's base; pushes are by commit id, never forced; every step is journaled so a retry makes nothing twice ([workflows.md](workflows.md#publishing)) |
 | Where data lives | `harness/paths.py` (`haskap_home`, `layout`, `resolve`, `current_path`), `harness/runtime/storage.py`, `harness/runtime/root_move.py` | `paths.resolve(kind, configured)` | One data folder, `haskap-data/` in the checkout (or `$HASKAP_HOME`), found from the installed package, never the working directory; hidden from every sandbox; recorded paths are read through `current_path` |
-| Troubleshooting | `harness/ui/troubleshooting.py`, `harness/record/redaction.py` | One builder for the page's troubleshooting entry and the report download | Only a run's own records, never today's settings; secrets removed by one module ([troubleshooting.md](troubleshooting.md)) |
+| Troubleshooting | `harness/ui/troubleshooting.py`, `harness/record/redaction.py` | One builder for a conversation's troubleshooting entry and its report download | Only the conversation's own record, never today's settings; secrets removed by one module ([troubleshooting.md](troubleshooting.md)) |
 | Decision policy | `harness/decide/` (gate, evidence, completeness, integrity, post-run validation) | Deterministic functions | No model call; profiles and recommendations cannot change it; a run is ready only when the gate passes and every acceptance criterion is linked to evidence |
-| UI | `harness/ui/server.py`, `reader.py`, `story.py`, `team.py`, `standing.py`, `index.html` | JSON endpoints | The page offers what the validator accepts; it never builds structure |
+| UI | `harness/ui/server.py`, `host_runs.py`, `entries_routes.py`, `result_view.py`, `team.py`, `index.html` | JSON endpoints | The page offers what the validator accepts; it never builds structure |
 
 ## Separations that are easy to break
 
@@ -104,7 +104,7 @@ record `role_instructions: "agent-context"` in their first record
 ## Conversation stream
 
 A person's message is saved, then the Task Planner takes its turn in a
-sandboxed child, `harness spec-turn`. Its reply streams to the page while it is
+sandboxed child, the removed harness spec-turn command. Its reply streams to the page while it is
 written. This section is the contract between the turn's process, the server
 and the page.
 

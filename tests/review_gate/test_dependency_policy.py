@@ -9,9 +9,8 @@
 #   imported by tests/review_gate/test_dependency_check.py, test_dependency_notes.py
 #   and test_unsettled_takeup.py.
 #
-# Real sandboxed runs (the `harness` CLI with only the provider replaced by the local
-# recorder, tests/support/dependency_runs.py) cover the whole pattern; the pipeline
-# and the briefs are tested directly for the rest. Synthetic fixtures only.
+# The pipeline and the briefs are tested directly (the real sandboxed `harness run`s went with
+# that command, M13 S5). Synthetic fixtures only.
 
 from __future__ import annotations
 
@@ -38,7 +37,6 @@ from harness.pipeline import DependencyAssessment, Stages, run_ticket
 from harness.record.audit import AuditLog
 from harness.specialists import engine, review_evidence
 from harness.specialists.runners import SpecialistResult
-from tests.support import dependency_runs
 from tests.support.reviews import substantive
 
 # Haskap's browser results in a review's task, between its fixed lines.
@@ -223,7 +221,6 @@ def test_a_shared_result_keeps_its_section_and_gains_haskap_s_record():
     assert len(_SECTION.findall(brief)) == 1
 
 
-
 # ------------------------------------------------------------ the pipeline, stood in
 
 LOOSE = ("diff --git a/requirements.txt b/requirements.txt\n--- a/requirements.txt\n"
@@ -404,76 +401,3 @@ def test_an_approved_baseline_adds_nothing_and_the_last_round_is_not_checked(
     assert not asked1 and not [e for e in entries if e["event"] == "dependency_check"]
 
 
-# ------------------------------------------------------- real sandboxed runs
-
-# Provides, for the module, the real sandboxed runs ui_deps and deps_blocked made by
-# tests/support/dependency_runs.
-@pytest.fixture(scope="module")
-def runs(tmp_path_factory):
-    yield from dependency_runs.runs(tmp_path_factory, "policy16", ("ui_deps", "deps_blocked"))
-
-
-# Returns the audit entries named `name`.
-def _of(audit, name):
-    return [e for e in audit if e["event"] == name]
-
-
-# Returns the run's builder requests that carried the previous round's findings.
-def _revisers(r):
-    return [q for q in r["requests"] if q.role is Role.BUILDER
-            and "FINDINGS FROM THE LAST ROUND" in "\n".join(q.user)]
-
-
-# Checks on the real ui_deps run that round 2's builders were told the policy and the
-# reminder beside the reviewer's findings, added no package, and the run finished
-# with only human approval outstanding and no post-run failure.
-def test_told_the_policy_the_revising_builder_needs_no_new_package_and_the_run_finishes(runs):
-    from tests.support.model_recorder import BLOCK_EMPTY
-
-    r = runs["ui_deps"]
-    a = r["audit"]
-    outcome, = _of(a, "ticket_outcome")
-    assert outcome["status"] in ("awaiting_approval", "ready_for_pr"), r["tail"]
-    assert outcome["rounds_used"] == 2
-    # Round 1 was blocked as live; round 2's builders were told the policy, in
-    # their instructions and beside the findings, with the reviewer's words.
-    assert [v["round"] for v in _of(a, "verdict") if v["verdict"] == "block"]
-    revisers = _revisers(r)
-    assert revisers, "no round-2 builder request carried the findings"
-    for q in revisers:
-        assert prompts.DEPENDENCY_DIRECTIVE in q.system
-        task = "\n".join(q.user)
-        assert prompts.REPAIR_DEPENDENCY_NOTE.strip() in task and BLOCK_EMPTY in task
-    # No package was added, so there was nothing to refuse.
-    assert all(not b["dependency_changes"] for b in _of(a, "build") if b["round"] == 2)
-    assert not [d for d in _of(a, "dependency_check") if not d["approved"]]
-    gate = _of(a, "gate")[-1]
-    assert set(gate["failures"]) <= {"human_approval"}, gate["failures"]
-    assert not _of(a, "postrun_failed"), _of(a, "postrun_failed")
-
-
-# Checks on the real deps_blocked run that the unselected baseline's dependency was
-# refused between rounds, round 2's builders got the finding and pinned it, and the
-# gate approved it with no send-back or post-run failure.
-def test_a_real_run_s_blocked_dependency_is_refused_before_the_last_round_and_fixed(runs):
-    from tests.support.model_recorder import BLOCK_EMPTY, LOOSE_FINDING, PINNED
-
-    r = runs["deps_blocked"]
-    a = r["audit"]
-    outcome, = _of(a, "ticket_outcome")
-    assert outcome["status"] in ("awaiting_approval", "ready_for_pr"), r["tail"]
-    assert outcome["rounds_used"] == 2
-    # Nothing was selected in round 1, so its gate never ran; the baseline was
-    # checked between the rounds.
-    assert [g["round"] for g in _of(a, "gate")] == [2]
-    deps = _of(a, "dependency_check")
-    assert [(d["round"], d["when"], d["approved"]) for d in deps] == [
-        (1, "baseline", False), (2, "gate", True)], deps
-    assert deps[0]["findings"] == [LOOSE_FINDING]
-    for q in _revisers(r):
-        task = "\n".join(q.user)
-        assert LOOSE_FINDING in task and BLOCK_EMPTY in task
-    builds2 = [b for b in _of(a, "build") if b["round"] == 2]
-    assert builds2 and all(PINNED.split("==")[0] in b["dependency_changes"] for b in builds2)
-    assert not _of(a, "gate_sent_back")
-    assert not _of(a, "postrun_failed"), _of(a, "postrun_failed")

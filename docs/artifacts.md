@@ -32,7 +32,7 @@ is right.
 | `artifacts.jsonl` | one artifact version | its kind, exact store, producer, source version and commit/tree where relevant | the orchestrator and Haskap's checks |
 | `annotations.jsonl` | one annotation state | the author, text, status and every exact-version anchor, including parts, marks, crops and resolved elements | Preview and Person review |
 | `person-review.jsonl` | one pending, approved or sent-back review | who decided, which notes it carried and which revision or resumed run answers it | Preview and Person review |
-| `conversations/<conversation_id>/` | the SDK's saved conversation | exactly what a role saw turn by turn; what `harness resume` replays | the SDK |
+| `conversations/<conversation_id>/` | the SDK's saved conversation | exactly what a role saw turn by turn; what the removed harness resume command replays | the SDK |
 | `runtime_records.json` | one object (a resumed run only, mode 600) | for each subscription call the resumed run ended without a usable answer, the runtime's own session record and whether it holds a final answer | the run's supervisor |
 | `archive.json` | one object, in the archive only | that the copy happened, and a summary for listing | the archiver |
 
@@ -74,7 +74,7 @@ the span.
   not convert it and does not guess: it shows only that the record is
   unsupported, keeps the files, and never resumes, approves or publishes it.
 * **Tamper evidence is spans only.** `spans.jsonl` is hash-chained (`_prev`,
-  `_hash`), and `make weekly` verifies the chain. `audit.jsonl` is plain
+  `_hash`). `audit.jsonl` is plain
   append with an fsync per line: it survives a crash, not an edit.
 
 ### What the first record says
@@ -165,7 +165,7 @@ is not shown, resumed, approved or published.
 * **A task file** is format 2: `Expected files` lists existing files only, and
   `New files`, `New symbols` and `External names` are separate sections.
   A file of another format is refused.
-* **A conversation run is shorter.** One `harness spec`, or one turn in the UI,
+* **A conversation run is shorter.** One the removed harness spec command, or one turn in the UI,
   is its own run through the same egress proxy: `spec_start` (naming the
   session), the Task Planner's spans, then one of `spec_ticket`, `spec_refused`,
   `spec_no_ticket` or `spec_paused`, then `run_end` with what that run spent.
@@ -189,9 +189,6 @@ is not shown, resumed, approved or published.
    `builder_id`, `candidate_id` or `round`.
 6. **`proxy.jsonl` and `hooks.jsonl`** when something looks wrong: provider
    failures and refusals in the first, guard denials in the second.
-
-`make audit RUN=<run_id>` (or `.venv/bin/harness audit <run_id>`) prints the
-audit log as written, names any damaged line and writes nothing.
 
 **Backups.** When an agent's call leaves a model for the next saved one,
 `chain_transition` records the agent, role, the connection and model it left
@@ -310,7 +307,7 @@ charged, a model slot with no span, a gate rule with no finding, a role with
 tools whose guard left no record, a reviewer with no recorded scrub, a proxy
 call no span claims, tokens the proxy forwarded that no span charged, a call
 without its role's instructions, or an archive that is missing or incomplete.
-Its report is printed at the end of `harness run`, a failure is recorded as
+Its report is printed at the end of the removed harness run command, a failure is recorded as
 `postrun_failed`, and its result is `postrun_result`. What the result's states
 mean for approval is in [security.md](security.md#integrity-checks).
 

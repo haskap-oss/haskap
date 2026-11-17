@@ -45,7 +45,7 @@ These facts are the basis of the assessments below.
 * **Own use.** One owner per installation. Every sign-in and key is the
   owner's own. Haskap is not shared, resold or served to other people.
 * **Who starts work.** Only the owner starts a run or a conversation turn,
-  from the page or with `harness run` and `harness resume`. The only automatic
+  from the page or with the removed harness run command and the removed harness resume command. The only automatic
   start is the resume of a run paused at a plan limit, when the owner chose
   that for the run (the default is to pause and ask), at the reset time the
   provider gave ([Plan-limit pauses](billing-and-limits.md#plan-limit-pauses)).

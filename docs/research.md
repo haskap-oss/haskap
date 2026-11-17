@@ -199,9 +199,7 @@ choice only. On the run's page, **Search connection** beside **Resume** lists
 the connections the run may use, under the permissions it started with. A run
 in which no agent may search offers none. From the command line:
 
-```sh
-harness resume RUN_ID --search-connection claude-code --search-reason "ChatGPT search refused"
-```
+(That command was the loop CLI's, removed in M13 S5.)
 
 The connection identifiers are `chatgpt`, `claude-code`, `kimi-code`,
 `glm-coding` and `kimi` (paid Kimi Platform search). Paid search is offered
@@ -212,7 +210,7 @@ earlier approval does not cover it.
 
 The change is recorded before any work (`search_connection_changed`: from,
 to, who, when, why, any approval), and later resumes keep it.
-`harness resume-preview RUN_ID` lists the current connection and the choices.
+the removed harness resume-preview command lists the current connection and the choices.
 Earlier searches keep the connection they were made on. The candidate, the
 plan and who may search do not change.
 

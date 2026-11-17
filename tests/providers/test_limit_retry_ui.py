@@ -3,22 +3,11 @@
 #   real page at desktop and phone widths.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The real UI server, its sandboxed conversation turn and the Kimi Code CLI's
-# stand-in (and, for the pause panel, a run paused at the GLM Coding Plan's
-# limit) are the product; only the providers are stand-ins. What a person
-# meets:
-# - the Kimi Code card at its limit says so in one sentence, every model
-#   Unavailable, with Try again; the saved Task Planner choice in Agent
-#   profiles says the same with Try again; the new-conversation composer says
-#   the same with Try again and cannot send;
-# - Try again sends nothing to the provider, and the composer, the card and the
-#   picker then say Available (with one attempt allowed) without the page
-#   being reloaded; the first message is that attempt, and once it is answered
-#   the limit is gone everywhere;
-# - a failed turn offers Try again in its own box; each refusal is counted;
-#   after three the box says when Try again returns and offers no button;
-# - a paused run's panel offers Try again for a connection at a limit with no
-#   reset time.
+# The real UI server and the Kimi Code CLI's stand-in are the product; only the providers are
+# stand-ins. What a person meets: a failed turn offers Try again in its own box; each refusal
+# is counted; after three the box says when Try again returns and offers no button.
+# (The card, picker and composer following a limit through an earlier Task Planner turn went
+# with those turns, M13 S5.)
 # HASKAP_TEST_SHOTS names a directory for screenshots of each state. Run with
 # HASKAP_BROWSER_TESTS=required where Chrome must be present.
 
@@ -32,7 +21,6 @@ from harness.providers import accounts
 from harness.runtime import confine, sandbox
 from tests.planning.test_task_planner_plans_ui import (
     composer,
-    loaded,
     open_page,
     send_message,
 )
@@ -40,10 +28,7 @@ from tests.support.browser import CHROME
 from tests.support.limit_world import asked, kimi_key_plan
 from tests.support.planner_world import (
     OPENING,
-    open_conversation,
     plan_ui_factory,
-    retry,
-    settle,
 )
 
 # The dormant path the provider rules keep Haskap from using, exercised
@@ -59,9 +44,6 @@ pytestmark = [pytest.mark.browser, pytest.mark.toolchain, pytest.mark.slow,
 
 SHOTS = shots_folder("limit-retry-ui")
 SIZES = ["desktop", "phone"]
-LIMIT_SENTENCE = "Kimi Code is at its usage limit; no reset time was given; retry when you are ready."
-
-
 # Provides plan_ui_factory's Task Planner UI worlds with one more: Kimi Code
 # reached with its membership key ("kimi-code:key"). Function scope.
 @pytest.fixture
@@ -71,14 +53,6 @@ def plan_ui_for(tmp_path, monkeypatch):
     # Kimi Code reached with its membership key is one more world of the Task Planner's turns.
     monkeypatch.setitem(planner_world.PLANS, "kimi-code:key", kimi_key_plan())
     yield from plan_ui_factory(tmp_path, monkeypatch)
-
-
-# Kimi Code through its sign-in, and through its membership key: the same card, the same sentences.
-# Both are the same page at both sizes (the server side: tests/providers/test_limit_availability.py
-# per connection, test_limit_retry_world.py end to end): each test takes each size and each
-# connection once, and the two tests together take all four pairs.
-PAIRS = [("desktop", "kimi-code"), ("phone", "kimi-code:key")]
-CROSSED = [("desktop", "kimi-code:key"), ("phone", "kimi-code")]
 
 
 # Saves a screenshot, scrolled to `selector` when given, when SHOTS names a
@@ -102,114 +76,6 @@ def go(page, hash_: str, ready: str) -> None:
 def fits(page) -> None:
     got = page.js("return {doc: document.documentElement.scrollWidth, win: innerWidth}")
     assert got["doc"] <= got["win"], got
-
-
-# After a real refused turn the composer, the Kimi Code card and the saved Task
-# Planner choice each say the limit sentence with Try again; Try again from the
-# composer sends nothing and all three say Available without a reload; the
-# next message is answered, which ends the limit everywhere while the open page
-# follows by itself.
-@pytest.mark.parametrize("size,mode", PAIRS)
-def test_the_card_the_picker_and_the_composer_follow_a_limit_and_its_try_again_without_a_reload(
-        plan_ui_for, tmp_path, size, mode):
-    ui, plan = plan_ui_for(mode)
-    plan.limit(None)
-    sid = open_conversation(ui)
-    settle(ui, sid)                         # a real refused turn: the limit is on record, with no time
-    state = accounts.limit_of("kimi-code")
-    assert state["unknown_reset"] and state["can_retry"] and state["attempts"] == 1
-    page = open_page(ui, tmp_path, size)
-    try:
-        # 1. The new-conversation composer: unavailable, the sentence, Try again, and it cannot send.
-        got = composer(page)
-        page.js("window.__same_page = 'yes'; return 1")
-        assert f"The Task Planner cannot run now: {LIMIT_SENTENCE}" in got["line"]
-        assert got["send"] is True and got["wide"] <= got["win"]
-        assert page.js("return !!document.getElementById('planner-try-again-btn-kimi-code')") is True
-        shot(page, f"limit-composer-unavailable-{mode}-{size}.png")
-        # 2. The Model providers card: at its limit, every model Unavailable, Try again.
-        go(page, "#settings/providers", "#route-kimi-code")
-        card = page.js("""await until(() => document.getElementById('warn-kimi-code'));
-            const c = document.getElementById('route-kimi-code');
-            return {chip: document.getElementById('state-kimi-code').innerText, warn: document.getElementById('warn-kimi-code').innerText,
-                    models: [...document.querySelectorAll('#models-kimi-code li')].map(li => li.innerText),
-                    common: (document.getElementById('models-why-kimi-code') || {}).innerText || '',
-                    why: (document.getElementById('state-why-kimi-code') || {}).innerText || '',
-                    button: !!document.getElementById('card-try-again-btn-kimi-code'),
-                    note: (document.getElementById('card-try-again-kimi-code') || {}).innerText || ''}""")
-        shot(page, f"limit-kimi-card-{mode}-{size}.png", "#route-kimi-code")
-        assert card["chip"] == "Unavailable" and LIMIT_SENTENCE.rstrip(".") in card["warn"]
-        # Per model: every model is Unavailable, the one this account lists says why (the limit),
-        # the others that the account does not list them.
-        assert card["models"] and all("Unavailable" in m for m in card["models"]), card["models"]
-        # (the models that all say the same thing say it once: beside the card's status, or at the head of the list)
-        limited = [m for m in card["models"] if LIMIT_SENTENCE in m]
-        assert limited or LIMIT_SENTENCE in card["common"] or LIMIT_SENTENCE in card["why"]
-        assert all("does not list this model" in m for m in card["models"] if m not in limited and not (card["common"] or LIMIT_SENTENCE in card["why"]))
-        assert card["button"] and "nothing is sent now" in card["note"].lower()
-        fits(page)
-        # 3. Agent profiles: the saved Task Planner choice says the same, with Try again.
-        go(page, "#agent-profiles/spec", "#agent-profile-spec [data-part=slot-state]")
-        slot = page.js("""const s = document.querySelector('#agent-profile-spec [data-part=slot-state]');
-            return {text: s.innerText, button: !!document.getElementById('pick-spec-0-try-again-btn-kimi-code')}""")
-        shot(page, f"limit-picker-unavailable-{mode}-{size}.png", "#agent-profile-spec")
-        assert slot["text"].startswith("Unavailable, skipped at runtime: " + LIMIT_SENTENCE.rstrip(".")) and slot["button"]
-        fits(page)
-        # 4. Try again, from the composer: nothing is sent, and the page says Available without a reload.
-        page.js("document.getElementById('newchat').click(); return 1")
-        loaded(page)
-        page.js("await until(() => document.getElementById('planner-try-again-btn-kimi-code'), 30000); return 1")
-        seen = asked(plan)
-        page.click("#planner-try-again-btn-kimi-code")
-        after = page.js("""await until(() => document.getElementById('planner-line').innerText.includes('Haskap runs on'), 30000);
-            return {line: document.getElementById('planner-line').innerText, send: document.getElementById('send').disabled,
-                    allowed: (document.querySelector('#planner-line #planner-try-again-kimi-code') || {dataset: {}}).dataset.state,
-                    same: window.__same_page}""")
-        shot(page, f"limit-composer-after-try-again-{mode}-{size}.png")
-        assert after["same"] == "yes", "the page was not reloaded"
-        assert after["allowed"] == "allowed" and after["send"] is False, after
-        assert asked(plan) == seen, "Try again sent nothing to the provider"
-        # 5. The card and the picker follow, from the same records.
-        go(page, "#settings/providers", "#route-kimi-code")
-        if size == "phone":   # a phone folds a card's models, web search and usage under one button
-            page.click("#details-toggle-kimi-code")
-        card = page.js("""const c = document.getElementById('route-kimi-code');
-            return {chip: document.getElementById('state-kimi-code').innerText, warn: !!document.getElementById('warn-kimi-code'),
-                    models: [...document.querySelectorAll('#models-kimi-code li')].map(li => li.innerText),
-                    note: (document.getElementById('card-try-again-kimi-code') || {dataset: {}}).dataset.state || ''}""")
-        shot(page, f"limit-kimi-card-after-try-again-{mode}-{size}.png", "#route-kimi-code")
-        assert card["chip"] == "Available" and card["warn"] is False
-        assert card["models"] and not [m for m in card["models"] if "usage limit" in m]
-        assert [m for m in card["models"] if m.endswith("\nAvailable")], "the model that was at the limit is Available"
-        assert card["note"] == "allowed", card
-        go(page, "#agent-profiles/spec", "#agent-profile-spec [data-part=slot-state]")
-        slot = page.js("""return {state: document.querySelector('#agent-profile-spec [data-part=slot-state]').dataset.state,
-            allowed: !!document.querySelector('#agent-profile-spec #pick-spec-0-try-again-kimi-code[data-state=allowed]')}""")
-        assert slot == {"state": "available", "allowed": True}, slot
-        # 6. The real use: the provider answers this time. The Model providers page, left open, follows by
-        # itself (no reload, no click): the note is gone and the card says nothing of a limit.
-        go(page, "#settings/providers", "#route-kimi-code")
-        plan.clear()
-        done = retry(ui, sid, "req-the-attempt")
-        assert done["turn"]["state"] == "completed"
-        assert accounts.limit_of("kimi-code")["unknown_reset"] is False and plan.recorded_limit() in (None, {})
-        card = page.js("""await until(() => !document.getElementById('card-try-again-kimi-code'), 30000);
-            return {warn: !!document.getElementById('warn-kimi-code'), same: window.__same_page,
-                    chip: document.getElementById('state-kimi-code').innerText}""")
-        shot(page, f"limit-kimi-card-recovered-{mode}-{size}.png", "#route-kimi-code")
-        assert card["warn"] is False and card["same"] == "yes", "the page followed without a reload"
-        # ... and the picker and the composer, from the same records.
-        go(page, "#agent-profiles/spec", "#agent-profile-spec [data-part=slot-state]")
-        slot = page.js("return document.querySelector('#agent-profile-spec [data-part=slot-state]').innerText")
-        assert slot == "Available", slot
-        page.js("document.getElementById('newchat').click(); return 1")
-        line = composer(page)["line"]
-        assert "Haskap runs on" in line and "usage limit" not in line
-        assert page.js("return !document.querySelector('#planner-line [id^=planner-try-again]')"), \
-            "no attempt is held open any more: the composer offers and says nothing of Try again"
-        assert not page.errors, page.errors
-    finally:
-        page.close()
 
 
 # A failed turn's box offers Try again; each allowed attempt reaches the

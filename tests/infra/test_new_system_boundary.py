@@ -411,3 +411,27 @@ def test_the_moved_run_folder_and_connection_code_loads_none_of_the_run_page():
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
                          text=True, check=True, timeout=120)
     assert json.loads(out.stdout.strip().splitlines()[-1]) == []
+
+
+
+# The old system's commands are gone (M13, S5): the CLI offers none of them, the Makefile has
+# none of their targets, and the server starts no Task Planner turn of an earlier conversation.
+def test_the_old_system_s_commands_are_gone():
+    import re
+
+    from harness import cli
+
+    commands = set()
+    for action in cli.build_parser()._subparsers._group_actions:
+        commands |= set(action.choices)
+    gone = {"run", "resume", "resume-preview", "spec", "spec-turn", "criterion-check",
+            "git-draft", "check-target", "publish", "diff", "metrics", "weekly", "prune",
+            "preflight", "audit"}
+    assert not commands & gone, commands & gone
+    assert {"designer-draft", "profiles", "ui", "sandbox-check", "entries", "host"} <= commands
+    make = (ROOT / "Makefile").read_text(encoding="utf-8")
+    targets = set(re.findall(r"(?m)^([a-z][a-z0-9-]*):", make))
+    assert not targets & {"run", "spec", "preflight", "metrics", "weekly", "demo", "audit",
+                          "prune"}, targets
+    server = (ROOT / "harness/ui/server.py").read_text(encoding="utf-8")
+    assert '"spec-turn"' not in server and "def run_spec_turn" not in server

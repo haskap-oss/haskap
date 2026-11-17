@@ -182,37 +182,6 @@ def test_a_copy_whose_branch_moved_is_not_the_runs(paused):
         workcopy_state.locate(paused["run_dir"], copy)
 
 
-# Checks that cli._resume_copy_outside refuses a missing copy naming --locate-copy and
-#   --restore-copy, refuses a wrong folder, accepts the moved copy, and restores a deleted
-#   one beside the copy root with the candidate branch.
-def test_the_resume_command_locates_or_restores_before_it_starts(paused):
-    import argparse
-    import shutil
-    from types import SimpleNamespace
-
-    from harness import cli
-
-    tmp = paused["tmp"]
-    cfg = SimpleNamespace(runs_root=paused["run_dir"].parent, repo_path=paused["origin"],
-                          resolved_copy_root=paused["copy"].parent)
-    args = argparse.Namespace(run_id="run-p", locate_copy="", restore_copy=False)
-    moved = tmp / "moved"
-    paused["copy"].rename(moved)
-    why, where = cli._resume_copy_outside(args, cfg)
-    assert where is None and "--locate-copy" in why and "--restore-copy" in why
-    args.locate_copy = str(tmp / "origin")
-    why, where = cli._resume_copy_outside(args, cfg)
-    assert where is None and why
-    args.locate_copy = str(moved)
-    why, where = cli._resume_copy_outside(args, cfg)
-    assert not why and where == moved.resolve()
-    shutil.rmtree(moved)
-    args.locate_copy, args.restore_copy = "", True
-    why, where = cli._resume_copy_outside(args, cfg)
-    assert not why and where is not None and where.parent == paused["copy"].parent
-    assert _git(where, "rev-parse", f"refs/heads/{paused['branch']}") == paused["sha"]
-
-
 # Checks that a run with no recorded copy reports not_needed.
 def test_a_run_with_no_work_in_its_copy_needs_none(tmp_path):
     run_dir = tmp_path / "run-x"

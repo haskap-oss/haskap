@@ -169,18 +169,18 @@ def test_setup_sh_hands_its_commands_to_harness_setup_as_the_table_says():
 @pytest.mark.parametrize("command,cls,status", [
     ("harness usage endpoints", dx.SAFE, "ok"),
     ("harness usage refresh --route chatgpt", dx.CREDENTIALS, "ok"),
-    ("harness prune --keep-newest 200", dx.SAFE, "ok"),
-    ("harness prune --delete", dx.CONSEQUENTIAL, "ok"),
+    ("harness host list", dx.SAFE, "ok"),
+    ("harness host pause host-20261115-100000-aaaaaa", dx.CONSEQUENTIAL, "ok"),
     ("harness ui --port 8770", dx.LONG_RUNNING, "ok"),
     ("./setup.sh status --json", dx.SAFE, "ok"),
     ("./setup.sh --restart", dx.CONSEQUENTIAL, "ok"),
     ("./setup.sh install codex", dx.CONSEQUENTIAL, "ok"),
-    (".venv/bin/python -m harness.cli --config c.yaml preflight", dx.CREDENTIALS, "ok"),
+    (".venv/bin/python -m harness.cli --config c.yaml usage refresh", dx.CREDENTIALS, "ok"),
     ("harness usage refresh --everything", dx.CREDENTIALS, "wrong"),
     ("harness frobnicate", dx.UNKNOWN, "wrong"),
     ("harness usage", dx.UNKNOWN, "incomplete"),
     ("./setup.sh install vim", dx.CONSEQUENTIAL, "wrong"),
-    ("harness audit", dx.SAFE, "incomplete"),
+    ("harness host status", dx.SAFE, "incomplete"),
 ])
 def test_haskap_commands_are_classified_and_checked_by_its_argparse(command, cls, status):
     got, why = dx.classify(command, OWN)
@@ -201,8 +201,8 @@ def test_a_group_of_haskap_commands_is_said_to_be_one():
 # Inline Haskap mentions missing an argument are fragments (not a whole command, a template, a
 # usage line) whose references still check out against argparse.
 def test_haskap_mentions_missing_an_argument_are_fragments_and_templates_are_checked():
-    found = dx.extract("Run `harness audit`, `harness audit <run_id> --summary`, "
-                       "`harness resume-preview RUN_ID` or `./setup.sh status [--json]`.",
+    found = dx.extract("Run `harness host status`, `harness host status <run_id>`, "
+                       "`harness host status RUN_ID` or `./setup.sh status [--json]`.",
                        "README.md", OWN)
     assert [e.fragment.split(":")[0] for e in found] == [
         "not a whole command", "a template", "a template", "a usage line"], found
@@ -225,11 +225,9 @@ def test_the_whole_suite_runs_until_long_after_the_limit_and_named_tests_run():
 
 # Haskap's make targets are classified by what their recipes run.
 def test_haskap_make_targets_are_what_their_recipes_run():
-    assert dx.classify("make preflight", OWN)[0] == dx.CREDENTIALS
     assert dx.classify("make ui", OWN)[0] == dx.LONG_RUNNING
-    assert dx.classify("make demo", OWN)[0] == dx.LONG_RUNNING
-    assert dx.classify("make weekly", OWN)[0] == dx.SAFE
-    assert dx.classify("make prune ARGS=--delete", OWN)[0] == dx.CONSEQUENTIAL
+    assert dx.classify("make demo-empty", OWN)[0] == dx.LONG_RUNNING
+    assert dx.classify("make sandbox-check", OWN)[0] == dx.SAFE
     assert dx.classify("make setup", OWN)[0] == dx.CONSEQUENTIAL
 
 

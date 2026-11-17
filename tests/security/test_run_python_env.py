@@ -5,7 +5,7 @@
 #
 # No real package index is reached (tests/support/pypi_standin.py). Run A is
 # started in a sandbox made the way harness.cli makes one for `harness run`
-# (_record_scope_for, _own_places, _python_place, binds_for). Inside, its
+# (tests/support/run_sandbox.py, binds_for). Inside, its
 # orchestrator makes the environment; a test engineer's terminal (the real SDK
 # agent loop, only the model scripted, its terminal network decided as a run decides
 # it for an Auto agent) runs `uv pip install tinypkg` and
@@ -20,7 +20,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import subprocess
@@ -33,6 +32,7 @@ import pytest
 
 from harness import paths
 from harness.runtime import confine, record_scope, sandbox, toolchains
+from tests.support import run_sandbox
 from tests.support.pypi_standin import Index
 
 CAN, WHY = sandbox.available()
@@ -211,17 +211,15 @@ Path(args["report"]).write_text(json.dumps(out))
 # supervised sandbox built as for `harness run` on `repo`, with the run's
 # Python place; returns the report with the place and the run's audit records.
 def _run(world, repo: Path, mode: str, run_id: str, *, extra_read: dict | None = None) -> dict:
-    from harness import cli
 
     cfg = world["cfg"]
     cfg.repo_path = str(repo)
-    args = argparse.Namespace(func=cli.cmd_run, ticket=None, tickets_root=str(world["tickets"]))
-    records = record_scope.View(cli._record_scope_for(args, cfg, run_id, []))
-    place = cli._python_place(cli.cmd_run, run_id, [])
+    records = record_scope.View(run_sandbox.scope(cfg, world["tickets"], run_id))
+    place = run_sandbox.python_place(run_id)
     assert place, "the run's folder was not made"
     binds = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT,
                               tickets_root=world["tickets"], run_id=run_id, records=records,
-                              own=[*cli._own_places(args, cfg, run_id, []), *place])
+                              own=[*run_sandbox.own(cfg, run_id), *place])
     runs_dir = Path(cfg.runs_root) / run_id
     report = runs_dir / "probe.json"
     probe = {"mode": mode, "run_id": run_id, "runs_root": str(cfg.runs_root),

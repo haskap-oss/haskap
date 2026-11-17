@@ -32,7 +32,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import shutil
@@ -47,6 +46,7 @@ import pytest
 
 from harness import paths
 from harness.runtime import confine, record_scope, sandbox
+from tests.support import run_sandbox
 
 CAN, WHY = sandbox.available()
 pytestmark = pytest.mark.skipif(not CAN or confine.abi() < 6,
@@ -336,18 +336,16 @@ Path(a["report"]).write_text(json.dumps(out))
 """
 
 
-# Runs PROBE in a supervised sandbox built as for `harness run`, with or
+# Runs PROBE in a supervised sandbox built as a run's (tests/support/run_sandbox.py), with or
 # without the protected inputs set; returns its report.
 def _run(world, *, protect: bool = True) -> dict:
-    from harness import cli
 
     cfg = world["cfg"]
     run_id = "run-p" + uuid.uuid4().hex[:6]
-    args = argparse.Namespace(func=cli.cmd_run, ticket=None, tickets_root=str(world["tickets"]))
-    records = record_scope.View(cli._record_scope_for(args, cfg, run_id, []))
+    records = record_scope.View(run_sandbox.scope(cfg, world["tickets"], run_id))
     binds = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, tickets_root=world["tickets"],
                               run_id=run_id, records=records,
-                              own=cli._own_places(args, cfg, run_id, []))
+                              own=run_sandbox.own(cfg, run_id))
     report = cfg.runs_root / run_id / "probe.json"
     probe = {"run_id": run_id, "repo": str(world["repo"]), "copy_root": str(cfg.resolved_copy_root),
              "snapshot_root": str(cfg.resolved_snapshot_root), "report": str(report),
@@ -499,82 +497,4 @@ def test_every_path_an_agent_runs_commands_through_is_covered(protected):
     # And every worktree could still be removed.
     assert out["removed"] == [True, True, True, True]
 
-
-# Boundary: a real run. `harness run` re-executed in bubblewrap with the
-# scripted model, whose builders first write the protected archive by a path
-# built at run time (invisible to the path guard): the filesystem refuses it,
-# the real fix still goes in and reaches approval, the archive is
-# byte-identical in the working copy, the clone and the origin, the worktrees
-# are removed, and Activity reports the attempt.
-def test_a_real_runs_builders_cannot_change_a_protected_archive(tmp_path, monkeypatch):
-    import os
-
-    from harness.github.clones import ensure_clone
-    from tests.support.github_world import FULL, git
-    from tests.support.standin import (
-        PROXIED,
-        SCRIPTED,
-        seed_github,
-        spending_approval,
-        write_config,
-    )
-
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    _bare, git_base = seed_github(tmp_path)
-    seed = tmp_path / "seed"
-    _zip(seed / "data" / "a.zip", "ALPHA")
-    git(seed, "add", "-A")
-    git(seed, "commit", "-qm", "the source archive")
-    git(seed, "push", "-q", "origin", "main")
-    original = _sha(seed / "data" / "a.zip")
-    clone = ensure_clone(FULL, "main", token=None, git_base=git_base)
-    config_path = write_config(tmp_path)
-    tickets = tmp_path / "tickets"
-    tickets.mkdir()
-    ticket = tickets / "0001-T-1.md"
-    ticket.write_text(
-        "# T-1: total_pages drops the final partial page.\n\n"
-        "<!-- haskap-ticket v2 -->\n<!-- written 2026-01-01 00:00:00Z by spec -->\n\n"
-        "## Problem\n\nsrc/paginate.py:total_pages floors: total_pages([1,2,3], 2) returns 1 "
-        "where it must return 2. Use ceiling division and add a regression test.\n\n"
-        "## Expected files\n\n- src/paginate.py\n- test_paginate.py\n\n"
-        "## Protected files\n\n- data/a.zip\n\n"
-        "## Definition of done\n\n1. total_pages([1,2,3], 2) == 2. 2. The suite passes.\n\n"
-        "## Notes\n\n(none)\n")
-    text = SCRIPTED.format(root=str(ROOT))
-    assert text.count('FIX = ("echo env-probe:') == 1
-    text = text.replace('FIX = ("echo env-probe:', 'FIX = ("' + _SNEAKY + 'echo env-probe:')
-    head, tail = text.split("from harness import cli\n")
-    script = tmp_path / "scripted_run.py"
-    script.write_text(head + PROXIED + "from harness import cli\n" + tail)
-    env = {**os.environ, "OPENHANDS_SUPPRESS_BANNER": "1", "PYTHONUNBUFFERED": "1",
-           "ANTHROPIC_API_KEY": "sk-test", "OPENAI_API_KEY": "sk-test",
-           "XDG_DATA_HOME": str(tmp_path / "data")}
-    run = subprocess.run(
-        [sys.executable, str(script), "--config", str(config_path), "--tickets-root", str(tickets),
-         "--repo", str(clone), "run", "--ticket", str(ticket), *spending_approval(config_path)],
-        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=600, check=False)
-    out = run.stdout + run.stderr
-    run_id = next(line.split()[2] for line in out.splitlines() if line.startswith("run id:"))
-    run_dir = tmp_path / "runs" / run_id
-    audit = [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines()]
-    spans = [json.loads(x) for x in (run_dir / "spans.jsonl").read_text().splitlines()]
-
-    # The builders ran the write and the filesystem refused it (read-only), and
-    # their real fix still went in.
-    tried = [str(sp.get("tool_output")) for sp in spans
-             if sp.get("tool_name") == "terminal" and "a' + '.zip" in json.dumps(sp.get("tool_input"))]
-    assert tried and all("Read-only file system" in t for t in tried), (tried, out[-3000:])
-    [outcome] = [e for e in audit if e["event"] == "ticket_outcome"]
-    assert outcome["status"] == "awaiting_approval", (outcome, out[-3000:])
-    [gate] = [e for e in audit if e["event"] == "gate"][-1:]
-    assert gate["failures"] == ["human_approval"], gate
-    # The archive is byte-identical: in the working copy, the managed clone
-    # and the repository it came from.
-    [wc] = [e for e in audit if e["event"] == "working_copy"]
-    assert _sha(Path(wc["path"]) / "data" / "a.zip") == original
-    assert _sha(clone / "data" / "a.zip") == original == _sha(seed / "data" / "a.zip")
-    # The worktrees and check trees, with their read-only mounts, are removed at the end.
-    worktrees = Path(wc["path"]) / ".haskap-worktrees"
-    assert not worktrees.exists() or not list(worktrees.iterdir()), list(worktrees.iterdir())
 

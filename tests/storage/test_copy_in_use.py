@@ -13,9 +13,6 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
-from harness import cli
 from harness.runtime import git_ops, repo_copy, workcopy_state
 
 
@@ -78,30 +75,6 @@ def _resume_args(tmp: Path, origin: Path, run_id: str):
     return argparse.Namespace(run_id=run_id, locate_copy="", restore_copy=False), cfg
 
 
-# A run that paused before its builder changed anything keeps a candidate that is its base.
-# A later run reuses the copy and deletes the branches its target already contains, that
-# one too. The paused run still resumes: nothing was built, so there is nothing to find,
-# never "working copy not found".
-def test_a_run_that_built_nothing_resumes_after_a_later_run_reused_its_copy(tmp_path):
-    origin = _origin(tmp_path)
-    p = _paused(tmp_path, origin, "run-empty", empty=True)
-    later = repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-later")
-    repo_copy.release(later.path)
-    assert later.path == p["copy"]
-    gone = subprocess.run(["git", "-C", str(p["copy"]), "rev-parse", "--verify", "-q",
-                           f"refs/heads/{p['branch']}"], capture_output=True, check=False)
-    assert gone.returncode != 0          # the later run removed the contained branch
-    st = workcopy_state.status(p["run_dir"], default_path=p["copy"])
-    assert st["state"] == "not_needed" and st["nothing_built"] is True, st
-    why, where = cli._resume_copy_outside(*_resume_args(tmp_path, origin, "run-empty"))
-    assert why == "" and where is None
-    # The resume prepares the copy on the run's own base, as every resume does.
-    again = repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-resumed",
-                              base=p["base"])
-    repo_copy.release(again.path)
-    assert again.base_sha == p["base"]
-
-
 # A candidate with work is still guarded: its branch moved is refused, as before.
 def test_a_candidate_with_work_still_needs_its_branch(tmp_path):
     origin = _origin(tmp_path)
@@ -135,43 +108,3 @@ def test_a_new_run_gets_its_own_copy_while_another_run_holds_the_shared_one(tmp_
     assert repo_copy.place_for(origin, tmp_path / "copies") == held.path
 
 
-# A paused run whose copy a later run holds now continues in a folder of its own: its verified
-# snapshot restored there (the holder's copy untouched), never refused with a process id or a
-# command-line flag.
-def test_a_resume_whose_copy_another_run_holds_continues_in_a_restored_copy(tmp_path):
-    origin = _origin(tmp_path)
-    p = _paused(tmp_path, origin, "run-paused", empty=False)
-    holder = repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-holder")
-    try:
-        assert holder.path == p["copy"]
-        why, where = cli._resume_copy_outside(*_resume_args(tmp_path, origin, "run-paused"))
-        assert why == "", why
-        assert where is not None and where != p["copy"] and where.parent == p["copy"].parent
-        assert _git(where, "rev-parse", f"refs/heads/{p['branch']}") == p["sha"]
-        assert repo_copy.lock_holder(p["copy"])["run_id"] == "run-holder"
-    finally:
-        repo_copy.release(holder.path)
-
-
-# When the held copy cannot be made again (no snapshot kept), the resume is refused naming
-# the run that holds it ("run <id>", which the page names by its conversation and number),
-# with no process id and no command-line flag; the page's preflight says the same.
-def test_a_held_copy_without_a_snapshot_is_refused_by_name(tmp_path):
-
-    origin = _origin(tmp_path)
-    p = _paused(tmp_path, origin, "run-paused", empty=False)
-    for f in (p["run_dir"] / workcopy_state.DIR).glob("*.bundle"):
-        f.unlink()
-    holder = repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-holder")
-    try:
-        why, where = cli._resume_copy_outside(*_resume_args(tmp_path, origin, "run-paused"))
-        assert where is None and "run run-holder is working in this run's working copy" in why
-        for word in ("pid", "--", "fresh"):
-            assert word not in why, why
-        # The run's own prepare, if it got that far, says the same without a pid.
-        with pytest.raises(repo_copy.CopyError) as got:
-            repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-x",
-                              path=p["copy"])
-        assert "run run-holder is working in" in str(got.value) and "pid" not in str(got.value)
-    finally:
-        repo_copy.release(holder.path)

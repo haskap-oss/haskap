@@ -123,32 +123,6 @@ def test_what_a_call_installed_is_recorded_under_its_label(env, monkeypatch):
         ("test_engineer", "test_design", ["tinypkg==1.0"])]
 
 
-# A resume uses its tree's first run's environment folder and finds the environment and each
-# call's scratch directory as they were; only run and resume get a folder.
-def test_a_resume_continues_in_its_trees_environment_and_scratch(env, tmp_path, monkeypatch):
-    from harness import cli
-
-    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
-    [place] = cli._python_place(cli.cmd_resume, "run-3", "run-1")
-    assert place.name == "run-1" and place == run_python.place_for("run-1")
-    assert cli._python_place(cli.cmd_run, "run-9", "run-9") == [run_python.place_for("run-9")]
-    assert cli._python_place(cli.cmd_spec, "run-9", "run-9") == []
-
-    key = "0f" * 16
-    first = run_python.call_scratch(key)
-    (Path(first.name) / "notes.txt").write_text("kept")
-    first.cleanup()
-    site = next((env["place"] / "venv").glob("lib/python3*/site-packages"))
-    (site / "tinypkg-1.0.dist-info").mkdir()
-    audit = AuditLog(tmp_path / "runs", "r2")
-    assert run_python.ensure(audit) is not None
-    [made] = _events(audit, "run_python")
-    assert made["outcome"] == "continued"
-    again = run_python.call_scratch(key)
-    assert (Path(again.name) / "notes.txt").read_text() == "kept"
-    assert run_python.packages(run_python.current())["tinypkg"] == "1.0"
-
-
 # A browser an agent installs lands in the run's shared browsers folder, not the call's home,
 # so the confined check that runs the candidate's tests finds it there, read-only.
 def test_a_browser_an_agent_installs_is_the_one_its_checks_run_with(env, tmp_path):

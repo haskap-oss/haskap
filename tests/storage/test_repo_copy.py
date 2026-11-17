@@ -349,8 +349,6 @@ def test_checking_out_a_branch_that_is_not_there_is_reported_not_raised(
     assert detail
 
 
-
-
 # --------------------------------------------------------------------------
 # Checking out happens after the worktrees are gone
 # --------------------------------------------------------------------------
@@ -378,8 +376,6 @@ def test_a_branch_held_by_a_worktree_cannot_be_checked_out(origin, tmp_path):
     freed, _ = repo_copy.present_result(copy.path, branch)
     assert freed is True
     assert (copy.path / "fix.py").exists()
-
-
 
 
 # --------------------------------------------------------------------------
@@ -511,39 +507,9 @@ def test_worktrees_inside_copies_are_scanned(tmp_path):
     assert "harness_run-legacy-r1_00000000aa" in found
 
 
-# Checks in harness/cli.py that cmd_prune binds worktree_roots' result and passes that name
-#   as worktree_plan's worktree_root.
-def test_the_cli_scans_the_copies_when_pruning_worktrees():
-    import ast
-
-    src = (ROOT / "harness/cli.py").read_text()
-    fn = next(n for n in ast.walk(ast.parse(src))
-              if isinstance(n, ast.FunctionDef) and n.name == "cmd_prune")
-    # What is *passed*, not merely what is called: leaving the call in place
-    # and ignoring its result is the same bug with the evidence still present.
-    bound = {
-        t.id for n in ast.walk(fn) if isinstance(n, ast.Assign)
-        for t in n.targets if isinstance(t, ast.Name)
-        and isinstance(n.value, ast.Call)
-        and getattr(n.value.func, "attr", "") == "worktree_roots"
-    }
-    assert bound, "cmd_prune never resolves the worktree roots"
-
-    passed = next(
-        k.value for c in ast.walk(fn) if isinstance(c, ast.Call)
-        and getattr(c.func, "attr", "") == "worktree_plan"
-        for k in c.keywords if k.arg == "worktree_root")
-    assert isinstance(passed, ast.Name) and passed.id in bound, (
-        "worktree_plan is given something other than the resolved roots, so it "
-        "cannot see inside a working copy")
-
-
 # --------------------------------------------------------------------------
 # The target's own environment
 # --------------------------------------------------------------------------
-
-
-
 
 
 # Checks that subprocess_env puts the target's own .venv/bin first on PATH, and that a

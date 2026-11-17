@@ -1,9 +1,8 @@
 # tests/review_gate/test_review_fixes.py
-# Purpose: Checks fixes on the browser (UI server) path: the run mode follows the run,
-#   every child process gets the UI's config, target and test command, an early exit is
-#   explained, the synthesizer is told which passes cannot approve, cross-port writes
-#   and hung spec turns are refused or stopped, prune keeps runs awaiting approval, and
-#   a spec session records the chosen repository.
+# Purpose: Checks fixes on the browser (UI server) path: the synthesizer is told which
+#   passes cannot approve, cross-port writes are refused, and prune keeps runs awaiting
+#   approval. (A hung spec turn and a new spec session's repository went with the UI's
+#   spec turns, M13 S5.)
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The matching publish-path checks are in tests/github/test_github_publish.py; the
@@ -30,23 +29,6 @@ def _state(tmp_path, mode=None):
     config = load_config(ROOT / "config/pipeline.yaml", mode=mode).model_copy(
         update={"runs_root": tmp_path / "runs"})
     return server.UIState(config, ROOT / "config/pipeline.yaml", tmp_path / "tickets")
-
-
-# Stand-in for a started child process that is still running (pid 1).
-class _P:
-    pid = 1
-
-    # Returns None: the process has not exited.
-    def poll(self):
-        return None
-
-
-# Replaces state.spawn so a started child is recorded and not run.
-# Returns: a dict that receives the child's argv.
-def _capture(state):
-    seen = {}
-    state.spawn = lambda argv, **kw: seen.update(argv=argv) or _P()
-    return seen
 
 
 # --------------------------------------------------------------------------
@@ -114,16 +96,6 @@ def test_a_write_from_another_loopback_port_is_refused(tmp_path):
         srv.server_close()
 
 
-# Checks that a spec turn running past SPEC_TURN_SECONDS is stopped with code 124 and
-# an explanation.
-def test_a_hung_spec_turn_is_stopped_and_explained(tmp_path, monkeypatch):
-    state = _state(tmp_path)
-    monkeypatch.setattr(server, "SPEC_TURN_SECONDS", 1)
-    monkeypatch.setattr(state, "cli_argv", lambda *a, **k: ["sleep", "30"])
-    code, err = state.run_spec_turn("s")
-    assert code == 124 and "was stopped" in err
-
-
 # Checks that retention.plan offers only finished runs for pruning and protects runs
 # awaiting approval or ready for a pull request.
 def test_prune_keeps_runs_that_await_approval_by_default(tmp_path):
@@ -139,16 +111,3 @@ def test_prune_keeps_runs_that_await_approval_by_default(tmp_path):
     assert {name for name, _ in plan.protected} == {"run-wait", "run-ready"}
 
 
-# Checks that a new spec session records the repository chosen in the UI, resolved.
-def test_a_new_spec_session_records_the_repository_actually_chosen(tmp_path, monkeypatch,
-                                                                  planner_ready):
-    from harness.decide import spec_session
-
-    state = _state(tmp_path)
-    (tmp_path / "chosen").mkdir()
-    state.target_override = tmp_path / "chosen"
-    saved = {}
-    monkeypatch.setattr(spec_session, "save", lambda s, root: saved.setdefault("s", s))
-    monkeypatch.setattr(state, "_start_turn", lambda sid: None)
-    state.open_conversation("fix it", "", "req-12345678")
-    assert saved["s"].repo_path == str((tmp_path / "chosen").resolve())

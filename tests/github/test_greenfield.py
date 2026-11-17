@@ -237,18 +237,17 @@ def test_preflight_reports_greenfield_without_creating_anything(tmp_path):
     assert not (tmp_path / "nothing-here").exists()
 
 
-# Checks from the real parser that only run and spec opt in to creating a project; audit,
-#   metrics, weekly, prune, ui and resume do not.
-@pytest.mark.parametrize("argv", [["audit", "r"], ["metrics", "r"], ["weekly"], ["prune"],
-                                  ["ui"], ["resume", "r"]])
+# Checks from the real parser that no command opts in to creating a project: only run and
+#   spec did, and they went with the loop CLI (M13 S5).
+@pytest.mark.parametrize("argv", [["ui"], ["sandbox-check"],
+                                  ["designer-draft", "--drafting-id", "designer-draft-x"]])
 def test_only_run_and_spec_may_create_a_project(argv):
     from harness.cli import build_parser
 
     parser = build_parser()
     assert not getattr(parser.parse_args(argv), "_greenfield_create", False), (
         f"{argv[0]} may create a project")
-    assert parser.parse_args(["run"])._greenfield_create is True
-    assert parser.parse_args(["spec", "x"])._greenfield_create is True
+
 
 # Checks through real worktrees that is_root_commit is asked about each candidate's base:
 #   true for a candidate cut from the root commit, false for one cut from a commit with a

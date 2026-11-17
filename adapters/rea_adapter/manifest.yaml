@@ -1,0 +1,267 @@
+# adapters/rea_adapter/manifest.yaml
+# Purpose: REA ("Reverse-engineer this binary or app"): Reverse Engineer Anything
+#   (morluto/rea), unmodified at rea-agents 6.9.0 in upstream/rea, as an MCP tool server
+#   given to a host agent (Claude Code or Codex). It calls no model itself: its 90+ MCP
+#   tools analyse whatever file the person attaches, and the host agent calls those tools
+#   through its MCP connection.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_rea_adapter.py.
+#
+# REA analyses native binaries (x86, ARM, RISC-V), Go and Rust executables, .NET
+# assemblies, Android APKs, Electron and JavaScript apps, firmware images, packet captures,
+# GPU code objects and more. It is an MCP server: `rea mcp` over stdio.
+#
+# Dual-use: every run asks the person to confirm they are allowed to analyse the target
+# before anything runs (the host agent's confirmation, R3 / always-ask). The target is a
+# file the person attaches, in the sandbox only.
+#
+# External analysis tools (Ghidra, Hopper, IDA, Kuna for native; JADX/Apktool for Android;
+# Binwalk/Unblob for firmware; TShark for packets) are optional: REA's MCP tools that need
+# them report what is missing, and the host agent tells the person. Without them, JavaScript,
+# .NET, Electron, session and direct analysis still work. Haskap does not install these:
+# they are the person's own installations, found on PATH in the sandbox.
+schema: 1
+id: rea
+name: REA
+summary: >-
+  Reverse-engineers a binary or app: the agent uses REA's analysis tools through MCP to
+  examine native binaries, .NET assemblies, Android APKs, Electron apps, firmware, packet
+  captures and more, in the sandbox only.
+outcome: Reverse-engineer this binary or app
+kind: skill-pack
+upstream:
+  repo: https://github.com/morluto/rea
+  commit: d74549e495c58eb4a560279fd9f05508401ea0a0
+  tag: rea-agents-6.9.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Morluto and the REA contributors
+source:
+  path: upstream/rea
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "22.23.4"
+pack:
+  hosts: [claude-code, codex]
+  tools: {}
+  mcp:
+    rea:
+      command: node
+      args: ["{source}/scripts/rea.mjs", "mcp"]
+      env:
+        REA_ACCEPT_DISCLAIMER: "1"
+        DO_NOT_TRACK: "1"
+        REA_TELEMETRY: "off"
+        NO_UPDATE_NOTIFIER: "1"
+      tools:
+        - act_on_build_computer
+        - address_to_file_offset
+        - analyze_javascript_application
+        - analyze_web_bundle
+        - audit_release_exposure
+        - audit_residual_unknowns
+        - build_reconstruction_obligation_ledger
+        - capture_adb_screen
+        - capture_browser_scenario
+        - capture_electron_scenario
+        - capture_web_screenshot
+        - check_build_task
+        - close_build_computer
+        - close_frida_session
+        - close_gdb_session
+        - close_rizin_debug_session
+        - collect_adb_bugreport
+        - compare_application_versions
+        - compare_javascript_export_shapes
+        - compare_managed_members
+        - compare_source_to_bundle
+        - compare_static_and_observed_endpoints
+        - compare_wasm_interfaces
+        - compare_web_captures
+        - compare_web_screenshots
+        - cutter_command
+        - decode_android_resources
+        - decode_signal_recording
+        - decompile_jeb_item
+        - discover_webmcp_tools
+        - evaluate_reconstruction_coverage
+        - execute_rizin_command
+        - export_build_environment
+        - export_environment_bundle
+        - export_web_scripts
+        - extract_firmware
+        - frida_session_status
+        - gdb_console
+        - gdb_session_status
+        - grafana
+        - guided_workflows
+        - identify_flutter_build
+        - import_managed_reconstruction
+        - inspect_adb_client
+        - inspect_adb_device
+        - inspect_adb_display
+        - inspect_adb_package
+        - inspect_adb_window
+        - inspect_analysis_settings
+        - inspect_analysis_view
+        - inspect_android_class
+        - inspect_android_jni_bindings
+        - inspect_android_method
+        - inspect_android_package
+        - inspect_api_contract
+        - inspect_apk_signature
+        - inspect_apktool_client
+        - inspect_apple_ips
+        - inspect_binary_hardening
+        - inspect_binary_layout
+        - inspect_byte_entropy
+        - inspect_dart_aot
+        - inspect_desktop_application
+        - inspect_devicetree
+        - inspect_electron_fuses
+        - inspect_electron_page
+        - inspect_elf_notes
+        - inspect_elf_unwind_ranges
+        - inspect_erlang_beam
+        - inspect_evm_interface
+        - inspect_firmware_regions
+        - inspect_go_binary
+        - inspect_gpu_code_objects
+        - inspect_il2cpp_metadata
+        - inspect_jeb_client
+        - inspect_kernel_build_config
+        - inspect_kernel_module
+        - inspect_managed_artifact
+        - inspect_managed_members
+        - inspect_managed_native_boundaries
+        - inspect_model_artifact
+        - inspect_native_exports
+        - inspect_native_initializers
+        - inspect_packet_capture
+        - inspect_packet_fields
+        - inspect_pcap_capture
+        - inspect_pcap_client
+        - inspect_pe_certificates
+        - inspect_pe_imports
+        - inspect_pe_load_config
+        - inspect_pe_resources
+        - inspect_playwright_trace
+        - inspect_python_pyc
+        - inspect_recorded_crash
+        - inspect_rust_binary
+        - inspect_signal_decoders
+        - inspect_sqlite_database
+        - inspect_v8_code_cache
+        - inspect_wasm_artifact
+        - inspect_web_event_listeners
+        - inspect_web_network_capture
+        - inspect_web_page
+        - inspect_windows_shortcut
+        - inspect_with_objdump
+        - install_adb_package
+        - instrument_with_frida
+        - investigate_feature
+        - list_adb_devices
+        - list_adb_directory
+        - list_adb_features
+        - list_adb_packages
+        - list_adb_processes
+        - list_adb_services
+        - list_browser_targets
+        - list_cutter_sessions
+        - list_electron_targets
+        - list_frida_devices
+        - list_frida_processes
+        - list_javascript_runtime_targets
+        - list_jeb_units
+        - load_frida_script
+        - mark_build_checkpoint
+        - notify
+        - observe_javascript_runtime
+        - observe_web_execution
+        - observe_web_session
+        - open
+        - open_jeb_project
+        - prepare_bounded_process_capture
+        - project_android_application_graph
+        - project_apple_application_graph
+        - project_harmony_application_graph
+        - project_managed_application_graph
+        - pull_adb_file
+        - pull_adb_package
+        - push_adb_file
+        - read_adb_logcat
+        - read_adb_setting
+        - read_bytes
+        - read_guidance_section
+        - reconcile_javascript_runtime
+        - recover_javascript_sources
+        - resolve_adb_packages
+        - resume_frida_session
+        - rizin_debug_command
+        - rizin_debug_session_status
+        - search_android_classes
+        - search_bytes
+        - search_guidance
+        - start_adb_activity
+        - start_adb_app
+        - start_build_capture
+        - start_build_computer
+        - start_frida_session
+        - start_gdb_session
+        - start_rizin_debug_session
+        - stop_adb_app
+        - stop_build_capture
+        - trace_android_references
+        - trace_application_feature
+        - trace_crash
+        - trace_javascript_semantics
+        - trace_web_module_imports
+        - trace_web_source_location
+        - uninstall_adb_package
+        - unload_frida_script
+        - update_analysis_settings
+        - verify_managed_native_boundaries
+        - verify_reconstruction
+  brief: brief.md
+entry_points:
+  - id: analyse
+    summary: >-
+      Analyses the file the person attaches with REA's MCP tools, reporting what it finds
+      about the binary, app, firmware or capture.
+    uses: change
+    inputs:
+      - {name: target, kind: data}
+    outputs:
+      - {name: report, kind: data, glob: analysis.md}
+    timeout_s: 7200
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  platforms: [linux-x64, linux-arm64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R3
+  reasons:
+    - "Dual-use: reverse engineering tools. Every run asks the person to confirm they are
+      allowed to analyse the target before anything runs."
+    - Its host runs REA's MCP tools in the sandbox; each command is checked first.
+    - The target is a file the person attaches, in the sandbox only; nothing reaches the
+      network beyond the host's model requests.
+tests:
+  offline: [tests/entries/test_rea_adapter.py]

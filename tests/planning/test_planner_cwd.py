@@ -9,9 +9,9 @@
 # repository is in Claude Code's sandbox. Each stand-in model below picks its path by reading
 # what the real request said (the environment's working directory, the tool's description or
 # its `path` parameter, a refusal), the way a model would; the pinned runtimes, Haskap's tools
-# and the path guard are the real ones. Paths really outside the repository stay refused, and a
-# refusal says where the repository is. Codex and the Kimi Code CLI name no working directory
-# of their own: what they are told names only the repository.
+# and the path guard are the real ones. (The earlier Task Planner's turns, which read the
+# repository through these, went with `harness spec-turn`, M13 S5; what is left is the session
+# and a run agent's.)
 
 from __future__ import annotations
 
@@ -25,13 +25,9 @@ import pytest
 
 from harness.runtime import confine, sandbox
 from tests.support.claude_standin import answer_schema, needs_claude_code, text_of
-from tests.support.kimi_fixture import needs_real_cli
-from tests.support.plan_standin import fill, needs_codex
+from tests.support.plan_standin import fill
 from tests.support.planner_world import (
     human_part,
-    open_conversation,
-    plan_ui_factory,
-    settle,
     spec_fields,
 )
 
@@ -46,13 +42,6 @@ PARAM_ROOT = re.compile(r"relative to the repository root (\S+) ")
 REFUSAL_ROOT = re.compile(r"work only in the repository, (\S+?): ")
 # A path that never exists, viewed when the request named no directory.
 TOLD_NOTHING = "/nonexistent-the-request-named-no-directory"
-
-
-# Provides `plan_ui_for(route, ...)`: the real UI on that plan's stand-ins
-# (planner_world.plan_ui_factory), stopped after the test.
-@pytest.fixture
-def plan_ui_for(tmp_path, monkeypatch):
-    yield from plan_ui_factory(tmp_path, monkeypatch)
 
 
 # Returns: the run's hooks.jsonl rows (the path guard's decisions), [] when there is none.
@@ -151,15 +140,6 @@ def answer_with(choose, *, outside=()):
     return answer
 
 
-# Asserts that nothing of the runtime's appeared in the repository: git status (ignored files
-# included) is empty and there is no .claude or CLAUDE.md.
-def _clean(repo: Path) -> None:
-    st = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--ignored"],
-                        capture_output=True, text=True, check=True).stdout
-    assert st == "", st
-    assert not (repo / ".claude").exists() and not (repo / "CLAUDE.md").exists()
-
-
 # Each strategy's calls in turn, in one turn: the environment's working directory, ".", a
 # listing then a file under it, and the tool's own description and `path` parameter.
 def every_strategy(body, done):
@@ -171,166 +151,7 @@ STRATEGIES = {"view-env-cwd": env_cwd, "view-dot": dot, "ls-then-file-under-cwd"
               "tool-description-and-path-parameter": from_the_tool}
 
 
-# The planner's first reads on Claude Code, by every strategy and by the environment text's
-# directory alone (as GLM models read it; the GLM Coding Plan runs the same Claude Code but never
-# plans: the Task Planner needs image input), are the repository: told its path, each read
-# allowed, no refusal on the page, nothing written to the repository.
-@needs_claude_code()
-@pytest.mark.parametrize("route,choose", [("claude-code", every_strategy), ("claude-code", reminder_cwd)],
-                         ids=["every-strategy", "reminder-cwd"])
-def test_the_planner_s_first_reads_on_claude_code_are_the_repository(plan_ui_for, route, choose):
-    ui, plan = plan_ui_for(route)
-    repo = ui["repo"]
-    plan.world.reply = answer_with(choose)
-    sid = open_conversation(ui)
-    view = settle(ui, sid)
-    assert view["status"] == "awaiting_human", view.get("turn")
-    first = plan.world.messages[0]["body"]
-    # What the model is told its working directory is: the repository.
-    assert ENV_CWD.search(text_of(first)).group(1) == str(repo)
-    assert _reminder_cwd(first) == str(repo)
-    final = plan.world.messages[-1]["body"]
-    results = _results(final)
-    # Each strategy's own calls, in order: (strategy, call index) per result.
-    plan_of = ([(name, k) for name, f in STRATEGIES.items() for k in range(len(f(first, [])))]
-               if choose is every_strategy else [("reminder", 0)])
-    assert len(results) == len(plan_of), results
-    assert all(not r["error"] and "Blocked" not in r["text"] for r in results), results
-    for (name, k), r in zip(plan_of, results, strict=True):
-        if k == 0:
-            # The repository's own files came back: its listing, or the file.
-            assert "paginate.py" in r["text"] and str(repo) in r["text"], (name, r)
-        elif name == "ls-then-file-under-cwd":
-            assert "def total_pages" in r["text"], (name, r)
-    # The guard judged repository paths and allowed each one.
-    [run_id] = view["run_ids"]
-    decisions = [(h["attempted"], h["decision"]) for h in _hooks(ui, run_id)
-                 if h.get("tool_name") == "file_editor"]
-    assert [d for _, d in decisions] == ["allow"] * len(plan_of), decisions
-    assert all(a.split(" ", 1)[1].startswith(str(repo)) for a, _ in decisions), decisions
-    # The page shows no refusal.
-    assert not [s for s in view["activity"][0]["steps"] if s.get("denied")]
-    _clean(repo)
-
-
-# Views of /etc, the home directory and Claude Code's own config and work directories are
-# refused naming the repository, and each retry there succeeds; nothing of Claude Code's own
-# directory is listed back.
-@needs_claude_code()
-def test_outside_the_repository_is_still_refused_and_the_refusal_names_the_repository(
-        plan_ui_for, tmp_path):
-    ui, plan = plan_ui_for("claude-code")
-    repo = ui["repo"]
-    config_dir = tmp_path / "claude-code" / "config"      # Claude Code's own (HASKAP_CLAUDE_CODE_HOME)
-    work = tmp_path / "claude-code" / "work"
-    outside = ("/etc", str(Path.home()), str(config_dir), str(work))
-    plan.world.reply = answer_with(dot, outside=outside)
-    sid = open_conversation(ui)
-    view = settle(ui, sid)
-    assert view["status"] == "awaiting_human", view.get("turn")
-    results = _results(plan.world.messages[-1]["body"])
-    assert len(results) == 1 + 2 * len(outside), results
-    for i, path in enumerate(outside):
-        refused, retried = results[1 + 2 * i], results[2 + 2 * i]
-        assert refused["error"] and refused["text"].startswith("Blocked"), (path, refused)
-        # The refusal said where the repository is, and the retry went there.
-        assert REFUSAL_ROOT.search(refused["text"]).group(1) == str(repo)
-        assert not retried["error"] and "paginate.py" in retried["text"], retried
-    [run_id] = view["run_ids"]
-    decisions = [(h["attempted"], h["decision"]) for h in _hooks(ui, run_id)
-                 if h.get("tool_name") == "file_editor"]
-    assert [d for _, d in decisions] == ["allow"] + ["deny", "allow"] * len(outside), decisions
-    assert [a.split(" ", 1)[1] for a, d in decisions if d == "deny"] == list(outside)
-    # Nothing of Claude Code's directory was listed back to the model.
-    assert not any("sessions" in r["text"] or ".credentials" in r["text"] for r in results)
-    _clean(repo)
-
-
 # ------------------------------------------------------------------ Codex and the Kimi Code CLI
-
-# Returns: the paths under `under` that `text` names.
-def _paths_named(text: str, under: Path) -> set[str]:
-    return set(re.findall(re.escape(str(under)) + r"[^\s\"'`,)\\]*", text))
-
-
-# Returns: the request body as JSON text (everything the model was told).
-def _told(body: dict) -> str:
-    return json.dumps(body)
-
-
-# On the pinned Codex and the pinned Kimi Code CLI every directory of this test the request
-# names is the repository's, and viewing the working directory it was told is one allowed view
-# of the repository.
-@pytest.mark.parametrize("route", [pytest.param("chatgpt", marks=needs_codex()),
-                                   pytest.param("kimi-code", marks=needs_real_cli())])
-def test_codex_and_the_kimi_cli_name_no_directory_but_the_repository(plan_ui_for, monkeypatch,
-                                                                       tmp_path, route):
-    from harness.runtime import agent_profiles as ap
-    from harness.subscription import kimi_server
-    from tests.support.plan_standin import fill as fill_schema
-    from tests.support.standin_responses import call, text
-
-    seen: list[dict] = []
-    told = re.compile(r"working directory is: (\S+?)(?:\\n|\s)")
-    if route == "kimi-code":
-        ui, plan = plan_ui_for(route, connect=False, save_planner=False)
-        monkeypatch.delenv(kimi_server.STANDIN_ENV)            # the pinned CLI
-        plan.connect()
-        ap.save("spec", {"route": plan.route, "model": plan.model}, [])
-        from tests.support.kimi_world import reply_call, reply_text
-
-        pattern = re.compile(r"matches this JSON schema:\n(\{.*\})", re.DOTALL)
-
-        # Stand-in Kimi API reply: views the told working directory first, then answers with the
-        # planner fields filled into the schema the prompt states.
-        def kimi(body, n):
-            seen.append(body)
-            outs = [m for m in body.get("messages") or [] if m.get("role") == "tool"]
-            if not outs:
-                name = next(t["function"]["name"] for t in body.get("tools") or []
-                            if t["function"]["name"].endswith("file_editor"))
-                found = told.search(_told(body))
-                return reply_call(name, {"command": "view",
-                                         "path": found.group(1) if found else TOLD_NOTHING})
-            texts = "\n".join(m["content"] if isinstance(m.get("content"), str) else "\n".join(
-                p.get("text", "") for p in m.get("content") or [] if isinstance(p, dict))
-                for m in body.get("messages") or [] if m.get("role") != "tool")
-            found = pattern.search(texts)
-            schema = json.loads(found.group(1)) if found else {}
-            return reply_text(json.dumps(fill_schema(spec_fields(
-                texts.rsplit("This is the conversation so far", 1)[-1]), schema)))
-
-        plan.world.script = kimi
-    else:
-        ui, plan = plan_ui_for(route)
-
-        # Stand-in Responses API reply for the planner only (other calls get a 400): views the told
-        # working directory first, then answers with the planner fields filled in.
-        def codex(body, n):
-            schema = ((body.get("text") or {}).get("format") or {}).get("schema") or {}
-            if "ready" not in set(schema.get("properties") or {}):
-                return {"status": 400, "error": {"code": "unscripted", "message": "not the planner"}}
-            seen.append(body)
-            if not any(it.get("type") == "function_call_output" for it in body.get("input") or []):
-                found = told.search(_told(body))
-                return call("file_editor", {"command": "view",
-                                            "path": found.group(1) if found else TOLD_NOTHING},
-                            namespace="mcp__haskap")
-            return text(json.dumps(fill_schema(spec_fields(human_part(body)), schema)))
-
-        plan.api.script = codex
-    repo = ui["repo"]
-    sid = open_conversation(ui)
-    view = settle(ui, sid)
-    assert view["status"] == "awaiting_human", view.get("turn")
-    assert seen, "the planner's model was asked"
-    named = _paths_named(_told(seen[0]), tmp_path)
-    assert named and all(p.startswith(str(repo)) for p in named), named
-    [run_id] = view["run_ids"]
-    decisions = [(h["attempted"], h["decision"]) for h in _hooks(ui, run_id)
-                 if h.get("tool_name") == "file_editor"]
-    assert decisions == [(f"view {repo}", "allow")], decisions
-
 
 # ------------------------------------------------------------------ the runtime itself
 

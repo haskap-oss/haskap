@@ -1,14 +1,11 @@
 # tests/ui/test_conversation_state.py
-# Purpose: Checks that a conversation's state is the server's, and that a request is
-#   acted on once.
+# Purpose: Checks the state a conversation and the UI keep across a restart: an unsupported
+#   conversation is left as it is, a signed-in browser stays signed in, the settings folder is
+#   out of the sandbox's sight, and the heartbeat tells quiet from lost.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Every message a person sent is saved before the agent's turn starts; the turn runs in
-# the background and is recorded as running, completed, failed or interrupted.
-# A request that names itself (a resend after a dropped connection, a second tab, a
-# double click) finds its work already done instead of doing it again.
-# These go through `UIState`, the object the HTTP handlers call, with the sandboxed
-# child replaced by a function.
+# (How the earlier Task Planner's turns were saved, run once and recorded went with those
+# turns, M13 S5: the UI no longer takes one.)
 
 from __future__ import annotations
 
@@ -56,13 +53,6 @@ class Child:
         return 0, ""
 
 
-# Autouse: every conversation here needs a saved model for the Task Planner (the
-# planner_ready fixture).
-@pytest.fixture(autouse=True)
-def _planner(planner_ready):
-    pass
-
-
 # A UIState on the trial mode with a scratch runs folder, a chosen target repository and
 # a Child as its spec-turn runner.
 @pytest.fixture
@@ -88,137 +78,13 @@ def settle(state, sid, timeout=10.0):
 
 # ------------------------------------------------------------- one request, once
 
-# A resent start with the same request id returns the conversation already opened, as a
-# duplicate, without a second conversation or a second turn.
-def test_a_resent_start_finds_the_conversation_it_opened(state):
-    code, first = state.open_conversation("fix the paginator", "trial", "req-aaaaaaaa")
-    again_code, again = state.open_conversation("fix the paginator", "trial", "req-aaaaaaaa")
-    settle(state, first["session_id"])
-    assert code == 202 and again_code == 200 and again["duplicate"] is True
-    assert again["session_id"] == first["session_id"]
-    assert len(spec_session.listing(state.tickets_root)) == 1, "a second conversation was opened"
-    assert len(state.run_spec_turn.calls) == 1, "a second paid turn was started"
-
-
-# A resent answer with the same request id is saved and answered once.
-def test_a_resent_answer_is_saved_once_and_answered_once(state):
-    _, s = state.open_conversation("fix it", "", "req-bbbbbbbb")
-    sid = s["session_id"]
-    settle(state, sid)
-    one = state.answer(sid, "src/a.py", "req-cccccccc")
-    two = state.answer(sid, "src/a.py", "req-cccccccc")
-    view = settle(state, sid)
-    assert one[0] == 202 and two[0] == 200 and two[1]["duplicate"] is True
-    assert [t["text"] for t in view["turns"] if t["who"] == "human"] == ["fix it", "src/a.py"]
-    assert len(state.run_spec_turn.calls) == 2
-
-
-# A message sent while the agent's turn is running is refused as busy (409), kept in the
-# box, and not saved.
-def test_a_message_while_the_agent_is_working_is_refused_and_not_saved(state):
-    state.run_spec_turn.gate.clear()
-    _, s = state.open_conversation("fix it", "", "req-dddddddd")
-    sid = s["session_id"]
-    assert s["in_flight"] is True and s["turn"]["kind"] == "first"
-    code, busy = state.answer(sid, "more detail", "req-eeeeeeee")
-    state.run_spec_turn.gate.set()
-    view = settle(state, sid)
-    assert code == 409 and busy["kind"] == "busy" and "kept in the box" in busy["recovery"]
-    assert "more detail" not in [t["text"] for t in view["turns"]]
-
-
-# A message to a conversation whose ticket is ready is refused as finished (409) and not
-# saved.
-def test_a_finished_conversation_refuses_a_message_and_says_so(state):
-    _, s = state.open_conversation("fix it", "", "req-ffffffff")
-    sid = s["session_id"]
-    settle(state, sid)
-    done = spec_session.load(state.tickets_root, sid)
-    done.status = "ready"
-    spec_session.save(done, state.tickets_root)
-    code, out = state.answer(sid, "one more thing", "req-gggggggg")
-    assert code == 409 and out["kind"] == "finished" and out["session"]["status"] == "ready"
-    assert "one more thing" not in [t.text for t in spec_session.load(state.tickets_root, sid).turns]
-
-
 # ------------------------------------------------------- failures you can act on
-
-# A failed turn keeps the message, reports a 503 as the provider unavailable without
-# blaming a provider, and a resent retry runs once; with nothing failed there is nothing
-# to retry.
-def test_a_failed_turn_keeps_the_message_says_why_and_is_retried_once(state):
-    state.run_spec_turn.fail = ("openhands.sdk.conversation.exceptions.ConversationRunError: "
-                                "Conversation run failed for id=x: 503")
-    _, s = state.open_conversation("fix it", "", "req-hhhhhhhh")
-    sid = s["session_id"]
-    view = settle(state, sid)
-    assert view["turn"]["state"] == "failed" and view["needs_agent"] is True
-    # A 503 is the provider not answering: said so, and not as a key problem.
-    assert view["turn"]["failure"] == "provider_unavailable"
-    # No provider is named in the error, so none is blamed (and no key help).
-    assert view["turn"]["provider"] == "" and "credential_help" not in view
-    assert "retry this saved message" in view["turn"]["recovery"].lower()
-    assert [t["text"] for t in view["turns"]] == ["fix it"], "the message was lost"
-
-    state.run_spec_turn.fail = ""
-    first = state.retry_turn(sid, "req-iiiiiiii")
-    second = state.retry_turn(sid, "req-iiiiiiii")
-    view = settle(state, sid)
-    assert first[0] == 202 and second[1].get("duplicate") is True
-    assert len(state.run_spec_turn.calls) == 2, "the retry ran twice"
-    assert view["turn"]["state"] == "completed" and view["awaiting_human"] is True
-    code, nothing = state.retry_turn(sid, "req-jjjjjjjj")
-    assert code == 409 and nothing["kind"] == "nothing_to_retry"
-
-
-# A spend ceiling failure names the conversation's API spending limit in its mode.
-def test_a_spend_ceiling_reads_as_the_conversation_s_allowance(state):
-    state.run_spec_turn.fail = "spend ceiling reached: stage spec at $1.01 of $1.00"
-    _, s = state.open_conversation("fix it", "trial", "req-kkkkkkkk")
-    view = settle(state, s["session_id"])
-    assert "API spending limit ($1.00 in trial mode)" in view["turn"]["error"]
-
 
 # --------------------------------------------------------- mode, allowance, repo
 
-# The mode a conversation asks for is recorded, passed to the turn and shown with that
-# mode's spec allowance, not the UI's mode's.
-def test_the_conversation_s_mode_is_recorded_used_and_shown_with_its_allowance(state):
-    # The UI here is on trial (the fixture); the conversation asks for
-    # balanced, whose spec allowance is not trial's.
-    _, s = state.open_conversation("fix it", "balanced", "req-llllllll")
-    view = settle(state, s["session_id"])
-    assert view["mode"] == "balanced" and view["mode_recorded"] is True
-    assert state.run_spec_turn.calls[0]["mode"] == "balanced"
-    balanced = load_config(CONFIG, mode="balanced").budget.stage_usd["spec"]
-    assert balanced != load_config(CONFIG, mode="trial").budget.stage_usd["spec"]
-    assert view["allowance_usd"] == balanced
-
-
-# A later turn runs in the conversation's own repository after the UI's target changes.
-def test_a_turn_works_where_the_conversation_is_whatever_the_ui_targets_now(state, tmp_path):
-    _, s = state.open_conversation("fix it", "", "req-mmmmmmmm")
-    sid = s["session_id"]
-    settle(state, sid)
-    (tmp_path / "other").mkdir()
-    state.target_override = tmp_path / "other"
-    state.answer(sid, "and this", "req-nnnnnnnn")
-    settle(state, sid)
-    assert state.run_spec_turn.calls[1]["repo"] == str((tmp_path / "repo").resolve())
-
-
-# A UIState with no chosen target has none and refuses to open a conversation (409,
-# no_target) without writing a session.
-def test_nothing_is_targeted_until_someone_chooses(tmp_path):
-    st = server.UIState(load_config(CONFIG), CONFIG, tmp_path / "tickets")
-    assert st.target_chosen() is False and st.target_path() is None
-    code, out = st.open_conversation("fix it", "", "req-oooooooo")
-    assert code == 409 and out["kind"] == "no_target"
-    assert not (tmp_path / "tickets" / "sessions").exists()
-
-
 # A format-2 conversation (an unsupported development version's) is not converted: it is not
-# listed, it cannot be opened or answered, and its file stays byte for byte.
+# listed, it cannot be opened (nor answered: no Task Planner turn of an earlier conversation is
+# taken any more, M13 S5), and its file stays byte for byte.
 def test_a_format_2_conversation_is_not_listed_opened_or_answered(state):
     import pytest
 
@@ -239,66 +105,12 @@ def test_a_format_2_conversation_is_not_listed_opened_or_answered(state):
         spec_session.load(state.tickets_root, "spec-old000000000")
     with pytest.raises(spec_session.UnsupportedSession):
         spec_session.header(state.tickets_root, "spec-old000000000")
-    try:
-        state.answer("spec-old000000000", "src/a.py", "req-pppppppp")
-    except spec_session.SessionError:
-        pass
     assert path.read_bytes() == before
 
 
 # ------------------------------------------------------- after the UI restarts
 
-# Records a running reply operation (request req-qqqqqqqq) on the saved conversation,
-# optionally with its start time, and adds run-late to its runs.
-# Returns: the run-late directory under the runs folder (not created).
-def _running_op(state, sid, *, started=None):
-    s = spec_session.load(state.tickets_root, sid)
-    spec_session.begin_operation(s, op_id="turn-x", request_id="req-qqqqqqqq", kind="reply")
-    if started:
-        s.operation["started"] = started
-    s.run_ids.append("run-late")
-    spec_session.save(s, state.tickets_root)
-    return state.runs_root / "run-late"
-
-
-# A turn left running by a previous UI is in flight while its heartbeat is fresh,
-# interrupted once it ends without an answer, and completed when its audit records the
-# answer.
-def test_a_turn_a_previous_ui_started_is_judged_by_its_own_record(state):
-    _, s = state.open_conversation("fix it", "", "req-rrrrrrrr")
-    sid = s["session_id"]
-    settle(state, sid)
-    run = _running_op(state, sid)
-    run.mkdir(parents=True)
-    # Its heartbeat is fresh: still running, though no thread here runs it.
-    beat = heartbeat.Heartbeat(run, "run-late").start()
-    try:
-        assert state.session_view(spec_session.load(state.tickets_root, sid))["in_flight"] is True
-    finally:
-        beat.stop()
-    # Ended without recording an answer: interrupted, and said so.
-    view = state.session_view(spec_session.load(state.tickets_root, sid))
-    assert view["in_flight"] is False and view["turn"]["state"] == "interrupted"
-    # It recorded its answer before the UI noticed: completed.
-    (run / "audit.jsonl").write_text(json.dumps({"ts": "t", "run_id": "run-late",
-                                                  "event": "spec_paused"}) + "\n")
-    assert state.session_view(spec_session.load(state.tickets_root, sid))["turn"]["state"] == "completed"
-
-
 # ------------------------------------------------------------- runs, once
-
-# Stand-in subprocess with pid 7 whose poll() returns `code` (None while running).
-class _Proc:
-    pid = 7
-
-    # Keeps the exit code poll() returns.
-    def __init__(self, code=None):
-        self.code = code
-
-    # Returns the stand-in exit code, None while running.
-    def poll(self):
-        return self.code
-
 
 # ----------------------------------------------------- signed-in browsers
 
@@ -350,38 +162,3 @@ def test_liveness_separates_quiet_from_lost():
     assert L(heartbeat_age=1, exited=True) == "lost"
 
 
-# A turn whose answer is saved is done at once, though its process lingers, and that
-# process's late ending does not overwrite the next turn a person started meanwhile.
-def test_an_answered_turn_is_done_and_its_late_ending_does_not_touch_the_next(state):
-    child = state.run_spec_turn
-    finish = threading.Event()
-    real = child.__call__
-
-    # Stand-in turn that saves the answer and then, on the first call only, lingers
-    # until `finish` is set.
-    def slow_to_finish(sid, **recorded):
-        out = real(sid, **recorded)       # the answer is saved here
-        if len(child.calls) == 1:
-            finish.wait(10)                # ...and the process lingers
-        return out
-
-    state.run_spec_turn = slow_to_finish
-    _, s = state.open_conversation("fix it", "", "req-wwwwwwww")
-    sid = s["session_id"]
-    deadline = time.monotonic() + 5
-    while not spec_session.load(state.tickets_root, sid).awaiting_human:
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
-    view = state.session_view(spec_session.load(state.tickets_root, sid))
-    assert view["in_flight"] is False and view["turn"]["state"] == "completed"
-    child.gate.clear()                     # the next turn will be running
-    first = state._turns[sid]              # the first turn's thread, still lingering
-    code, _ = state.answer(sid, "src/a.py", "req-xxxxxxxx")
-    assert code == 202
-    finish.set()                           # the first turn's process ends now
-    first.join(10)                         # ...and its ending has been recorded, or not
-    assert not first.is_alive()
-    op = spec_session.load(state.tickets_root, sid).operation
-    assert op["request_id"] == "req-xxxxxxxx" and op["state"] == "running", op
-    child.gate.set()
-    assert settle(state, sid)["turn"]["state"] == "completed"

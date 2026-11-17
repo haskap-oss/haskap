@@ -32,10 +32,7 @@ API_ROUTES = ("anthropic", "openai", "kimi")
 # of a test's parameters. Every route named must be one the test exercises.
 PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
     ("planning: a Task Planner turn to a ticket", [
-        ("chatgpt claude-code glm-coding",
-         "tests/planning/test_task_planner_plans.py::test_a_subscription_only_installation_has_its_whole_conversation_on_its_plan", "R"),
         ("kimi-code", "tests/planning/test_task_planner_plans.py::test_kimi_code_runs_the_task_planner_through_its_cli_signed_in_not_with_a_key", "R"),
-        ("anthropic", "tests/providers/test_reply_stream.py::test_a_turn_streams_its_reply_in_order_and_never_its_reasoning", "P"),
         ("openai", "tests/journeys/test_prelive_routes.py::test_the_task_planner_on_the_openai_api_writes_the_ticket_through_the_proxy", "P"),
         ("kimi", "tests/journeys/test_prelive_routes.py::test_the_task_planner_on_the_kimi_platform_api_writes_the_ticket_through_the_proxy", "P"),
     ]),
@@ -46,12 +43,9 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("glm-coding", "tests/subscriptions/test_glm_coding_runtime.py::test_the_answer_must_come_in_the_role_s_schema", "R"),
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_a_builder_works_through_haskap_tools_and_answers_in_its_schema", "R"),
         ("chatgpt", "tests/subscriptions/test_subscription_roles.py::test_each_request_carries_the_role_s_instructions_tools_and_schema", "R"),
-        ("kimi-code", "tests/subscriptions/test_kimi_signin_run.py::test_a_run_on_kimi_sign_in_passes_its_post_run_validation_and_exits_0", "R"),
-        ("anthropic openai", "tests/providers/test_model_requests.py::test_every_role_is_offered_its_own_tools_and_its_response_schema", "P"),
     ]),
     ("streaming", [
         ("anthropic openai", "tests/providers/test_proxy_streaming.py::test_the_answer_reaches_the_client_while_the_provider_is_still_sending", "P"),
-        ("anthropic", "tests/providers/test_reply_stream.py::test_the_page_shows_the_draft_as_it_arrives_and_the_reply_once", "P"),
         ("openai", "tests/providers/test_reply_stream.py::test_a_route_that_does_not_stream_says_so_before_its_first_request", "P"),
     ]),
     ("tools: Haskap's MCP tools through the runtime", [
@@ -135,16 +129,9 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("claude-code glm-coding chatgpt kimi-code", "tests/journeys/test_prelive_runtime_interrupts.py::test_a_provider_that_never_answers_is_ended_by_the_role_time_limit", "R"),
     ]),
     ("limits without a reset time", [
-        ("claude-code",
-         "tests/providers/test_limit_retry_world.py::test_an_unknown_reset_limit_recovers_through_try_again_and_every_consumer_follows", "R"),
-        ("chatgpt",
-         "tests/providers/test_limit_retry_world.py::test_try_again_never_moves_a_turn_to_an_api_model_or_spends_without_the_allowance[chatgpt]", "R"),
-        ("kimi-code",
-         "tests/providers/test_limit_retry_world.py::test_repeated_refusals_are_bounded_and_the_conversation_keeps_its_message", "F"),
         ("glm-coding", "tests/subscriptions/test_glm_coding_runtime.py::test_a_limit_without_a_zone_or_without_a_time_has_no_reset_time", "R"),
         ("claude-code", "tests/subscriptions/test_claude_runtime.py::test_an_unknown_rate_limit_or_an_ended_sign_in_never_hands_off", "R"),
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_a_bare_429_is_retried_with_backoff_then_pauses_as_unknown", "R"),
-        ("kimi-code", "tests/journeys/test_prelive_runtime_interrupts.py::test_on_the_pinned_kimi_cli_a_limit_with_no_reset_time_pauses_with_its_work_saved", "R"),
     ]),
     ("partial tool execution: no replayed commands", [
         ("claude-code", "tests/subscriptions/test_claude_runtime.py::test_a_killed_turn_resumes_its_session_with_the_tool_results_it_had", "R"),
@@ -157,8 +144,6 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("claude-code", "tests/subscriptions/test_claude_runtime.py::test_at_a_limit_with_fallback_off_the_role_pauses_with_its_work_saved", "R"),
         ("glm-coding", "tests/planning/test_chain_plans.py::test_without_the_approved_allowance_a_plan_limit_pauses_the_run_and_sends_nothing_to_the_api", "R"),
         ("glm-coding", "tests/providers/test_connection_switch_plan.py::test_without_the_approved_allowance_a_plan_turned_off_mid_turn_pauses_and_spends_nothing", "R"),
-        ("chatgpt", "tests/spending/test_mixed_billing_run.py::test_a_plan_entry_without_a_paid_backup_pauses_at_its_limit_and_resumes_on_the_plan", "R"),
-        ("chatgpt", "tests/planning/test_task_planner_plans.py::test_a_plan_at_its_limit_never_moves_a_conversation_to_an_api_model_that_is_connected", "R"),
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_an_expired_sign_in_pauses_and_never_falls_back", "R"),
         ("anthropic openai", "tests/execution/test_spending_limit_runs.py::test_a_subscription_at_its_usage_limit_never_moves_to_an_api_backup_without_a_limit", "P"),
         ("chatgpt claude-code glm-coding kimi-code",
@@ -172,11 +157,6 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
     ]),
     # The bounds of the first live tests (docs/billing-and-limits.md).
     ("live-test bounds: planner calls, output tokens, API retries, Stop", [
-        ("claude-code", "tests/ui/test_planner_turn_bounds.py", "R"),
-        ("claude-code glm-coding",
-         "tests/subscriptions/test_runtime_output_bound.py::test_claude_code_is_given_the_owner_s_output_bound_and_the_turn_records_it", "R"),
-        ("chatgpt", "tests/subscriptions/test_runtime_output_bound.py::test_codex_documents_no_output_limit_so_none_is_given_and_the_record_says_so", "R"),
-        ("kimi-code", "tests/subscriptions/test_runtime_output_bound.py::test_the_kimi_code_cli_is_given_the_owner_s_output_bound_and_the_turn_records_it", "R"),
         ("anthropic openai", "tests/providers/test_live_bounds.py", "P"),
     ]),
 ]

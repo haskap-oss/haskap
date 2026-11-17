@@ -4,7 +4,6 @@
 #   tests/access/test_remote_access.py (TYPE, _signed_in_here),
 #   tests/installation/test_exec_hosts.py (_signed_in),
 #   tests/journeys/test_subscription_journey.py (_signed_in),
-#   tests/providers/test_provider_keys.py (TYPE, _session, _signed_in),
 #   tests/ui/test_composer_stop.py (TYPE, _signed_in), tests/ui/test_help_sections.py
 #   (_signed_in), tests/ui/test_settings_ui.py (_signed_in),
 #   tests/ui/test_usability_pass.py (_signed_in), tests/ui/test_workflow_pages.py
@@ -23,14 +22,13 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
-from tests.support import earlier_planner, planner_standin, signin
+from tests.support import planner_standin, signin
 from tests.support.github_world import FULL, TOKEN
 from tests.support.shots import shots_folder
 
@@ -61,179 +59,8 @@ def _signed_in_here(page):
             " return 1")
 
 
-# Returns the server state's view of conversation `sid` (session_view of the saved
-# session), read in process.
-def _session(journey, sid):
-    state = journey["state"]
-    return state.session_view(__import__("harness.decide.spec_session", fromlist=["x"])
-                              .load(state.tickets_root, sid))
-
-
 TYPE = ("{{ const i = document.getElementById('input'); i.value = {text};"
         " i.dispatchEvent(new Event('input')); }}")
-
-
-# A running turn shows its activity, ticking clock and Stop control, survives a reload
-# and a trip through the list, refuses a second client's message as busy, then answers
-# with rendered Markdown under the Haskap logo avatar.
-# Also: Enter while an input method composes sends nothing, and the planner line names
-# the model, billing and spending limit the conversation recorded.
-def test_a_turn_is_the_server_s_and_survives_reload_navigation_and_a_second_client(journey, tmp_path,
-                                                                                   monkeypatch):
-    from tests.support.browser import Page
-
-    planner_standin.install(monkeypatch)
-    journey["spec_hold"].write_text("hold")
-    page = Page(tmp_path / "chrome")
-    try:
-        _signed_in(page, journey)
-        # What the conversation runs on and may spend, before its first turn.
-        allowance = page.js("return (await until(() => document.getElementById('planner-line').textContent))")
-        # Enter while an input method is composing picks a candidate: not sent.
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'")
-                + " const i = document.getElementById('input');"
-                " i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', isComposing: true, bubbles: true}));"
-                # An absence window, deliberately fixed: nothing is sent in it.
-                " await new Promise(r => setTimeout(r, 400));"
-                " if (location.hash.startsWith('#session/') || location.hash.startsWith('#planner/'))"
-                " throw new Error('sent while composing'); return 1")
-        # The earlier Task Planner's conversation, started through its own route.
-        sid = earlier_planner.start(page)
-        during = page.js("""
-            const W = () => document.querySelector('.working-turn');
-            await until(() => W() && W().textContent.includes('Read src/paginate.py'), 30000);
-            const t1 = W().querySelector('[data-since]').textContent;
-            // Deliberately fixed: long enough for the clock to tick on its own.
-            await new Promise(r => setTimeout(r, 2200));
-            return {text: W().textContent, ticked: W().querySelector('[data-since]').textContent !== t1,
-                    doing: W().textContent.includes(TURN_DOING.first), state: W().dataset.state,
-                    send: [document.getElementById('send').dataset.mode,
-                           document.getElementById('send').getAttribute('aria-label'),
-                           document.getElementById('send').disabled],
-                    box: document.getElementById('input').value,
-                    mine: [...document.querySelectorAll('[data-part=message][data-who=person] .txt')].map(x => x.textContent),
-                    chips: document.getElementById('hdrright').textContent};""")
-        # Reload: the page asks the server, which says the turn is running.
-        page.goto(journey["base"] + "/#session/" + sid)
-        reloaded = page.js("await until(() => document.querySelector('.working-turn'), 15000);"
-                           " return document.getElementById('send').dataset.mode")
-        # Elsewhere and back, through the list.
-        back = page.js("document.getElementById('newchat').click();"
-                       " await until(() => document.querySelector('[data-part=welcome] h2'));"
-                       f" (await until(() => document.querySelector('#side [data-part=side-row][href=\"#session/{sid}\"]'))).click();"
-                       " await until(() => document.querySelector('.working-turn')); return 1")
-        # A second client: the server refuses another message while the
-        # agent works, and says the text is kept.
-        busy = page.js(f"""
-            const r = await post('/api/session/{sid}/turn', {{text: 'from another tab', request_id: requestId()}});
-            return r;""")
-        journey["spec_hold"].unlink()
-        answered = page.js("""
-            const A = '[data-part=message][data-who=agent]:not([data-state=working]) .txt';
-            await until(() => document.querySelector(A + ' code'), 30000);
-            await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 60000);
-            const md = document.querySelector(A);
-            return {code: md.querySelector('code').textContent, strong: !!md.querySelector('strong'),
-                    items: md.querySelectorAll('li').length, raw: md.textContent.includes('**'),
-                    working: !!document.querySelector('.working-turn')};""")
-        # The spec agent's avatar is the themed logo, named apart from the agent; the person's
-        # messages carry no avatar at all (their side is the right-aligned bubbles).
-        avatar = page.js("""const av = document.querySelector('[data-part=message][data-who=agent] [data-part=avatar]'), img = av.querySelector('img');
-            const r = av.getBoundingClientRect();
-            const who = av.parentElement.querySelector('[data-part=author]').getBoundingClientRect();
-            return {src: img.getAttribute('src'), alt: img.alt, loaded: img.complete && img.naturalWidth > 0,
-                    text: av.textContent, hidden: av.getAttribute('aria-hidden'),
-                    who: av.parentElement.querySelector('[data-part=author]').textContent,
-                    size: [r.width, r.height], top: Math.abs(r.top - who.top),
-                    disc: getComputedStyle(av).backgroundColor, ratio: img.naturalWidth / img.naturalHeight,
-                    shown: img.getBoundingClientRect().width / img.getBoundingClientRect().height,
-                    personAvatars: document.querySelectorAll('[data-part=message][data-who=person] [data-part=avatar]').length,
-                    brandMark: document.body.dataset.brandLogo || '',
-                    letters: [...document.querySelectorAll('[data-part=message] [data-part=avatar]')].map(a => a.textContent).filter(Boolean)}""")
-        page.screenshot(tmp_path / "conversation.png")
-        if SHOTS.name:
-            SHOTS.mkdir(parents=True, exist_ok=True)
-            page.screenshot(SHOTS / "conversation.png")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-        journey["spec_hold"].unlink(missing_ok=True)
-    assert allowance.startswith("Haskap runs on ") and ". Billed through " in allowance, allowance
-    assert "API spending limit for this conversation: $" in allowance and "may spend" not in allowance, allowance
-    # The conversation recorded the model and the spending limit shown.
-    from harness.decide import spec_session as _ss
-    rec = _ss.load(journey["state"].tickets_root, sid).planner
-    assert rec["model"] and f"${rec['allowance_usd']:.2f}" in allowance, (rec, allowance)
-    # The agent's own row says what it is doing for a first turn, and its clock runs.
-    assert during["state"] == "working" and during["doing"] and during["ticked"], during
-    # While it works, the composer's control is Stop (the one stop action).
-    assert during["send"] == ["stop", "Stop generating", False] and during["box"] == ""
-    assert during["mine"] == ["Pagination drops the last partial page."]
-    # The header names the repository; the state is the agent's own row.
-    assert "widgets" in during["chips"] and "spend" not in during["chips"].lower()
-    assert "answering" not in during["chips"].lower() and "Waiting" not in during["chips"]
-    assert reloaded == "stop" and back == 1
-    assert busy["kind"] == "busy" and "kept in the box" in busy["recovery"]
-    assert answered == {"code": "src/paginate.py", "strong": True, "items": 2, "raw": False,
-                        "working": False}
-    # The avatar is the theme's own logo (the default one here), its URL carrying its
-    # version (harness/ui/asset_version.py), and it follows the appearance preferences.
-    assert avatar["src"].split("?v=")[0] == "/assets/logo-default.png" and avatar["loaded"] and avatar["text"] == ""
-    assert avatar["alt"] == "Haskap" and avatar["who"] == "Haskap" and avatar["hidden"] is None
-    assert avatar["size"] == [28, 28] and avatar["top"] <= 2, avatar
-    # The logo sits on a light disc of its own, legible in either theme (not
-    # an agent's coloured letter disc): its luminance, not its exact shade.
-    disc = [int(v) / 255 for v in avatar["disc"].removeprefix("rgb(").rstrip(")").split(",")[:3]]
-    lin = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in disc]
-    assert 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] > 0.85, avatar
-    assert abs(avatar["shown"] - avatar["ratio"]) < 0.08, avatar
-    # The person's messages need no avatar: their side is told by the right-aligned
-    # bubbles, and no avatar spells AI.
-    assert avatar["personAvatars"] == 0
-    assert avatar["letters"] == []
-    s = _session(journey, sid)
-    assert [t["who"] for t in s["turns"]] == ["human", "spec"]
-    assert "from another tab" not in [t["text"] for t in s["turns"]]
-
-
-# A failed turn says the saved message can be retried and was not sent twice; Retry
-# pressed twice makes one retry and one answer, with the message saved once.
-def test_a_failed_turn_keeps_the_message_and_is_retried_once(journey, tmp_path, monkeypatch):
-    from tests.support.browser import Page
-
-    planner_standin.install(monkeypatch)
-    journey["spec_fail"].write_text("fail")
-    page = Page(tmp_path / "chrome")
-    try:
-        _signed_in(page, journey)
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
-        earlier_planner.start(page)
-        failed = page.js("""
-            await until(() => document.getElementById('failed-turn'), 60000);
-            const c = document.getElementById('failed-turn');
-            return {text: c.textContent, state: c.dataset.state,
-                    mine: [...document.querySelectorAll('[data-part=message][data-who=person] .txt')].map(x => x.textContent),
-                    box: document.getElementById('input').value};""")
-        sid = page.js("return location.hash.split('/')[1]")
-        journey["spec_fail"].unlink()
-        retries = page.js("return document.querySelectorAll('#retry-turn').length")
-        # Retried through its own route, the same request twice: one request, one paid turn.
-        earlier_planner.retry(page, sid, "retry-once")
-        earlier_planner.retry(page, sid, "retry-once")
-        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 60000);"
-                " await until(() => (document.getElementById('send').dataset.mode === 'send' && !document.getElementById('send').disabled), 60000); return 1")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-        journey["spec_fail"].unlink(missing_ok=True)
-    # The page says what happened and that the conversation goes on with the Task Planner; the
-    # earlier planner's turn is not offered for retry there.
-    assert failed["state"] == "provider_unavailable" and "no longer answers here" in failed["text"], failed
-    assert "ConversationRunError" not in failed["text"] and retries == 0
-    assert failed["mine"] == ["Pagination drops the last partial page."] and failed["box"] == ""
-    s = _session(journey, sid)
-    assert [t["who"] for t in s["turns"]] == ["human", "spec"], "the message was saved twice"
-    assert len(s["run_ids"]) == 2, "one failed turn and one retry, not two retries"
 
 
 # A first answer lost on the way back shows the message unsent with its text kept, and
@@ -383,68 +210,3 @@ def test_dialogs_and_the_drawer_work_by_keyboard_and_on_a_phone(journey, tmp_pat
     assert drawer == {"open1": True, "shut1": True, "shut2": True}, drawer
 
 
-# When Anthropic rejects the key, the failed turn says so and how to fix it, is listed
-# as an error and not as waiting for an answer, keeps secrets and variable names off the
-# page, shows the detail under Error details, and one explicit retry after the fix
-# answers.
-def test_a_rejected_key_says_so_offers_an_explicit_retry_and_keeps_secrets_out(journey, tmp_path,
-                                                                             monkeypatch):
-    from tests.support.browser import Page
-
-    planner_standin.install(monkeypatch)
-    auth_fail = Path(os.environ["HASKAP_JOURNEY_AUTH_FAIL"])
-    auth_fail.write_text("rejected")
-    page = Page(tmp_path / "chrome")
-    try:
-        _signed_in(page, journey)
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
-        sid = earlier_planner.start(page)
-        page.js("await until(() => document.getElementById('failed-turn'), 60000); return 1")
-        # Reload after the failure: the same state, read from the server.
-        page.goto(journey["base"] + "/#session/" + sid)
-        seen = page.js("""
-            await until(() => document.getElementById('failed-turn'), 15000);
-            await until(() => document.querySelectorAll('#side [data-part=side-row]').length, 15000);
-            const conv = [...document.querySelectorAll('#side [data-part=side-row]')].map(c => c.textContent).join(' | ');
-            return {turn: document.getElementById('failed-turn').innerText,
-                    row: document.querySelector(`#side [data-part=side-row][href="#session/${location.hash.split('/')[1]}"]`).dataset.state,
-                    header: document.getElementById('title').innerText + ' ' + document.getElementById('hdrright').innerText,
-                    sidebar: conv,
-                    hint: document.getElementById('hint').innerText,
-                    retries: document.querySelectorAll('#retry-turn').length,
-                    html: document.documentElement.outerHTML};""")
-        details = page.js("document.getElementById('error-details').click();"
-                          " return (await until(() => document.querySelector('.modal'))).innerText")
-        page.js("document.querySelector('.modal').remove(); return 1")
-        # The key is corrected (the stand-in's switch), then retried explicitly, through the
-        # earlier planner's own route.
-        auth_fail.unlink()
-        earlier_planner.retry(page, sid, "retry-key")
-        page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 60000); return 1")
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-        auth_fail.unlink(missing_ok=True)
-    turn = seen["turn"]
-    assert "Anthropic rejected the API key." in turn and "no longer answers here" in turn
-    assert "Manage API key" in turn, "the place that fixes it is one click away"
-    # Variable names and file paths are nowhere on the page: the connection to fix is one link away.
-    assert "ANTHROPIC_API_KEY" not in turn and ".env" not in turn
-    assert "ANTHROPIC_API_KEY" not in details and ".env" not in details
-    assert "unavailable" not in turn.lower() and "AuthenticationError" not in turn
-    assert seen["retries"] == 0
-    for where in ("header", "hint"):
-        assert "Waiting for your answer" not in seen[where], (where, seen[where])
-    # Listed as a failed turn (the error state), never as waiting for an answer (warn).
-    assert seen["row"] == "err", seen["sidebar"]
-    assert "AuthenticationError" in details and "authentication_error" in details
-    for secret in ("sk-standin-not-a-key",):
-        assert secret not in seen["html"] and secret not in details
-    import time
-    for _ in range(60):
-        s = _session(journey, sid)
-        if s["operation"]["state"] != "running":
-            break
-        time.sleep(0.5)
-    assert [t["who"] for t in s["turns"]] == ["human", "spec"], "the message was saved once"
-    assert len(s["run_ids"]) == 2 and s["operation"]["state"] == "completed"

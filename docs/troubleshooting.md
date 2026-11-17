@@ -5,7 +5,7 @@ Each entry gives the symptom (often the exact message), its cause and what to do
 Two commands give a first overview, on the execution computer, in the checkout:
 
 * `./setup.sh status`: what is installed, whether the owner's sign-in is set up, and whether Haskap is running and on which port. It shows no secret.
-* `make preflight`: checks the command line's configuration, target repository and keys without a model request. Each line is marked `[ok]`, `[!!]` or `[--]`.
+* `make sandbox-check`: what an agent inside the sandbox can and cannot reach.
 
 ## Installation
 
@@ -51,8 +51,7 @@ A runtime, Google Chrome or the CAD tools that fail to install (a dropped connec
 * **After `git pull`.** Run `./setup.sh --restart`. It installs what changed and restarts Haskap when the running Haskap has no work of its own under way (a run, a resume or a conversation turn that it started). Otherwise it does not restart, and says so: run it again later. A run that an earlier Haskap started is not counted, and it keeps going across the restart. Without `--restart`, setup says when the running Haskap is from an earlier commit than the checkout.
 * **After a reboot.** Haskap is not a system service. Run `./setup.sh` to start it again. A run that the shutdown interrupted can be resumed ([workflows.md](workflows.md#recovery)).
 * **Stopping Haskap.** Run `./setup.sh stop`. Runs it started keep going.
-* **An API key exported in the shell is not used by the app.** The Haskap that `./setup.sh` starts does not receive credentials from the shell environment, and work started from the page never receives an exported key. Save keys in **Settings → Models & usage → Model providers** ([providers.md](providers.md)). An exported key applies only to commands started from that shell (`make run`, `.venv/bin/harness ...`).
-* **`make preflight` or `make run` reports missing API keys, or `make run` does not start.** The command line runs your saved agent profiles. An agent with no saved profile uses its model in `config/agents.yaml`, which needs `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, saved in **Settings → Models & usage → Model providers** or exported in the shell that runs the command. A team with a paid API route also needs an API spending limit for the run: `make run TICKET=... API_LIMIT=10` (`harness run --api-spending-limit 10`), at most `budget.run_usd`. Without it the run is not started ("Set the API spending limit before starting"). The app does not need these.
+* **An API key exported in the shell is not used by the app.** The Haskap that `./setup.sh` starts does not receive credentials from the shell environment, and work started from the page never receives an exported key. Save keys in **Settings → Models & usage → Model providers** ([providers.md](providers.md)). An exported key applies only to commands started from that shell (`.venv/bin/harness ...`).
 
 ## Data in haskap-data
 
@@ -130,7 +129,6 @@ Agent tools and checks run in the sandbox ([security.md](security.md#sandbox)). 
 * **"The repository has moved on" on a paused run.** [workflows.md](workflows.md#recovery).
 * **A run refuses to start with `settings.sha256`.** A setting that the saved workflow records (a model, a limit, a gate rule, the test command) changed after setup. Open the task again and start a new run.
 * **"Blocked", "Changes needed", "Final checks did not pass. Approval unavailable.", "Not approvable under current rules" or "Validity can't be established".** The page names each reason ([workflows.md](workflows.md#review-and-approval), [artifacts.md](artifacts.md#evidence)).
-* **"accepted locally" after `harness run`.** The work is in the named working copy and is not published. Approve it on the run's **Approve** tab ([workflows.md](workflows.md#publishing)).
 * **The Approve tab refuses a Git operation.** The message says why and what to do; nothing was pushed or merged at that step ([Publishing](workflows.md#publishing)):
   * The branch name exists on GitHub: choose another name. The page offers a free one. Haskap never overwrites a branch.
   * The branch moved, or has commits that the approved commit does not have: publish to a new branch, or run the task again on that branch.
@@ -141,8 +139,6 @@ Agent tools and checks run in the sandbox ([security.md](security.md#sandbox)). 
   * What you approved is not what would be done now (the candidate, the commit, the texts or the sentence changed): reload the run, read it again and approve again.
   * An acceptance criterion failed: a failed criterion cannot be accepted as incomplete. Change the task or the code and run it again.
 * **A Git operation failed partway (network, rate limit, pull request not opened, Haskap restarted).** Click **Try again** on the Approve tab. Haskap continues the same authorization and reuses the commit, the pushed branch and an open pull request, so nothing is made twice ([Failures, retries and restarts](workflows.md#failures-retries-and-restarts)).
-* **`harness publish` says "carries out only an approval recorded on the run's Approve tab".** No authorization was named, or a removed one-step option (`--tip`, `--destination`) was given. Nothing was sent. Approve the operation on the **Approve** tab ([From a terminal](workflows.md#from-a-terminal)).
-* **"authorization ... can no longer be carried out", or "This approval expired (not started within 24 hours)".** You declined it, requested changes, rejected the candidate, a later approval replaced it, or it did not start within 24 hours. Nothing was sent. Approve the operation again on the **Approve** tab, which shows each approval's ID for `harness publish RUN_ID --authorization ID`.
 * **GitHub refused the push (a branch rule such as GH006, a hook, a branch that moved).** The Approve tab quotes GitHub's reason and offers no Try again: the same push would be refused again. Choose another branch name or another action and approve again; for a branch that moved, click **Read the branches again** first ([Failures, retries and restarts](workflows.md#failures-retries-and-restarts)).
 * **Submit changes stays disabled.** Describe what you want changed first; an empty request is not sent.
 * **"the run's state changed since this page read it" or "the candidate is ... not the ... this request names".** Another tab or window decided first, or the page shows an older candidate. Nothing was recorded and your text is kept. Click **Read the candidate again**, then decide again.
@@ -197,7 +193,6 @@ Redaction cannot find a secret without a known shape, such as a password written
 
 Each run writes its records to `haskap-data/runs/<run_id>/` and is archived to `haskap-data/runs-archive/<run_id>/` (under `HASKAP_DATA_HOME` when that is set). What each file is: [artifacts.md](artifacts.md#run-records).
 
-* `make audit RUN=<run_id>` prints the run's decision trail exactly as written. It is not redacted (the command says so); do not share it as it is.
 
 ## Commands from a terminal
 
@@ -231,16 +226,5 @@ Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start
 | `harness usage refresh` | Read each subscription's plan tier and quota now (metadata only, no model request) |
 | `harness usage show` | Show the last reading; nothing is sent |
 | `harness usage endpoints` | List what `harness usage refresh` calls; nothing is sent |
-| `harness preflight` | Check the configuration and keys without a model request (`make preflight`) |
 | `harness sandbox-check` | What an agent inside the sandbox can reach (`make sandbox-check`) |
 | `harness ui --port 8770 --open` | Run Haskap in this terminal (`make ui`); while no owner exists, prints a setup link when its output is a terminal, and with `--open` opens the setup page. Stop a background Haskap on the same port first (`./setup.sh stop`) |
-| `harness spec "OBJECTIVE"` | Talk to the Task Planner in the terminal; it writes a task (`make spec`) |
-| `harness run --ticket FILE` | Run a task from the command line (`make run`). `--request-limit N` sets the request limit; a limit above the approval threshold (`approve_above`) also needs `--approve-larger-budget`. A team with a paid API route also needs `--api-spending-limit USD`, the run's API spending limit (at most `budget.run_usd`) |
-| `harness resume RUN_ID` | Continue an interrupted or paused run ([workflows.md](workflows.md#recovery)). `--request-limit N`, `--approve-larger`, `--approved-plan SHA256` and `--search-connection NAME` change how |
-| `harness resume-preview RUN_ID` | What a resume would do (its work plan and request limit), without starting anything |
-| `harness diff RUN_ID` | A finished run's candidate diff |
-| `harness publish RUN_ID --authorization ID` | Carry out one Git operation that you approved on the run's **Approve** tab (the page starts it for you). Without `--authorization` it changes nothing and lists the approvals that can be carried out ([workflows.md](workflows.md#from-a-terminal)) |
-| `harness audit RUN_ID` | A run's decision trail, raw |
-| `harness metrics RUN_ID` | Aggregates for one run (`make metrics`) |
-| `harness prune` | Propose archived runs, working copies (`--copies`) or worktrees (`--worktrees`) for deletion; deletes only with `--delete` (`make prune`) |
-| `harness weekly` | Sample runs and aggregate (`make weekly`) |

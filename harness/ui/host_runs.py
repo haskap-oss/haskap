@@ -1234,11 +1234,9 @@ def stop(state, run_id: str) -> tuple[int, dict]:
     # Once only, whichever window asks: the first Stop of this process (its pid and start time)
     # takes the claim, made atomically beside the run, and ends its tree; a Stop while that is
     # still ending sends nothing and says so.
-    claim = _ui_dir(state, run_id) / f"stopping-{ident.pid}-{ident.start}"
-    claim.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.close(os.open(claim, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
-    except FileExistsError:
+    from harness.host import graph
+
+    if not graph.claim(_ui_dir(state, run_id) / f"stopping-{ident.pid}-{ident.start}"):
         return 200, {"ok": True, "already_stopping": True, "words": "It is already stopping."}
     _write(_ui_dir(state, run_id) / "stopped.json", {"at": time.time(), "pid": int(pid)})
     threading.Thread(target=run_control.end_tree, args=(ident,),

@@ -11,9 +11,6 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -104,30 +101,6 @@ def test_the_configuration_places_its_roots_and_binds_the_same_digest_anywhere(
     # A copy with another runs_root dumps that one.
     other = cfg.model_copy(update={"runs_root": tmp_path / "else"})
     assert other.model_dump(mode="json")["runs_root"] == str(tmp_path / "else")
-
-
-# Checks that harness weekly started from an unrelated directory uses the checkout's
-#   configuration and the data root's runs and tickets and creates nothing where it ran.
-def test_the_command_line_from_another_directory_finds_its_config_runs_and_tickets(
-        tmp_path, monkeypatch):
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    data = tmp_path / "data"
-    env = {**os.environ, "XDG_DATA_HOME": str(data), "OPENHANDS_SUPPRESS_BANNER": "1",
-           "HASKAP_LOCAL_ONLY": "1"}
-    env.pop("HASKAP_DATA_HOME", None)
-    proc = subprocess.run([sys.executable, "-m", "harness.cli", "weekly"], cwd=elsewhere, env=env,
-                          capture_output=True, text=True, timeout=300, check=False)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert f"no runs found under {data / 'haskap' / 'runs'}" in proc.stdout
-    from harness.cli import build_parser
-
-    monkeypatch.setenv("XDG_DATA_HOME", str(data))
-    monkeypatch.delenv("HASKAP_DATA_HOME", raising=False)
-    args = build_parser().parse_args(["weekly"])
-    assert Path(args.config) == ROOT / "config" / "pipeline.yaml"
-    assert Path(args.tickets_root) == data / "haskap" / "tickets"
-    assert list(elsewhere.iterdir()) == []
 
 
 # ------------------------------------------------------------------ recorded paths

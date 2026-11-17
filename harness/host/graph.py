@@ -194,6 +194,18 @@ def write_json(path: Path, data: Any) -> None:
     os.replace(tmp, path)
 
 
+# Takes the claim at path: creates it, empty, only if nothing is there (O_EXCL, never through
+# a link), so that of every process asking, exactly one gets it.
+# Returns: True for the one that made it, False when it was already there.
+def claim(path: Path) -> bool:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+    except FileExistsError:
+        return False
+    return True
+
+
 # Returns: The JSON at path, or None when it is missing or unreadable.
 def read_json(path: Path) -> Any:
     try:

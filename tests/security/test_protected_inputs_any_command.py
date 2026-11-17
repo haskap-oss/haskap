@@ -35,7 +35,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import shutil
@@ -50,6 +49,7 @@ import pytest
 
 from harness import paths
 from harness.runtime import confine, record_scope, sandbox
+from tests.support import run_sandbox
 
 CAN, WHY = sandbox.available()
 pytestmark = pytest.mark.skipif(not CAN or confine.abi() < 6,
@@ -519,15 +519,13 @@ Path(a["report"]).write_text(json.dumps(out))
 # Runs PROBE (in `mode`: "main" or "alias") in a supervised sandbox built as for
 # `harness run`; returns its report.
 def _run(world, marker: str, mode: str) -> dict:
-    from harness import cli
 
     cfg = world["cfg"]
     run_id = "run-a" + uuid.uuid4().hex[:6]
-    args = argparse.Namespace(func=cli.cmd_run, ticket=None, tickets_root=str(world["tickets"]))
-    records = record_scope.View(cli._record_scope_for(args, cfg, run_id, []))
+    records = record_scope.View(run_sandbox.scope(cfg, world["tickets"], run_id))
     binds = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, tickets_root=world["tickets"],
                               run_id=run_id, records=records,
-                              own=cli._own_places(args, cfg, run_id, []))
+                              own=run_sandbox.own(cfg, run_id))
     report = cfg.runs_root / run_id / "probe.json"
     probe = {"run_id": run_id, "repo": str(world["repo"]), "copy_root": str(cfg.resolved_copy_root),
              "snapshot_root": str(cfg.resolved_snapshot_root), "report": str(report), "protected": PROTECTED, "attacks": ATTACKS,
@@ -733,7 +731,7 @@ def test_the_masks_cover_untracked_secret_like_files_only(tmp_path):
 
 # A run whose data root is reached through a symbolic link the sandbox does not show:
 # its working copy, made where `harness run` names it (cli._copy_inputs), lands in the
-# host's copy folder the supervisor bound (cli._own_places) and is still there after the
+# host's copy folder the supervisor bound (tests/support/run_sandbox.py own) and is still there after the
 # run; it is shown under that one spelling, and the protected archive in its builder's
 # worktree is read-only.
 def test_a_runs_working_copy_is_kept_when_the_data_root_is_a_link(tmp_path):

@@ -178,17 +178,3 @@ def test_a_record_an_earlier_build_made_presents_no_candidate_and_is_not_approve
                check=False) == ""
 
 
-# Checks that harness diff run-1 succeeds and reports the candidate's commit, base, branch,
-#   the run it was built in, and passed integrity validation.
-def test_harness_diff_reads_it_and_says_where_it_was_built(tmp_path, monkeypatch, capsys):
-    from harness import cli
-
-    w = lineage_world(tmp_path)
-    config = type("C", (), {"runs_root": w["run_dir"].parent,
-                            "resolved_archive_root": tmp_path / "archive"})()
-    monkeypatch.setattr(cli, "_config_for", lambda _a: config)
-    monkeypatch.setattr(pub.Locations, "of", classmethod(lambda cls, *_a, **_k: w["where"]))
-    assert cli.main(["--tickets-root", str(tmp_path / "tickets"), "diff", "run-1"]) == 0
-    err = capsys.readouterr().err
-    assert f"candidate {w['commit']} on base {w['base_sha']}, branch {BRANCH}, built in run-0\n" in err
-    assert "integrity validation: passed" in err

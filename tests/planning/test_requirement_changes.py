@@ -9,9 +9,7 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
-import json
 from pathlib import Path
 
 import pytest
@@ -27,7 +25,6 @@ from harness.models import (
     Verdict,
 )
 from harness.pipeline import TESTS_ONLY, efficacy_check_result, exemption_reason
-from harness.record.run_build import FEATURES
 from harness.review.blind import review_branch
 from tests.execution import test_run_frame
 from tests.support.reviews import substantive
@@ -510,68 +507,6 @@ def ticket_file(tmp_path):
     path = tmp_path / "t" / "0009-T-9.md"
     path.write_text(TICKET_TEXT)
     return path
-
-
-# Sets the given CLI arguments on the stubbed run frame and runs cmd_run on the ticket file.
-# Returns: cmd_run's exit code.
-def _run_frame(frame, ticket_file, **args):
-    for k, v in args.items():
-        setattr(frame.args, k, v)
-    frame.args.ticket = str(ticket_file)
-    return frame.cli.cmd_run(frame.args)
-
-
-# The run hands the stages only the approved change and records the declared and approved ones
-# with the ticket's sha256.
-def test_the_run_carries_only_the_approved_changes_and_records_both(frame, ticket_file):
-    sha = ticket_sha256(ticket_file.read_bytes())
-    _run_frame(frame, ticket_file, requirement_change=[LEGACY.test_id], ticket_sha256=sha)
-    [call] = frame.seen["run_ticket"]
-    assert call["ticket"].requirement_changes == (LEGACY,)
-    [event] = [e for e in frame.audit() if e["event"] == "requirement_changes"]
-    assert event["ticket_sha256"] == sha
-    assert [c["test_id"] for c in event["declared"]] == [ROUNDING.test_id, LEGACY.test_id]
-    assert [c["test_id"] for c in event["approved"]] == [LEGACY.test_id]
-
-
-# A declared change nobody approved never reaches the stages.
-def test_a_declared_change_nobody_approved_never_reaches_the_stages(frame, ticket_file):
-    _run_frame(frame, ticket_file, requirement_change=[], ticket_sha256=None)
-    [call] = frame.seen["run_ticket"]
-    assert call["ticket"].requirement_changes == ()
-
-
-# A ticket edited after approval is refused before any work, with a run_failed event.
-def test_a_ticket_edited_after_approval_refuses_before_any_work(frame, ticket_file):
-    sha = ticket_sha256(ticket_file.read_bytes())
-    ticket_file.write_text(TICKET_TEXT.replace("round up", "round to even"))
-    code = _run_frame(frame, ticket_file, requirement_change=[LEGACY.test_id], ticket_sha256=sha)
-    assert code == 1 and frame.seen["run_ticket"] == [] and frame.seen["plan"] == []
-    [failed] = [e for e in frame.audit() if e["event"] == "run_failed"]
-    assert failed["outcome"] == "refused" and "not the version approved" in failed["detail"]
-
-
-# A resume passes the original run's approved ids and ticket sha256 to the new run.
-def test_a_resume_is_bound_to_the_same_approval(tmp_path, monkeypatch):
-    from harness import cli
-
-    run = tmp_path / "runs" / "run-o"
-    (run / "conversations").mkdir(parents=True)
-    records = [
-        {"event": "run_start", "schema_version": 7, "role_instructions": "agent-context",
-         "features": list(FEATURES), "ticket_path": "/t/0009-T-9.md", "objective": ""},
-        {"event": "requirement_changes", "ticket_sha256": "abc", "ticket_path": "/t/x",
-         "declared": [], "approved": [LEGACY.model_dump()]},
-        {"event": "ticket_outcome", "status": "interrupted"},
-    ]
-    (run / "audit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
-    seen = {}
-    monkeypatch.setattr(cli, "_config_for", lambda _a: type("C", (), {
-        "runs_root": tmp_path / "runs"})())
-    monkeypatch.setattr(cli, "_spent_by", lambda *_a: {})
-    monkeypatch.setattr(cli, "cmd_run", lambda a: seen.update(vars(a)) or 0)
-    cli.cmd_resume(argparse.Namespace(run_id="run-o"))
-    assert seen["requirement_change"] == [LEGACY.test_id] and seen["ticket_sha256"] == "abc"
 
 
 # --- The UI: one box per declared id, and the sha of the text it showed --------

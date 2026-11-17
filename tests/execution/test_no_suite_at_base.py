@@ -1,6 +1,6 @@
 # tests/execution/test_no_suite_at_base.py
 # Purpose: Checks the efficacy exemption for a base commit with no test suite: detecting an empty
-#   collection, the gate's verdict and reasons, the record and run list, and the preflight warning.
+#   collection, the gate's verdict and reasons, the record and run list.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Revert-and-rerun asks "does this test fail without this fix?". Against a base with no
 # suite there is no prior suite it could have been failing in, so the question has no
@@ -131,35 +131,6 @@ def test_an_empty_collection_is_not_reported_as_a_failing_suite(config):
     assert detail != failed, detail
 
 
-# The preflight suite probe warns about a repository with no tests, naming the command it ran
-# and what the missing suite weakens (efficacy, reviewers).
-def test_preflight_warns_before_a_run_is_paid_for(tmp_path, config):
-    from harness.cli import _suite_probe
-
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "a.py").write_text("x = 1\n")
-    warning = _suite_probe(config.model_copy(update={
-        "repo_path": tmp_path, "test_command": f"{sys.executable} -m pytest -q"}))
-    assert warning is not None
-    assert repr(f"{sys.executable} -m pytest -q") in warning, "names the command it ran"
-    assert "efficacy" in warning and "reviewers" in warning
-
-
-# The preflight suite probe says nothing about a repository that has a test.
-def test_preflight_is_quiet_about_a_repository_that_has_one(tmp_path, config):
-    (tmp_path / "test_x.py").write_text("def test_x():\n    assert True\n")
-    assert _probe(tmp_path, config) is None
-
-
-# Runs the preflight suite probe on `tmp_path` with `python -m pytest -q`.
-# Returns: the warning text, or None.
-def _probe(tmp_path, config):
-    from harness.cli import _suite_probe
-
-    return _suite_probe(config.model_copy(update={
-        "repo_path": tmp_path, "test_command": f"{sys.executable} -m pytest -q"}))
-
-
 # ------------------------------------------------- the fact reaches the gate
 
 # Runs git in `cwd`, raising CalledProcessError on failure.
@@ -256,20 +227,6 @@ def test_a_build_on_a_base_with_a_suite_does_not(tmp_path, config):
     assert build.efficacy_outcome in ("verified", "unverified")
 
 
-# cmd_preflight in harness/cli.py calls _suite_probe (checked on the source's AST).
-def test_preflight_runs_the_probe():
-    import ast
-    from pathlib import Path
-
-    src = (Path(__file__).resolve().parents[2] / "harness/cli.py").read_text()
-    tree = ast.parse(src)
-    [preflight] = [n for n in ast.walk(tree)
-                   if isinstance(n, ast.FunctionDef) and n.name == "cmd_preflight"]
-    called = {getattr(c.func, "id", "") for c in ast.walk(preflight)
-              if isinstance(c, ast.Call)}
-    assert "_suite_probe" in called, "preflight never asks whether there is a suite"
-
-
 # ------------------------------- an error is not an empty collection
 
 # An error exit (or a signal death) is not an empty collection even when the output contains
@@ -296,20 +253,3 @@ def test_an_unrecognised_runner_is_read_as_having_run():
     assert collected_nothing(7, "something nobody has characterised") is False
 
 
-# Preflight reports a test command that errors differently from a repository with no tests,
-# and names the command.
-def test_preflight_says_a_broken_command_is_not_a_missing_suite(tmp_path, config):
-    from harness.cli import _suite_probe
-
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "a.py").write_text("x = 1\n")
-    warning = _suite_probe(config.model_copy(update={
-        "repo_path": tmp_path,
-        "test_command": f"{sys.executable} -m pytest -q no_such_directory/"}))
-    assert warning is not None
-    assert "no_such_directory/" in warning, "names the command that did not run"
-    no_suite = _suite_probe(config.model_copy(update={
-        "repo_path": tmp_path, "test_command": f"{sys.executable} -m pytest -q"}))
-    assert no_suite is not None
-    assert warning.splitlines()[0] != no_suite.splitlines()[0], (
-        "a configuration error was reported as a property of the repository")

@@ -410,24 +410,6 @@ def test_a_conversation_file_this_version_cannot_open_still_gets_a_report(ui):
 # -------------------------------------------------------- tolerant readers
 
 
-# Checks that harness audit prints a damaged run's records and the skipped line, fails for
-#   an unknown run without creating its directory, prints a summary with --summary, and does
-#   not change the log.
-def test_the_audit_command_reads_tolerantly_and_creates_nothing(tmp_path, monkeypatch, capsys):
-    from harness import cli
-
-    runs = tmp_path / "runs"
-    run = tw.damaged(runs)
-    monkeypatch.setattr(cli, "_config_for", lambda _a: type("C", (), {"runs_root": runs})())
-    assert cli.main(["audit", "run-damaged"]) == 0
-    out = capsys.readouterr()
-    assert out.out.count('"event"') > 12 and "1 damaged line(s) were skipped (line 6)" in out.err
-    assert cli.main(["audit", "run-typo"]) == 1
-    assert "run-typo" in capsys.readouterr().err and not (runs / "run-typo").exists(), \
-        "a read does not make a run directory"
-    assert (run / "audit.jsonl").read_text().count("this line was cut") == 1
-
-
 # ------------------------------------------------------ the summary's content
 
 

@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 from pathlib import Path
@@ -363,128 +362,6 @@ def _hold_search_keys(world, *held):
             if "glm" in held else {})
     return tw.routes(world["mp"], connected=("chatgpt", "claude-code",
                                              *(h for h in held if h != "glm")), **over)
-
-
-# Resolves `p` into a definition and asks the CLI which key names a run of it is given.
-# Returns: (key names, definition).
-def _keys_for(world, p):
-    from harness import cli
-
-    d = v4.resolve_parameters(p, world["cfg"], CONFIG)
-    args = argparse.Namespace(func=cli.cmd_run, workflow_json=json.dumps(d))
-    return cli._definition_key_names(args, world["cfg"]), d
-
-
-# A subscription-only team without approval gets no search key, no note and no allowance; with
-# web search turned on it lists Kimi Platform search as a paid route and Start waits for the
-# limit, still without a key.
-@pytest.mark.usefixtures("web_search_on")
-def test_a_team_with_no_api_route_and_no_approval_is_given_no_search_key(searchable):
-    rts = _hold_search_keys(searchable, "kimi", "glm")
-    p = {**v4.build_parameters(searchable["cfg"]), "allowance_approved": False}
-    assert wa.has_api_route(p["agents"]) is False, "nothing in any chain is billed per token"
-    names, _d = _keys_for(searchable, p)
-    assert "KIMI_API_KEY" not in names and "ZAI_API_KEY" not in names
-    team = _payload(searchable, p, rts)
-    # A subscription-only team includes no paid route by default.
-    # Its researcher on ChatGPT searches with the plan's own search,
-    # so there is no note, no spending limit to set and nothing blocking Start.
-    assert [n for n in team["notes"] if n.get("kind") == "web_search_off"] == []
-    assert team["routing"]["requires_allowance"] is False and team["allowance"]["required"] is False
-    assert team["routing"]["possible_api_routes"] == []
-    assert not any(x.get("code") == "allowance_not_approved" for x in team["problems"])
-    # Paid search chosen by the person: search is a paid route of the run, listed, and
-    # Start waits for the API spending limit.
-    p = {**p, "search_connection": "kimi"}
-    team = _payload(searchable, p, rts)
-    assert [n for n in team["notes"] if n.get("kind") == "web_search_off"] == []
-    assert team["routing"]["requires_allowance"] is True and team["allowance"]["required"] is True
-    assert any(x.get("code") == "allowance_not_approved" for x in team["problems"])
-    names, _d = _keys_for(searchable, p)
-    assert "KIMI_API_KEY" not in names, "chosen, but no limit set: still no key"
-    search = [r for r in team["routing"]["possible_api_routes"] if r.get("kind") == "web_search"]
-    assert [(r["agent"], r["route"], r["model"]) for r in search] == [
-        ("research", "kimi", "Web search (Kimi Platform)")]
-    assert search[0]["model"] and set(team["routing"]) == {
-        "api_assigned", "subscription_with_backup", "possible_api_routes", "requires_allowance",
-        "allowance_usd", "on_exhaustion", "web_search_note"}
-
-
-# With approval and search selected, the run gets only the Kimi Platform key and both routing
-# summaries list it; without search selected, or with only an unsupported GLM key, no key is given.
-@pytest.mark.usefixtures("web_search_on")
-def test_with_the_approval_the_run_is_given_the_search_key_it_would_use_and_the_summary_lists_it(
-        searchable):
-    p = {**v4.build_parameters(searchable["cfg"]), "allowance_approved": True,
-         "search_connection": "kimi"}
-    _hold_search_keys(searchable, "kimi", "glm")
-    names, d = _keys_for(searchable, p)
-    assert "KIMI_API_KEY" in names and "ZAI_API_KEY" not in names, "only the key it searches with"
-    # An approval with no paid search selected (search left as it was) gives no
-    # search key: paid search is never chosen by itself.
-    old = {k: v for k, v in p.items() if k != "search_connection"}
-    assert "KIMI_API_KEY" not in _keys_for(searchable, old)[0]
-    rts = _hold_search_keys(searchable, "kimi", "glm")
-    team = _payload(searchable, p, rts)
-    assert [n for n in team["notes"] if n.get("kind") == "web_search_off"] == []
-    assert [r["model"] for r in team["routing"]["possible_api_routes"]] == [
-        "Web search (Kimi Platform)"]
-    # chain.routing_summary (the chain loop's own) says the same.
-    again = chain.routing_summary(d, rts)
-    assert again["possible_api_routes"] == team["routing"]["possible_api_routes"]
-    assert again["requires_allowance"] is True
-    # Kimi gone: the GLM API key held is never a search key (the GLM API is no
-    # longer supported), so nothing is listed and no key is given.
-    rts = _hold_search_keys(searchable, "glm")
-    names, d = _keys_for(searchable, p)
-    assert "ZAI_API_KEY" not in names and "KIMI_API_KEY" not in names
-    team = _payload(searchable, p, rts)
-    assert team["routing"]["possible_api_routes"] == []
-    assert chain.routing_summary(d, rts)["possible_api_routes"] == []
-
-
-# Web search disabled for the run (search_mode "disable") gives no search key despite approval
-# and a held Kimi Platform key, lists no search route, asks no allowance, and makes one note;
-# with another level and Kimi search selected the key is given again; the web_search setting
-# of an unsupported development version is refused.
-@pytest.mark.usefixtures("web_search_on")
-def test_with_web_search_off_the_run_gets_no_search_key_even_with_the_allowance_approved(
-        searchable):
-    rts = _hold_search_keys(searchable, "kimi")
-    p = {**v4.build_parameters(searchable["cfg"]), "allowance_approved": True,
-         "search_mode": "disable"}
-    names, d = _keys_for(searchable, p)
-    assert d["parameters"]["search_mode"] == "disable", "the setting is saved with the run"
-    assert "KIMI_API_KEY" not in names and "ZAI_API_KEY" not in names
-    from harness.research import search_policy
-
-    assert search_policy.paid_refusal(d) == "web search is off for this run"
-    team = _payload(searchable, p, rts)
-    assert team["routing"]["possible_api_routes"] == []
-    assert team["routing"]["requires_allowance"] is False
-    assert chain.routing_summary(d, rts)["possible_api_routes"] == []
-    off = [n for n in team["notes"] if n.get("kind") == "web_search_off"]
-    assert len(off) == 1 and off[0]["message"].startswith("Web search is off for this run")
-    # Back on with the paid search selected: it follows the approved allowance again.
-    del p["search_mode"]
-    names, _d = _keys_for(searchable, {**p, "search_connection": "kimi"})
-    assert "KIMI_API_KEY" in names
-    # The older web_search setting, on or off, is refused.
-    for value in ("on", "off"):
-        with pytest.raises(Exception, match="web_search"):
-            v4.resolve_parameters({**p, "web_search": value}, searchable["cfg"], CONFIG)
-
-
-# With no search key held, no search route is listed, no allowance is required and no key is given.
-def test_with_no_search_key_held_nothing_is_listed_and_no_approval_is_asked(searchable):
-    rts = _hold_search_keys(searchable)
-    p = {**v4.build_parameters(searchable["cfg"]), "allowance_approved": False}
-    team = _payload(searchable, p, rts)
-    assert team["routing"]["possible_api_routes"] == []
-    assert team["routing"]["requires_allowance"] is False and team["allowance"]["required"] is False
-    assert [n for n in team["notes"] if n.get("kind") == "web_search_off"] == []
-    names, _d = _keys_for(searchable, p)
-    assert "KIMI_API_KEY" not in names and "ZAI_API_KEY" not in names
 
 
 # chain.routing_summary (what the run reads) lists no paid route for a definition without

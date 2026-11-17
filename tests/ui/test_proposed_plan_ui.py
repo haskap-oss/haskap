@@ -30,9 +30,6 @@ from __future__ import annotations
 import pytest
 
 from harness.runtime import agent_profiles as ap
-from tests.planning.test_adjust_plan import (
-    PROFILES,
-)
 from tests.support import signin
 from tests.support import team_world as tw
 from tests.support.browser import CHROME
@@ -56,8 +53,19 @@ SEEN = """const c = document.getElementById('plan-card'), more = document.getEle
           wide: document.documentElement.scrollWidth, win: innerWidth}"""
 
 
-# The stand-in installation with every profile saved, connections as `connected`, and the Task
-# Planner's turn start recorded instead of run.
+GPT = {"route": "chatgpt", "model": "openai/gpt-6.1-sol"}
+CLAUDE = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
+SONNET = {"route": "claude-code", "model": "anthropic/claude-sonnet-5"}
+# Every agent profile saved (tests/planning/test_adjust_plan.py's, which went with the earlier
+# Task Planner's turns, M13 S5).
+PROFILES = {"research": SONNET, "lead-researcher": SONNET, "research-helper": SONNET,
+            "builder": GPT, "lead-builder": GPT, "builder-helper": GPT, "test-engineer": GPT,
+            "documentation": GPT, "reviewer-security": CLAUDE, "reviewer-architecture": SONNET,
+            "coordinator": SONNET, "dependency-check": SONNET, "escalation": SONNET,
+            "evaluator": CLAUDE, "spec": CLAUDE}
+
+
+# The stand-in installation with every profile saved and connections as `connected`.
 @pytest.fixture
 def world(journey, monkeypatch):
     for d in ap.PROFILES:
@@ -66,9 +74,7 @@ def world(journey, monkeypatch):
     journey["routes"]("claude-code", "chatgpt", "anthropic", "openai")
     for pid, sel in PROFILES.items():
         ap.save(pid, sel, [])
-    turns: list[str] = []
-    monkeypatch.setattr(journey["state"], "_start_turn", lambda sid: turns.append(sid))
-    yield {**journey, "turns": turns}
+    yield journey
 
 
 # Opens conversation sid at size and waits for its card. Returns the page.

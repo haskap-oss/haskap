@@ -1,0 +1,14 @@
+{
+  "repo": "https://github.com/openai/codex-security",
+  "commit": "e5d5f2c7d4986c5aeb3bb773dfbd334dfee47d2d",
+  "tag": "npm-v0.8.3",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-17",
+  "tree_sha256": "ee7f098fa2ad9f1a98734980c254d050c0fe02d9fb471ae9b69df10f94d725f1",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "SECURITY.md",
+    "sdk/typescript"
+  ]
+}

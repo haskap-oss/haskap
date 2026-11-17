@@ -44,7 +44,7 @@ A key typed on a card is saved in the data folder (`config/provider-keys.json`,
 mode 0600). Every sandbox hides that folder. Work started from the page uses
 the saved key and never an exported key. A key exported in a shell applies
 only to the `harness` commands started from that shell (for example
-`harness run`, `harness resume`, `harness spec` and `harness preflight`).
+the removed harness run command, the removed harness resume command, the removed harness spec command and the removed harness preflight command).
 A new or replaced API key applies to the next conversation turn or run; a
 run that is running keeps the API key it started with. Haskap reads the GLM
 Coding Plan key again each time a session starts, so a replaced GLM key can

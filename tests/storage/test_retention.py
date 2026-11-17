@@ -172,22 +172,6 @@ def test_deleting_a_run_that_vanished_first_is_reported_not_raised(tmp_path):
     assert not deleted and len(failed) == 1
 
 
-# Checks in harness/cli.py that cmd_prune prints the plan before the branch that deletes.
-def test_the_plan_is_printed_whether_or_not_delete_was_asked_for():
-    import ast
-    src = (ROOT / "harness/cli.py").read_text()
-    fn = next(n for n in ast.walk(ast.parse(src))
-              if isinstance(n, ast.FunctionDef) and n.name == "cmd_prune")
-    body = fn.body
-    printed = next(i for i, n in enumerate(body)
-                   if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
-                   and getattr(n.value.func, "id", "") == "print")
-    guarded = next(i for i, n in enumerate(body)
-                   if isinstance(n, ast.If) and "delete" in ast.dump(n.test))
-    assert printed < guarded, (
-        "cmd_prune can delete without having printed the plan first")
-
-
 # Checks that an archive's age comes from the marker's recorded time, so a back-dated
 #   directory is not pruned.
 def test_an_archives_age_is_its_recorded_time_not_its_mtime(tmp_path):

@@ -1,0 +1,94 @@
+# adapters/zaproxy_adapter/manifest.yaml
+# Purpose: OWASP ZAP ("Check my web app for vulnerabilities"): ZAP's passive baseline scan,
+#   run from ZAP's own pinned Docker image (ghcr.io/zaproxy/zaproxy:2.17.0) through Haskap's
+#   container engine, as a no-model check entry whose findings are SARIF. The target is a web
+#   app the person starts inside the run, or a URL the person provides and confirms they own.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   tests/entries/test_zaproxy_adapter.py.
+#
+# ZAP's baseline scan spiders the target once and runs its passive rules (no active
+# attacks): it looks at headers, cookies, content types, missing security headers and known
+# patterns in the responses. It calls no model: its findings come from its own rule engine.
+# The Docker image (3.75 GB) includes a full JRE and 86 pre-installed add-ons; with
+# -silent, it makes no unsolicited requests (no update checks, no add-on fetches).
+#
+# The adapter's runner (runner.py) uses docker-py to start ZAP inside the container engine,
+# runs the baseline scan, and converts ZAP's JSON report to SARIF 2.1.0.
+schema: 1
+id: zaproxy
+name: OWASP ZAP
+summary: >-
+  A passive security scan of a web app: ZAP's baseline scanner spiders the target once and
+  checks the responses for missing security headers, insecure cookies, information leaks and
+  other common web vulnerabilities, without active attacks.
+outcome: Check my web app for vulnerabilities
+kind: own-client
+upstream:
+  repo: https://github.com/zaproxy/zaproxy
+  commit: 8a1bff313f4d183dba5aa154ecbe89ad751c9153
+  tag: v2.17.0
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: The OWASP ZAP team
+source:
+  path: upstream/zaproxy
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+entry_points:
+  - id: scan
+    summary: >-
+      Runs ZAP's passive baseline scan against the target URL and reports each finding.
+    argv: [python, -I, -m, zaproxy_shim]
+    inputs:
+      - {name: target, kind: task}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: report, kind: data, glob: zap-report.json, required: false}
+    timeout_s: 3600
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+  needs: [container-engine]
+  engine_images:
+    - ref: ghcr.io/zaproxy/zaproxy
+      digest: "sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af"
+      tag: "2.17.0"
+compute:
+  local: true
+  remote: true
+  platforms: [linux-x64, linux-arm64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "Passive scan only: ZAP's baseline scanner reads responses but sends no attack payloads."
+    - The target must be the person's own app, started inside the run or confirmed by the
+      person. ZAP's container reaches only that target, through Haskap's container engine.
+    - It calls no model, and its Docker image runs with -silent (no update checks).
+tests:
+  offline: [tests/entries/test_zaproxy_adapter.py]

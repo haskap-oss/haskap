@@ -105,35 +105,3 @@ def test_orphans_from_a_killed_run_are_proposed_for_removal(tmp_path):
     assert plan.protected == [("run-live", "this run is still going")]
 
 
-
-
-# Checks that harness prune --worktrees --delete keeps the worktree of a run whose heartbeat
-#   is fresh and removes those of an ended run and a killed one.
-def test_prune_worktrees_delete_keeps_the_worktrees_of_a_run_still_going(tmp_path, monkeypatch,
-                                                                         capsys):
-    import argparse
-    import json
-    import time
-    from datetime import UTC, datetime
-    from types import SimpleNamespace
-
-    from harness import cli
-    from harness.record import heartbeat
-
-    wt, runs, copies = tmp_path / "wt", tmp_path / "runs", tmp_path / "copies"
-    for d in (wt, copies):
-        d.mkdir()
-    for rid, beat in (("run-live", {"ended": False, "age": 0}),
-                      ("run-ended", {"ended": True, "age": 0}),
-                      ("run-killed", {"ended": False, "age": 3600})):
-        (wt / f"harness_{rid}-r1_00000000ab").mkdir()
-        (runs / rid).mkdir(parents=True)
-        ts = datetime.fromtimestamp(time.time() - beat["age"], UTC).isoformat()
-        (runs / rid / heartbeat.FILE_NAME).write_text(
-            json.dumps({"ts": ts, "run_id": rid, "ended": beat["ended"]}))
-    config = SimpleNamespace(worktree_root=wt, resolved_copy_root=copies, runs_root=runs)
-    monkeypatch.setattr(cli, "_config_for", lambda args: config)
-    args = argparse.Namespace(copies=False, worktrees=True, delete=True)
-    assert cli.cmd_prune(args) == 0
-    assert sorted(p.name for p in wt.iterdir()) == ["harness_run-live-r1_00000000ab"]
-    assert "run-live" in capsys.readouterr().out

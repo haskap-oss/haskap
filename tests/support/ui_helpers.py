@@ -1,37 +1,9 @@
 # tests/support/ui_helpers.py
-# Purpose: Test seams for the UI server: in-process Task Planner turns, waiting for a turn, Start on the setup page.
+# Purpose: Test seams for the UI server: waiting for a turn, Start on the setup page.
 # Used by: tests/ui/test_ui.py, tests/journeys/test_ui_journey.py, tests/journeys/test_workflows_page_journey.py,
 #   tests/planning/test_planning_requests.py, tests/support/journey_world.py and 2 other test modules.
 
 from __future__ import annotations
-
-import argparse
-import contextlib
-import io
-
-
-# Makes the UI take spec turns in this process, through the same cmd_spec_turn the sandboxed child
-# runs, so a test's monkeypatches reach the agent loop. The child spawn itself is covered by
-# tests/security/test_boundaries.py.
-# Returns: state, with run_spec_turn replaced.
-def spec_turns_in_process(state):
-    from harness import cli
-    from harness.ui import server
-
-    # Runs one spec turn for session `sid` in this process.
-    # Returns: (exit code, what it wrote to stderr).
-    def run(sid: str, **_recorded) -> tuple[int, str]:
-        ns = argparse.Namespace(
-            session_id=sid, max_turns=server.planner_max_calls(),
-            tickets_root=str(state.tickets_root), config=str(state.config_path),
-            _config=state.config)
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            code = cli.cmd_spec_turn(ns)
-        return code, err.getvalue()
-
-    state.run_spec_turn = run
-    return state
 
 
 # POSTs to a conversation endpoint and, when that started an agent turn, waits for it the way the

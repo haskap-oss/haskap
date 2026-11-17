@@ -129,9 +129,8 @@ def test_an_approval_goes_to_the_repository_it_named_or_nowhere(world):
 
 # Boundary: the UI process and the target's code. Choosing a target and
 # setup's verification run neither its committed .venv/bin/git nor pytest in
-# the UI process (the runner is probed in a sandboxed child, where the marker
-# under the host /tmp is not visible), and the check reports the runtime
-# missing.
+# the UI process. (Until M13 S5 the runner was probed in a sandboxed
+# `harness check-target` child; now nothing of the repository is run at all.)
 def test_checking_a_target_in_the_ui_runs_its_runner_only_in_the_sandbox(tmp_path):
     from harness.config import load_config
     from harness.runtime import sandbox
@@ -155,13 +154,12 @@ def test_checking_a_target_in_the_ui_runs_its_runner_only_in_the_sandbox(tmp_pat
     # Choosing the repository runs nothing of it.
     assert state.inspect_target(str(repo), "pytest -q")["ok"]
     assert not marker.exists(), "the target's own executable ran in the UI process"
-    # Setup's verification probes the runner, in the sandbox only.
+    # Setup's verification runs nothing of the repository either.
     from harness.decide import spec_session
     v = state.verification(spec_session.Session(session_id="spec-00000000000b", objective="x",
                                                 repo_path=str(repo), test_command="pytest -q"))
     assert not marker.exists(), "the target's own executable ran in the UI process"
-    # The planted pytest exits non-zero inside the sandbox, so the check says so.
-    assert v["status"] == "missing_runtime", v
+    assert v["command"] == "pytest -q", v
 
 
 # Updating a managed clone never runs a git the repository committed in
@@ -222,22 +220,6 @@ def test_the_record_cannot_name_an_origin_inside_the_runs_it_can_write(world):
     with pytest.raises(pub.PublishRefused) as exc:
         pub.candidate_of(runs / "run-9", world["where"])
     assert exc.value.kind == "record_untrusted"
-
-
-# `harness diff` (the command the page offers) reads the candidate through a
-# clean room: the diff prints and the copy's booby trap does not run.
-def test_the_diff_command_the_page_offers_reads_through_a_clean_room(world, tmp_path, capsys):
-    from harness import cli
-    from tests.github.test_github_publish import _booby_trap
-
-    marker = _booby_trap(world["copy"], tmp_path)
-    config = world_config(world)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(cli, "_config_for", lambda _args: config)
-        assert cli.main(["diff", "run-1"]) == 0
-    out = capsys.readouterr()
-    assert "-    return sum(xs) + 1" in out.out and world["tip"] in out.err
-    assert not marker.exists()
 
 
 # Returns config/pipeline.yaml with the world's runs, archive and copy roots.
@@ -484,18 +466,3 @@ def test_the_pr_check_itself_refuses_a_fork_a_closed_pr_and_another_runs_pr():
     assert check({**ours, "head": "acme:haskap/run-1"})
 
 
-# `harness diff --branch` reads a branch the run recorded through the clean
-# room (the booby trap does not run), and refuses any other branch with exit 3.
-def test_any_candidate_branch_the_run_built_can_be_read_safely(world, tmp_path, capsys):
-    from harness import cli
-    from tests.github.test_github_publish import _booby_trap
-
-    _rewrite(world["run_dir"], "ticket_outcome", status="escalated_round_cap")
-    marker = _booby_trap(world["copy"], tmp_path)
-    config = world_config(world)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(cli, "_config_for", lambda _args: config)
-        assert cli.main(["diff", "run-1", "--branch", world["wt"].branch]) == 0
-        assert "-    return sum(xs) + 1" in capsys.readouterr().out
-        assert cli.main(["diff", "run-1", "--branch", "harness/run-1/0000000000"]) == 3
-    assert not marker.exists()

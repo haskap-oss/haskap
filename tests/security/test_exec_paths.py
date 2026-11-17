@@ -225,13 +225,16 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from tests.security.test_exec_paths import _ui_state
 server, state = _ui_state(Path(sys.argv[2]))
+from harness.workflow import drafting
+drafting.stage = lambda request, drafting_id: None
 state.cli_argv = lambda *a, **k: ["/bin/sh", "-c", f"echo $$ > {sys.argv[2]}/turn.pid; exec sleep 120"]
-state.run_spec_turn("s1")
+state.run_designer_draft({})
 """
 
 
-# Boundary: Task Planner turns. A turn started by a UI process that is then
-# killed outright ends with it.
+# Boundary: the sandboxed agent child a UI starts (a Designer drafting call; until M13 S5 also
+# a Task Planner `spec-turn`). One started by a UI process that is then killed outright ends
+# with it.
 def test_a_planner_turn_ends_with_a_ui_killed_outright(tmp_path):
     root = Path(__file__).resolve().parents[2]
     ui = subprocess.Popen([sys.executable, "-c", _UI, str(root), str(tmp_path)], cwd=root,
