@@ -46,6 +46,7 @@ def test_its_manifest_is_an_own_client_pentest_agent():
     assert m.risk.tier == "R3"
     assert m.controls["risky_commands"] == "no-commands"
     assert m.compute.gpu == "none"
+    assert m.network.target == "app"
 
 
 def test_its_connections_route_through_the_proxy():

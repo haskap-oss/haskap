@@ -62,6 +62,7 @@ models:
 network:
   models: proxy-only
   search: none
+  target: app
 sandbox:
   workspace: ro
   needs: [container-engine]
@@ -90,5 +91,13 @@ risk:
     - The target must be the person's own app, started inside the run or confirmed by the
       person. ZAP's container reaches only that target, through Haskap's container engine.
     - It calls no model, and its Docker image runs with -silent (no update checks).
+exceptions:
+  - {connection: api_key, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: openrouter, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: local, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: claude_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: chatgpt_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: kimi_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: glm_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
 tests:
   offline: [tests/entries/test_zaproxy_adapter.py]

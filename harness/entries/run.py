@@ -63,6 +63,28 @@ class EntryRefused(ValueError):
     pass
 
 
+# Returns: The (host, port) of the target URL from the run's inputs, or None when the
+#   manifest does not scan a target app. The person confirms the target at R3 approval.
+def _target_addr(m, inputs: dict[str, Path]) -> tuple[str, int] | None:
+    if getattr(m.network, "target", "none") != "app":
+        return None
+    target_file = inputs.get("target")
+    if target_file is None:
+        return None
+    from urllib.parse import urlsplit
+
+    url = Path(target_file).read_text(encoding="utf-8").strip()
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return None
+    host = (u.hostname or "").lower()
+    if not host:
+        return None
+    port = u.port or (443 if u.scheme == "https" else 80)
+    return (host, port)
+
+
 # Returns: The Runner the entry's adapter defines (adapters/<id>_adapter/runner.py,
 #   ``RUNNER``), loaded from its file.
 # Errors: EntryRefused when the adapter has no runner.
@@ -248,8 +270,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         gate_conn = next((c for c in mine if _through_gate(m, c)), "")
         proxied = any(not _through_gate(m, c) for c in mine)
         gated = bool(gate_conn)
+        target_addr = _target_addr(m, inputs)
         cut_off = (bool(apart) and not mine and not search_token
-                   and not m.network.hosts and not pack_hosts and not reads_web)
+                   and not m.network.hosts and not pack_hosts and not reads_web
+                   and target_addr is None)
         gates: list = []
         way_out = (contextlib.nullcontext(None) if cut_off else
                    _way_out(m, gate_conn or connection, gated, tmp, emit, grant_id,
@@ -260,7 +284,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             gates=gates,
                             record=(Path(checker.run_dir) / way_out_record()
                                     if getattr(checker, "run_dir", None) else None),
-                            web_limit=web_limit, extra_hosts=pack_hosts))
+                            web_limit=web_limit, extra_hosts=pack_hosts,
+                            target=target_addr))
         grant_of = {connection: grant_id,
                     **{x.connection: g for x, g in zip(more, second_grants)}}
         exec_record = (str(Path(checker.run_dir) / execve_guard.RECORD_NAME)
@@ -575,31 +600,33 @@ class _KeepAlive:
 #   connection through the proxy) Haskap's model proxy on the same socket;
 # * with network.hosts: Haskap's model proxy and an allow-list of exactly those hosts on
 #   port 443, through one socket (harness.entries.way_out.HostsGate);
+# * with network.target: app (``target``): the same gate, plus exactly the person's
+#   confirmed target address on its port (private/local addresses allowed);
 # * otherwise: the model proxy relay alone (harness.runtime.proxy_socket).
-# An entry that calls no model (``proxy_port`` None) has no proxy: with network.hosts its
-# way out is the allow-list alone; without, it has none (it yields None, and the broker
-# starts its jail with no network).
+# An entry that calls no model (``proxy_port`` None) has no proxy: with network.hosts or a
+# target its way out is the allow-list alone; without, it has none (it yields None, and the
+# broker starts its jail with no network).
 # Every target a gate refused is emitted as an ``adapter_control`` event ("gate_refused")
 # at the end. Each gate made is added to ``gates`` (held while its entry is paused).
 # Returns: A context manager yielding the socket's path.
 def _way_out(m, connection: str, gated: bool, tmp: Path, emit, grant_id: str,
              proxy_port: int | None, relay_too: bool = False, gates: list | None = None,
              record: Path | None = None, web_limit: int | None = None,
-             extra_hosts: tuple[str, ...] = ()):
+             extra_hosts: tuple[str, ...] = (), target: tuple[str, int] | None = None):
     hosts = (*m.network.hosts, *extra_hosts)
     # Public web pages too (network.web: public), within ``web_limit`` connections.
     web = ({"web": True, "web_limit": WEB_LIMIT if web_limit is None else web_limit}
            if web_limit is not None or getattr(m.network, "web", "none") == "public" else {})
-    if proxy_port is None and not hosts and not web:
+    if proxy_port is None and not hosts and not web and target is None:
         return contextlib.nullcontext(None)
-    if not gated and not hosts and not web:
+    if not gated and not hosts and not web and target is None:
         return proxy_socket.serve(proxy_port, parent=tmp)
     from harness.entries import way_out
     from harness.subscription import zai_gate
 
     if not gated:
         hg = way_out.HostsGate(hosts, relay_port=proxy_port, parent=tmp, record=record,
-                               entry_id=m.id, **web)
+                               entry_id=m.id, target=target, **web)
         if gates is not None:
             gates.append(hg)
         return _watched(hg, emit, grant_id)
@@ -609,9 +636,10 @@ def _way_out(m, connection: str, gated: bool, tmp: Path, emit, grant_id: str,
     # relays its requests to the model proxy as well, on its own grant.
     relay = proxy_port if relay_too else None
     gate = (way_out.HostsGate(hosts, plan_hosts=plan_hosts, admit=admit, parent=tmp,
-                              record=record, entry_id=m.id, **web,
+                              record=record, entry_id=m.id, target=target, **web,
                               **({"relay_port": relay} if relay else {}))
-            if hosts or relay or web else zai_gate.Gate(plan_hosts, admit=admit, parent=tmp))
+            if hosts or relay or web or target
+            else zai_gate.Gate(plan_hosts, admit=admit, parent=tmp))
     if gates is not None:
         gates.append(gate)
     return _watched(gate, emit, grant_id)

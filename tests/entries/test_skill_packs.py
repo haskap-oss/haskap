@@ -62,9 +62,11 @@ def test_every_listed_pack_is_sound(pack_id):
     # Hosts listed, entry points they have, controls as they deliver them, each skill a
     # SKILL.md named as the manifest names it and saying when to use it.
     assert packs.problems(e) == []
-    # Its tier covers its riskiest skill, and no skill needs the network or acts in the
-    # real world.
-    assert m.risk.tier in ("R0", "R1") and m.risk.tier >= m.pack.tier
+    # Its tier covers its riskiest skill. Most packs are R0 or R1; a dual-use pack (REA)
+    # may be higher with explicit risk reasons.
+    assert m.risk.tier >= m.pack.tier
+    if m.risk.tier not in ("R0", "R1"):
+        assert m.risk.reasons, f"{m.name} at {m.risk.tier} needs explicit risk reasons"
     # Its credit is its own repository and commit.
     assert m.pin == m.upstream.commit and m.upstream.repo.startswith("https://github.com/")
 

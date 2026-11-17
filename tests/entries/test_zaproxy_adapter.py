@@ -44,6 +44,7 @@ def test_its_manifest_is_a_no_model_container_engine_scanner():
     assert p.check is not None
     assert m.risk.tier == "R2"
     assert m.compute.gpu == "none"
+    assert m.network.target == "app"
 
 
 def test_a_no_model_entry_works_on_every_connection():

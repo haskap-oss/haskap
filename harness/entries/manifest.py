@@ -382,6 +382,12 @@ class Network(_Strict):
     # redirect, checked on its own), within the run's web limit, every connection recorded
     # (harness.entries.way_out). "none" (the default): only its hosts.
     web: Literal["none", "public"] = "none"
+    # Whether it scans a target web application the person owns ("app": a vulnerability
+    # scanner, a penetration tester), through the same single way out: exactly the target
+    # address the person provides and confirms, any port, private/local addresses allowed
+    # (the person's own dev server), every connection recorded (harness.entries.way_out).
+    # "none" (the default): no target. The target URL is taken from the run's "target" input.
+    target: Literal["none", "app"] = "none"
 
     # Returns: ``v`` when every entry is a plain, distinct host name that is not a model
     #   provider's. Errors: ValueError naming the problem.

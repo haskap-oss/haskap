@@ -68,6 +68,7 @@ models:
 network:
   models: proxy-only
   search: none
+  target: app
 sandbox:
   workspace: rw
   needs: [container-engine]
@@ -97,5 +98,13 @@ risk:
     - Strix's containers run as Haskap container sandboxes (pinned image, every command
       risk-checked, memory-limited, torn down after the run).
     - Its containers reach only the target app plus the proxy for model requests.
+exceptions:
+  - {connection: api_key, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: openrouter, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: local, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: claude_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: chatgpt_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: kimi_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
+  - {connection: glm_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
 tests:
   offline: [tests/entries/test_strix_adapter.py]

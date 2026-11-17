@@ -74,14 +74,17 @@ def test_its_page_shows_its_exceptions_and_declared_refusals(entry_id):
 
 def test_the_known_exceptions_are_the_deliberate_ones():
     # Today's exceptions, each deliberate: the Claude plan's own sign-in never leaves this
-    # computer (Claude Code, and the orchestrators that run it on that plan), and Gas Town's
-    # Codex polecats would be Codex's TUI, whose "!command" escape skips every control.
+    # computer (Claude Code, and the orchestrators that run it on that plan), Gas Town's
+    # Codex polecats would be Codex's TUI, whose "!command" escape skips every control, and
+    # the container engine for ZAP and Strix is given only on this computer.
     listed = {(i, x.connection, k) for i in LISTED for x in _manifest(i).exceptions
               for k in x.compute}
     signin = {(i, "claude_sub", "remote")
               for i in ("claude-code", "bernstein", "ralph-orchestrator", "gastown")}
+    engine = {(i, c, "remote") for i in ("zaproxy", "strix")
+              for c in manifest.CONNECTIONS}
     assert listed == signin | {("gastown", "chatgpt_sub", "local"),
-                               ("gastown", "chatgpt_sub", "remote")}
+                               ("gastown", "chatgpt_sub", "remote")} | engine
 
 
 def test_what_this_computer_lacks_is_not_a_gap(monkeypatch):
