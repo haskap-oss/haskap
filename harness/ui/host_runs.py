@@ -1533,10 +1533,12 @@ def deliverables(state, run_id: str) -> tuple[int, dict]:
 
 
 # Writes the person's note for a running step (POST /api/entry-runs/<id>/steer {text, step}):
-# it goes into that step's next model request (harness.entries.steering).
+# it goes into that step's next model request (harness.entries.steering). The step is one of the
+# run's own entry or agent steps: the one named, else the one working now, else the next still to
+# run; never one of Haskap's checks (its reviewers take no note from the person).
 # Returns: (202, {"ok", "note", "words"}) or (400 | 404 | 409, {"error"}).
 def steer(state, run_id: str, body: dict) -> tuple[int, dict]:
-    from harness.entries import steering
+    from harness.entries import signals, steering
 
     code, v = view(state, run_id)
     if code != 200:
@@ -1544,9 +1546,29 @@ def steer(state, run_id: str, body: dict) -> tuple[int, dict]:
     if v["state"] in ("ended", "not_started"):
         return 409, {"error": "This run is not running, so there is no next request."}
     body = body if isinstance(body, dict) else {}
+    folder = root_of(state) / run_id
+    wf = _read(folder / "host" / "workflow.json") or {}
+    steps = [str(n.get("id")) for n in wf.get("nodes") or []
+             if n.get("type") in ("entry", "agent", "extracted")]
+    working = [k for k, s in signals.collect(folder)["steps"].items() if s["state"] == "working"]
+    trail = set(((_describe(folder) or {}).get("status") or {}).get("trail") or [])
     try:
-        note = steering.post(root_of(state) / run_id, str(body.get("text") or "")[:MAX_NOTE],
-                             by="person", step=str(body.get("step") or ""))
+        from harness.record.jsonl import read_jsonl
+
+        trail |= {str(r.get("node")) for r in read_jsonl(folder / "audit.jsonl")
+                  if isinstance(r, dict) and r.get("event") == "host_step"}
+    except (OSError, ValueError):
+        pass
+    step = str(body.get("step") or "")
+    if step not in steps:
+        step = next((n for n in steps if n in working), "") or next(
+            (n for n in steps if n not in trail), "")
+    if not step:
+        return 409, {"error": "Every step of this run has run already, so no step is left "
+                              "to give a note to."}
+    try:
+        note = steering.post(folder, str(body.get("text") or "")[:MAX_NOTE],
+                             by="person", step=step)
     except ValueError as exc:
         return 400, {"error": str(exc)}
     return 202, {"ok": True, "note": note,

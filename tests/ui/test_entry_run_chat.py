@@ -91,3 +91,19 @@ def test_no_agent_goes_in_while_running_or_after_a_step_that_ran(ui, ready, monk
     status, out = call(ui, "POST", "/api/entry-runs/host-p2/proposal",
                        {"id": out["proposal"]["id"], "decision": "approve"})
     assert status == 409 and "pause it first" in out["error"] and _wf(d) == before
+
+
+# A note from the Chat goes to one of the run's own steps: the one named, else the next still to
+# run; never to one of Haskap's checks (its reviewers take no note from the person); and none
+# when every step has run.
+def test_a_note_goes_to_a_step_of_the_run_never_to_a_check(ui, ready):  # noqa: F811
+    state, _started = ready
+    d = _waiting(state.host_runs_root, "host-n1")
+    first = _wf(d)["nodes"][0]["id"]
+    for step in ("", "check-security-review", "check", first):
+        status, out = call(ui, "POST", "/api/entry-runs/host-n1/steer", {"text": "Mind the tests.", "step": step})
+        assert status == 202 and out["note"]["step"] == first, (step, out)
+    st = json.loads((d / "host" / "status.json").read_text())
+    (d / "host" / "status.json").write_text(json.dumps({**st, "trail": [first, "check"]}))
+    status, out = call(ui, "POST", "/api/entry-runs/host-n1/steer", {"text": "Mind the tests."})
+    assert status == 409 and "no step is left" in out["error"]

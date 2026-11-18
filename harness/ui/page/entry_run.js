@@ -220,14 +220,20 @@ function erChat(panel, id){
     try { proposals = (await api('/api/entry-runs/' + encodeURIComponent(id) + '/proposal')).proposals || []; } catch (e) { proposals = []; }
     const rows = [];
     const steps = new Map((v.steps || []).map(s => [s.id || s.node, s]));
-    const name = node => ((steps.get(node) || {}).name) || node;
+    // (Haskap's own check steps, such as check-security-review, by what they are.)
+    const name = node => ((steps.get(node) || {}).name)
+      || (/^check-/.test(node || '') ? 'Haskap’s ' + node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ') : node);
     for (const e of act.all || []) {
       if (e.kind === 'step') rows.push([e.at, 'haskap', el('div', null, e.state === 'working' ? name(e.node) + ' started in its sandbox.'
         : name(e.node) + (e.state === 'completed' ? ' finished.' : ' ended ' + e.state + '.'))]);
       else if (e.kind === 'check' && e.check === 'checks') rows.push([e.at, 'haskap', el('div', null, e.text + '.')]);
       else if (e.kind === 'control' && ['step_boundary', 'spending_cap', 'stop'].includes(e.control)) rows.push([e.at, 'haskap', el('div', null, sentence(e.text))]);
-      else if (e.kind === 'note') rows.push([e.at, 'haskap', erNoteCard(name(e.node), e.note || '', e.via === 'proxy'
-        ? 'added to its model request ' + e.request_id + ' · recorded' : 'given as a message in its own session · recorded')]);
+      else if (e.kind === 'note') {
+        // (The person's own words first, when the note was theirs and is no longer waiting.)
+        if (e.by === 'person' && !(act.notes || []).some(n => n.id === e.note_id)) rows.push([e.posted || e.at, 'person', el('div', null, e.note || '')]);
+        rows.push([e.at, 'haskap', erNoteCard(name(e.node), e.note || '', (e.via === 'proxy' ? 'added to its model request ' + e.request_id
+          : e.via === 'session' ? 'given as a message in its own session' : 'given before its next command') + ' · recorded')]);
+      }
     }
     for (const n of act.notes || []) {
       rows.push([n.posted, 'person', el('div', null, n.text)]);
