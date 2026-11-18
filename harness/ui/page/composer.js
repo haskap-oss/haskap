@@ -31,7 +31,7 @@
 .cmp-inner{position:relative}
 .box .vc[hidden]{display:none!important}
 .box .send[data-mode=voice] .arrow,.box .send[data-mode=voice] .stop{display:none}
-.box .send .cmp-mic{display:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.box .send .cmp-mic{display:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .box .send[data-mode=voice] .cmp-mic{display:block}
 .box.cmp-voice .send{display:none}
 .cmp-voice-ctl{display:inline-flex;gap:8px;margin-left:auto}
@@ -85,6 +85,8 @@
   }
   const MIC = ['M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z', 'M7 11a5 5 0 0 0 10 0', 'M12 16v3'];
   const MIC_OFF = ['M9 9v2a3 3 0 0 0 5.1 2.1', 'M15 9.3V5a3 3 0 0 0-5.7-1.3', 'M17 11a5 5 0 0 1-.6 2.3', 'M7 11a5 5 0 0 0 8.5 3.5', 'M12 16v3', 'M4 4l16 16'];
+  // The round button's voice mark: a sound wave (the mockup's), not a microphone.
+  const WAVE = ['M6 10v4', 'M10 7v10', 'M14 5v14', 'M18 9v6'];
   const PERSON = ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0'];
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   // An agent's @ handle: its name's words joined, each capitalised (Assumption auditor: @AssumptionAuditor).
@@ -108,7 +110,7 @@
     const send = opts.send || box.querySelector('.send');
     const bar = box.querySelector('.box-bar') || box;
     const inner = box.parentElement; inner.classList.add('cmp-inner');
-    if (!send.querySelector('.cmp-mic')) send.append(icon(MIC, 'cmp-mic'));
+    if (!send.querySelector('.cmp-mic')) send.append(icon(WAVE, 'cmp-mic'));
     let voice = null, voiceOn = false, wave = null, ctl = null, place = '', said = null, observer = null;
     let busy = false;
     const voiceWanted = opts.voice !== false;
@@ -120,9 +122,9 @@
       const empty = !input.value.trim() && !(box.querySelector('.files:not([hidden]) > *'));
       const talk = voiceWanted && empty && !busy && !input.readOnly && !!window.HaskapVoice;
       send.dataset.mode = talk ? 'voice' : 'send';
-      send.setAttribute('aria-label', talk ? 'Talk' : 'Send');
-      if (talk) { send.title = 'Talk: what you say goes into the box; nothing is sent by itself'; send.disabled = false; }
-      else if (send.title.startsWith('Talk')) send.title = 'Send (Enter). Shift+Enter for a new line';
+      send.setAttribute('aria-label', talk ? 'Voice' : 'Send');
+      if (talk) { send.title = 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'; send.disabled = false; }
+      else if (send.title.startsWith('Voice')) send.title = 'Send (Enter). Shift+Enter for a new line';
     }
 
     // Voice mode.

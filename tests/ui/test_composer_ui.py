@@ -1,8 +1,8 @@
 # tests/ui/test_composer_ui.py
 # Purpose: The shared composer (page/composer.js) on the real page, at desktop and phone widths:
-#   one round button (voice while the box is empty, the arrow once something is typed); voice
-#   mode with "Listening…", the wave above the box and the two round buttons, ended by End voice;
-#   the @ list above the box, as wide as it and 8px above it, one row per agent that joins
+#   one round button (Voice, a sound wave, while the box is empty; the arrow once something is
+#   typed); voice mode with "Listening…", the wave above the box and the two round buttons,
+#   ended by End voice; the @ list above the box, as wide as it and 8px above it, one row per agent that joins
 #   conversations with its maker, picked with the arrows and Enter, closed by Escape; the model as
 #   a small picker inside the box and nothing under the composer; the page title in the left
 #   gutter, ending before the content column; no sideways scroll. The round button stays at the
@@ -40,12 +40,14 @@ def test_the_composer(world, tmp_path, width, height):  # noqa: F811
             const typed = s.dataset.mode;
             i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true}));
             return {empty, typed, again: s.dataset.mode, label: s.getAttribute('aria-label'),
+              wave: [...s.querySelectorAll('.cmp-mic path')].map(p => p.getAttribute('d')),
               model: !!document.querySelector('#box [data-part=composer-model]'),
               under: getComputedStyle(document.getElementById('modeopts')).display,
               talk: !!document.querySelector('#box .vc-btn:not([hidden])') &&
                 !document.querySelector('#box .vc').hidden}""")
         assert first["empty"] == "voice" and first["typed"] == "send" and first["again"] == "voice"
-        assert first["label"] == "Talk" and first["model"] and first["under"] == "none"
+        assert first["label"] == "Voice" and first["model"] and first["under"] == "none"
+        assert first["wave"] == ["M6 10v4", "M10 7v10", "M14 5v14", "M18 9v6"]   # a sound wave, not a microphone
         assert not first["talk"]                     # no second Talk button beside Attach
         # The @ list.
         at = page.js("""const i = document.getElementById('input'); i.focus();
