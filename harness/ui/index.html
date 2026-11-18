@@ -501,6 +501,8 @@ summary:hover{color:var(--ink)}
 .composer select{width:auto;padding:5px 10px;border-radius:var(--r-pill);font-size:13px;
   background:var(--bg)}
 .composer .hint{font-size:12.5px;color:var(--faint);margin-top:8px;min-height:1.2em}
+/* Nothing under the composer: what was there is in its model picker's pop-up (page/composer.js). */
+#modeopts{display:none!important}
 .empty{color:var(--dim);text-align:left;padding:42px 0 16px}
 .empty > .mark{margin:0 0 18px;display:block;width:42px;height:38px}
 .empty h2{color:var(--ink);font-weight:650;margin:0 0 18px;font-size:clamp(32px,3.6vw,50px);line-height:1.12;
@@ -7208,6 +7210,8 @@ function sendMode(mode){
   const b = $('#send'); b.dataset.mode = mode;
   b.setAttribute('aria-label', {send: 'Send', stop: 'Stop generating', stopping: 'Stopping…'}[mode]);
   if (mode === 'stopping') b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+  // The shared composer (page/composer.js): voice while the box is empty, its model picker.
+  const c = $('#box') && $('#box').haskapComposer; if (c) c.refresh();
 }
 // Stop, on the turn that is running: its process and the runtime under it are
 // ended (POST /api/session/<id>/stop); what it saved before is kept.

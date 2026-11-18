@@ -3896,6 +3896,12 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*custom_routes.answer(self.state, "GET", path, {}))
 
+        if path == "/api/agents/joiners":
+            # The agents that join conversations, for the composer's @ list.
+            from harness.ui import agents_page
+
+            return self._json(200, agents_page.joiners())
+
         if path == "/api/agent-profiles":
             return self._json(200, self.state.agent_profiles())
 
