@@ -689,7 +689,7 @@ const AW_CSS = `
 .aw-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md)}
 .aw-menu button{justify-content:flex-start;text-align:left;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
 .aw-menu button:hover,.aw-menu button:focus-visible{background:var(--accent-soft)}
-.aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:14px}
+.aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px;margin-top:14px}
 .aw-card{display:flex;flex-direction:column;gap:6px;min-width:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:14px 16px}
 .aw-card h3{margin:0;font-size:16px;overflow-wrap:anywhere}
 .aw-card .aw-by{margin:0;font-size:12.5px;color:var(--link)}

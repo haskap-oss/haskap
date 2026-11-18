@@ -129,6 +129,11 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
                                                  "Secure it", "Review docs, pages and changes"]
         assert [t[3] for t in tabs["tabs"]].count("true") == 1 and tabs["tabs"][2][3] == "true"
         assert tabs["shown"] == ["games"] and tabs["rows"] == 1 and tabs["filled"] and tabs["wide"], tabs
+        # The cards take the page's width, as the mockup has them: four a row at 1440.
+        row = page.js("""const cards = [...document.querySelectorAll('[data-part=catalog-shelf]:not([hidden]) [data-part=catalog-card]')];
+            const top = Math.round(cards[0].getBoundingClientRect().top);
+            return cards.filter(c => Math.round(c.getBoundingClientRect().top) === top).length""")
+        assert row == 4, row
         cat = page.js("""const p = document.querySelector('[data-part=catalog]');
             return {current: document.getElementById('nav-catalog').getAttribute('aria-current'),
               h2: p.querySelector('h2').textContent, text: p.innerText,
