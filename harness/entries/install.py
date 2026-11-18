@@ -355,8 +355,11 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     lock = entry.adapter_dir / m.lockfile
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         work = Path(tmp) / "env"
+        fetched: dict[str, str] = {}
         if m.build:
-            _npm_build_into(entry, work, Path(tmp), Path(node["bin"]))
+            # Its data files (the pinned Node it builds and runs on among them) are placed
+            # first, so the build runs on them.
+            _npm_build_into(entry, work, Path(tmp), Path(node["bin"]), data_url, fetched)
         else:
             work.mkdir()
             shutil.copyfile(lock.with_name("package.json"), work / "package.json")
@@ -365,8 +368,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
             if proc.returncode != 0:
                 _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-        fetched: dict[str, str] = {}
-        _fetch_data(entry, work, Path(tmp), data_url, fetched)
+            _fetch_data(entry, work, Path(tmp), data_url, fetched)
         _write_marker(entry, work, fetched)
         shutil.rmtree(dest, ignore_errors=True)
         work.rename(dest)
@@ -377,16 +379,24 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
                                              if m.data else "") + built + ")")
 
 
+# Where an npm-ci build entry's own pinned Node lands in its installation (an install.data
+# download unpacked ``to: node``, as other entries pin theirs), and so what it runs.
+PINNED_NODE = Path("node") / "bin" / "node"
+
+
 # Builds an npm-ci entry whose runtime is compiled from its source (install.build): a copy
-# of its pinned source (checked unchanged first) becomes the installation, its
-# devDependencies installed by npm ci (no scripts) from the adapter's hash-locked lockfile,
-# then each `npm run <script>` run offline to write the project's own build (e.g. dist/)
-# into that copy. The pinned Node's own binary is linked in as ``node`` so an entry whose
-# command is "node" runs from its installation. Upstream stays byte for byte: only the copy
-# is built.
-# Errors: InstallError when the source is not the pinned commit unchanged, npm ci fails, or
-#   a build step fails.
-def _npm_build_into(entry: Entry, work: Path, tmp: Path, node_bin: Path) -> None:
+# of its pinned source (checked unchanged first) becomes the installation, its pinned data
+# files placed in it (_fetch_data), its packages installed by npm ci (no install scripts;
+# this platform's optional native builds, each checked against the lock) from the adapter's
+# hash-locked lockfile, then each `npm run <script>` run offline to write the project's own
+# build (e.g. dist/) into that copy. When its data pins a Node at PINNED_NODE (it must be
+# install.node's version), npm ci and the build run on that Node, with Haskap's pinned npm:
+# a project whose engines refuse the toolchain's Node is built on the one it requires, the
+# same one it then runs on. Upstream stays byte for byte: only the copy is built.
+# Errors: InstallError when the source is not the pinned commit unchanged, the pinned Node
+#   is not install.node's version, npm ci fails, or a build step fails.
+def _npm_build_into(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path,
+                    data_url: str = "", fetched: dict[str, str] | None = None) -> None:
     m = entry.manifest.install
     if entry.source_dir is None or entry.source_refusal():
         _refuse(f"refused: {entry.manifest.name}'s pinned source is not as imported "
@@ -400,7 +410,9 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, node_bin: Path) -> None
     lock = entry.adapter_dir / m.lockfile
     shutil.copyfile(lock.with_name("package.json"), work / "package.json")
     shutil.copyfile(lock, work / "package-lock.json")
-    proc = npm_ci(work, node_bin, tmp)
+    _fetch_data(entry, work, tmp, data_url, fetched)
+    node_bin = _build_node_bin(entry, work, tmp, toolchain_bin)
+    proc = npm_ci(work, node_bin, tmp, optional=True)
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
@@ -409,9 +421,27 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, node_bin: Path) -> None
         if proc.returncode != 0:
             _refuse(f"refused: building {entry.manifest.name} (npm run {script}) failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-    node_link = work / "node"
-    if not node_link.exists():
-        node_link.symlink_to(node_bin / "node")
+
+
+# Returns: The folder of programs (node, npm) an npm-ci build runs with: the toolchain's,
+#   or, when ``work`` holds its own pinned Node (PINNED_NODE), a folder in ``tmp`` with that
+#   Node as ``node`` and the toolchain's pinned npm as ``npm`` (npm finds node on PATH).
+# Errors: InstallError when the pinned Node is not install.node's version.
+def _build_node_bin(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path) -> Path:
+    pinned = work / PINNED_NODE
+    if not pinned.is_file():
+        return toolchain_bin
+    want = f"v{entry.manifest.install.node}"
+    got = subprocess.run([str(pinned), "--version"], capture_output=True, text=True,
+                         timeout=60, check=False).stdout.strip()
+    if got != want:
+        _refuse(f"refused: {entry.manifest.name}'s pinned Node is {got or 'unreadable'}, "
+                f"not {want}")
+    bin_dir = tmp / "build-node-bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    (bin_dir / "node").symlink_to(pinned)
+    (bin_dir / "npm").symlink_to((toolchain_bin / "npm").resolve())
+    return bin_dir
 
 
 def _binary(entry: Entry, *, index_url: str = "") -> str:

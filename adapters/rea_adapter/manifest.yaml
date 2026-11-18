@@ -48,14 +48,28 @@ install:
   # (clean -> tsc -p tsconfig.build.json -> record digests/MCP catalog -> bundle runtime);
   # it writes dist/ (dist/mcp/main.js and the cli-runtime modules rea.mjs loads) offline
   # from the pinned devDependencies. The install runs it on a copy of the pinned source,
-  # which becomes the installation the MCP server runs from.
+  # which becomes the installation the MCP server runs from. Only the MCP server is used
+  # (no pack skills), so skills/ (REA's `artifacts:skills`, generated from .agents/, which
+  # the import leaves out) is not built.
   build: [compile]
+  # The Node REA's engines require (engine-strict): 22.23.4, from nodejs.org by sha256,
+  # only its node binary and licence. npm ci and the build run on it, and so does the MCP
+  # server (node/bin/node in the installation), never the toolchain's Node.
+  data:
+    - url: https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-x64.tar.xz
+      sha256: 1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v22.23.4-linux-x64/bin/node, node-v22.23.4-linux-x64/LICENSE]
+      size: 31029996
 pack:
   hosts: [claude-code, codex]
   tools: {}
   mcp:
     rea:
-      command: node
+      # The pinned Node 22.23.4 in its installation (install.data above).
+      command: node/bin/node
       # Runs from the built installation ({install}: the source copy with dist/), not the
       # pinned upstream, which carries no dist/ and is read-only.
       args: ["{install}/scripts/rea.mjs", "mcp"]

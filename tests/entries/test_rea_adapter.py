@@ -46,7 +46,8 @@ def test_its_mcp_server_names_all_its_tools():
     e = _entry()
     m = e.manifest
     mcp = m.pack.mcp["rea"]
-    assert mcp.command == "node"
+    # Its own pinned Node 22.23.4 in the installation, never the toolchain's.
+    assert mcp.command == "node/bin/node"
     # REA runs from its built installation ({install}: the source copy with dist/), not the
     # read-only, dist-less pinned upstream.
     assert "{install}" in mcp.args[0]
@@ -107,11 +108,23 @@ def test_the_build_selection_is_part_of_the_install_pin():
     assert install.lock_sha256(e2) != with_build
 
 
+def _fake_pinned_node(version: str):
+    # Stands in for _fetch_data: places a "pinned Node" at node/bin/node that reports
+    # ``version``, as the nodejs.org download would.
+    def fake_fetch_data(entry, work, tmp, data_url="", fetched=None):
+        node = Path(work) / "node" / "bin" / "node"
+        node.parent.mkdir(parents=True, exist_ok=True)
+        node.write_text(f"#!/bin/sh\necho {version}\n")
+        node.chmod(0o755)
+    return fake_fetch_data
+
+
 def test_the_install_builds_dist_from_a_copy_of_the_pinned_source(tmp_path, monkeypatch):
-    # The build is heavy and needs the npm registry and a REA-compatible Node, so the real
-    # npm steps are stubbed: this checks the install plan _npm_build_into carries out, that
-    # it copies the pinned source, runs npm ci then `npm run compile`, links in node, and
-    # that the compile writes dist/ into the copy that becomes the installation.
+    # The build is heavy and needs the npm registry, so the downloads and npm steps are
+    # stubbed: this checks the install plan _npm_build_into carries out, that it copies the
+    # pinned source, places the pinned Node, runs npm ci then `npm run compile` on that Node
+    # (not the toolchain's), and that the compile writes dist/ into the copy that becomes
+    # the installation. test_a_real_installation_holds_the_built_runtime checks a real one.
     import subprocess
 
     e = _entry()
@@ -119,11 +132,14 @@ def test_the_install_builds_dist_from_a_copy_of_the_pinned_source(tmp_path, monk
         pytest.skip("REA upstream is not restored")
 
     calls: list[tuple] = []
+    toolchain = tmp_path / "toolchain-bin"
+    toolchain.mkdir()
+    (toolchain / "npm").write_text("#!/bin/sh\n")
 
     def fake_npm_ci(work, node_bin, tmp, **kw):
         (Path(work) / "node_modules").mkdir(exist_ok=True)
         (Path(work) / "node_modules" / ".package-lock.json").write_text("{}")
-        calls.append(("ci",))
+        calls.append(("ci", Path(node_bin), kw.get("optional")))
         return subprocess.CompletedProcess([], 0, "", "")
 
     def fake_npm_run(work, node_bin, tmp, script, **kw):
@@ -131,23 +147,64 @@ def test_the_install_builds_dist_from_a_copy_of_the_pinned_source(tmp_path, monk
         out = Path(work) / "dist" / "mcp"
         out.mkdir(parents=True, exist_ok=True)
         (out / "main.js").write_text("// built")
-        calls.append(("run", script))
+        calls.append(("run", script, Path(node_bin)))
         return subprocess.CompletedProcess([], 0, "", "")
 
+    monkeypatch.setattr(install, "_fetch_data", _fake_pinned_node("v22.23.4"))
     monkeypatch.setattr(install, "npm_ci", fake_npm_ci)
     monkeypatch.setattr(install, "npm_run", fake_npm_run)
 
     work = tmp_path / "env"
-    install._npm_build_into(e, work, tmp_path / "tmp", Path("/some/node/bin"))
+    install._npm_build_into(e, work, tmp_path / "tmp", toolchain)
 
-    # Source copied in (rea.mjs is what the MCP command runs), dist built, node linked.
+    # Source copied in (rea.mjs is what the MCP command runs), dist built, Node pinned.
     assert (work / "scripts" / "rea.mjs").is_file()
     assert (work / "dist" / "mcp" / "main.js").is_file()
-    assert (work / "node").is_symlink()
+    assert (work / "node" / "bin" / "node").is_file()
     # The upstream record is never copied into the installation.
     assert not (work / ".haskap-upstream.json").exists()
-    # npm ci first, then exactly the manifest's build scripts.
-    assert calls == [("ci",), ("run", "compile")]
+    # npm ci (with this platform's optional native builds) first, then exactly the
+    # manifest's build scripts, both on the pinned Node with the toolchain's npm.
+    bin_dir = tmp_path / "tmp" / "build-node-bin"
+    assert calls == [("ci", bin_dir, True), ("run", "compile", bin_dir)]
+    assert (bin_dir / "node").resolve() == (work / "node" / "bin" / "node").resolve()
+    assert (bin_dir / "npm").resolve() == (toolchain / "npm").resolve()
+
+
+def test_the_build_refuses_a_node_that_is_not_the_pinned_version(tmp_path, monkeypatch):
+    e = _entry()
+    if e.source_refusal():
+        pytest.skip("REA upstream is not restored")
+    monkeypatch.setattr(install, "_fetch_data", _fake_pinned_node("v24.21.0"))
+    monkeypatch.setattr(install, "npm_ci", lambda *a, **k: pytest.fail("npm ci ran"))
+    with pytest.raises(install.InstallError, match="not v22.23.4"):
+        install._npm_build_into(e, tmp_path / "env", tmp_path / "tmp", tmp_path)
+
+
+def test_its_pinned_node_is_the_version_its_engines_require():
+    m = _entry().manifest
+    (node,) = [d for d in m.install.data if d.to == "node"]
+    assert f"/v{m.install.node}/" in node.url and node.url.startswith("https://nodejs.org/")
+    assert len(node.sha256) == 64
+    assert m.pack.mcp["rea"].command == str(install.PINNED_NODE)
+
+
+def test_a_real_installation_holds_the_built_runtime():
+    # Runs when REA is installed as pinned (`harness entries install rea`): its build wrote
+    # the runtime rea.mjs loads for `mcp`, and its Node is the pinned one.
+    import subprocess
+
+    e = _entry()
+    found = install.installed(e)
+    if found is None:
+        pytest.skip("REA is not installed as pinned (harness entries install rea)")
+    for rel in ("scripts/rea.mjs", "dist/mcp/main.js", "dist/cli-runtime/cliBuiltinArguments.js",
+                "dist/cli-runtime/cli.js", "dist/cli-runtime/cliOutput.js",
+                "dist/cli-runtime/cliResultOutput.js", "dist/cli-runtime/mcpDoctor.js"):
+        assert (found / rel).is_file(), rel
+    version = subprocess.run([str(found / install.PINNED_NODE), "--version"],
+                             capture_output=True, text=True, timeout=60).stdout.strip()
+    assert version == f"v{e.manifest.install.node}"
 
 
 # ------------------------------------------------------------------ lockfile

@@ -1207,13 +1207,6 @@ def _pack_tool_mounts(req: dict, base: Path | None):
         if interpreter is not None:
             # Bound where it really is, at the path its environment's python links to.
             out.append(("--ro-bind", str(interpreter.resolve()), str(interpreter)))
-        # A Node runtime its installation links in as ``node`` (an npm-ci build whose MCP
-        # server runs on the pinned Node): the toolchain the link resolves to, read-only
-        # where it really is, so the link inside the installation leads to it.
-        node_link = root / "node"
-        if node_link.is_symlink():
-            node_home = node_link.resolve().parent.parent
-            out.append(("--ro-bind", str(node_home), str(node_home)))
     if root is not None:
         out += [("--ro-bind", str(root), str(root)),
                 *(("--symlink", str(p), f"{packs.TOOLS_INSIDE}/{name}") for name, p in found)]
