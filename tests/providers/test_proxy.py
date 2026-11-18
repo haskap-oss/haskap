@@ -197,7 +197,11 @@ def test_every_proxy_line_carries_the_shared_envelope(tmp_path):
                           "reserved_usd", "forwarded_output", "exceeded", "usage_unknown",
                           "truncated", "billing", "answered_model", "family",
                           "hosted_tools", "searches", "failure", "sent_mono",
-                          "in_flight_when_turned_off", "in_flight_when_disconnected"}
+                          "in_flight_when_turned_off", "in_flight_when_disconnected",
+                          "steering", "elapsed_ms"}
+    # A request no steering note went into carries none; its time is a whole count of ms.
+    assert entry["steering"] == []
+    assert isinstance(entry["elapsed_ms"], int) and entry["elapsed_ms"] >= 0
 
 
 # When the proxy stops while a provider holds a request unanswered and its
