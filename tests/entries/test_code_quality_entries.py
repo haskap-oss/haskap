@@ -115,6 +115,47 @@ def test_bandit_finds_the_security_mistakes_whatever_the_project_says(tmp_path):
     assert _tree(ws) == before
 
 
+def test_bandit_excludes_whole_folders_only_never_a_name_inside_a_path():
+    import fnmatch
+
+    from adapters.bandit_adapter import runner as mod
+
+    ws = "/w/env/build,x[1]"
+    pats = mod.excluded(ws, f"{ws}/out", "/elsewhere/scratch")
+
+    # Bandit's own test (bandit/core/manager.py): a glob matching the whole path, or a
+    # pattern that is a substring of it.
+    def dropped(rel):
+        path = f"{ws}/{rel}"
+        return any(fnmatch.fnmatch(path, p) or p in path for p in pats)
+
+    for rel in ("envelope.py", "app/env.py", "app/venvs.py", "app/builder/x.py",
+                "app/env/settings.py", "app/build/x.py", "distill.py", ".github/ci.py"):
+        assert not dropped(rel), rel
+    for rel in (".venv/x.py", "env/lib/python3.12/os.py", "build/lib/app/x.py", "dist/x.py",
+                "a/b/node_modules/x.py", "a/.venv/x.py", "a/lib/site-packages/d/x.py",
+                ".git/hooks/x.py", "a/__pycache__/x.py", "out/x.py"):
+        assert dropped(rel), rel
+    assert all("," not in p for p in pats) and not any("elsewhere" in p for p in pats)
+
+
+@pytest.mark.skipif(not _ready("bandit"), reason="Bandit is not installed here, or no sandbox")
+def test_bandit_scans_every_file_whose_path_merely_holds_an_excluded_name(tmp_path):
+    # The working copy's own path holds "env" and "build"; its files' names do too.
+    ws = _sample(tmp_path / "env" / "build" / "ws", {
+        "envelope.py": "import pickle\n\n\ndef load(blob):\n    return pickle.loads(blob)\n",
+        "app/build/run.py": ("import subprocess\n\n\ndef run(cmd):\n"
+                             "    return subprocess.call(cmd, shell=True)\n"),
+        "env/lib/python3.12/site.py": "eval(input())\n",
+        "app/.venv/x.py": "eval(input())\n",
+    })
+    outcome, out, _gate = scan("bandit", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    found = {(r["ruleId"], _where(r)[0]) for r in _results(out)}
+    assert ("B301", "envelope.py") in found and ("B602", "run.py") in found, found
+    assert not any(where in ("site.py", "x.py") for _rule, where in found), found
+
+
 @pytest.mark.skipif(not _ready("bandit"), reason="Bandit is not installed here, or no sandbox")
 def test_bandit_on_clean_code_completes_with_no_findings(tmp_path):
     ws = _sample(tmp_path / "ws", {"ok.py": "def add(a, b):\n    return a + b\n"})

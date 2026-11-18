@@ -19,9 +19,39 @@ from __future__ import annotations
 from adapters._shared import scanner, source_metadata
 from harness.entries.contract import LaunchPlan
 
-# Folders that are not the project's own code: environments and installed packages.
-EXCLUDED = (".venv", "venv", "env", "node_modules", "site-packages", ".tox", ".nox", ".git",
-            "__pycache__", "build", "dist")
+# Folders that are not the project's own code: environments, installed packages, version
+# control and caches, at any depth of the working copy; and, at its top level only, an
+# environment named env and the build tools' output (build, dist), whose names a package
+# of the project's own may also have deeper down.
+# Bandit drops a file when an --exclude pattern matches its whole path (fnmatch) OR is a
+# substring of it (bandit/core/manager.py, _is_file_included): a bare name such as "env"
+# would drop envelope.py, and the whole scan when the working copy's own path holds it. So
+# each pattern is a glob anchored on the working copy's path and matching whole folder
+# names only (excluded()).
+ANYWHERE = (".venv", "venv", "site-packages", "node_modules", ".tox", ".nox", ".eggs", ".git",
+            ".hg", ".svn", "__pycache__")
+TOP_LEVEL = ("env", "build", "dist")
+
+
+# Returns: Bandit's --exclude patterns for a scan of ``workspace``: the folders above, and the
+#   run's own outputs and scratch if they are inside it; each matches only the paths below
+#   that folder.
+def excluded(workspace, *own) -> list[str]:
+    import glob
+    from pathlib import Path
+
+    # Bandit splits its --exclude on commas; "?" stands for one in a path.
+    def esc(p) -> str:
+        return glob.escape(str(p).rstrip("/")).replace(",", "?")
+
+    ws = esc(workspace)
+    out = [f"{ws}/{name}/*" for name in (*ANYWHERE, *TOP_LEVEL)]
+    out += [f"{ws}/*/{name}/*" for name in ANYWHERE]
+    for d in own:
+        if Path(d).resolve().is_relative_to(Path(workspace).resolve()):
+            out.append(f"{esc(d)}/*")
+    return out
+
 # Bandit's own exit codes: 0 no findings, 1 findings (the scan ran either way); 2 an error.
 RAN = frozenset({0, 1})
 FAILED = {2: "it could not run (a bad option, target or configuration)"}
@@ -39,7 +69,8 @@ class _Runner:
         ini.write_text("[bandit]\n", encoding="utf-8")
         python = ctx.install_dir / "venv" / "bin" / "python"
         argv = [str(python), "-m", "bandit", "--recursive", "--ignore-nosec", "--quiet",
-                "--ini", str(ini), "--exclude", ",".join(EXCLUDED),
+                "--ini", str(ini), "--exclude",
+                ",".join(excluded(ctx.workspace, ctx.outputs_dir, ctx.scratch)),
                 "--format", "sarif", "--output", str(ctx.outputs_dir / scanner.FINDINGS),
                 str(ctx.workspace)]
         env = scanner.env(ctx, PYTHONPATH=f"{source}:{meta}", PYTHONDONTWRITEBYTECODE="1",
