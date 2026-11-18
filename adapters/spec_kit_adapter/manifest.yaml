@@ -94,3 +94,51 @@ risk:
     - Writes spec-kit's files into the working copy (merging into what is there, as its --force does), which is then checked and approved like any code change; calls no model and reaches no network. Every program it starts is checked at the kernel first.
 tests:
   offline: [tests/entries/test_spec_kit_adapter.py]
+# Its own steps, from spec-kit's init command (src/specify_cli/command_init.py: its step
+# tracker: integration, shared infrastructure, constitution, bundled workflow), as this
+# adapter runs it (runner.py: specify init --here with the agent's integration, sh scripts,
+# non-interactive). No model: a program that sets the project up; the spec-driven commands
+# it installs (specify, plan, tasks, implement and the rest) are run later by your agent.
+graph:
+  rows:
+    - id: skills
+      label: Your agent's commands
+      steps:
+        - id: skills
+          kind: tool
+          label: Spec-kit skills
+          note: For your agent
+          does: >-
+            Installs spec-kit's commands for your agent (Claude Code, Codex or OpenCode):
+            constitution, specify, clarify, plan, tasks, analyze, checklist, converge and
+            implement.
+    - id: infra
+      label: Templates and scripts
+      steps:
+        - id: infra
+          kind: tool
+          label: Templates, scripts
+          note: In .specify/
+          does: Adds its spec, plan and task templates and the shell scripts the commands use.
+    - id: constitution
+      label: Constitution
+      steps:
+        - id: constitution
+          kind: tool
+          label: Constitution
+          note: .specify/memory
+          does: Writes the project constitution its commands start from, for you to fill in.
+    - id: workflow
+      label: Workflow
+      steps:
+        - id: workflow
+          kind: tool
+          label: Its workflow
+          note: specify, plan, tasks
+          does: >-
+            Copies its bundled workflow (specify, plan, tasks and implement, each checked
+            before the next) into .specify/workflows.
+  edges:
+    - {from: skills, to: infra}
+    - {from: infra, to: constitution}
+    - {from: constitution, to: workflow}

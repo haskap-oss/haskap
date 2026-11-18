@@ -92,3 +92,80 @@ tests:
 usage:
   - {entry_point: plan-and-build, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from the skills this pack offers (upstream/superpowers/skills/):
+# writing-plans; subagent-driven-development (SKILL.md, references/fix-loop.md: "Five rounds
+# maximum per task", references/final-review.md: one fix wave, one re-review);
+# test-driven-development and systematic-debugging inside each task; and
+# verification-before-completion. writing-plans offers inline execution too, but its
+# executing-plans skill is not offered here, so the plan is carried out by sub-agents. All of
+# it runs on your host agent, under its own limits.
+graph:
+  rows:
+    - id: plan
+      label: Plan
+      steps:
+        - id: planner
+          kind: agent
+          label: Plan writer
+          note: writing-plans
+          does: >-
+            Maps the files and writes the plan as small test-first tasks with their exact files,
+            code and commands, then reviews it against the task and fixes it in place.
+    - id: build
+      label: Build a task
+      steps:
+        - id: implementer
+          kind: agent
+          label: Implementer
+          note: A fresh sub-agent per task
+          does: >-
+            Builds one task test-first (a failing test, the code that passes it, then tidying),
+            runs the tests, commits and reviews its own work; a failing test is debugged
+            systematically, from its root cause.
+    - id: review
+      label: Review it
+      steps:
+        - id: reviewer
+          kind: agent
+          label: Task reviewer
+          note: Spec and quality
+          does: >-
+            A sub-agent reviews the task's change against the plan's spec and for code quality;
+            its findings go back to the implementer as a fix round.
+    - id: final
+      label: Final review
+      steps:
+        - id: final
+          kind: agent
+          label: Final reviewer
+          note: The whole branch
+          does: Reviews the whole branch, on the most capable model, once every task is done.
+        - id: fixer
+          kind: agent
+          label: One fix wave
+          note: Then one re-review
+          when: When the final review has findings.
+          when_tag: If it has findings
+          does: >-
+            One sub-agent fixes the whole list of findings, then exactly one re-review of the
+            fixes; there is no second fix wave.
+    - id: verify
+      label: Verify
+      steps:
+        - id: verify
+          kind: check
+          label: Verification
+          note: Run it, then claim it
+          does: >-
+            Before it says the work is done, it runs the commands that prove it (the tests, the
+            build) and reads their output.
+  loops:
+    - {id: tasks, rows: [build, review], label: "Each task, up to 5 fix rounds"}
+  edges:
+    - {from: planner, to: implementer}
+    - {from: implementer, to: reviewer}
+    - {from: reviewer, to: implementer, back: true, label: "Findings: fix them; approved: next task"}
+    - {from: reviewer, to: final, label: When every task is done}
+    - {from: final, to: fixer}
+    - {from: final, to: verify, label: No findings}
+    - {from: fixer, to: verify}

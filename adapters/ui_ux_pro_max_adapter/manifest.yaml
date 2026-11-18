@@ -78,3 +78,80 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's sandbox test (load the skill, write a file, try a refused command), 2026-11-15"}
   - {entry_point: polish, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's sandbox test (load the skill, write a file, try a refused command)), 2026-11-15"}
+# Its own steps, from its skill (upstream/ui-ux-pro-max/.claude/skills/ui-ux-pro-max/SKILL.md:
+# steps 1-4, "If a search returns 0 results", "Before Delivering App UI") and this adapter's
+# brief (brief.md: its search tool, the changes in the working copy, a summary of the design
+# decisions). One agent, on your host agent, with its search tool over its design data.
+graph:
+  rows:
+    - id: read
+      label: Understand
+      steps:
+        - id: designer
+          kind: agent
+          label: Designer
+          note: Your coding agent
+          does: >-
+            Reads the task and the project: the product type, its audience, the style asked
+            for, and the stack from the project's own files.
+    - id: system
+      label: Design system
+      steps:
+        - id: system
+          kind: tool
+          label: Design system
+          note: --design-system
+          when: When the task needs one look for the product (always for a new page or project).
+          when_tag: If a new look
+          does: >-
+            Its search over its design data and reasoning rules gives a pattern, style,
+            colours, type, effects and the anti-patterns to avoid.
+    - id: details
+      label: Details
+      steps:
+        - id: domain
+          kind: tool
+          label: Topic searches
+          note: UX, colour, type, charts
+          when: When a part needs more (a UX rule, a palette, fonts, a chart, icons, motion).
+          when_tag: As needed
+          does: >-
+            Searches one topic of its data at a time; an empty search is tried once more,
+            narrower, then it says it used its defaults.
+        - id: stack
+          kind: tool
+          label: Stack guidelines
+          note: --stack
+          when: When the project's stack is known.
+          when_tag: If the stack is known
+          does: The guidelines for the stack the project uses (React, Vue, SwiftUI, Flutter and others).
+    - id: apply
+      label: Apply it
+      steps:
+        - id: apply
+          kind: agent
+          label: Applies it
+          note: The same agent
+          does: >-
+            Makes the changes in the working copy, accessibility first, then touch, layout and
+            type, and sums up the design decisions it took and why.
+    - id: checklist
+      label: Before delivering
+      steps:
+        - id: checklist
+          kind: check
+          label: Pre-delivery list
+          note: Its own checklist
+          when: When it is a native or mobile app's interface.
+          when_tag: If an app's UI
+          does: >-
+            Its pre-delivery checklist: icons, feedback on every action, light and dark
+            contrast, safe areas and accessibility.
+  edges:
+    - {from: designer, to: [system, domain, stack]}
+    - {from: system, to: [domain, stack, apply]}
+    - {from: domain, to: apply}
+    - {from: stack, to: apply}
+    - {from: designer, to: apply}
+    - {from: apply, to: checklist}
+    - {from: apply, to: end, label: Otherwise}

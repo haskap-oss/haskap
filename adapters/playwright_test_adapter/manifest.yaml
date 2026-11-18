@@ -119,3 +119,54 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: tests of a tiny app, 2026-11-14"}
   - {entry_point: test-app, model: chatgpt/gpt-6-luna, requests: [9, 9], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from this adapter's brief (brief.md: write the tests, run them with the
+# given configuration, one more run with DEBUG=pw:browser when the browser cannot load the
+# app, deliver; "fix a test only when the test itself is wrong") and Playwright Test's
+# webServer and reporters. One agent, on your host agent, with Playwright Test's command.
+graph:
+  rows:
+    - id: write
+      label: Write
+      steps:
+        - id: writer
+          kind: agent
+          label: Test writer
+          note: Your coding agent
+          does: >-
+            Writes Playwright tests in e2e/ for what the task asks, each saving a screenshot of
+            what it checked, and the run's configuration that starts the app.
+    - id: run
+      label: Run
+      steps:
+        - id: run
+          kind: tool
+          label: playwright test
+          note: Headless Chrome
+          does: >-
+            Playwright starts the app on this computer (its webServer), runs the tests in
+            headless Chrome and writes its JSON report and the screenshots.
+    - id: read
+      label: Read the report
+      steps:
+        - id: reader
+          kind: agent
+          label: Reads the report
+          note: The same agent
+          does: >-
+            Keeps a test that fails because the app is wrong, and fixes a test only when the
+            test itself is wrong; then sums up what passed and what failed.
+        - id: debug
+          kind: tool
+          label: Debug run
+          note: DEBUG=pw:browser
+          when: When the browser cannot load the app while its server answers.
+          when_tag: If the page will not load
+          does: Runs the same command once more with Playwright's browser log on, and reports it.
+  loops:
+    - {id: runs, rows: [write, run, read], label: Runs until its tests are right}
+  edges:
+    - {from: writer, to: run}
+    - {from: run, to: reader}
+    - {from: reader, to: writer, back: true, label: "A test itself is wrong: fix it"}
+    - {from: reader, to: debug}
+    - {from: reader, to: end, label: "Report and screenshots"}
