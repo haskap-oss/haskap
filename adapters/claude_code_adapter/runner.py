@@ -123,7 +123,15 @@ class _Runner:
         # tools allowed, and each tool that runs code checked by the same hook first.
         mcp_args, code_tools = _mcp(ctx, settings, hook)
         tools = (*tools, *mcp_args[2:])
-        inner = [str(found["binary"]), "-p", Path(task).read_text(encoding="utf-8"),
+        # On the Claude plan its requests do not pass Haskap's proxy, so a steering note
+        # (harness.entries.steering) reaches it as a user turn of its own session: it reads its
+        # turns as stream-json from Haskap's session program (shared/session_notes.py), which
+        # gives the task first and each note as it is written (its manifest's inside point
+        # user-turn). Elsewhere the proxy adds a note to its next request, and it takes the task
+        # as its prompt.
+        first = (["--input-format", "stream-json", "--replay-user-messages"] if plan
+                 else [Path(task).read_text(encoding="utf-8")])
+        inner = [str(found["binary"]), "-p", *first,
                  "--output-format", "stream-json", "--verbose", "--model", bare,
                  "--setting-sources", "", "--settings", json.dumps(settings),
                  *mcp_args[:2], "--strict-mcp-config", "--permission-mode", "dontAsk",
@@ -131,7 +139,13 @@ class _Runner:
                  "--max-turns", str(MAX_TURNS), *pack_args, *_notes_args(ctx)]
         # Its stream (every message with its usage) kept whole in its scratch for
         # ``interpret``: a shell started as `exec`, the arguments passed as arguments.
-        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
+        if plan:
+            given = ctx.scratch / "task.md"
+            given.write_text(Path(task).read_text(encoding="utf-8"), encoding="utf-8")
+            argv = ["/usr/bin/python3", "-I", str(shared / "session_notes.py"), str(stream),
+                    str(given), "--", *inner]
+        else:
+            argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
@@ -156,10 +170,6 @@ class _Runner:
             # Loopback stays local: an app the entry starts in its own jail is reached
             # directly, never through the gate.
             env.update(HTTPS_PROXY=out, HTTP_PROXY=out, NO_PROXY="127.0.0.1,localhost")
-            # Its requests do not pass Haskap's proxy here, so a steering note is given by its
-            # PreToolUse hook, as additionalContext (its manifest's inside point
-            # before-command; harness.entries.injection).
-            env["HASKAP_HOOK_NOTES"] = "1"
             rw.append(config)
         else:
             env["CLAUDE_CONFIG_DIR"] = str(ctx.scratch / "config")

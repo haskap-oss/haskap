@@ -321,8 +321,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if cap and model_grants and steers:
             proxy_state.cap(model_grants, max_usd=cap.get("max_usd"),
                             max_requests=cap.get("max_requests"))
-        hook_notes = (steering, delivery.split(":", 1)[1]) \
-            if steering is not None and delivery.startswith("hook:") else None
+        hook_notes = (steering, delivery.split(":", 1)[1], delivery.split(":", 1)[0]) \
+            if steering is not None and delivery.startswith(("hook:", "session:")) else None
         live = _Live(m, point, steering, emit, grant_id, proxy_state, model_grants, checker,
                      workspace if m.sandbox.workspace == "rw" else None, outputs_dir,
                      stops if steering is not None else (), watch_files)

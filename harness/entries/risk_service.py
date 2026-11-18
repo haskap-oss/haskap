@@ -34,10 +34,12 @@ class RiskService:
     def __init__(self, path: Path, checker: risk_checker.RiskChecker, *, agent: str,
                  goal: str = "", notes=None) -> None:
         self.path = Path(path)
-        # A running step's steering mailbox and the inside point that gives its notes
-        # ((Mailbox, point id), harness.entries.steering): on a connection whose requests do
-        # not pass Haskap's proxy, an allowed command's answer carries the notes waiting, which
-        # the entry's PreToolUse hook gives its model (adapters/_shared/injail/pretooluse_hook.py).
+        # A running step's steering mailbox, the inside point that gives its notes and how
+        # ((Mailbox, point id, "session" | "hook"), harness.entries.steering), on a connection
+        # whose requests do not pass Haskap's proxy: "session", asked for by the program that
+        # feeds its session (op "notes", adapters/_shared/injail/session_notes.py), each a user
+        # turn of its own; "hook", carried by an allowed command's answer to its PreToolUse
+        # hook (adapters/_shared/injail/pretooluse_hook.py).
         self.notes = notes
         self.checker = checker
         self.agent = agent
@@ -75,6 +77,8 @@ class RiskService:
     def decide(self, raw: bytes) -> dict:
         try:
             req = json.loads(raw.split(b"\n", 1)[0] or b"{}")
+            if isinstance(req, dict) and req.get("op") == "notes":
+                return {"notes": self._session_notes()}
             command = req.get("command") if isinstance(req, dict) else None
             if not isinstance(command, str) or not command.strip():
                 return {"allowed": False, "reason": "No command was given to check."}
@@ -89,18 +93,33 @@ class RiskService:
             return {"allowed": False,
                     "reason": f"The safety check failed ({type(exc).__name__}); not run."}
         answer = {"allowed": bool(decision.allowed), "reason": decision.reason}
-        if decision.allowed and self.notes is not None and req.get("notes") is True:
+        if decision.allowed and self.notes is not None and req.get("notes") is True \
+                and self.notes[2] == "hook":
             # Only with an allowed command (a refused one's answer is about the command), and only
             # to a hook that says it gives the model a note (risk_client.ask_with_note).
             with contextlib.suppress(Exception):
                 from harness.entries import steering
 
-                box, point = self.notes
+                box, point, _kind = self.notes
                 taken = box.take()
                 if taken:
                     answer["note"] = "\n\n".join(steering.marked(n) for n in taken)
                     box.delivered(taken, via="hook", point=point)
         return answer
+
+    # Returns: The notes waiting for the step, taken and recorded as given (via its session,
+    #   by its inside point), for an entry whose host program gives each as a user turn of
+    #   its own session (adapters/_shared/injail/session_notes.py); [] for any other.
+    def _session_notes(self) -> list[str]:
+        if self.notes is None or self.notes[2] != "session":
+            return []
+        from harness.entries import steering
+
+        box, point, _kind = self.notes
+        taken = box.take()
+        if taken:
+            box.delivered(taken, via="session", point=point)
+        return [steering.marked(n) for n in taken]
 
     # Gives the checker, as known hosts, the hosts this run already fetched through Haskap's
     # own fetch (search_service.fetched_hosts: this run's record, public addresses, fetched

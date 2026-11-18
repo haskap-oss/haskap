@@ -3263,7 +3263,8 @@ class AdapterSteering(AuditEvent):
     Haskap), when (``posted``), and what carried it: ``via`` proxy, added to the model request
     ``request_id`` (proxy.jsonl's row of that id says so too) on grant ``grant_id``, or ``via``
     hook, given by its ``point`` (an inside injection point, its PreToolUse hook) before the
-    command it was about to run."""
+    command it was about to run; or ``via`` session, given by its ``point`` as a user turn of
+    its own session (Claude Code's stream-json input, on its own sign-in)."""
 
     EVENT = "adapter_steering"
     ticket_id: str
@@ -3273,7 +3274,7 @@ class AdapterSteering(AuditEvent):
     text: str
     by: Literal["person", "haskap"]
     posted: str = ""
-    via: Literal["proxy", "hook"]
+    via: Literal["proxy", "hook", "session"]
     request_id: str = ""
     grant_id: str = ""
     point: str = ""

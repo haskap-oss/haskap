@@ -1272,13 +1272,15 @@ one run can go differently without changing its workflow.
   `injection.between` (after one of its graph's steps: when its live signals show it has
   finished that step, Haskap holds it, so you or Haskap can look, write a note and let it go
   on) and `injection.inside` (a hook, a tool call or an MCP server's call of the project's
-  own). Claude Code's PreToolUse hook is one: on the Claude plan its requests go through its
-  own sign-in, not Haskap's proxy, so a note is given by that hook as `additionalContext`
-  before its next command (`HASKAP_HOOK_NOTES=1`, set by its adapter there). Claude Code
-  sees it as hook output and may decline what it asks: in the live check (2026-11-18, Claude
-  Haiku 5.5) it received the note and did not follow it, saying it was not part of the
-  request. Through the proxy (Codex and mini-swe-agent on the ChatGPT plan, the same day) the
-  note arrived in the next request, and Codex did what it asked.
+  own). On the Claude plan Claude Code's requests go through its own sign-in, not Haskap's
+  proxy, so a note reaches it as a user turn of its own session: it reads its turns as
+  stream-json from Haskap's session program (`adapters/_shared/injail/session_notes.py`), which
+  gives the task first and each note as it is written, asked from the run's risk socket, and
+  closes its input once it has taken every message (`--replay-user-messages`) and finished.
+  Its PreToolUse hook still checks each command. Run live on 2026-11-18 (Claude Haiku 5.5): the
+  note was taken in the turn it was in, and it did what the note asked. Through the proxy
+  (Codex and mini-swe-agent on the ChatGPT plan, the same day) the note arrived in the next
+  request, and Codex did what it asked.
 
 Where a note cannot reach an entry while it runs, its manifest says so under
 `injection.exceptions` with a plain reason. Today these are Bernstein, Gas Town and Ralph

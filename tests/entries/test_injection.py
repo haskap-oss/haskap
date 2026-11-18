@@ -46,7 +46,7 @@ def test_the_known_running_exceptions_are_the_deliberate_ones():
 
 def test_how_a_note_is_delivered_by_kind_of_connection():
     cc = registry.load_one("claude-code").manifest
-    assert injection.running_delivery(cc, "claude_sub") == ("hook:before-command", "")
+    assert injection.running_delivery(cc, "claude_sub") == ("session:user-turn", "")
     for c in ("api_key", "openrouter", "chatgpt_sub", "local"):
         assert injection.running_delivery(cc, c) == ("proxy", "")
     how, why = injection.running_delivery(registry.load_one("gitleaks").manifest, "api_key")
@@ -79,7 +79,7 @@ def test_the_graph_marks_each_point_on_its_step_or_move():
     m = registry.load_one("claude-code").manifest
     g = entry_graph.graph_object(m)
     marks = {(n["id"], x["id"]) for n in g["nodes"] for x in n["inject"]}
-    assert ("own:shell", "before-command") in marks
+    assert ("own:shell", "before-command") in marks and ("own:agent", "user-turn") in marks
     assert ("own:agent", "running") in marks and ("own:subagent", "running") in marks
     before = [e for e in g["edges"] if any(x["id"] == "before" for x in e["inject"])]
     after = [e for e in g["edges"] if any(x["id"] == "after" for x in e["inject"])]

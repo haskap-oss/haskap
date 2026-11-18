@@ -50,7 +50,7 @@ class BetweenPoint(_Strict):
 # note, added to what the model sees next).
 class InsidePoint(_Strict):
     id: str
-    at: Literal["hook", "tool", "mcp"]
+    at: Literal["hook", "tool", "mcp", "session"]
     event: str = ""
     tools: tuple[str, ...] = ()
     step: str = ""
@@ -113,6 +113,12 @@ class Injection(_Strict):
     def note_hook(self) -> InsidePoint | None:
         return next((p for p in self.inside if p.at == "hook" and "note" in p.carries), None)
 
+    # Returns: The inside point a note is given by where requests do not pass the proxy: its
+    #   own session's input (a user turn), else a hook that carries notes; None for none.
+    def note_point(self) -> InsidePoint | None:
+        return next((p for p in self.inside if p.at == "session" and "note" in p.carries),
+                    None) or self.note_hook()
+
 
 NONE = Injection()
 
@@ -140,8 +146,9 @@ def problems(m) -> list[str]:
 
 
 # Returns: How a note written while ``m`` runs on ``connection`` reaches it: ("proxy", "")
-#   when its model requests pass Haskap's proxy, ("hook:<point>", "") when they do not and an
-#   inside point carries notes, ("", why) when none can (it calls no model, or a declared
+#   when its model requests pass Haskap's proxy, ("session:<point>", "") when they do not and
+#   it reads its turns from its own session's input (a user turn of its own), ("hook:<point>",
+#   "") when a hook of it carries notes, ("", why) when none can (it calls no model, or a declared
 #   exception's reason, or the gap's own words when nothing is declared).
 def running_delivery(m, connection: str) -> tuple[str, str]:
     from harness.entries import support
@@ -157,9 +164,9 @@ def running_delivery(m, connection: str) -> tuple[str, str]:
     gated = route == "native" and support.NATIVE_WAY.get(connection) == "gate"
     if not gated:
         return "proxy", ""
-    hook = of(m).note_hook()
-    if hook is not None:
-        return f"hook:{hook.id}", ""
+    point = of(m).note_point()
+    if point is not None:
+        return f"{'session' if point.at == 'session' else 'hook'}:{point.id}", ""
     x = next((x for x in of(m).exceptions if x.connection == connection), None)
     if x is not None:
         return "", " ".join(x.reason.split())
@@ -208,9 +215,12 @@ def points(m, point_id: str = "") -> list[dict]:
     for p in inj.inside:
         out.append({"id": p.id, "kind": "inside", "where": p.step or "inside",
                     "label": p.label,
-                    "how": (f"At its own {p.event or p.at} "
+                    "how": ("A note reaches it as a message of yours in its own session."
+                            if p.at == "session" else
+                            f"At its own {p.event or p.at} "
                             + (f"before {', '.join(p.tools)} " if p.tools else "")
-                            + "Haskap can give it a note.")})
+                            + ("Haskap can give it a note." if "note" in p.carries
+                               else "Haskap checks what it is about to do."))})
     return out
 
 

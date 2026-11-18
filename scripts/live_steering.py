@@ -131,14 +131,14 @@ def main(entry: str, model: str) -> int:
                               for s in r.get("steering") or [])), None)
     written_at = next((i for i, r in enumerate(entry_rows) if r["status"] == 200), None)
     via = delivered[0]["via"] if delivered else ""
-    if via == "hook":
+    if via in ("hook", "session"):
         # Its own client on its own sign-in: its requests do not pass Haskap's proxy, so its
-        # PreToolUse hook gave the note before its next command (harness.entries.injection).
+        # inside point gave the note: a user turn of its own session, or its hook
+        # (harness.entries.injection).
         checks = {
             "a note was written while it worked": bool(note),
-            "its PreToolUse hook gave it (before-command)": delivered[0]["point"]
-            == "before-command" and delivered[0]["text"] == NOTE
-            and delivered[0]["by"] == "person",
+            f"its inside point gave it ({delivered[0]['point']}, via {via})":
+            delivered[0]["text"] == NOTE and delivered[0]["by"] == "person",
             "the stream has command checks and the note": {"command", "note"} <= kinds,
             "the model acted on the note (steered.txt)": (ws / "steered.txt").is_file(),
         }

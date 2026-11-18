@@ -365,7 +365,9 @@ def collect(run_dir: Path) -> dict:
                 request_id=str(r.get("request_id") or ""),
                 text=(("Your note" if r.get("by") == "person" else "Haskap's note")
                       + (f", added to its model request {r.get('request_id')}"
-                         if r.get("via") == "proxy" else ", given before its next command")
+                         if r.get("via") == "proxy" else
+                         ", given as a message in its own session" if r.get("via") == "session"
+                         else ", given before its next command")
                       + f": “{str(r.get('text') or '')[:300]}”"), note=str(r.get("text") or ""))
         elif e == "adapter_started":
             add("audit", i, run, at=at, kind="step", state="working",

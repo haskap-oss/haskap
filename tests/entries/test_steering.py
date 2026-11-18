@@ -257,7 +257,7 @@ def test_the_pretooluse_hook_gives_the_note_as_additional_context(tmp_path):
     steering.post(tmp_path, "Run the tests before you stop", by="haskap")
     hook = harness_root() / "adapters" / "_shared" / "injail" / "pretooluse_hook.py"
     with risk_service.serve(Allow(), agent="claude-code", parent=tmp_path,
-                            notes=(box, "before-command")) as sock:
+                            notes=(box, "before-command", "hook")) as sock:
         def run(notes: bool) -> subprocess.CompletedProcess:
             env = {**{k: v for k, v in os.environ.items() if k != "HASKAP_HOOK_NOTES"},
                    "HASKAP_RISK_SOCKET": str(sock), **({"HASKAP_HOOK_NOTES": "1"} if notes
@@ -281,14 +281,67 @@ def test_the_pretooluse_hook_gives_the_note_as_additional_context(tmp_path):
     assert rec["via"] == "hook" and rec["point"] == "before-command" and rec["by"] == "haskap"
 
 
-def test_claude_code_declares_the_hook_that_carries_notes_on_its_own_sign_in():
+def test_claude_code_on_its_own_sign_in_takes_a_note_as_a_turn_of_its_session():
     from harness.entries import injection, registry
 
     m = registry.load_one("claude-code").manifest
-    assert injection.running_delivery(m, "claude_sub") == ("hook:before-command", "")
+    assert injection.running_delivery(m, "claude_sub") == ("session:user-turn", "")
     assert injection.running_delivery(m, "api_key") == ("proxy", "")
     src = (harness_root() / "adapters" / "claude_code_adapter" / "runner.py").read_text()
-    assert '"HASKAP_HOOK_NOTES"' in src
+    assert "session_notes.py" in src and '"--input-format", "stream-json"' in src
+
+
+# The program that feeds Claude Code's session on its own sign-in: the task is its first user
+# turn, a note written while it works is a user turn of its own (asked for from the run's risk
+# socket, which records it as given via its session), and once every turn has had its result
+# its input is closed, so it ends as a one-shot run does, with the program's exit status.
+FAKE_SESSION = """
+import json, sys
+seen = open(sys.argv[1], "a")
+for line in sys.stdin:
+    msg = json.loads(line)
+    text = msg["message"]["content"][0]["text"]
+    seen.write(json.dumps(text) + "\\n"); seen.flush()
+    print(json.dumps({**msg, "isReplay": True}), flush=True)
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text",
+                                                                    "text": "ok"}]}}))
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), flush=True)
+sys.exit(3)
+"""
+
+
+def test_the_session_program_gives_a_note_as_a_user_turn(tmp_path):
+    from harness.entries import risk_service
+
+    class Allow:
+        run_dir = None
+        known_hosts = ()
+
+        async def check(self, action, **kw):
+            return SimpleNamespace(allowed=True, reason="fine")
+
+    box = steering.Mailbox(tmp_path, step="change", entry_id="claude-code")
+    steering.post(tmp_path, "Also write a README", by="person")
+    (tmp_path / "fake.py").write_text(FAKE_SESSION)
+    (tmp_path / "task.md").write_text("Fix the bug.")
+    feeder = harness_root() / "adapters" / "_shared" / "injail" / "session_notes.py"
+    with risk_service.serve(Allow(), agent="claude-code", parent=tmp_path,
+                            notes=(box, "user-turn", "session")) as sock:
+        got = subprocess.run(
+            [sys.executable, "-I", str(feeder), str(tmp_path / "stream.jsonl"),
+             str(tmp_path / "task.md"), "--", sys.executable, "-I", str(tmp_path / "fake.py"),
+             str(tmp_path / "seen.txt")],
+            env={**os.environ, "HASKAP_RISK_SOCKET": str(sock)}, capture_output=True,
+            text=True, timeout=60, check=False)
+    assert got.returncode == 3, got.stderr
+    turns = [json.loads(x) for x in (tmp_path / "seen.txt").read_text().splitlines()]
+    assert turns[0] == "Fix the bug."
+    assert len(turns) == 2 and "Also write a README" in turns[1]
+    assert "given through Haskap" in turns[1]
+    rows = [json.loads(x) for x in (tmp_path / "stream.jsonl").read_text().splitlines()]
+    assert [r["type"] for r in rows].count("result") == 2
+    rec = steering.notes(tmp_path, steering.DELIVERED)[0]
+    assert rec["via"] == "session" and rec["point"] == "user-turn" and rec["by"] == "person"
 
 
 # One step held on its own: the watch a host step's entry runs under holds it (as a pause

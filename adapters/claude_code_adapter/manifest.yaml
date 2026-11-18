@@ -138,18 +138,23 @@ graph:
     - {from: subagent, to: agent, back: true, label: "The results: its next turn"}
     - {from: agent, to: end, label: When it answers with no tool call}
 # Where Haskap or the person can step in beside the points every entry has
-# (harness.entries.injection): its own PreToolUse hook, before each command, gives it a note
-# (additionalContext) on the Claude plan, where its requests go through its own sign-in, not
-# Haskap's proxy.
+# (harness.entries.injection): on the Claude plan, where its requests go through its own
+# sign-in, not Haskap's proxy, a note reaches it as a user turn of its own session (its
+# stream-json input); its PreToolUse hook checks each command before it runs.
 injection:
   inside:
+    - id: user-turn
+      at: session
+      step: agent
+      label: As your message in its session
+      carries: [note]
     - id: before-command
       at: hook
       event: PreToolUse
       tools: [Bash]
       step: shell
       label: Before each command
-      carries: [note]
+      carries: []
 # How its signals map to its graph's steps (harness.entries.signals).
 signals:
   rules:
