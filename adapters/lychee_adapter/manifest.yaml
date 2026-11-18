@@ -108,3 +108,76 @@ risk:
     - Reads the working copy read-only and writes only its report; calls no model and runs no command of its own. Offline, or, checking web links, it reaches public pages only, through Haskap's public-web way out.
 tests:
   offline: [tests/entries/test_scanner_entries.py]
+# Its own steps, from lychee (lychee-bin/src/main.rs: run; lychee-bin/src/commands/check.rs:
+# requests side by side; lychee-lib/src/client.rs: check; lychee-lib/src/checker/website.rs
+# and retry.rs: up to 3 retries on server errors, 429 and timeouts; ratelimit/config.rs: 10 at
+# once a host), as this adapter runs it (runner.py: --include-fragments, 8 requests at once,
+# no cache, JSON then SARIF; check adds --offline, so web links are left out). No model; no
+# rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: links
+          kind: tool
+          label: Finds links
+          note: In your files
+          does: Finds the links in your files, skipping hidden and git-ignored ones.
+    - id: check
+      label: Check
+      steps:
+        - id: local
+          kind: check
+          label: Local links
+          note: With their #anchors
+          does: Checks each link to a file exists, and the anchor it names.
+        - id: web
+          kind: check
+          label: Web links
+          note: 8 at a time
+          does: >-
+            Requests each web address and follows redirects; a server error, a 429 or a
+            timeout is retried up to 3 times.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Each broken link
+          does: Writes each broken link with its file, and how many worked.
+  edges:
+    - {from: links, to: [local, web]}
+    - {from: local, to: findings}
+    - {from: web, to: findings}
+  entry_points:
+    check:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: links
+              kind: tool
+              label: Finds links
+              note: In your files
+              does: Finds the links in your files, skipping hidden and git-ignored ones; web links are left out.
+        - id: check
+          label: Check
+          steps:
+            - id: local
+              kind: check
+              label: Local links
+              note: With their #anchors
+              does: Checks each link to a file exists, and the anchor it names.
+        - id: write
+          label: Write
+          steps:
+            - id: findings
+              kind: tool
+              label: Findings
+              note: Each broken link
+              does: Writes each broken link with its file, and how many worked.
+      edges:
+        - {from: links, to: local}
+        - {from: local, to: findings}

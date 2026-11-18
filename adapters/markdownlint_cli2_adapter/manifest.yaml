@@ -87,3 +87,36 @@ risk:
     - Reads a copy of the working copy's Markdown and writes only its findings; calls no model, reaches no network and runs no command of its own.
 tests:
   offline: [tests/entries/test_code_quality_entries.py]
+# Its own steps, from markdownlint-cli2 (markdownlint-cli2.mjs: main, getBaseOptions,
+# createDirInfos, lintFiles, outputResults; formatter-sarif/), as this adapter runs it
+# (runner.py: your Markdown files copied, its own settings with the default rules, inline
+# settings ignored, nothing fixed, the SARIF formatter). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: files
+          kind: tool
+          label: Finds Markdown
+          note: .md, .markdown
+          does: Finds every Markdown file in the folder.
+    - id: check
+      label: Check
+      steps:
+        - id: rules
+          kind: check
+          label: Its rules
+          note: The default set
+          does: Checks each file with markdownlint's default rules (headings, lists, spacing, links and more); nothing is fixed.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: SARIF
+          does: Writes each rule broken with its file and line.
+  edges:
+    - {from: files, to: rules}
+    - {from: rules, to: findings}

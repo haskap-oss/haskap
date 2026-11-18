@@ -108,3 +108,60 @@ risk:
     - Reads the site read-only and writes only its scores and findings; calls no model, uploads nothing (lhci upload is never run) and reaches only public pages, through Haskap's public-web way out (its own server is on the jail's loopback). The browser is the exposed part, so it runs in the jail, whose only way out is that gate.
 tests:
   offline: [tests/entries/test_appearance_entries.py]
+# Its own steps, from Lighthouse CI (packages/cli/src/collect/collect.js: runCommand,
+# startServerAndDetermineUrls, runOnUrl; collect/node-runner.js: runUntilSuccess, 3 attempts;
+# collect/fallback-server.js; packages/cli/src/assert/assert.js;
+# packages/utils/src/presets/recommended.js), as this adapter runs it (shim/haskap_lhci.py:
+# lhci collect with your addresses or your site folder served (up to 10 pages), one run a
+# page, in its pinned Chrome; lhci assert with the recommended preset; nothing uploaded).
+# One page at a time; no model.
+graph:
+  rows:
+    - id: pages
+      label: Pages
+      steps:
+        - id: urls
+          kind: tool
+          label: Your addresses
+          note: From the task
+          when: When the task names addresses.
+          when_tag: If addresses are given
+          does: Takes the addresses the task names.
+        - id: serve
+          kind: tool
+          label: Serves the folder
+          note: Up to 10 pages
+          when: When it is given your site's folder.
+          when_tag: If a folder is given
+          does: Serves your site's folder on this computer and finds its pages, two folders deep.
+    - id: run
+      label: Run
+      steps:
+        - id: lighthouse
+          kind: check
+          label: Lighthouse
+          note: One run a page
+          does: >-
+            Loads each page in headless Chrome and audits its performance, accessibility, best
+            practices and SEO; a failed run is tried again, 3 attempts in all.
+    - id: assert
+      label: Assert
+      steps:
+        - id: assertions
+          kind: check
+          label: Its assertions
+          note: Recommended preset
+          does: Compares each page's audits with the recommended preset's thresholds.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Scores and failures
+          does: Writes each page's scores and each failed assertion.
+  edges:
+    - {from: urls, to: lighthouse}
+    - {from: serve, to: lighthouse}
+    - {from: lighthouse, to: assertions}
+    - {from: assertions, to: findings}

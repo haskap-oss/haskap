@@ -137,3 +137,133 @@ usage:
      measured: "the proxy's log: one question about a one-file change, 2026-11-15"}
   - {entry_point: ask, model: chatgpt/gpt-6-luna, requests: [1, 1], runs: 1,
      measured: "the proxy's log: one question about a one-file change, 2026-11-15"}
+# Its own steps, from PR-Agent's tools (pr_agent/cli.py: run; git_providers/
+# plain_diff_provider.py; algo/pr_processing.py: get_pr_diff, pr_generate_compressed_diff,
+# get_pr_multi_diffs; algo/token_budget.py: 32,000 tokens; tools/pr_reviewer.py,
+# pr_description.py (up to 3 file chunks side by side, then its header), pr_code_suggestions.py
+# (up to 3 chunks side by side, each scored by its self-reflection, those under 1 dropped),
+# pr_questions.py), as this adapter runs it (shim/haskap_pr_agent.py: your diff, else the
+# working copy's changes, else its last commit, up to 2 MB; your task as extra instructions or
+# the question; one model, no fallback; nothing published). Each entry point is its own tool.
+graph:
+  rows:
+    - &diff
+      id: diff
+      label: The diff
+      steps:
+        - id: changes
+          kind: tool
+          label: Your changes
+          note: Up to 2 MB
+          does: Takes your diff, else the working copy's changes and new files, else its last commit.
+        - id: fit
+          kind: tool
+          label: Fits the diff
+          note: 32,000 tokens
+          does: >-
+            Adds a few lines of context around each change when it fits, else prunes the diff
+            and lists the files left out.
+    - id: review
+      label: Review
+      steps:
+        - id: reviewer
+          kind: agent
+          label: Reviewer
+          note: One request
+          does: >-
+            Reviews the change: its effort, its tests, possible bugs and security concerns,
+            each with where it is.
+  edges:
+    - {from: changes, to: fit}
+    - {from: fit, to: reviewer}
+  entry_points:
+    describe:
+      rows:
+        - *diff
+        - id: describe
+          label: Describe
+          steps:
+            - id: describer
+              kind: agent
+              label: Describer
+              note: One request
+              does: Writes the change's title, type, summary and a walkthrough of each file.
+            - id: chunks
+              kind: agent
+              label: File chunks
+              note: Up to 3 side by side
+              when: When the diff is too large for one request.
+              when_tag: If it is large
+              does: Describes each part of the files, up to 3 requests at once.
+        - id: header
+          label: Header
+          steps:
+            - id: head
+              kind: agent
+              label: Title and summary
+              note: One request
+              when: When it described the files in parts.
+              when_tag: If it is large
+              does: Writes the title, type and summary from the parts.
+      edges:
+        - {from: changes, to: fit}
+        - {from: fit, to: [describer, chunks]}
+        - {from: chunks, to: head}
+    improve:
+      rows:
+        - id: diff
+          label: The diff
+          steps:
+            - id: changes
+              kind: tool
+              label: Your changes
+              note: Up to 2 MB
+              does: Takes your diff, else the working copy's changes and new files, else its last commit.
+            - id: split
+              kind: tool
+              label: Splits the diff
+              note: Up to 3 parts
+              does: Splits the diff into at most 3 parts that each fit one request.
+        - id: suggest
+          label: Suggest
+          steps:
+            - id: suggester
+              kind: agent
+              label: Suggestions
+              note: A part each, side by side
+              does: Suggests code improvements for each part, with the code to change.
+        - id: reflect
+          label: Reflect
+          steps:
+            - id: reflection
+              kind: agent
+              label: Self-reflection
+              note: Scores 0 to 10
+              does: Scores each suggestion for how important and correct it is.
+        - id: filter
+          label: Filter
+          steps:
+            - id: keep
+              kind: check
+              label: Keeps the scored
+              note: Score 1 or more
+              does: Drops the suggestions scored below 1 and orders the rest by score.
+      edges:
+        - {from: changes, to: split}
+        - {from: split, to: suggester}
+        - {from: suggester, to: reflection}
+        - {from: reflection, to: keep}
+    ask:
+      rows:
+        - *diff
+        - id: answer
+          label: Answer
+          steps:
+            - id: answerer
+              kind: agent
+              label: Answers
+              note: One request
+              does: Answers your question about the change, from its diff.
+      edges:
+        - {from: changes, to: fit}
+        - {from: fit, to: answerer}

@@ -110,3 +110,47 @@ risk:
     - Reads the pages read-only and writes only its findings; calls no model and reaches only public pages, through Haskap's public-web way out. The browser is the exposed part, so it runs in the jail, whose only way out is that gate.
 tests:
   offline: [tests/entries/test_appearance_entries.py]
+# Its own steps, from axe-core (lib/core/public/run.js, run-rules.js; lib/core/base/audit.js:
+# run, getRulesToRun; lib/core/base/rule.js; lib/core/utils/rule-should-run.js: experimental
+# and deprecated rules off), as this adapter runs it (runner.py: the addresses the task names,
+# else the working copy's HTML files, up to 50; shim/haskap_axe.mjs: Chrome Headless Shell,
+# axe injected into each page, then SARIF). One page at a time; no model; no rounds.
+graph:
+  rows:
+    - id: pages
+      label: Pages
+      steps:
+        - id: list
+          kind: tool
+          label: Lists pages
+          note: Up to 50
+          does: Takes the addresses the task names, else the HTML files in your working copy.
+    - id: open
+      label: Open
+      steps:
+        - id: chrome
+          kind: tool
+          label: Opens the page
+          note: Headless Chrome
+          does: Loads each page in Chrome Headless Shell and adds axe to it.
+    - id: check
+      label: Check
+      steps:
+        - id: rules
+          kind: check
+          label: axe rules
+          note: WCAG and best practice
+          does: >-
+            Runs each rule that applies to the page over its elements: contrast, labels, names, structure and more.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: By impact
+          does: Writes each violation with its impact and the elements it was found on.
+  edges:
+    - {from: list, to: chrome}
+    - {from: chrome, to: rules}
+    - {from: rules, to: findings}

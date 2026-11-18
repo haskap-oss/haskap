@@ -156,3 +156,38 @@ risk:
     - Reads a copy of the working copy's prose and writes only its findings; calls no model, reaches no network and runs no command of its own.
 tests:
   offline: [tests/entries/test_code_quality_entries.py]
+# Its own steps, from Vale's linter (cmd/vale/main.go: doLint; internal/lint/lint.go: Lint,
+# lintFiles (5 files at a time), lintBlock; internal/lint/md.go; internal/check/manager.go:
+# loadStyles), as this adapter runs it (runner.py: your Markdown and text files copied, their
+# inline vale comments made inert, its own settings with the Vale style and Microsoft's or
+# the styles you name, JSON, then SARIF). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: files
+          kind: tool
+          label: Your text files
+          note: Markdown and text
+          does: Reads each Markdown and text file and splits it into blocks of prose, 5 files at a time.
+    - id: check
+      label: Check
+      steps:
+        - id: styles
+          kind: check
+          label: Its styles
+          note: Vale and Microsoft
+          does: >-
+            Applies each style's rules to the prose: wording, terms, spelling, readability.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Line by line
+          does: Writes each alert with its rule, severity, file and line.
+  edges:
+    - {from: files, to: styles}
+    - {from: styles, to: findings}
