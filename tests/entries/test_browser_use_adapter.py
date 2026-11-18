@@ -139,7 +139,7 @@ def test_its_manifest_upstream_copy_lockfile_and_support():
     assert m.sandbox.needs == ("browser",) and m.sandbox.browser == "browser/chrome-headless-shell"
     assert m.controls["risky_commands"] == "execve-audit" and m.risk.tier == "R2"
     # Every connection and compute: the browser stays on this computer with its relay, and a
-    # run on a saved machine reaches it through the tunnel home.
+    # run on a machine reaches it through the tunnel home.
     assert not any(why for row in support.adapter_matrix(m).values() for why in row.values())
     lock = (Path(e.adapter_dir) / "requirements.lock").read_text()
     for pin in ("browser-harness==0.1.13", "pydantic-ai-slim==2.66.0", "websockets==15.0.1",

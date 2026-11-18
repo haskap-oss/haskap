@@ -419,11 +419,8 @@ class UIState:
 
     # Stops the scan, the conversation cleanup and the project context index (after its
     # current pass), and releases every run this window controls (another window takes them over),
-    # stops the drafting and targeted criterion-check children, and ends the SSH hosts' shared connections
-    # (harness.runtime.exec_hosts.close_all).
+    # and stops the drafting and targeted criterion-check children.
     def stop_control(self) -> None:
-        from harness.runtime import exec_hosts
-
         self._control_stop.set()
         sweeper = getattr(self, "conversation_sweeper", None)
         if sweeper is not None:
@@ -434,7 +431,6 @@ class UIState:
         self.control.release_all()
         self.stop_drafts()
         self.stop_checks()
-        exec_hosts.close_all()
 
     # Wakes the project context index (harness.context.project_indexer) after a change it may
     # need to index: a message, an answer, a run started or ended, a project change. Nothing
@@ -2159,89 +2155,19 @@ class UIState:
         return library_view.summary(self)
 
 
-    # ---- Compute resources (harness.compute) --------------------------------
+    # ---- Machines (harness.machines; Settings, Machines) ----------------------
 
-    def compute_answer(self) -> dict:
-        from harness.compute import resources, settings
+    # Returns: What Settings, Machines shows (harness.ui.machines_routes.answer).
+    def machines(self, needs: list[str] = ()) -> dict:
+        from harness.ui import machines_routes
 
-        return {"resources": resources.list_resources(settings.defaults())}
+        return machines_routes.answer(self, needs)
 
-    def compute_action(self, resource_id: str, action: str, body: dict) -> dict:
-        from harness.compute import resources, settings
-        from harness.runtime import exec_hosts
+    # Applies a change to machine ``mid`` (harness.ui.machines_routes.action).
+    def machine_action(self, mid: str, action: str, body: dict) -> dict:
+        from harness.ui import machines_routes
 
-        try:
-            if action == "save":
-                if resource_id != "local":
-                    return {"ok": False, "error": "Only This PC has editable per-run limits."}
-                settings.save_defaults(body)
-            elif action == "check":
-                resources.check_now(resource_id, limits=settings.defaults(),
-                                    forbidden_roots=exec_hosts.agent_roots(self.config))
-            elif action == "remove":
-                if resource_id == "local":
-                    return {"ok": False, "error": "This PC is always present."}
-                exec_hosts.forget(resource_id)
-            else:
-                return {"ok": False, "error": "Choose save, check or remove."}
-        except (TypeError, ValueError, OSError, exec_hosts.HostError) as exc:
-            return {"ok": False, "error": str(exc)}
-        return {"ok": True, "resources": resources.list_resources(settings.defaults())}
-
-    # ---- Execution hosts (harness.runtime.exec_hosts) ----------------------
-
-    # Returns the execution hosts for the page: this computer (busy while a run this UI
-    # started is going), every registered SSH host with which of needs it lacks, the setup
-    # text, and which agent profiles use each capability.
-    def hosts(self, needs: list[str] = ()) -> dict:
-        from harness.runtime import exec_hosts
-
-        with self._lock:
-            busy = any(r.process.poll() is None for r in self.started.values())
-        out = [exec_hosts.local(list(needs), busy=busy)]
-        out += [exec_hosts.describe(h) for h in exec_hosts.load()]
-        for h in out[1:]:
-            h["missing"] = [n for n in needs if n not in h["capabilities"]] if h["capabilities"] else []
-        from harness import catalog as cat_mod
-
-        uses: dict[str, list[str]] = {}
-        for p in cat_mod.catalog().profiles.values():
-            for need in sorted(p.exec.host_needs):
-                uses.setdefault(need, []).append(p.name)
-        return {"hosts": out, "needs": list(needs), "setup": exec_hosts.SETUP, "uses": uses}
-
-    # Applies "add", "trust", "rescan", "test" or "remove" to an SSH execution host, each
-    # recorded by harness.runtime.exec_hosts (adding, rescanning and testing refuse a key
-    # file in the agents' roots).
-    # Returns: {"ok": True, "host"} or {"ok": False, "error"}.
-    def host_action(self, hid: str, action: str, body: dict) -> dict:
-        from harness.runtime import exec_hosts
-
-        try:
-            if action == "add":
-                port = body.get("port", 22)
-                return {"ok": True, "host": exec_hosts.add(
-                    str(body.get("label") or ""), str(body.get("host") or "").strip(),
-                    int(port) if str(port).isdigit() else -1, str(body.get("user") or "").strip(),
-                    str(body.get("key_path") or ""),
-                    forbidden_roots=exec_hosts.agent_roots(self.config))}
-            if action == "trust":
-                return {"ok": True, "host": exec_hosts.trust(hid, [str(f) for f in
-                                                                 body.get("fingerprints") or []])}
-            # The key file is checked again before each use, against the same roots.
-            if action == "rescan":
-                return {"ok": True, "host": exec_hosts.rescan(
-                    hid, forbidden_roots=exec_hosts.agent_roots(self.config))}
-            if action == "test":
-                needs = [str(n) for n in body.get("needs") or []]
-                return {"ok": True, "host": exec_hosts.test(
-                    hid, needs, forbidden_roots=exec_hosts.agent_roots(self.config))}
-            if action == "remove":
-                exec_hosts.forget(hid)
-                return {"ok": True}
-        except exec_hosts.HostError as exc:
-            return {"ok": False, "error": str(exc)}
-        return {"ok": False, "error": f"no action {action!r}"}
+        return machines_routes.action(self, mid, action, body)
 
     # ---- Providers (harness.runtime.provider_keys) ------------------------
     #
@@ -4027,9 +3953,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.subscription_attempt(
                 path[len("/api/subscriptions/openai/attempt/"):]))
 
-        if path == "/api/hosts":
+        if path == "/api/machines":
             needs = [n for n in (query.get("needs") or [""])[0].split(",") if n]
-            return self._json(200, self.state.hosts(needs))
+            return self._json(200, self.state.machines(needs))
 
         if path == "/api/planner":
             # "catalog": the connection a new conversation's Haskap runs on
@@ -4074,9 +4000,6 @@ class Handler(BaseHTTPRequestHandler):
             if not self._is_local():
                 return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
             return self._json(200, app_install.snapshot())
-
-        if path == "/api/compute":
-            return self._json(200, self.state.compute_answer())
 
         if path == "/api/access":
             return self._json(200, self.state.access(local=self._is_local(),
@@ -4442,20 +4365,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, remote_access.save_caddyfile(r.origin, getattr(self.state, "port", 8765)))
             return self._json(404, {"error": "no such action"})
 
-        if path.startswith("/api/compute/"):
-            resource_id, _, action = path[len("/api/compute/"):].partition("/")
+        if path.startswith("/api/machines/"):
+            # /api/machines/<action> (adding one) or /api/machines/<id>/<action>.
+            rest = path[len("/api/machines/"):].split("/")
+            mid, act = ("", rest[0]) if len(rest) == 1 else (rest + [""])[:2]
             if not self._is_local():
-                return self._json(403, {"error": "only a browser on the execution computer, connected directly, can "
-                                                 "change compute resources"})
-            return self._json(200, self.state.compute_action(resource_id, action, body))
-
-        if path == "/api/hosts/add" or path.startswith("/api/hosts/"):
-            rest = path[len("/api/hosts/"):].split("/")
-            hid, action = ("", "add") if rest == ["add"] else (rest + [""])[:2]
-            if action != "test" and not self._is_local():
-                return self._json(403, {"error": "only a browser on the execution computer, connected directly, can "
-                                                 "change execution hosts"})
-            return self._json(200, self.state.host_action(hid, action, body))
+                return self._json(403, {"error": "only a browser on this PC, connected directly, "
+                                                 "can change the machines"})
+            return self._json(200, self.state.machine_action(mid, act, body))
 
         if path in ("/api/providers/kimi-code/usage/refresh",
                     "/api/providers/kimi-code/signin/start", "/api/providers/kimi-code/signin/cancel",

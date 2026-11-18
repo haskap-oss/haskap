@@ -1,6 +1,6 @@
 # tests/host/test_host_entry_pause.py
 # Purpose: Checks that a running entry step of a host run is held while the run's pause is
-#   asked for (pause.json) and goes on when it is withdrawn, and that a host run's saved
+#   asked for (pause.json) and goes on when it is withdrawn, and that a host run's 
 #   machine is passed to every entry step.
 # Used by: pytest (scripts/run_tests.py collects it).
 

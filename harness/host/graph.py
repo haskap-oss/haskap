@@ -133,7 +133,7 @@ class HostRun:
     fail_to_pass: tuple[str, ...] = ()
     protected: tuple[str, ...] = ()
     reviewers: tuple[str, ...] = ()
-    # The saved machine (Hosts page) every entry step runs on, or "" for this computer.
+    # The machine (Settings, Machines) every entry step runs on, or "" for this computer.
     machine: str = ""
     # A second connection's "route/model", given to every entry step that takes two
     # (manifest models.max_connections: Ralph Orchestrator's second reviewer), or "".
@@ -590,9 +590,15 @@ def _decide_as_check(run: HostRun, node, visit: int, point, result: dict) -> Non
                for f in (decided.get("failing") or [])[:100]]))
 
 
-# Returns: The saved machine node ``node`` of ``run`` runs on: its own ("local": this
-#   computer, ""), else the run's (``HostRun.machine``).
+# Returns: The machine node ``node`` of ``run`` runs on: its step's machine modifier's, else
+#   its own ("local": this computer, ""), else the run's (``HostRun.machine``).
 def machine_of(run: HostRun, node) -> str:
+    from harness.host import modifiers as mods
+
+    # A step's "Machine for a step" modifier first (harness.host.modifiers).
+    chosen = (mods.of(run, "machine", node.id) or {}).get("machine")
+    if chosen:
+        return "" if chosen == "local" else str(chosen)
     own = getattr(node, "machine", None)
     if own is None:
         return run.machine
@@ -613,7 +619,7 @@ def _offer_skills(run: HostRun, node, visit: int, agent: str, folder: Path):
                        "run has none")
     if machine_of(run, node):
         return _failed(f"{node.id}: skills from the working copy are not yet offered on a "
-                       "saved machine")
+                       "machine")
     why = wsk.host_refusal(agent)
     if why:
         return _failed(f"{node.id}: {why}")

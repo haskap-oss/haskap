@@ -1,5 +1,7 @@
 # tests/compute/test_remote_execution.py
-# Purpose: Verifies staged pinned-SSH execution with a fake host and no credential leakage.
+# Purpose: Verifies a measurement staged on a machine (an Incus instance there) with a fake
+#   instance shell, the instance made with its limits and deleted after, and no credential
+#   leakage.
 # Used by: pytest targeted compute tests.
 
 from __future__ import annotations
@@ -12,8 +14,8 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from harness.compute import execute, remote, request_journal
-from harness.runtime import exec_hosts
+from harness.compute import Limits, execute, remote, request_journal
+from harness.machines import incus, placement, registry
 
 
 class FakeSSH:
@@ -66,10 +68,9 @@ class FakeSSH:
 
 
 def _host():
-    return {"id": "host-vm1", "label": "VM1", "host": "192.0.2.10", "port": 22,
-            "user": "runner", "key_path": "/home/private/secret-id",
-            "pinned": [{"type": "ED25519", "fingerprint": "SHA256:pinned", "line": "secret-line"}],
-            "last": {"state": "ready", "capabilities": ["python3"]}}
+    return {"id": "m-vm1", "label": "VM1", "remote": "m-vm1", "project": "haskap",
+            "port": 40001, "ssh": {"user": "runner", "host": "192.0.2.10", "port": 22},
+            "state": "ready", "facts": {"cpus": 4}}
 
 
 def test_saved_remote_execution_stages_fetches_binds_and_cleans(tmp_path):
@@ -85,38 +86,41 @@ def test_saved_remote_execution_stages_fetches_binds_and_cleans(tmp_path):
     answer = json.loads((run_dir / result["raw_ref"] / "outputs" / "answer.json").read_text())
     assert answer == {"run_id": "run-remote", "value": 42}
     assert fake.cleaned is True
-    assert all(call[0]["key_path"] == "/home/private/secret-id" for call in fake.commands)
     visible = json.dumps(result) + json.dumps(request_journal(run_dir))
-    assert "secret-id" not in visible and "secret-line" not in visible
-    assert "key_path" not in visible and "pinned" not in visible
+    assert "192.0.2.10" not in visible and "runner" not in visible
 
 
-def test_prepare_host_requires_a_pinned_key_and_rechecks_the_private_key(monkeypatch):
-    host = _host()
-    monkeypatch.setattr(exec_hosts, "get", lambda name: host)
-    monkeypatch.setattr(exec_hosts, "_key_now", lambda current, roots: (None, Path("/resolved/private-key")))
-    prepared = remote.prepare_host("host-vm1")
-    assert prepared["key_path"] == "/resolved/private-key"
-    host["pinned"] = []
-    try:
-        remote.prepare_host("host-vm1")
-    except remote.RemoteExecutionError as exc:
-        assert "pinned host key" in str(exc)
-    else:
-        raise AssertionError("an unpinned host was accepted")
+def test_a_measurement_on_a_machine_gets_an_instance_of_its_own(tmp_path, monkeypatch):
+    monkeypatch.setattr(registry, "get", lambda name: _host())
+    monkeypatch.setattr(placement, "open_api", lambda t: None)
+    asked = []
+
+    def call(args, input=None):
+        asked.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    with remote.on_machine("VM1", Limits.from_envelope(
+            {"mem_mb": 1024, "cpu_s": 60, "timeout_s": 60}), call=call) as shell:
+        assert shell.instance.ref.startswith("m-vm1:hx-")
+    create = asked[0]
+    assert create[0] == "create" and "limits.memory=1280MiB" in create
+    assert asked[-1][0] == "delete" and asked[-1][1] == shell.instance.ref
 
 
-def test_pinned_transport_delegates_to_the_exec_hosts_ssh_argv(monkeypatch):
+def test_a_measurement_shell_runs_each_command_as_the_instances_user(monkeypatch):
+    t = placement.Target(remote="m-vm1", project="haskap", machine=_host())
+    inst = placement.Instance(t, "hx-abc")
     captured = {}
-    monkeypatch.setattr(exec_hosts, "_dies_with_parent", lambda argv: argv)
-    monkeypatch.setattr(exec_hosts, "_base_env", lambda: {"PATH": "/usr/bin"})
 
     def run(argv, **kwargs):
-        captured["argv"] = argv
+        captured.update(argv=argv, env=kwargs["env"])
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
+    monkeypatch.setattr(incus, "client", lambda: Path("/tc/incus"))
     monkeypatch.setattr(remote.subprocess, "run", run)
-    remote.PinnedSSH().run(_host(), "true")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-never")
+    remote.InstanceShell(inst).run({}, "true")
     argv = captured["argv"]
-    assert argv[0] == "ssh" and "StrictHostKeyChecking=yes" in argv
-    assert "IdentitiesOnly=yes" in argv and argv[-1] == "true"
+    assert argv[:3] == ["/tc/incus", "exec", "m-vm1:hx-abc"]
+    assert argv[argv.index("--user") + 1] == "1000" and argv[-1] == "true"
+    assert "OPENAI_API_KEY" not in captured["env"] and "INCUS_CONF" in captured["env"]

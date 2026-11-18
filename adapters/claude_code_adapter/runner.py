@@ -150,7 +150,7 @@ class _Runner:
         home.mkdir(parents=True, exist_ok=True)
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
         # the scratch, never a link to an absolute path there (which what is brought back
-        # from a saved machine refuses).
+        # from a machine refuses).
         # Haskap's own Claude Code sessions have its built-in sub-agents off; an entry's are on.
         quiet = {k: v for k, v in cc.QUIET.items() if k != BUILTIN_AGENTS_OFF}
         env = {**quiet, "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",

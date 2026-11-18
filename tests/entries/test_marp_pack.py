@@ -34,7 +34,7 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     assert m.upstream.tag == "v4.5.1"
     assert m.upstream.licence == "MIT" and e.source_refusal() == ""
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
-    assert m.install.method == "npm-ci" and m.compute.remote is True
+    assert m.install.method == "npm-ci" and m.compute.machine is True
     assert set(m.pack.tools) == {"marp", "node", "chromium"}
     # Only Marp's own switch for Chrome without its own sandbox (the jail confines it).
     assert m.pack.env == {"CHROME_NO_SANDBOX": "1"}

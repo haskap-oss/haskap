@@ -32,8 +32,8 @@ def test_the_library_lists_entries_with_their_support(monkeypatch):
     monkeypatch.setattr(install, "installed", lambda e: None)
     [row] = team.entries_library()
     assert row["id"] == "echo-agent" and row["installed"] is False
-    # A local model is a connection it works on; while a cell is unsupported (here a saved
+    # A local model is a connection it works on; while a cell is unsupported (here a
     # machine, which its manifest does not declare) it is not a catalog entry.
     assert row["support"]["api_key"] == "" and row["support"]["local"] == ""
-    assert "saved machine" in support.adapter_refusal(m, "api_key", "remote")
+    assert "machine" in support.adapter_refusal(m, "api_key", "machine")
     assert row["catalog"] is False and row["repo"].startswith("https://")

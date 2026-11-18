@@ -32,7 +32,7 @@
 # plan cannot run now (plan_refusals: the checks the plan broker's supervisor makes for a
 # sandboxed run); its plan sessions then run in this process, which is the supervisor (the
 # credentials never leave it), with the switch, policy and disconnection checks every plan
-# session makes (harness.subscription.broker.Session). A saved machine a run names (--machine,
+# session makes (harness.subscription.broker.Session). A machine a run names (--machine,
 # a node's "machine", or --machine on resume, which moves the steps still to run) must be one
 # that can take entries now (machine_refusal), or nothing starts.
 
@@ -97,7 +97,7 @@ def add_parser(sub) -> None:
                         "reviewers come from two model families); its requests count on the "
                         "same budget")
     r.add_argument("--machine", default="",
-                   help="a saved machine (Hosts page) to run its entry steps on; default "
+                   help="a machine (Settings, Machines) to run its entry steps on; default "
                         "this computer")
     r.add_argument("--run-id", default="")
     r.add_argument("--runs-root", default="", help="where host runs are kept")
@@ -132,7 +132,7 @@ def add_parser(sub) -> None:
     s = a.add_parser("resume", help="resume a paused or waiting host run")
     s.add_argument("run_id")
     s.add_argument("--machine", default=None,
-                   help="the saved machine (Hosts page) its steps still to run go to, or "
+                   help="the machine (Settings, Machines) its steps still to run go to, or "
                         "'local' for this computer; default where it ran")
     s.add_argument("--decision", choices=("approve", "revise", "reject"), default=None)
     s.add_argument("--note", default="")
@@ -141,7 +141,7 @@ def add_parser(sub) -> None:
     s.add_argument("--runs-root", default="")
     li = a.add_parser("list", help="list the host runs and their states")
     li.add_argument("--runs-root", default="")
-    a.add_parser("machines", help="list the saved machines and whether entries can run there")
+    a.add_parser("machines", help="list the machines and whether entries can run there")
     p = a.add_parser("pause", help="ask a running host run to pause before its next node")
     p.add_argument("run_id")
     p.add_argument("--runs-root", default="")
@@ -301,37 +301,35 @@ def plan_refusals(wf: hw.HostWorkflow, settings: dict) -> list[str]:
     return out
 
 
-# Returns: The saved machines (Hosts page): [{"id", "label", "ready", "why"}], ready when
-#   entries can run there now (its host key pinned, and its last connection test passed with
-#   bubblewrap and python3); [] when none is saved or they cannot be read.
+# Returns: The machines (Settings, Machines): [{"id", "label", "ready", "why"}]: this PC's own
+#   Incus when it has one, then each machine added, ready when its last check found its Incus
+#   answering (harness.machines.placement.problem); [] when none can be read.
 def machines() -> list[dict]:
     try:
-        from harness.runtime import exec_hosts
+        from harness.machines import incus, placement, registry
 
-        hosts = exec_hosts.load()
+        added = registry.load()
     except Exception:  # noqa: BLE001 - unreadable settings: no machine is offered
         return []
     out = []
-    for h in hosts:
-        last = h.get("last") or {}
-        caps = set(last.get("capabilities") or ())
-        why = ("its host key is not pinned (Hosts page: Test connection)" if not h.get("pinned")
-               else "" if last.get("state") == "ready" and {"bubblewrap", "python3"} <= caps
-               else "it has not passed its connection test with bubblewrap and python3 (Hosts "
-                    "page: Test connection)")
-        out.append({"id": str(h.get("id") or ""), "label": str(h.get("label") or ""),
+    if incus.local_socket() is not None:
+        out.append({"id": registry.LOCAL_ID, "label": "This PC (Incus)", "ready": True,
+                    "why": ""})
+    for m in added:
+        why = placement.problem(str(m.get("id") or ""))
+        out.append({"id": str(m.get("id") or ""), "label": str(m.get("label") or ""),
                     "ready": not why, "why": why})
     return out
 
 
-# Returns: Why saved machine ``name`` (its id or label) cannot take a run's entries now, or "".
+# Returns: Why machine ``name`` (its id or label) cannot take a run's entries now, or "".
 def machine_refusal(name: str) -> str:
     found = [m for m in machines() if m["id"] == name] or [
         m for m in machines() if m["label"].casefold() == str(name).casefold()]
     if not found:
-        return f"no saved machine is named {name!r} (Hosts page)"
+        return f"no machine is named {name!r} (Settings, Machines)"
     if len(found) > 1:
-        return f"more than one saved machine is named {name!r}: name it by its id"
+        return f"more than one machine is named {name!r}: name it by its id"
     return f"{name}: {found[0]['why']}" if found[0]["why"] else ""
 
 
@@ -488,7 +486,7 @@ def _run(args) -> int:
         return 2
     away = machine_refusals(wf, str(getattr(args, "machine", "") or ""))
     if away:
-        print(f"not running: a saved machine it names cannot take it now: {'; '.join(away)}",
+        print(f"not running: a machine it names cannot take it now: {'; '.join(away)}",
               file=sys.stderr)
         return 2
     from harness.host import modifiers
@@ -692,7 +690,7 @@ def _resume(args) -> int:
         graph.write_json(run_dir / graph.HOST_DIR / RUN_FILE, settings)
     moving = getattr(args, "machine", None)
     if moving is not None:
-        # Where the steps still to run go: a saved machine, or this computer ("local"); kept
+        # Where the steps still to run go: a machine, or this computer ("local"); kept
         # with when it was chosen. Finished steps are never run again.
         target = "" if moving in ("", "local") else str(moving)
         if target and (why := machine_refusal(target)):
@@ -705,7 +703,7 @@ def _resume(args) -> int:
             graph.write_json(run_dir / graph.HOST_DIR / RUN_FILE, settings)
     away = machine_refusals(wf, str(settings.get("machine") or ""))
     if away:
-        print(f"not resumed: a saved machine it names cannot take it now: {'; '.join(away)}",
+        print(f"not resumed: a machine it names cannot take it now: {'; '.join(away)}",
               file=sys.stderr)
         return 2
     if plan := plan_refusals(wf, settings):

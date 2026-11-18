@@ -284,8 +284,12 @@ Next, in order:
      same single way out as the model proxy, with refusals recorded;
    * entries that call no model: no grant, no network unless they name hosts, and they work
      on every connection.
-9. **M10** Whole entries on saved machines: **built.** An entry can run on a saved SSH
-   machine (Hosts page) with the same controls.
+9. **M10** Whole entries on saved machines: **built**, then **replaced (2026-11)** by machines
+   through Incus (docs/machines.md): a step runs in an Incus instance of its own on this PC or
+   on another machine, set up by Ansible or cloud-init and reached over an SSH tunnel; the
+   saved-SSH-host layer and the Hosts page are gone, and Settings → Machines lists them. What
+   follows is the history of the saved-machine work it grew from.
+   An entry can run on a saved SSH machine (Hosts page) with the same controls.
    * **Install:** its installation, exactly as pinned here, is shipped as trees and kept
      there by digest. The machine checks each archive's sha256 and each tree's digest
      before use, and again on every run.

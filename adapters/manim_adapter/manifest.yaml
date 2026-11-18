@@ -117,7 +117,7 @@ sandbox:
       tag: v0.22.1
 compute:
   local: true
-  remote: true
+  machine: true
   # Its TeX tree is pinned for Linux x86-64, the image's platform it is tested on.
   platforms: [linux-x64]
   gpu: none
@@ -136,13 +136,13 @@ risk:
     - Its host runs `manim`, which Haskap's container engine runs on Manim's pinned image; each command is checked first, in its host and in the container.
     - Its containers have no network and see only the run's own working places.
 exceptions:
-  - {connection: api_key, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
-  - {connection: openrouter, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
-  - {connection: local, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
-  - {connection: claude_sub, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
-  - {connection: chatgpt_sub, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
-  - {connection: kimi_sub, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
-  - {connection: glm_sub, compute: [remote], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: api_key, compute: [machine], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
+  - {connection: openrouter, compute: [machine], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
+  - {connection: local, compute: [machine], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
+  - {connection: claude_sub, compute: [machine], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
+  - {connection: chatgpt_sub, compute: [machine], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
+  - {connection: kimi_sub, compute: [machine], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
+  - {connection: glm_sub, compute: [machine], reason: "Manim runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
 tests:
   offline: [tests/entries/test_manim_pack.py]
   live: [claude_sub, chatgpt_sub]

@@ -45,7 +45,7 @@ def test_its_manifest_pin_and_controls():
     assert m.network.models == "proxy-only" and m.network.hosts == ()
     for connection in ("api_key", "openrouter", "claude_sub", "chatgpt_sub"):
         assert support.refusal(m, connection) == "", connection
-    assert m.compute.remote is True
+    assert m.compute.machine is True
 
 
 def test_its_lock_leaves_out_only_what_it_says():

@@ -84,7 +84,7 @@ sandbox:
   browser: browser/chrome-headless-shell
 compute:
   local: true
-  remote: true
+  machine: true
   # Its pinned Chrome Headless Shell is a Linux x86-64 build, so it runs only there.
   platforms: [linux-x64]
   gpu: none

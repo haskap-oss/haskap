@@ -4,7 +4,7 @@
 #   skills the orchestrator wrote into the call's folder (``folder`` under the current folder)
 #   to Haskap's skill service (harness.entries.rendered_skills, at $HASKAP_SKILLS_SOCKET),
 #   which checks and records them, and prints the plugin folder to give the call by
-#   --plugin-dir. On a saved machine (the service answers with what it approved) it writes
+#   --plugin-dir. On a machine (the service answers with what it approved) it writes
 #   exactly the approved bytes into a folder of the call's own under $HASKAP_SKILLS_DIR, made
 #   read-only. Exits 64 with Haskap's reason when the skills are refused. Standard library only.
 # Used by: the wrapper (`plugin=$(/usr/bin/python3 -I skills_client.py .claude/skills)`).

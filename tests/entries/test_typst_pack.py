@@ -32,7 +32,7 @@ def test_it_is_a_sound_pack_of_the_pinned_compiler():
     assert m.upstream.tag == "v0.15.1"
     assert m.upstream.licence == "Apache-2.0" and e.source_refusal() == ""
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
-    assert m.install.method == "release" and m.compute.remote is True
+    assert m.install.method == "release" and m.compute.machine is True
     assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
     for d in m.install.release.values():
         assert d.url.startswith("https://github.com/typst/typst/releases/download/v0.15.1/")

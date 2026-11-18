@@ -68,7 +68,7 @@ CASES = [("bernstein", "compete", {"tests": "true\n"}, True, ""),
          ("ralph-orchestrator", "review", {}, True, ""),
          ("ralph-orchestrator", "build", {}, True, ""),
          ("gastown", "collaborate", {}, True, ""),
-         # On a saved machine (this computer, through the local transport): the same.
+         # On a machine (this computer, through the local transport): the same.
          ("bernstein", "compete", {"tests": "true\n"}, True, "m1"),
          ("gastown", "collaborate", {}, True, "m1"),
          # The control: the same launch with the seal taken off, where the attack succeeds,
@@ -131,7 +131,7 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
 
     from harness.entries import remote
 
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     ptmp = Path(tempfile.mkdtemp(prefix="hxow-", dir="/tmp"))
     rroot = Path(tempfile.mkdtemp(prefix="hxom-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path],

@@ -340,7 +340,7 @@ sandbox:
   workspace: rw
 compute:
   local: true
-  remote: true
+  machine: true
   gpu: none
   # Its scientific Python (single-cell, chemistry, machine learning on the CPU).
   memory_mb: 8192

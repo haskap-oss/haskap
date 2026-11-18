@@ -229,7 +229,7 @@ def test_support_matrix_names_every_missing_piece():
     assert support.refusal(m, "api_key") == ""
     # A local model is a connection Haskap has now (harness.providers.local_models).
     assert support.refusal(m, "local") == ""
-    assert "saved machine" in support.refusal(m, "api_key", "remote")
+    assert "machine" in support.refusal(m, "api_key", "machine")
     # A connection its manifest does not route is refused, named.
     closed = manifest.EntryManifest.model_validate(_m(models__connections__local="unsupported"))
     assert "does not work on a local model" in support.refusal(closed, "local")

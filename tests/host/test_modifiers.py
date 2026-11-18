@@ -165,7 +165,7 @@ def test_modifiers_are_checked_when_attached():
     for given, words in [
         ([{"kind": "teleport"}], "no modifier"),
         ([{"kind": "machine", "step": "fix", "settings": {"machine": "gpu"}}],
-         "not available yet"),
+         "no machine named"),
         ([{"kind": "model", "settings": {"model": "openai/x"}}], "one step"),
         ([{"kind": "approval_mode", "step": "fix", "settings": {"mode": "ask"}}],
          "the whole run"),

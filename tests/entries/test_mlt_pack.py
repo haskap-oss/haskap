@@ -50,7 +50,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_image():
     assert 'ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/bin/xvfb-run", "-a", ' \
            '"/usr/local/bin/melt"]' in (e.source_dir / "Dockerfile").read_text()
     assert sorted(x.connection for x in m.exceptions) == sorted(manifest.CONNECTIONS)
-    assert all(x.compute == ("remote",) for x in m.exceptions)
+    assert all(x.compute == ("machine",) for x in m.exceptions)
 
 
 def test_its_brief_says_how_to_edit_in_its_container():

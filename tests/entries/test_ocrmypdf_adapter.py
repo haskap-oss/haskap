@@ -48,7 +48,7 @@ def test_its_manifest_and_pins():
         f"{lang}.traineddata" for lang in (
             "eng", "osd", "deu", "fra", "spa", "ita", "por", "nld", "pol", "rus", "ukr", "tur",
             "jpn", "chi_sim", "chi_tra", "kor", "ara", "hin")}
-    assert support.refusal(m, "api_key") == "" and m.compute.remote is True
+    assert support.refusal(m, "api_key") == "" and m.compute.machine is True
 
 
 def test_only_an_installed_language_is_taken(tmp_path):

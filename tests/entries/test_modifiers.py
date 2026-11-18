@@ -4,8 +4,8 @@
 #   that can be attached and every connection, an entry supports it, or it does not apply to it
 #   by what its own manifest says (a model for an entry that calls none, tests for one that
 #   changes no files), or its manifest declares an exception with its reason; the list is
-#   exact, so an exception the adapter would in fact honour fails too. The registry is closed,
-#   and the machine slot is there, not yet available.
+#   exact, so an exception the adapter would in fact honour fails too. The registry is closed;
+#   a machine per step is honoured as the entry's compute support on a machine allows.
 # Used by: pytest (scripts/run_tests.py collects it). Nothing runs: manifests only.
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ LISTED = (yaml.safe_load((harness_root() / "adapters" / "index.yaml").read_text(
           or {}).get("entries") or []
 
 
-def test_the_registry_is_closed_with_a_slot_for_machines():
+def test_the_registry_is_closed_and_a_machine_per_step_is_available():
     assert set(modifiers.KINDS) == {"spread_reviewers", "model", "spending_cap", "time_limit",
                                     "checkpoint", "approval_mode", "tests_must_pass",
                                     "deliverables_to", "machine"}
     slot = modifiers.KINDS["machine"]
-    assert not slot.available and slot.slot_for and slot.scopes == ("step",)
+    assert slot.available and slot.scopes == ("step",)
     for k in modifiers.KINDS.values():
         assert set(k.scopes) <= {"run", "step"} and k.name
 
@@ -70,3 +70,16 @@ def test_an_exception_names_a_modifier_with_a_reason():
     data["modifiers"] = {"exceptions": [{"modifier": "time_limit", "reason": "no"}]}
     with pytest.raises(ValueError, match="plain words"):
         manifest.EntryManifest.model_validate(data)
+
+
+def test_a_machine_per_step_follows_the_compute_contract():
+    # Penpot's stack is given only on this computer: its compute exceptions say why, here too.
+    pp = registry.load_one("penpot").manifest
+    status, why = modifiers.support(pp, "machine", "api_key")
+    assert status == "exception" and "only on this computer" in why
+    # Claude Code on the Claude plan keeps its sign-in here; on an API key it goes anywhere.
+    cc = registry.load_one("claude-code").manifest
+    assert modifiers.support(cc, "machine", "claude_sub")[0] == "exception"
+    assert modifiers.support(cc, "machine", "api_key") == ("supported", "")
+    assert modifiers.support(registry.load_one("gitleaks").manifest, "machine") == (
+        "supported", "")

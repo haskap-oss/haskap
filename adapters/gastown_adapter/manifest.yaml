@@ -163,7 +163,7 @@ sandbox:
   signin: claude-code
 compute:
   local: true
-  remote: true
+  machine: true
   gpu: none
   # A Dolt SQL server, tmux and several Claude Code sessions at once (the Mayor, the
   # Witness, the Refinery and two polecats). The whole town runs in a scope of its own held
@@ -198,18 +198,18 @@ exceptions:
   # "!command" shell escape runs a command with no hook, no sandbox and no proxy, and cannot
   # be turned off (pinned Codex 0.160.0: tui chat_composer.rs, core tasks/user_shell.rs).
   - connection: chatgpt_sub
-    compute: [local, remote]
+    compute: [local, machine]
     reason: >-
       On the ChatGPT plan its polecats would be Codex's interactive terminal, whose built-in
       "!command" shell escape runs a command with no check, no sandbox and no proxy and
       cannot be turned off, so Haskap's controls could not cover every command.
   # Its Claude Code polecats on the Claude plan, as Claude Code's own.
   - connection: claude_sub
-    compute: [remote]
+    compute: [machine]
     reason: >-
       Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
-      rules let only that program on this computer hold it, so it never goes to a saved
-      machine. Use the Claude plan here, or another connection on a saved machine.
+      rules let only that program on this computer hold it, so it never goes to a
+      machine. Use the Claude plan here, or another connection on a machine.
 # Its own steps, from Gas Town's roles (internal/templates/roles/*.md.tmpl,
 # templates/polecat-CLAUDE.md), its Refinery's patrol (internal/formula/formulas/
 # mol-refinery-patrol.formula.toml: rebase, tests, merge, FIX_NEEDED to the polecat) and its

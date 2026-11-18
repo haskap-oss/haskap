@@ -1,0 +1,84 @@
+# Machines
+
+**Settings → Machines** lists this PC and every other computer Haskap can run a step on. A step
+placed on a machine runs in an [Incus](https://linuxcontainers.org/incus/) instance of its own
+there, with the same controls as on this PC, and its results come back here, checked, so the
+workflow carries on here.
+
+## What Haskap runs on
+
+| Project | Pin | Licence | How Haskap uses it |
+| --- | --- | --- | --- |
+| Incus client | 7.0.2 LTS, the release's static binary by size and sha256 (`config/toolchains.yaml` `incus:`) | Apache-2.0 | Run as its own program, with its own client configuration (`<settings>/incus`) |
+| Incus on a machine | the distribution's package (Debian 13 or later, Ubuntu 24.04 or later), else Zabbly's LTS 7.0 repository with its signing key pinned | Apache-2.0 | Installed by the machine's owner through the setup below |
+| ansible-core | 2.22.0, every package pinned by sha256 (`config/machines/ansible-requirements.txt`), on uv's pinned CPython 3.13.16 | GPL-3.0-or-later | Run as a separate program from its own folder; never imported |
+| cloud-init | the cloud image's own | Apache-2.0 / GPL-3.0 | Runs on the new machine; Haskap only writes the user-data |
+
+The sources are kept, unmodified, in `system_upstream/incus` and `system_upstream/ansible-core`.
+Install the two programs with `./setup.sh install incus` and `./setup.sh install ansible`.
+
+## Adding a machine
+
+Haskap never stores a private key, a cloud sign-in or a cloud API key, and never calls a cloud
+provider. It logs in with your own SSH agent, and pins the machine's host key from your own
+`~/.ssh/known_hosts` (so log in once yourself first and check the fingerprint).
+
+* **A machine you can already log in to.** Give its SSH address. Haskap runs its pinned
+  Ansible playbook (`adapters/_shared/machines/setup_incus.yml`) on it, which runs
+  `adapters/_shared/machines/prepare_incus.sh` as root with that machine's own sudo. If its sudo
+  wants a password, run `harness machines add you@host --ask-sudo-password` in a terminal:
+  Ansible asks for it there, and Haskap never sees it.
+* **A new machine you are about to create.** Haskap gives you a cloud-init snippet to paste
+  into your cloud's user-data field. On first boot it runs the same script and lets the SSH keys
+  your agent holds log in as `haskap` (no password, no sudo). Once the machine is up, log in once
+  yourself, then give its address to finish adding it.
+
+The script installs Incus, initialises it, has its API listen on `127.0.0.1:8443` only, makes a
+restricted `haskap` project (no network device, unprivileged containers only, managed disks only,
+no low-level options; proxy devices, GPUs, nesting and snapshots allowed), prepares the image
+steps start from (`haskap-base`: Debian 13 with python3, bubblewrap and xvfb, and an
+unprivileged `haskap` user), and writes a join file with two one-time codes:
+
+* Haskap's own **join code**, made when you start adding the machine. Haskap keeps only its
+  sha256; it is spent when the machine joins and expires after 7 days.
+* An **Incus trust token** for Haskap's client certificate, restricted to the `haskap` project.
+  It names the server's certificate fingerprint, so Haskap checks the Incus it reaches through
+  the tunnel is that one before it sends the token, and Incus spends it.
+
+Haskap reads the join file over SSH once, checks the join code, adds the machine's Incus as a
+remote through the tunnel with the token, removes the join file, and spends the join code.
+
+## How Haskap reaches a machine
+
+Only over SSH, so no port is opened there: a tunnel from a port on this PC's loopback to the
+machine's Incus on its own loopback. Every SSH connection uses the pinned host keys
+(`StrictHostKeyChecking`, Haskap's own known-hosts file, never updated), no configuration file,
+no agent or X forwarding, and ends when Haskap does.
+
+## A step on a machine
+
+* **Its instance:** made for the step from `haskap-base` in the `haskap` project, deleted after.
+  It has no network device at all. Its memory and process limits are the instance's
+  (`limits.memory`, `limits.processes`); a GPU is passed in only when the step asks for one and
+  the machine has one.
+* **Its sandbox:** inside the instance, the step runs as the unprivileged `haskap` user in the
+  same bubblewrap sandbox, built by the same code as here, with its pinned trees shipped and
+  checked by digest, the command check at the kernel, and a display of its own when it needs one.
+* **Its way out:** each socket it needs (Haskap's model proxy or allow-list gate, the command
+  check, a browser's relay) is an Incus proxy device in the instance whose other end is this PC's
+  own socket, through an SSH reverse tunnel. Every model request is admitted and charged here; the
+  machine holds only the run's grant.
+* **Its results:** packed in the instance with a fingerprint for the archive and each file,
+  pulled with Incus's file pull, and kept only when every fingerprint matches. Its outputs are
+  then checked here as always.
+* **Pausing:** a step that can resume keeps a snapshot of its instance when it pauses.
+
+A step is placed on a machine by the run's `--machine`, a workflow node's `machine`, or a step's
+"Machine for a step" modifier. "This PC" with Incus installed here (and you in the `incus`
+group) is a machine too.
+
+## Removing a machine
+
+Remove forgets its Incus remote, its pinned keys and its record. Its Incus still trusts Haskap's
+certificate until you remove it there (`incus config trust list`, then
+`incus config trust remove`).

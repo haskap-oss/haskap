@@ -413,7 +413,7 @@ sandbox:
   signin: claude-code
 compute:
   local: true
-  remote: true
+  machine: true
   # Its Headless CLI's esbuild and its TinyTeX are Linux x86-64 builds.
   platforms: [linux-x64]
   gpu: none
@@ -441,8 +441,8 @@ tests:
 # Claude Code agents on the Claude plan, as Claude Code's own.
 exceptions:
   - connection: claude_sub
-    compute: [remote]
+    compute: [machine]
     reason: >-
       Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
-      rules let only that program on this computer hold it, so it never goes to a saved
-      machine. Use the Claude plan here, or another connection on a saved machine.
+      rules let only that program on this computer hold it, so it never goes to a
+      machine. Use the Claude plan here, or another connection on a machine.

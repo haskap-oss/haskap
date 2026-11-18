@@ -15,7 +15,7 @@
 // /api/agents/c/<id>/start with the plan version read (a plan revised meanwhile is refused, never
 // started unseen) and one request id per card (a second press starts nothing new). The person's
 // choices (connection, a second connection for a step whose entry takes two, where it runs: this
-// computer or a saved machine, what it works on, documents, limit, workflow) are kept per
+// computer or a machine, what it works on, documents, limit, workflow) are kept per
 // conversation across the redraws of the conversation (hostPlanChoices), with the same rules as an
 // entry's start form (page/catalog.js).
 //
@@ -65,7 +65,9 @@ const PLAN_CSS = `
 .plan-card .plan-runs{display:grid;gap:6px}
 .plan-card ol.plan-wf{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
 .plan-card ol.plan-wf .dim{font-size:12.5px}
-.plan-card .plan-wf-ends{color:var(--dim);font-size:12.5px;margin-top:4px}`;
+.plan-card .plan-wf-ends{color:var(--dim);font-size:12.5px;margin-top:4px}
+.plan-card .plan-graph{height:min(520px,70vh);min-height:320px;min-width:0;display:flex;flex-direction:column;margin:6px 0}
+.plan-card details.plan-wf-words > summary{cursor:pointer;color:var(--dim);font-size:13.5px}`;
 (() => { const s = document.createElement('style'); s.id = 'plan-css'; s.textContent = PLAN_CSS; document.head.append(s); })();
 
 // ---- The Proposed plan of a conversation with Haskap: the plan flow on the LangGraph host ----
@@ -74,6 +76,9 @@ const PLAN_CSS = `
 // second, compute, works, usd, workflow, docs: [attachment records], rid (the start's request
 // id), version}.
 const hostPlanChoices = new Map();
+// The workflow graph drawn on each conversation's card (page/graph.js), by conversation: its key,
+// unmounted when the card is drawn again.
+const hostPlanGraphs = new Map();
 
 // Returns the Proposed plan card of conversation v (a view of GET /api/agents/c/<id>, with a
 // task), filled from its start form when that is read. adjust() opens the conversation's box for
@@ -173,8 +178,21 @@ async function hostPlanFill(v, node, loading, {adjust, say}){
   if (!flows.some(w => w.id === ch.workflow && w.current)) ch.workflow = ((flows.find(w => w.current) || {}).id) || 'plan';
   const shownFlow = el('div');
   const drawFlow = () => { shownFlow.textContent = ''; const w = flows.find(x => x.id === ch.workflow);
+    const was = hostPlanGraphs.get(cid);
+    if (was && window.HaskapGraph) { window.HaskapGraph.unmount(was); hostPlanGraphs.delete(cid); }
     if (!w || !w.workflow) return;
-    shownFlow.append(hostWorkflowWords(w.workflow));
+    // The workflow drawn: each catalog entry one card that opens into its own steps (^ Fold folds
+    // it again), the whole of it in view; then the same in words.
+    if (w.graph && window.HaskapGraph) {
+      const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
+      shownFlow.append(gbox);
+      const key = 'plan-graph-' + cid + '-' + w.id;
+      window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, remember: false, poll: false});
+      hostPlanGraphs.set(cid, key);
+    }
+    const words = el('details', 'plan-wf-words'); words.append(el('summary', null, 'The workflow in words'), hostWorkflowWords(w.workflow));
+    words.open = !(w.graph && window.HaskapGraph);
+    shownFlow.append(words);
     const dl = el('button', 'link small', 'Download workflow'); dl.type = 'button'; dl.dataset.part = 'plan-workflow-download';
     dl.title = 'The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.';
     dl.onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
@@ -225,15 +243,14 @@ async function hostPlanFill(v, node, loading, {adjust, say}){
     const off = [...new Map((f.connections || []).filter(c => !c.works).map(c => [c.route, c])).values()];
     if (off.length) resDd.append(el('div', 'dim', 'Not offered: ' + off.map(c => c.route_name + ' (' + sentence(c.why).replace(/\.$/, '') + ')').join('; ') + '.'));
   } else resDd.append(el('div', 'dim', 'No step calls a model, so it uses none of your connections.'));
-  // Where it runs: this computer, or a saved machine every step's entry can run on (the others say why).
+  // Where it runs: this computer, or a machine every step's entry can run on (the others say why).
   const where = el('fieldset', 'plan-choice'); where.dataset.part = 'plan-compute'; where.append(el('legend', null, 'Where it runs'));
   let whereOk = null;
   for (const c of f.compute || []) {
-    if (c.kind === 'gpu_host') continue;
     const lab = el('label'); lab.dataset.compute = c.kind; const r = el('input'); r.type = 'radio'; r.name = 'plan-compute-' + cid; r.value = c.id; r.disabled = !c.startable;
     if (c.startable && !whereOk) whereOk = r;
     r.checked = c.startable && c.id === ch.compute; r.onchange = () => { ch.compute = c.id; };
-    const w = el('span'); w.append(el('b', null, c.name), el('small', null, c.startable ? (c.note || (c.kind === 'saved_machine' ? 'Every step runs there, under the same controls.' : 'Available.')) : sentence(c.why) + (c.note ? ' ' + c.note : '')));
+    const w = el('span'); w.append(el('b', null, c.name), el('small', null, c.startable ? (c.note || (c.kind === 'machine' ? 'Every step runs there, under the same controls.' : 'Available.')) : sentence(c.why) + (c.note ? ' ' + c.note : '')));
     lab.append(r, w); where.append(lab);
   }
   if (!where.querySelector('input:checked') && whereOk) { whereOk.checked = true; ch.compute = whereOk.value; }

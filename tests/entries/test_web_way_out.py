@@ -353,10 +353,10 @@ def test_on_a_saved_machine_its_network_is_made_there_the_same_way(tmp_path, sit
     from harness.entries import remote
     from tests.entries.test_remote_entries import on_machine
 
-    # This computer as the saved machine, its folder on disk.
+    # This computer as the machine, its folder on disk.
     root = Path(tempfile.mkdtemp(prefix="hxr-", dir="/var/tmp"))
     spool = Path(tempfile.mkdtemp(prefix="hxr-spool-", dir="/var/tmp"))
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     monkeypatch.setattr(remote, "spool_dir", lambda: str(spool))
     run_dir = tmp_path / "run"
     ws = run_dir / "ws"

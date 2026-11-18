@@ -41,15 +41,14 @@ def test_merged_pages_keep_former_cards_and_save_new_controls(journey, tmp_path,
         assert checker == {"off": False, "on": True}
 
         running = page.js("""location.hash = '#settings/running';
-          await until(() => document.getElementById('ssh-connections') && document.getElementById('compute-local'), 15000);
+          await until(() => document.getElementById('machine-this-pc') && document.getElementById('machine-add'), 15000);
           return {groups: [...document.querySelectorAll('[data-part=settings-fold]')].map(x => [x.dataset.group, x.open]),
             requests: !!document.querySelector('[data-part=request-ceiling]'),
             tokens: !!document.querySelector('[data-part=token-limits]'),
-            local: !!document.getElementById('host-local')}""")
-        assert running["groups"] == [["ssh", True], ["compute", True]]
-        assert not running["requests"] and not running["tokens"] and not running["local"]
-        page.js("document.querySelector('#settings-group-compute > summary').click(); return 1")
-        assert not page.js("return !!document.getElementById('compute-local').offsetParent")
+            local: !!document.getElementById('machine-this-pc')}""")
+        # Machines is one list (this PC first), not folded groups.
+        assert running["groups"] == []
+        assert not running["requests"] and not running["tokens"] and running["local"]
 
         storage = page.js("""location.hash = '#settings/system';
           await until(() => document.getElementById('storage-settings') && document.getElementById('system-checks')

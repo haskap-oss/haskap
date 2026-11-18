@@ -220,7 +220,7 @@ sandbox:
   workspace: ro
 compute:
   local: true
-  remote: true
+  machine: true
   gpu: none
   # Its layout and table models on the CPU.
   memory_mb: 4096

@@ -170,7 +170,7 @@ def test_an_entry_graph_is_its_own_steps_inside_haskaps_ring(ui, monkeypatch):
 
 
 # Checks one entry's page: its entry points, controls in words, the steps of a run, and the
-# compute picker (This PC available, a saved machine with the support rules' reason, a GPU host
+# compute picker (This PC available, a machine with the support rules' reason, a GPU host
 # not built yet); an unknown
 # entry is 404.
 def test_an_entry_page_has_its_graph_controls_and_an_honest_compute_picker(ui):
@@ -183,9 +183,9 @@ def test_an_entry_page_has_its_graph_controls_and_an_honest_compute_picker(ui):
                                               "approval", "credit"]
     kinds = {c["kind"]: c for c in e["compute"]}
     assert kinds["this_pc"]["available"]
-    # A saved machine: whatever the support rules say (here none is saved), never "works".
-    assert not kinds["saved_machine"]["available"] and kinds["saved_machine"]["why"]
-    assert not kinds["gpu_host"]["available"] and "not built yet" in kinds["gpu_host"]["why"]
+    # A machine: whatever the support rules say (here none is saved), never "works".
+    assert not kinds["machine"]["available"] and kinds["machine"]["why"]
+    assert "gpu_host" not in kinds        # a GPU is a machine's own, not a place of its own
     assert call(ui, "GET", "/api/catalog/no-such-entry")[0] == 404
     assert call(ui, "GET", "/api/catalog/..%2Fetc")[0] == 404
 

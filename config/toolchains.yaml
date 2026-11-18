@@ -458,3 +458,52 @@ voice:
     licence: CC-BY-4.0 (LibriSpeech, Panayotov et al., openslr.org/12)
     says: "after early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels"
   checked: "2026-11-13"          # wheels against PyPI's sha256; model files against Hugging Face's LFS sha256 and a download
+# Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
+# own Incus or on another machine's, each in an Incus instance of its own with the same controls
+# as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in
+# system_upstream/incus) is driven by its own client, pinned here: the release's static
+# bin.linux.incus.<arch> by size and sha256 (both equal to the release's checksums.txt and to
+# GitHub's asset digest), installed by `./setup.sh install incus` into its own folder with its
+# own client configuration (INCUS_CONF there: Haskap's client certificate and its remotes, apart
+# from any incus the person uses). 7.0 is the LTS series. Haskap reaches a machine's Incus only
+# through an SSH tunnel to its loopback address (core.https_address 127.0.0.1:8443), so no port
+# is opened there; its client certificate is trusted there only for the "haskap" project.
+incus:
+  version: "7.0.2"               # LTS, released 2026-10-16
+  url: https://github.com/lxc/incus/releases/download/v7.0.2/bin.linux.incus.x86_64
+  sha256: b007fbfc29695e03bc3e66bbfb5fa3132bb791daa765e2385ac8f7cd1b9eb1d8
+  size: 26046624
+  binary: incus
+  licence: Apache-2.0
+  checked: "2026-11-18"          # against the release's checksums.txt and GitHub's asset digest
+  aarch64:
+    url: https://github.com/lxc/incus/releases/download/v7.0.2/bin.linux.incus.aarch64
+    sha256: f55e9a0947a6d54c2d99f7fb536f318d5fb57c90c0596cd5a995f132152a39ec
+    size: 24051872
+    checked: "2026-11-18"        # against the release's checksums.txt and GitHub's asset digest
+  # What a machine is set up with (adapters/_shared/machines/prepare_incus.sh, run by the
+  # Ansible playbook or by cloud-init): Incus from the distribution's own packages where it has
+  # them (Debian 13 or later, Ubuntu 24.04 or later: Incus's documented way), else from Zabbly's
+  # LTS 7.0 repository, Incus's documented source for older releases, its signing key checked
+  # against this fingerprint before apt trusts it.
+  zabbly:
+    repository: https://pkgs.zabbly.com/incus/lts-7.0
+    key: https://pkgs.zabbly.com/key.asc
+    key_fingerprint: "4EFC590696CB15B87C73A3AD82CC8797C838DCFD"
+    checked: "2026-11-18"        # the key served at key: and the fingerprint Zabbly's README gives
+  # The image each step's instance starts from: Debian 13 from the Linux Containers image
+  # server, prepared once on each machine (python3, bubblewrap, xvfb and a "haskap" user, no
+  # network afterwards) and published there as haskap-base.
+  image: images:debian/13
+# Ansible sets up an existing machine (harness/machines/setup.py): ansible-core 2.22.0
+# (GPL-3.0-or-later; source in system_upstream/ansible-core), run as a separate program from its
+# own folder, installed by `./setup.sh install ansible` with uv from
+# config/machines/ansible-requirements.txt (every package pinned by PyPI's sha256, wheels only)
+# on the CPython named here, which uv downloads and checks against the digests built into it
+# (ansible-core 2.22 needs Python 3.13).
+ansible:
+  version: "2.22.0"
+  python: "3.13.16"
+  requirements: config/machines/ansible-requirements.txt
+  licence: GPL-3.0-or-later
+  checked: "2026-11-18"          # wheels against PyPI's sha256

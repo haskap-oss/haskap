@@ -105,9 +105,9 @@ sandbox:
   workspace: rw
 compute:
   local: true
-  # On a saved machine it runs on its host agent there, with the same controls
+  # On a machine it runs on its host agent there, with the same controls
   # (harness.entries.remote); its display, when it needs one, is an Xvfb of its own there.
-  remote: true
+  machine: true
   gpu: none
   memory_mb: 2048
 # Delivered by its host's adapter, exactly as the host delivers them.

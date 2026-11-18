@@ -1,10 +1,11 @@
 # tests/entries/test_contract.py
 # Purpose: The owner's rule, held for every entry adapters/index.yaml lists: an entry works
-#   with every connection Haskap offers and on every compute option, or it is not supported.
+#   with every connection Haskap offers and on every compute option (this PC, and a machine: an
+#   Incus instance there, harness.machines.placement), or it is not supported.
 #   Every (connection, compute) cell of its support matrix is supported by its adapter, but a
 #   cell its manifest lists under ``exceptions:`` with a plain reason (shown on its page);
 #   the list is exact, so an exception the adapter would in fact support fails too. What
-#   this computer lacks now (no saved machine set up here, no Xvfb, another platform) is not
+#   this computer lacks now (no machine added or no Incus here, no Xvfb, another platform) is not
 #   a gap of the adapter and never counts: support.adapter_refusal leaves it out, and the
 #   matrix still names it (support.here_refusal). Also: every entry declares every control,
 #   each by a mechanism Haskap has, and every refusal it declares is shown on its page.
@@ -80,28 +81,29 @@ def test_the_known_exceptions_are_the_deliberate_ones():
     # run on their pinned images) and Penpot's server stack are given only on this computer.
     listed = {(i, x.connection, k) for i in LISTED for x in _manifest(i).exceptions
               for k in x.compute}
-    signin = {(i, "claude_sub", "remote")
+    signin = {(i, "claude_sub", "machine")
               for i in ("claude-code", "bernstein", "ralph-orchestrator", "gastown")}
-    engine = {(i, c, "remote") for i in ("zaproxy", "strix", "manim", "mlt", "penpot")
+    engine = {(i, c, "machine") for i in ("zaproxy", "strix", "manim", "mlt", "penpot")
               for c in manifest.CONNECTIONS}
     assert listed == signin | {("gastown", "chatgpt_sub", "local"),
-                               ("gastown", "chatgpt_sub", "remote")} | engine
+                               ("gastown", "chatgpt_sub", "machine")} | engine
 
 
 def test_what_this_computer_lacks_is_not_a_gap(monkeypatch):
-    # No saved machine set up here: the matrix says so, but the adapter supports the cell.
-    from harness.entries import remote
-    from harness.runtime import exec_hosts
+    # No machine set up here: the matrix says so, but the adapter supports the cell.
+    from harness.machines import incus, placement
+    from harness.machines import registry as machines
 
-    monkeypatch.setattr(exec_hosts, "load", list)
+    monkeypatch.setattr(incus, "local_socket", lambda: None)
+    monkeypatch.setattr(machines, "load", list)
     m = _manifest("gitleaks")
-    assert "none is saved" in support.refusal(m, "api_key", "remote")
-    assert support.adapter_refusal(m, "api_key", "remote") == ""
-    # Saved machines that cannot be read are this computer's state too.
-    monkeypatch.setattr(remote, "machine_problem",
-                        lambda: "needs a saved machine, and the saved machines cannot be read")
-    assert "cannot be read" in support.here_refusal(m, "api_key", "remote")
-    assert support.adapter_refusal(m, "api_key", "remote") == ""
+    assert "none is added" in support.refusal(m, "api_key", "machine")
+    assert support.adapter_refusal(m, "api_key", "machine") == ""
+    # Machines that cannot be read are this computer's state too.
+    monkeypatch.setattr(placement, "any_ready",
+                        lambda: "needs a machine, and the machines cannot be read")
+    assert "cannot be read" in support.here_refusal(m, "api_key", "machine")
+    assert support.adapter_refusal(m, "api_key", "machine") == ""
 
 
 def test_another_platform_is_this_computers_lack_and_said_on_the_page(monkeypatch):
@@ -121,7 +123,7 @@ def test_a_declared_one_connection_entry_point_is_refused_a_second():
     assert support.second_refusal(m, "review", "local") == ""
     assert "takes one connection" in support.second_refusal(m, "build", "local")
     # Its two agents each need a jail of their own, given only on this computer so far.
-    assert "on a saved machine" in support.second_refusal(m, "review", "remote")
+    assert "on a machine" in support.second_refusal(m, "review", "machine")
     assert "takes one connection" in support.second_refusal(_manifest("codex"))
 
 
@@ -131,7 +133,7 @@ def test_an_exception_must_name_a_cell_once_with_a_reason():
                 [{"connection": "api_key", "compute": ["local"], "reason": "no"}],
                 [{"connection": "api_key", "compute": [], "reason": "a plain reason here"}],
                 [{"connection": "api_key", "compute": ["local"], "reason": "a plain reason here"},
-                 {"connection": "api_key", "compute": ["local", "remote"],
+                 {"connection": "api_key", "compute": ["local", "machine"],
                   "reason": "another plain reason here"}]):
         with pytest.raises(ValueError):
             manifest.EntryManifest.model_validate({**base, "exceptions": bad})
@@ -140,9 +142,9 @@ def test_an_exception_must_name_a_cell_once_with_a_reason():
 def test_skills_from_the_working_copy_on_a_saved_machine_are_a_declared_refusal():
     m = _manifest("codex")
     assert support.workspace_skills_refusal(m, "local") == ""
-    why = support.workspace_skills_refusal(m, "remote")
+    why = support.workspace_skills_refusal(m, "machine")
     assert "only on this computer" in why
-    assert {"what": "Skills from the working copy on a saved machine",
+    assert {"what": "Skills from the working copy on a machine",
             "why": why[:1].upper() + why[1:]} in support.declared(m)
     # Only a host agent is offered them, so no other entry declares it.
     assert "not a host agent" in support.workspace_skills_refusal(_manifest("gitleaks"))

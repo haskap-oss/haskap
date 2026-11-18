@@ -284,8 +284,8 @@ def test_where_godogen_works_is_where_claude_code_and_a_display_do():
         if support.refusal(m, c):
             continue
         assert not support.refusal(host, c), c
-    # Not on a saved machine (its manifest says local only).
-    assert support.refusal(m, "api_key", "remote")
+    # Not on a machine (its manifest says local only).
+    assert support.refusal(m, "api_key", "machine")
 
 
 def _jail_ready() -> bool:

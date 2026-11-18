@@ -75,7 +75,7 @@ sandbox:
   signin: claude-code
 compute:
   local: true
-  remote: true
+  machine: true
   gpu: none
   memory_mb: 4096
 controls:
@@ -106,11 +106,11 @@ usage:
 # Claude Code agents on the Claude plan, as Claude Code's own.
 exceptions:
   - connection: claude_sub
-    compute: [remote]
+    compute: [machine]
     reason: >-
       Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
-      rules let only that program on this computer hold it, so it never goes to a saved
-      machine. Use the Claude plan here, or another connection on a saved machine.
+      rules let only that program on this computer hold it, so it never goes to a
+      machine. Use the Claude plan here, or another connection on a machine.
 # Its own steps, from Bernstein's best-of-N runner (src/bernstein/core/orchestration/
 # best_of_n.py: BestOfNRunner.run, judge_candidates, score_candidate, select_best; its
 # default weights and review rubric), its task server (`bernstein serve`), its agent prompt

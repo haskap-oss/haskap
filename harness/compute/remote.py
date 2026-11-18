@@ -1,9 +1,13 @@
 # harness/compute/remote.py
-# Purpose: Executes measurements through pinned SSH with staged inputs and fetched outputs.
-# Used by: harness.compute.execution and SSH stand-ins in tests.
+# Purpose: Executes a declared measurement on a machine (harness.machines): in an Incus
+#   instance of its own there (no network, its memory limit the instance's), its inputs staged
+#   in, its command run with the same limits as on this PC, its outputs fetched, and the
+#   instance deleted after.
+# Used by: harness.compute.execution and stand-in transports in tests.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import shlex
 import subprocess
@@ -11,9 +15,6 @@ import tarfile
 import time
 from pathlib import Path
 from typing import Any
-
-from harness.runtime import exec_hosts
-from harness.runtime.run_env import subprocess_env
 
 from .local import check_tree
 from .models import Limits, Measurement
@@ -23,34 +24,56 @@ class RemoteExecutionError(RuntimeError):
     pass
 
 
-class PinnedSSH:
+# One measurement's instance: each command an ``incus exec`` there (harness.machines.placement).
+class InstanceShell:
+
+    def __init__(self, instance) -> None:
+        self.instance = instance
+
     def run(self, host: dict, command: str, *, input_bytes: bytes | None = None,
             timeout: float | None = None) -> subprocess.CompletedProcess:
-        argv = exec_hosts._dies_with_parent(exec_hosts._ssh_argv(host, command))
+        from harness.machines import incus
+
         try:
-            return subprocess.run(argv, input=input_bytes, capture_output=True, timeout=timeout,
-                                  env=subprocess_env(base=exec_hosts._base_env()), check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            raise RemoteExecutionError("The pinned SSH connection could not complete.") from None
+            return subprocess.run(incus.argv(*self.instance.exec_args(command)),
+                                  input=input_bytes, capture_output=True, timeout=timeout,
+                                  env=incus.subprocess_env(), check=False)
+        except (OSError, subprocess.TimeoutExpired, incus.IncusError):
+            raise RemoteExecutionError("The machine's instance could not complete.") from None
 
 
-def prepare_host(name: str, *, forbidden_roots=()) -> dict:
+# Makes the instance a measurement on machine ``name`` runs in, held to ``limits``, and deletes
+# it after.
+# Yields: Its InstanceShell.
+# Errors: RemoteExecutionError when the machine or its Incus cannot be used.
+@contextlib.contextmanager
+def on_machine(name: str, limits: Limits, *, call=None):
+    from harness.machines import incus, placement, registry
+
+    call = call or placement._call
     try:
-        host = exec_hosts.get(name)
-    except exec_hosts.HostError:
-        matches = [item for item in exec_hosts.load() if str(item.get("label", "")).casefold() == name.casefold()]
-        if len(matches) != 1:
-            raise RemoteExecutionError("The saved SSH machine is not available.") from None
-        host = matches[0]
-    if not host.get("pinned"):
-        raise RemoteExecutionError("The saved SSH machine has no pinned host key.")
+        t = placement.target(name)
+        api = placement.open_api(t)
+    except registry.MachineError as exc:
+        raise RemoteExecutionError(str(exc)) from None
+    inst = placement.Instance(t)
+    made = False
     try:
-        why, key = exec_hosts._key_now(host, list(forbidden_roots))
-    except exec_hosts.HostError:
-        raise RemoteExecutionError("The saved SSH machine's key cannot be checked.") from None
-    if why or key is None:
-        raise RemoteExecutionError("The saved SSH machine's key cannot be used.")
-    return {**host, "key_path": str(key)}
+        try:
+            for c in inst.create_calls(memory_mb=int(limits.mem_mb)):
+                call(c)
+                made = True
+            placement._wait_ready(inst, call)
+        except (incus.IncusError, Exception) as exc:  # noqa: BLE001 - refused, nothing ran
+            raise RemoteExecutionError(f"The machine's Incus could not start an instance: "
+                                       f"{exc}") from None
+        yield InstanceShell(inst)
+    finally:
+        if made:
+            with contextlib.suppress(incus.IncusError):
+                call(inst.delete_call())
+        if api is not None:
+            api.close()
 
 
 def _archive(measurement: Measurement) -> bytes:
@@ -74,9 +97,10 @@ def _call(transport, host: dict, command: str, *, input_bytes: bytes | None = No
     except RemoteExecutionError:
         raise
     except Exception:  # noqa: BLE001 - connection details never enter visible payloads
-        raise RemoteExecutionError("The SSH stand-in could not complete the operation.") from None
+        raise RemoteExecutionError("The machine could not complete the operation.") from None
     if result.returncode != 0:
-        raise RemoteExecutionError("The pinned SSH operation failed; no connection detail was recorded.")
+        raise RemoteExecutionError("The operation on the machine failed; no connection detail "
+                                   "was recorded.")
     return result
 
 
@@ -115,11 +139,9 @@ def run(measurement: Measurement, limits: Limits, *, host: dict, transport,
         try:
             completed = transport.run(host, command, timeout=limits.timeout_s + 30)
         except Exception:  # noqa: BLE001 - connection details never enter visible payloads
-            raise RemoteExecutionError("The remote measurement did not complete over SSH.") from None
+            raise RemoteExecutionError("The measurement on the machine did not complete.") from None
         stdout = (completed.stdout or b"").decode("utf-8", "replace")
         stderr = (completed.stderr or b"").decode("utf-8", "replace")
-        if completed.returncode == 255:
-            raise RemoteExecutionError("The remote measurement's SSH connection failed.")
         outputs = ""
         if measurement.outputs:
             paths = " ".join(shlex.quote(path) for path in measurement.outputs)

@@ -56,7 +56,7 @@ def routes() -> list[str]:
                         ends += [a for a in args if a.startswith("/")]
             out |= {s + "x" + e for s in starts for e in ends}
     # Routes parsed further after their prefix: an id and an action.
-    for prefix in ("/api/run/x", "/api/session/x", "/api/providers/x", "/api/hosts/x",
+    for prefix in ("/api/run/x", "/api/session/x", "/api/providers/x", "/api/machines/x",
                    "/api/subscriptions/x", "/api/agent-profiles/x"):
         out |= {prefix + s for s in ("/report", "/artifact", "/patch", "/stop", "/key",
                                      "/test", "/events", "/stream", "/download")}

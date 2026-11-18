@@ -369,7 +369,7 @@ async function renderCatalogEntry(id, mine){
   ctl.append(cl); page.append(ctl);
 }
 
-// The compute picker: This PC, each saved machine and a GPU host; only the ones a run can start on
+// The compute picker: This PC, each machine and a GPU host; only the ones a run can start on
 // now can be chosen (form: the start form's offer, which says why the others cannot), the others
 // say why. The start form below reads the choice.
 function catalogComputePicker(e, form){

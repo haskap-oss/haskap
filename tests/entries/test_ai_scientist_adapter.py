@@ -3,7 +3,7 @@
 #   pins and its locked npm tarballs, TinyTeX, its Python lockfile), its settings and
 #   refusals; Haskap's check of the skills it renders for its agents (harness.entries
 #   .rendered_skills: what stops a call, what is recorded, read-only copies on this computer
-#   and on a saved machine); and, in its own jail through the real broker:
+#   and on a machine); and, in its own jail through the real broker:
 #   * the control chain its agents run through, with a stand-in for Claude Code's binary: its
 #     pinned Headless started by Haskap's `npx` stand-in (any other npx refused), Headless's
 #     `--dangerously-skip-permissions` dropped by Haskap's wrapper, the call's rendered skills
@@ -60,7 +60,7 @@ def test_its_manifest_pins_and_support():
     # Every cell but its one deliberate exception (Claude Code's own sign-in stays here).
     gaps = {(c, k) for c, row in support.adapter_matrix(m).items() for k, why in row.items()
             if why}
-    assert gaps == {("claude_sub", "remote")}
+    assert gaps == {("claude_sub", "machine")}
 
 
 def test_its_settings_and_npx_stand_in(tmp_path):
@@ -124,7 +124,7 @@ def test_the_service_records_and_offers_a_read_only_copy(tmp_path):
     # A folder outside what the entry may write is refused, and recorded.
     refused = svc.decide(json.dumps({"cwd": "/etc", "folder": "."}).encode())
     assert "not one the entry may write" in refused["refused"]
-    # On a saved machine: Haskap checks and records what the client sends, and approves
+    # On a machine: Haskap checks and records what the client sends, and approves
     # exactly those bytes for the client to write.
     remote = rendered_skills.SkillService(tmp_path / "r.sock", roots=(), offered=None,
                                           record=record)

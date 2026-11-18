@@ -51,7 +51,8 @@ DEFAULT_PORT = 8765
 PORT_RANGE = range(8765, 8800)
 START_SECONDS = 60
 TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "pnpm")
-INSTALLABLE = (*TOOLCHAINS, "chrome", "cad", "documents", "writing", "git", "voice", "ffmpeg")
+INSTALLABLE = (*TOOLCHAINS, "chrome", "cad", "documents", "writing", "git", "voice", "ffmpeg",
+               "incus", "ansible")
 
 
 # One setup component's status as setup, the CLI and the page show it.

@@ -1,0 +1,42 @@
+# adapters/_shared/machines/setup_incus.yml
+# Purpose: The Ansible playbook that sets an existing machine up for Haskap: it runs
+#   prepare_incus.sh (beside it) on the machine as root, which installs and initialises Incus,
+#   makes the restricted "haskap" project and the image steps start from, and writes the
+#   one-time join file Haskap then reads over SSH. Nothing else is changed there.
+# Used by: harness/machines/setup.py, which runs the pinned ansible-playbook with this file,
+#   a one-host inventory, Haskap's SSH options (its pinned host keys, the person's own SSH
+#   agent) and these variables in a file (-e @vars.json):
+#   haskap_script (this folder's prepare_incus.sh), haskap_join_id, haskap_join_code, haskap_owner (the SSH user), haskap_zabbly_repository,
+#   haskap_zabbly_key, haskap_zabbly_fingerprint, haskap_image.
+# The script module needs no Python on the machine; gathering facts is off for the same reason.
+# Becoming root is the machine's own sudo for that user (with its password when it asks:
+# `harness machines add --ask-sudo-password` in a terminal).
+
+- name: Set up Incus for Haskap
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # First, with nothing secret in it, so a failure to log in or to become root says why
+    # (the next task's output is hidden: it holds the join code).
+    - name: Log in and become root
+      ansible.builtin.raw: "true"
+      changed_when: false
+
+    - name: Install and prepare Incus, and write the join file
+      ansible.builtin.script:
+        cmd: >-
+          {{ haskap_script | quote }}
+          {{ haskap_join_id | quote }}
+          {{ haskap_join_code | quote }}
+          {{ haskap_owner | quote }}
+          {{ haskap_zabbly_repository | quote }}
+          {{ haskap_zabbly_key | quote }}
+          {{ haskap_zabbly_fingerprint | quote }}
+          {{ haskap_image | quote }}
+      no_log: true
+      register: haskap_prepared
+
+    - name: Say where the join file is
+      ansible.builtin.debug:
+        msg: "{{ haskap_prepared.stdout_lines | last }}"

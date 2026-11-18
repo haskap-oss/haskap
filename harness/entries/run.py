@@ -119,7 +119,7 @@ class Controls:
 #   broker_path is the broker's socket as the run sees it; tmp is the run's private /tmp
 #   as it sees it (where the relay and risk sockets are made); call_id is the call admitted
 #   on the run's budget ledger that its model requests are reserved and charged against;
-#   machine names a saved machine (Hosts page) to run it on ("" for this computer: the
+#   machine names a machine (Settings, Machines) to run it on ("" for this computer: the
 #   broker runs it there through harness.entries.remote, its way out and risk check
 #   tunnelled back here); runner is the Runner to use instead of the adapter's own
 #   (load_runner); second is a second connection's (provider route, model), for an entry
@@ -158,19 +158,19 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     if entry is None:
         raise EntryRefused(f"no catalog entry {entry_id!r}")
     m = entry.manifest
-    why = support.refusal(m, connection, "remote" if machine else "local")
+    why = support.refusal(m, connection, "machine" if machine else "local")
     if why:
         raise EntryRefused(why)
     point = next((p for p in m.entry_points if p.id == entry_point_id), None)
     if point is None:
         raise EntryRefused(f"{m.name} has no entry point {entry_point_id!r}")
     second_connection = _second_refusal(m, provider, connection, second,
-                                        "remote" if machine else "local", entry_point_id)
+                                        "machine" if machine else "local", entry_point_id)
     pack, skills, workdir = None, (), None
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
-        why = support.workspace_skills_refusal(m, "remote" if machine else "local")
+        why = support.workspace_skills_refusal(m, "machine" if machine else "local")
         if why:
             raise EntryRefused(why)
         skills = tuple((str(n), Path(p)) for n, p in workspace_skills)
@@ -181,7 +181,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
         try:
             pack, entry = entry, packs.choose_host(entry, connection, model, base,
-                                                   "remote" if machine else "local")
+                                                   "machine" if machine else "local")
             skills = packs.skills(pack)
             # A pack that gives its host an engine's programs: installed as pinned (the
             # broker binds them), and its brief before the task.
@@ -336,7 +336,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 risk_service.serve(checker, agent=entry.id, goal=goal, parent=tmp,
                                    notes=hook_notes))
             # The skills an orchestrator renders for its agents, checked and recorded by Haskap
-            # before each call (harness.entries.rendered_skills); on a saved machine the jail's
+            # before each call (harness.entries.rendered_skills); on a machine the jail's
             # client writes the checked bytes itself, into a folder of the calls' own.
             skills_svc = None
             if plan.offered_skills is not None:
@@ -389,7 +389,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # The kernel-level exec check's record (harness.runtime.execve_guard), in
                 # the run's folder when its checker has one.
                 "exec_record": exec_record,
-                # A saved machine to run it on ("" for this computer).
+                # A machine to run it on ("" for this computer).
                 "machine": machine,
                 # Its browser's record, downloads folder, upload folders and pages left, for
                 # an entry whose browser runs in a jail of its own (the broker starts it).

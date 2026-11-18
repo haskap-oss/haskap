@@ -243,7 +243,7 @@ class _Runner:
         write_notes(ctx, home)
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
         # the scratch, never a link to an absolute path there (which what is brought back
-        # from a saved machine refuses).
+        # from a machine refuses).
         env = {"HOME": str(ctx.scratch), "CODEX_HOME": str(home), "TMPDIR": str(ctx.scratch),
                "PULSE_RUNTIME_PATH": str(ctx.scratch / "pulse"),
                "LANG": "C.UTF-8", "NO_COLOR": "1", "OPENAI_API_KEY": ctx.proxy_token,

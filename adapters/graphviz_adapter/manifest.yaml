@@ -99,7 +99,7 @@ sandbox:
   workspace: ro
 compute:
   local: true
-  remote: true
+  machine: true
   gpu: none
   # Each dot it runs is also held to this much memory (its address space) by the adapter.
   memory_mb: 1024

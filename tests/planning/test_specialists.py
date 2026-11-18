@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Skips the test when this computer lacks bubblewrap, Chrome or Playwright, or fails it when
 # HASKAP_BROWSER_TESTS is "required".
 def _need_browser():
-    from harness.runtime import exec_hosts
+    from harness.machines import capabilities as exec_hosts
 
     missing = {"bubblewrap", "chrome", "playwright"} - exec_hosts.local_capabilities()
     if missing:

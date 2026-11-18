@@ -31,7 +31,7 @@
 # POST /api/entry-runs/<id>/pause         pause before its next step
 # POST /api/entry-runs/<id>/resume {max_usd, compute}           resume a paused or stopped run,
 #                                           its steps still to run on this computer or on a
-#                                           saved machine every one of them can run on
+#                                           machine every one of them can run on
 #                                           (`harness host resume --machine`)
 # POST /api/entry-runs/<id>/stop          end the process running it
 # GET  /api/entry-runs/<id>/publish       where publishing its approved change to GitHub
@@ -261,10 +261,10 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
     compute = []
     for c in entries_routes.compute_of(m):
         why = c.get("why") or ""
-        # This computer, or a saved machine the support rules allow (the host run carries
+        # This computer, or a machine the support rules allow (the host run carries
         # it to every entry step: `harness host run --machine`).
         compute.append({"id": c["id"], "kind": c["kind"], "name": c["name"],
-                        "startable": c["kind"] in ("this_pc", "saved_machine")
+                        "startable": c["kind"] in ("this_pc", "machine")
                         and bool(c.get("available")),
                         "why": why, "note": c.get("note", "")})
     blockers = []
@@ -552,7 +552,7 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
     goal = (task.splitlines()[0][:200] if task else m.outcome)
     return launch(state, run_id, record, model=model or NO_MODEL, usd=usd, goal=goal, repo=repo,
-                  second=second, machine=compute if where["kind"] == "saved_machine" else "",
+                  second=second, machine=compute if where["kind"] == "machine" else "",
                   search=record["search"])
 
 
@@ -570,7 +570,7 @@ def new_run_id() -> str:
 # Starts `harness host run` for run_id on the workflow already written in this window's folder
 # for it (workflow.json), as a start from an entry's page or from a plan (harness.ui.plan_runs)
 # does: on model (the run's "route/model"), with the spending limit usd, the goal, the
-# repository repo ("" for none), a second connection and a saved machine when given, and web
+# repository repo ("" for none), a second connection and a machine when given, and web
 # search through Haskap unless search is False; record is what started.json keeps (with its
 # "request_id": the same request again starts nothing new).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
@@ -909,7 +909,7 @@ def _entry_node(wf) -> dict:
 #   printed, when it did not start or was interrupted), "can": {"decide", "pause", "resume",
 #   "stop"}, "busy" (a process this window started for it still runs), "refused" (why the
 #   last action started here was refused, or ""), "steps" (its catalog steps: _steps_of),
-#   "plan" (the plan it was started from: _plan_of, or null), "where" (the saved machine its
+#   "plan" (the plan it was started from: _plan_of, or null), "where" (the machine its
 #   entry steps run on, {"id", "name"}, or null for this computer), "compute" (where a resume
 #   may run its steps still to run: harness.ui.plan_runs.compute_of_plan, when it can resume),
 #   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
@@ -1013,7 +1013,7 @@ def _publish_view(state, folder: Path) -> dict | None:
                 "can": dict.fromkeys(publish.ACTIONS, False)}
 
 
-# Returns: The name a saved machine id is shown by (its label on the Hosts page), else the id.
+# Returns: The name a machine id is shown by (its label on Settings, Machines), else the id.
 def _machine_name(machine: str) -> str:
     from harness.host import cli
 
@@ -1022,7 +1022,7 @@ def _machine_name(machine: str) -> str:
 
 
 # Returns: Where a resumed run's steps still to run may go: compute_of_plan of its steps'
-#   entries (this computer, or a saved machine every one can run on); [] when they cannot be
+#   entries (this computer, or a machine every one can run on); [] when they cannot be
 #   read.
 def resume_compute(steps: list[dict]) -> list[dict]:
     from harness.ui import entries_routes, plan_runs
@@ -1031,7 +1031,7 @@ def resume_compute(steps: list[dict]) -> list[dict]:
     ms = [good[s["entry"]].manifest for s in steps if s.get("entry") in good]
     if not ms:
         return []
-    return [c for c in plan_runs.compute_of_plan(ms) if c["kind"] != "gpu_host"]
+    return plan_runs.compute_of_plan(ms)
 
 
 # Returns: The catalog steps of a host workflow's data, in its order: [{"id", "label", "entry",
@@ -1186,7 +1186,7 @@ def resume(state, run_id: str, body: dict) -> tuple[int, dict]:
         where = next((c for c in v.get("compute") or [] if c["id"] == chosen), None)
         if where is None or not where["startable"]:
             return 400, {"error": (where or {}).get("why") or "Choose where it runs."}
-        extra += ["--machine", chosen if where["kind"] == "saved_machine" else "local"]
+        extra += ["--machine", chosen if where["kind"] == "machine" else "local"]
     _spawn(state, run_id, _host_argv(state, "resume", run_id, *extra), "resume")
     return 202, {"ok": True}
 

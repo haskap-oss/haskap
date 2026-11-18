@@ -710,7 +710,9 @@ class Sandbox(_Strict):
 
 class Compute(_Strict):
     local: bool = True
-    remote: bool = False
+    # Whether it runs on a machine: in an Incus instance there, with the same controls
+    # (harness.machines.placement).
+    machine: bool = False
     # Whether its jail is given this computer's GPU device nodes: "optional" when there are
     # any, "required" refused without one (sandbox.needs "gpu" is the same as "required").
     gpu: Literal["none", "optional", "required"] = "none"
@@ -746,7 +748,7 @@ class Compute(_Strict):
 # with this reason (harness.entries.support).
 class SupportException(_Strict):
     connection: str
-    compute: tuple[Literal["local", "remote"], ...] = ("local", "remote")
+    compute: tuple[Literal["local", "machine"], ...] = ("local", "machine")
     reason: str
 
     @model_validator(mode="after")
@@ -755,7 +757,7 @@ class SupportException(_Strict):
             raise ValueError(f"exception names connection {self.connection!r}, not one of "
                              f"{', '.join(CONNECTIONS)}")
         if not self.compute or len(set(self.compute)) != len(self.compute):
-            raise ValueError("an exception names its compute (local, remote), each once")
+            raise ValueError("an exception names its compute (local, machine), each once")
         if len(self.reason.split()) < 4:
             raise ValueError("an exception gives its reason in plain words")
         return self

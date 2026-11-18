@@ -1,6 +1,6 @@
 # tests/compute/test_compute_api.py
 # Purpose: Checks Settings and typed compute approvals with a real local measurement bound to its run.
-# Used by: pytest focused compute runs; no SSH host or provider is contacted.
+# Used by: pytest focused compute runs; no machine or provider is contacted.
 
 from __future__ import annotations
 
@@ -22,16 +22,14 @@ def _request(run_dir, command):
     )
 
 
-def test_saved_machine_probe_exposes_hardware_for_generic_fitting():
-    from harness.runtime import exec_hosts
-
-    result = exec_hosts._readiness("os=Linux\ncpus=16\nmemory_mb=32768\ngpu=NVIDIA A100\n", [])
-    assert result["cpus"] == 16 and result["memory_mb"] == 32768 and result["gpu"] == "NVIDIA A100"
+def test_a_machines_facts_expose_hardware_for_generic_fitting():
     from harness.compute import resources
 
-    public = resources.saved_resource({
-        "id": "host-vm1", "label": "VM1", "host": "vm1.example", "port": 22, "user": "tester",
-        "key_path": "", "last": result,
-    })
+    public = resources.machine_resource({
+        "id": "m-vm1", "label": "VM1", "remote": "m-vm1", "port": 40001, "state": "ready",
+        "ssh": {"user": "tester", "host": "vm1.example", "port": 22},
+        "facts": {"cpus": 16, "memory_mb": 32768,
+                  "gpu": {"present": True, "name": "NVIDIA A100"}}})
     assert public["name"] == "VM1" and public["gpu_present"] is True
-    assert public["memory_mb"] == 32768 and "key_path" not in public
+    assert public["gpu"] == "NVIDIA A100" and public["cpus"] == 16
+    assert public["memory_mb"] == 32768 and public["address"] == "tester@vm1.example"

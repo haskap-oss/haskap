@@ -10,7 +10,7 @@
 #   {"format": "haskap-host/1", "name": ..., "description": ..., "start": <node id>,
 #    "max_steps": <bound on node runs>,
 #    "nodes": [{"id", "type": entry|agent|extracted|person|check|end, ...}],
-#    (an entry, agent or extracted node may name its "machine": a saved machine, or "local")
+#    (an entry, agent or extracted node may name its "machine": a machine, or "local")
 #    "edges": [{"from", "to": <node id or "end">, "when": [<outcome>...], "max": <n>}]}
 # A node's outcome is one word of OUTCOMES: an entry, agent turn or extracted agent ends
 # completed, failed
@@ -92,7 +92,7 @@ class EntryNode(_Strict):
     workspace: Literal["auto", "shared", "own"] = "auto"
     # "route/model" this node's requests go to; "" for the run's.
     model: StrictStr = ""
-    # The saved machine (Hosts page) this step runs on, "local" for this computer; None for
+    # The machine (Settings, Machines) this step runs on, "local" for this computer; None for
     # the run's own (`harness host run --machine`, or this computer).
     machine: StrictStr | None = None
     check: EntryCheck | None = None
@@ -117,7 +117,7 @@ class AgentNode(_Strict):
     # revise | cannot_verify, "note": ...} to; its outcome is that verdict.
     verdict_file: StrictStr = ""
     model: StrictStr = ""
-    # The saved machine (Hosts page) this step runs on, "local" for this computer; None for
+    # The machine (Settings, Machines) this step runs on, "local" for this computer; None for
     # the run's own (`harness host run --machine`, or this computer).
     machine: StrictStr | None = None
     # Skills an earlier step wrote into the run's working copy that this turn is offered,
@@ -148,7 +148,7 @@ class ExtractedNode(_Strict):
     settings: dict[StrictStr, StrictBool | StrictInt | StrictFloat | StrictStr] = Field(
         default_factory=dict)
     model: StrictStr = ""
-    # The saved machine (Hosts page) this step runs on, "local" for this computer; None for
+    # The machine (Settings, Machines) this step runs on, "local" for this computer; None for
     # the run's own (`harness host run --machine`, or this computer).
     machine: StrictStr | None = None
 

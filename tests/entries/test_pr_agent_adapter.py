@@ -51,7 +51,7 @@ def test_its_manifest_pin_and_licence():
     assert [p.id for p in m.entry_points] == ["review", "describe", "improve", "ask"]
     for connection in ("api_key", "openrouter", "claude_sub", "chatgpt_sub"):
         assert support.refusal(m, connection) == "", connection
-    assert m.compute.remote is True
+    assert m.compute.machine is True
 
 
 def test_its_lock_is_its_own_projects():

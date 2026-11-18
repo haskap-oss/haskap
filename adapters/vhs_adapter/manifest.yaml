@@ -120,7 +120,7 @@ sandbox:
   workspace: rw
 compute:
   local: true
-  remote: true
+  machine: true
   # Its pinned VHS, ttyd, Chrome Headless Shell and FFmpeg are Linux x86-64 builds, so it runs
   # only there.
   platforms: [linux-x64]

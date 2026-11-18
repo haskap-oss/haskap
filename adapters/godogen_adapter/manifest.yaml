@@ -290,7 +290,7 @@ sandbox:
   needs: [display]
 compute:
   local: true
-  remote: true
+  machine: true
   gpu: optional
   # A Bevy build's compiler processes, two at a time (CARGO_BUILD_JOBS: measured 6.1 GB at
   # its peak for Bevy 0.20.1's defaults; four at a time passed 8 GB), beside its host.

@@ -125,12 +125,11 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
             return {lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
                     focus: document.activeElement.id, text: document.querySelector('[data-part=settings]').innerText}""")
         page.js("document.getElementById('settings-nav-running').click();"
-                " await until(() => document.getElementById('compute-local') && document.getElementById('ssh-connections'), 15000);"
+                " await until(() => document.getElementById('machine-this-pc') && document.getElementById('machine-add'), 15000);"
                 " return 1")
         execution = page.js("""return {lead: document.querySelector('[data-part=settings-body] > [data-part=settings-lead]').innerText,
-            local: !!document.getElementById('host-local'),
-            ssh: document.getElementById('ssh-connections').getAttribute('aria-labelledby'),
-            ssh_heading: !!document.querySelector('#ssh-connections > #ssh-heading'),
+            local: !!document.getElementById('machine-this-pc'),
+            add: !!document.getElementById('machine-add'),
             disclosures: document.querySelectorAll('[data-part=settings] details').length}""")
         # A dark look is a theme of Appearance's own (Smoke, Midnight, ...), kept in this browser.
         page.js("document.getElementById('settings-nav-appearance').click();"
@@ -171,8 +170,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert "Signed-in browsers" in access["text"] and "This browser" in access["text"]
     assert "owner@example.org" in access["text"]
     assert execution["lead"] == ai["leads"]["running"]
-    assert not execution["local"]
-    assert execution["ssh"] == "ssh-heading" and execution["ssh_heading"] and execution["disclosures"] == 2
+    assert execution["local"] and execution["add"] and execution["disclosures"] == 0
     assert appearance["dark"] and appearance["stored"] == "smoke" and appearance["hide"], appearance
     assert back == "", "back to the new conversation it was opened from"
 
@@ -185,7 +183,8 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     ("#settings/search", "#settings/models/search"),
     ("#settings/sources", "#settings/models"),
     ("#settings/execution", "#settings/models/usage"),
-    ("#settings/compute", "#settings/running/compute"),
+    ("#settings/compute", "#settings/running"),
+    ("#settings/machines", "#settings/running"),
 ])
 def test_an_address_an_earlier_version_used_opens_its_section(journey, tmp_path, old, new):
     page = _page(journey, tmp_path)

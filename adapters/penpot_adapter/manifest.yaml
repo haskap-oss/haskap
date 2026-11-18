@@ -255,7 +255,7 @@ sandbox:
 compute:
   local: true
   # Its stack is given only on this computer so far (exceptions below).
-  remote: true
+  machine: true
   # Its images are pinned and tested for Linux x86-64.
   platforms: [linux-x64]
   gpu: none
@@ -274,13 +274,13 @@ risk:
     - Its host has Penpot run the JavaScript it writes through Penpot's MCP server; each piece is checked by Haskap first, outside the host's sandbox.
     - Penpot runs as its own stack of pinned images on a private network that reaches nowhere, with a local account made for the run, and is torn down after.
 exceptions:
-  - {connection: api_key, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
-  - {connection: openrouter, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
-  - {connection: local, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
-  - {connection: claude_sub, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
-  - {connection: chatgpt_sub, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
-  - {connection: kimi_sub, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
-  - {connection: glm_sub, compute: [remote], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a saved machine."}
+  - {connection: api_key, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
+  - {connection: openrouter, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
+  - {connection: local, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
+  - {connection: claude_sub, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
+  - {connection: chatgpt_sub, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
+  - {connection: kimi_sub, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
+  - {connection: glm_sub, compute: [machine], reason: "Penpot runs as its own stack of pinned images, which Haskap gives only on this computer, not on a machine."}
 tests:
   offline: [tests/entries/test_penpot_pack.py, tests/entries/test_service_stack.py]
   live: [claude_sub, chatgpt_sub]

@@ -5,8 +5,8 @@
 #   workflows as the plan's starting point, a message in a conversation started with the
 #   earlier planner (continued with its transcript; a later message goes to the same
 #   conversation), and an API key (hosted through Haskap's proxy); the sidebar's list of planner
-#   conversations, which survives a restart; a plan run on a saved machine and with a second
-#   connection, under an entry's start rules; and the run page's resume on a saved machine.
+#   conversations, which survives a restart; a plan run on a machine and with a second
+#   connection, under an entry's start rules; and the run page's resume on a machine.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The plan's client is stood in by the fake host sessions of tests/haskap_agents in place of the
 # session broker and the gateway; `harness host` is never started (host_spawn records each
@@ -163,14 +163,14 @@ def test_the_sidebar_lists_planner_conversations_and_keeps_them_after_a_restart(
     assert v["messages"][-1]["text"] == "Resumed."
 
 
-# A plan run with a second connection, for a step whose entry takes two, and on a saved machine
+# A plan run with a second connection, for a step whose entry takes two, and on a machine
 # every step can run on: the same rules as an entry's start form; refusals start nothing.
 def test_a_plan_runs_on_a_saved_machine_with_a_second_connection(ui, world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(host_runs, "connections_for", lambda m: [dict(c) for c in TWO])
     real = entries_routes.compute_of
     monkeypatch.setattr(entries_routes, "compute_of", lambda m: [
-        c if c["kind"] != "saved_machine" else {**c, "available": True, "why": ""}
-        for c in real(m)[:1]] + [{"id": "m1", "kind": "saved_machine", "name": "Lab box",
+        c if c["kind"] != "machine" else {**c, "available": True, "why": ""}
+        for c in real(m)[:1]] + [{"id": "m1", "kind": "machine", "name": "Lab box",
                                   "available": True, "why": ""}])
     world["script"]([[("call", "propose_task", RALPH_TASK), ("text", "Proposed.")]])
     status, r = call(ui, "POST", "/api/agents/planner", {"request": "Review", "connection": CLAUDE})
@@ -198,8 +198,8 @@ def test_a_plan_runs_on_a_saved_machine_with_a_second_connection(ui, world, monk
     # A machine one step cannot run on is not offered for the plan.
     monkeypatch.setattr(entries_routes, "compute_of", lambda m: [
         {"id": "local", "kind": "this_pc", "name": "This PC", "available": True, "why": ""},
-        {"id": "m1", "kind": "saved_machine", "name": "Lab box", "available": False,
-         "why": "its adapter does not run it on a saved machine"}])
+        {"id": "m1", "kind": "machine", "name": "Lab box", "available": False,
+         "why": "its adapter does not run it on a machine"}])
     f = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
     m1 = next(c for c in f["compute"] if c["id"] == "m1")
     assert not m1["startable"] and "Ralph Orchestrator" in m1["why"]
@@ -211,7 +211,7 @@ def test_the_run_page_resumes_on_a_saved_machine(ui, world, monkeypatch):  # noq
 
     monkeypatch.setattr(entries_routes, "compute_of", lambda m: [
         {"id": "local", "kind": "this_pc", "name": "This PC", "available": True, "why": ""},
-        {"id": "m1", "kind": "saved_machine", "name": "Lab box", "available": True, "why": ""}])
+        {"id": "m1", "kind": "machine", "name": "Lab box", "available": True, "why": ""}])
     root = world["state"].host_runs_root
     rid = "host-20261114-000000-abcdef"
     d = root / rid / "host"

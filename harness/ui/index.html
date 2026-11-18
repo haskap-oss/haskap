@@ -1210,9 +1210,6 @@ ul.mstatus .mwhy{flex-basis:100%;font-size:13px}
 .kimi-key{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .kimi-key-body{display:flex;flex-direction:column;gap:8px;align-self:stretch}
 .mcommon{color:var(--st-warning)}
-.ssh-section{display:flex;flex-direction:column;gap:10px;margin-top:10px}
-.ssh-section h3{margin:0;font-size:17px} .ssh-section .lead{margin:0;color:var(--dim)}
-.addhost h4{margin:0}
 /* A dialog's body is its one scroll: its children keep their height
    instead of shrinking into slits that scroll on their own. */
 .sheet .body > *{flex-shrink:0}
@@ -3450,7 +3447,7 @@ const SETTINGS_SECTIONS = ['models', 'running', 'approval', 'memory', 'access', 
 // Retired hashes open their new section and, where useful, its expanded card.
 const LEGACY_SETTINGS_REDIRECTS = {
   sources: ['models', ''], providers: ['models', ''], search: ['models', 'search'],
-  execution: ['models', 'usage'], compute: ['running', 'compute'],
+  execution: ['models', 'usage'], compute: ['running', ''], machines: ['running', ''],
 };
 const PAGE_KINDS = ['settings', 'help', 'profiles', 'library', 'catalog', 'planner', 'entryrun'];
 // Where Settings, Workflows, Agent profiles and Help return to: the last conversation, task or run.
@@ -3717,7 +3714,7 @@ function uiLoadError(message, retry){
 // setting remains reachable without one long scroll.
 const SETTINGS = {
   models: {title: 'Models & usage', lead: 'Connect model providers, choose web search and set usage limits.'},
-  running: {title: 'Compute', lead: 'Saved SSH connections and compute resources for measurement work.'},
+  running: {title: 'Machines', lead: 'This PC and the other computers steps can run on.'},
   approval: {title: 'Approval', lead: 'What happens when a run finishes and Haskap\u2019s checks on its result are done.'},
   memory: {title: 'Memory', lead: 'What Haskap remembers about each project, and who it tells.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
@@ -3760,11 +3757,7 @@ async function drawModelsSettings(page, mine, tab){
   await drawRiskCheckerSettings(checker);
 }
 async function drawRunningSettings(page, mine, tab){
-  const [sshFold, ssh] = settingsFold('ssh', 'SSH connections');
-  const [computeFold, compute] = settingsFold('compute', 'Compute');
-  page.append(sshFold, computeFold);
-  await drawHosts(ssh, mine);
-  await drawComputeSettings(compute, mine);
+  await drawMachinesSettings(page, mine);
 }
 function accessIntro(){
   // The Mac app has no gateway or tunnel: its one way in is its own window.
@@ -5605,10 +5598,10 @@ const HELP = [
     'The optional storage limit is in **Settings → System & storage**, in GB, and counts Library items only. Haskap checks before outputs, downloads, uploads and hand-offs. An approval-capable step pauses so you can raise the limit or free space and retry; other steps end with **Storage limit reached** and can resume later. One large command write can briefly overshoot the boundary checks.'],
    links: [['Library', 'library', ''], ['System & storage', 'settings', 'system']]},
   {id: 'settings', q: 'Settings', a: [
-    '**Models & usage** holds Model providers, Web search, usage limits and the Safety checker, which is on by default for risky actions only. **Compute** holds SSH connections and compute resources.',
+    '**Models & usage** holds Model providers, Web search, usage limits and the Safety checker, which is on by default for risky actions only. **Machines** lists this PC and the other computers steps can run on, and adds new ones.',
     '**Access & devices** and **Appearance** keep their existing controls. **System & storage** holds Library storage use and its optional limit, installation checks and removal.',
     'Card groups start expanded and can be collapsed. Addresses from earlier versions redirect to the new section and card.'],
-   links: [['Models & usage', 'settings', 'models'], ['Compute', 'settings', 'running'],
+   links: [['Models & usage', 'settings', 'models'], ['Machines', 'settings', 'running'],
      ['System & storage', 'settings', 'system']]},
   {id: 'terms', sub: true, q: 'Tools, agents, roles, steps, workflows and artifacts', a: [
     '**Tool**: one operation an agent can use, for example **Edit files**, **Run commands** or **Web search**.',
@@ -5767,8 +5760,8 @@ const HELP = [
   {id: 'access', q: 'Access and devices', a: [
     '**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.',
     '**SSH tunnel.** Forward the same port on both ends, for example `ssh -N -L 8765:127.0.0.1:8765 you@execution-computer` (8765 is the default port), then open 127.0.0.1:8765 in your browser. A different local port is refused. You still sign in as usual.',
-    '**SSH connections** in Settings only check hosts. Work always runs on the execution computer, and only while it is on.'],
-   links: [['Access & devices', 'settings', 'access'], ['SSH connections', 'settings', 'running']]},
+    '**Machines** in Settings are other computers a step can run on, each step in an Incus instance there with the same controls; its results come back here, checked. Haskap reaches them through SSH with your own SSH agent and keeps no private key. Everything else runs on the execution computer, and only while it is on.'],
+   links: [['Access & devices', 'settings', 'access'], ['Machines', 'settings', 'running']]},
   {id: 'troubleshooting', q: 'Troubleshooting', a: [
     '- **A model or connection is Unavailable.** Its reason says what to do.\n- **The sign-in code did not arrive.** Check the spam folder, or use Resend code (once every 30 seconds).\n- **Claude: Check sign-in says not signed in.** Run the command Sign in with Claude shows, finish in that terminal, then Check sign-in again. A code works once, for the sign-in that showed it.\n- **Claude: Claude Code is signed in with an API key or other credentials, not a Claude account.** Sign out on the card, then Sign in with Claude.\n- **Claude ended this sign-in.** Sign in again.\n- **A runtime is not installed or does not match.** Run the `./setup.sh install …` command the card shows.\n- **Other devices show a connection error.** The execution computer is off or off the network. If only Haskap stopped, the page reconnects when it is back.'],
    links: [['Model providers', 'settings', 'models'], ['Access & devices', 'settings', 'access']]},
@@ -5833,11 +5826,7 @@ function helpLink(id, label){
   return a;
 }
 
-// ------------------------------------------------------------------ hosts
-const HOST_STATE = {ready: ['ok', 'Ready'], busy: ['warn', 'Busy'], missing: ['warn', 'Missing a capability'],
-  unreachable: ['bad', 'Unreachable'], key_changed: ['bad', 'Host key changed'], not_trusted: ['', 'Not trusted yet'],
-  auth_failed: ['bad', 'Key refused'], key_unusable: ['bad', 'Key file unusable'], failed: ['bad', 'Failed'],
-  unchecked: ['', 'Not checked yet']};
+// ------------------------------------------------------------------ copying
 // A Copy button that writes text to the clipboard ("Select and copy" when the browser refuses).
 function copyBtn(text, label){ const b = el('button', 'ghost small', label || 'Copy'); b.type = 'button';
   b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
@@ -5948,107 +5937,6 @@ async function tokenLimitsCard(){
   box.append(said);
   return box;
 }
-// Settings, Compute: saved SSH connections, with the form that adds one (GET /api/hosts).
-async function drawHosts(page, mine){
-  page.classList.add('hosts');
-  let data; try { data = await api('/api/hosts'); } catch (e) { data = {error: String(e)}; }
-  if (mine !== renderSeq) return;
-  if (data.error) { page.append(el('div', 'problem', 'Could not load SSH connections: ' + data.error)); return; }
-  const redraw = () => { if (view.kind === 'settings' && view.id === 'running') render(); };
-  // SSH connections: saved, pinned and checked; measurement commands use the Compute group.
-  const sec = el('section', 'ssh-section'); sec.id = 'ssh-connections'; sec.setAttribute('aria-labelledby', 'ssh-heading');
-  const h = el('h3', null, 'SSH connections'); h.id = 'ssh-heading';
-  const lead = el('p', 'lead'); lead.append('Saved machines for declared measurement runs, managed in Compute below.', helpLink('access'));
-  sec.append(h, lead);
-  const ssh = data.hosts.filter(x => x.kind === 'ssh');
-  const sl = el('div', 'pcards'); for (const x of ssh) sl.append(hostCard(x, data, redraw));
-  if (!ssh.length) sl.append(el('p', 'dim', 'No SSH connections saved.'));
-  sec.append(sl, addHostForm(redraw)); page.append(sec);
-}
-// One execution host's card: its state and facts (address, key file, system, capabilities, checks,
-// pinned key), the offered keys to trust after comparing fingerprints, and for an SSH connection
-// Test, Scan again and Remove (POST /api/hosts/<id>/<action>). Returns the section.
-function hostCard(h, data, redraw){
-  const name = h.kind === 'local' ? 'Execution computer · ' + (h.hostname || hostName()) : h.label;
-  const c = el('section', 'pcard'); c.id = 'host-' + h.id; c.setAttribute('aria-label', name);
-  const st = HOST_STATE[h.state] || ['', h.state];
-  const head = el('div', 'phead'); head.append(el('h3', null, name), el('span', 'chip ' + st[0], st[1])); c.append(head);
-  const dl = el('dl', 'pfacts');
-  // Appends a dt/dd pair unless v is empty.
-  const fact = (k, v) => { if (!v) return; dl.append(el('dt', null, k)); const d = el('dd'); d.append(v); dl.append(d); };
-  if (h.kind === 'ssh') { fact('Address', el('code', null, h.user + '@' + h.host + ':' + h.port)); fact('Key file', el('code', null, h.key_path)); }
-  else fact('Runs', 'Every conversation and run executes here, whichever device opened Haskap.');
-  if (h.os) fact('System', h.os);
-  if (h.kind === 'local' || (h.capabilities || []).length) {
-    const ul = el('ul', 'caps');
-    for (const [cap, who] of Object.entries(data.uses || {})) {
-      const have = (h.capabilities || []).includes(cap);
-      const li = el('li', have ? 'have' : 'lack'); li.id = 'cap-' + h.id + '-' + cap;
-      li.append(el('b', null, cap + (have ? ': present' : ': missing')), el('span', 'dim', ' used by ' + who.join(', ')));
-      if (!have && (data.setup || {})[cap]) li.append(el('div', 'dim', data.setup[cap]));
-      ul.append(li);
-    }
-    fact('Capabilities', ul);
-  } else fact('Capabilities', 'Not checked yet');
-  if (h.detail && h.kind === 'ssh') fact('Last check', (h.at ? whenText(new Date(h.at * 1000).toISOString()) + '. ' : '') + h.detail);
-  if (h.kind === 'ssh') fact('Last seen', h.last_seen ? whenText(new Date(h.last_seen * 1000).toISOString()) : 'Never');
-  if ((h.pinned || []).length) fact('Pinned key', el('code', null, h.pinned.map(k => k.type + ' ' + k.fingerprint).join('\n')));
-  c.append(dl);
-  const msg = el('div', 'pmsg'); msg.setAttribute('role', 'status');
-  // POSTs a host action; returns the answer, or null after saying its error.
-  const act = async (action, body) => { msg.textContent = 'Working…';
-    const r = await post('/api/hosts/' + h.id + '/' + action, body || {}).catch(e => ({ok: false, error: String(e)}));
-    if (!r.ok) { msg.textContent = r.error; return null; } return r; };
-  if ((h.offered || []).length) {
-    const box = el('div', 'trust'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Keys offered by ' + h.label);
-    box.append(el('p', null, (h.pinned || []).length ? 'The host now offers these keys. Replace the pinned key only if you know why it changed.'
-      : 'Before trusting this host, compare these fingerprints with the host itself, for example: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'));
-    const boxes = [];
-    for (const k of h.offered) { const lab = el('label', 'check'); const cb = el('input'); cb.type = 'checkbox'; cb.value = k.fingerprint;
-      cb.id = 'fp-' + h.id + '-' + boxes.length; boxes.push(cb); lab.append(cb, el('code', null, ' ' + k.type + ' ' + k.fingerprint)); box.append(lab); }
-    const ok = el('button', 'primary', (h.pinned || []).length ? 'Replace the pinned key' : 'Trust the checked keys'); ok.type = 'button'; ok.id = 'trust-' + h.id;
-    ok.onclick = async () => { const fps = boxes.filter(b => b.checked).map(b => b.value);
-      if (!fps.length) { msg.textContent = 'Check the fingerprints you compared.'; return; }
-      if (await act('trust', {fingerprints: fps})) redraw(); };
-    box.append(ok); c.append(box);
-  }
-  if (h.kind === 'ssh') {
-    const row = el('div', 'row pactions');
-    const test = el('button', null, 'Test connection'); test.type = 'button'; test.id = 'test-' + h.id;
-    test.onclick = async () => { test.disabled = true; if (await act('test', {needs: data.needs})) redraw(); else test.disabled = false; };
-    row.append(test);
-    if (h.state === 'key_changed') { const re = el('button', null, 'Scan its keys again'); re.type = 'button'; re.id = 'rescan-' + h.id;
-      re.onclick = async () => { if (await act('rescan')) redraw(); }; row.append(re); }
-    const rm = el('button', 'ghost small', 'Remove'); rm.type = 'button'; rm.id = 'remove-' + h.id;
-    rm.onclick = async () => { if (await act('remove')) redraw(); };
-    row.append(rm); c.append(row);
-  }
-  c.append(msg);
-  return c;
-}
-// The "Add an SSH connection" form (POST /api/hosts/add, which scans the host's keys). Returns the form.
-function addHostForm(redraw){
-  const f = el('form', 'pcard addhost'); f.setAttribute('aria-label', 'Add an SSH connection');
-  f.append(el('h4', null, 'Add an SSH connection'));
-  // A labelled input; returns [field, input].
-  const fld = (id, label, value, type) => { const i = el('input'); i.type = type || 'text'; i.id = id; i.value = value || ''; return [field(id, label, i), i]; };
-  const [a, label] = fld('host-label', 'Name', ''), [b, host] = fld('host-host', 'Host name or address', ''),
-    [c, port] = fld('host-port', 'Port', '22', 'number'), [d, user] = fld('host-user', 'User', ''),
-    [e, key] = fld('host-key', platformText('Private key file on the execution computer'), '~/.ssh/id_ed25519');
-  const grid = el('div', 'fieldgrid'); grid.append(a, b, c, d, e); f.append(grid);
-  f.append(el('div', 'dim', 'The key file stays where it is and is never shown. It must be under your home directory and have no passphrase. Adding scans the host’s keys; nothing is trusted until you confirm them.'));
-  const msg = el('div', 'pmsg'); msg.setAttribute('role', 'status');
-  const go = el('button', 'primary', 'Add and scan its keys'); go.type = 'submit'; go.id = 'host-add';
-  f.onsubmit = async ev => { ev.preventDefault(); go.disabled = true; msg.textContent = 'Scanning…';
-    const r = await post('/api/hosts/add', {label: label.value, host: host.value, port: Number(port.value), user: user.value, key_path: key.value})
-      .catch(err => ({ok: false, error: String(err)}));
-    go.disabled = false;
-    if (!r.ok) { msg.textContent = r.error; return; }
-    redraw(); };
-  f.append(go, msg);
-  return f;
-}
-
 // ------------------------------------------------------------ access & devices
 // A recorded time, or an honest "not recorded": a missing value is never
 // formatted as a date (it read as 31 Dec 1969 in some time zones).

@@ -1,8 +1,8 @@
 # tests/entries/test_no_core_dumps.py
 # Purpose: No process Haskap starts for a catalog entry can write a core dump (one would
 #   hold the process's memory, tokens included): the jail the broker starts here, the jail
-#   and the agent on a saved machine, the in-jail forwarders, the X server's jail, each with
-#   its core size limit 0, soft and hard. And the saved machine's agent ends a run cleanly:
+#   and the agent on a machine, the in-jail forwarders, the X server's jail, each with
+#   its core size limit 0, soft and hard. And the machine's agent ends a run cleanly:
 #   it used to abort at the interpreter's shutdown (its control thread still reading
 #   standard input), and every such abort wrote a core dump.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed cases are skipped where
@@ -90,8 +90,8 @@ def test_the_brokers_jail_here_has_no_core_dumps(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _a_machine_passed(monkeypatch):
-    # The support matrix's "remote" cell: one saved machine passed its test.
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    # The support matrix's "machine" cell: one machine passed its test.
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
 
 
 # A transport here that keeps each session, to see how the agent there ended.

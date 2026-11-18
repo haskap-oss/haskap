@@ -138,16 +138,11 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "accounts.set_permitted": "writes a connection's Use this connection switch",
         "accounts.grant_retry": "writes one Try again allowance for a connection at a limit",
         "quota.set_tier": "records which plan an account has",
-        # Remote access and execution hosts, each only when a person on this
-        # computer changes them.
+        # Remote access, only when a person on this computer changes it (the machines are
+        # changed through harness.ui.machines_routes).
         "remote_access.enable": "turns remote access on for one address",
         "remote_access.disable": "turns it off",
         "remote_access.save_caddyfile": "saves the gateway's Caddyfile unless it was customised",
-        "exec_hosts.add": "registers an SSH host and its scanned keys, trusting none",
-        "exec_hosts.trust": "pins the host keys a person confirmed",
-        "exec_hosts.rescan": "records the keys a host offers now",
-        "exec_hosts.test": "records when a host last answered and what it has",
-        "exec_hosts.forget": "forgets a host and closes its connection",
         # Agent profiles and settings a person saves.
         "agent_profiles.save": "saves a profile's chain",
         "agent_profiles.clear": "removes a profile's saved chain",
@@ -164,7 +159,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "search_settings_view.save_profile_settings": "saves one profile's Downloads, Communication "
                                                        "and Interrupts",
         # This PC's per-run compute limits, saved only when the owner changes them.
-        "settings.save_defaults": "saves the local compute resource's default limits",
         # Library deletion and its limit, each only on an explicit owner action.
         "library_view.delete": "permanently deletes selected Library bytes and records their tombstones",
         "library_view.save_limit": "saves the Library storage limit",

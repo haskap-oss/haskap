@@ -68,7 +68,7 @@ EFFECTS: dict[str, object] = {
     "host run": (CREDENTIALS, "runs a host workflow's steps on model connections"),
     "host resume": (CREDENTIALS, "runs a host workflow's remaining steps on model connections"),
     "host list": (SAFE, "lists the host runs and their states"),
-    "host machines": (SAFE, ("lists the saved machines from their last connection test; "
+    "host machines": (SAFE, ("lists the machines from their last connection test; "
                              "contacts none")),
     "host pause": (CONSEQUENTIAL, "asks a running host run to pause before its next node"),
     "host status": (SAFE, "prints a host run's status"),

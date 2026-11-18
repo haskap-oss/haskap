@@ -738,7 +738,7 @@ def test_an_entry_that_calls_no_model_works_on_every_connection_but_keeps_its_ne
     m = _manifest(**NO_MODEL)
     assert {c: support.refusal(m, c) for c in manifest.CONNECTIONS} == dict.fromkeys(
         manifest.CONNECTIONS, "")
-    assert "saved machine" in support.refusal(m, "local", "remote")
+    assert "machine" in support.refusal(m, "local", "machine")
     probes["gpu"] = "needs a GPU, and there is none"
     assert "needs a GPU" in support.refusal(_manifest(**NO_MODEL, compute={"gpu": "required"}),
                                             "local")

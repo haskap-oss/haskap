@@ -267,7 +267,7 @@ sandbox:
   workspace: rw
 compute:
   local: true
-  remote: true
+  machine: true
   platforms: [linux-x64, linux-arm64]
   gpu: none
   memory_mb: 4096

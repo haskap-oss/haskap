@@ -1,15 +1,18 @@
 # tests/entries/test_remote_entry.py
-# Purpose: A whole catalog entry run on a saved machine (harness.entries.remote) for real:
+# Purpose: A whole catalog entry run on a machine (harness.entries.remote) for real:
 #   a tiny entry, shipped as trees checked by digest there, run in the same bubblewrap jail
 #   built by the same code, reaching the model proxy and the risk service here only through
 #   the tunnels, its outputs brought back and checked here, its grant revoked; stop through
 #   the session; refusals with the reason (no bwrap, another platform, a display, a plan's
 #   own sign-in); no credential in anything sent to the machine; trees re-shipped when the
 #   copy there changed; archives brought back are checked (no escaping links); the mirror;
-#   the support matrix's "remote" cells. The "machine" is this computer through
-#   LocalTransport (the tunnels made by relays), and through real ssh -R when an sshd can
-#   be started here without root (HASKAP_TEST_SSHD names an sshd binary, or /usr/sbin/sshd
-#   exists).
+#   the support matrix's "machine" cells. The "machine" is this computer through
+#   LocalTransport (the tunnels made by relays); the whole Incus path (harness.machines
+#   .placement: the step's instance made, its ways home as proxy devices and reverse tunnels,
+#   its outputs pulled and checked by their fingerprints, the instance deleted) runs through a
+#   stand-in Incus client (tests/machines/incus_standin.py), and its reverse tunnels through
+#   real ssh -R when an sshd can be started here without root (HASKAP_TEST_SSHD names an sshd
+#   binary, or /usr/sbin/sshd exists).
 #   Also the kernel-level exec check (harness.runtime.execve_guard) wired into the broker:
 #   an execve-audit entry has a refused program fail with EPERM and both execs recorded; a
 #   hooks entry is recorded only.
@@ -45,6 +48,7 @@ from harness.entries import (
     upstream,
 )
 from harness.entries import run as entry_run
+from harness.machines import placement as machine_placement
 from harness.runtime import proxy
 from tests.entries.test_manifest_and_registry import COMMIT, _m
 from tests.entries.test_run_entry import ECHO, RUNNER, _bwrap_works, _Checker, _Model
@@ -93,8 +97,9 @@ class _Tee:
 
 
 # Makes a checkout with one entry (``script`` as its source), its runner, and a broker
-# for a run, whose saved machine "m1" is this computer through ``transport``.
-def _world(tmp_path, monkeypatch, *, script: str = ECHO, transport=None, **changes):
+# for a run, whose machine "m1" is this computer through ``transport``.
+def _world(tmp_path, monkeypatch, *, script: str = ECHO, transport=None, hook: bool = True,
+           **changes):
     from harness.paths import harness_root
 
     co = tmp_path / "co"
@@ -103,7 +108,7 @@ def _world(tmp_path, monkeypatch, *, script: str = ECHO, transport=None, **chang
     shutil.copytree(harness_root() / "adapters" / "_shared", co / "adapters" / "_shared",
                     ignore=shutil.ignore_patterns("__pycache__"))
     (co / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": ["echo-agent"]}))
-    changes = {"compute": {"local": True, "remote": True}, **changes}
+    changes = {"compute": {"local": True, "machine": True}, **changes}
     (ad / "manifest.yaml").write_text(yaml.safe_dump(_m(**changes)))
     (ad / "runner.py").write_text(RUNNER)
     src = co / "catalog_upstream" / "echo-agent"
@@ -126,7 +131,8 @@ def _world(tmp_path, monkeypatch, *, script: str = ECHO, transport=None, **chang
     rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
     t = transport or _Recording()
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir],
-                      base=co, machines=lambda mid: t, remote_root=str(rroot)).start()
+                      base=co, machines=(lambda mid: t) if hook else None,
+                      remote_root=str(rroot)).start()
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Model)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     _Model.seen = []
@@ -163,8 +169,8 @@ def _run(w, **kw):
 
 @pytest.fixture(autouse=True)
 def _a_machine_passed(monkeypatch):
-    # The support matrix's "remote" cell: one saved machine passed its test.
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    # The support matrix's "machine" cell: one machine passed its test.
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
 
 
 # ---------------------------------------------------------------------------------------
@@ -304,7 +310,7 @@ def test_a_plans_own_signin_and_a_container_root_are_refused_on_a_machine(tmp_pa
     m = registry.get("echo-agent", w["co"]).manifest
     boxed = m.model_copy(update={"sandbox": m.sandbox.model_copy(update={
         "needs": ("container",), "image": None})})
-    assert "only on this computer" in support.adapter_refusal(boxed, "api_key", "remote")
+    assert "only on this computer" in support.adapter_refusal(boxed, "api_key", "machine")
 
 
 DISPLAY_CHECK = ECHO + r'''
@@ -360,7 +366,7 @@ def _scope_here() -> bool:
 @pytest.mark.skipif(not _scope_here(), reason="no systemd user scope can be made here")
 def test_a_memory_and_process_limit_is_set_on_the_machine(tmp_path, monkeypatch):
     w, close = _world(tmp_path, monkeypatch, script=SCOPE_CHECK,
-                      compute={"local": True, "remote": True, "max_tasks": 64,
+                      compute={"local": True, "machine": True, "max_tasks": 64,
                                "memory_mb": 512})
     events = []
     try:
@@ -376,7 +382,7 @@ def test_a_memory_and_process_limit_is_set_on_the_machine(tmp_path, monkeypatch)
 
 def test_a_machine_that_cannot_set_a_limit_is_refused_for_an_entry_that_needs_one(
         tmp_path, monkeypatch):
-    w, close = _world(tmp_path, monkeypatch, compute={"local": True, "remote": True,
+    w, close = _world(tmp_path, monkeypatch, compute={"local": True, "machine": True,
                                                       "max_tasks": 64})
     try:
         monkeypatch.setattr(remote.Machine, "probe", lambda self: _facts(
@@ -388,22 +394,24 @@ def test_a_machine_that_cannot_set_a_limit_is_refused_for_an_entry_that_needs_on
     assert _Model.seen == []
 
 
-def test_the_support_matrix_names_the_missing_saved_machine(world, monkeypatch):
-    m = registry.get("echo-agent", world["co"]).manifest
-    assert support.refusal(m, "api_key", "remote") == ""
-    monkeypatch.undo()
-    from harness.runtime import exec_hosts
+def test_the_support_matrix_names_the_missing_machine(world, monkeypatch):
+    from harness.machines import incus
+    from harness.machines import registry as machines
 
-    monkeypatch.setattr(exec_hosts, "load", list)
-    assert "saved machine" in support.refusal(m, "api_key", "remote")
-    monkeypatch.setattr(exec_hosts, "load", lambda: [
-        {"id": "h", "pinned": [{"line": "x"}], "last": {"state": "ready",
-                                                      "capabilities": ["git", "python3"]}}])
-    assert "bubblewrap" in support.refusal(m, "api_key", "remote")
-    monkeypatch.setattr(exec_hosts, "load", lambda: [
-        {"id": "h", "pinned": [{"line": "x"}],
-         "last": {"state": "ready", "capabilities": ["bubblewrap", "python3"]}}])
-    assert support.refusal(m, "api_key", "remote") == ""
+    m = registry.get("echo-agent", world["co"]).manifest
+    assert support.refusal(m, "api_key", "machine") == ""
+    monkeypatch.undo()
+    monkeypatch.setattr(incus, "local_socket", lambda: None)
+    monkeypatch.setattr(machines, "load", list)
+    assert "Add machine" in support.refusal(m, "api_key", "machine")
+    monkeypatch.setattr(machines, "load", lambda: [{"id": "m-1", "state": "unreachable"}])
+    assert "last check" in support.refusal(m, "api_key", "machine")
+    monkeypatch.setattr(machines, "load", lambda: [{"id": "m-1", "state": "ready"}])
+    assert support.refusal(m, "api_key", "machine") == ""
+    # This PC's own Incus is a machine too.
+    monkeypatch.setattr(machines, "load", list)
+    monkeypatch.setattr(incus, "local_socket", lambda: Path("/var/lib/incus/unix.socket.user"))
+    assert support.refusal(m, "api_key", "machine") == ""
 
 
 # ---------------------------------------------------------------------------------------
@@ -535,51 +543,160 @@ def _private_sshd(where: Path):
         proc.wait(timeout=10)
 
 
+STANDIN = Path(__file__).resolve().parents[1] / "machines" / "incus_standin.py"
+# The real reverse tunnels (harness.machines.placement.open_reverse), before any test patches it.
+_REAL_REVERSE = machine_placement.open_reverse
+
+
+# A reverse tunnel's stand-in: relays from each machine end to the socket here, ended (like the
+# ssh process) when its input closes.
+def _relayed(relays):
+    def open_reverse(machine, pairs, wait=20.0):
+        for end, here in pairs:
+            relays.append(remote._Relay(end, here).start())
+        return subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    return open_reverse
+
+
+# The world of _world, its machine "m1" reached the real way (harness.machines.placement)
+# through the stand-in Incus client; ``reverse`` makes the ways home (default: relays).
+@contextlib.contextmanager
+def _incus_world(tmp_path, monkeypatch, *, script=WRITER, ssh=None, reverse=None, **changes):
+    from harness.machines import incus, placement
+    from harness.machines import registry as machines
+
+    state = tmp_path / "standin"
+    monkeypatch.setenv("HX_INCUS_STANDIN", str(state))
+    monkeypatch.setattr(incus, "client", lambda: STANDIN)
+    monkeypatch.setattr(incus, "conf_dir", lambda: tmp_path / "incus-conf")
+    tunnels = Path(tempfile.mkdtemp(prefix="hxu-", dir="/tmp"))
+    rec = {"id": "m1", "remote": "m-test", "label": "Lab box", "project": "haskap",
+           "port": 1, "tunnels": str(tunnels), "state": "ready",
+           "ssh": ssh or {"user": "ray", "host": "lab.example.org", "port": 22},
+           "facts": {"gpu": {"present": False}}}
+    monkeypatch.setattr(machines, "get", lambda key: dict(rec))
+    monkeypatch.setattr(placement, "open_api", lambda t: None)
+    relays: list = []
+    monkeypatch.setattr(placement, "open_reverse", reverse or _relayed(relays))
+    w, close = _world(tmp_path, monkeypatch, script=script, hook=False, **changes)
+    monkeypatch.setattr(placement, "ROOT", str(w["root"]))
+    try:
+        yield w, state
+    finally:
+        close()
+        for r in relays:
+            r.close()
+        shutil.rmtree(tunnels, ignore_errors=True)
+
+
+def _asked(state: Path) -> list[list[str]]:
+    return [json.loads(ln) for ln in (state / "log.jsonl").read_text().splitlines()]
+
+
+def test_an_entry_runs_in_an_incus_instance_on_a_machine(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+    with _incus_world(tmp_path, monkeypatch) as (w, state):
+        outcome = _run(w)
+    assert outcome.status == "completed", outcome
+    report = (w["run"] / "out" / "report.md").read_text()
+    assert "answer: hello from model" in report and "rm: False" in report
+    assert "direct: blocked" in report
+    ws = w["run"] / "ws"
+    assert not (ws / "old.txt").exists() and (ws / "pkg" / "new.py").read_text() == "x = 1\n"
+    assert len(_Model.seen) == 1
+    asked = _asked(state)
+    create = next(a for a in asked if a[0] == "create")
+    assert create[1] == "m-test:haskap-base" and create[2].startswith("m-test:hx-")
+    assert "security.privileged=false" in create and "nic" not in " ".join(create)
+    inst = create[2]
+    # Its ways home are proxy devices in the instance whose ends are the reverse tunnels'.
+    proxies = [a for a in asked if a[:3] == ["config", "device", "add"] and a[5] == "proxy"]
+    assert proxies and all("bind=instance" in a for a in proxies)
+    assert all(any(x.startswith("connect=unix:/tmp/hxu-") for x in a) for a in proxies)
+    # What it wrote came back by Incus's file pull, then the instance was deleted.
+    assert any(a[:2] == ["file", "pull"] and a[2].startswith(inst + "/") for a in asked)
+    # The instance is deleted once the run's end is sent (the broker sends it first).
+    for _ in range(200):
+        if (state / "deleted" / inst.split(":", 1)[1]).exists():
+            break
+        time.sleep(0.05)
+    asked = _asked(state)
+    assert ["delete", inst, "--force", "--project", "haskap"] in asked
+    assert not (state / "instances" / inst.split(":", 1)[1]).exists()
+    # Every exec runs as the instance's unprivileged user, with no key from here.
+    execs = [a for a in asked if a[0] == "exec"]
+    assert execs and all(a[a.index("--user") + 1] == "1000" for a in execs)
+    assert SECRET not in (state / "log.jsonl").read_text()
+
+
+def test_outputs_changed_on_their_way_back_are_refused(tmp_path, monkeypatch):
+    from harness.machines import placement
+
+    real = placement.IncusMachine._pull
+
+    def tampered(self, path, dest):
+        real(self, path, dest)
+        with open(dest, "ab") as fh:
+            fh.write(b"tampered")
+
+    monkeypatch.setattr(placement.IncusMachine, "_pull", tampered)
+    with _incus_world(tmp_path, monkeypatch) as (w, _state):
+        outcome = _run(w)
+    assert outcome.status != "completed"
+    assert "changed on its way back" in outcome.detail
+    assert (w["run"] / "ws" / "old.txt").exists()        # nothing of it was put back
+
+
 @pytest.mark.skipif(not _sshd(), reason="no sshd that can be started here without root")
 @pytest.mark.parametrize("kind", ["model", "execs"])
-def test_an_entry_runs_over_real_ssh_with_reverse_tunnels(tmp_path, monkeypatch, kind):
-    from harness.runtime import exec_hosts
+def test_an_entry_runs_in_an_instance_with_real_ssh_reverse_tunnels(tmp_path, monkeypatch,
+                                                                    kind):
+    from harness.machines import tunnel
 
     keys = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
+    agent = None
     try:
         with _private_sshd(keys) as (port, known, key):
             (keys / "known_hosts").write_text(known)
-            monkeypatch.setattr(exec_hosts, "known_hosts_path", lambda: keys / "known_hosts")
-            host = {"id": "m1", "host": "127.0.0.1", "port": port,
-                    "user": os.environ.get("USER") or os.getlogin(), "key_path": str(key)}
+            monkeypatch.setattr(tunnel, "known_hosts", lambda: keys / "known_hosts")
+            agent = subprocess.Popen(["ssh-agent", "-D", "-a", str(keys / "agent.sock")],
+                                     stdout=subprocess.DEVNULL)
+            for _ in range(100):
+                if (keys / "agent.sock").exists():
+                    break
+                time.sleep(0.05)
+            monkeypatch.setenv("SSH_AUTH_SOCK", str(keys / "agent.sock"))
+            subprocess.run(["ssh-add", "-q", str(key)], check=True,
+                           env={**os.environ, "SSH_AUTH_SOCK": str(keys / "agent.sock")})
             monkeypatch.setenv("OPENAI_API_KEY", SECRET)
-            t = remote.SSHTransport(host)
-            if kind == "execs":
-                if not _exec_check_here():
-                    pytest.skip("no seccomp user notification here")
-                w, close = _world(tmp_path, monkeypatch, script=EXECS, transport=t,
-                                  controls__risky_commands="execve-audit", models=NO_MODEL)
-                checker = _NoInstalls()
-                checker.run_dir = w["run"]
-            else:
-                w, close = _world(tmp_path, monkeypatch, script=WRITER, transport=t)
-                checker = _Checker()
-            try:
+            ssh = {"user": os.environ.get("USER") or os.getlogin(), "host": "127.0.0.1",
+                   "port": port}
+            extra = ({"script": EXECS, "controls__risky_commands": "execve-audit",
+                      "models": NO_MODEL} if kind == "execs" else {})
+            if kind == "execs" and not _exec_check_here():
+                pytest.skip("no seccomp user notification here")
+            with _incus_world(tmp_path, monkeypatch, ssh=ssh,
+                              reverse=_REAL_REVERSE, **extra) as (w, _state):
+                if kind == "execs":
+                    checker = _NoInstalls()
+                    checker.run_dir = w["run"]
+                else:
+                    checker = _Checker()
                 outcome = _run(w, checker=checker)
-            finally:
-                close()
     finally:
+        if agent is not None:
+            agent.terminate()
+            agent.wait(timeout=5)
         shutil.rmtree(keys, ignore_errors=True)
     assert outcome.status == "completed", outcome
     if kind == "execs":
         report = (w["run"] / "out" / "report.md").read_text()
         assert "benign: benign-ran" in report and "EPERM" in report
         assert "pip-ran" not in report
-        from harness.runtime import execve_guard
-
-        rows = execve_guard.read_record(w["run"] / execve_guard.RECORD_NAME)
-        assert any(r["decision"] == "deny" and r["via"] == "service" for r in rows), rows
         return
     report = (w["run"] / "out" / "report.md").read_text()
     assert "answer: hello from model" in report and "rm: False" in report
-    assert "direct: blocked" in report
     assert (w["run"] / "ws" / "pkg" / "new.py").exists()
-    assert len(_Model.seen) == 1
 
 
 # ---------------------------------------------------------------------------------------

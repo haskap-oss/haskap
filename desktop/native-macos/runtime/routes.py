@@ -20,9 +20,9 @@ from urllib.parse import urlparse
 # what a person or an agent wrote is never rewritten.
 LOCALIZED_PREFIXES = (
     "/api/auth/", "/api/setup", "/api/providers", "/api/subscriptions/", "/api/install",
-    "/api/system/checks", "/api/hosts", "/api/agent-profiles", "/api/agent-settings",
+    "/api/system/checks", "/api/machines", "/api/agent-profiles", "/api/agent-settings",
     "/api/custom/", "/api/attachments", "/api/stack/check", "/api/workflow/check",
-    "/api/profile-defaults", "/api/planner", "/api/github", "/api/compute",
+    "/api/profile-defaults", "/api/planner", "/api/github",
     "/api/web-search", "/api/catalog/refresh", "/api/team", "/api/run-suggestions",
 )
 # A run's records (/api/run/<id>/..., /api/entry-runs/...) are not listed. (The old run page's

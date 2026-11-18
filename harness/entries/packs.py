@@ -59,7 +59,7 @@ def gap(m: EntryManifest, connection: str, compute: str = "local",
         h.manifest, connection, compute))
 
 
-# Returns: What this computer (or its saved machines) lacks for every host of ``m`` that
+# Returns: What this computer (or the machines added to it) lacks for every host of ``m`` that
 #   supports ``connection`` and ``compute`` ("" when one of them can run there now).
 def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
                  base: Path | None = None) -> str:
@@ -301,7 +301,7 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
     if w.links:
         # Each is an empty folder here, where the broker binds the installed packages
         # read-only (broker._workdir_mounts): a link out of the copy would be refused when a
-        # saved machine's run is brought back.
+        # machine's run is brought back.
         root, _found = tools(pack)
         for where, rel in sorted(w.links.items()):
             target = (Path(root) / rel).resolve()

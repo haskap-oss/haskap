@@ -38,7 +38,7 @@ def test_its_manifest_and_pin():
         "c6507206baf7793c6013dbd82368469a45f20dc0e17a6f92f204602f652ed2bc")
     assert m.models.protocol == "none" and m.controls["risky_commands"] == "no-commands"
     assert m.sandbox.workspace == "ro" and m.network.hosts == ()
-    assert support.refusal(m, "api_key") == "" and m.compute.remote is True
+    assert support.refusal(m, "api_key") == "" and m.compute.machine is True
 
 
 # The extensions it pins, each for every platform its build is pinned for.

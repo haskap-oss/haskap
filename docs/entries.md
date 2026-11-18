@@ -88,7 +88,7 @@ missing.
 
 | Control | How it is delivered today |
 |---|---|
-| Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. No process in it, and nothing else Haskap starts for it (its X server, its browser, the agent on a saved machine), can write a core dump, which would hold its memory and tokens. |
+| Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. No process in it, and nothing else Haskap starts for it (its X server, its browser, the agent on a machine), can write a core dump, which would hold its memory and tokens. |
 | A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). A skill pack's programs that run on its pinned images (Manim's `manim`, MLT's `melt`) go through the same engine, each container with no network at all and seeing only its host's own writable places in the run, behind the host's own hidden and read-only folders. A skill pack whose host drives a server of its own (Penpot) gets a service stack: each of the server's programs in a container of its own pinned image, all on a private network of loopback alone that reaches nowhere, held together to one memory limit and torn down after the run; its host reaches only the server's MCP endpoint, through Haskap's gate outside the host's sandbox. |
 | A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run` with `--max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
 | Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
@@ -153,25 +153,25 @@ in its manifest under `exceptions:` with a plain reason, which its page shows un
 does not work, on purpose". `tests/entries/test_contract.py` holds every listed entry to every
 other cell, and fails on an exception the adapter would in fact support. Today:
 
-* **Claude Code on the Claude plan, on a saved machine** (and Bernstein, Ralph Orchestrator
+* **Claude Code on the Claude plan, on a machine** (and Bernstein, Ralph Orchestrator
   and Gas Town, whose Claude Code agents use the plan the same way): Claude Code's own sign-in
   never leaves this computer. The plan's rules let only that program on this computer hold
-  it. Use the Claude plan here, or another connection on a saved machine. A skill pack on
-  the Claude plan on a saved machine runs on Codex, re-hosted.
-* **Gas Town on the ChatGPT plan**, here and on a saved machine: its polecats would be
+  it. Use the Claude plan here, or another connection on a machine. A skill pack on
+  the Claude plan on a machine runs on Codex, re-hosted.
+* **Gas Town on the ChatGPT plan**, here and on a machine: its polecats would be
   Codex's interactive terminal, whose built-in `!command` shell escape runs a command with no
   check, no sandbox and no proxy, and cannot be turned off.
 
 Some refusals are not a cell, and each is declared and shown on the entry page too:
 
 * **A second connection:** Ralph's "Build in milestones" takes one (its own code-assist hats
-  all use one backend), and on a saved machine an orchestrator takes one (with two, its
+  all use one backend), and on a machine an orchestrator takes one (with two, its
   agents each need a jail of their own, given only on this computer so far).
 * **Platforms:** promptfoo, axe-core and Lighthouse CI run only on Linux x86-64 (their pinned
   Node, Chrome Headless Shell, libsql and esbuild are Linux x86-64 builds), as do the release
   entries built for it alone. On another computer the matrix says so.
 
-What this computer lacks is never counted as an adapter's gap: no saved machine set up here,
+What this computer lacks is never counted as an adapter's gap: no machine set up here,
 no Xvfb, a kernel without seccomp user notification. The matrix names it, and
 `support.adapter_refusal` leaves it out.
 
@@ -248,35 +248,38 @@ called to check it. Haskap downloads no model and bundles no server.
 * **Where it is offered:** every entry's support matrix, the planner's connection choices (each
   model you named), and runs from an entry's page.
 
-## Saved machines
+## Machines
 
-Every entry runs on a saved machine (Hosts page) with the same controls as here. Its pinned
-installation is shipped there once, spooled on disk, and kept by digest: the machine checks
-each archive's sha256 and each tree's digest before use, and again on every run. It runs in the same jail, built by the same code,
-with its jail's root read-only where it is here, and its model requests, its own hosts' way
-out and its safety checks come back here through the one SSH tunnel, so the machine never
-holds a key or plan token. The kernel-level exec check runs there and asks the same safety
-check. What it wrote is brought back, checked as an archive, and its outputs are checked here.
+Every entry runs on a machine (Settings → Machines, [docs/machines.md](machines.md)) with the
+same controls as here, in an Incus instance of its own there that has no network device. Its
+pinned installation is shipped into the instance, spooled on disk, and kept by digest: the
+instance checks each archive's sha256 and each tree's digest before use, and again on every run.
+It runs in the same jail, built by the same code, with its jail's root read-only where it is
+here, and its model requests, its own hosts' way out and its safety checks come back here
+through Incus proxy devices and an SSH reverse tunnel, so the machine never holds a key or plan
+token. The kernel-level exec check runs there and asks the same safety check. What it wrote is
+pulled back with Incus's file pull, checked against the fingerprints the instance gave, and its
+outputs are checked here.
 
 What only some entries need is given there too:
 
-* **A virtual display:** an Xvfb of its own on the machine (its own, or the pinned one shipped
-  from here), in a jail with no network, reachable only through its socket bound into the
-  entry's jail, stopped when it ends. Blender MCP, godogen, Godot AI and text-to-cad use it.
-* **A memory and process limit** (Gas Town's 8 GB and 512 tasks, a container entry's): a
-  systemd user scope there, as here, with the peak recorded. A machine that cannot set one is
-  refused, never run without it.
-* **The GPU:** the machine's own device nodes, found there.
+* **A virtual display:** an Xvfb of its own in the instance, in a jail with no network,
+  reachable only through its socket bound into the entry's jail, stopped when it ends. Blender
+  MCP, godogen, Godot AI and text-to-cad use it.
+* **A memory and process limit** (Gas Town's 8 GB and 512 tasks, a container entry's): the
+  instance's own limits.
+* **The GPU:** an Incus GPU device, when the machine has one.
 * **A browser** (browser-use): it stays on this computer with its relay and its way out, and
-  the entry's jail there reaches the relay through the SSH tunnel home, so every page is
-  checked, counted and recorded here.
+  the entry's jail there reaches the relay through the tunnel home, so every page is checked,
+  counted and recorded here.
 
 Not given on a machine yet: a container root, a container engine and a service stack (Strix,
 ZAP, Manim, MLT and Penpot, which run only on this computer), and Claude Code's own
 Claude-plan sign-in, which never leaves this computer (see the exceptions above). Tested
-against this computer as the machine (`tests/entries/test_remote_entry.py`,
-`tests/entries/test_remote_entries.py`, which runs the real gitleaks, opengrep, lychee, D2,
-Graphviz, Mermaid, Docling, Spec Kit, zipline-reloaded, axe-core and Lighthouse CI there).
+against this computer as the machine (`tests/entries/test_remote_entry.py`, which also runs
+the whole Incus path through a stand-in Incus client, and `tests/entries/test_remote_entries.py`,
+which runs the real gitleaks, opengrep, lychee, D2, Graphviz, Mermaid, Docling, Spec Kit,
+zipline-reloaded, axe-core and Lighthouse CI there).
 
 ## Research entries and web search
 
@@ -565,7 +568,7 @@ CDP), and answers with what it found or did (`result.md`, with its own record in
   requests on claude-haiku-5-5; on the ChatGPT plan, 3 requests on gpt-6-luna.
 
 The relay is not browser-use's own. Any entry that drives Chrome over CDP gets the same by
-declaring `sandbox.needs: [browser]` and its pinned `sandbox.browser`. On a saved machine the
+declaring `sandbox.needs: [browser]` and its pinned `sandbox.browser`. On a machine the
 browser and the relay stay on this computer, and the jail there reaches them through the tunnel
 home.
 
@@ -672,7 +675,7 @@ The gate (`harness.entries.way_out`) applies the rules of Haskap's fetch and the
 * every connection, allowed or refused, is recorded in the run's `hosts.jsonl` with the name
   its client gave, and the run page lists the sites reached.
 
-It works the same way on a saved machine (the network is made there), which needs ip and nft.
+It works the same way on a machine (the network is made there), which needs ip and nft.
 It is not given to a container entry yet.
 
 **Code-quality tools** run with no model, each in its own jail with no network:
@@ -892,7 +895,7 @@ frozen archive, so Chinese in LaTeX works. Its host writes a scene in the workin
 runs `manim render` on it. MLT's host writes the edit of the footage in the working copy as an
 MLT XML project and renders it with `melt`, under the image's own Xvfb for its Qt titles;
 Movit's GPU filters are not given (no GPU). Both run only on this computer: the container
-engine is not given on a saved machine yet.
+engine is not given on a machine yet.
 
 **Penpot** gives its host a real Penpot 2.19.2 of its own for the run, and Penpot's own MCP
 server. Penpot is a self-hosted server, so it runs as a service stack (`sandbox.stack`,
@@ -1103,11 +1106,11 @@ event, and a retry reuses what exists. The approval mode never publishes.
 
 **Pause and machines.** `harness host pause <id>` holds an entry that is running (its
 model requests and its whole sandbox) until `harness host resume <id>` withdraws the
-pause. `harness host run … --machine NAME` runs every entry step on a saved machine
-(Hosts page), with the same controls. A step can name its own: `"machine": "NAME"`, or
+pause. `harness host run … --machine NAME` runs every entry step on a machine
+(Settings → Machines), with the same controls. A step can name its own: `"machine": "NAME"`, or
 `"machine": "local"` for this computer. `harness host resume <id> --machine NAME|local`
 moves the steps still to run, and the run page's Resume offers the same choice.
-`harness host machines` lists the saved machines and whether each can take entries now. A
+`harness host machines` lists the machines and whether each can take entries now. A
 machine that is not saved, or has not passed its connection test with bubblewrap and
 python3, is refused before anything starts.
 
@@ -1156,7 +1159,7 @@ Its Proposed plan shows:
   measured claim), Haskap makes a workflow of its own for that version of the plan, using
   only the plan's entries, and it is offered first. A new version of the plan replaces it;
 * the connection every step works on, a second connection for a step whose entry takes two,
-  where it runs (this computer, or a saved machine every step can run on), what it works on,
+  where it runs (this computer, or a machine every step can run on), what it works on,
   and the spending limit;
 * how your approval mode decides.
 

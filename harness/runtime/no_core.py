@@ -4,7 +4,7 @@
 #   set to 0 both soft and hard, so neither the process nor anything it starts (a jail's
 #   whole tree inherits it through bubblewrap and systemd-run) can raise it again.
 # Used by: harness.entries.broker (every jail it starts), harness.entries.remote (the
-#   connection to a saved machine), harness.runtime.browser_relay (the browser's jail),
+#   connection to a machine), harness.runtime.browser_relay (the browser's jail),
 #   harness.runtime.display (the X server's jail), tests/entries. The standard-library-only
 #   programs (harness.entries.remote_agent, harness.subscription.claude_forward,
 #   harness.runtime.netjail_forward) set the same limit on themselves.

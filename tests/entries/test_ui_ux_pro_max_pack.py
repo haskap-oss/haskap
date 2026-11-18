@@ -36,7 +36,7 @@ def test_it_is_a_sound_pack_of_one_skill():
     assert m.upstream.commit == "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5"
     assert m.upstream.licence == "MIT" and e.source_refusal() == ""
     assert packs.problems(e) == [] and [s.name for s in m.pack.skills] == ["ui-ux-pro-max"]
-    assert m.install.method == "none" and m.compute.remote is True
+    assert m.install.method == "none" and m.compute.machine is True
     text = packs.brief(e, Path("/out"))
     assert str(_search()) in text and "no network" in text
 

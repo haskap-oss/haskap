@@ -1,0 +1,119 @@
+#!/bin/sh
+# adapters/_shared/machines/prepare_incus.sh
+# Purpose: Sets a Debian or Ubuntu machine up for Haskap, as root, the same way whether the
+#   Ansible playbook beside it runs it on an existing machine or cloud-init runs it on the first
+#   boot of a new one (harness/machines/setup.py renders both):
+#   1. installs Incus: the distribution's own package where it has one (Debian 13 or later,
+#      Ubuntu 24.04 or later), else Zabbly's LTS 7.0 repository, whose signing key must have
+#      the pinned fingerprint before apt trusts it (both are Incus's documented ways);
+#   2. initialises it once (incus admin init --minimal) and has its API listen on the loopback
+#      alone (127.0.0.1:8443), so it is reached only through an SSH tunnel;
+#   3. makes the "haskap" project, restricted: no network device, unprivileged containers,
+#      managed disks only, no low-level options; proxy devices (the way home), GPUs, nesting
+#      (for the step's sandbox) and snapshots allowed;
+#   4. prepares the image steps start from (haskap-base: python3, bubblewrap, xvfb and an
+#      unprivileged "haskap" user), built once with network in the default project, then
+#      copied into the haskap project;
+#   5. makes the folder the reverse tunnels' ends live in, owned by the SSH user, 0700;
+#   6. makes a one-time Incus trust token for Haskap's client certificate, restricted to the
+#      haskap project, and writes it with the join code and the machine's facts to the join file
+#      (/var/lib/haskap/join-ID.json, 0600, owned by the SSH user) that Haskap reads over SSH
+#      once, then removes.
+# Usage: prepare_incus.sh JOIN_ID JOIN_CODE SSH_USER ZABBLY_REPOSITORY ZABBLY_KEY_URL
+#          ZABBLY_KEY_FINGERPRINT IMAGE
+# Used by: setup_incus.yml (ansible.builtin.script) and the cloud-init snippet (runcmd).
+# Running it again is safe: what is done is left as it is, and a new join file is written.
+set -eu
+
+JOIN_ID="$1"; JOIN_CODE="$2"; OWNER="$3"; ZREPO="$4"; ZKEY="$5"; ZFPR="$6"; IMAGE="$7"
+case "$JOIN_ID" in j-[0-9a-f]*) ;; *) echo "not a join id: $JOIN_ID" >&2; exit 2;; esac
+[ "$(id -u)" = 0 ] || { echo "prepare_incus.sh runs as root" >&2; exit 2; }
+id "$OWNER" >/dev/null 2>&1 || { echo "no user $OWNER on this machine" >&2; exit 2; }
+
+. /etc/os-release
+major="${VERSION_ID%%.*}"
+case "$ID" in
+  debian) [ "$major" -ge 13 ] && own=1 || own=0 ;;
+  ubuntu) [ "$major" -ge 24 ] && own=1 || own=0 ;;
+  *) echo "Haskap sets up Incus on Debian or Ubuntu; this is $ID" >&2; exit 3 ;;
+esac
+export DEBIAN_FRONTEND=noninteractive
+
+if ! command -v incus >/dev/null 2>&1; then
+  apt-get update -q
+  if [ "$own" = 0 ]; then
+    apt-get install -y -q curl gpg ca-certificates
+    mkdir -p /etc/apt/keyrings
+    curl -fsSL "$ZKEY" -o /etc/apt/keyrings/zabbly.asc.new
+    got="$(gpg --show-keys --with-colons /etc/apt/keyrings/zabbly.asc.new \
+           | awk -F: '/^fpr:/ {print $10; exit}')"
+    if [ "$got" != "$ZFPR" ]; then
+      rm -f /etc/apt/keyrings/zabbly.asc.new
+      echo "Zabbly's signing key is not the pinned one ($got); nothing was installed" >&2
+      exit 4
+    fi
+    mv /etc/apt/keyrings/zabbly.asc.new /etc/apt/keyrings/zabbly.asc
+    cat > /etc/apt/sources.list.d/zabbly-incus-lts-7.0.sources <<EOF
+Enabled: yes
+Types: deb
+URIs: $ZREPO
+Suites: $VERSION_CODENAME
+Components: main
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/zabbly.asc
+EOF
+    apt-get update -q
+  fi
+  apt-get install -y -q incus
+fi
+
+if [ -z "$(incus storage list --format csv 2>/dev/null)" ]; then
+  incus admin init --minimal
+fi
+incus config set core.https_address 127.0.0.1:8443
+incus config set core.remote_token_expiry 7d
+
+if ! incus project show haskap >/dev/null 2>&1; then
+  incus project create haskap \
+    -c features.images=true -c features.profiles=true -c features.storage.volumes=true \
+    -c restricted=true -c restricted.devices.nic=block -c restricted.devices.disk=managed \
+    -c restricted.containers.privilege=unprivileged -c restricted.containers.nesting=allow \
+    -c restricted.containers.lowlevel=block -c restricted.virtual-machines.lowlevel=block \
+    -c restricted.devices.proxy=allow -c restricted.devices.gpu=allow \
+    -c restricted.snapshots=allow
+  pool="$(incus storage list --format csv | head -n 1 | cut -d, -f1)"
+  incus profile device add default root disk path=/ pool="$pool" --project haskap
+fi
+
+if ! incus image info haskap-base --project haskap >/dev/null 2>&1; then
+  b="hx-base-$(date +%s)"
+  incus launch "$IMAGE" "$b"
+  i=0
+  until incus exec "$b" -- sh -c 'getent hosts deb.debian.org >/dev/null'; do
+    i=$((i + 1)); [ "$i" -gt 120 ] && { incus delete --force "$b"; exit 5; }; sleep 1
+  done
+  incus exec "$b" -- sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive \
+    apt-get install -y -q --no-install-recommends python3 bubblewrap xvfb ca-certificates \
+    && apt-get clean && useradd -m -u 1000 -s /bin/sh haskap'
+  incus stop "$b"
+  incus publish "$b" --alias haskap-base-build
+  incus image copy haskap-base-build local: --target-project haskap --alias haskap-base
+  incus image delete haskap-base-build
+  incus delete "$b"
+fi
+
+install -d -m 0755 -o root -g root /var/lib/haskap
+install -d -m 0700 -o "$OWNER" /var/lib/haskap/tunnels
+
+token="$(incus config trust add "haskap-$JOIN_ID" --projects haskap --restricted --quiet)"
+gpu=""
+if [ -e /dev/nvidia0 ]; then gpu="NVIDIA"; elif [ -e /dev/dri/renderD128 ]; then gpu="DRI"; fi
+mem=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)
+umask 077
+f="/var/lib/haskap/join-$JOIN_ID.json"
+printf '{"join": "%s", "code": "%s", "token": "%s", "cpus": %s, "memory_mb": %s, "gpu": "%s", "os": "%s", "incus": "%s", "tunnels": "/var/lib/haskap/tunnels"}\n' \
+  "$JOIN_ID" "$JOIN_CODE" "$token" "$(nproc)" "$mem" "$gpu" "$PRETTY_NAME" \
+  "$(incus version | awk -F': ' '/^Server version/ {print $2}')" > "$f.new"
+chown "$OWNER" "$f.new"
+mv "$f.new" "$f"
+echo "Haskap's join file is ready: $f"

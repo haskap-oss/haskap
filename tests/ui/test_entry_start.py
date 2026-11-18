@@ -141,7 +141,7 @@ def test_web_search_and_pages_can_be_turned_off_for_a_run(ui, ready):  # noqa: F
 
 # Documents are uploaded as attachments and copied, each by its name, into a folder of their own
 # that the host makes the run's copy of; refusals (no task, a connection it does not work on, a
-# saved machine, no documents, a document still being read, a bad limit) start nothing.
+# machine, no documents, a document still being read, a bad limit) start nothing.
 def test_starting_research_on_attached_documents(ui, ready):  # noqa: F811
     import base64
 
@@ -158,7 +158,7 @@ def test_starting_research_on_attached_documents(ui, ready):  # noqa: F811
     for change, why in (({"task": ""}, "Say what you want"),
                         ({"model": "glm-coding/glm-5"}, "does not work on"),
                         ({"model": "other/x"}, "Choose one of your connections"),
-                        ({"compute": "gpu-host"}, "not built yet"),
+                        ({"compute": "gpu-host"}, "Choose where it runs"),
                         ({"documents": []}, "Attach at least one"),
                         ({"documents": ["att-0000000000000000"]}, "could not be found"),
                         ({"max_usd": "-1"}, "spending limit"),

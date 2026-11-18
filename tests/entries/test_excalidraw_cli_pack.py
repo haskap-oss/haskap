@@ -33,7 +33,7 @@ def test_it_is_a_sound_pack_of_the_pinned_cli():
     assert m.upstream.commit == "d1e716f1aef2c2417772366b3869bbaee7b385c6"
     assert m.upstream.licence == "MIT" and e.source_refusal() == ""
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
-    assert m.install.method == "npm-ci" and m.compute.remote is True
+    assert m.install.method == "npm-ci" and m.compute.machine is True
     assert set(m.pack.tools) == {"excalidraw", "node", "chromium"}
     assert set(m.pack.env) == {"EXCALIDRAW_NO_UPDATE_NOTIFIER", "NO_UPDATE_NOTIFIER"}
     text = packs.brief(e, Path("/out"))

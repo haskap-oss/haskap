@@ -1,9 +1,9 @@
 // harness/ui/page/entry_run.js
 // Purpose: The page of a run on the LangGraph host (#entryrun/<id>), of a catalog entry started
 //   from its page or of a plan started from its conversation with Haskap: where it is (running,
-//   waiting for you, paused, ended), where its steps run (this computer or a saved machine), the
+//   waiting for you, paused, ended), where its steps run (this computer or a machine), the
 //   decision it waits for (approve, ask for changes, reject), pause, resume and stop (a resume
-//   may move the steps still to run to this computer or a saved machine every one of them can
+//   may move the steps still to run to this computer or a machine every one of them can
 //   run on), its results in their viewers, Haskap's checks of them, what happened, and publishing an approved change to
 //   GitHub: push the branch, open the pull request (its title and description, drafted from the
 //   run's records, editable), mark it ready for review and merge it, each only when you press it.
@@ -194,7 +194,7 @@ function entryRunState(box, v, getNote, setNote, again){
     let usd = null;
     if (v.reason === 'budget') { usd = el('input'); usd.type = 'number'; usd.min = '0.01'; usd.step = '0.5'; usd.value = String((Number(v.max_usd) || 5) * 2);
       usd.setAttribute('aria-label', 'New spending limit (US dollars)'); usd.dataset.part = 'entry-run-usd'; ctl.append(usd); }
-    // Where the steps still to run go: this computer, or a saved machine every one can run on
+    // Where the steps still to run go: this computer, or a machine every one can run on
     // (the others say why); offered only when there is a choice.
     let where = null;
     const places = v.compute || [];

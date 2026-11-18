@@ -240,7 +240,7 @@ class _Launch:
     # "container-engine"), or None: its socket is bound into the jail. Closed when the
     # launch ends, tearing down every container it started (harness.runtime.container_engine).
     engine: object = None
-    # Sockets here of services its jail on a saved machine reaches through the tunnel home
+    # Sockets here of services its jail on a machine reaches through the tunnel home
     # (the skill check: harness.entries.rendered_skills).
     tunnels: tuple[Path, ...] = ()
     # Its skill pack's service stack (sandbox.stack, harness.runtime.service_stack; started
@@ -298,9 +298,9 @@ class _Launch:
 # ``writable`` are the run's writable places (its records, worktrees and scratch).
 class Broker:
 
-    # ``machines`` gives the transport to a saved machine by its id (default: SSH with its
-    # pinned key, harness.entries.remote.transport_for); ``remote_root`` is Haskap's folder
-    # there (default ~/.cache/haskap-remote on the machine).
+    # ``machines`` gives a stand-in machine's transport by its id, for tests (default: the
+    # machine's Incus, harness.machines.placement); ``remote_root`` is Haskap's folder on a
+    # stand-in (default ~/.cache/haskap-remote).
     def __init__(self, path: Path, *, private_tmp: Path, writable: list[Path],
                  base: Path | None = None, machines=None, remote_root: str = "") -> None:
         self.path = Path(path)
@@ -385,10 +385,10 @@ class Broker:
         return got.cmd(), got.env, got.tokens
 
     # Returns: The checked launch of ``req`` (command's checks); ``remote`` for a run on a
-    #   saved machine, where what only this computer can give is refused (a display, a
+    #   machine, where what only this computer can give is refused (a display, a
     #   container root, a plan's own sign-in) and the GPU is the machine's (added there). An
     #   entry that needs a browser is given ``browser`` (made by ``browser_for``, started by
-    #   the caller before the jail): it runs on this computer, also for a run on a saved
+    #   the caller before the jail): it runs on this computer, also for a run on a
     #   machine, whose jail reaches it through the tunnel home.
     # Errors: Refused, as command.
     def _launch(self, req: dict, *, display=None, remote: bool = False,
@@ -470,7 +470,7 @@ class Broker:
         # A skill pack's own needs (a display for its engine) are its host's run's too.
         pack_m = pack_entry.manifest if pack_entry is not None else None
         sandbox_needs = _needs(entry.manifest) + _needs(pack_m)
-        # On a saved machine a display is an X server of its own there (harness.entries
+        # On a machine a display is an X server of its own there (harness.entries
         # .remote); a container root is given only on this computer so far.
         if remote and "container" in sandbox_needs:
             raise Refused(f"{entry.manifest.name} needs {_NEED_WORDS['container']}, which "
@@ -514,7 +514,7 @@ class Broker:
             if any(m[0] == "--symlink" for m in pack_mounts):
                 env["PATH"] = f"{TOOLS_INSIDE}:{env['PATH']}"
         if not remote:
-            # On a saved machine its GPU is the machine's, found there (remote_agent).
+            # On a machine its GPU is the machine's, found there (remote_agent).
             mounts += _gpu_mounts(entry.manifest) or (_gpu_mounts(pack_m) if pack_m else [])
         if "display" in sandbox_needs and remote:
             # Its X server is started on the machine, its socket bound in there.
@@ -558,7 +558,7 @@ class Broker:
         meter_sock = str(req.get("meter_socket") or "")
         if meter_sock:
             # Haskap's count of its agents' requests (harness.entries.meter_service), which
-            # its sessions' hook reports to; on a saved machine, through the tunnel home.
+            # its sessions' hook reports to; on a machine, through the tunnel home.
             from harness.entries import meter_service
 
             sock = self._tmp_path(meter_sock)
@@ -568,7 +568,7 @@ class Broker:
         skills_sock = str(req.get("skills_socket") or "")
         if skills_sock:
             # Haskap's check of the skills an orchestrator renders for its agents
-            # (harness.entries.rendered_skills); on a saved machine its client writes the
+            # (harness.entries.rendered_skills); on a machine its client writes the
             # checked copy into ``skills_dir``, one of the run's writable places.
             from harness.entries import rendered_skills
 
@@ -1016,7 +1016,7 @@ class Broker:
                 if not isinstance(req, dict) or req.get("op") != "launch":
                     raise Refused("the first message must be a launch")
                 if req.get("machine"):
-                    # On a saved machine (harness.entries.remote): the same checks, the jail
+                    # On a machine (harness.entries.remote): the same checks, the jail
                     # built by the same code, run there.
                     return self._serve_remote(req, f, send)
                 screen = self.display_for(req)
@@ -1216,9 +1216,10 @@ class Broker:
                   **({"why": ended["why"]} if ended["why"] else {}),
                   **({"memory": memory} if memory is not None else {})})
 
-    # Runs launch ``req`` on the saved machine it names (harness.entries.remote): checked
-    # here exactly as a launch on this computer, then its jail run there with the tunnels
-    # home; the run's pause, resume and stop are relayed over the same SSH session.
+    # Runs launch ``req`` on the machine it names (harness.machines.placement: an Incus
+    # instance there, harness.entries.remote inside it): checked here exactly as a launch on
+    # this computer, then its jail run there with the tunnels home; the run's pause, resume
+    # and stop are relayed over the same session.
     # Every outcome is sent on ``f``'s connection (refused, or started then exited).
     def _serve_remote(self, req: dict, f, send) -> None:
         from harness.entries import remote
@@ -1245,11 +1246,9 @@ class Broker:
             got = self._launch(req, remote=True, browser=browser)
             enforce, record = self._guard_wanted(got, req)
             machine = str(req["machine"])
-            from harness.paths import harness_root
-
-            transport = (self.machines(machine) if self.machines is not None else
-                         remote.transport_for(machine, forbidden_roots=[
-                             harness_root(), *self.writable]))
+            # A stand-in machine's transport (tests), else the machine's Incus
+            # (harness.machines.placement).
+            transport = self.machines(machine) if self.machines is not None else None
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
@@ -1290,7 +1289,7 @@ class Broker:
                     yield op
 
         def started(session) -> None:
-            # Stopping the broker ends the SSH session, which stops the jail there.
+            # Stopping the broker ends the session, which stops the jail there.
             sessions.append(session)
             with self._lock:
                 self._procs.add(session)
@@ -1306,13 +1305,22 @@ class Broker:
             send(obj)
 
         try:
-            remote.run(remote.Machine(transport, root=self.remote_root), launch, tell, ops(),
-                       on_start=started)
+            if transport is not None:
+                # The stand-in may give a machine of its own (one in an instance), else a
+                # transport to it.
+                m = transport if isinstance(transport, remote.Machine) else remote.Machine(
+                    transport, root=self.remote_root)
+                remote.run(m, launch, tell, ops(), on_start=started)
+            else:
+                from harness.machines import placement
+
+                placement.run(machine, launch, tell, ops(), on_start=started,
+                              resumable=bool(req.get("resumable")))
         except Exception as exc:  # noqa: BLE001 - refused before anything ran there
             if "started" in said:
                 # It ran there and something failed after: it ended, unsuccessfully.
                 send({"event": "exited", "returncode": -1, "stopped": False,
-                      "output": f"the run on the saved machine failed: {exc}"})
+                      "output": f"the run on the machine failed: {exc}"})
             else:
                 send({"event": "refused", "reason": str(exc)})
         finally:

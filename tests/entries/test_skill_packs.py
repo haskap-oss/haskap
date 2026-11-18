@@ -84,7 +84,7 @@ def test_a_packs_support_is_exactly_its_hosts(pack_id):
     m = registry.entries()[pack_id].manifest
     hosts = packs.hosts(m)
     # A pack's own sandbox needs (a display for its engine) or computes can only narrow it.
-    own = bool(m.sandbox.needs) or not m.compute.remote
+    own = bool(m.sandbox.needs) or not m.compute.machine
     for c in manifest.CONNECTIONS:
         for k in support.COMPUTE:
             works = not support.refusal(m, c, k)
@@ -102,19 +102,19 @@ def test_the_host_is_the_plans_own_client_or_the_keys_protocols(monkeypatch):
     assert packs.choose_host(e, "api_key", "anthropic/claude-haiku-5-5").id == "claude-code"
     # On a local model its first host, translated (the pack's support is its hosts').
     assert packs.choose_host(e, "local", "local/qwen3-coder:30b").id == e.manifest.pack.hosts[0]
-    # On a saved machine on the Claude plan, not Claude Code (its sign-in never leaves this
+    # On a machine on the Claude plan, not Claude Code (its sign-in never leaves this
     # computer: its manifest's exception) but Codex, re-hosted.
     from harness.entries import remote
 
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5",
-                             compute="remote").id == "codex"
+                             compute="machine").id == "codex"
     # No host at all: refused, with each host's reason.
     none = e.manifest.model_copy(update={"pack": e.manifest.pack.model_copy(
         update={"hosts": ("claude-code",)})})
     lone = type(e)(manifest=none, adapter_dir=e.adapter_dir, source_dir=e.source_dir)
-    with pytest.raises(ValueError, match="never goes to a saved machine"):
-        packs.choose_host(lone, "claude_sub", "claude-code/claude-haiku-5-5", compute="remote")
+    with pytest.raises(ValueError, match="never goes to a machine"):
+        packs.choose_host(lone, "claude_sub", "claude-code/claude-haiku-5-5", compute="machine")
 
 
 @pytest.mark.parametrize("change,error", [

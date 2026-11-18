@@ -14,8 +14,9 @@
 #   a step (or at a declared point between an entry's own steps), this run's approval mode
 #   (any mode; real-world actions, risk tier R3, and a GitHub project's changes still always
 #   ask), tests that must pass (Haskap's fail-to-pass check), and where deliverables go (a
-#   branch, a pull request, a folder or only the run). "A machine per step" is a slot the saved
-#   machines' work plugs into (``machine``, not available yet).
+#   branch, a pull request, a folder or only the run). "A machine per step" places that step on a
+#   machine (an Incus instance there: harness.machines.placement), as its entry's compute
+#   support allows.
 # Used by: harness.host.cli (`harness host run --modifiers`), harness.host.graph (each one's
 #   effect), harness.host.apply (approval mode, where deliverables go), harness.entries.manifest
 #   (ModifierException names a kind), harness.ui.host_runs, tests/host/test_modifiers.py,
@@ -134,10 +135,9 @@ KINDS: dict[str, Kind] = {k.id: k for k in (
                                      "open a pull request"),
                     "folder": f"Approved deliverables are copied to {s.get('folder')}",
                     "run_only": "Deliverables stay in the run"}[s["to"]]),
-    # Owned by the saved machines' work (Incus): it plugs in here, setting ``available``.
+    # The machines' work (harness.machines): the step runs in an Incus instance there.
     Kind("machine", "Machine for a step", ("step",), MachineOfStep,
-         lambda s: f"This step runs on {s['machine']}", available=False,
-         slot_for="saved machines (another part of Haskap fills this slot)"),
+         lambda s: f"This step runs on the machine {s['machine']}"),
 )}
 # How strict each approval mode is (more asks more).
 _STRICT = {"full_auto": 0, "auto_checks": 1, "ask": 2}
@@ -189,6 +189,8 @@ def not_applicable(m, kind: str) -> str:
 def gap(m, kind: str, connection: str = "") -> str:
     if not_applicable(m, kind) or not KINDS[kind].available:
         return ""
+    if kind == "machine":
+        return _machine_gap(m, connection)
     if kind == "spending_cap" and _gated(m, connection) and not _metered(m):
         return ("on this connection its requests go through its own sign-in, not Haskap's "
                 "proxy, and Haskap does not count them while it runs")
@@ -211,10 +213,41 @@ def support(m, kind: str, connection: str = "") -> tuple[str, str]:
     declared = exception(m, kind, connection)
     if declared is not None:
         return "exception", " ".join(declared.reason.split())
+    if kind == "machine":
+        # The compute contract's own exceptions (manifest exceptions: on "machine") say why.
+        why = _machine_exception(m, connection)
+        if why:
+            return "exception", why
     why = gap(m, kind, connection)
     if why:
         return "unsupported", why
     return "supported", ""
+
+
+# Returns: What ``m``'s adapter does not do on a machine on ``connection`` (every connection
+#   when ""), from the compute contract (harness.entries.support.gap on "machine").
+def _machine_gap(m, connection: str) -> str:
+    from harness.entries import manifest, support
+
+    for c in [connection] if connection else list(manifest.CONNECTIONS):
+        if not connection and m.exception(c, "machine") is not None:
+            continue
+        why = support.gap(m, c, "machine")
+        if why:
+            return why
+    return ""
+
+
+# Returns: The reason of ``m``'s compute exception on a machine for ``connection`` (for "": one
+#   that covers every connection), or "".
+def _machine_exception(m, connection: str) -> str:
+    from harness.entries import manifest
+
+    cells = [connection] if connection else list(manifest.CONNECTIONS)
+    found = [m.exception(c, "machine") for c in cells]
+    if all(x is not None for x in found) and found:
+        return " ".join(found[0].reason.split())
+    return ""
 
 
 # Returns: The exception ``m`` declares for modifier ``kind`` on ``connection`` (one for every
@@ -348,6 +381,12 @@ def _settings_problem(kind: str, s: dict, node, model: str) -> str:
         if s["after_own"] not in declared:
             return (f"{s['after_own']!r} is not a point between its entry's own steps "
                     f"(it has {', '.join(sorted(declared)) or 'none'})")
+    if kind == "machine":
+        from harness.machines import placement
+
+        why = placement.problem(s["machine"])
+        if why:
+            return f"{s['machine']}: {why}"
     if kind == "deliverables_to":
         if s["to"] == "folder":
             p = Path(s["folder"]).expanduser()

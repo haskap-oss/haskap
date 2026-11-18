@@ -55,7 +55,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_image():
     from harness.entries import manifest
 
     assert sorted(x.connection for x in m.exceptions) == sorted(manifest.CONNECTIONS)
-    assert all(x.compute == ("remote",) for x in m.exceptions)
+    assert all(x.compute == ("machine",) for x in m.exceptions)
 
 
 def test_the_image_lacks_only_the_ctex_packages_manims_guide_lists():

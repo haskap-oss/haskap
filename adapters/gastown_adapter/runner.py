@@ -125,7 +125,7 @@ def tools(install_dir: Path, scratch: Path) -> tuple[Path, tuple[Path, ...]]:
         "#!/bin/sh\n# The pinned tmux, with its pinned libevent.\n"
         f"LD_LIBRARY_PATH={lib} exec {os.path.realpath(tree / 'usr/bin/tmux')} \"$@\"\n"))
     # A program of its own, not a link: a link to an absolute path is refused when what the
-    # town wrote is brought back from a saved machine.
+    # town wrote is brought back from a machine.
     host_agents.safe_write_program(bin_dir / "sqlite3", (
         "#!/bin/sh\n# The pinned sqlite3.\n"
         f"exec {os.path.realpath(tree / 'usr/bin/sqlite3')} \"$@\"\n"))

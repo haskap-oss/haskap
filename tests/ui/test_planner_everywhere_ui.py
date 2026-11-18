@@ -1,7 +1,7 @@
 # tests/ui/test_planner_everywhere_ui.py
 # Purpose: Checks in a real Chrome what Haskap's conversation now offers: it is listed
 #   in the sidebar with the run of its plan; its Proposed plan offers where it runs (this
-#   computer, or a saved machine every step can run on) and a second connection for a step whose
+#   computer, or a machine every step can run on) and a second connection for a step whose
 #   entry takes two, and Start passes both to `harness host run`; a guest that could not answer
 #   at its plan's limit says when the limit resets and asks again on Retry once it has; and the
 #   run page's Resume offers where the steps still to run go.
@@ -35,7 +35,7 @@ TASK = {"title": "Review the change", "goal": "A second opinion on the change",
 
 
 # The world for a plan of Ralph Orchestrator: the stand-in planner proposes it; two connections,
-# a saved machine Lab box; `harness host` recorded, not started. Returns: (state, started argvs,
+# a machine Lab box; `harness host` recorded, not started. Returns: (state, started argvs,
 # the stand-in).
 def _plan_world(world, monkeypatch, tmp_path):  # noqa: F811
     from harness.entries import install
@@ -60,7 +60,7 @@ def _plan_world(world, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(host_runs, "connections_for", lambda m: [dict(c) for c in TWO])
     monkeypatch.setattr(entries_routes, "compute_of", lambda m: [
         {"id": "local", "kind": "this_pc", "name": "This PC", "available": True, "why": ""},
-        {"id": "m1", "kind": "saved_machine", "name": "Lab box", "available": True, "why": ""}])
+        {"id": "m1", "kind": "machine", "name": "Lab box", "available": True, "why": ""}])
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.setattr(host_runs, "_project", lambda st: {"path": str(project), "name": "widgets"})

@@ -48,7 +48,7 @@ def test_its_manifest_calls_no_model_and_works_on_every_connection(entry_id):
     assert m.models.protocol == ("openai-chat" if entry_id == "pynguin" else "none")
     assert m.controls["risky_commands"] == (
         "execve-audit" if entry_id in RUNS_PROJECT else "no-commands")
-    assert m.compute.remote is True and e.source_refusal() == ""
+    assert m.compute.machine is True and e.source_refusal() == ""
     assert {c: support.refusal(m, c) for c in CONNECTIONS} == dict.fromkeys(CONNECTIONS, "")
     if entry_id in CHECKS:
         assert all(p.check is not None for p in m.entry_points)

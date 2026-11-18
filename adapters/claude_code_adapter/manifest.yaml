@@ -55,7 +55,7 @@ sandbox:
   signin: claude-code
 compute:
   local: true
-  remote: true
+  machine: true
   gpu: none
   memory_mb: 2048
 controls:
@@ -82,11 +82,11 @@ usage:
 # The one cell it does not support, on purpose (tests/entries/test_contract.py).
 exceptions:
   - connection: claude_sub
-    compute: [remote]
+    compute: [machine]
     reason: >-
       Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
-      rules let only that program on this computer hold it, so it never goes to a saved
-      machine. Use the Claude plan here, or another connection on a saved machine.
+      rules let only that program on this computer hold it, so it never goes to a
+      machine. Use the Claude plan here, or another connection on a machine.
 # Its own steps. Claude Code's source is not published, so this is drawn from how this adapter
 # runs it (runner.py: claude -p, the tools it allows, its built-in sub-agents on and pinned to
 # the run's model, --max-turns 60 and Haskap's bound of 60 model requests in all, sub-agents'

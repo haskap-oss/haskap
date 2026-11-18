@@ -67,7 +67,7 @@ sandbox:
   workspace: ro
 compute:
   local: true
-  remote: true
+  machine: true
   gpu: none
   memory_mb: 2048
 controls:

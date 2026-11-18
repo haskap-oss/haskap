@@ -39,7 +39,7 @@ def _request(request: Mapping[str, Any]) -> dict[str, Any]:
 def _hardware_fits(resource: Mapping[str, Any], request: Mapping[str, Any], *,
                    use_limits: bool) -> tuple[bool, str]:
     if not resource.get("reachable", False):
-        return False, str(resource.get("detail") or "The saved machine is not reachable.")
+        return False, str(resource.get("detail") or "The machine is not reachable.")
     if request["gpu"] and resource.get("gpu_present") is not True:
         return False, "This resource does not offer a usable GPU."
     memory = request["memory_mb"]
@@ -78,7 +78,7 @@ def options(request: Mapping[str, Any], *, available: Sequence[Mapping[str, Any]
         candidates = machines
     selected = None
     selected_fit = False
-    selected_reason = "No saved machine fits this request."
+    selected_reason = "No machine fits this request."
     for machine in candidates:
         fits, reason = _hardware_fits(machine, req, use_limits=machine["kind"] == "local")
         if fits:
@@ -86,12 +86,12 @@ def options(request: Mapping[str, Any], *, available: Sequence[Mapping[str, Any]
             break
         selected_reason = reason
     if named and not candidates:
-        selected_reason = f"No saved machine is named {req['name']!r}."
+        selected_reason = f"No machine is named {req['name']!r}."
     setup_missing = selected is None and any(
-        machine["kind"] == "ssh" and machine.get("state") in
-        ("missing", "unchecked", "not_trusted", "key_unusable") for machine in candidates)
+        machine["kind"] == "machine" and machine.get("state") in
+        ("unchecked", "unreachable") for machine in candidates)
     saved = _option("saved-machine", fits=selected_fit, reason=selected_reason,
-                    slower=bool(selected and selected["kind"] == "ssh"),
+                    slower=bool(selected and selected["kind"] == "machine"),
                     not_set_up=bool(named and not candidates) or setup_missing,
                     resource=selected)
     local_limits = dict(local["limits"])

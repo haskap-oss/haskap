@@ -1,5 +1,5 @@
 # harness/entries/remote_agent.py
-# Purpose: The saved machine's side of running a catalog entry there (harness.entries.remote):
+# Purpose: The machine's side of running a catalog entry there (harness.entries.remote):
 #   reports what the machine has for an entry's jail, keeps the pinned trees shipped from
 #   home (each checked against the sha256 and tree digest home sent, before it is used and
 #   again on every run), starts the jail home built with the machine's own system places
@@ -26,6 +26,9 @@
 #                           first and stopped after) and a limit (memory and processes: the
 #                           jail runs in a systemd user scope held to them, as at home).
 #   pack PATH...            a tar of each PATH (as "0", "1", ...) on standard output
+#   packto DEST PATH...     the same tar written to the file DEST (for Incus's file pull),
+#                           and one JSON line: its sha256 and each regular file's sha256 by
+#                           its name in the tar (the fingerprints home checks after the pull)
 #   clean PATH              removes a run's folder
 
 import hashlib
@@ -248,6 +251,30 @@ def pack(paths: list[str]) -> int:
     return 0
 
 
+# Writes the tar ``pack`` writes to the file ``dest`` (0600) and prints its fingerprints: the
+# archive's sha256 and each regular file's, by its name in the tar.
+def packto(dest: str, paths: list[str]) -> int:
+    files = {}
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh, tarfile.open(fileobj=fh, mode="w") as tar:
+        for i, p in enumerate(paths):
+            if not os.path.lexists(p):
+                continue
+            tar.add(p, arcname=str(i))
+            if os.path.isfile(p) and not os.path.islink(p):
+                files[str(i)] = _file_sha(p)
+                continue
+            for d, dirs, names in os.walk(p):
+                dirs.sort()
+                for n in names:
+                    full = os.path.join(d, n)
+                    if os.path.isfile(full) and not os.path.islink(full):
+                        rel = os.path.relpath(full, p)
+                        files[f"{i}/{rel}"] = _file_sha(full)
+    print(json.dumps({"sha256": _file_sha(dest), "files": files}))
+    return 0
+
+
 # The pids of ``root`` and every process below it (from /proc).
 def _tree(root: int) -> list:
     kids: dict = {}
@@ -312,10 +339,10 @@ def _command(req: dict) -> list:
     if outside:
         name, where = outside[0]
         raise RuntimeError(f"{name} is installed at {where}, outside the system places a "
-                           "sandbox shows on the saved machine")
+                           "sandbox shows on the machine")
     bwrap = shutil.which("bwrap")
     if not bwrap:
-        raise RuntimeError("bubblewrap (bwrap) is not installed on the saved machine")
+        raise RuntimeError("bubblewrap (bwrap) is not installed on the machine")
     argv = [str(a) for a in req["argv"]]
     at = int(req["view_at"])
     extra = list(host_view.runtime_args())
@@ -323,7 +350,7 @@ def _command(req: dict) -> list:
     if mode != "none":
         found = gpu.devices()
         if not found.nodes and mode == "required":
-            raise RuntimeError(gpu.problem(found) + " (on the saved machine)")
+            raise RuntimeError(gpu.problem(found) + " (on the machine)")
         extra += [a for group in found.mounts() for a in group]
     cmd = [bwrap, *argv[1:at], *extra, *argv[at:]]
     # The same minimal checks home made (harness.runtime.confine_check.jailed).
@@ -338,7 +365,7 @@ def _command(req: dict) -> list:
 
         for tool in (netjail.IP, netjail.NFT):
             if not os.access(tool, os.X_OK):
-                raise RuntimeError(f"{tool} is not installed on the saved machine, so its "
+                raise RuntimeError(f"{tool} is not installed on the machine, so its "
                                    "jail's network cannot be made")
         cmd = ["/usr/bin/python3", "-I", netjail.__file__, str(int(net["tcp"])),
                str(int(net["dns"])), "--", *cmd]
@@ -378,7 +405,7 @@ def _start_display(spec: dict):
         time.sleep(0.05)
     _end(proc)
     said = b"".join(tail).decode("utf-8", "replace").strip()[-500:]
-    raise RuntimeError("the virtual display did not start on the saved machine"
+    raise RuntimeError("the virtual display did not start on the machine"
                        + (f": {said}" if said else ""))
 
 
@@ -432,7 +459,7 @@ def _wait_sockets(paths: list) -> str:
     for p in paths:
         while not os.path.exists(p):
             if time.monotonic() >= deadline:
-                return f"the tunnel home ({p}) did not open on the saved machine"
+                return f"the tunnel home ({p}) did not open on the machine"
             time.sleep(0.05)
     return ""
 
@@ -450,7 +477,7 @@ def run() -> int:
         cmd = _command(req)
         limit = req.get("limit") or None
         if limit and not _scope_works()[0]:
-            raise RuntimeError("a memory limit cannot be set on the saved machine")
+            raise RuntimeError("a memory limit cannot be set on the machine")
     except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
         _say({"event": "refused", "reason": str(exc)})
         return 0
@@ -579,10 +606,13 @@ def main(argv: list) -> int:
         os._exit(code)
     if cmd == "pack":
         return pack(args)
+    if cmd == "packto" and args:
+        return packto(args[0], args[1:])
     if cmd == "clean" and len(args) == 1:
         _remove(args[0])
         return 0
-    print("usage: remote_agent.py probe|have|unpack|run|pack|clean ...", file=sys.stderr)
+    print("usage: remote_agent.py probe|have|unpack|run|pack|packto|clean ...",
+          file=sys.stderr)
     return 2
 
 

@@ -17,7 +17,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from harness.runtime import exec_hosts, host_view, macos_seatbelt
+from harness.machines import capabilities
+from harness.runtime import host_view, macos_seatbelt
 from harness.runtime import toolchain_install as ti
 from harness.runtime import toolchains
 
@@ -134,7 +135,7 @@ class MacResolutionTests(_Base):
 
         app = self.toolchains_copy()
         with mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
-            self.assertIn("chrome", exec_hosts.local_capabilities())
+            self.assertIn("chrome", capabilities.local_capabilities())
 
         class Binds:
             def __init__(self):
@@ -218,7 +219,7 @@ class MacRefusalTests(_Base):
             (bin_dir / name).chmod(0o755)
         with mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:/usr/bin:/bin"}), \
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
-            self.assertNotIn("chrome", exec_hosts.local_capabilities())
+            self.assertNotIn("chrome", capabilities.local_capabilities())
             self.assertFalse(cad_viewer._chrome_here())
         with self.assertRaises(cad_viewer.ViewerError):
             cad_viewer._mac_chrome({})
@@ -258,13 +259,13 @@ class LinuxUnchangedTests(_Base):
         (bin_dir / "google-chrome").chmod(0o755)
         with mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:/usr/bin:/bin"}), \
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
-            self.assertIn("chrome", exec_hosts.local_capabilities())
+            self.assertIn("chrome", capabilities.local_capabilities())
             self.assertTrue(ti.chrome_installed())
             self.assertTrue(cad_viewer._chrome_here())
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), \
                 mock.patch.object(Path, "exists", lambda self: False), \
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
-            self.assertNotIn("chrome", exec_hosts.local_capabilities())
+            self.assertNotIn("chrome", capabilities.local_capabilities())
         self.assertEqual(self.calls, [])
 
     def test_bind_and_viewer_config_unchanged(self):

@@ -39,7 +39,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
     assert m.upstream.licence == "MIT" and e.source_refusal() == ""
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
     assert m.install.method == "release" and list(m.install.release) == ["linux-x64"]
-    assert m.compute.platforms == ("linux-x64",) and m.compute.remote is True
+    assert m.compute.platforms == ("linux-x64",) and m.compute.machine is True
     assert set(m.pack.tools) == {"vhs", "ttyd", "chrome", "ffmpeg"}
     # Only VHS's own switch for Chrome without its own sandbox (the jail confines it).
     assert m.pack.env == {"VHS_NO_SANDBOX": "true"}

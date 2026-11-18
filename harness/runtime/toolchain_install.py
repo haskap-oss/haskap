@@ -993,7 +993,21 @@ def install_ffmpeg() -> str:
             "its ffmpeg's sha256, checked)")
 
 
+# The machines layer's pinned Incus client and Ansible (harness.machines.install).
+def install_incus() -> str:
+    from harness.machines.install import install_incus as put
+
+    return put()
+
+
+def install_ansible() -> str:
+    from harness.machines.install import install_ansible as put
+
+    return put()
+
+
 INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
               "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
               "cad": install_cad, "documents": install_documents, "writing": install_writing,
-              "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg}
+              "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg,
+              "incus": install_incus, "ansible": install_ansible}

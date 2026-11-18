@@ -176,7 +176,7 @@ sandbox:
   workspace: ro
 compute:
   local: true
-  remote: true
+  machine: true
   # Its pinned FFmpeg build is Linux x86-64's.
   platforms: [linux-x64]
   gpu: none

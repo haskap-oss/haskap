@@ -1,6 +1,6 @@
 # harness/entries/remote.py
-# Purpose: Runs a whole catalog entry on a saved machine (an SSH host pinned on the Hosts
-#   page: harness.runtime.exec_hosts), with the same controls as on this computer:
+# Purpose: Runs a whole catalog entry on a machine (harness.machines: in an Incus instance of
+#   its own there, harness.machines.placement), with the same controls as on this computer:
 #   * install: the entry's installation exactly as pinned here is shipped as trees
 #     (installed folder, the interpreter it links to, its adapter, its upstream copy), each
 #     kept on the machine under its digest and checked there (the archive's sha256, then
@@ -12,34 +12,34 @@
 #     sees is the one it sees on this computer; the machine's own system places
 #     (harness.runtime.host_view, run there) and GPU nodes (harness.runtime.gpu) are put in
 #     by the agent there. A machine without a working bwrap is refused, with the reason;
-#   * the way out: an SSH reverse tunnel (ssh -R) from a Unix socket in the run's folder
-#     on the machine to the run's way out here (the proxy relay or allow-list gate) and to
-#     the risk-check service, so every model request is admitted and charged here and the
-#     command check is the same service. The machine is sent a grant token and nothing
-#     else: no provider key, no plan token, no sign-in (a plan reached through its own
-#     sign-in is refused remotely);
+#   * the way out: each socket the jail needs here (the run's proxy relay or allow-list gate,
+#     the risk-check service, a browser's relay) is reached through the transport's tunnels
+#     (an Incus proxy device in the instance, and on another computer an SSH reverse tunnel to
+#     this one), so every model request is admitted and charged here and the command check is
+#     the same service. The machine is sent a grant token and nothing else: no provider key,
+#     no plan token, no sign-in (a plan reached through its own sign-in is refused remotely);
 #   * the kernel-level exec check (harness.runtime.execve_guard) runs on the machine,
 #     asking the same risk service through the tunnel; its record is brought back;
 #   * a virtual display (sandbox.needs "display") is an Xvfb of its own there, in a jail
 #     of its own with no network, built here by the same code as on this computer
 #     (harness.runtime.display: the pinned Xvfb shipped like any tree, else the machine's
 #     own), reachable only through its socket bound into the entry's jail;
-#   * a memory and process limit (compute.memory_mb, max_tasks) is a systemd user scope
-#     there, as here (harness.runtime.memory_limit): a machine that cannot set one is
-#     refused, never run without it;
-#   * afterwards: what the entry wrote (its writable places) is brought back, checked as
-#     an archive (tarfile's "data" filter: no absolute or escaping links, no devices),
-#     mirrored into the same places here, and its outputs are checked here as always
-#     (harness.entries.run); pause, resume and stop go to the machine over the same SSH
-#     session, and a lost connection stops the jail there.
-# Used by: harness.entries.broker (a launch that names a saved machine),
-#   harness.entries.support (whether a saved machine can take entries), tests/entries.
+#   * a memory and process limit (compute.memory_mb, max_tasks) is the Incus instance's
+#     (limits_held_by_instance), else a systemd user scope there, as here
+#     (harness.runtime.memory_limit): a machine that can set neither is refused;
+#   * afterwards: what the entry wrote (its writable places) is brought back (in an instance:
+#     Incus's file pull, checked against the fingerprints the instance gave), checked as an
+#     archive (tarfile's "data" filter: no absolute or escaping links, no devices), mirrored
+#     into the same places here, and its outputs are checked here as always
+#     (harness.entries.run); pause, resume and stop go to the machine over the same session,
+#     and a lost connection stops the jail there.
+# Used by: harness.machines.placement (a launch placed on a machine), harness.entries.broker,
+#   tests/entries, tests/machines.
 #
-# The transport is an interface (run one command; open one session with reverse tunnels):
-# SSHTransport is the real one (pinned host key, the host's own key file, no agent, no
-# config file: harness.runtime.exec_hosts); LocalTransport runs the same commands on this
-# computer with the tunnels made by relays, for tests and for checking the pipeline
-# without an SSH server.
+# The transport is an interface (run one command; open one session with tunnels to sockets
+# here): harness.machines.placement.IncusTransport is the real one; LocalTransport runs the
+# same commands on this computer with the tunnels made by relays, for tests and for checking
+# the pipeline without a machine.
 
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def spool_dir() -> str | None:
         return None
 
 
-# Time limits for one SSH command (shipping a large tree included).
+# Time limits for one command there (shipping a large tree included).
 COMMAND_TIMEOUT = 120.0
 SHIP_TIMEOUT = 3600.0
 STOP_WAIT = 30.0
@@ -109,51 +109,6 @@ def agent_command(*args: str) -> str:
 
 # ---------------------------------------------------------------------------------------
 # Transports
-
-
-# The real transport: ssh with the saved machine's pinned host key and its key file
-# (harness.runtime.exec_hosts._ssh_argv), killed if this process ends.
-class SSHTransport:
-
-    def __init__(self, host: dict) -> None:
-        self.host = host
-
-    # Returns: The ssh command running ``command``, ``extra`` options first (ssh keeps the
-    #   first value it is given for an option).
-    def argv(self, command: str, extra: tuple[str, ...] = ()) -> list[str]:
-        from harness.runtime import exec_hosts
-
-        base = exec_hosts._ssh_argv(self.host, command)
-        return exec_hosts._dies_with_parent([base[0], *extra, *base[1:]])
-
-    # Returns: The ssh client's environment: the remote hosts' base environment through
-    #   subprocess_env (no credentials).
-    def _subprocess_env(self) -> dict[str, str]:
-        from harness.runtime import exec_hosts
-        from harness.runtime.run_env import subprocess_env
-
-        return subprocess_env(base=exec_hosts._base_env())
-
-    # Runs ``command``; ``stdin`` is bytes or an open file; ``stdout`` an open file its
-    #   output goes to (else it is captured).
-    # Returns: The CompletedProcess (stdout and stderr as bytes).
-    def run(self, command: str, *, stdin=None, stdout=None, timeout: float = COMMAND_TIMEOUT
-            ) -> subprocess.CompletedProcess:
-        kw = {"input": stdin} if isinstance(stdin, bytes) or stdin is None else {"stdin": stdin}
-        return subprocess.run(self.argv(command), **_outs(stdout), timeout=timeout,
-                              env=self._subprocess_env(), check=False, **kw)
-
-    # Starts ``command`` in a connection of its own with each (path on the machine, path
-    # here) in ``forwards`` as a reverse tunnel from a Unix socket there to one here.
-    # Returns: The Popen (stdin and stdout pipes).
-    def session(self, command: str, forwards: list[tuple[str, str]]) -> subprocess.Popen:
-        extra = ("-o", "ControlMaster=no", "-o", "ControlPath=none",
-                 "-o", "ExitOnForwardFailure=yes", "-o", "StreamLocalBindMask=0177",
-                 "-o", "StreamLocalBindUnlink=yes",
-                 *(a for there, here in forwards for a in ("-R", f"{there}:{here}")))
-        return subprocess.Popen(self.argv(command, extra), stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=self._subprocess_env(), preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
 
 
 # A stand-in that runs the machine's commands on this computer (sh -c) and makes each
@@ -233,44 +188,6 @@ def _outs(stdout) -> dict:
     return {"stdout": stdout, "stderr": subprocess.PIPE}
 
 
-# Returns: The transport to saved machine ``machine`` (its id or label on the Hosts page):
-#   its pinned host key and its key file checked now (harness.compute.remote.prepare_host).
-# Errors: RemoteRefused naming why it cannot be used.
-def transport_for(machine: str, *, forbidden_roots=()) -> SSHTransport:
-    from harness.compute import remote as compute_remote
-
-    try:
-        return SSHTransport(compute_remote.prepare_host(machine,
-                                                        forbidden_roots=forbidden_roots))
-    except compute_remote.RemoteExecutionError as exc:
-        raise RemoteRefused(str(exc)) from None
-
-
-# ---------------------------------------------------------------------------------------
-# Whether a saved machine can take entries (the support matrix's "remote" cells)
-
-
-# Returns: "" when at least one saved machine has a pinned key and passed its last
-#   connection test with bubblewrap and python3, else why none can take an entry.
-def machine_problem() -> str:
-    try:
-        from harness.runtime import exec_hosts
-
-        hosts = exec_hosts.load()
-    except Exception:  # noqa: BLE001 - unreadable settings: no machine can be used
-        return "needs a saved machine, and the saved machines cannot be read"
-    if not hosts:
-        return "needs a saved machine (Hosts page), and none is saved"
-    for h in hosts:
-        last = h.get("last") or {}
-        caps = set(last.get("capabilities") or ())
-        if h.get("pinned") and last.get("state") == "ready" and {"bubblewrap",
-                                                                 "python3"} <= caps:
-            return ""
-    return ("needs a saved machine that passed its connection test with bubblewrap and "
-            "python3 (Hosts page: Test connection), and none has")
-
-
 # ---------------------------------------------------------------------------------------
 # The machine
 
@@ -302,9 +219,12 @@ class Launch:
     tunnels: tuple[Path, ...] = ()
 
 
-# One saved machine, through ``transport``; ``root`` is its folder for Haskap (default
+# One machine, through ``transport``; ``root`` is its folder for Haskap (default
 # ~/.cache/haskap-remote there).
 class Machine:
+    # Whether the memory and process limit is held by what the machine runs in (an Incus
+    # instance's limits) rather than a systemd user scope there.
+    limits_held_by_instance = False
 
     def __init__(self, transport, *, root: str = "") -> None:
         self.t = transport
@@ -320,9 +240,9 @@ class Machine:
         try:
             p = self.t.run(agent_command(*args), stdin=stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
-            raise RemoteRefused(f"the saved machine did not answer in {timeout:g} s") from None
+            raise RemoteRefused(f"the machine did not answer in {timeout:g} s") from None
         except OSError as exc:
-            raise RemoteRefused(f"the saved machine could not be reached: {exc}") from None
+            raise RemoteRefused(f"the machine could not be reached: {exc}") from None
         if p.returncode not in ok:
             raise RemoteRefused(self._why(p, args[0]))
         return p
@@ -332,13 +252,13 @@ class Machine:
     def _why(p: subprocess.CompletedProcess, what: str) -> str:
         err = (p.stderr or b"").decode("utf-8", "replace").strip()
         if p.returncode == 255:
-            from harness.runtime import exec_hosts
+            from harness.machines import tunnel
 
-            return "the saved machine could not be reached: " + exec_hosts.classify(err, 255)[1]
+            return "the machine could not be reached: " + tunnel.reason(err)
         if p.returncode == 127 and "python3" in err:
-            return "the saved machine has no python3"
+            return "the machine has no python3"
         last = err.splitlines()[-1] if err else f"exit {p.returncode}"
-        return f"the saved machine refused {what}: {last[:300]}"
+        return f"the machine refused {what}: {last[:300]}"
 
     # Returns: What the machine has for an entry's jail (remote_agent.probe), read once.
     def probe(self) -> dict:
@@ -347,7 +267,7 @@ class Machine:
             try:
                 self.facts = json.loads(p.stdout.decode("utf-8").strip().splitlines()[-1])
             except (ValueError, IndexError):
-                raise RemoteRefused("the saved machine's probe answered nothing readable") \
+                raise RemoteRefused("the machine's probe answered nothing readable") \
                     from None
             self.root = self.facts["root"]
         return self.facts
@@ -360,26 +280,26 @@ class Machine:
 
         f = self.probe()
         if not f.get("bwrap"):
-            return ("the saved machine has no bubblewrap (bwrap), so the entry cannot be kept "
+            return ("the machine has no bubblewrap (bwrap), so the entry cannot be kept "
                     "in a sandbox there (Ubuntu: sudo apt install bubblewrap)")
         if not f.get("bwrap_works"):
-            return f"the saved machine's {f.get('bwrap_problem') or 'bubblewrap does not work'}"
+            return f"the machine's {f.get('bwrap_problem') or 'bubblewrap does not work'}"
         if f.get("platform") != install.platform_key():
-            return (f"the saved machine is {f.get('platform')}, and the entry is installed here "
+            return (f"the machine is {f.get('platform')}, and the entry is installed here "
                     f"for {install.platform_key()}")
         if not f.get("system_python"):
-            return "the saved machine has no /usr/bin/python3 (the sandbox's way out runs on it)"
+            return "the machine has no /usr/bin/python3 (the sandbox's way out runs on it)"
         if not f.get("tar_filter"):
-            return "the saved machine's python3 is too old to unpack archives safely"
+            return "the machine's python3 is too old to unpack archives safely"
         if launch.guard and launch.guard.get("enforce") and not self.guard_ok():
             return (f"{launch.entry_name} checks every command at exec, which needs Linux "
-                    "seccomp user notification and Python 3.12 on the saved machine")
-        if launch.memory_mb and not f.get("scope"):
+                    "seccomp user notification and Python 3.12 on the machine")
+        if launch.memory_mb and not f.get("scope") and not self.limits_held_by_instance:
             return (f"{launch.entry_name} runs with a memory and process limit, and the saved "
                     "machine's systemd user manager cannot set one there"
                     + (f" ({f.get('scope_problem')})" if f.get("scope_problem") else ""))
         if launch.display and launch.display_pinned is None and not f.get("xvfb"):
-            return (f"{launch.entry_name} needs a virtual display, and the saved machine has no "
+            return (f"{launch.entry_name} needs a virtual display, and the machine has no "
                     "Xvfb (Ubuntu: sudo apt install xvfb)")
         return ""
 
@@ -425,17 +345,17 @@ class Machine:
             try:
                 p = self.t.run(agent_command("pack", *paths), stdout=fh, timeout=SHIP_TIMEOUT)
             except (OSError, subprocess.TimeoutExpired) as exc:
-                raise RemoteRefused("what the entry wrote on the saved machine could not be "
+                raise RemoteRefused("what the entry wrote on the machine could not be "
                                     f"brought back: {exc}") from None
             if p.returncode != 0:
-                raise RemoteRefused("what the entry wrote on the saved machine could not be "
+                raise RemoteRefused("what the entry wrote on the machine could not be "
                                     f"brought back (exit {p.returncode})")
             fh.seek(0)
             try:
                 with tarfile.open(fileobj=fh, mode="r:") as tar:
                     tar.extractall(into, filter="data")
             except (tarfile.TarError, OSError) as exc:
-                raise RemoteRefused("what the entry wrote on the saved machine was refused "
+                raise RemoteRefused("what the entry wrote on the machine was refused "
                                     f"when brought back: {exc}") from None
 
 
@@ -636,7 +556,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
 
     try:
         cmd = jail.argv(spec, launch.argv, missing=Refused(
-            "bubblewrap (bwrap) is not installed here, so the sandbox for the saved machine "
+            "bubblewrap (bwrap) is not installed here, so the sandbox for the machine "
             "cannot be built"))
     except Exception as exc:  # noqa: BLE001 - confine_check refusals included
         raise RemoteRefused(str(exc)) from None
@@ -662,7 +582,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
                "guard": guard, "display": display,
                "limit": ({"memory_mb": int(launch.memory_mb),
                           "tasks_max": int(launch.tasks_max or 0)}
-                         if launch.memory_mb else None)}
+                         if launch.memory_mb and not m.limits_held_by_instance else None)}
     session = m.t.session(agent_command("run"), plan.forwards)
     if on_start is not None:
         on_start(session)
@@ -675,7 +595,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
     if first.get("event") != "started":
         _finish(session)
         reason = first.get("reason") or _lost(session)
-        raise RemoteRefused(f"{launch.entry_name} did not start on the saved machine: {reason}")
+        raise RemoteRefused(f"{launch.entry_name} did not start on the machine: {reason}")
     send({"event": "started", "pid": first.get("pid"), "machine": True,
           **({"memory": first["memory"]} if first.get("memory") else {})})
     stopped = threading.Event()
@@ -698,7 +618,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
     _finish(session)
     if exited.get("event") != "exited":
         exited = {"event": "exited", "returncode": -1, "stopped": stopped.is_set(),
-                  "output": "the connection to the saved machine was lost: " + _lost(session)}
+                  "output": "the connection to the machine was lost: " + _lost(session)}
     problem = _bring_back(m, plan, launch, run_dir, guard)
     if problem:
         exited = {**exited, "returncode": -1,
@@ -758,7 +678,7 @@ def _display_request(m: Machine, server, run_dir: str, jail) -> dict:
 
     try:
         cmd = jail.argv(jail.JailSpec(chdir=Path("/"), mounts=mounts), inner, missing=Refused(
-            "bubblewrap (bwrap) is not installed here, so the display for the saved machine "
+            "bubblewrap (bwrap) is not installed here, so the display for the machine "
             "cannot be built"))
     except Exception as exc:  # noqa: BLE001 - confine_check refusals included
         raise RemoteRefused(str(exc)) from None
@@ -797,10 +717,7 @@ def _lost(session: subprocess.Popen) -> str:
     except (OSError, ValueError):
         err = ""
     if session.returncode == 255 and err:
-        from harness.runtime import exec_hosts
+        from harness.machines import tunnel
 
-        if "forwarding" in err.lower():
-            return ("the saved machine's SSH server refused the tunnel home (it must allow "
-                    "AllowStreamLocalForwarding)")
-        return exec_hosts.classify(err, 255)[1]
+        return tunnel.reason(err)
     return err.splitlines()[-1][:300] if err else f"exit {session.returncode}"

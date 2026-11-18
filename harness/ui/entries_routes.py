@@ -254,7 +254,8 @@ def graph_page(entry_id: str, point: str = "") -> tuple[int, dict]:
                                   for p in m.entry_points]}
 
 
-# Returns: Where m can run: This PC, each saved machine and a GPU host, each with "available"
+# Returns: Where m can run: This PC, and each machine (this PC's own Incus, each machine added),
+#   each with "available"
 #   and, when not, why in words (the support rules' own reason). Never raises.
 def compute_of(m) -> list[dict]:
     from harness.entries import support
@@ -265,14 +266,14 @@ def compute_of(m) -> list[dict]:
         local_why = ("Its adapter does not run it on this computer." if not m.compute.local
                      else f"It needs {', '.join(missing)}, which is not built yet." if missing
                      else "")
-        remote_why = ("Its adapter does not run it on a saved machine." if not m.compute.remote
-                      else "" if "remote" in support.AVAILABLE_COMPUTE
-                      else "Running a whole entry on a saved machine is not built yet.")
+        machine_why = ("Its adapter does not run it on a machine." if not m.compute.machine
+                      else "" if "machine" in support.AVAILABLE_COMPUTE
+                      else "Running a whole entry on a machine is not built yet.")
     else:
         working = [c for c in support.CONNECTIONS if not support.refusal(m, c, "local")]
         local_why = "" if working else "It does not work on any connection here yet."
         # The support rules' own reason, on a connection it works on here.
-        remote_why = (support.refusal(m, working[0], "remote") if working
+        machine_why = (support.refusal(m, working[0], "machine") if working
                       else "It does not work on any connection here yet.")
     local = {"id": "local", "kind": "this_pc", "name": "This PC", "available": not local_why,
              "why": local_why}
@@ -281,22 +282,29 @@ def compute_of(m) -> list[dict]:
     machines = []
     try:
         from harness.compute import resources, settings
+        from harness.machines import incus, placement
 
+        if incus.local_socket() is not None:
+            machines.append({"id": "this-pc", "kind": "machine",
+                             "name": "This PC, in an Incus instance",
+                             "available": not machine_why, "why": machine_why})
         for r in resources.list_resources(settings.defaults()):
             if r.get("id") == "local":
                 continue
-            machines.append({"id": str(r.get("id")), "kind": "saved_machine",
-                             "name": str(r.get("label") or r.get("name") or r.get("id")),
-                             "available": not remote_why, "why": remote_why})
-    except Exception:  # noqa: BLE001 - the saved machines are listed when they can be read
+            why = machine_why or placement.problem(str(r.get("id")))
+            item = {"id": str(r.get("id")), "kind": "machine",
+                    "name": str(r.get("label") or r.get("name") or r.get("id")),
+                    "available": not why, "why": why}
+            if m.compute.gpu == "required" and not r.get("gpu_present"):
+                item.update(available=False, why="It needs a GPU, and that machine has none.")
+            machines.append(item)
+    except Exception:  # noqa: BLE001 - the machines are listed when they can be read
         machines = []
     if not machines:
-        machines.append({"id": "saved-machine", "kind": "saved_machine", "name": "A saved machine",
-                         "available": False, "why": remote_why or "No machine is saved.",
-                         "note": "Add one in Settings, Compute."})
-    gpu = {"id": "gpu-host", "kind": "gpu_host", "name": "A GPU host", "available": False,
-           "why": "Running an entry on a rented GPU host is not built yet."}
-    return [local, *machines, gpu]
+        machines.append({"id": "machine", "kind": "machine", "name": "A machine",
+                         "available": False, "why": machine_why or "No machine is added.",
+                         "note": "Add one in Settings, Machines."})
+    return [local, *machines]
 
 
 # Returns: How ``m``'s commands are checked, in words: its risky_commands delivery, and for a
@@ -379,7 +387,7 @@ def entry_page(entry_id: str) -> tuple[int, dict]:
 # Returns: m's exceptions as its page shows them: [{"connection", "compute", "why"}], the
 #   connection and compute in words.
 def exceptions_of(m) -> list[dict]:
-    where = {"local": "This PC", "remote": "A saved machine"}
+    where = {"local": "This PC", "machine": "A machine"}
     return [{"connection": CONNECTION_WORDS.get(x.connection, x.connection),
              "compute": [where[c] for c in x.compute], "why": " ".join(x.reason.split())}
             for x in m.exceptions]

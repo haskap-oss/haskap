@@ -11,19 +11,19 @@
 #   a cell its manifest lists under ``exceptions`` (with its plain reason), a route no
 #   connection can take, a sandbox need Haskap does not build. The contract test holds
 #   every listed entry to no such refusal outside its exceptions.
-# * ``here_refusal``: what this computer, or its saved machines, lacks now: no saved machine
+# * ``here_refusal``: what this computer, or the machines added to it, lacks now: no machine
 #   that passed its test, no Xvfb, no seccomp user notification, another platform than
 #   the entry runs on. Never a gap of the adapter.
 # Refusals a run makes on top of a cell are declared too: a second connection
-# (``second_refusal``: an entry point that takes one, or a saved machine for an entry whose
-# two agents each need a jail of their own), and skills from the working copy on a saved
+# (``second_refusal``: an entry point that takes one, or a machine for an entry whose
+# two agents each need a jail of their own), and skills from the working copy on a
 # machine (``workspace_skills_refusal``); each is on the entry page (``declared``).
 
 from __future__ import annotations
 
 from harness.entries.manifest import CONNECTIONS, EntryManifest
 
-COMPUTE = ("local", "remote")
+COMPUTE = ("local", "machine")
 
 # What works today. A later milestone adds to these, never the manifests.
 AVAILABLE_ROUTES = frozenset({"proxy", "native", "rehost"})
@@ -55,15 +55,16 @@ NATIVE_HOSTS = {"claude_sub": ("api.anthropic.com", "platform.claude.com",
                                "console.anthropic.com")}
 # The provider route whose switch admits a gate's connections, by plan.
 NATIVE_ROUTE = {"chatgpt_sub": "chatgpt", "claude_sub": "claude-code"}
-# "remote": a whole entry on a saved machine (harness.entries.remote), supported where a
-# saved machine passed its connection test with bubblewrap and python3; each run also
-# probes the machine it is placed on and refuses with the reason.
-AVAILABLE_COMPUTE = frozenset({"local", "remote"})
+# "machine": a whole entry on a machine, in an Incus instance there (harness.machines
+# .placement, harness.entries.remote inside it), supported where a machine is ready (this
+# PC's own Incus, or a machine added in Settings, Machines that passed its last check); each
+# run also probes the instance it is placed in and refuses with the reason.
+AVAILABLE_COMPUTE = frozenset({"local", "machine"})
 # The sandbox needs Haskap can give (harness.entries.needs); whether this computer can is
 # checked for each, and a need it cannot give names what is missing.
 AVAILABLE_NEEDS: frozenset[str] = frozenset({"display", "container", "gpu", "container-engine",
                                              "browser", "service-stack"})
-# The sandbox needs Haskap gives on a saved machine too: a display is an Xvfb of its own
+# The sandbox needs Haskap gives on a machine too: a display is an Xvfb of its own
 # there (harness.entries.remote_agent), the GPU the machine's own; a browser stays on this
 # computer with its relay, and the jail there reaches it through the tunnel home
 # (harness.entries.broker). A container root, a container engine and a service stack are
@@ -90,7 +91,7 @@ def connection_of(route: str) -> str:
 _MISSING = {
     "rehost": "needs re-hosting through that plan's own client, which is not built yet",
     "native": "needs the plan's own sign-in inside its sandbox, which is not built yet",
-    "remote": "running a whole entry on a saved machine is not built yet",
+    "machine": "running a whole entry on a machine is not built yet",
     "display": "needs a virtual display, which is not built yet",
     "container": "needs a container sandbox, which is not built yet",
     "container-engine": "needs the container engine for the containers it starts, which is not built yet",
@@ -141,7 +142,7 @@ def adapter_refusal(m: EntryManifest, connection: str, compute: str = "local") -
     _known(connection, compute)
     x = m.exception(connection, compute)
     if x is not None:
-        where = " on a saved machine" if compute == "remote" else ""
+        where = " on a machine" if compute == "machine" else ""
         return f"{m.name} does not work on {connection_name(connection)}{where}: {x.reason}"
     return gap(m, connection, compute)
 
@@ -160,12 +161,12 @@ def gap(m: EntryManifest, connection: str, compute: str = "local") -> str:
         why = _connection_gap(m, connection, compute)
         if why:
             return why
-    if compute == "remote":
-        if not m.compute.remote:
-            return f"{m.name}'s adapter does not run it on a saved machine"
-        if "remote" not in AVAILABLE_COMPUTE:
-            return f"{m.name}: {_MISSING['remote']}"
-        why = _remote_gap(m, connection)
+    if compute == "machine":
+        if not m.compute.machine:
+            return f"{m.name}'s adapter does not run it on a machine"
+        if "machine" not in AVAILABLE_COMPUTE:
+            return f"{m.name}: {_MISSING['machine']}"
+        why = _machine_gap(m, connection)
         if why:
             return why
     elif not m.compute.local:
@@ -176,9 +177,9 @@ def gap(m: EntryManifest, connection: str, compute: str = "local") -> str:
     return ""
 
 
-# Returns: Why this computer (or, for ``compute`` "remote", its saved machines) cannot run
+# Returns: Why this computer (or, for ``compute`` "machine", the machines added to it) cannot run
 #   ``m`` on ``connection`` now, or "": its platform, a sandbox need it cannot give here,
-#   the exec check's kernel feature, no saved machine that passed its test. A skill pack's
+#   the exec check's kernel feature, no machine that passed its test. A skill pack's
 #   is its hosts' (the first that works) and its own.
 # Errors: ValueError for a connection or compute Haskap does not have.
 def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> str:
@@ -195,13 +196,13 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
     if here not in m.platforms:
         return (f"{m.name} runs only on {', '.join(platform_name(p) for p in m.platforms)}, "
                 f"and this computer is {platform_name(here)}")
-    if compute == "remote":
-        from harness.entries import remote
+    if compute == "machine":
+        from harness.machines import placement
 
-        why = remote.machine_problem()
+        why = placement.any_ready()
         return f"{m.name} {why}" if why else ""
     # Each sandbox need (and the GPU when required), as this computer can give it
-    # (harness.entries.needs): a missing piece is named, never hidden. A saved machine's
+    # (harness.entries.needs): a missing piece is named, never hidden. A machine's
     # own devices are checked when a run is placed there (harness.entries.remote).
     from harness.entries import needs
 
@@ -228,7 +229,7 @@ def _needs_of(m: EntryManifest) -> list[str]:
 
 # Returns: Why a run of entry point ``entry_point`` of ``m`` on ``compute`` cannot hold a
 #   second connection ("" when it can): an entry that takes one, an entry point that takes
-#   one (its manifest's max_connections and reason), or a saved machine for an orchestrator
+#   one (its manifest's max_connections and reason), or a machine for an orchestrator
 #   whose two agents each run in a jail of their own (given only on this computer so far).
 def second_refusal(m: EntryManifest, entry_point: str = "", compute: str = "local") -> str:
     most = m.models.max_connections if m.models is not None else 1
@@ -237,43 +238,43 @@ def second_refusal(m: EntryManifest, entry_point: str = "", compute: str = "loca
     point = next((p for p in m.entry_points if p.id == entry_point), None)
     if point is not None and point.max_connections == 1:
         return f"{m.name}'s {point.id} takes one connection: {point.one_connection}"
-    if compute == "remote":
-        return (f"{m.name} takes one connection on a saved machine: with two, its agents each "
+    if compute == "machine":
+        return (f"{m.name} takes one connection on a machine: with two, its agents each "
                 "run in a jail of their own, which Haskap gives only on this computer so far")
     return ""
 
 
 # Returns: Why a run of ``m`` on ``compute`` cannot be offered skills an earlier step wrote
 #   into the working copy (harness.host.workspace_skills), or "" when it can: only a host
-#   agent is offered them, and only on this computer so far (on a saved machine they are
+#   agent is offered them, and only on this computer so far (on a machine they are
 #   refused before anything starts, harness.entries.run).
 def workspace_skills_refusal(m: EntryManifest, compute: str = "local") -> str:
     if m.kind != "host-agent":
         return (f"{m.name} is not a host agent; only a host agent is offered skills from the "
                 "working copy")
-    if compute == "remote":
+    if compute == "machine":
         return ("skills from the working copy are offered only on this computer so far, not on "
-                "a saved machine")
+                "a machine")
     return ""
 
 
 # Returns: Every refusal ``m`` declares beside its matrix, for its page: [{"what", "why"}]:
-#   each entry point that takes one connection, a second connection on a saved machine,
-#   skills from the working copy on a saved machine (a host agent), and the platforms it
+#   each entry point that takes one connection, a second connection on a machine,
+#   skills from the working copy on a machine (a host agent), and the platforms it
 #   runs on when not every one.
 def declared(m: EntryManifest) -> list[dict]:
     out = []
     if m.kind == "host-agent":
-        why = workspace_skills_refusal(m, "remote")
-        out.append({"what": "Skills from the working copy on a saved machine",
+        why = workspace_skills_refusal(m, "machine")
+        out.append({"what": "Skills from the working copy on a machine",
                     "why": why[:1].upper() + why[1:]})
     if m.models is not None and m.models.max_connections > 1:
         for p in m.entry_points:
             if p.max_connections == 1:
                 out.append({"what": f"{p.id}: a second connection",
                             "why": f"It takes one connection: {p.one_connection}"})
-        out.append({"what": "A second connection on a saved machine",
-                    "why": second_refusal(m, compute="remote")})
+        out.append({"what": "A second connection on a machine",
+                    "why": second_refusal(m, compute="machine")})
     from harness.entries.manifest import PLATFORMS
 
     if set(m.platforms) != set(PLATFORMS):
@@ -293,12 +294,12 @@ def _exec_check_here() -> bool:
         return False
 
 
-# Returns: What Haskap does not give ``m`` on a saved machine on ``connection`` ("" when it
+# Returns: What Haskap does not give ``m`` on a machine on ``connection`` ("" when it
 #   does): a sandbox need given only on this computer (a container root, a container
-#   engine), or the plan's own sign-in (which never leaves this computer). Whether a saved
+#   engine), or the plan's own sign-in (which never leaves this computer). Whether a
 #   machine can be used now is here_refusal's; a GPU, a display's X server and the exec
 #   check are checked on the machine when a run is placed there.
-def _remote_gap(m: EntryManifest, connection: str) -> str:
+def _machine_gap(m: EntryManifest, connection: str) -> str:
     for need in _needs_of(m):
         if need not in REMOTE_NEEDS:
             return (f"{m.name} {_MISSING[need].split(', which')[0]}, which Haskap gives only "

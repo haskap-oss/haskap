@@ -87,9 +87,9 @@ sandbox:
   workspace: ro
 compute:
   local: true
-  # On a saved machine its installation is shipped and kept by digest, and it runs in the
+  # On a machine its installation is shipped and kept by digest, and it runs in the
   # same jail there (harness.entries.remote).
-  remote: true
+  machine: true
   gpu: none
   memory_mb: 4096
 controls:

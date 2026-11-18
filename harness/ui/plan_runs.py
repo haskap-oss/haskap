@@ -21,7 +21,7 @@
 # gives none, and nothing is kept from that run.
 #
 # Where it runs and a second connection follow an entry's start form's rules
-# (harness.ui.host_runs.start): a saved machine is offered when every step's entry can run there
+# (harness.ui.host_runs.start): a machine is offered when every step's entry can run there
 # (`harness host run --machine`), and a second connection when a step's entry takes two, on
 # another connection than the first that every such step works on (`--second-model`).
 #
@@ -96,7 +96,8 @@ def own_workflow(v: dict) -> dict | None:
 #   first: the planner's own when the plan works on it), "works_on": [{"id", "name", "text",
 #   "available", "why"}], "workflows": [{"id" ("haskap": the one Haskap made itself, listed
 #   first when there is one; "plan": its steps in order), "name", "text", "version", "current",
-#   "workflow" (the haskap-host/1 document, as it would run)}], "project", "max_usd",
+#   "workflow" (the haskap-host/1 document, as it would run), "graph" (it drawn: harness.ui.
+#   plan_graph)}], "project", "max_usd",
 #   "max_usd_limit", "approval" (the mode
 #   in words), "blockers" (why it cannot start now), "runs" (started from it, newest last)};
 #   (404 | 409, {"error"}) for no such conversation or no plan yet.
@@ -165,7 +166,7 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     if v.get("speaking"):
         blockers.append("Haskap is still answering: wait for it to finish.")
     if manifests and not any(c["startable"] for c in compute):
-        blockers.append("It cannot run on this computer or on a saved machine: "
+        blockers.append("It cannot run on this computer or on a machine: "
                         + (compute[0]["why"] if compute else "no step can run here") + ".")
     # The project the conversation was started on, while it is there; else the one chosen now.
     started_on = v.get("project") if isinstance(v.get("project"), dict) else None
@@ -219,6 +220,15 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                       "workflow": workflow_of_plan(
                           task, plan, shared=any(s["workspace"] != "none" for s in steps),
                           code=code, memory=memory_texts(v))})
+    # Each workflow as its graph: every entry one card that opens into its own steps
+    # (harness.ui.plan_graph).
+    from harness.ui import plan_graph
+
+    for w in workflows:
+        try:
+            w["graph"] = plan_graph.of_workflow(w["workflow"])
+        except Exception:  # noqa: BLE001 - the words below the graph still say the workflow
+            w["graph"] = None
     try:
         from harness.runtime import approval_settings
 
@@ -266,7 +276,7 @@ def memory_texts(v: dict) -> dict:
 
 
 # Returns: Where a plan of entries ``manifests`` can run: [{"id", "kind" (this_pc |
-#   saved_machine | gpu_host), "name", "startable", "why", "note"}] in the order of an entry's
+#   machine), "name", "startable", "why", "note"}] in the order of an entry's
 #   compute picker (harness.ui.entries_routes.compute_of): a place is startable when every
 #   step's entry can start there now, else "why" names the first step that cannot.
 def compute_of_plan(manifests) -> list[dict]:
@@ -278,7 +288,7 @@ def compute_of_plan(manifests) -> list[dict]:
                  "why": "", "note": ""}]
     out = []
     for c in entries_routes.compute_of(per[0][0]):
-        startable, why = c["kind"] in ("this_pc", "saved_machine"), ""
+        startable, why = c["kind"] in ("this_pc", "machine"), ""
         for m, places in per:
             mine = places.get(c["id"])
             if mine is None or not mine.get("available"):
@@ -286,7 +296,7 @@ def compute_of_plan(manifests) -> list[dict]:
                 why = why or (f"{m.name}: " + ((mine or {}).get("why")
                                                or "it cannot run there"))
         out.append({"id": c["id"], "kind": c["kind"], "name": c["name"],
-                    "startable": startable and c["kind"] in ("this_pc", "saved_machine"),
+                    "startable": startable and c["kind"] in ("this_pc", "machine"),
                     "why": why or c.get("why") or "", "note": c.get("note", "")})
     return out
 
@@ -404,7 +414,7 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
     goal = (form["title"] or form["goal"]).splitlines()[0][:200]
     code, out = host_runs.launch(state, run_id, record, model=model, usd=usd, goal=goal,
                                  repo=repo, second=second,
-                                 machine=compute if where["kind"] == "saved_machine" else "")
+                                 machine=compute if where["kind"] == "machine" else "")
     if code == 202:
         planner.record_run(cid, {"run_id": run_id, "at": time.time(),
                                  "task_version": form["task_version"],

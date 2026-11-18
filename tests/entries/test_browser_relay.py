@@ -189,7 +189,7 @@ def _run(tmp_path: Path, steps: list, pages: int = 20, during=None, machine: str
     from harness.entries import remote
 
     ptmp = Path(tempfile.mkdtemp(prefix="hxbr-", dir="/tmp"))
-    # A saved machine "m1" that is this computer, through the local transport (its tunnels
+    # A machine "m1" that is this computer, through the local transport (its tunnels
     # made by relays), with a short folder for its sockets' paths.
     rroot = Path(tempfile.mkdtemp(prefix="hxbm-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path],
@@ -252,7 +252,7 @@ def test_on_a_saved_machine_the_jail_there_reaches_the_relay_here(tmp_path, site
     # them through the tunnel home, with the same checks, count and record.
     from harness.entries import remote
 
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     outcome, said, rows, events = _run(tmp_path, [["goto", site + "/"],
                                                   ["goto", "http://10.0.0.1/"]],
                                        machine="m1")

@@ -9,7 +9,7 @@
 #   folder), and only then are they offered to that call, through --plugin-dir:
 #   * on this computer Haskap writes the checked copy itself into a folder its jail sees
 #     read-only (the LaunchPlan's sealed ``offered_skills``), so the agent can change none;
-#   * on a saved machine, where Haskap cannot write into the jail, the client writes exactly
+#   * on a machine, where Haskap cannot write into the jail, the client writes exactly
 #     the checked bytes into a folder of the call's own, made read-only, after Haskap checked
 #     and recorded them.
 #   A skill that would change a control stops the call (the wrapper exits without starting
@@ -162,7 +162,7 @@ def write_plugin(dest: Path, skills: dict[str, dict[str, bytes]], *,
 
 # The service for one entry run (see the module header). ``roots`` are the folders a call's
 # skills may be read from (the jail's writable places, at the same paths here); ``offered``
-# is where this computer's checked copies go (its jail sees it read-only), or None on a saved
+# is where this computer's checked copies go (its jail sees it read-only), or None on a
 # machine; ``record`` is the run's offered-skills.jsonl.
 class SkillService:
 
@@ -223,7 +223,7 @@ class SkillService:
                 return
 
     # Returns: The answer to one call's request: {"plugin": folder} (this computer: its
-    #   checked copy), {"approved": {name: {path: sha256}}} (a saved machine: what the client
+    #   checked copy), {"approved": {name: {path: sha256}}} (a machine: what the client
     #   may write), or {"refused": why}. Fails closed.
     def decide(self, raw: bytes) -> dict:
         try:

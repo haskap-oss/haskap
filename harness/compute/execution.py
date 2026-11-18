@@ -1,6 +1,6 @@
 # harness/compute/execution.py
 # Purpose: Dispatches declared measurements and binds their durable outputs to a run id.
-# Used by: UI compute integrations and orchestration code; never exposes SSH credentials.
+# Used by: UI compute integrations and orchestration code; never exposes a credential.
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _name(resource: str | Mapping[str, Any]) -> str:
 def execute(run_dir: Path, declaration: Measurement | Mapping[str, Any], *, run_id: str,
             resource: str | Mapping[str, Any] = "local",
             limits: Limits | Mapping[str, Any] | None = None, request_id: str = "",
-            transport=None, forbidden_roots: Sequence[Path] = (),
+            transport=None,
             hosts: Sequence[Mapping[str, Any]] | None = None) -> dict[str, Any]:
     if not run_id or "\0" in run_id:
         raise ValueError("a compute result needs its run_id")
@@ -36,7 +36,7 @@ def execute(run_dir: Path, declaration: Measurement | Mapping[str, Any], *, run_
     measurement = Measurement.from_record(declaration)
     effective = settings.for_run(run_dir) if limits is None else Limits.from_envelope(limits)
     name = _name(resource)
-    kind = "local" if name.casefold() in ("local", "this pc") else "ssh"
+    kind = "local" if name.casefold() in ("local", "this pc") else "machine"
     execution_id = "execution-" + uuid.uuid4().hex[:12]
     request_id = request_id or "request-" + uuid.uuid4().hex[:12]
     keep = run_dir / RESULTS / execution_id
@@ -61,15 +61,20 @@ def execute(run_dir: Path, declaration: Measurement | Mapping[str, Any], *, run_
                                     run_id=run_id, execution_id=execution_id)
                 outcome["outputs"] = local.copy_outputs(measurement, out, output_dir)
         else:
-            if hosts is None:
-                host = remote.prepare_host(name, forbidden_roots=forbidden_roots)
-            else:
+            if hosts is not None:
+                # A stand-in machine (tests): its transport runs the commands.
                 host = resources.find_saved(name, hosts=hosts)
                 if host is None:
-                    raise remote.RemoteExecutionError("The saved SSH stand-in is not available.")
-            outcome = remote.run(measurement, effective, host=dict(host),
-                                 transport=transport or remote.PinnedSSH(), output_dir=output_dir,
-                                 run_id=run_id, execution_id=execution_id)
+                    raise remote.RemoteExecutionError("The stand-in machine is not available.")
+                outcome = remote.run(measurement, effective, host=dict(host),
+                                     transport=transport, output_dir=output_dir,
+                                     run_id=run_id, execution_id=execution_id)
+            else:
+                with remote.on_machine(name, effective) as shell:
+                    outcome = remote.run(measurement, effective, host={"id": name},
+                                         transport=transport or shell,
+                                         output_dir=output_dir, run_id=run_id,
+                                         execution_id=execution_id)
     except Exception as exc:
         journal.append(run_dir, "execution_failed", run_id=run_id, request_id=request_id,
                        detail={**public, "error": type(exc).__name__})

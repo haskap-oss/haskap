@@ -90,7 +90,7 @@ sandbox:
   workspace: ro
 compute:
   local: true
-  remote: true
+  machine: true
   # Its pinned Node, libsql and esbuild are Linux x86-64 builds, so it runs only there.
   platforms: [linux-x64]
   gpu: none

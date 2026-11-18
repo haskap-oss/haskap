@@ -196,8 +196,8 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
         return 200, {"settings": {"ceiling": 300}}
     if path == "/api/token-settings":
         return 200, {"settings": {}, "routes": []}
-    if path == "/api/hosts":
-        return 200, {"hosts": [], "keys": []}
+    if path == "/api/machines":
+        return 200, {"machines": [], "joins": [], "needs": [], "uses": {}}
     if path == "/api/access":
         return 200, {"owner": {"email": "owner@example.com"}, "devices": [], "account": {}, "remote": {"enabled": False}}
     if path == "/api/install":
@@ -225,7 +225,7 @@ def export_preview(destination: Path) -> Path:
                  "/api/runs", "/api/sessions", "/api/conversations", "/api/conversation-settings",
                  "/api/conversation-settings/preview", "/api/trash", "/api/providers", "/api/library",
                  "/api/custom/workflows", "/api/custom/agents", "/api/agent-profiles",
-                 "/api/recommended-setup", "/api/request-settings", "/api/token-settings", "/api/hosts",
+                 "/api/recommended-setup", "/api/request-settings", "/api/token-settings", "/api/machines",
                  "/api/access", "/api/install", "/api/system/checks", "/api/run/preview/live", "/api/run/preview/diff", "/api/run/preview/graph"]
     fixtures = {scenario: {path: fixture_api(path, scenario=scenario) for path in endpoints}
                 for scenario in sorted(SCENARIOS)}

@@ -1,6 +1,6 @@
 # tests/entries/test_remote_entries.py
-# Purpose: The catalog's own entries on a saved machine, for real: each entry whose adapter now
-#   runs it on a saved machine (the scanners, the renderers, Docling, zipline, Spec Kit, the
+# Purpose: The catalog's own entries on a machine, for real: each entry whose adapter now
+#   runs it on a machine (the scanners, the renderers, Docling, zipline, Spec Kit, the
 #   appearance pack) is run through harness.entries.run with ``machine`` set, its pinned
 #   installation shipped and kept there by digest, its jail built by the same code, the
 #   kernel-level exec check there for an execve-audit entry, its outputs brought back and
@@ -33,7 +33,7 @@ pytestmark = pytest.mark.skipif(not _bwrap_works(),
                                 reason="bubblewrap cannot start a sandbox here")
 
 
-# zipline-reloaded is not listed (finance is not Haskap's): its run on a saved machine is
+# zipline-reloaded is not listed (finance is not Haskap's): its run on a machine is
 # tested as it was, answered for by the registry in each test.
 @pytest.fixture(autouse=True)
 def _listed_here(monkeypatch):
@@ -62,9 +62,9 @@ def machine_root():
 @pytest.fixture
 def machine(machine_root, monkeypatch):
     root, spool = machine_root
-    # One saved machine passed its test (the support matrix's "remote" cell), and archives
+    # One machine passed its test (the support matrix's "machine" cell), and archives
     # are spooled on disk.
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     monkeypatch.setattr(remote, "spool_dir", lambda: str(spool))
     return root
 
@@ -249,7 +249,7 @@ def test_it_runs_on_a_saved_machine_and_its_outputs_are_checked_here(machine, tm
         assert (ws / ".specify" / "integration.json").is_file()
 
 
-# The entries that call a model, prepared by their own adapters for a run on a saved machine
+# The entries that call a model, prepared by their own adapters for a run on a machine
 # and launched by the broker's remote path up to the machine: the same checks, nothing
 # refused, and what only that path adds (a display there, the limits there).
 MODEL_ENTRIES = {
@@ -275,14 +275,14 @@ def test_a_model_entry_is_launched_for_a_saved_machine_with_what_it_needs(tmp_pa
 
     if not _installed(entry_id):
         pytest.skip(f"{entry_id} is not installed here")
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     model = MODEL_ENTRIES[entry_id]
     entry = registry.entries()[entry_id]
     m = entry.manifest
-    assert support.refusal(m, "api_key", "remote") == ""
+    assert support.refusal(m, "api_key", "machine") == ""
     pack = None
     if m.kind == "skill-pack":
-        pack, entry = entry, packs.choose_host(entry, "api_key", model, compute="remote")
+        pack, entry = entry, packs.choose_host(entry, "api_key", model, compute="machine")
     host = entry.manifest
     run_dir = tmp_path / "run"
     ws, out, scratch = run_dir / "ws", run_dir / "out", run_dir / "scratch"
@@ -339,10 +339,10 @@ def test_a_scanner_with_hosts_is_launched_for_a_saved_machine(
 
     if not _installed(entry_id):
         pytest.skip(f"{entry_id} is not installed here")
-    monkeypatch.setattr(remote, "machine_problem", lambda: "")
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     entry = registry.entries()[entry_id]
     m = entry.manifest
-    assert support.refusal(m, "api_key", "remote") == ""
+    assert support.refusal(m, "api_key", "machine") == ""
     run_dir = tmp_path / "run"
     ws, out, scratch = run_dir / "ws", run_dir / "out", run_dir / "scratch"
     for d in (ws, out, scratch):
