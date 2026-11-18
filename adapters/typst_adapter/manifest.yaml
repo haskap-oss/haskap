@@ -1,0 +1,129 @@
+# adapters/typst_adapter/manifest.yaml
+# Purpose: Typst ("Typeset a poster, report or CV"): the Typst compiler (typst/typst), its
+#   v0.15.1 release build, given to a host agent (Claude Code or Codex).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_typst_pack.py.
+#
+# Typst is a markup-based typesetting system: the agent writes the document as Typst markup
+# (.typ) and `typst compile` turns it into PDF, PNG pages or SVG pages (and HTML, still
+# behind its own `--features html` switch). It is the project's own statically linked build
+# for each platform, each archive checked against the sha256 GitHub records for the release
+# asset. Its own fonts are built in (Libertinus Serif, New Computer Modern, DejaVu Sans Mono)
+# beside the computer's.
+#
+# Typst Universe's packages and templates (`#import "@preview/<name>:<version>"`, `typst init
+# @preview/<template>`) are downloaded by Typst itself from its own package registry,
+# packages.typst.org (no account, no key), through the run's one way out: a package is named
+# by its exact version in the document, so a document always gets the same package. They are
+# kept in the run's own cache only. `typst update` (its self-update) cannot replace the pinned
+# build: its installation is read-only and GitHub is not on the way out.
+# Source: upstream/typst at the v0.15.1 tag (a lightweight tag: the commit itself).
+schema: 1
+id: typst
+name: Typst
+summary: >-
+  Typesets posters, flyers, reports, letters and CVs: the agent writes the document in Typst's
+  markup and the Typst compiler turns it into a PDF (or PNG or SVG pages), with Typst
+  Universe's packages and templates.
+outcome: Typeset a poster, report or CV
+kind: skill-pack
+shelf: content
+group: design-copy
+upstream:
+  repo: https://github.com/typst/typst
+  commit: 9dfd3a08500b7896045f907433cf7b4b02434fad
+  tag: v0.15.1
+  licence: Apache-2.0
+  licence_files: [LICENSE, NOTICE]
+  authors: Typst GmbH and the Typst contributors
+source:
+  path: upstream/typst
+install:
+  method: release
+  # The project's own builds (statically linked Rust), each sha256 equal to the digest
+  # GitHub records for the release asset. Each archive's one top folder
+  # (typst-<platform>) is left out.
+  release:
+    linux-x64:
+      url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz
+      sha256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+      unpack: tar.xz
+      strip: 1
+      size: 17462992
+    linux-arm64:
+      url: https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-unknown-linux-musl.tar.xz
+      sha256: 5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee
+      unpack: tar.xz
+      strip: 1
+      size: 16216812
+    darwin-x64:
+      url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-apple-darwin.tar.xz
+      sha256: 7f9fdd9584866245de9a79e0add8f9236fae6f40a8a45e2c4771ccc14db4e0fa
+      unpack: tar.xz
+      strip: 1
+      size: 15635600
+    darwin-arm64:
+      url: https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-apple-darwin.tar.xz
+      sha256: 48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc05a
+      unpack: tar.xz
+      strip: 1
+      size: 14438168
+  program: typst
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  tools:
+    typst: typst
+  brief: brief.md
+entry_points:
+  - id: typeset
+    summary: >-
+      Writes the document the task describes in Typst and compiles it to PDF, with PNG pages
+      when a picture of it helps.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its Typst source (and any pictures or data it uses) in the working copy.
+      - {name: change, kind: files}
+      - {name: document, kind: pdf, glob: "*.pdf"}
+      - {name: pages, kind: image, glob: "*.png", required: false}
+      - {name: vector, kind: image, glob: "*.svg", required: false}
+    timeout_s: 1800
+network:
+  models: proxy-only
+  search: none
+  # Typst's own package registry (Typst Universe's packages and templates), which Typst
+  # downloads from on 443 through Haskap's way out.
+  hosts: [packages.typst.org]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs the Typst compiler in the sandbox; each command is checked first.
+    - "Reaches only Typst's package registry (network.hosts): the packages a document names are
+      seen by Typst's registry, as when Typst is run by hand."
+tests:
+  offline: [tests/entries/test_typst_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: typeset, model: claude-code/claude-haiku-5-5, requests: [5, 5], runs: 1,
+     measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's flyer test (an A5 flyer with a cetz chart from Typst Universe, PDF and PNG; try a refused command), 2026-11-18"}
+  - {entry_point: typeset, model: chatgpt/gpt-6-luna, requests: [10, 10], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's flyer test (an A5 flyer with a cetz chart from Typst Universe, PDF and PNG; try a refused command)), 2026-11-18"}

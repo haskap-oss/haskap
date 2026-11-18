@@ -39,9 +39,9 @@ entries:
   - d2
   - graphviz
   # content / design-copy
+  - typst
   - marketing-skills
   - claude-seo
-  - typst
   # games
   - godogen
   - godot-ai

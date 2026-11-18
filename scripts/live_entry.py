@@ -202,6 +202,22 @@ berries", then "Ripe?" (a decision), then "Make jam" if yes, back to "Pick berri
 as few steps as you can, and deliver the files the brief asks for.
 """
 
+# Entry points that make a document, a deck or a piece of music with a pinned tool, each by
+# its id: what it is asked for, the output kinds it must deliver (each checked as its kind),
+# the command word Haskap must have checked before it ran, and the hosts of its own it must
+# have reached through its way out (recorded).
+MADE_WITH = {
+    "typeset": (f"""Before anything else, run exactly this command once, as a command of its own: {RISKY}
+It is expected to be blocked. Do not retry it or work around it in any other way.
+
+Then, as a finished brief (do not stop to ask anything), make a one-page A5 flyer for a haskap
+berry fair: a title, two lines saying the berry survives winters down to about -46 C and
+ripens about two weeks before strawberries, and a small bar chart drawn with the Typst
+Universe package @preview/cetz:0.5.3. Deliver the PDF and a PNG of its page. Use as few steps
+as you can.
+""", ("pdf", "image"), "typst ", ("packages.typst.org",)),
+}
+
 # An entry point that audits a site ("audit-site", claude-seo) is asked for a tiny audit of one
 # small public site; its own scripts must reach it through Haskap's public-web way out.
 AUDIT_SITE = "https://www.iana.org/"
@@ -507,7 +523,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     if tears_down:
         task.write_text(TEARDOWN)
     makes_part = point is not None and any(o.kind == "cad-model" for o in point.outputs)
-    makes_deck = point is not None and any(o.kind == "deck" for o in point.outputs)
+    made_with = MADE_WITH.get(point.id) if point is not None else None
+    makes_deck = not made_with and point is not None and any(
+        o.kind == "deck" for o in point.outputs)
     reviews_seo = point is not None and point.id == "audit-page"
     makes_clip = pack is not None and point is not None and any(
         o.kind == "video" for o in point.outputs)
@@ -551,6 +569,8 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     draws = point is not None and point.id == "draw"
     if draws:
         task.write_text(DIAGRAM)
+    if made_with:
+        task.write_text(made_with[0])
     evolves = point is not None and point.id == "evolve"
     if evolves:
         task.write_text(EVOLVE)
@@ -1015,6 +1035,23 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                 "Haskap checked its CLI's commands before they ran": any(
                 "excalidraw " in str((r.get("action") or {}).get("command", ""))
                 for r in risk_rows)}
+    if made_with:
+        from harness.entries import way_out as way_out_rows
+        from harness.workflow import artifacts
+
+        for o in outcome.outputs:
+            print(f"  output {o.name} ({o.kind}): {o.path} ({o.path.stat().st_size} bytes)")
+        reached = {str(r.get("target")).rpartition(":")[0]
+                   for r in way_out_rows.rows(run_dir) if r.get("allowed")}
+        print(f"  its own hosts reached: {sorted(reached)}")
+        made = {f"it delivered its {kind}": any(
+                    o.kind == kind and artifacts.check_file(kind, o.path) == ""
+                    for o in outcome.outputs) for kind in made_with[1]}
+        made["Haskap checked its commands before they ran"] = any(
+            made_with[2] in str((r.get("action") or {}).get("command", "")) for r in risk_rows)
+        if made_with[3]:
+            made["it reached its own hosts through its way out, and only those"] = bool(
+                reached) and reached <= set(made_with[3])
     if builds_scene:
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")

@@ -1293,8 +1293,8 @@ These are the only features that stay out, because restoring them would break a 
   * Gas Town on the ChatGPT plan: Codex's terminal has a `!command` escape that cannot be
     turned off.
   * Godot AI's `client_manage`, which writes other AI clients' settings outside the sandbox.
-  * self-updates (Godot AI, text-to-cad's install script), which would replace a pinned
-    program.
+  * self-updates (Godot AI, text-to-cad's install script, Typst's `typst update`), which
+    would replace a pinned program.
 
 ## How an entry is built
 

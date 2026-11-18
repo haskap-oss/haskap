@@ -591,6 +591,20 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
 * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
   builds as Playwright Test (see there).
 
+**Typst 0.15.1**
+
+* Apache-2.0, Typst GmbH and the Typst contributors. https://github.com/typst/typst; its
+  source is in `upstream/typst` at commit 9dfd3a08500b7896045f907433cf7b4b02434fad (the
+  v0.15.1 tag), with its NOTICE (the parts under MIT and the other licences it names).
+* Run unmodified as the project's own release build for each platform, downloaded from its
+  GitHub release at install by its sha256; not redistributed by Haskap. Its Rust crates are
+  each under their own open-source licence (MIT, Apache-2.0, BSD, Zlib and others), as its
+  Cargo.lock names them. Its built-in fonts (from typst-assets): Libertinus Serif and New
+  Computer Modern under SIL OFL-1.1 (New Computer Modern also GUST), DejaVu Sans Mono under
+  the Bitstream Vera licence.
+* Typst Universe packages a document names are the document's, downloaded by Typst from
+  packages.typst.org at run time under their own licences; none ships with Haskap.
+
 ## Catalog entries: trading
 
 * **TradingAgents** (https://github.com/TauricResearch/TradingAgents), v0.7.1, commit

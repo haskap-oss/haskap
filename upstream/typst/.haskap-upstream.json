@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/typst/typst",
+  "commit": "9dfd3a08500b7896045f907433cf7b4b02434fad",
+  "tag": "v0.15.1",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-18",
+  "tree_sha256": "ea14ff1eecfca149e565c17e96f176d85e13d67be95112310b7e5ad1c14918d7"
+}
