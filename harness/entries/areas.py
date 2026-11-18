@@ -1,0 +1,338 @@
+# harness/entries/areas.py
+# Purpose: Which area of the catalog an entry is in, by Debian's model (Debian Policy ch. 2,
+#   https://www.debian.org/doc/debian-policy/ch-archive.html, and the Debian Free Software
+#   Guidelines, https://www.debian.org/social_contract): a written list of free licences
+#   decides, never the entry. "main": its licence is free and it runs without anything
+#   non-free; "contrib": its licence is free but every way it can run needs a non-free entry
+#   or runtime (a skill pack whose only host is Claude Code); "non-free": its licence is not
+#   on the list (Claude Code's "proprietary", a non-commercial licence: the DFSG's point 6,
+#   no discrimination against fields of endeavour). The area is classified here from the
+#   manifest's licence, kind, hosts, agents, connections and toolchain; a manifest cannot
+#   set its own (its schema has no such field).
+# Used by: harness.entries.manifest (a non-free source lives in nonfree_upstream/),
+#   scripts/upstream_import.py (--non-free), harness.cli (`harness entries list`),
+#   harness.ui (the catalog's cards and pages, the library, credit lines),
+#   harness.haskap_agents (asking before a plan uses an entry whose licence limits its use),
+#   tests/entries/test_areas.py.
+
+from __future__ import annotations
+
+import re
+from functools import cache
+
+MAIN, CONTRIB, NON_FREE = "main", "contrib", "non-free"
+AREAS = (MAIN, CONTRIB, NON_FREE)
+
+# The free licences, by SPDX id: each is an open-source licence (OSI) that also meets the
+# DFSG. Every licence the catalog uses is here, with the common others. A licence not on this
+# list is non-free until it is added here by hand, after reading it.
+PERMISSIVE = frozenset({
+    "MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "0BSD",
+    "Unlicense", "BSL-1.0", "PSF-2.0", "Python-2.0", "CC0-1.0", "CC-BY-4.0", "Artistic-2.0",
+    "X11", "NCSA", "UPL-1.0",
+})
+COPYLEFT = frozenset({
+    "GPL-2.0", "GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0", "GPL-3.0-only",
+    "GPL-3.0-or-later", "LGPL-2.1", "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0",
+    "LGPL-3.0-only", "LGPL-3.0-or-later", "AGPL-3.0", "AGPL-3.0-only", "AGPL-3.0-or-later",
+    "MPL-2.0", "EPL-1.0", "EPL-2.0", "CC-BY-SA-4.0", "OFL-1.1",
+})
+FREE = PERMISSIVE | COPYLEFT
+# The exceptions a free licence may carry ("GPL-2.0-only WITH Classpath-exception-2.0"): each
+# only gives more permission.
+FREE_EXCEPTIONS = frozenset({"Classpath-exception-2.0", "LLVM-exception", "GCC-exception-3.1",
+                             "Autoconf-exception-3.0", "Bison-exception-2.2"})
+
+# What a non-free licence allows, in one plain sentence, and the limit on its use that Haskap
+# asks the person about before a plan uses it ("non-commercial"; "" when Haskap does not ask:
+# a program used on the person's own plan or key is that subscription's own terms).
+NON_FREE_TERMS: dict[str, tuple[str, str]] = {
+    "CC-BY-NC-4.0": ("Free for non-commercial use only", "non-commercial"),
+    "CC-BY-NC-SA-4.0": (("Free for non-commercial use only; changed copies keep the same "
+                         "licence"), "non-commercial"),
+    "CC-BY-NC-ND-4.0": ("Free for non-commercial use only, and only as published",
+                        "non-commercial"),
+    "CC-BY-NC-3.0": ("Free for non-commercial use only", "non-commercial"),
+    "CC-BY-NC-SA-3.0": (("Free for non-commercial use only; changed copies keep the same "
+                         "licence"), "non-commercial"),
+    "PolyForm-Noncommercial-1.0.0": ("Free for non-commercial use only", "non-commercial"),
+    "proprietary": ("Used under its maker's own terms; it may not be copied or changed", ""),
+    "LicenseRef-proprietary": (("Used under its maker's own terms; it may not be copied or "
+                                "changed"), ""),
+}
+# A non-free licence this table does not know: Haskap cannot say what it allows, so it asks.
+UNKNOWN = ("Not an open-source licence Haskap knows; its licence text says what it allows",
+           "unknown")
+
+# How a licence id is written for people where its SPDX id is not how it is known.
+SHOWN = {
+    "CC-BY-NC-4.0": "CC BY-NC 4.0", "CC-BY-NC-SA-4.0": "CC BY-NC-SA 4.0",
+    "CC-BY-NC-ND-4.0": "CC BY-NC-ND 4.0", "CC-BY-NC-3.0": "CC BY-NC 3.0",
+    "CC-BY-NC-SA-3.0": "CC BY-NC-SA 3.0", "CC-BY-4.0": "CC BY 4.0",
+    "CC-BY-SA-4.0": "CC BY-SA 4.0", "CC0-1.0": "CC0 1.0",
+    "PolyForm-Noncommercial-1.0.0": "PolyForm Noncommercial 1.0.0",
+}
+
+# The plans whose sessions run on a program of the catalog: an entry reached on that plan
+# goes through it (the Claude plan and the GLM Coding Plan through Claude Code, the ChatGPT
+# plan through Codex). API keys, OpenRouter and a local model need no program of the catalog.
+CONNECTION_RUNTIME = {"claude_sub": "claude-code", "glm_sub": "claude-code",
+                      "chatgpt_sub": "codex"}
+
+_FOLD = {x.lower(): x for x in (*FREE, *NON_FREE_TERMS, *FREE_EXCEPTIONS)}
+_TOKEN = re.compile(r"\s*(\(|\)|[A-Za-z0-9.+:-]+)")
+
+
+class LicenceError(ValueError):
+    pass
+
+
+# Returns: The tokens of SPDX expression ``expr``.
+# Errors: LicenceError for an empty expression or a character no SPDX expression has.
+def _tokens(expr: str) -> list[str]:
+    out, pos, s = [], 0, str(expr or "").strip()
+    while pos < len(s):
+        m = _TOKEN.match(s, pos)
+        if not m:
+            raise LicenceError(f"{expr!r} is not an SPDX licence expression")
+        out.append(m.group(1))
+        pos = m.end()
+        while pos < len(s) and s[pos].isspace():
+            pos += 1
+    if not out:
+        raise LicenceError("no licence is named")
+    return out
+
+
+# A parsed expression: ("id", "MIT"), ("with", id, exception), ("and", a, b), ("or", a, b).
+# Precedence as SPDX gives it: WITH binds tightest, then AND, then OR.
+def parse(expr: str) -> tuple:
+    toks = _tokens(expr)
+    pos = 0
+
+    def peek() -> str:
+        return toks[pos].upper() if pos < len(toks) else ""
+
+    def take() -> str:
+        nonlocal pos
+        if pos >= len(toks):
+            raise LicenceError(f"{expr!r} ends too early")
+        pos += 1
+        return toks[pos - 1]
+
+    def atom() -> tuple:
+        t = take()
+        if t == "(":
+            node = either()
+            if take() != ")":
+                raise LicenceError(f"{expr!r}: a bracket is not closed")
+            return node
+        if t.upper() in ("AND", "OR", "WITH", ")"):
+            raise LicenceError(f"{expr!r}: {t} where a licence was expected")
+        node: tuple = ("id", t)
+        if peek() == "WITH":
+            take()
+            node = ("with", t, take())
+        return node
+
+    def both() -> tuple:
+        node = atom()
+        while peek() == "AND":
+            take()
+            node = ("and", node, atom())
+        return node
+
+    def either() -> tuple:
+        node = both()
+        while peek() == "OR":
+            take()
+            node = ("or", node, both())
+        return node
+
+    tree = either()
+    if pos != len(toks):
+        raise LicenceError(f"{expr!r}: {toks[pos]} is not where it can be")
+    return tree
+
+
+# Returns: The SPDX id as the list writes it ("mit" is "MIT"; "GPL-2.0+" is "GPL-2.0-or-later").
+def _canon(lid: str) -> str:
+    lid = lid.strip()
+    if lid.endswith("+"):
+        lid = lid[:-1] + "-or-later"
+    return _FOLD.get(lid.lower(), lid)
+
+
+def _free(node: tuple) -> bool:
+    kind = node[0]
+    if kind == "id":
+        return _canon(node[1]) in FREE
+    if kind == "with":
+        return _canon(node[1]) in FREE and _canon(node[2]) in FREE_EXCEPTIONS
+    if kind == "and":
+        return _free(node[1]) and _free(node[2])
+    return _free(node[1]) or _free(node[2])
+
+
+# Returns: Whether licence expression ``expr`` is free: a single id on the list (with a free
+#   exception, if any); "A OR B" when either is; "A AND B" when both are. An expression that
+#   cannot be read is not free.
+@cache
+def is_free(expr: str) -> bool:
+    try:
+        return _free(parse(expr))
+    except LicenceError:
+        return False
+
+
+# Returns: The ids named in ``expr`` (SPDX's spelling where known); [expr] when it cannot be read.
+def ids_of(expr: str) -> list[str]:
+    try:
+        tree = parse(expr)
+    except LicenceError:
+        return [str(expr)]
+    out: list[str] = []
+
+    def walk(n: tuple) -> None:
+        if n[0] in ("id", "with"):
+            out.append(_canon(n[1]))
+        else:
+            walk(n[1])
+            walk(n[2])
+
+    walk(tree)
+    return out
+
+
+# Returns: Licence expression ``expr`` as people know it ("CC-BY-NC-4.0" is "CC BY-NC 4.0").
+def shown(expr: str) -> str:
+    s = str(expr or "")
+    for lid in sorted(SHOWN, key=len, reverse=True):
+        s = re.sub(rf"(?<![A-Za-z0-9.-]){re.escape(lid)}(?![A-Za-z0-9.-])", SHOWN[lid], s)
+    return s
+
+
+# Returns: (what licence ``expr`` allows in one plain sentence, the limit on its use Haskap
+#   asks about: "non-commercial", "unknown", or "" when it asks nothing).
+def terms(expr: str) -> tuple[str, str]:
+    if is_free(expr):
+        if _permissive(expr):
+            return "Free to use, change and share, for any purpose", ""
+        return ("Free to use, change and share, for any purpose; changed copies keep the "
+                "same licence"), ""
+    for lid in ids_of(expr):
+        if lid in NON_FREE_TERMS:
+            return NON_FREE_TERMS[lid]
+    return UNKNOWN
+
+
+# Returns: Whether ``expr`` can be taken under permissive licences only (every id of it is
+#   one, or a side of an OR is).
+def _permissive(expr: str) -> bool:
+    try:
+        tree = parse(expr)
+    except LicenceError:
+        return False
+
+    def perm(n: tuple) -> bool:
+        if n[0] == "id":
+            return _canon(n[1]) in PERMISSIVE
+        if n[0] == "with":
+            return False
+        if n[0] == "and":
+            return perm(n[1]) and perm(n[2])
+        return perm(n[1]) or perm(n[2])
+
+    return perm(tree)
+
+
+# ------------------------------------------------------------------ entries
+
+# Returns: The manifest of catalog entry ``entry_id`` (listed or not), or None when it cannot
+#   be read: what ``needs`` looks hosts and agents up in by default.
+@cache
+def _manifest_of(entry_id: str):
+    from harness.entries import registry
+
+    try:
+        return registry.load_one(entry_id).manifest
+    except (ValueError, OSError):
+        return None
+
+
+# Returns: The non-free entries (their names, in order) that every way ``m`` can run needs:
+#   its only hosts (a skill pack), its only agents (an orchestrator), the program of its only
+#   connections (an entry reached only on plans whose sessions run on a non-free program) or
+#   the toolchain it is installed from. () when some way needs none, or for a non-free entry
+#   itself (its own licence decides). ``lookup`` gives another entry's manifest by id (None
+#   when there is none); the checkout's by default.
+def needs(m, lookup=None) -> tuple[str, ...]:
+    look = lookup or _manifest_of
+    if not is_free(m.upstream.licence):
+        return ()
+    out: list[str] = []
+
+    def nonfree(ids) -> list[str]:
+        names = []
+        for i in ids:
+            other = look(i) if i != m.id else None
+            if other is None or is_free(other.upstream.licence):
+                return []
+            names.append(other.name)
+        return names
+
+    if m.pack is not None and m.pack.hosts:
+        out += nonfree(m.pack.hosts)
+    if m.agents:
+        out += nonfree(m.agents)
+    if m.models is not None:
+        ways = [c for c, how in m.models.connections.items() if how != "unsupported"]
+        if ways:
+            runtimes = [CONNECTION_RUNTIME.get(c, "") for c in ways]
+            if all(runtimes):
+                out += nonfree(dict.fromkeys(runtimes))
+    tool = getattr(m.install, "toolchain", "") or ""
+    if tool and tool != m.id and look(tool) is not None:
+        out += nonfree([tool])
+    return tuple(dict.fromkeys(out))
+
+
+# Returns: The area of manifest ``m``: "non-free" when its licence is not free, "contrib" when
+#   it is free but every way it runs needs a non-free entry (``needs``), else "main".
+def area(m, lookup=None) -> str:
+    if not is_free(m.upstream.licence):
+        return NON_FREE
+    return CONTRIB if needs(m, lookup) else MAIN
+
+
+# Returns: The licence as a credit line shows it: "MIT"; "CC BY-NC 4.0 · non-free";
+#   "MIT · needs Claude Code".
+def licence_line(m, lookup=None) -> str:
+    lic = shown(m.upstream.licence)
+    a = area(m, lookup)
+    if a == NON_FREE:
+        return f"{lic} · non-free"
+    if a == CONTRIB:
+        return f"{lic} · needs {' and '.join(needs(m, lookup))}"
+    return lic
+
+
+# Returns: What Haskap asks before a plan uses ``m``, or "" when it asks nothing (a free
+#   licence, or a non-free program used on the person's own subscription's terms).
+def question(m) -> str:
+    limit = terms(m.upstream.licence)[1]
+    if limit == "non-commercial":
+        return f"{m.id} is free for non-commercial use only. Is this work non-commercial?"
+    if limit == "unknown":
+        return (f"{m.id} is under {shown(m.upstream.licence)}, a licence that is not open "
+                "source and that Haskap does not know. Does its licence allow this work?")
+    return ""
+
+
+# Returns: {"area", "licence", "licence_line", "allows", "needs"}: the facts a credit, a card
+#   or a listing shows of ``m``'s licence.
+def facts(m, lookup=None) -> dict:
+    return {"area": area(m, lookup), "licence": m.upstream.licence,
+            "licence_line": licence_line(m, lookup),
+            "allows": terms(m.upstream.licence)[0] + ".",
+            "needs": list(needs(m, lookup))}

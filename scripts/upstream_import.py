@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # scripts/upstream_import.py
-# Purpose: Imports one upstream source, unmodified, into catalog_upstream/<id>/ (a catalog entry)
-#   or, with --system, into system_upstream/<id>/ (an open-source project Haskap itself runs on,
-#   not a catalog entry): fetches
+# Purpose: Imports one upstream source, unmodified, into catalog_upstream/<id>/ (a catalog entry),
+#   with --system into system_upstream/<id>/ (an open-source project Haskap itself runs on,
+#   not a catalog entry), or with --non-free into nonfree_upstream/<id>/ (a catalog entry whose
+#   licence is not free, kept apart as Debian keeps its non-free area): fetches
 #   exactly the pinned commit from its repository, copies its tree without .git, and
 #   writes the upstream record (harness.entries.upstream) with the tree hash, so any
 #   later edit is found.
@@ -10,7 +11,12 @@
 #   Never by Haskap at run time: nothing updates itself.
 #
 #   .venv/bin/python scripts/upstream_import.py ID REPO_URL COMMIT --licence SPDX [--tag TAG]
-#       [--keep PATH ...] [--system] [--replace]
+#       [--keep PATH ...] [--system | --non-free] [--replace]
+#
+# Which folder a licence goes in is not the importer's choice (harness.entries.areas): a licence
+# that is not free is imported only with --non-free, and --non-free takes only a licence that
+# is not free. A non-free source must still allow redistribution; its licence files are kept
+# with it, word for word, like every other.
 #
 # --keep (repeatable) imports only those paths of the commit (folders or files, from the
 # repository's root; its licence files must be among them), for a very large repository of
@@ -34,7 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from harness.entries import upstream
+from harness.entries import areas, upstream
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -49,6 +55,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--system", action="store_true",
                     help="import into system_upstream/ (a project Haskap itself runs on), "
                          "not catalog_upstream/ (a catalog entry)")
+    ap.add_argument("--non-free", dest="non_free", action="store_true",
+                    help="import into nonfree_upstream/ (a catalog entry whose licence is not "
+                         "free); refused for a free licence")
     ap.add_argument("--replace", action="store_true",
                     help="replace a source already imported (moving its pin); without it an "
                          "existing <folder>/<id>/ is never touched")
@@ -62,13 +71,24 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("COMMIT must be a full 40-character commit id")
     if not args.repo.startswith("https://"):
         ap.error("REPO_URL must be an https URL")
-    folder = upstream.SYSTEM if args.system else upstream.CATALOG
-    other = upstream.CATALOG if args.system else upstream.SYSTEM
+    if args.system and args.non_free:
+        ap.error("--system and --non-free are two different folders: choose one")
+    free = areas.is_free(args.licence)
+    if args.non_free and free:
+        ap.error(f"{args.licence} is a free licence: import it without --non-free, into "
+                 f"{upstream.CATALOG}/")
+    if not args.non_free and not free:
+        ap.error(f"{args.licence} is not a free licence (harness/entries/areas.py): import it "
+                 f"with --non-free, into {upstream.NONFREE}/, only if its licence allows "
+                 "redistribution")
+    folder = (upstream.SYSTEM if args.system else upstream.NONFREE if args.non_free
+              else upstream.CATALOG)
     dest = ROOT / folder / args.id
     if dest.parent.resolve() != (ROOT / folder).resolve() or dest.is_symlink():
         ap.error(f"{folder}/{args.id} is not a plain folder inside {folder}/")
-    if (ROOT / other / args.id).exists():
-        ap.error(f"{args.id} is already in {other}/; one id names one pinned source")
+    for other in (f for f in upstream.FOLDERS if f != folder):
+        if (ROOT / other / args.id).exists():
+            ap.error(f"{args.id} is already in {other}/; one id names one pinned source")
     if dest.exists() and not args.replace:
         print(f"{folder}/{args.id} is already imported; pass --replace to move its pin",
               file=sys.stderr)
@@ -81,6 +101,12 @@ def main(argv: list[str] | None = None) -> int:
             upstream.fetch(args.repo, args.commit, work, keep, use_mirror=False)
         except ValueError as exc:
             print(exc, file=sys.stderr)
+            return 1
+        # Every source carries its licence text word for word, at its root.
+        if not any(p.is_file() and p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING"))
+                   for p in work.iterdir()):
+            print(f"{args.repo} at {args.commit[:12]} has no licence file at its root "
+                  "(LICENSE, LICENCE or COPYING); keep it with --keep", file=sys.stderr)
             return 1
         record = upstream.write_record(
             work, repo=args.repo, commit=args.commit, tag=args.tag, licence=args.licence,

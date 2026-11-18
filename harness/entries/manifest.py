@@ -101,9 +101,14 @@ class Source(_Strict):
     @field_validator("path")
     @classmethod
     def _path(cls, v: str) -> str:
+        # catalog_upstream/ for a free licence, nonfree_upstream/ for one that is not
+        # (harness.entries.areas; EntryManifest._coherent checks which).
         p = Path(v)
-        if p.is_absolute() or ".." in p.parts or not v.startswith("catalog_upstream/"):
-            raise ValueError("source.path must be catalog_upstream/<name> inside the checkout")
+        if p.is_absolute() or ".." in p.parts or not v.startswith(("catalog_upstream/",
+                                                                   "nonfree_upstream/")):
+            raise ValueError("source.path must be catalog_upstream/<name> (or "
+                             "nonfree_upstream/<name> for a non-free licence) inside the "
+                             "checkout")
         return v
 
 
@@ -1098,7 +1103,8 @@ class EntryManifest(_Strict):
     shelf: str | None = None
     group: str | None = None
     upstream: Upstream
-    # The unmodified upstream copy, catalog_upstream/<id>; None only for a proprietary program that may
+    # The unmodified upstream copy, catalog_upstream/<id> (nonfree_upstream/<id> for a licence
+    # that is not free: harness.entries.areas); None only for a proprietary program that may
     # not be copied (Claude Code), which is pinned by its binary's hash instead
     # (``install.method: binary``, its version in ``upstream.tag``).
     source: Source | None = None
@@ -1268,8 +1274,16 @@ class EntryManifest(_Strict):
                 raise ValueError("a binary-pinned entry names its pinned version in "
                                  "upstream.tag and no commit")
         else:
-            if self.source.path != f"catalog_upstream/{self.id}":
-                raise ValueError(f"source.path must be catalog_upstream/{self.id}")
+            # A source under a licence that is not free is kept apart, in nonfree_upstream/
+            # (Debian's non-free area): the area is the licence's, never the manifest's choice.
+            from harness.entries import areas
+
+            folder = "catalog_upstream" if areas.is_free(self.upstream.licence) \
+                else "nonfree_upstream"
+            if self.source.path != f"{folder}/{self.id}":
+                why = "" if folder == "catalog_upstream" else (
+                    f" ({areas.shown(self.upstream.licence)} is not a free licence)")
+                raise ValueError(f"source.path must be {folder}/{self.id}{why}")
             if not self.upstream.commit:
                 raise ValueError("upstream.commit is required with a source copy")
         ids = [e.id for e in self.entry_points]
@@ -1317,7 +1331,7 @@ class EntryManifest(_Strict):
             return
         if self.pack is None or self.models is not None or self.source is None:
             raise ValueError("a skill pack names its hosts and skills (pack), keeps its "
-                             f"source in catalog_upstream/{self.id}, and has no models of its own")
+                             "pinned source (source), and has no models of its own")
         if self.pack.python and not (self.install.method == "pip-venv" or (
                 self.install.method == "release" and self.install.lockfile)):
             raise ValueError("a skill pack's pack.python is its own Python environment "

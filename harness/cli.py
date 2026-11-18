@@ -2336,13 +2336,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 # `harness entries`: list prints each listed entry with its pinned upstream (repository,
-# version, licence), whether it is installed as pinned, and each connection on this
+# version, licence), its area (main, contrib or non-free: harness.entries.areas), whether it
+# is installed as pinned, and each connection on this
 # computer as supported or why not; check verifies every entry's upstream copy is the pinned
 # commit unchanged (and each fetched system_upstream/ copy too); install installs one exactly
 # as pinned.
 # Returns: 0, or 1 when a check fails or an install is refused; 2 for an unknown entry.
 def cmd_entries(args: argparse.Namespace) -> int:
-    from harness.entries import install, registry, support, upstream
+    from harness.entries import areas, install, registry, support, upstream
     from harness.entries.manifest import CONNECTIONS
     from harness.runtime.toolchain_install import InstallError
 
@@ -2356,7 +2357,9 @@ def cmd_entries(args: argparse.Namespace) -> int:
             m = e.manifest
             print(f"{m.id}: {m.name} -- {m.outcome}")
             print(f"  from {m.upstream.repo} {m.upstream.tag or m.upstream.commit[:12]} "
-                  f"({m.upstream.licence})")
+                  f"({areas.licence_line(m)})")
+            # Its area, by Debian's model (harness.entries.areas): main, contrib or non-free.
+            print(f"  area: {areas.area(m)}")
             print(f"  installed: {'yes' if install.installed(e) else 'no'}")
             for c in CONNECTIONS:
                 why = support.refusal(m, c, "local")

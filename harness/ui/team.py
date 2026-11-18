@@ -213,12 +213,13 @@ def library(capabilities=frozenset()) -> dict:
 
 
 # Returns: The catalog's entries for the library page, read-only: each entry's name, what
-#   a person would ask it for, its open-source project (repository, pinned version,
-#   licence), whether it is installed as pinned, and for every connection kind whether it
+#   a person would ask it for, its project (repository, pinned version, licence, its area,
+#   licence line, what the licence allows and the non-free entries it needs:
+#   harness.entries.areas), whether it is installed as pinned, and for every connection kind whether it
 #   works here or what is missing (harness.entries.support). [] when the catalog cannot be
 #   read (the page shows the rest).
 def entries_library() -> list[dict]:
-    from harness.entries import install, registry, support
+    from harness.entries import areas, install, registry, support
 
     try:
         listed = registry.entries()
@@ -231,6 +232,7 @@ def entries_library() -> list[dict]:
             "id": m.id, "name": m.name, "summary": m.summary, "outcome": m.outcome,
             "repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
             "commit": m.upstream.commit, "licence": m.upstream.licence,
+            **{k: v for k, v in areas.facts(m).items() if k != "licence"},
             "risk": m.risk.tier, "installed": install.installed(e) is not None,
             "entry_points": [{"id": p.id, "summary": p.summary} for p in m.entry_points],
             "support": {c: support.refusal(m, c, "local") for c in support.CONNECTIONS},

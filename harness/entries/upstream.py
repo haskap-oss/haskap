@@ -1,5 +1,6 @@
 # harness/entries/upstream.py
-# Purpose: A pinned upstream source: a catalog entry's (catalog_upstream/<id>/) or that of an
+# Purpose: A pinned upstream source: a catalog entry's (catalog_upstream/<id>/, or
+#   nonfree_upstream/<id>/ under a licence that is not free) or that of an
 #   open-source project Haskap itself runs on (system_upstream/<id>/: the voice engine, the
 #   workflow host, FFmpeg, the machines layer). Its record
 #   (.haskap-upstream.json: repository, commit, tag, licence, when it was imported, and
@@ -31,10 +32,14 @@ import tempfile
 from pathlib import Path
 
 RECORD = ".haskap-upstream.json"
-# The two folders of pinned sources, in the checkout: the catalog entries' and Haskap's own.
+# The folders of pinned sources, in the checkout: the catalog entries' under free licences,
+# Haskap's own, and the catalog entries' under licences that are not free (Debian's non-free
+# area: carried under their own licences, which allow redistribution, and not part of Haskap;
+# harness.entries.areas decides which licence is free).
 CATALOG = "catalog_upstream"
 SYSTEM = "system_upstream"
-FOLDERS = (CATALOG, SYSTEM)
+NONFREE = "nonfree_upstream"
+FOLDERS = (CATALOG, SYSTEM, NONFREE)
 FIELDS = ("repo", "commit", "tag", "licence", "imported", "tree_sha256")
 
 
@@ -109,7 +114,7 @@ def refusal(root: Path, commit: str) -> str:
         return (f"{root}: holds upstream commit {record['commit'][:12]}, the manifest pins "
                 f"{commit[:12]}")
     if missing_source(root):
-        flag = "--system " if Path(root).parent.name == SYSTEM else ""
+        flag = {SYSTEM: "--system ", NONFREE: "--non-free "}.get(Path(root).parent.name, "")
         return (f"{root}: its source is not fetched yet (scripts/upstream_restore.py "
                 f"{flag}{Path(root).name}, or `harness entries install`, fetches it)")
     try:

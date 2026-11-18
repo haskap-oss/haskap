@@ -251,4 +251,14 @@ and `node tests/ui_refresh/check_backdrop.js`.
   [Provider rules](docs/providers-policy.md) before you use a subscription.
 - The security model has limits ([Security](docs/security.md#limitations)).
 
+## Free and non-free
+
+Haskap, and everything in this repository outside `nonfree_upstream/`, is open source.
+Catalog entries whose licence is not free (in `nonfree_upstream/`, such as a project for
+non-commercial use only) and binary-only programs such as Claude Code are not part of
+Haskap. The ones in `nonfree_upstream/` are carried under their own licences, which allow
+redistribution; Claude Code is downloaded from its publisher, never carried. Nothing in
+Haskap requires any of them. Every entry ships its licence text word for word. The rules
+follow Debian's: [Free and non-free entries](docs/entries.md#free-and-non-free-entries).
+
 Licence: Apache-2.0 ([LICENSE](LICENSE)); [third-party notices](THIRD_PARTY_NOTICES.md)

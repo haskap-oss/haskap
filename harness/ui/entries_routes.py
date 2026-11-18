@@ -175,11 +175,12 @@ def support_of(m) -> list[dict]:
 
 
 # Returns: The catalog card of entry e: name, what it does, its outcome, its shelf and group
-#   (its manifest's), credit (repository, pinned version, commit, licence, authors), risk tier,
+#   (its manifest's), its area (harness.entries.areas), credit (repository, pinned version,
+#   commit, licence, its licence line and what the licence allows, authors), risk tier,
 #   whether it is installed as pinned, its support per connection, how many connections it
 #   works on, and whether its graph is drawn (has_graph).
 def card(e) -> dict:
-    from harness.entries import install
+    from harness.entries import areas, install
 
     m = e.manifest
     try:
@@ -188,11 +189,14 @@ def card(e) -> dict:
         installed = False
     sup = support_of(m)
     tier = risk_tier(m)
+    lic = areas.facts(m)
     return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
             "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
+            "area": lic["area"],
             "credit": {"repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
                        "commit": m.upstream.commit, "licence": m.upstream.licence,
-                       "authors": m.upstream.authors},
+                       "licence_line": lic["licence_line"], "allows": lic["allows"],
+                       "area": lic["area"], "authors": m.upstream.authors},
             "risk": {"tier": tier, "words": RISK_WORDS.get(tier, ""),
                      "reasons": list(m.risk.reasons)},
             "installed": installed, "install_command": f"harness entries install {m.id}",
@@ -321,6 +325,8 @@ def command_check(m) -> str:
 # Returns: The steps an entry's run goes through, as its page draws them: [{"id", "title",
 #   "text"}], from its manifest's controls.
 def graph_of(m) -> list[dict]:
+    from harness.entries import areas
+
     c = m.controls
     outs = sorted({o.kind for ep in m.entry_points for o in ep.outputs})
     ins = sorted({i.kind for ep in m.entry_points for i in ep.inputs})
@@ -343,7 +349,7 @@ def graph_of(m) -> list[dict]:
         {"id": "approval", "title": "Your approval",
          "text": CONTROL_WORDS["approval"][1].get(c.get("approval", ""), "")},
         {"id": "credit", "title": "Credit",
-         "text": f"{m.upstream.repo} at {version}, {m.upstream.licence}."},
+         "text": f"{m.upstream.repo} at {version}, {areas.licence_line(m)}."},
     ]
 
 

@@ -81,8 +81,9 @@ desktop/electron/windows-builder.json
 
 # Pinned upstream sources: the repository keeps only each one's pin record
 # (<folder>/<id>/.haskap-upstream.json). catalog_upstream/ holds the catalog entries' sources,
-# system_upstream/ those of the open-source projects Haskap itself runs on. A source is fetched at
-# the pinned commit by scripts/upstream_restore.py (--system for system_upstream/) or
+# system_upstream/ those of the open-source projects Haskap itself runs on, nonfree_upstream/
+# those of catalog entries whose licence is not free (not part of Haskap). A source is fetched at
+# the pinned commit by scripts/upstream_restore.py (--system or --non-free for the others) or
 # `harness entries install`, and accepted only when its tree hash is the record's, so every copy
 # is the one that was imported.
 # Each <id>/ folder is ignored whole, not file by file: a restored tree carries upstream's own
@@ -90,6 +91,7 @@ desktop/electron/windows-builder.json
 # records stay tracked; a new one is added with `git add -f` (scripts/upstream_import.py says so).
 /catalog_upstream/*/
 /system_upstream/*/
+/nonfree_upstream/*/
 
 # Crash dumps from test runs; they can hold process memory, so never commit them.
 /core.[0-9]*

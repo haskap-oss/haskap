@@ -3,6 +3,16 @@
 Haskap itself is under the Apache License 2.0 ([`LICENSE`](LICENSE)). The
 components below are under their own licences.
 
+## Free and non-free
+
+Haskap, and everything in this repository outside `nonfree_upstream/`, is open source.
+Catalog entries in `nonfree_upstream/`, and binary-only programs such as Claude Code, are
+not part of Haskap. Those in `nonfree_upstream/` are carried under their own licences,
+which allow redistribution; Claude Code is downloaded from its publisher and never carried.
+Nothing in Haskap requires any of them. Every entry ships its licence text word for word, in
+its upstream folder. Which licences are free is decided by one list,
+`harness/entries/areas.py` ([Free and non-free entries](docs/entries.md#free-and-non-free-entries)).
+
 ## Included in this repository
 
 **OpenHands Software Agent SDK**, in `vendor/openhands-sdk/`.
