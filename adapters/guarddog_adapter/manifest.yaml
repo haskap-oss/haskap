@@ -111,3 +111,68 @@ risk:
     - Reads the working copy read-only and writes only its findings; calls no model and runs no command of its own. It reaches only the package registries named above, to download the dependencies it checks (which it reads and never runs).
 tests:
   offline: [tests/entries/test_code_quality_entries.py]
+# Its own steps, from GuardDog's scanners (guarddog/scanners/scanner.py: scan_local,
+# scan_dependencies (a thread a dependency); guarddog/analyzer/analyzer.py: analyze,
+# analyze_metadata, analyze_yara; guarddog/sandbox.py), as this adapter runs it (runner.py:
+# targets, dependency_files; shim/haskap_guarddog_scan.py: verify each dependency file, then
+# the local packages in its kernel sandbox with no network, then SARIF). No model; no rounds.
+graph:
+  rows:
+    - id: list
+      label: List
+      steps:
+        - id: targets
+          kind: tool
+          label: Lists targets
+          note: Files and packages
+          does: >-
+            Finds your dependency files (requirements, package.json, go.mod, lockfiles,
+            workflows) and the packages already on disk (node_modules, site-packages, archives).
+    - id: verify
+      label: Verify
+      steps:
+        - id: download
+          kind: tool
+          label: Downloads deps
+          note: Side by side
+          when: When it finds dependency files.
+          when_tag: If there are dependencies
+          does: Downloads each dependency named in your files, several at once.
+    - id: rules
+      label: Its rules
+      steps:
+        - id: metadata
+          kind: check
+          label: Metadata rules
+          note: Typosquats, authors
+          does: Checks each downloaded package's registry details for typosquatting, a deceptive author and more.
+        - id: source
+          kind: check
+          label: Source rules
+          note: YARA
+          does: >-
+            Checks each package's code for malware signs: downloads and runs, exfiltration, obfuscation.
+    - id: local
+      label: Local packages
+      steps:
+        - id: localscan
+          kind: check
+          label: Local packages
+          note: No network
+          when: When there are packages on disk.
+          when_tag: If packages are on disk
+          does: Checks the packages on disk with its source rules only, in a sandbox with no network.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Threats and capabilities
+          does: Writes each threat as an error and each capability as a note, with the lockfiles it could not read.
+  edges:
+    - {from: targets, to: [download, localscan]}
+    - {from: download, to: [metadata, source]}
+    - {from: metadata, to: localscan}
+    - {from: source, to: localscan}
+    - {from: localscan, to: findings}

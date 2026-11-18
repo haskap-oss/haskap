@@ -140,7 +140,7 @@ def test_an_entry_graph_is_its_own_steps_inside_haskaps_ring(ui):
     assert "Cargo build check" in labels and "Web export" not in labels
     status, bad = call(ui, "GET", "/api/catalog/godogen/graph?entry_point=nope")
     assert status == 400 and "no entry point" in bad["error"]
-    status, none = call(ui, "GET", "/api/catalog/gitleaks/graph")
+    status, none = call(ui, "GET", "/api/catalog/graphviz/graph")
     assert status == 404 and none["error"] == "Its graph is not drawn yet."
     assert call(ui, "GET", "/api/catalog/no-such-entry/graph")[0] == 404
     assert call(ui, "GET", "/api/catalog/tradingagents/graph")[0] == 404

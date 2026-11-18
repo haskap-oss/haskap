@@ -92,3 +92,44 @@ risk:
     - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
 tests:
   offline: [tests/entries/test_scanner_entries.py]
+# Its own steps, from Opengrep's scan (src/osemgrep/cli_scan/Scan_subcommand.ml:
+# run_scan_conf, check_targets_with_rules; src/core_scan/Core_scan.ml: scan_exn; src/
+# core_scan/Parallel_targets.ml: two files at a time; Core_runner.ml: 5 s a rule a file), as
+# this adapter runs it (runner.py: only its own rule file, rules/haskap-security.yaml, 13
+# rules for Python, JavaScript and TypeScript; ignore files and nosemgrep comments off;
+# --jobs 2; SARIF). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: targets
+          kind: tool
+          label: Finds the files
+          note: Up to 1 MB each
+          does: Finds the files its rules have a language for; files over 1 MB are skipped.
+    - id: match
+      label: Match
+      steps:
+        - id: parse
+          kind: tool
+          label: Parses each file
+          note: Two at a time
+          does: Parses each file in its language.
+        - id: rules
+          kind: check
+          label: Its rules
+          note: 13 from this adapter
+          does: Matches each rule's code pattern in the parsed file (5 s a rule, a file dropped after 3 timeouts).
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: SARIF
+          does: Writes each match with its rule, file and line.
+  edges:
+    - {from: targets, to: parse}
+    - {from: parse, to: rules}
+    - {from: rules, to: findings}

@@ -86,3 +86,51 @@ risk:
     - No login or account needed. No telemetry (DO_NOT_TRACK=1).
 tests:
   offline: [tests/entries/test_codex_security_adapter.py]
+# Its own steps, from Codex Security's SDK (sdk/typescript/src/cli.ts: the scan command,
+# executeScan; src/api.ts: runScanEvents, collectResult, skillNameFor and its scan prompt;
+# docs/cli.md: a parent and up to 8 delegated workers), as this adapter runs it (runner.py: a
+# standard scan of the whole repository, no patching, no validation run, no time or cost cap
+# of its own). Its security-scan skill itself is not in the pinned import, so its phases are
+# drawn as the SDK's prompt names them: the threat model, then discovery by a baseline auditor
+# and focused investigators, then its results. Haskap's run time bounds it.
+graph:
+  rows:
+    - id: model
+      label: Threat model
+      steps:
+        - id: lead
+          kind: agent
+          label: Codex
+          note: Its security-scan skill
+          does: Maps the repository's architecture and writes a threat model of it first.
+    - id: discover
+      label: Discover
+      steps:
+        - id: baseline
+          kind: agent
+          label: Baseline auditor
+          note: Independent
+          does: Audits the code for vulnerabilities on its own.
+        - id: investigators
+          kind: agent
+          label: Investigators
+          note: Up to 8 at once
+          does: Look into the threat model's risky areas, each on one focus.
+    - id: results
+      label: Results
+      steps:
+        - id: findings
+          kind: agent
+          label: Writes findings
+          note: findings.json
+          does: Writes each finding it kept and the scan's manifest.
+        - id: finalize
+          kind: tool
+          label: Finalises
+          note: Report and SARIF
+          does: The SDK checks the result files, writes the report and exports the findings as SARIF.
+  edges:
+    - {from: lead, to: [baseline, investigators]}
+    - {from: baseline, to: findings}
+    - {from: investigators, to: findings}
+    - {from: findings, to: finalize}

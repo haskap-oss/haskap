@@ -110,3 +110,49 @@ risk:
     - "Its findings are osv.dev's data at the time of the run, not a pinned snapshot: the same working copy can give different findings on another day."
 tests:
   offline: [tests/entries/test_scanner_entries.py]
+# Its own steps, from OSV-Scanner's source scan (cmd/osv-scanner/scan/source/command.go;
+# pkg/osvscanner/osvscanner.go: DoScan; pkg/osvscanner/scan.go: getPlugins, scan; internal/
+# scalibrplugin/presets.go), as this adapter runs it (runner.py: scan source -r, its own empty
+# settings, the online OSV.dev database, no call analysis, no lockfiles is not an error,
+# SARIF). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: find
+          kind: tool
+          label: Finds lockfiles
+          note: And manifests, SBOMs
+          does: Walks the folder (honouring .gitignore) for lockfiles, manifests and SBOMs, and lists their packages.
+    - id: resolve
+      label: Resolve
+      steps:
+        - id: deps
+          kind: tool
+          label: Resolves deps
+          note: Through deps.dev
+          when: When it finds a requirements.txt or a pom.xml.
+          when_tag: If not locked
+          does: Works out the packages these files pull in indirectly.
+    - id: match
+      label: Match
+      steps:
+        - id: osv
+          kind: check
+          label: OSV.dev lookup
+          note: Online
+          does: Looks up each package version in the OSV vulnerability database.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Grouped by alias
+          does: Groups each vulnerability's aliases and writes them by package.
+  edges:
+    - {from: find, to: deps}
+    - {from: find, to: osv}
+    - {from: deps, to: osv}
+    - {from: osv, to: findings}

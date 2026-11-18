@@ -75,3 +75,46 @@ risk:
     - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
 tests:
   offline: [tests/entries/test_code_quality_entries.py]
+# Its own steps, from Bandit's manager (bandit/cli/main.py: main; bandit/core/manager.py:
+# discover_files, run_tests, _parse_file; core/node_visitor.py; core/test_set.py), as this
+# adapter runs it (runner.py: its own empty settings, every test, nosec comments ignored, the
+# lowest severity and confidence, SARIF). One file at a time; no model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: files
+          kind: tool
+          label: Finds .py files
+          note: Some folders left out
+          does: Finds every Python file in the folder, leaving out folders such as virtual environments and builds.
+    - id: parse
+      label: Parse
+      steps:
+        - id: ast
+          kind: tool
+          label: Parses it
+          note: Its syntax tree
+          does: Parses each file into its syntax tree; a file that does not parse is skipped and named.
+    - id: test
+      label: Test
+      steps:
+        - id: plugins
+          kind: check
+          label: Its tests
+          note: Plugins and blacklist
+          does: >-
+            Runs every test on each node of the tree: shell calls, unsafe deserialisation, weak crypto, hard-coded passwords and more.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: SARIF
+          does: Writes each issue with its severity, confidence, file and line.
+  edges:
+    - {from: files, to: ast}
+    - {from: ast, to: plugins}
+    - {from: plugins, to: findings}

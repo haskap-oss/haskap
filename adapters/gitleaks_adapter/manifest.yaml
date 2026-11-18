@@ -84,3 +84,45 @@ risk:
     - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
 tests:
   offline: [tests/entries/test_scanner_entries.py]
+# Its own steps, from gitleaks' directory scan (cmd/directory.go: runDirectory; sources/
+# files.go: scanTargets, Fragments (40 files at a time); detect/detect.go: DetectContext (its
+# keyword prefilter, up to 5 levels of decoding), detectRule; config/gitleaks.toml: its 222
+# rules and allowlist), as this adapter runs it (runner.py: gitleaks dir, no git history,
+# gitleaks:allow comments ignored, findings redacted, SARIF). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: walk
+          kind: tool
+          label: Reads the files
+          note: 40 at a time
+          does: Walks the folder, skipping empty files, links and the paths its allowlist names.
+    - id: match
+      label: Match
+      steps:
+        - id: keywords
+          kind: tool
+          label: Keyword filter
+          note: Which rules to try
+          does: Picks the rules whose keywords appear in each piece of a file, decoding base64 and hex text up to 5 levels.
+        - id: rules
+          kind: check
+          label: Its rules
+          note: 222 secret patterns
+          does: >-
+            Matches each rule's pattern, then its entropy threshold and allowlists, so random
+            looking keys count and placeholders do not.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Secrets redacted
+          does: Writes each secret found, redacted, with its file and line.
+  edges:
+    - {from: walk, to: keywords}
+    - {from: keywords, to: rules}
+    - {from: rules, to: findings}

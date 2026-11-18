@@ -102,3 +102,48 @@ exceptions:
   - {connection: glm_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
 tests:
   offline: [tests/entries/test_zaproxy_adapter.py]
+# Its own steps, from this adapter's shim (shim/zaproxy_shim/__main__.py: run_scan runs
+# zap-baseline.py -t <your app> -J report.json in ZAP's container, then zap_to_sarif) and ZAP's
+# documented baseline scan: its spider for a minute, then its passive rules, with no attacks
+# (no active scan, no AJAX spider). zap-baseline.py is not in the pinned import (only ZAP's
+# README and licences are), so its inside is drawn from its documentation. No model; no rounds.
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: zap
+          kind: tool
+          label: Starts ZAP
+          note: In its container
+          does: Starts ZAP in its own container, reaching only your app.
+    - id: crawl
+      label: Crawl
+      steps:
+        - id: spider
+          kind: tool
+          label: Spider
+          note: For a minute
+          does: Follows your app's links from the address you gave to find its pages.
+    - id: scan
+      label: Look
+      steps:
+        - id: passive
+          kind: check
+          label: Passive rules
+          note: No attacks
+          does: >-
+            Checks every response it saw, without sending attacks: headers, cookies,
+            information leaks, unsafe settings.
+    - id: report
+      label: Report
+      steps:
+        - id: alerts
+          kind: tool
+          label: Alerts
+          note: JSON, then SARIF
+          does: Writes its alerts with their risk, then as findings.
+  edges:
+    - {from: zap, to: spider}
+    - {from: spider, to: passive}
+    - {from: passive, to: alerts}

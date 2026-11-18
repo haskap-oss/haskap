@@ -109,3 +109,63 @@ exceptions:
   - {connection: glm_sub, compute: [remote], reason: "The container engine for the containers it starts is given only on this computer, not on a saved machine."}
 tests:
   offline: [tests/entries/test_strix_adapter.py]
+# Its own steps, from Strix (strix/interface/main.py and cli.py; strix/core/runner.py:
+# run_strix_scan; core/execution.py: run_agent_loop, _run_until_lifecycle, _start_child_runner
+# (each sub-agent its own task); agents/factory.py: build_strix_agent and its tools;
+# tools/agents_graph/tools.py: create_agent, wait_for_agents (300 s); report/dedupe.py:
+# check_duplicate; tools/finish/tool.py: finish_scan, refused while a sub-agent works;
+# config/settings.py: 500 turns an agent), as this adapter runs it (runner.py: headless,
+# your target, the run's model).
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: sandbox
+          kind: tool
+          label: Sandbox
+          note: With its proxy
+          does: Starts its sandbox container with the Caido proxy its agents test through.
+    - id: lead
+      label: Lead
+      steps:
+        - id: root
+          kind: agent
+          label: Root agent
+          note: Plans and delegates
+          does: >-
+            Maps the target, keeps a threat model and notes, and hands parts of the test to
+            sub-agents; it can finish only when no sub-agent is still working.
+    - id: act
+      label: Act
+      steps:
+        - id: subagents
+          kind: agent
+          label: Sub-agents
+          note: Side by side
+          when: When it hands part of the test to a sub-agent.
+          when_tag: If it delegates
+          does: >-
+            Each tests one part with the same tools in its own loop and reports back when it
+            finishes.
+        - id: tools
+          kind: tool
+          label: Its tools
+          note: Browser, proxy, shell
+          does: Sends requests through the proxy, drives a browser, runs commands and searches.
+        - id: dedupe
+          kind: agent
+          label: Duplicate check
+          note: Each new report
+          when: When an agent reports a vulnerability.
+          when_tag: If it reports one
+          does: Checks a new vulnerability report against the ones already kept.
+  loops:
+    - {id: turns, rows: [lead, act], label: "Up to 500 turns an agent"}
+  edges:
+    - {from: sandbox, to: root}
+    - {from: root, to: [subagents, tools, dedupe]}
+    - {from: subagents, to: root, back: true, label: "The results: its next turn"}
+    - {from: tools, to: root, back: true, label: "The results: its next turn"}
+    - {from: dedupe, to: root, back: true, label: "The results: its next turn"}
+    - {from: root, to: end, label: When it calls finish_scan}

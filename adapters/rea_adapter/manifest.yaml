@@ -266,3 +266,50 @@ risk:
       network beyond the host's model requests.
 tests:
   offline: [tests/entries/test_rea_adapter.py]
+# Its own steps, from REA's MCP server (scripts/rea.mjs mcp; src/main.ts: runEntrypoint;
+# src/server/createServer.ts: registerToolFamilies; src/contracts/toolFamilies.ts) and this
+# adapter's brief (brief.md: identify the file with the direct and enhanced tools, then the
+# fitting analysers, then analysis.md), on your coding agent as this pack's host. REA runs no
+# model of its own. No fixed number of turns (its host's limits and the run's time bound it).
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: server
+          kind: tool
+          label: REA's server
+          note: Its tool families
+          does: Starts REA's MCP server with its tools for binaries, apps, firmware and packet captures.
+    - id: decide
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following its brief
+          does: Decides which of REA's tools to call next, from what it has learned of the file.
+    - id: act
+      label: Analyse
+      steps:
+        - id: identify
+          kind: tool
+          label: Identify
+          note: Direct, enhanced tools
+          does: >-
+            Works out what the file is: its format, architecture, strings and imports.
+        - id: analysers
+          kind: tool
+          label: Analysers
+          note: By the file's kind
+          does: >-
+            The analysers for that kind of file (a binary, an Android app, firmware, a packet
+            capture, a web bundle); one that needs Ghidra, JADX or similar says it is missing.
+  loops:
+    - {id: turns, rows: [decide, act], label: Turns until it is done}
+  edges:
+    - {from: server, to: agent}
+    - {from: agent, to: [identify, analysers]}
+    - {from: identify, to: agent, back: true, label: "The results: its next turn"}
+    - {from: analysers, to: agent, back: true, label: "The results: its next turn"}
+    - {from: agent, to: end, label: When it writes analysis.md}

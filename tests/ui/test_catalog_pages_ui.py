@@ -53,8 +53,8 @@ def test_catalog_home_shelves_and_an_entry_page(journey, tmp_path):
             cardTags: [...new Set([...document.querySelectorAll('[data-part=catalog-card]')].map(c => c.tagName))],
             zap: document.querySelector('[data-part=catalog-card][data-entry=zaproxy]').closest('[data-part=catalog-shelf]').dataset.shelf,
             godogen: [...document.querySelectorAll('[data-entry=godogen] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
-            gitleaks: [...document.querySelectorAll('[data-entry=gitleaks] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
-            why: (document.querySelector('[data-entry=gitleaks] [data-part=catalog-no-graph]') || {}).textContent}""")
+            graphviz: [...document.querySelectorAll('[data-entry=graphviz] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
+            why: (document.querySelector('[data-entry=graphviz] [data-part=catalog-no-graph]') || {}).textContent}""")
         assert cat["current"] == "page"
         assert cat["jump"][0] == "Build software" and cat["shelves"][0] == "software"
         assert cat["shelves"] == ["software", "content", "games", "research", "docs", "secure", "quality"]
@@ -62,7 +62,7 @@ def test_catalog_home_shelves_and_an_entry_page(journey, tmp_path):
         assert cat["groups"] == ["Coding agents", "Skills for your coding agent", "Teams of agents", "Testing"]
         assert cat["secureGroups"] == 0 and cat["cardTags"] == ["DIV"] and cat["zap"] == "secure"
         assert cat["godogen"] == [["View workflow", False], ["View graph", False]]
-        assert cat["gitleaks"] == [["View workflow", False], ["View graph", True]]
+        assert cat["graphviz"] == [["View workflow", False], ["View graph", True]]
         assert cat["why"] == "Its graph is not drawn yet"
         page.click("[data-part=catalog-jump] button[data-jump=quality]")
         assert page.js("return document.activeElement.closest('[data-part=catalog-shelf]').dataset.shelf") == "quality"
