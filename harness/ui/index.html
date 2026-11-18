@@ -5295,8 +5295,10 @@ async function renderProfilesPage(item){
   const back = el('button', 'ghost back', '← ' + backLabel()); back.type = 'button'; back.id = 'profiles-back';
   back.onclick = backToWork;
   const h = el('h2', null, 'Agents and workflows'); h.id = 'profiles-heading'; h.tabIndex = -1;
-  page.append(back, h, el('p', 'lead', item ? 'The model each agent uses, and up to five backups in order.'
-    : 'The agents that work for you, and the workflows your plans run.'));
+  // The overview is a page of its own (the sidebar's link): no way "back" above its heading.
+  if (item) page.append(back);
+  page.append(h, el('p', 'lead', item ? 'The model each agent uses, and up to five backups in order.'
+    : 'Agents and workflows from Haskap OSS and the ones you made. Each new one is made with Haskap: it finds what the agent needs, proposes it, and your guests can critique it before you approve.'));
   $('#thread').append(page);
   plannerAt = 0;       // a profile may change here: the composer asks again
   let d;
