@@ -1422,7 +1422,10 @@ and is never written by hand:
 * **Your decision**: your approval, when the checks pass;
 * **Produces**: the entry point's outputs, to Results.
 
-An entry without `graph:` shows View graph disabled with "Its graph is not drawn yet".
+Every entry listed in `adapters/index.yaml` has its graph: tests/entries/test_entry_graph.py
+fails for a listed entry without `graph:` unless it is one of the test's explicit exceptions
+(`NOT_DRAWN_YET`, each with why; none today). An entry without `graph:` shows View graph
+disabled with "Its graph is not drawn yet".
 
 **Read the project first.** Draw what the pinned upstream code and its own prompts actually
 do (`upstream/<id>/`: its README, its agent definitions, its loop, its CLI), plus what this

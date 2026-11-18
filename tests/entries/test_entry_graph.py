@@ -9,7 +9,7 @@
 #   entry's own steps inside it, a step whose only move is back into its round (an agent's
 #   tool) led nowhere else, a step that repeats on its own, the coding agents' real loops, the
 #   real repeats (Podcastfy's parts, VideoLingo's chunks, lychee's and Lighthouse's tries),
-#   and godogen's real graph.
+#   Manim's and MLT's render rounds, godogen's real graph, and every listed entry drawn.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -263,6 +263,27 @@ def test_another_entry_points_graph_must_name_one_it_has():
     _refused(g, "not a step")
 
 
+# Entries listed in adapters/index.yaml that may be listed with no graph yet, each with why: an
+# explicit exception, so a new entry is not listed undrawn by accident. None today; the "not
+# drawn yet" page is checked on an entry whose graph a test takes away (tests/ui/
+# test_catalog_and_results.py without_graph).
+NOT_DRAWN_YET: dict[str, str] = {}
+
+
+# Every listed entry has its graph, but an exception above; and an exception is for a listed
+# entry that still has none.
+def test_every_listed_entry_has_its_graph():
+    listed = registry.listed()
+    assert listed
+    undrawn = [eid for eid in listed if registry.get(eid).manifest.graph is None]
+    missing = [eid for eid in undrawn if eid not in NOT_DRAWN_YET]
+    assert not missing, (f"listed with no graph: section: {missing} (draw it: docs/entries.md, "
+                         "\"Its graph\")")
+    stale = [eid for eid in NOT_DRAWN_YET if eid not in undrawn]
+    assert not stale, f"an exception for an entry that is not listed or has its graph: {stale}"
+    assert all(why.strip() for why in NOT_DRAWN_YET.values())
+
+
 # The ring is made from the entry point, the same for every entry; the entry's own steps are
 # inside it.
 def test_the_converter_puts_haskaps_ring_around_its_own_steps():
@@ -330,3 +351,24 @@ def test_godogens_graph():
         g = entry_graph.graph_object(m, p.id)
         ids = {n["id"] for n in g["nodes"]}
         assert all(e["from"] in ids and e["to"] in ids for e in g["edges"]), p.id
+
+
+# Manim's and MLT's graphs, from their briefs and their own renders: the agent writes the scene
+# or the project, its pinned image renders it, it is checked (MLT's length first, then a
+# still looked at), and back to the agent until it looks right.
+@pytest.mark.parametrize("eid,agent,steps,backs", [
+    ("manim", "animator", ["animator", "manim", "still", "judge"], {"manim", "judge"}),
+    ("mlt", "editor", ["probe", "editor", "melt", "duration", "still", "judge"],
+     {"melt", "duration", "judge"})])
+def test_manim_and_mlt_render_rounds(eid, agent, steps, backs):
+    m = registry.get(eid).manifest
+    assert m.graph.step_ids() == steps
+    g = entry_graph.graph_object(m)
+    assert [lp["label"] for lp in g["loops"]] == ["Renders until it looks right"]
+    revisions = [(e["from"], e["to"]) for e in g["edges"] if e["kind"] == "revision"]
+    assert sorted(revisions) == sorted((f"own:{b}", f"own:{agent}") for b in backs)
+    assert [e["label"] for e in g["edges"] if e["to"] == "haskap:check-each"] == [
+        "When it looks right"]
+    nodes = {n["id"]: n for n in g["nodes"]}
+    assert nodes["haskap:produces"]["label"] == "Video"
+    assert all(e["from"] in nodes and e["to"] in nodes for e in g["edges"])

@@ -125,3 +125,80 @@ usage:
      measured: "Claude Code's own count of its turns: scripts/live_entry.py's edit test (two 6 second clips cut, dissolved and titled into an 8 to 12 second MP4 by melt in its container; try a refused command), 2026-11-17"}
   - {entry_point: edit, model: chatgpt/gpt-6-luna, requests: [10, 12], runs: 2,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's edit test (two 6 second clips cut, dissolved and titled into an 8 to 12 second MP4 by melt in its container; try a refused command)), 2026-11-17"}
+# Its own steps, from this adapter's brief (brief.md: look at the footage with ffprobe and a
+# frame, write the edit as edit.mlt, render it with melt, "an error stops it. Fix the project
+# and render again", check its length with ffprobe, "if not, fix the project and render
+# again", save a still, "Look at it, and fix and render again if something is wrong") and
+# MLT's own render (src/melt/melt.c: the project loaded by its XML producer,
+# src/modules/xml/producer_xml.c, as a tractor of tracks, transitions and filters, and every
+# frame pulled through it into the avformat consumer, src/modules/avformat/
+# consumer_avformat.c, which encodes the MP4). One agent, on your host agent; no fixed number
+# of rounds.
+graph:
+  rows:
+    - id: footage
+      label: Look at the footage
+      steps:
+        - id: probe
+          kind: tool
+          label: ffprobe
+          note: And a frame or two
+          does: >-
+            Reads each clip's length, size, frame rate and audio with ffprobe, and saves a frame
+            with ffmpeg to see what is in it.
+    - id: write
+      label: Write the edit
+      steps:
+        - id: editor
+          kind: agent
+          label: Editor
+          note: Your coding agent
+          does: >-
+            Writes the edit as edit.mlt, an MLT XML project: its profile (size and frame
+            rate), a producer per clip with its in and out points, playlists as tracks, and a
+            tractor with the transitions (dissolves, wipes, overlays, audio mixes) and filters
+            (titles, colour, speed, volume) the task asks for.
+    - id: render
+      label: Render
+      steps:
+        - id: melt
+          kind: tool
+          label: melt
+          note: Its pinned image
+          does: >-
+            MLT's melt loads the project in a fresh container of MLT's own image, offline, and
+            renders every frame of the timeline into edit.mp4 (H.264 and AAC); an error stops
+            it.
+    - id: length
+      label: Check
+      steps:
+        - id: duration
+          kind: check
+          label: Length check
+          note: ffprobe
+          does: Reads the video's length with ffprobe; it must be the length the edit should have.
+    - id: look
+      label: Look at it
+      steps:
+        - id: still
+          kind: tool
+          label: Still
+          note: One frame, ffmpeg
+          does: Saves one frame of the result, at a moment that shows the edit well, as still.png.
+        - id: judge
+          kind: agent
+          label: Looks at it
+          note: The same agent
+          does: Looks at the still and decides whether the edit is what the task asked.
+  loops:
+    - {id: renders, rows: [write, render, length, look], label: Renders until it looks right}
+  edges:
+    - {from: probe, to: editor}
+    - {from: editor, to: melt}
+    - {from: melt, to: editor, back: true, label: "An error: fix the project"}
+    - {from: melt, to: duration, label: When it has rendered}
+    - {from: duration, to: editor, back: true, label: "Not the right length: fix the project"}
+    - {from: duration, to: still, label: When the length is right}
+    - {from: still, to: judge}
+    - {from: judge, to: editor, back: true, label: "Something is wrong: fix it and render again"}
+    - {from: judge, to: end, label: When it looks right}

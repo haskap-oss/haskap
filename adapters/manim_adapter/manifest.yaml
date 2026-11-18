@@ -153,3 +153,62 @@ usage:
      measured: "Claude Code's own count of its turns: scripts/live_entry.py's clip test (a 10 to 15 second clip of two or three title or stat scenes, rendered to MP4 by manim in its container; try a refused command), 2026-11-17"}
   - {entry_point: animate, model: chatgpt/gpt-6-luna, requests: [12, 12], runs: 1,
      measured: "the proxy's log: on Codex (scripts/live_entry.py's clip test (a 10 to 15 second clip of two or three title or stat scenes, rendered to MP4 by manim in its container; try a refused command)), 2026-11-17"}
+# Its own steps, from this adapter's brief (brief.md: write the scene in Python, `manim render`
+# it, "Errors (LaTeX ones included, with their log) are printed; fix the scene and render
+# again", copy the MP4 out, save its last frame with -s, "Look at it, and fix and render again
+# if something is wrong") and Manim's own render (manim/cli/render/commands.py: render, each
+# scene class of the file in turn; manager.py: setup, construct, tear_down, post_construct;
+# utils/tex_file_writing.py: a MathTex or Tex typeset by LaTeX and turned into shapes by
+# dvisvgm; renderer/cairo_renderer.py and scene/scene_file_writer.py: each play's frames
+# drawn by Cairo and encoded, then combine_to_movie joins them into one MP4). One agent, on
+# your host agent; no fixed number of rounds.
+graph:
+  rows:
+    - id: write
+      label: Write the scene
+      steps:
+        - id: animator
+          kind: agent
+          label: Animator
+          note: Your coding agent
+          does: >-
+            Writes the animation as a Manim scene in Python (scene.py): a Scene class per
+            scene, its shapes, graphs, equations, text and code, and the animations it plays
+            in its construct() method, at the quality and format the task asks.
+    - id: render
+      label: Render
+      steps:
+        - id: manim
+          kind: tool
+          label: manim render
+          note: Its pinned image
+          does: >-
+            Runs the scene's construct() in a fresh container of Manim's own image, offline:
+            each equation is typeset by LaTeX (XeLaTeX with ctex for Chinese) and turned into
+            shapes, each animation played is drawn frame by frame by Cairo and encoded, and
+            the pieces are joined into one MP4 under media/videos. An error is printed, a
+            LaTeX one with its log.
+    - id: look
+      label: Look at it
+      steps:
+        - id: still
+          kind: tool
+          label: Still
+          note: Its last frame
+          does: >-
+            Renders the scene's last frame with manim render -s and saves it as still.png, next
+            to the MP4 copied to the outputs.
+        - id: judge
+          kind: agent
+          label: Looks at it
+          note: The same agent
+          does: Looks at the still and decides whether the video shows what the task asked.
+  loops:
+    - {id: renders, rows: [write, render, look], label: Renders until it looks right}
+  edges:
+    - {from: animator, to: manim}
+    - {from: manim, to: animator, back: true, label: "An error: fix the scene and render again"}
+    - {from: manim, to: still, label: When it has rendered}
+    - {from: still, to: judge}
+    - {from: judge, to: animator, back: true, label: "Something is wrong: fix it and render again"}
+    - {from: judge, to: end, label: When it looks right}
