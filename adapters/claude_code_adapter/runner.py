@@ -156,6 +156,10 @@ class _Runner:
             # Loopback stays local: an app the entry starts in its own jail is reached
             # directly, never through the gate.
             env.update(HTTPS_PROXY=out, HTTP_PROXY=out, NO_PROXY="127.0.0.1,localhost")
+            # Its requests do not pass Haskap's proxy here, so a steering note is given by its
+            # PreToolUse hook, as additionalContext (its manifest's inside point
+            # before-command; harness.entries.injection).
+            env["HASKAP_HOOK_NOTES"] = "1"
             rw.append(config)
         else:
             env["CLAUDE_CONFIG_DIR"] = str(ctx.scratch / "config")

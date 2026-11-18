@@ -155,18 +155,22 @@ PAUSE_POLL_SECONDS = 1.0
 # (pause.json, harness.runtime.pause_request.request_pause), and goes on when that is withdrawn
 # (`harness host resume` on a running run). A pause still standing when the entry ends is
 # then taken between nodes, as before.
+# Step ``step`` held on its own (harness.entries.steering.hold: by the person or Haskap, or at
+# a boundary between its entry's own steps) is held the same way, and goes on when let go.
 # Returns: (the Controls, an Event to set when the entry has ended, which ends the watch).
-def _held_while_paused(run_dir: Path):
+def _held_while_paused(run_dir: Path, step: str = ""):
     import threading
 
     from harness.entries import run as entry_run
+    from harness.entries import steering
     from harness.runtime import pause_request
 
     controls, done = entry_run.Controls(), threading.Event()
 
     def watch() -> None:
         while not done.wait(PAUSE_POLL_SECONDS):
-            if pause_request.pause_requested(run_dir) is not None:
+            if pause_request.pause_requested(run_dir) is not None or (
+                    step and steering.held(run_dir, step) is not None):
                 controls.paused.set()
             else:
                 controls.paused.clear()

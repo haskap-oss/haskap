@@ -22,6 +22,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from harness.entries.entry_graph import Graph
+from harness.entries.injection import Injection
+from harness.entries.signals import Signals
 
 SCHEMA = 1
 
@@ -759,6 +761,39 @@ class SupportException(_Strict):
         return self
 
 
+# A run modifier (harness.host.modifiers) its adapter does not honour on purpose, on every
+# connection or one (``connection``), with the plain reason its page shows: the only way one
+# may be refused for an entry beside what does not apply to it (a model for an entry that calls
+# none).
+class ModifierException(_Strict):
+    modifier: str
+    connection: str = ""
+    reason: str
+
+    @model_validator(mode="after")
+    def _sound(self) -> ModifierException:
+        if self.connection and self.connection not in CONNECTIONS:
+            raise ValueError(f"modifier exception names connection {self.connection!r}")
+        if len(self.reason.split()) < 4:
+            raise ValueError("a modifier exception gives its reason in plain words")
+        from harness.host import modifiers
+
+        if self.modifier not in modifiers.KINDS:
+            raise ValueError(f"there is no modifier {self.modifier!r}")
+        return self
+
+
+class ModifierSupport(_Strict):
+    exceptions: tuple[ModifierException, ...] = ()
+
+    @model_validator(mode="after")
+    def _once(self) -> ModifierSupport:
+        cells = [(x.modifier, x.connection) for x in self.exceptions]
+        if len(set(cells)) != len(cells):
+            raise ValueError("modifiers.exceptions names a modifier and connection twice")
+        return self
+
+
 class Risk(_Strict):
     tier: Literal["R0", "R1", "R2", "R3"] = "R0"
     reasons: tuple[str, ...] = ()
@@ -1091,6 +1126,27 @@ class EntryManifest(_Strict):
     # Its own steps, drawn by hand at a high level (harness.entries.entry_graph; Haskap's ring
     # around them is never written here). None: its graph is not drawn yet.
     graph: Graph | None = None
+    # Where Haskap or the person can step in beside the points every entry has (between its
+    # own steps, and inside the project: its hooks), and the connections on which a note
+    # cannot reach it while it runs, each with its reason (harness.entries.injection). None:
+    # only the points every entry has.
+    injection: Injection | None = None
+    # How its project's signals map to the steps of its graph (harness.entries.signals): its
+    # model requests, tool calls, commands, files and log lines. None: the default mapping.
+    signals: Signals | None = None
+    # The run modifiers its adapter does not honour on purpose, each with its reason
+    # (harness.host.modifiers; held by tests/entries/test_modifiers.py as connections are).
+    modifiers: ModifierSupport | None = None
+
+    # Returns: self when its injection points and signal rules name steps of its graph.
+    @model_validator(mode="after")
+    def _steps_named(self) -> EntryManifest:
+        from harness.entries import injection, signals
+
+        bad = injection.problems(self) + signals.problems(self)
+        if bad:
+            raise ValueError("; ".join(bad))
+        return self
 
     # Returns: self when its graph's own entry points are entry points it has.
     @model_validator(mode="after")

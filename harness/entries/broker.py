@@ -59,6 +59,8 @@ from harness.runtime import execve_guard, jail, no_core
 from harness.runtime.run_env import subprocess_env
 
 SOCKET_NAME = "haskap-entries.sock"
+# The most log lines of an entry one launch sends the run (the lines its signal rules name).
+LINES_SENT = 2000
 SOCKET_ENV = "HASKAP_ENTRY_BROKER"
 PROXY_INSIDE = "/run/haskap-proxy.sock"
 RISK_INSIDE = "/run/haskap-risk.sock"
@@ -1103,11 +1105,25 @@ class Broker:
             stopped = threading.Event()
             tail: list[bytes] = []
 
+            # The project's own log lines the run's signal rules name (its manifest's
+            # signals: harness.entries.signals), sent as they come, at most LINES_SENT of them.
+            wanted = []
+            for pat in (req.get("lines") or [])[:32] if isinstance(req.get("lines"), list) \
+                    else []:
+                with contextlib.suppress(re.error, TypeError):
+                    wanted.append(re.compile(str(pat)[:400]))
+            sent_lines = [0]
+
             def drain() -> None:
                 assert proc.stdout is not None
                 for line in proc.stdout:
                     tail.append(line)
                     del tail[:-40]
+                    if wanted and sent_lines[0] < LINES_SENT:
+                        text = line.decode("utf-8", "replace").rstrip()[:300]
+                        if any(p.search(text) for p in wanted):
+                            sent_lines[0] += 1
+                            send({"event": "line", "text": text})
 
             # A streamed launch (an orchestrator's agent in a jail of its own,
             # harness.entries.agent_jails): its stdout and stderr are sent as they come, and
