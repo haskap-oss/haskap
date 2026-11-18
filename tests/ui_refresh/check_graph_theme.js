@@ -46,7 +46,7 @@ function resolve(token, base, depth = 0) {
 }
 for (const token of ['--pend','--skip','--round','--round-bg','--line-soft', '--st-running', '--st-failed', '--st-completed']) {
   assert.equal(new Set(palettes.map(palette => resolve(token, palette))).size, palettes.length,
-    token + ' must follow light, dark, seasonal and arbitrary custom palettes');
+    token + ' must follow light, dark, preset and arbitrary custom palettes');
   checks++;
 }
 assert(css.includes('.g-canvas{position:relative'));

@@ -1,29 +1,29 @@
 # dev/tools/brand/build_assets.py
-# Purpose: Writes the UI's logo copy, icons and (given a font file) its font subset from assets/logo.png.
-# Used by: run directly; no importer or Makefile target.
+# Purpose: Writes the UI's logo, its icons, the desktop app's icons and (given a font file) the
+#   UI's font subset, all from assets/haskap.png.
+# Used by: run directly; no importer or Makefile target. tests/infra/test_ui_brand.py checks the
+#   committed files are exactly what it makes.
 #
-#     .venv/bin/python scripts/brand/build_assets.py            # icons
-#     uv run --with fonttools --with brotli python scripts/brand/build_assets.py FONT.ttf
-#                                                               # icons and font
+#     .venv/bin/python dev/tools/brand/build_assets.py            # icons
+#     uv run --with fonttools --with brotli python dev/tools/brand/build_assets.py FONT.ttf
+#                                                                 # icons and font
 #
-# Source: assets/logo.png, the approved symbol on a transparent background and
-# the only drawing of it. harness/ui/assets/logo.png is a byte-for-byte copy
-# for the UI server to serve. Every icon is that image cropped to the symbol and
-# scaled whole: same proportions and transparency, nothing traced or redrawn.
-#   * haskap-symbol.png: the page's mark and the conversation avatar;
-#   * favicon-16/32/48.png and favicon.ico: browser tabs;
-#   * favicon.svg: the 128 px icon inside an SVG that follows the browser's
-#     colour scheme: in a dark scheme the image's exact silhouette flooded with
-#     the brand's paper colour (the blue on a dark tab strip reads below 3:1);
-#     in a light one, the image as it is;
-#   * apple-touch-icon.png, icon-192.png, icon-512.png: home screens and the
-#     web manifest, with the room launchers expect.
+# Source: assets/haskap.png (4096 x 4096), the approved logo (the purple berry with its green
+# stem) on a transparent background and the only drawing of it. Every image is that logo
+# cropped to the symbol and scaled whole: same proportions, colours and transparency, nothing
+# traced or redrawn.
+#   * harness/ui/assets/haskap.png (512 px): the one logo the page shows (sidebar mark,
+#     welcome, conversation avatar, loading placeholder);
+#   * favicon-16/32/48.png and favicon.ico: browser tabs, tight for the most pixels;
+#   * apple-touch-icon.png, icon-192.png, icon-512.png: home screens and the web manifest,
+#     with the room launchers expect;
+#   * the desktop app: desktop/electron/build/icon.png and icon.icns, desktop/windows/icon.ico
+#     and its startup page's logo, desktop/electron/startup/assets/haskap.png.
 # With FONT.ttf (Manrope, variable, wght 200-800, SIL OFL 1.1), also writes the
 # UI's Latin subset to harness/ui/assets/fonts/Manrope-Variable.woff2.
 
 from __future__ import annotations
 
-import base64
 import io
 import sys
 from pathlib import Path
@@ -32,8 +32,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[3]
 ASSETS = ROOT / "harness" / "ui" / "assets"
-SOURCE = ROOT / "assets" / "logo.png"
-PAPER = "#FAF9F7"
+DESKTOP = ROOT / "desktop"
+SOURCE = ROOT / "assets" / "haskap.png"
 # Alpha at or below this is the source's faint edge noise, not the symbol.
 EDGE = 8
 
@@ -69,36 +69,36 @@ def _png(im: Image.Image) -> bytes:
     return buf.getvalue()
 
 
-# Returns: An SVG embedding icon as PNG data that, in a dark colour scheme,
-#   fills its alpha with PAPER.
-def favicon_svg(icon: Image.Image) -> str:
-    side = icon.width
-    data = base64.b64encode(_png(icon)).decode()
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}" '
-            f'role="img" aria-label="Haskap">\n<title>Haskap</title>\n'
-            f'<filter id="paper"><feFlood flood-color="{PAPER}"/>'
-            f'<feComposite in2="SourceAlpha" operator="in"/></filter>\n'
-            f'<style>@media (prefers-color-scheme:dark){{image{{filter:url(#paper)}}}}</style>\n'
-            f'<image width="{side}" height="{side}" href="data:image/png;base64,{data}"/>\n</svg>\n')
-
-
-# Returns: Every icon, by file name, made from src.
+# Returns: Every UI image, by file name in harness/ui/assets/, made from src.
 def icons(src: Path = SOURCE) -> dict[str, bytes]:
     sym = symbol(src)
-    w, h = sym.size
-    out = {"haskap-symbol.png": _png(scaled(sym, 256, round(256 * h / w)))}
+    out = {"haskap.png": _png(square(sym, 512, 1.04))}
     # Tabs: tight, for the most pixels at 16 px.
-    tabs = {s: square(sym, s, 1.06) for s in (16, 32, 48)}
+    tabs = {s: square(sym, s, 1.04) for s in (16, 32, 48)}
     for s, im in tabs.items():
         out[f"favicon-{s}.png"] = _png(im)
     buf = io.BytesIO()
     tabs[48].save(buf, "ICO", sizes=[(16, 16), (32, 32), (48, 48)],
                   append_images=[tabs[16], tabs[32]])
     out["favicon.ico"] = buf.getvalue()
-    out["favicon.svg"] = favicon_svg(square(sym, 128, 1.06)).encode()
     # Home screens and launchers: more room around the symbol.
     for name, s in (("apple-touch-icon.png", 180), ("icon-192.png", 192), ("icon-512.png", 512)):
         out[name] = _png(square(sym, s, 1.4))
+    return out
+
+
+# Returns: The desktop app's images, by path under desktop/, made from src.
+def desktop_icons(src: Path = SOURCE) -> dict[str, bytes]:
+    sym = symbol(src)
+    app = square(sym, 512, 1.2)
+    out = {"electron/build/icon.png": _png(app),
+           "electron/startup/assets/haskap.png": _png(square(sym, 512, 1.04))}
+    buf = io.BytesIO()
+    app.save(buf, "ICNS", sizes=[(128, 128), (256, 256), (512, 512)])
+    out["electron/build/icon.icns"] = buf.getvalue()
+    buf = io.BytesIO()
+    square(sym, 256, 1.2).save(buf, "ICO", sizes=[(256, 256)])
+    out["windows/icon.ico"] = buf.getvalue()
     return out
 
 
@@ -124,14 +124,15 @@ def font(font_path: Path) -> None:
     tt.save(fonts / "Manrope-Variable.woff2")
 
 
-# Writes the logo copy and every icon into harness/ui/assets/, and the font
-# subset when argv names a font file; overwrites existing files.
+# Writes every image into harness/ui/assets/ and desktop/, and the font subset when argv
+# names a font file; overwrites existing files.
 def main(argv: list[str]) -> None:
-    (ASSETS / "logo.png").write_bytes(SOURCE.read_bytes())
-    print("harness/ui/assets/logo.png  copied from assets/logo.png")
     for name, data in icons().items():
         (ASSETS / name).write_bytes(data)
         print(f"harness/ui/assets/{name}  {len(data)} bytes")
+    for name, data in desktop_icons().items():
+        (DESKTOP / name).write_bytes(data)
+        print(f"desktop/{name}  {len(data)} bytes")
     if argv:
         font(Path(argv[0]))
         print("harness/ui/assets/fonts/Manrope-Variable.woff2")

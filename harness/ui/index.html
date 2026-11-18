@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Haskap</title>
 <link rel="icon" href="/favicon.ico" sizes="32x32">
-<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-48.png" type="image/png" sizes="48x48">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="manifest" href="/assets/site.webmanifest">
 <meta name="theme-color" content="#F3F4F3">
@@ -33,7 +33,7 @@
   --accent-soft:rgba(53,75,67,.07); --accent-ring:rgba(53,75,67,.16);
   --chrome:rgba(255,255,255,.40); --chrome-line:rgba(255,255,255,.85);
   --blush:#EBEFEB; --hero-accent:#354B43; --sage:#E1E9E2;
-  --mark:url("/assets/haskap-symbol.png"); --mark-bg:transparent; --mark-pad:0;
+  --mark:url("/assets/haskap.png"); --mark-bg:transparent; --mark-pad:0;
   /* Operational status, apart from the brand: each --st-* is text at 4.5:1
      or more on --bg, --panel, --raised and --side, and is always shown with
      its glyph and word (page/status.js). Running is teal and a retry or
@@ -190,9 +190,9 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 .brand{display:flex;align-items:center;gap:10px;padding:2px 8px 25px;font-weight:750;
   font-size:23px;letter-spacing:-.055em;color:var(--ink)}
 /* The logo, from its one image, in its own proportions (contain). */
-.mark{display:inline-block;flex:none;width:24px;height:22px;padding:var(--mark-pad);border-radius:6px;
+.mark{display:inline-block;flex:none;width:26px;height:26px;padding:var(--mark-pad);border-radius:6px;
   background:var(--mark-bg) var(--mark) no-repeat center/contain;background-origin:content-box}
-.mark.lg{width:44px;height:41px;border-radius:10px}
+.mark.lg{width:44px;height:44px;border-radius:10px}
 .side .top button{width:100%;text-align:left;padding:10px 14px;border-radius:var(--r-box);
   font-size:14px;font-weight:500}
 /* What is waiting, what is running and the history scroll together, so a
@@ -3679,20 +3679,20 @@ async function render(){
 }
 
 // Shared loading transitions, defined with the main page so direct first navigation can use them.
-// The placeholder is the theme's own logo hopping above its shadow: brandLogoUrl follows the
-// appearance choice (the default, Christmas and Halloween logos), and reduced motion stills it.
+// The placeholder is Haskap's logo (brandLogoUrl) hopping above its shadow; reduced motion
+// stills it.
 const UI_LOADING_CSS = `
 .ui-logo-loader{display:grid;place-items:center;gap:12px;padding:56px 20px;width:100%}.ui-logo-hop{display:grid;place-items:center;justify-items:center}.ui-logo-mark{width:64px;height:64px;object-fit:contain;display:block;animation:ui-logo-hop 1.15s cubic-bezier(.3,.7,.4,1) infinite;transform-origin:50% 100%}.ui-logo-shadow{display:block;width:52px;height:9px;border-radius:50%;background:var(--line-soft);margin-top:4px;animation:ui-logo-shadow 1.15s cubic-bezier(.3,.7,.4,1) infinite}.ui-logo-cap{margin:0;color:var(--dim);font-size:13px;letter-spacing:.05em}.ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-logo-hop{0%,100%{transform:translateY(0) scale(1,1)}28%{transform:translateY(0) scale(1.12,.84)}50%{transform:translateY(-38px) scale(.95,1.07)}72%{transform:translateY(0) scale(1.08,.9)}82%{transform:translateY(-9px) scale(1,1)}92%{transform:translateY(0) scale(1.04,.96)}}@keyframes ui-logo-shadow{0%,28%,72%,92%,100%{transform:scaleX(1);opacity:.9}50%{transform:scaleX(.5);opacity:.35}}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-logo-mark,.ui-logo-shadow,.ui-loaded>*,.ui-crossfade-old{animation:none}}
 .ui-load-error{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}.ui-load-error p{margin:0;color:var(--dim)}
 `;
 (() => { const s = document.createElement('style'); s.id = 'ui-loading-css'; s.textContent = UI_LOADING_CSS; document.head.append(s); })();
-// The loading placeholder every slow page shares: the theme's logo (brandLogoUrl, retargeted with
-// the other brand-logo images through data-brand-logo) hopping above its shadow, with a caption.
+// The loading placeholder every slow page shares: Haskap's logo (brandLogoUrl) hopping above its
+// shadow, with a caption.
 function uiLogoLoader(){
   const box = el('div', 'ui-logo-loader'); box.dataset.part = 'loading'; box.setAttribute('aria-label', 'Loading');
   const hop = el('div', 'ui-logo-hop');
   const mark = el('img', 'ui-logo-mark'); mark.alt = ''; mark.width = 64; mark.height = 64;
-  mark.dataset.brandLogo = ''; mark.src = brandLogoUrl();
+  mark.src = brandLogoUrl();
   hop.append(mark, el('span', 'ui-logo-shadow'));
   box.append(hop, el('p', 'ui-logo-cap', 'Loading…'));
   return box;
@@ -6300,7 +6300,7 @@ function renderWelcome(){
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.drawMain($('#thread'))) return;
   const e = el('div', 'empty'); e.dataset.part = 'welcome';
   const mark = el('img', 'welcome-logo'); mark.alt = ''; mark.width = 72; mark.height = 72;
-  mark.dataset.brandLogo = ''; mark.src = brandLogoUrl();
+  mark.src = brandLogoUrl();
   const h = el('h2', null, welcomeHeading()); h.dataset.part = 'greeting';
   const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(mark, h);
   e.append(intro);
@@ -6427,27 +6427,20 @@ function paintNewPending(){
 // server says and asks again while a turn runs, so a reload, another tab or
 // coming back an hour later shows the same conversation.
 const WHO = {human: 'You', spec: 'Haskap', system: 'Haskap'};
-// The themed brand logo's URL: the one the appearance preferences choose
-// (page/appearance_studio.js keeps body[data-brand-logo] and re-points every
-// img[data-brand-logo] when it changes). One source for every Haskap mark, so
-// a theme's logo reaches avatars, proposals and activity alike; a theme that
-// defines none falls back to the default logo.
+// Haskap's logo's URL: one image for every Haskap mark (avatars, the welcome, the loading
+// placeholder), by its whole URL so the server versions it (harness.ui.asset_version). Every
+// theme shows the same logo.
 // Returns the URL.
 function brandLogoUrl(){
-  const name = document.body.dataset.brandLogo || 'default', a = window.HaskapAppearance;
-  if (a && a.logoUrl) return a.logoUrl(name);
-  // Before the appearance module is there: the same files, by whole URL (versioned by the server).
-  return {christmas: '/assets/logo-christmas.png', halloween: '/assets/logo-halloween.png'}[name]
-    || '/assets/logo-default.png';
+  return '/assets/haskap.png';
 }
-// Haskap's avatar (Haskap, Designer and every workflow agent): the
-// themed logo on a paper disc (the disc is CSS; the image is transparent), so
-// switching themes changes it everywhere at once. Its text names the product,
-// since the agent's own name is written beside it.
+// Haskap's avatar (Haskap and every workflow agent): the logo on a paper disc (the disc is CSS;
+// the image is transparent). Its text names the product, since the agent's own name is written
+// beside it.
 // Returns the element.
 function specAvatar(){
   const av = el('div', 'av logo'); const img = el('img'); av.dataset.part = 'avatar';
-  img.dataset.brandLogo = ''; img.src = brandLogoUrl(); img.alt = 'Haskap'; img.width = 18; img.height = 18;
+  img.src = brandLogoUrl(); img.alt = 'Haskap'; img.width = 18; img.height = 18;
   av.append(img); return av;
 }
 // One conversation message as a bubble: the person's (a compact right-aligned
