@@ -111,3 +111,93 @@ exceptions:
       Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
       rules let only that program on this computer hold it, so it never goes to a saved
       machine. Use the Claude plan here, or another connection on a saved machine.
+# Its own steps, from Bernstein's best-of-N runner (src/bernstein/core/orchestration/
+# best_of_n.py: BestOfNRunner.run, judge_candidates, score_candidate, select_best; its
+# default weights and review rubric), its task server (`bernstein serve`), its agent prompt
+# and adapters, as this adapter drives them (shim/haskap_bernstein_compete.py; runner.py: 2
+# attempts, each stopped after 30 minutes). One round, no repeats: the attempts work side by
+# side, each is tested and reviewed, and the best scored is kept.
+graph:
+  rows:
+    - id: file
+      label: File the task
+      steps:
+        - id: server
+          kind: tool
+          label: Task server
+          note: bernstein serve
+          does: >-
+            Bernstein's task server files the task, and a subtask for each attempt, which the
+            attempt claims and reports to.
+    - id: attempt
+      label: Attempts, side by side
+      steps:
+        - id: attempt-1
+          kind: agent
+          label: Attempt 1
+          note: Its own worktree
+          does: >-
+            Claude Code or Codex, given Bernstein's role prompt for the task, makes the change
+            in a git worktree of its own.
+        - id: attempt-2
+          kind: agent
+          label: Attempt 2
+          note: Its own worktree
+          does: >-
+            Another agent of the same kind makes the same change at the same time, in another
+            worktree, without seeing the first.
+    - id: test
+      label: Tests
+      steps:
+        - id: tests-1
+          kind: check
+          label: Your tests
+          note: On attempt 1
+          when: When you give a test command.
+          when_tag: If you give tests
+          does: Bernstein's command check runs your test command in the attempt's worktree.
+        - id: tests-2
+          kind: check
+          label: Your tests
+          note: On attempt 2
+          when: When you give a test command.
+          when_tag: If you give tests
+          does: Then the same test command, in the other attempt's worktree.
+    - id: review
+      label: Review
+      steps:
+        - id: review-1
+          kind: agent
+          label: Reviewer 1
+          note: Scores the diff 0 to 1
+          when: When the attempt made a change.
+          when_tag: If it changed anything
+          does: >-
+            A reviewer session scores the attempt's diff against the task by Bernstein's
+            default rubric.
+        - id: review-2
+          kind: agent
+          label: Reviewer 2
+          note: Scores the diff 0 to 1
+          when: When the attempt made a change.
+          when_tag: If it changed anything
+          does: Then a reviewer session scores the other attempt's diff the same way.
+    - id: pick
+      label: Pick the best
+      steps:
+        - id: pick
+          kind: tool
+          label: Score and pick
+          note: Tests weigh most
+          does: >-
+            Bernstein's blended score (passing tests half the weight, then the review and the
+            time taken) picks the winner; its change is put in your working copy.
+  edges:
+    - {from: server, to: [attempt-1, attempt-2]}
+    - {from: attempt-1, to: tests-1}
+    - {from: attempt-2, to: tests-2}
+    - {from: tests-1, to: review-1}
+    - {from: tests-2, to: review-2}
+    - {from: review-1, to: pick}
+    - {from: review-2, to: pick}
+    - {from: pick, to: end, label: "When the winner made a change (and passed your tests, if given)"}

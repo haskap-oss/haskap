@@ -169,3 +169,104 @@ exceptions:
       Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
       rules let only that program on this computer hold it, so it never goes to a saved
       machine. Use the Claude plan here, or another connection on a saved machine.
+# Its own steps. Review: the hat collection this adapter writes (runner.py: config, LENSES)
+# run by Ralph's event loop (`ralph run`), one hat at a time: each reviewer is triggered by
+# the one before and works on its own, then the coordinator weighs their verdicts; at most
+# one turn each, 2 for the coordinator, 5 iterations in all, so no rounds. Build: Ralph's own
+# code-assist hats (presets/code-assist.yml, built in: -H builtin:code-assist) handing off
+# through their events (tasks.ready, review.ready, review.rejected, plan.revise,
+# review.passed, finalization.failed, LOOP_COMPLETE), as shim/haskap_ralph_build.py runs
+# them: one hat a turn, at most 12 turns unless the task's first line sets 1 to 40.
+graph:
+  rows:
+    - id: correctness
+      label: First review
+      steps:
+        - id: correctness
+          kind: agent
+          label: Correctness reviewer
+          note: Its own lens
+          does: >-
+            Reviews the change for correctness and regressions: does it do what the task asks,
+            and could it break what worked (edge cases, errors, callers, tests)? Writes its
+            findings and its verdict: accept, revise or reject.
+    - id: safety
+      label: Second review
+      steps:
+        - id: safety
+          kind: agent
+          label: Safety reviewer
+          note: Its own lens
+          does: >-
+            Then, on its own, reviews it for security and robustness (unsafe input, injection,
+            secrets, permissions, data loss, failure modes), on the run's second model family
+            when it has a second connection.
+    - id: coordinate
+      label: Weigh them
+      steps:
+        - id: coordinator
+          kind: agent
+          label: Review coordinator
+          note: One verdict
+          does: >-
+            Merges the reviewers' findings, naming who raised each, and weighs their verdicts
+            into one report and one verdict: accept, revise or reject.
+  edges:
+    - {from: correctness, to: safety, label: Its review done}
+    - {from: safety, to: coordinator, label: Its review done}
+    - {from: coordinator, to: end, label: Review complete}
+  entry_points:
+    build:
+      rows:
+        - id: plan
+          label: Plan
+          steps:
+            - id: planner
+              kind: agent
+              label: Planner
+              note: The task queue
+              does: >-
+                Writes the context, a plan of steps you could demo and the progress notes, and
+                files every step as a task in Ralph's queue, in order; when a built step shows
+                the plan is wrong, it revises only the work that remains.
+        - id: build
+          label: Build
+          steps:
+            - id: builder
+              kind: agent
+              label: Builder
+              note: One task, test-first
+              does: >-
+                Builds the next ready task: a failing test first, then the code that passes it,
+                then tidies it, re-runs the checks it touches and notes what it ran.
+        - id: review
+          label: Review
+          steps:
+            - id: critic
+              kind: agent
+              label: Fresh-eyes critic
+              note: Checks it itself
+              does: >-
+                Re-runs the tests and exercises the change for real; rejects it only for
+                blocking findings, else closes the task and hands on the next one.
+        - id: finish
+          label: Finish
+          steps:
+            - id: finalizer
+              kind: agent
+              label: Finalizer
+              note: The whole request
+              does: >-
+                Once the queue is empty, checks every task is closed and verifies the whole
+                result: the test suite, the build, the full user path and one failure path.
+      loops:
+        - {id: turns, rows: [plan, build, review, finish], label: "Hat turns until done, up to 12"}
+      edges:
+        - {from: planner, to: builder, label: Tasks ready}
+        - {from: builder, to: critic, label: Ready for review}
+        - {from: builder, to: planner, back: true, label: "The task is wrong: revise the plan"}
+        - {from: critic, to: builder, back: true, label: "Rejected, or passed with tasks left: the next build"}
+        - {from: critic, to: planner, back: true, label: "The plan no longer holds: revise it"}
+        - {from: critic, to: finalizer, label: No tasks left}
+        - {from: finalizer, to: builder, back: true, label: "Something missing: a fix task"}
+        - {from: finalizer, to: end, label: Loop complete}

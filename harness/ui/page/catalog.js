@@ -166,8 +166,9 @@ async function catalogGraphMount(box, id, point, fill, pick){
   catch (err) { if (err.message !== 'locked') box.append(el('div', 'problem', 'Could not load its graph: ' + err.message)); return null; }
   if (g.error) { box.append(el('div', 'problem', g.error)); return null; }
   box.textContent = '';
-  const handle = window.HaskapGraph.mountGraph(box, g, {key: 'catalog-graph-' + id + (fill ? '-sheet' : '-page'),
-    preview: true, remember: false, poll: false, fill: !!fill});
+  const opts = {key: 'catalog-graph-' + id + (fill ? '-sheet' : '-page'), preview: true, remember: false,
+    poll: false, fill: !!fill};
+  const handle = window.HaskapGraph.mountGraph(box, g, opts);
   // Fitted once it has its size: the whole graph in view.
   requestAnimationFrame(() => setTimeout(() => { if (document.contains(handle.host)) handle.fit(); }, 60));
   if (pick && (g.entry_points || []).length > 1 && !pick.childNodes.length) {
@@ -177,7 +178,13 @@ async function catalogGraphMount(box, id, point, fill, pick){
     sel.value = g.entry_point;
     sel.onchange = async () => {
       const next = await api('/api/catalog/' + encodeURIComponent(id) + '/graph?entry_point=' + encodeURIComponent(sel.value)).catch(() => null);
-      if (next && !next.error) { handle.update(next); requestAnimationFrame(() => setTimeout(() => handle.fit(), 60)); }
+      if (!next || next.error) return;
+      // Another entry point's graph is laid out afresh (an update would keep each card that both
+      // graphs have where the last one put it, as a live run's graph does). The handle's destroy
+      // goes by its key, so the sheet's Close still removes the new one.
+      handle.destroy();
+      const now = window.HaskapGraph.mountGraph(box, next, opts);
+      requestAnimationFrame(() => setTimeout(() => now.fit(), 60));
     };
     lab.append(sel); pick.append(lab);
   }

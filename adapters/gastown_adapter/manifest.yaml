@@ -210,3 +210,76 @@ exceptions:
       Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
       rules let only that program on this computer hold it, so it never goes to a saved
       machine. Use the Claude plan here, or another connection on a saved machine.
+# Its own steps, from Gas Town's roles (internal/templates/roles/*.md.tmpl,
+# templates/polecat-CLAUDE.md), its Refinery's patrol (internal/formula/formulas/
+# mol-refinery-patrol.formula.toml: rebase, tests, merge, FIX_NEEDED to the polecat) and its
+# merge queue (internal/refinery/engineer.go), as this adapter starts the town
+# (shim/haskap_gastown_collaborate.py; runner.py: at most 2 beads, the Refinery merging
+# directly, your test command as its check when given). Every role is a Claude Code session.
+# A failed merge goes back to its polecat with no fixed number of rounds; the run ends when
+# every bead is closed and merged, or at Haskap's bound of model requests or its time.
+graph:
+  rows:
+    - id: plan
+      label: Plan
+      steps:
+        - id: mayor
+          kind: agent
+          label: Mayor
+          note: Files the beads
+          does: >-
+            Splits the task into beads (issues), at most 2 here, each with the person's own
+            words for its part, and slings each to the rig; it does not make the change itself.
+    - id: work
+      label: Work, side by side
+      steps:
+        - id: polecat-1
+          kind: agent
+          label: Polecat 1
+          note: Its own worktree
+          does: >-
+            Takes the first bead in a git worktree of its own, does the work and finishes
+            with gt done, which pushes its branch and submits it to the merge queue.
+        - id: polecat-2
+          kind: agent
+          label: Polecat 2
+          note: Its own worktree
+          when: When the Mayor files a second bead.
+          when_tag: If a second bead
+          does: Takes the second bead at the same time, in another worktree, and finishes the same way.
+        - id: witness
+          kind: agent
+          label: Witness
+          note: Watches the polecats
+          does: >-
+            Patrols the rig: checks each polecat is working, nudges one that is stuck, and
+            tells the Refinery when work is ready to merge.
+    - id: merge
+      label: Merge queue
+      steps:
+        - id: refinery
+          kind: agent
+          label: Refinery
+          note: Merges one at a time
+          does: >-
+            Takes each merge request in turn, rebases its branch on main and merges it; a
+            conflict becomes a task to resolve it.
+        - id: tests
+          kind: check
+          label: Your tests
+          note: Before each merge
+          when: When you give a test command.
+          when_tag: If you give tests
+          does: The Refinery runs your test command on the rebased branch before it merges.
+  loops:
+    - {id: fixes, rows: [work, merge], label: Rounds until every bead is merged}
+  edges:
+    - {from: mayor, to: [polecat-1, polecat-2]}
+    - {from: polecat-1, to: refinery, label: gt done}
+    - {from: polecat-2, to: refinery}
+    - {from: witness, to: refinery}
+    - {from: refinery, to: tests}
+    - {from: refinery, to: end, label: "Without tests: merged into main"}
+    - {from: tests, to: end, label: "When they pass: merged into main"}
+    - {from: tests, to: polecat-1, back: true, label: "Tests fail: fix it and resubmit"}
+    - {from: tests, to: polecat-2, back: true, label: "Tests fail"}
