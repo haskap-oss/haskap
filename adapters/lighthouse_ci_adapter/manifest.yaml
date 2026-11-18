@@ -160,6 +160,8 @@ graph:
           label: Findings
           note: Scores and failures
           does: Writes each page's scores and each failed assertion.
+  loops:
+    - {id: tries, repeats: lighthouse, rounds: 3, label: Up to 3 tries a page}
   edges:
     - {from: urls, to: lighthouse}
     - {from: serve, to: lighthouse}

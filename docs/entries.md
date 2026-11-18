@@ -1466,6 +1466,8 @@ graph:
   loops:                      # rounds over consecutive rows
     - {id: rounds, rows: [write, review], rounds: 3}        # "Up to 3 rounds"
     # or, with no fixed count: {id: rounds, rows: [...], label: Rounds until it plays right}
+    # one step that repeats on its own (a part at a time, a try again):
+    - {id: tries, repeats: figures, rounds: 3, label: Up to 3 tries a figure}
   edges:
     - {from: planner, to: [writer, figures]}                 # to one step or several
     - {from: writer, to: critic}
@@ -1510,6 +1512,14 @@ What each part means:
   So that every round has a way out, from every step some move must lead on to the end.
 * `rounds: N` when the project bounds its rounds; else `label:` in the project's own terms
   for when they end.
+* `repeats: <step>` is one step that repeats on its own: a part at a time (Podcastfy's long
+  form, up to 8 parts, one request each), a chunk at a time (VideoLingo's translation), a try
+  again (lychee's and Lighthouse's retries). It is drawn as a loop box round that step's card
+  alone, with its words under the card, so the step can stay in its row beside others; it
+  has no rows of its own and no move back. Say how many times (`rounds: N`, "Up to N
+  times") or until what (`label:`); its label is drawn under the card, so it is short (36
+  characters at most), and the rest goes in the step's `does`. Do not leave a repeat in a
+  note or in `does` alone.
 * `when:` is the step's rule in a sentence beginning "When"; the card shows "If ..." (or
   `when_tag`).
 * `entry_points:` keys are entry point ids; any other entry point is drawn from the shared
@@ -1518,10 +1528,12 @@ What each part means:
 
 Everything is checked when the manifest loads, and a mistake is a manifest error: an unknown
 field, a duplicate id, a move to or from a step it does not have, a loop over rows it does
-not have or that are not consecutive, a row in two loops, a move back outside one loop or
-with no reason, a loop with no move back, forward moves that come back round, a step from
-which no move ever leads on to the end, or an `entry_points` key that is not one of its
-entry points. Check it drew as you meant with
+not have or that are not consecutive, a row in two loops, a loop over rows that also
+repeats a step, a repeat of a step it does not have or of one step twice, a repeat's label
+over 36 characters, a move back outside one loop or with no reason, a loop over rows with no
+move back, forward moves that come back round, a step from which no move ever leads on to
+the end, or an `entry_points` key that is not one of its entry points. Check it drew as you
+meant with
 `GET /api/catalog/<id>/graph` (`?entry_point=<id>`) or on its page. Godogen's
 (`adapters/godogen_adapter/manifest.yaml`) is the worked example: one agent following
 godogen's runtime, its build check and a look at the running game in rounds until it plays

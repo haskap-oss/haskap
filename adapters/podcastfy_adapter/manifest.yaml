@@ -197,13 +197,13 @@ graph:
         - id: long
           kind: agent
           label: Long conversation
-          note: Up to 8 parts, in turn
+          note: A part at a time
           when: "When the task says length: long."
           when_tag: If long
           does: >-
-            Splits the material into up to 8 parts and has the model write one round of
-            the conversation for each in turn, each part given the conversation so far, then
-            joins them.
+            Splits the material into up to 8 parts (each at least 600 characters) and has
+            the run's model write the conversation for one part at a time, one request each,
+            each given the conversation so far; then joins the parts.
     - id: clean
       label: Transcript
       steps:
@@ -234,6 +234,8 @@ graph:
           label: Join into MP3
           note: podcast.mp3
           does: Joins the turns, in order, into one MP3 with FFmpeg.
+  loops:
+    - {id: parts, repeats: long, rounds: 8, label: "Up to 8 parts, one request each"}
   edges:
     - {from: notes, to: [short, long]}
     - {from: pages, to: [short, long]}

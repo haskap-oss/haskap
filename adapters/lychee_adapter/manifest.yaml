@@ -113,7 +113,7 @@ tests:
 # and retry.rs: up to 3 retries on server errors, 429 and timeouts; ratelimit/config.rs: 10 at
 # once a host), as this adapter runs it (runner.py: --include-fragments, 8 requests at once,
 # no cache, JSON then SARIF; check adds --offline, so web links are left out). No model; no
-# rounds.
+# rounds, only a web link's tries.
 graph:
   rows:
     - id: read
@@ -130,7 +130,7 @@ graph:
         - id: local
           kind: check
           label: Local links
-          note: With their #anchors
+          note: "With their #anchors"
           does: Checks each link to a file exists, and the anchor it names.
         - id: web
           kind: check
@@ -147,6 +147,8 @@ graph:
           label: Findings
           note: Each broken link
           does: Writes each broken link with its file, and how many worked.
+  loops:
+    - {id: tries, repeats: web, rounds: 4, label: Up to 4 tries a link}
   edges:
     - {from: links, to: [local, web]}
     - {from: local, to: findings}
@@ -168,7 +170,7 @@ graph:
             - id: local
               kind: check
               label: Local links
-              note: With their #anchors
+              note: "With their #anchors"
               does: Checks each link to a file exists, and the anchor it names.
         - id: write
           label: Write

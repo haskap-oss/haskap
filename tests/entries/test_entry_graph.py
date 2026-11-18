@@ -3,11 +3,13 @@
 #   accepted, and every way of drawing it wrong is a manifest error (a move to a step it does
 #   not have, a loop over rows it does not have or that are not consecutive, a move back that
 #   is not within one loop or says no reason, rounds with no move back, forward moves that come
-#   round, a round with no way out, another entry point's graph for one it does not have);
-#   then the converter: the same ring around every entry (what it uses, Haskap's checks by
-#   output kind, your decision, what it produces), the entry's own steps inside it, a step
-#   whose only move is back into its round (an agent's tool) led nowhere else, the coding
-#   agents' real loops, and godogen's real graph.
+#   round, a round with no way out, a step that repeats drawn wrong, another entry point's
+#   graph for one it does not have); then the converter: the same ring around every entry
+#   (what it uses, Haskap's checks by output kind, your decision, what it produces), the
+#   entry's own steps inside it, a step whose only move is back into its round (an agent's
+#   tool) led nowhere else, a step that repeats on its own, the coding agents' real loops, the
+#   real repeats (Podcastfy's parts, VideoLingo's chunks, lychee's and Lighthouse's tries),
+#   and godogen's real graph.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -169,6 +171,67 @@ def test_the_coding_agents_real_loops(eid, out):
     assert to_checks == [f"own:{out}"]
     backs = {e["from"] for e in g["edges"] if e["kind"] == "revision"}
     assert backs == set(own) - {"own:agent"}
+
+
+# One step that repeats on its own (a part at a time, a try again): a loop round its card alone,
+# with how many times or until what, and no move back; the step stays in its row.
+def test_a_step_that_repeats_on_its_own():
+    g = copy.deepcopy(GOOD)
+    g["loops"].append({"id": "tries", "repeats": "figures", "rounds": 3})
+    m = manifest.EntryManifest.model_validate(_with(g))
+    assert m.graph.loops[1].title == "Up to 3 times"
+    out = entry_graph.graph_object(m)
+    nodes = {n["id"]: n for n in out["nodes"]}
+    assert nodes["own:figures"]["repeats"] == "Up to 3 times"
+    assert nodes["own:figures"]["row"] == "row:own-write"
+    assert all(n["repeats"] == "" for i, n in nodes.items() if i != "own:figures")
+    # Not a loop box over rows: the rows and the loops graph.js boxes are as before.
+    assert [lp["id"] for lp in out["loops"]] == ["loop:rounds"]
+    assert {r["within"] for r in out["rows"]} == {"", "loop:rounds"}
+    assert not any(e["from"] == e["to"] for e in out["edges"])
+    # Until what, in its own words; on a graph with no other loop, and with no move back.
+    g = {"rows": GOOD["rows"], "edges": [e for e in GOOD["edges"] if not e.get("back")],
+         "loops": [{"id": "parts", "repeats": "writer", "label": "A part at a time"}]}
+    out = entry_graph.graph_object(manifest.EntryManifest.model_validate(_with(g)))
+    assert out["loops"] == []
+    assert {n["id"]: n["repeats"] for n in out["nodes"]}["own:writer"] == "A part at a time"
+
+
+def test_a_step_that_repeats_is_drawn_strictly():
+    def bad(loop: dict, match: str) -> None:
+        g = copy.deepcopy(GOOD)
+        g["loops"].append({"id": "tries", **loop})
+        _refused(g, match)
+    bad({"repeats": "nobody", "rounds": 3}, "repeats 'nobody', which is not a step")
+    bad({"repeats": "end", "rounds": 3}, "repeats 'end', which is not a step")
+    bad({"repeats": "figures"}, "says how many times")
+    bad({"repeats": "figures", "rounds": 1}, "greater than or equal to 2")
+    bad({"repeats": "figures", "rows": ["plan"], "rounds": 3}, "not both")
+    bad({"rounds": 3}, "names no rows")
+    bad({"repeats": "figures", "label": "x" * (entry_graph.REPEAT_WORDS + 1)},
+        "keep it to 36 characters")
+    g = copy.deepcopy(GOOD)
+    g["loops"] += [{"id": "a", "repeats": "figures", "rounds": 3},
+                   {"id": "b", "repeats": "figures", "rounds": 4}]
+    _refused(g, "step 'figures' is repeated by two loops")
+    # It is not a way to move a step back to itself.
+    g = copy.deepcopy(GOOD)
+    g["loops"].append({"id": "tries", "repeats": "figures", "rounds": 3})
+    g["edges"].append({"from": "figures", "to": "figures", "back": True, "label": "Again"})
+    _refused(g, "goes to itself")
+
+
+# The repeats once kept in a note, drawn: Podcastfy's long form a part at a time, VideoLingo's
+# translation a chunk at a time, lychee's and Lighthouse's tries.
+@pytest.mark.parametrize("eid,point,step,words", [
+    ("podcastfy", "", "long", "Up to 8 parts, one request each"),
+    ("videolingo", "", "translator", "Chunk by chunk, two at once"),
+    ("lychee", "check-web", "web", "Up to 4 tries a link"),
+    ("lighthouse-ci", "", "lighthouse", "Up to 3 tries a page")])
+def test_the_real_repeats(eid, point, step, words):
+    g = entry_graph.graph_object(registry.get(eid).manifest, point)
+    assert {n["id"]: n["repeats"] for n in g["nodes"] if n["repeats"]} == {f"own:{step}": words}
+    assert not any(e["kind"] == "revision" for e in g["edges"])
 
 
 def test_ids_labels_and_fields_are_checked():

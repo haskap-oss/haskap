@@ -169,6 +169,7 @@
 .g-row-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;fill:var(--faint)}
 .g-loop{fill:var(--round-bg);stroke:var(--round);stroke-width:1.2;opacity:.85}
 .g-loop-label{font-size:11.5px;font-weight:600;fill:var(--round)}
+.g-repeat-glyph{fill:none;stroke:var(--round);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
 .g-cluster rect.g-cbox{fill:var(--panel);stroke:var(--line);stroke-width:1}
 .g-cluster text,.g-chead{font-size:11px;fill:var(--dim);font-weight:600}
 .g-chead{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
@@ -565,6 +566,9 @@ body.g-full-open{overflow:hidden}
   // A workflow view's revisions (lay.wv): one lane each, in a band of their own above the stages'
   // names (VBASE over the cards, VLANE apart), so no revision's words touch a name or another's.
   const VBASE = 30, VLANE = 20;
+  // A step that repeats on its own (a catalog graph's `repeats`: a part at a time, a try again): a
+  // loop box round its card, REPAD out from it, with the loop's words in REPH under the card.
+  const REPAD = 6, REPH = 24;
   // A small graph with no rounds (an investigation: its task check, the
   // application, its specialist, the report and your reading of it) on a
   // phone-width canvas: one stage under another, so the whole of it opens
@@ -628,7 +632,8 @@ body.g-full-open{overflow:hidden}
       const aw = as.reduce((t, a) => t + sizeOf(a)[0] + AGAP, 0);
       // The block, from its left: the attempts, the card, and the helper
       // group under the card (its box starts at the card's left edge).
-      const out = {w: Math.max(w + aw, aw + cw), h: hgt + (ks.length ? CGAP + ch : 0), aw, card: [w, hgt],
+      // (A step that repeats on its own has its loop's words under its card: REPH more.)
+      const out = {w: Math.max(w + aw, aw + cw), h: hgt + (ks.length ? CGAP + ch : 0) + (n.repeats ? REPH : 0), aw, card: [w, hgt],
         group: ks.length ? {x: aw, y: hgt + CGAP, w: cw, h: ch} : null};
       memo.set(n.id, out);
       return out;
@@ -1259,7 +1264,8 @@ body.g-full-open{overflow:hidden}
     ['revision', 'Revision (a round repeated)', 'g-edge k-revision'],
     ['retry', 'Retry (another attempt)', 'g-edge k-retry'],
     ['failure', 'Failure', 'g-edge k-failure']];
-  const KEY_MARKS = [['cond', 'Runs on a condition (its rule on the card)'], ['visits', '×N on a card: entered that many times']];
+  const KEY_MARKS = [['cond', 'Runs on a condition (its rule on the card)'], ['visits', '×N on a card: entered that many times'],
+    ['repeat', 'A step that repeats (how many times, or until what)']];
   // The key entry ('move', 'taken', 'active', 'untaken', 'together' or the edge kind) a drawn edge
   // path stands for: a line from Haskap's "At once" card to its steps (data-steps) asked no helper.
   const lineKey = p => { const c = p.getAttribute('class') || '', k = (c.match(/\bk-(\w+)/) || [])[1] || 'handoff';
@@ -1274,6 +1280,7 @@ body.g-full-open{overflow:hidden}
     return {states: KEY_STATES.filter(k => shown.has(k) || (k === 'retrying' && shown.has('repeating'))),
       lines: KEY_LINES.filter(([k]) => lines.has(k)),
       marks: KEY_MARKS.filter(([k]) => k === 'cond' ? !!layers.nodes.querySelector('.g-node.g-cond')
+        : k === 'repeat' ? !!(layers.regions && layers.regions.querySelector('.g-repeat'))
         : !!layers.nodes.querySelector('.g-tally'))};
   }
   // Builds the folded "Key" under the canvas (open on a wide window); fillKey fills it.
@@ -1305,6 +1312,8 @@ body.g-full-open{overflow:hidden}
       const span = h('span'); span.dataset.mark = key;
       const sv = s('svg', key === 'cond' ? {width: 22, height: 14, 'aria-hidden': 'true'} : {width: 24, height: 14, 'aria-hidden': 'true'});
       if (key === 'cond') { const g = s('g', {class: 'g-node g-cond s-planned'}, sv); s('rect', {class: 'g-card', x: 1, y: 1, width: 20, height: 12, rx: 3}, g); }
+      else if (key === 'repeat') { s('rect', {class: 'g-loop', x: 1, y: 1, width: 22, height: 12, rx: 5}, sv);
+        s('path', {class: 'g-repeat-glyph', d: GLYPH.repeating, transform: 'translate(12,7)'}, sv); }
       else { const g = s('g', {class: 'g-node'}, sv); const t = s('g', {class: 'g-tally'}, g); s('rect', {x: 0, y: 0, width: 24, height: 14, rx: 7}, t);
         const tt = s('text', {x: 12, y: 10.5, 'text-anchor': 'middle'}, t); tt.textContent = '×N'; }
       span.append(sv, document.createTextNode(word)); row.append(span);
@@ -1756,6 +1765,17 @@ body.g-full-open{overflow:hidden}
     // What a workflow uses (its column to the left, ci -1) stands outside its region.
     for (const id of shownIds) { const [si, ci] = lay.colOf.get(id) || [0, 0]; grow(ci < 0 ? 'side:' + si : si, secBox, pos.get(id)); grow(si + ':' + ci, colRight, pos.get(id)); }
     for (const bx of boxes) { const [si, ci] = lay.colOf.get(bx.lead) || [0, 0]; grow(si, secBox, bx); grow(si + ':' + ci, colRight, bx); }
+    // A step that repeats on its own: its loop box round its card, its words under the card. The box
+    // counts in its section's and column's extents, so lines on pass round it.
+    const repBoxes = [];
+    for (const id of shownIds) {
+      const n = lay.byId.get(id), p = pos.get(id); if (!n.repeats || !p) continue;
+      if (measureCtx) measureCtx.font = '600 11.5px ' + (fontFamily || 'sans-serif');
+      const tw = (measureCtx ? measureCtx.measureText(n.repeats).width : n.repeats.length * 6.5) + 24;
+      const r = {x: p.x - REPAD, y: p.y - REPAD, w: Math.max(p.w + 2 * REPAD, tw + 12), h: p.h + REPAD + REPH, n};
+      repBoxes.push(r);
+      const [si, ci] = lay.colOf.get(id) || [0, 0]; grow(si, secBox, r); grow(si + ':' + ci, colRight, r);
+    }
     st.secBox = secBox; st.colBox = colRight;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const r of secBox.values()) { minX = Math.min(minX, r.x0); maxX = Math.max(maxX, r.x1); minY = Math.min(minY, r.y0); maxY = Math.max(maxY, r.y1); }
@@ -1814,6 +1834,17 @@ body.g-full-open{overflow:hidden}
       minY = Math.min(minY, y - 26);
     }
     st.boxBy = new Map(boxes.map(bx => [bx.lead, bx]));
+    for (const r of repBoxes) {
+      const rg = s('g', {class: 'g-repeat', 'data-repeats': r.n.id}, L.regions);
+      s('rect', {class: 'g-loop', x: r.x, y: r.y, width: r.w, height: r.h, rx: 14}, rg);
+      // The repeat glyph, then how many times or until what, in the loop's own colour.
+      const gy = r.y + r.h - REPH / 2 - 2;
+      s('path', {class: 'g-repeat-glyph', d: GLYPH.repeating, transform: `translate(${r.x + 14},${gy}) scale(1.25)`}, rg);
+      const t = s('text', {class: 'g-loop-label', x: r.x + 24, y: gy + 4}, rg); t.textContent = r.n.repeats;
+      // No line's words over it.
+      st._lbl.push([r.x, gy - 9, r.x + r.w, gy + 8]);
+      minX = Math.min(minX, r.x); maxX = Math.max(maxX, r.x + r.w); minY = Math.min(minY, r.y); maxY = Math.max(maxY, r.y + r.h);
+    }
     // The cards, so an edge's words are never printed under one (edgeLabel).
     st._cards = shownIds.map(id => pos.get(id)).filter(Boolean);
     // And the tabs on their edges (times entered, context, a fault): words go clear of them too.
@@ -3399,6 +3430,8 @@ body.g-full-open{overflow:hidden}
     if (n.blocker) fact('Blocker', n.blocker, 'graph-blocker');
     // The loop it runs: iteration, state, what is verified and the blocker (never a percentage).
     if (n.loop) fact('Loop', n.loop, 'graph-loop-fact');
+    // A step that repeats on its own: how many times, or until what.
+    if (n.repeats) fact('Repeats', n.repeats, 'graph-repeats');
     if (n.kind === 'helper' && n.parent) {
       const lead = st.lay && st.lay.byId.get(n.parent);
       fact('Asked by', (lead ? lead.label : n.parent) + (n.returned ? '; its result was returned' + (n.integrated ? ' and merged' : '') : ''), 'graph-asked-by');

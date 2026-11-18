@@ -8,7 +8,8 @@
 #
 # The section is the entry's own steps only, at a high level, in the words of the project
 # itself: its agents, its own tool and check steps, steps side by side in one row, rounds
-# (a loop box over consecutive rows), the moves back to an earlier step in a round, and a
+# (a loop box over consecutive rows), the moves back to an earlier step in a round, a step
+# that repeats on its own (a loop box round its card: a part at a time, a try again), and a
 # step that runs only on a condition. The ring is never written in a manifest: it is made
 # here from the entry point (its inputs and outputs), identical for every entry, as the
 # controls are. Authoring guide: docs/entries.md, "How an entry is built".
@@ -31,6 +32,8 @@ STATES = {"planned": "Planned", "queued": "Queued", "working": "Working", "waiti
           "warning": "Finished: not a pass", "interrupted": "Interrupted", "stopped": "Stopped",
           "skipped": "Skipped", "not_reached": "Not reached",
           "not_applicable": "Not applicable"}
+# The longest label of a step that repeats (drawn under its card, in its loop box).
+REPEAT_WORDS = 36
 # Output kinds that are a change to the working copy, which gets Haskap's checks of a change.
 CODE_KINDS = frozenset({"files", "candidate", "acceptance-tests"})
 
@@ -98,11 +101,13 @@ class Row(_Strict):
         return self
 
 
-# Rounds over consecutive rows: "Up to N rounds" when the project bounds them (rounds), else
-# its own words for when they end (label).
+# Rounds over consecutive rows (rows), or one step repeated on its own (repeats: its id, a
+# part at a time, a try again): "Up to N rounds" ("Up to N times") when the project bounds them
+# (rounds), else its own words for when they end (label).
 class Loop(_Strict):
     id: str
-    rows: tuple[str, ...]
+    rows: tuple[str, ...] = ()
+    repeats: str = ""
     rounds: int | None = Field(default=None, ge=2, le=100)
     label: str = ""
 
@@ -113,16 +118,25 @@ class Loop(_Strict):
 
     @model_validator(mode="after")
     def _named(self) -> Loop:
-        if not self.rows:
-            raise ValueError(f"loop {self.id!r} names no rows")
+        if self.rows and self.repeats:
+            raise ValueError(f"loop {self.id!r} is rounds over rows or one step repeated "
+                             "(repeats), not both")
+        if not self.rows and not self.repeats:
+            raise ValueError(f"loop {self.id!r} names no rows (or the step it repeats)")
         if self.rounds is None and not self.label.strip():
-            raise ValueError(f"loop {self.id!r} says how many rounds (rounds) or when they end "
+            what = "times" if self.repeats else "rounds"
+            raise ValueError(f"loop {self.id!r} says how many {what} (rounds) or when they end "
                              "(label)")
+        if self.repeats and len(self.title) > REPEAT_WORDS:
+            raise ValueError(f"loop {self.id!r}: a repeat's label is drawn round its card, so "
+                             f"keep it to {REPEAT_WORDS} characters (the rest goes in the "
+                             "step's does)")
         return self
 
     @property
     def title(self) -> str:
-        return self.label.strip() or f"Up to {self.rounds} rounds"
+        return self.label.strip() or (f"Up to {self.rounds} times" if self.repeats
+                                      else f"Up to {self.rounds} rounds")
 
 
 # A move from one step to the next (to: one step, several, or "end"); back: a move to an
@@ -163,7 +177,17 @@ class Flow(_Strict):
                     raise ValueError(f"step id {s.id!r} is used twice")
                 row_of[s.id] = i
         loop_of: dict[int, str] = {}
+        repeated: set[str] = set()
         for lp in self.loops:
+            if lp.repeats:
+                # One step repeated on its own: no rows of its own, and no move back (its
+                # repeats are drawn round it).
+                if lp.repeats not in row_of:
+                    raise ValueError(f"loop {lp.id!r} repeats {lp.repeats!r}, which is not a step")
+                if lp.repeats in repeated:
+                    raise ValueError(f"step {lp.repeats!r} is repeated by two loops")
+                repeated.add(lp.repeats)
+                continue
             missing = [r for r in lp.rows if r not in rows]
             if missing:
                 raise ValueError(f"loop {lp.id!r} names rows it does not have: {missing}")
@@ -215,7 +239,7 @@ class Flow(_Strict):
                                          "row: a move back is marked back: true")
                     forward[e.from_].append(t)
         for lp in self.loops:
-            if lp.id not in looped:
+            if lp.rows and lp.id not in looped:
                 raise ValueError(f"loop {lp.id!r} has no move back within it (back: true)")
         # Forward moves never come round to where they started.
         state: dict[str, int] = {}
@@ -274,7 +298,8 @@ def _node(**o) -> dict:
          "progress": {"requests": None, "tool_calls": 0}, "start": "", "end": "",
          "elapsed_s": None, "result": "", "result_tone": "", "assignment": "", "detail": "",
          "links": [], "runs": [], "round": 0, "rounds": 0, "claim": {},
-         "model_recorded": False, "tools": [], "candidates": [], "sub": "", "line": ""}
+         "model_recorded": False, "tools": [], "candidates": [], "sub": "", "line": "",
+         "repeats": ""}
     n.update(o)
     return n
 
@@ -331,6 +356,8 @@ def graph_object(m, point_id: str = "") -> dict:
         raise KeyError(point_id)
     flow = m.graph.flow(point.id)
     loop_of = {r: lp for lp in flow.loops for r in lp.rows}
+    # A step repeated on its own: its loop drawn round its card (graph.js `repeats`).
+    repeats = {lp.repeats: lp.title for lp in flow.loops if lp.repeats}
     rows = [{"id": "row:uses", "label": "Uses", "within": ""}]
     rows += [{"id": f"row:own-{r.id}", "label": r.label,
               "within": f"loop:{loop_of[r.id].id}" if r.id in loop_of else ""}
@@ -340,7 +367,7 @@ def graph_object(m, point_id: str = "") -> dict:
              {"id": "row:produces", "label": "Produces", "within": ""}]
     loops = [{"id": f"loop:{lp.id}", "label": lp.title,
               "rows": [f"row:own-{r}" for r in lp.rows], "round": 0,
-              "max_rounds": lp.rounds or 0, "rounds": []} for lp in flow.loops]
+              "max_rounds": lp.rounds or 0, "rounds": []} for lp in flow.loops if lp.rows]
     workspace = {"rw": "a copy of your files to work on", "ro": "your files, read only",
                  "none": ""}[m.sandbox.workspace]
     ins = [_kind_name(i.kind) for i in point.inputs]
@@ -366,7 +393,8 @@ def graph_object(m, point_id: str = "") -> dict:
             nodes.append(_node(id=f"own:{s.id}", kind=graph_kind, label=s.label,
                                sub=note if graph_kind == "agent" else "",
                                line=note if graph_kind == "check" else "",
-                               row=f"row:own-{r.id}", order=order, assignment=s.does, **cond))
+                               row=f"row:own-{r.id}", order=order, assignment=s.does,
+                               repeats=repeats.get(s.id, ""), **cond))
             order += 1
         order += 10 - order % 10
     checks = ring_checks(point)

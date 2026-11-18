@@ -269,9 +269,10 @@ graph:
           label: Translate
           note: Faithful, then natural
           does: >-
-            Translates the sentences in chunks of about 600 characters, two at a time: first
-            faithfully, then it reflects on that and rewrites each line to read naturally in
-            the target language, in the style the task asks.
+            Translates the sentences a chunk at a time (about 600 characters, at most 10
+            sentences, each with the lines around it), two chunks at once: first faithfully,
+            then it reflects on that and rewrites each line to read naturally in the target
+            language, in the style the task asks.
         - id: source-only
           kind: tool
           label: Source subtitles
@@ -317,6 +318,8 @@ graph:
           does: >-
             Joins the dubbed lines into one track (dub.mp3) and lays it into the video, the
             original sound turned down (output_dub.mp4).
+  loops:
+    - {id: chunks, repeats: translator, label: "Chunk by chunk, two at once"}
   edges:
     - {from: asr, to: nlp}
     - {from: nlp, to: meaning}
