@@ -255,8 +255,11 @@ def test_the_project_context_routes(journey):
 
 
 # The index is woken after a write that succeeded (a new project) and never by a read (the list,
-# a conversation, the project's sheet) or by a refused write.
+# a conversation, the project's sheet) or by a refused write. The server wakes it once the answer
+# is sent (do_POST), so the wake is waited for; once it came, nothing else woke it.
 def test_the_index_is_woken_by_writes_and_never_by_reads(journey, monkeypatch):
+    import time
+
     ui, state = journey, journey["state"]
     root = Path(state.tickets_root)
     woken: list[int] = []
@@ -269,6 +272,12 @@ def test_the_index_is_woken_by_writes_and_never_by_reads(journey, monkeypatch):
     assert api(ui, "POST", "/api/project/nope/rename", {"name": "x"})[0] == 422
     assert woken == []
     assert api(ui, "POST", "/api/projects", {"name": "Writes"})[0] == 200
+    deadline = time.monotonic() + 10
+    while not woken and time.monotonic() < deadline:
+        time.sleep(0.02)
+    # A late wake from a read or the refusal would show here too: each was answered before the
+    # write was sent.
+    time.sleep(0.3)
     assert woken == [1]
 
 
