@@ -84,7 +84,8 @@ def _fake_host(state, root: Path) -> list[list[str]]:
 # status line (in a card) and its tabs (as the Catalog's). Chat has Haskap's updates (its entry started and finished, Haskap's
 # checks, the decision it waits for); Workflow its live graph; Deliverables its report by entry,
 # opened in a centred pop-up as the Catalog's and downloadable from its viewer; Activity every signal with its totals. The decision
-# waits above the tabs; asking for changes needs a note; Approve ends it as Finished.
+# waits above the tabs; asking for changes needs a note; Approve ends it as Finished, and its row
+# in the sidebar says so. The sidebar's Catalog is not marked on a run's page.
 def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
     from harness.entries import install
     from harness.runtime import child_reaper
@@ -218,7 +219,8 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         graph = page.js("return document.querySelector('[data-part=entry-run-graph]').parentElement.innerText")
         assert "Sign in" not in graph and "could not" not in graph, graph
         _shot(page, "workflow.png")
-        assert got["nav"] == "page" or got["nav"] is None
+        # A run belongs to its conversation: the sidebar's Catalog is not marked on its page.
+        assert got["nav"] is None, got["nav"]
         page.js("document.querySelector('[data-part=entry-run-decide] [data-decision=revise]').click(); return 1")
         assert "Say what to change" in page.js("return document.querySelector('[data-part=entry-run-said]').innerText")
         assert len(seen) == 1
@@ -230,6 +232,12 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         page.js("document.querySelector('[data-part=entry-run-decide] [data-decision=approve]').click();"
                 " await until(() => /Finished/.test(document.querySelector('[data-part=entry-run-state-words]').innerText), 20000); return 1")
         assert _arg(seen[-1], "--decision") == "approve"
+        # Its row in the sidebar says where the run is now, not "Started" for ever.
+        row = page.js("""const id = location.hash.split('/')[1];
+            const r = await until(() => { const x = document.querySelector('.side [data-part=side-row][data-kind=entryrun][data-id="' + id + '"]');
+              return x && /Finished/.test(x.innerText) && x; }, 30000);
+            return {text: r.innerText, dot: r.dataset.state}""")
+        assert "Started" not in row["text"] and row["dot"] == "ok", row
         assert not page.errors, page.errors
     finally:
         page.close()

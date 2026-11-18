@@ -2888,6 +2888,9 @@ function sessionItem(s){
 let sidebarData = {sessions: []};
 // Haskap's conversations as the sidebar last read them (GET /api/agents/conversations).
 let plannerRows = [];
+// The runs on the LangGraph host as the sidebar last read them (GET /api/entry-runs), by run id:
+// {state, outcome}, so a run row says where its run is now, not "Started" for ever.
+let entryRunRows = {};
 // Returns the id of the conversation with Haskap that continues earlier conversation sid, or ''.
 function plannerContinuing(sid){ const r = plannerRows.find(x => x.continues === sid); return r ? r.id : ''; }
 // A conversation with Haskap (a /api/agents/conversations row) as a sidebar item, with the runs
@@ -2898,8 +2901,13 @@ function plannerItem(r){
   const asking = r.state === 'asking' && !r.speaking && !r.stop;
   const word = r.speaking ? 'Haskap is answering' : r.stop ? 'Stopped: retry when ready'
     : asking ? 'Waiting for your answer' : r.state === 'proposed' ? 'Plan proposed' : 'Open';
-  const runs = (r.runs || []).map(x => ({kind: 'entryrun', id: x.run_id, label: 'Run ' + x.run_id,
-    ts: iso(x.at), meta: 'Started ' + whenText(iso(x.at)), dot: '', st: '', runs: []}));
+  const runs = (r.runs || []).map(x => {
+    const er = entryRunRows[x.run_id] || {}, at = er.state;
+    const said = at && typeof entryRunStateWords === 'function' ? entryRunStateWords(at, er.outcome) : 'Started';
+    const dot = at === 'running' || at === 'starting' ? 'run' : at === 'waiting' || at === 'paused' ? 'warn'
+      : at === 'ended' ? (er.outcome === 'completed' ? 'ok' : 'err') : at === 'interrupted' || at === 'not_started' ? 'err' : '';
+    return {kind: 'entryrun', id: x.run_id, label: 'Run ' + x.run_id, ts: iso(x.at),
+      meta: said + ' · ' + whenText(iso(x.at)), dot, st: '', runs: []}; });
   return {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
     needs: asking, running: !!r.speaking, dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : r.state === 'proposed' ? 'ok' : '',
     st: r.speaking ? 'running' : asking ? 'waiting' : '', meta: [word, whenText(iso(r.created))].filter(Boolean).join(' · '),
@@ -2921,8 +2929,9 @@ async function loadSidebar(quiet){
   // /api/conversations is asked here, not through page/projects.js: the first call is made while the
   // page's scripts are still loading, and projSet is called only once the answers are in.
   const asked = ++sidebarAsked;
-  const [{sessions}, convs, agents] = await Promise.all([api('/api/sessions'),
-    api('/api/conversations').catch(() => null), api('/api/agents/conversations').catch(() => null)]);
+  const [{sessions}, convs, agents, hostRuns] = await Promise.all([api('/api/sessions'),
+    api('/api/conversations').catch(() => null), api('/api/agents/conversations').catch(() => null),
+    api('/api/entry-runs').catch(() => null)]);
   if (asked < sidebarShown) return;
   sidebarShown = asked;
   // A background poll that completed after the window hid waits for its next visible refresh.
@@ -2931,7 +2940,9 @@ async function loadSidebar(quiet){
   // Haskap's conversations (harness.ui.agents_routes sidebar): kept from the last read
   // when this one failed.
   if (agents && Array.isArray(agents.planner)) plannerRows = agents.planner;
-  const k = JSON.stringify([sessions, convs, plannerRows, view.kind, view.id, new Date().toDateString()]);
+  if (hostRuns && Array.isArray(hostRuns.runs))
+    entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome}]));
+  const k = JSON.stringify([sessions, convs, plannerRows, entryRunRows, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
   sidebarKey = k;
   projSet(convs);
@@ -3646,7 +3657,8 @@ async function render(){
   // may already be attached while its transition is still finishing.
   const here = {'nav-settings': view.kind === 'settings', 'nav-help': view.kind === 'help',
     'nav-profiles': view.kind === 'profiles', 'nav-library': view.kind === 'library',
-    'nav-catalog': view.kind === 'catalog' || view.kind === 'entryrun'};
+    // A run belongs to its conversation (its own row is marked in the list), not to the Catalog.
+    'nav-catalog': view.kind === 'catalog'};
   for (const [id, on] of Object.entries(here)) {
     const a = document.getElementById(id); if (!a) continue;
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
