@@ -3436,8 +3436,8 @@ async function openGithub(opts){
 // Pages that are not a record, by name alone: Settings, Workflows, Agent
 // profiles, Library, the Catalog and Help. Settings has seven sections: Models & usage,
 // Compute, Approval, Memory (page/memory.js), Access & devices, Appearance and System & storage.
-// The Catalog (#catalog, one entry's page at #catalog/<entry id>, its graph over the Catalog at
-// #catalog/<entry id>/graph: page/catalog.js)
+// The Catalog (#catalog; an entry's workflow in a pop-up over it at #catalog/<entry id>, its
+// graph at #catalog/<entry id>/graph: page/catalog.js)
 // lists the open-source projects Haskap runs, by what people want to do.
 // Agent profiles (#agent-profiles, one agent's editor at
 // #agent-profiles/<id>) is a page of its own like Workflows, opened from the
@@ -3614,7 +3614,7 @@ function canonicalHash(){
 // startApp reads the address once the page has loaded.
 addEventListener('popstate', () => { if (document.readyState === 'loading') return;
   setNav(false); const before = view, was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
-  // Back or Forward between the Catalog page and a graph sheet over it: the sheet alone changes.
+  // Back or Forward between the Catalog page and a pop-up over it: the pop-up alone changes.
   if (typeof catalogKeep === 'function' && catalogKeep(before, view)) return;
   if (view.kind === 'none' && was !== 'none') newGreeting();
   render(); loadSidebar(); });
