@@ -66,7 +66,10 @@ def action(state, mid: str, act: str, body: dict) -> dict:
         if act == "remove":
             if mid == registry.LOCAL_ID:
                 return {"ok": False, "error": "This PC is always here."}
-            return {"ok": True, "said": join.remove(mid)}
+            # The machine's removal and every write it makes are harness.machines.join's.
+            from harness.machines.join import remove as remove_machine
+
+            return {"ok": True, "said": remove_machine(mid)}
     except (MachineError, ValueError, TypeError, OSError) as exc:
         return {"ok": False, "error": str(exc)}
     return {"ok": False, "error": "Choose add, check or remove."}

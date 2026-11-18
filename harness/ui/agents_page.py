@@ -44,6 +44,17 @@ DEFAULT_CHECKS = ("Every step runs in its own sandbox, with Haskap's command che
                   "You approve the result")
 
 
+# Returns: Guest ``g``'s frame as its session is given it (harness.haskap_agents.groupchat.frame);
+#   "" when it cannot be read.
+def _guest_frame(g) -> str:
+    from harness.haskap_agents import groupchat
+
+    try:
+        return groupchat.frame(g).strip()
+    except OSError:
+        return ""
+
+
 def _skill_text(name: str) -> str:
     from harness.paths import harness_root
 
@@ -105,7 +116,6 @@ def library(state) -> dict:
         "there": "Proposes the task, the plan and its workflow for you to start",
         "limits": "Within each conversation's spending limit", "used": ["Every conversation"],
         "joins": False, "handle": "", "change": "#agent-profiles/spec", "own": False})
-    guest_frame = _skill_text("guest.md")
     for g in groupchat.GUESTS.values():
         src = groupchat.source_of(g)
         entries = ([] if g.is_placeholder else
@@ -116,7 +126,7 @@ def library(state) -> dict:
             "model": "Another model family than Haskap's, when one is connected",
             "chain": ["Another model family than Haskap's, when one is connected",
                       "Chosen in the conversation it is invited to"],
-            "instructions": guest_frame.replace("{name}", g.name),
+            "instructions": _guest_frame(g),
             "entries": entries, "tools": [], "can": [list(x) for x in _CAN_GUEST],
             "fits": "In a conversation", "there": "Gives a verdict: agrees, concerns or "
             "disagrees, with its reasons", "limits": "One verdict each time it is asked",

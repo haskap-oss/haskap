@@ -135,6 +135,12 @@ def skill_text(g: Guest) -> str:
     return (e.source_dir / s.path / "SKILL.md").read_text(encoding="utf-8")
 
 
+# Returns: Haskap's short guest frame (skills/guest.md) with guest ``g``'s name in it: what its
+#   session is given before its skill, and what Agents and workflows shows as its instructions.
+def frame(g: Guest) -> str:
+    return skill("guest.md").replace("{name}", g.name)
+
+
 # Returns: The instructions a guest's session is given: Haskap's short guest frame, then
 #   its skill with its credit.
 def instructions(g: Guest) -> str:
@@ -143,7 +149,7 @@ def instructions(g: Guest) -> str:
             if g.is_placeholder else
             f"--- Skill from the catalog: {g.skill}, from {src.get('name')} "
             f"({src.get('repo')}, {src.get('licence')}, pinned {src.get('version')}) ---")
-    return skill("guest.md").replace("{name}", g.name) + "\n" + head + "\n\n" + skill_text(g)
+    return frame(g) + "\n" + head + "\n\n" + skill_text(g)
 
 
 # ----------------------------------------------------------------- the roster
