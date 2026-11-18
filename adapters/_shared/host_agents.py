@@ -325,10 +325,25 @@ def agent_jail(h: Hosted, connection: str, *, ro: tuple[Path, ...] = (),
 # Errors: ValueError for a launch this does not know how to read.
 def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
     if host == "claude-code":
-        # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh BINARY ARGS...
-        if argv[:2] != ["/bin/sh", "-c"] or len(argv) < 5:
+        if argv[:2] == ["/bin/sh", "-c"] and len(argv) >= 5:
+            # /bin/sh -c 'exec "$@" > "$HASKAP_STREAM"' sh BINARY ARGS...
+            binary, rest = argv[4], argv[5:]
+        elif (len(argv) >= 8 and argv[1] == "-I" and Path(argv[2]).name == "session_notes.py"
+              and argv[5] == "--"):
+            # On the Claude plan: python3 -I session_notes.py STREAM TASK -- BINARY -p
+            #   --input-format stream-json --replay-user-messages ARGS... (its turns read from
+            # Haskap's session program). The orchestrator gives its agent its own prompt, so
+            # the -p (here with no prompt) and the stream-json input are its run's alone.
+            binary, rest = argv[6], argv[7:]
+            if rest[:1] != ["-p"]:
+                raise ValueError("Claude Code's adapter launch is not the one this reads")
+            rest = rest[1:]
+            for flag, valued in (("--input-format", True), ("--replay-user-messages", False)):
+                if flag in rest:
+                    i = rest.index(flag)
+                    del rest[i:i + (2 if valued else 1)]
+        else:
             raise ValueError("Claude Code's adapter launch is not the one this reads")
-        binary, rest = argv[4], argv[5:]
     elif host == "codex":
         if len(argv) < 3 or argv[1] != "exec":
             raise ValueError("Codex's adapter launch is not the one this reads")

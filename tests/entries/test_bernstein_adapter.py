@@ -208,7 +208,10 @@ def test_a_claude_agent_gets_exactly_claude_codes_own_controls(tmp_path, monkeyp
     assert "--strict-mcp-config" in flags
     denied = flags[flags.index("--disallowedTools") + 1].split(",")
     assert {"WebSearch", "WebFetch"} <= set(denied)
-    for per_run in ("-p", "--model", "--max-turns", "--output-format"):
+    # On the plan its own launch reads its turns from Haskap's session program; the
+    # orchestrator gives its agent its own prompt instead.
+    for per_run in ("-p", "--model", "--max-turns", "--output-format", "--input-format",
+                    "--replay-user-messages"):
         assert per_run not in flags
     # Its permission controls are its adapter's own, never Claude Code's default mode.
     assert flags[flags.index("--permission-mode") + 1] == "dontAsk"
