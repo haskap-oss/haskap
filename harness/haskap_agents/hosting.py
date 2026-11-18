@@ -233,8 +233,8 @@ def choose_guest(planner: str, available: list[str] | None = None, asked: str = 
     mine = providers.family_of(planner)
     if asked and not refusal(asked):
         fam = providers.family_of(asked)
-        note = "" if fam != mine else ("The model you chose is of the planner's own family, so "
-                                       "its advice is not independent of the planner's.")
+        note = "" if fam != mine else ("The model you chose is of Haskap's own family, so "
+                                       "its advice is not independent of Haskap's.")
         return {"connection": asked, "family": fam, "cross_family": fam != mine, "note": note}
     for r in refs:
         fam = providers.family_of(r)
@@ -242,4 +242,4 @@ def choose_guest(planner: str, available: list[str] | None = None, asked: str = 
             return {"connection": r, "family": fam, "cross_family": True, "note": ""}
     return {"connection": planner, "family": mine, "cross_family": False,
             "note": "No connection of another model family is available, so this guest runs on "
-                    "the planner's own family; connect another plan for independent advice."}
+                    "Haskap's own family; connect another plan for independent advice."}

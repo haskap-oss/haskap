@@ -122,7 +122,9 @@ function hostWorkflowWords(wf){
   order.forEach((id, i) => {
     const n = nodes.get(id), li = el('li'); li.dataset.node = id;
     li.append(el('b', null, n.label || kind(n)));
-    if (n.label && n.label !== kind(n)) li.append(' ', el('span', 'dim', '(' + kind(n) + ')'));
+    // What it is, unless its label already says so (Haskap's checks, your decision).
+    const same = x => String(x || '').toLowerCase().replace(/[’']/g, "'");
+    if (n.label && same(n.label) !== same(kind(n)) && !['check', 'person'].includes(n.type)) li.append(' ', el('span', 'dim', '(' + kind(n) + ')'));
     for (const e of edges) {
       if (e.from !== id || !num.has(e.to) || e.to === order[i + 1]) continue;
       const when = (e.when || []).length ? 'If ' + e.when.map(w => HOST_OUTCOME_WORDS[w] || w).join(' or ') + ': ' : 'Otherwise: ';

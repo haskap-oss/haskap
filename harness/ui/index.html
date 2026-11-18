@@ -7403,7 +7403,7 @@ function updateComposer(){
     done.hidden = true; box.hidden = false; hint.textContent = ''; delete hint.dataset.part;
     const v = (typeof agentViews !== 'undefined' && agentViews.get(view.id)) || {};
     inp.placeholder = typeof npAdjusting !== 'undefined' && npAdjusting.has(view.id) ? 'What should change in the plan?'
-      : 'Message the planner, @Critic, or /invite Critic';
+      : 'Message Haskap, @Critic, or /invite Critic';
     if (v.speaking) {
       const stopping = agentStopping.has(view.id);
       send.disabled = false; sendMode(stopping ? 'stopping' : 'stop');
