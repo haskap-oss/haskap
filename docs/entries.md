@@ -98,10 +98,51 @@ missing.
 | Checks on results | The same small set of general checks for every entry. A code change is a candidate like a builder's (tests, regression check, secrets and dependencies, a review by another model family, the final decision). Every other result: the file is what it says it is; a reviewer from another model family reads it (the text, a PDF's text, pictures where its model takes them, otherwise each file's facts) with the task and the kill criteria, and gives an evidence-backed verdict, or the result fails; each quotation in a report must be in the source it cites; a result that claims a number is measured again with your own evaluator. If no model of another family is connected, the result (a code change too) is marked not reviewed and your approval says so; an unreviewed code change is applied only when you approve it yourself. Anything specialist (links, secrets, security, dependencies) is a catalog entry run as a check. |
 | Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas Town, a two-connection reviewer), every child — each polecat, tmux, the Dolt server, each agent's own jail — stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
 | Approval | Your approval mode in Settings → Approval decides: ask every time (the default), approve when Haskap's checks pass, or full auto. Real-world actions (R3) always ask. A project with a GitHub origin is never approved or published for you: publishing to GitHub (push, pull request, ready for review, merge) is each time your own step on the run page. |
-| Credit | The run's graph shows the project, a link to its repository, the exact pinned version and its licence. |
+| Credit | The run's graph shows the project, a link to its repository, the exact pinned version and its licence, with its area when it is not main ("CC BY-NC 4.0 · non-free", "MIT · needs Claude Code"). |
 
 Everything is pinned and nothing updates itself, not even from upstream: a new version of an
 entry arrives only in a new Haskap release, after its adapter is tested again.
+
+## Free and non-free entries
+
+Haskap follows Debian's model for entries whose licence is not free ([Debian Policy, chapter
+2](https://www.debian.org/doc/debian-policy/ch-archive.html), and the [Debian Free Software
+Guidelines](https://www.debian.org/social_contract)):
+
+* **A written list decides, not the entry.** `harness/entries/areas.py` holds the free
+  licences by SPDX id; an SPDX expression is read properly (`Apache-2.0 OR MIT` is free when
+  either side is, `A AND B` only when both are). A licence not on the list is non-free until
+  it is read and added by hand. As in the DFSG's point 6 (no discrimination against fields of
+  endeavour), a licence for non-commercial use only is non-free.
+* **Each entry is in one area, classified from its manifest.** *main*: its licence is free
+  and it runs without anything non-free. *contrib*: its licence is free, but every way it can
+  run needs a non-free entry (a skill pack whose only host is Claude Code, an orchestrator
+  whose only agent is). *non-free*: its licence is not on the list. A manifest cannot set its
+  own area. Today Claude Code ("proprietary") is non-free and Gas Town (its polecats are
+  Claude Code) is contrib; every other listed entry is main.
+* **The area is a label, not a shelf.** An entry stays on its shelf, in the same search. Its
+  credit says the area beside the licence (`MIT`, `CC BY-NC 4.0 · non-free`, `MIT · needs
+  Claude Code`), and View workflow adds what the licence allows in one sentence. `harness
+  entries list`, `GET /api/catalog` and `GET /api/library` give the area too.
+* **Main never requires contrib or non-free**, except as a non-default alternative. Haskap's
+  own agent works with Codex alone (the ChatGPT plan's own client, Apache-2.0); Claude Code is
+  one choice among the plans, and setup never requires it. One gap remains: on an API key or
+  OpenRouter, Haskap's agent runs on Claude Code through Haskap's proxy, so there it needs
+  Claude Code until a free program hosts it.
+* **Non-free is not part of Haskap, but Haskap carries it** when its licence allows
+  redistribution: its pinned source is kept apart in `nonfree_upstream/<id>/`, beside
+  `catalog_upstream/` and `system_upstream/`, with the same record and tree hash
+  (`scripts/upstream_import.py --non-free`, which refuses a free licence there, and a non-free
+  one anywhere else). A binary-only program (Claude Code) is never carried: it is downloaded
+  from its publisher, pinned by its hash.
+* **Every entry ships its licence text word for word**, in its upstream folder (the tree hash
+  covers it; an import without a licence file at its root is refused).
+* **Haskap asks before using an entry whose licence limits its use.** When a plan names one
+  (free for non-commercial use only), Haskap's questions panel asks, for example, "*id* is
+  free for non-commercial use only. Is this work non-commercial?", with the free alternative
+  when the catalog has one, and a typed answer always possible. If the work is commercial, or
+  the person picks the alternative, the plan cannot use that entry and cannot start with it.
+  Claude Code is not asked about: it runs on your own plan or key, under its terms.
 
 ## Where an entry works
 
