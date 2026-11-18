@@ -1468,12 +1468,6 @@ class UIState:
             op = {**op, **classify_turn_failure(1, raw, session, self.allowance_for(session.mode))}
         view["turn"] = op
         view["in_flight"] = bool(op and op.get("state") == "running")
-        if session.designer:
-            # A conversation with Designer: its proposals that passed Haskap's check, the
-            # workflow it changes; never the pending proposal or the catalogue.
-            from harness.workflow import designer as designer_mod
-
-            view["designer"] = designer_mod.view(session)
         # Each message of the person's with its stable id and revision, and whether the
         # latest one may be edited now (edit_target; the page offers Edit only then).
         from harness.decide import spec_session
@@ -1505,12 +1499,6 @@ class UIState:
             view["progress"] = self.turn_progress(session, op)
         mode = session.mode or self.conversation_mode("")
         view["repo"] = self.repo_label(session.repo_path)
-        if session.designer:
-            # A workflow draft holds no repository: whatever an earlier draft
-            # inherited from the then-selected repository is not shown, offered or
-            # grouped by — the draft is its own thing, apart from any project.
-            view["repo"] = {"name": "", "branch": "", "github": None}
-            view["repo_path"] = ""
         # Its title as the sidebar shows it (harness.ui.run_naming), so the page does not wait
         # for the sidebar's list to name it.
         from harness.ui import run_naming
@@ -1738,12 +1726,9 @@ class UIState:
         return 200, {"removed": att_id}
 
     # Checks that the named attachments may be sent with a message
-    # (attachments.check_sendable, with the partial reads the person acknowledged); designer
-    # is the Designer chain for a Designer conversation (it has no tools, and sees pictures
-    # only on a model that reads images), None for Haskap's.
+    # (attachments.check_sendable, with the partial reads the person acknowledged), for Haskap.
     # Returns: (records, None), or (None, (422, the refusal; the message and files are kept)).
-    def _sendable(self, ids, acknowledged, designer: list | None = None):
-        from harness.agents import spec as spec_mod
+    def _sendable(self, ids, acknowledged):
         from harness.decide import attachments
 
         if not ids:
@@ -1751,10 +1736,7 @@ class UIState:
         try:
             return attachments.check_sendable(
                 self.tickets_root, list(ids), list(acknowledged),
-                self.config.attachments.limits(),
-                reader="planner" if designer is None else "designer",
-                sees_images=designer is None or any(spec_mod.sees_images(e)
-                                                     for e in designer)), None
+                self.config.attachments.limits(), reader="planner", sees_images=True), None
         except attachments.AttachmentError as exc:
             return None, (422, {"error": str(exc), "kind": "attachment",
                                 **({"anchor": exc.anchor} if getattr(exc, "anchor", "") else {}),
@@ -3281,10 +3263,7 @@ def _plan_stop_failure(view: dict) -> dict:
     from harness.runtime.credentials import scrub
     from harness.workflow.resolve import _sentence
 
-    # Who could not answer, as a sentence names it (the earlier Designer's conversations keep
-    # their own name).
-    who = {"designer": "the Designer"}.get(str(view.get("agent") or ""), "Haskap")
-    Who = who[:1].upper() + who[1:]
+    who = Who = "Haskap"
     rows = [r for r in view.get("entries") or [] if isinstance(r, dict)]
     plans = [r for r in rows if r.get("route_kind") == "subscription"]
     lead = plans[0] if plans else (rows[0] if rows else {})
@@ -3384,17 +3363,6 @@ def classify_turn_failure(code: int, err: str, session, allowance: float | None)
                 "recovery": f"Nothing more was sent. Approve the larger budget to allow "
                             f"{pz.get('new_limit')} in all and retry your saved message, or keep "
                             "it stopped."}
-
-    from harness.workflow import designer
-
-    if code == 5 and last.startswith(designer.CHECK_LIMIT):
-        # Every proposal of this message failed Haskap's check: none was shown.
-        why = "; ".join((getattr(session, "designer", None) or {}).get("last_problems") or [])
-        return {"failure": "designer_check", "provider": "", "detail": last,
-                "error": "Designer's proposals did not pass Haskap's check, so none is shown"
-                         + (f" (last problem: {why[:300].rstrip('.')})." if why else "."),
-                "recovery": "Nothing more was sent. Try again asks Designer again (a new model "
-                            "request), or say more about the workflow below."}
 
     if code == 5 and last.startswith(PlannerStop.CALL_LIMIT):
         n = last[len(PlannerStop.CALL_LIMIT):].strip()
@@ -4194,8 +4162,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 # A read. Loading a session never advances it and never costs
                 # anything: that is what makes reconnecting safe.
-                return self._json(200, self.state.session_view(
-                    spec_session.load(self.state.tickets_root, sid)))
+                session = spec_session.load(self.state.tickets_root, sid)
+                if session.designer:
+                    # A conversation with the earlier Designer: old records get no viewer.
+                    raise spec_session.SessionError(
+                        "that conversation was with the earlier Designer, which is gone")
+                return self._json(200, self.state.session_view(session))
             except spec_session.SessionError as exc:
                 # Deleted permanently, or never there: said so, with the runs it kept
                 # (harness.ui.conversation_care.gone_view).

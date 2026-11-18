@@ -163,7 +163,7 @@ def workspace_of(path: str) -> str:
 
 
 # Returns: Every session's header line (status and fields, never its messages) by id;
-#   one that cannot be read is left out here (the conversation list says it is unreadable).
+#   one with the earlier Designer, and one that cannot be read, is left out here (the conversation list says it is unreadable).
 def session_heads(tickets_root: Path) -> dict[str, dict]:
     from harness.decide import spec_session
 
@@ -174,9 +174,12 @@ def session_heads(tickets_root: Path) -> dict[str, dict]:
         return out
     for f in files:
         try:
-            out[f.stem] = spec_session.header(tickets_root, f.stem)
+            head = spec_session.header(tickets_root, f.stem)
         except (spec_session.SessionError, OSError):
             continue
+        if head.get("designer"):
+            continue        # the earlier Designer's: old records get no viewer
+        out[f.stem] = head
     return out
 
 
@@ -219,10 +222,7 @@ def listing(state) -> dict:
     for sid, h in heads.items():
         path = str(h.get("repo_path") or "")
         item = {"id": sid, "kind": "session", "repo": repo_of_path(state, path),
-                "workspace": workspace_of(path),
-                # A conversation with Designer is grouped into its own folder, not the repo's
-                # (harness.decide.conversations.group); its mark is in the session head.
-                "designer": bool(h.get("designer"))}
+                "workspace": workspace_of(path)}
         cl = h.get("clarification") if isinstance(h.get("clarification"), dict) else {}
         of_run = str(cl.get("run_id") or "")
         if of_run and of_run in owner and owner[of_run] != sid:

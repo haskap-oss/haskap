@@ -696,20 +696,10 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
                         for r in rec.get("relations") or [])
             return bool((convs.get(f["origin"]) or {}).get("project_id")) \
                 or f["origin"] in placing or (bool(of) and not known)
-        sig = "designer" if f.get("designer") else signal_of(f.get("repo"), f.get("workspace"))
+        sig = signal_of(f.get("repo"), f.get("workspace"))
         return bool(sig) and rec.get("signal") != sig
     usable = [f for f in found if _ID.match(str(f.get("id") or ""))]
     placing = {f["id"] for f in usable if not f.get("origin") and open_(f)}
-    # Migration: a workflow draft (a conversation with Designer) that an earlier
-    # turn-time placement filed under a repository's or a folder's project — before
-    # drafts stopped carrying a repository — moves to the Workflow drafts folder in
-    # this same write. A person's own placement is never moved.
-    def stray_draft(f):
-        if not f.get("designer"):
-            return False
-        rec = convs.get(f["id"]) or {}
-        sig = str(rec.get("signal") or "")
-        return rec.get("project_source") == "auto" and sig.startswith(("repo:", "workspace:"))
     # A chain (a resumed run of a revision of a run) is followed to its end.
     while True:
         more = {f["id"] for f in usable if f.get("origin") and f["id"] not in placing
@@ -717,7 +707,7 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
         if not more:
             break
         placing |= more
-    todo = [f for f in usable if f["id"] in placing or stray_draft(f)]
+    todo = [f for f in usable if f["id"] in placing]
     if not todo:
         return []
 
@@ -728,11 +718,6 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
         by_repo = {p["repo"]: pid for pid, p in doc["projects"].items() if p["repo"]}
         by_ws = {p["workspace"]: pid for pid, p in doc["projects"].items() if p["workspace"]}
         names = {p["name"].lower() for p in doc["projects"].values()}
-        # The Designer folder is the one automatic project with no repo and no workspace: every
-        # other automatic project comes from a repo or workspace signal, so only this one can have
-        # both empty. Conversations with Designer go here instead of a repository's project.
-        by_designer = next((pid for pid, p in doc["projects"].items()
-                            if p["source"] == "auto" and not p["repo"] and not p["workspace"]), None)
         # Conversations with a signal of their own first, then the ones that follow another,
         # again until none is left to place, so an origin is placed before what follows it.
         own = [f for f in todo if not f.get("origin")]
@@ -745,16 +730,6 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
             rest = [f for f in rest if f not in ready]
         for f in order:
             rec = _entry(doc, f["id"], f.get("kind") or "session")
-            if f.get("designer") and rec.get("project_source") == "auto" \
-                    and str(rec.get("signal") or "").startswith(("repo:", "workspace:")):
-                # The migration above: the draft keeps its record, only its placement
-                # moves, to the folder every conversation with Designer belongs to.
-                rec["signal"] = "designer"
-                if by_designer is None:
-                    by_designer = _new_project(doc, "Workflow drafts", source="auto")["id"]
-                rec.update(project_id=by_designer, project_source="auto")
-                placed.append(f["id"])
-                continue
             if rec["project_source"]:
                 continue
             if f.get("origin"):
@@ -769,13 +744,6 @@ def group(tickets_root: Path | str, found: list[dict]) -> list[str]:
                 if src.get("project_id"):
                     rec.update(project_id=src["project_id"], project_source="auto")
                     placed.append(f["id"])
-                continue
-            if f.get("designer"):
-                rec["signal"] = "designer"
-                if by_designer is None:
-                    by_designer = _new_project(doc, "Workflow drafts", source="auto")["id"]
-                rec.update(project_id=by_designer, project_source="auto")
-                placed.append(f["id"])
                 continue
             sig = signal_of(f.get("repo"), f.get("workspace"))
             if not sig:

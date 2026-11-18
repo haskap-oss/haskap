@@ -1,7 +1,7 @@
 # harness/documents/attachments.py
 # Purpose: Stores files attached to a conversation with Haskap, reads them in a confined worker, and renders them for agents.
 # Used by: harness.agents.{roles,spec}, harness.config, harness.decide.image_inspection,
-#   harness.runtime.record_scope, harness.record.library, harness.ui.server, harness.workflow.designer.
+#   harness.runtime.record_scope, harness.record.library, harness.ui.server.
 #   Also harness.ui.host_runs, harness.ui.agents_routes, harness.haskap_agents (through those).
 #   Moved from harness.decide.attachments, kept there as a re-export of this module for the old
 #   system until it is deleted.
@@ -408,11 +408,10 @@ def discard(tickets_root: Path, att_id: str) -> None:
 
 # Checks the attachments of a message before it is sent; reads only.
 # Inputs: acknowledged lists partly read files the person confirmed; reader is who will read
-#   them: "planner" (Haskap, which sees pictures and has the document tools) or
-#   "designer" (Designer: no tools; pictures only when its models read images, sees_images).
+#   them: "planner" (Haskap, which sees pictures and has the document tools).
 # Returns: The records to send.
 # Errors: AttachmentError for more than max_files_per_message files, a file already sent, still
-#   being read or failed, an unacknowledged partly read file, a file Designer cannot read, or
+#   being read or failed, an unacknowledged partly read file, or
 #   pasted text over max_chars_per_message (pasted_chars).
 def check_sendable(tickets_root: Path, ids: list[str], acknowledged: list[str],
                    limits: Limits, *, reader: str = "planner",
@@ -435,18 +434,6 @@ def check_sendable(tickets_root: Path, ids: list[str], acknowledged: list[str],
             raise AttachmentError(
                 f"{r['name']}: no text extracted from {len(r['unreadable'])} of "
                 f"{r['page_count']} pages. Confirm sending it, or remove it.")
-    if reader == "designer":
-        for r in recs:
-            if r.get("kind") not in ("pdf", "text", "image"):
-                raise AttachmentError(f"{r['name']} cannot be sent to Designer, which has no "
-                                      "tools to read it: Designer reads pictures, PDF and plain "
-                                      "text files. Attach it in a conversation with Haskap.")
-            if r.get("kind") == "image" and not sees_images:
-                err = AttachmentError(f"{r['name']} cannot be sent: none of Designer's models "
-                                      "can see images. Choose one in Agent profiles, or "
-                                      "describe the picture in words.")
-                err.anchor = "#agent-profiles/designer"
-                raise err
     total = pasted_chars(recs, tools=reader == "planner" and readers_ready())
     if total > limits.max_chars_per_message:
         raise AttachmentError(

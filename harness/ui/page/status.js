@@ -36,13 +36,9 @@
     not_applicable: ['--st-not-reached', 'Not applicable', 'not_applicable', true],
     // A historical record: neutral, read-only (harness/ui/standing.py); never a pass mark.
     record: ['--st-planned', 'Historical record', 'record'],
-    // A conversation with Designer (its own filled mark, a pencil): not a run state.
-    designer: ['--st-designer', 'Designer', 'designer'],
   };
-  // Glyphs of the states the graph does not draw: a record's lines of text, and
-  // Designer's pencil.
-  const OWN = {record: 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9',
-    designer: 'M2.5 -3.5 L3.5 -2.5 L-2.5 3.5 L-4 4 L-3.5 2.5 Z M1 -2 L2 -1'};
+  // Glyphs of the states the graph does not draw: a record's lines of text.
+  const OWN = {record: 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9'};
   // Other names the page's records use for the same states.
   const ALIAS = {working: 'running', run: 'running', active: 'running', admitted: 'running',
     done: 'completed', passed: 'completed', ok: 'completed', finished: 'completed', replayed: 'completed',

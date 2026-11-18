@@ -2164,8 +2164,7 @@ def _definition_key_names(args: argparse.Namespace, config) -> list[str]:
 
 
 # Returns: The agents a conversation turn may call, with the chains they may
-#   move along, as parameters.agents has them: Haskap (spec), or
-#   Designer for a Designer conversation; {} for a conversation that recorded
+#   move along, as parameters.agents has them: Haskap (spec); {} for a conversation that recorded
 #   none (it runs on the configuration's model).
 def _planner_agents(args: argparse.Namespace) -> dict:
     from harness.agents import spec as spec_mod
@@ -2175,8 +2174,7 @@ def _planner_agents(args: argparse.Namespace) -> dict:
     with contextlib.suppress(Exception):
         s = spec_session.load(Path(args.tickets_root), args.session_id)
         planner = spec_mod.planner_chain(s)
-        # A Designer conversation's chain is Designer's (harness.workflow.designer).
-        who = "designer" if s.designer else "spec"
+        who = "spec"
         if planner:
             out[who] = {"profile": who, "parent": None, "chain": planner}
     return out

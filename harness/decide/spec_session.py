@@ -204,12 +204,9 @@ class Session:
     # "requests", "billing", "run_usd", "search"}, what the Proposed plan said when it was
     # started. Optional in the file.
     started_plans: list = field(default_factory=list)
-    # A conversation with Designer instead of Haskap (harness.workflow.designer):
-    # {"started", "base" (the saved workflow it changes: {id, name, version, record}),
-    # "catalogue", "pending" (a proposal waiting for Haskap's check, never shown),
-    # "proposals" (each one that passed: {n, ts, record, sha256, state, notes, before_run,
-    # route, model, workflow_id}), "workflow_id", "returned", "last_problems"}. Empty for a
-    # conversation with Haskap. Optional in the file.
+    # Set on a conversation with the earlier Designer (removed): such a conversation is read
+    # so its file still loads, but it is listed nowhere, shown nowhere and takes no turn.
+    # Empty for a conversation with Haskap. Optional in the file.
     designer: dict = field(default_factory=dict)
 
     # Adds what ledger counted since mark (ledger_mark) to spend_usd, and the part of it held
@@ -525,6 +522,8 @@ def listing(tickets_root: Path) -> list[dict]:
                         "reason": str(exc), "turns": 0, "awaiting_human": False,
                         "ticket_path": "", "updated": "", "spend_usd": 0.0})
             continue
+        if s.designer:
+            continue        # the earlier Designer's: old records get no viewer
         out.append({
             "session_id": s.session_id,
             "objective": s.objective[:160],
@@ -543,17 +542,9 @@ def listing(tickets_root: Path) -> list[dict]:
             **({"clarification": {"run_id": s.clarification.get("run_id", ""),
                                   "state": s.clarification.get("state", "")}}
                if s.clarification else {}),
-            **({"designer": {"state": _designer_state(s)}} if s.designer else {}),
         })
     # Newest first by the time each session recorded, not by file times.
     return sorted(out, key=lambda r: r["updated"], reverse=True)
-
-
-# Returns: Where a Designer conversation stands (harness.workflow.designer.state_of).
-def _designer_state(s: Session) -> str:
-    from harness.workflow import designer
-
-    return designer.state_of(s)
 
 
 # The session files whose unsupported format was already logged by this process.

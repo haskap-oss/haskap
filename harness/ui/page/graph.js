@@ -51,8 +51,6 @@
   GLYPH.not_applicable = 'M-2.8 0 H2.8 M-1.3 2.6 L1.3 -2.6';
   // A historical record: lines of text, neutral (the same mark as page/status.js).
   GLYPH.record = 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9';
-  // A conversation with Designer: a pencil (page/status.js's 'designer' mark; not a run state).
-  GLYPH.designer = 'M2.5 -3.5 L3.5 -2.5 L-2.5 3.5 L-4 4 L-3.5 2.5 Z M1 -2 L2 -1';
   // Refused (a helper the delegation limits did not start): Activity's mark for it (page/status.js).
   GLYPH.refused = GLYPH.blocked;
   // A card at work again: on a later attempt of its step (an earlier one is drawn beside it) or in a

@@ -2,7 +2,7 @@
 # Purpose: Haskap (spec agent): a conversation with a person that ends in a ticket on
 #   disk.
 # Used by: harness.cli (harness spec, the turn subprocess), harness.ui.server,
-#   harness.github.drafts (leaves_model), harness.workflow.designer.
+#   harness.github.drafts (leaves_model).
 #
 # Every other role is handed its input by the harness; this one is handed a
 # person, and the ticket it produces is what every later stage is built from.
@@ -1425,13 +1425,8 @@ async def advance(
             "this session is waiting for a human answer; nothing to advance"
         )
     if getattr(session, "designer", None):
-        # A conversation with Designer (harness.workflow.designer): the same turn
-        # machinery, Designer's own answer and Haskap's check of its proposals.
-        from harness.workflow import designer
-
-        return await designer.advance(session=session, config=config, config_path=config_path,
-                                      tickets_root=tickets_root, tracer=tracer, ledger=ledger,
-                                      reply_stream=reply_stream)
+        # A conversation with the earlier Designer, which is removed: it takes no turn.
+        raise SpecError("that conversation was with the earlier Designer, which is gone")
     # The person's workflows handed to this turn (Session.custom_workflows), when the host
     # handed any: the turn reads those, never the store it cannot see. Set in this task's own
     # context (asyncio.run copies it), so it does not outlive the turn's run.
@@ -2410,9 +2405,7 @@ async def metered_run(
         from harness.research import planner_search
         from harness.research.run import RESEARCH
 
-        # A Designer conversation never searches and is given no project context.
-        designing = bool(getattr(session, "designer", None))
-        research = None if designing else planner_search.research_for(
+        research = planner_search.research_for(
             session, runs_root=Path(config.runs_root), run_id=run_id, audit=m.audit)
         searching = RESEARCH.set(research)
         # Every model request of this turn (each planner call and retry, a
@@ -2431,13 +2424,12 @@ async def metered_run(
         try:
             planning_requests.begin(session, tickets_root, audit=m.audit, run_id=run_id)
             reader_tree = None
-            if not designing:
-                planner_context.begin(session, tickets_root, config)
-                with contextlib.suppress(Exception):
-                    reader_tree = repository_reader.tree_for(
-                        Path(config.runs_root) / run_id, m.audit,
-                        requests_left=int(planning_requests.usage(
-                            tickets_root, session.session_id)["left"]))
+            planner_context.begin(session, tickets_root, config)
+            with contextlib.suppress(Exception):
+                reader_tree = repository_reader.tree_for(
+                    Path(config.runs_root) / run_id, m.audit,
+                    requests_left=int(planning_requests.usage(
+                        tickets_root, session.session_id)["left"]))
             async with repository_reader.turn(reader_tree):
                 session = await drive(m.tracer, m.ledger)
         except plan_role.PlanPaused as exc:

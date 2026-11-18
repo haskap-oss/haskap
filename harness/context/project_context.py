@@ -1119,9 +1119,7 @@ def place_for_turn(state, session) -> str:
             return rec.get("project_id") or ""
         path = str(getattr(session, "repo_path", "") or "")
         item = {"id": sid, "kind": "session", "repo": cl.repo_of_path(state, path),
-                "workspace": cl.workspace_of(path),
-                # The session head's own mark, the same one the sidebar groups by.
-                "designer": bool(getattr(session, "designer", None))}
+                "workspace": cl.workspace_of(path)}
         clar = getattr(session, "clarification", None) or {}
         run_id = str(clar.get("run_id") or "") if isinstance(clar, dict) else ""
         origin = _run_owner(state, run_id) if run_id else ""

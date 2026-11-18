@@ -42,7 +42,7 @@
   --st-running:#077373; --st-retrying:#b02a68; --st-waiting:#8a5d00; --st-paused:#8a5d00;
   --st-warning:#8a5d00; --st-interrupted:#b34a0c; --st-blocked:#b42318; --st-failed:#ba2623;
   --st-completed:#137a4a; --st-planned:#62626d; --st-not-reached:#62626d; --st-skipped:#62626d;
-  --st-on:#ffffff; --st-designer:#3a3ab0;
+  --st-on:#ffffff;
   --pend:#d4d4d8; --skip:#a1a1aa;
   --bubble-me:#E6EBE6; --code:#E9EDE9; --code-ink:#24312A;
   --shadow-sm:0 3px 10px rgba(32,49,41,.04);
@@ -72,7 +72,7 @@
   --st-running:#2ec4bd; --st-retrying:#f27aaf; --st-waiting:#d29922; --st-paused:#d29922;
   --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#FF7773; --st-failed:#FF7773;
   --st-completed:#3fb950; --st-planned:#9a9aa3; --st-not-reached:#9a9aa3; --st-skipped:#9a9aa3;
-  --st-on:#151515; --st-designer:#9aa6f2;
+  --st-on:#151515;
   --pend:#3a3a40; --skip:#5a5a63;
   --bubble-me:#30363D; --code:#181C20; --code-ink:#E2E8ED;
   --shadow-sm:0 1px 2px rgba(0,0,0,.4);
@@ -100,7 +100,7 @@
   --st-running:#2ec4bd; --st-retrying:#f27aaf; --st-waiting:#d29922; --st-paused:#d29922;
   --st-warning:#d29922; --st-interrupted:#f0883e; --st-blocked:#FF7773; --st-failed:#FF7773;
   --st-completed:#3fb950; --st-planned:#9a9aa3; --st-not-reached:#9a9aa3; --st-skipped:#9a9aa3;
-  --st-on:#151515; --st-designer:#9aa6f2;
+  --st-on:#151515;
   --pend:#3a3a40; --skip:#5a5a63;
   --bubble-me:#30363D; --code:#181C20; --code-ink:#E2E8ED;
   --shadow-sm:0 1px 2px rgba(0,0,0,.4);
@@ -2860,8 +2860,7 @@ function sessionItem(s){
   // The conversation open on the page may have been read after the list: its view is newer.
   const seen = sessionData.get(s.session_id);
   if (seen && !seen.error && String(seen.updated || '') >= String(s.updated || ''))
-    s = {...s, in_flight: seen.in_flight, status: seen.status, turn: seen.turn, needs_agent: seen.needs_agent,
-      ...(seen.designer ? {designer: {state: seen.designer.state}} : {})};
+    s = {...s, in_flight: seen.in_flight, status: seen.status, turn: seen.turn, needs_agent: seen.needs_agent};
   const turn = s.turn || {};
   const state = s.in_flight ? 'running' : (['failed', 'interrupted'].includes(turn.state) && s.needs_agent)
     ? turn.state : '';
@@ -2870,25 +2869,17 @@ function sessionItem(s){
   const word = (paused ? 'Paused: planning requests used' : TURN_WORD[state === 'running' && turn.kind === 'revision' ? 'revising' : state])
     || ({awaiting_human: s.awaiting_human ? 'Waiting for your answer' : 'Open',
     ready: 'Task ready', refused: 'Refused', exhausted: 'Ended without a task'})[s.status] || s.status;
-  // A conversation with Designer says where its workflow stands; once saved it waits for nobody.
-  const dzs = s.designer ? (s.designer.state || 'talking') : '';
-  const dzWord = !dzs || state ? '' : dzs === 'saved' ? 'Designer · Workflow saved' : dzs === 'proposal' ? 'Designer · Proposal to review'
-    : s.awaiting_human ? 'Designer · Waiting for your answer' : 'Designer';
-  const cw = dzWord, quiet = dzs === 'saved';
-  // A conversation with Designer carries its own mark (the pencil, st 'designer') whenever it is
-  // not actively running, failed or paused — so it reads apart from task conversations at a glance.
-  const dzMark = !!dzs && !s.in_flight && !state && !paused;
   return {kind: 'session', id: s.session_id, label: s.objective || s.session_id,
-    ts: s.updated || s.created || '', mode: s.mode, designer: !!dzs,
+    ts: s.updated || s.created || '', mode: s.mode,
     // Needs your attention: a question waiting for your answer, or a pause at the planning requests
     // (a decision); a turn that failed or stopped only waits for a retry, which is not listed there.
-    needs: !quiet && !s.in_flight && s.status === 'awaiting_human' && (paused || (s.awaiting_human && !state)),
+    needs: !s.in_flight && s.status === 'awaiting_human' && (paused || (s.awaiting_human && !state)),
     running: !!s.in_flight,
-    dot: dzMark ? '' : quiet ? '' : s.in_flight ? 'run' : paused ? 'warn' : state ? 'err' : s.status === 'ready' ? 'ok'
+    dot: s.in_flight ? 'run' : paused ? 'warn' : state ? 'err' : s.status === 'ready' ? 'ok'
       : s.status === 'refused' ? 'err' : s.awaiting_human ? 'warn' : '',
-    st: dzMark ? 'designer' : quiet ? '' : s.in_flight ? 'running' : paused ? 'waiting' : state === 'interrupted' ? 'interrupted' : s.status === 'refused' ? 'blocked'
+    st: s.in_flight ? 'running' : paused ? 'waiting' : state === 'interrupted' ? 'interrupted' : s.status === 'refused' ? 'blocked'
       : !state && s.awaiting_human ? 'waiting' : '',
-    meta: [cw || word, whenText(s.created)].filter(Boolean).join(' · '),
+    meta: [word, whenText(s.created)].filter(Boolean).join(' · '),
     runs: []};
 }
 let sidebarData = {sessions: []};
@@ -3082,8 +3073,7 @@ function finishSeen(kind, id){
 function toast(it){
   const t = el('div', 'toast'); t.setAttribute('role', 'status');
   const body = el('div', 'tb');
-  const word = it.kind === 'session' ? (it.designer ? 'Designer answered' : 'Haskap answered')
-    : 'Haskap answered';
+  const word = 'Haskap answered';
   // A run of a conversation is named with its conversation.
   const said = it.parent ? it.parent.label + ' · ' + it.label : it.label;
   const name = el('div', 'ts2', said); name.title = said || '';
@@ -5645,7 +5635,7 @@ const HELP = [
   {id: 'custom-agents', sub: true, q: 'Custom agents', a: [
     'A **custom agent** is an agent of yours: a name, a purpose, instructions, tools, models and limits. Its tools decide what it may do. Its name and instructions never do.',
     'On **Agent profiles**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. Or open a built-in agent and choose **Duplicate**: the built-in agent does not change. **Import** reads an agent file. Each new agent is in **My agents**, and you can choose it in a workflow step.',
-    '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. You write them yourself, or select **Draft with Designer** and type notes: Designer drafts the three fields in one subscription request (never a paid API). The draft is not saved until you select **Save**; **Undo draft** puts back your text.',
+    '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. Haskap writes them when it makes the agent; you can change them in its editor.',
     '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. Each tool has one line that says what it does. A tool that needs another tool turns it on too, and the editor says so. **Web access** gives the web search and web page reader tools; it is off until you turn it on, and the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open. **Roles it can take** lists the roles the agent can have in a step, and why not the others. **What holds it** lists the limits that Haskap enforces, and any that it does not. **Agent settings** has Web search, Downloads, Communication and Interrupts with a live label preview. **More** has the expected inputs and outputs, the limits per call and Context management.',
     '**Runs.** A run keeps a copy of each custom agent as it was at Start. To edit, disable or delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Use **⋯** in its editor to duplicate, disable, export or delete it. You cannot delete an agent that one of your workflows uses.',
     'An agent that an earlier build of Haskap made is listed as **Made by an earlier build: recreate it.** Haskap does not use it. Delete it and create it again.'],
@@ -6669,8 +6659,8 @@ function agentTurn(text, {working, steps, checks, started, doing, liveness, pass
   m.append(av, b); return m;
 }
 // A failed agent turn of a conversation kept to read, where the reply would have been: what
-//   happened, where a connection is fixed, and the details. The earlier planner and Designer
-//   no longer answer (M13 S5): nothing is retried here, and a message continues the conversation
+//   happened, where a connection is fixed, and the details. The earlier planner no longer
+//   answers (M13 S5): nothing is retried here, and a message continues the conversation
 //   with Haskap. The redacted exception and identifiers are behind Error details.
 //   Returns the message element.
 function failedTurn(s){
@@ -6682,7 +6672,7 @@ function failedTurn(s){
   const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
   box.append(el('b', null, t.state === 'interrupted' ? 'The turn was stopped before the agent answered.'
     : t.error || 'The agent’s turn failed.'));
-  const n = el('div', 'dim', (s.designer ? 'The earlier Designer' : 'The earlier planner')
+  const n = el('div', 'dim', 'The earlier planner'
     + ' no longer answers here. Send a message to continue this conversation with Haskap.');
   n.dataset.part = 'earlier-planner-retired'; box.append(n);
   // A plan's limit: when it resets, in this browser's own time.
@@ -6713,10 +6703,9 @@ function failedTurn(s){
   b.append(box);
   m.append(av, b); return m;
 }
-// How many model requests the conversation's Haskap (or, in a conversation with Designer,
-// Designer) used of its allowance: one quiet line (text).
-function planningLine(pr, designer){
-  return (designer ? 'Designer: ' : 'Planning: ') + pr.used + ' of ' + pr.limit + ' model requests used in this conversation'
+// How many model requests the conversation's Haskap used of its allowance: one quiet line (text).
+function planningLine(pr){
+  return 'Planning: ' + pr.used + ' of ' + pr.limit + ' model requests used in this conversation'
     + (pr.approved_larger ? ' (you approved the larger budget)' : '') + '.';
 }
 // What the page is sending or failed to send, drawn under the conversation
@@ -6768,7 +6757,7 @@ function drawSession(s, fresh){
   }
   const th = $('#thread'), chat = $('#chat');
   // The sidebar row reads this view when it is newer (sessionItem): redrawn now when its state changed.
-  const rowOf = x => JSON.stringify(x ? [x.in_flight, x.status, x.turn, x.needs_agent, x.updated, (x.designer || {}).state] : null);
+  const rowOf = x => JSON.stringify(x ? [x.in_flight, x.status, x.turn, x.needs_agent, x.updated] : null);
   const rowStale = rowOf(sessionData.get(s.session_id)) !== rowOf(s);
   sessionData.set(s.session_id, s);
   // A turn running here: its streamed reply is read every 300 ms from now (kickStream).
@@ -6784,10 +6773,8 @@ function drawSession(s, fresh){
   if (s.error) { goneConversation(th, s); updateComposer(); sessionDrawn = s.session_id; return; }
   // Its title (page/projects.js): a person's own, else one made from the task; never an id.
   $('#title').textContent = projTitle(s.session_id) || s.title || s.objective || 'Conversation';
-  // The repository chip names where a task's runs work. A conversation with Designer
-  // is a workflow draft, which belongs to no repository: no chip, and never the
-  // one that happens to be selected now.
-  const full = s.designer ? '' : (s.repo && s.repo.name) || (s.repo_path || '').split('/').filter(Boolean).slice(-2).join('/') || meta.repo_github || '';
+  // The repository chip names where a task's runs work.
+  const full = (s.repo && s.repo.name) || (s.repo_path || '').split('/').filter(Boolean).slice(-2).join('/') || meta.repo_github || '';
   if (full) { const c = el('span', 'chip hdr-repo', full.split('/').pop()); c.title = full
       + (s.repo && s.repo.branch ? ' · ' + s.repo.branch : ''); $('#hdrright').append(c); }
   // The header names the conversation and its repository; the state is in
@@ -6797,9 +6784,6 @@ function drawSession(s, fresh){
   const related = projRelatedNote(s.session_id); if (related) th.append(related);
   // In Trash: said, with Restore (page/trash.js).
   const trashed = trashNote(s.session_id); if (trashed) th.append(trashed);
-  // A conversation with Designer that changes a saved workflow: that workflow, drawn (page/myworkflows.js).
-  const dz = s.designer || null, dzBase = dz && typeof designerBaseCard === 'function' ? designerBaseCard(s) : null;
-  if (dzBase) th.append(dzBase);
   // Close to the allowance: said where the next message would be written. What is held for
   // requests whose usage was not reported counts against the limit, and is said apart.
   if (s.allowance_usd && s.spend_usd >= 0.8 * s.allowance_usd) {
@@ -6823,11 +6807,8 @@ function drawSession(s, fresh){
     shown.add(run);
     const lastSpec = t === [...turns].reverse().find(x => x.who === 'spec');
     th.append(agentTurn(t.text, {steps: a2.steps, checks: pendingChecks, searches: a2.searches, reads: a2.reads, readers: a2.readers,
-      passed: lastSpec && s.status === 'ready', context: t.context_view, author: dz ? dz.name : ''}));
+      passed: lastSpec && s.status === 'ready', context: t.context_view, author: ''}));
     pendingChecks = [];
-    // Designer's proposal with this message: shown only once Haskap's check passed it (page/myworkflows.js).
-    const prop = dz && (dz.proposals || []).find(x => x.ts === t.ts);
-    if (prop && typeof designerProposalCard === 'function') th.append(designerProposalCard(s, prop));
   }
   const turn = s.turn || {};
   if (!s.in_flight && pendingChecks.length && s.status === 'awaiting_human') {
@@ -6856,7 +6837,7 @@ function drawSession(s, fresh){
     const dft = turnDrafts.get(s.session_id), onTurn = dft && dft.turn === turn.id;
     const draft = onTurn ? dft.text : '';
     th.append(agentTurn(draft, {working: true, steps: pr.steps, checks: pendingChecks, started: turn.started,
-      doing: TURN_DOING[turn.kind], liveness: turn.liveness, author: dz ? dz.name : ''})); }
+      doing: TURN_DOING[turn.kind], liveness: turn.liveness, author: ''})); }
   else if (s.needs_agent && s.status === 'awaiting_human' && !pendingChecks.length)
     th.append(turn.state === 'failed' || turn.state === 'interrupted' ? failedTurn(s)
       : (() => { const c = el('div', 'card warn'); c.append(el('h3', null, 'The agent has not answered yet'),
@@ -7426,9 +7407,8 @@ function updateComposer(){
   const pr = s && s.planning_requests;
   $('#modeopts').hidden = view.kind === 'session' && !pr;
   if (view.kind === 'session') { const line = $('#planner-line'); line.textContent = ''; $('#planner-change').hidden = true;
-    if (pr) { const q = el('span', 'dim', planningLine(pr, !!s.designer)); q.id = 'planning-requests'; q.dataset.part = 'planning-requests';
-      q.title = s.designer ? 'Every answer Designer gives here counts, also one that Haskap’s check sent back. At the limit the conversation pauses before sending.'
-        : 'Every turn of Haskap, retry and search here counts. At the limit the conversation pauses before sending. Not part of a run’s own request limit.';
+    if (pr) { const q = el('span', 'dim', planningLine(pr)); q.id = 'planning-requests'; q.dataset.part = 'planning-requests';
+      q.title = 'Every turn of Haskap, retry and search here counts. At the limit the conversation pauses before sending. Not part of a run’s own request limit.';
       line.append(q); }
     // What its API requests cost: confirmed spending apart from what is held for requests whose
     // usage was not reported (spentWords); nothing on subscriptions only.
@@ -7437,8 +7417,6 @@ function updateComposer(){
   done.hidden = true; box.hidden = false; done.textContent = '';
   hint.textContent = ''; delete hint.dataset.part;
   if (view.kind === 'none') {
-    // A new conversation with Designer (page/myworkflows.js): its own line, no repository needed.
-    if (typeof designerComposer === 'function' && designerComposer(inp, send, hint)) return;
     if (plannerStale()) loadPlanner();
     // From New agent (Agent profiles): the person describes the agent and Haskap makes it.
     const agentIntent = typeof npNewIntent !== 'undefined' && npNewIntent === 'agent';
@@ -7491,8 +7469,8 @@ function updateComposer(){
   if (!s || s.error) { send.disabled = true; if (s && s.error) box.hidden = true; return; }
   // A clarification of Request changes on a loop run (gone with the run page) is kept to read.
   if (s.clarification) { box.hidden = true; return; }
-  // A conversation started with the earlier planner or Designer is kept to read (they no
-  // longer answer, M13 S5). A message here continues it with Haskap, which is given what
+  // A conversation started with the earlier planner is kept to read (it no
+  // longer answers, M13 S5). A message here continues it with Haskap, which is given what
   // was said here (the send handler).
   if (!s.in_flight) {
     changingTask.delete(s.session_id);
@@ -7525,7 +7503,7 @@ function updateComposer(){
       + (inp.value.trim().length > 200 ? '…' : '') + '”. It is kept until you use or clear it.'));
     return;
   }
-  inp.placeholder = s.needs_agent ? 'Add to your message…' : s.designer ? 'Answer Designer…' : 'Answer Haskap…';
+  inp.placeholder = s.needs_agent ? 'Add to your message…' : 'Answer Haskap…';
   if (s.saved_task && !s.in_flight) {
     // The task the agent wrote was refused by a check that has since been
     // fixed: checking it again costs nothing, and answering is still open.
@@ -7771,7 +7749,7 @@ $('#send').onclick = async () => {
   // What is typed here goes to Haskap (page/new_planner.js, harness.haskap_agents) on
   // the connection GET /api/planner "catalog" names: a new conversation's first message with
   // its files and the workflow of yours chosen for it, and a message in a conversation started
-  // with the earlier planner or Designer, which Haskap continues with what was
+  // with the earlier planner, which Haskap continues with what was
   // said there.
   if (!plannerOpts) await loadPlanner();
   const catalog = ((plannerOpts || {}).catalog) || {};
@@ -7838,7 +7816,7 @@ $('#send').onclick = async () => {
     drawSession(r, true);
     announce(r.duplicate ? 'Already sent.' : changing ? 'Sent. Haskap is revising the task.'
       : revising ? 'Change request sent. Haskap is planning the revision.'
-      : answering ? 'Answer sent. The run continues.' : r.designer ? 'Sent. Designer is reading it.' : 'Sent. Haskap is reading it.');
+      : answering ? 'Answer sent. The run continues.' : 'Sent. Haskap is reading it.');
   } else {
     pendingOut = {where, text, state: 'unsent', error: r.error || 'Not sent.', recovery: r.recovery || ''};
     if (r.session) drawSession(r.session);
