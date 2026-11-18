@@ -17,6 +17,8 @@ summary: >-
   its developer tools until the task is done, on the model you choose.
 outcome: Make this change to my code
 kind: own-client
+shelf: software
+group: coding-agents
 upstream:
   repo: https://github.com/aaif-goose/goose
   commit: e62a656f460d6399b34c747014d810727ff70b05

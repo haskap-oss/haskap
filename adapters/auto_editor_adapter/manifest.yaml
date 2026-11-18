@@ -17,6 +17,8 @@ summary: >-
   some padding kept around what stays, and writes the edited video. No model.
 outcome: Cut the silence out of a video
 kind: own-client
+shelf: content
+group: video
 upstream:
   repo: https://github.com/WyattBlue/auto-editor
   # A lightweight tag: the commit itself.

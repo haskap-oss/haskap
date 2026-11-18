@@ -12,6 +12,7 @@ summary: >-
   attempt and a report.
 outcome: Build a model for my data
 kind: own-client
+shelf: research
 upstream:
   repo: https://github.com/WecoAI/aideml
   commit: 6568c8bc27af51fe90ac83cdc87eb59512e4f527

@@ -28,6 +28,7 @@ summary: >-
   writes the result as a table. No model.
 outcome: Ask my data with SQL
 kind: own-client
+shelf: docs
 upstream:
   repo: https://github.com/duckdb/duckdb
   # A lightweight tag: the commit itself.

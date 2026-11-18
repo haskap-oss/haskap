@@ -27,9 +27,17 @@ from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.runtime import proxy
 from tests.entries.test_run_entry import _bwrap_works
+from tests.support.unlisted import list_for_test
 
 pytestmark = pytest.mark.skipif(not _bwrap_works(),
                                 reason="bubblewrap cannot start a sandbox here")
+
+
+# zipline-reloaded is not listed (finance is not Haskap's): its run on a saved machine is
+# tested as it was, answered for by the registry in each test.
+@pytest.fixture(autouse=True)
+def _listed_here(monkeypatch):
+    list_for_test(monkeypatch, "zipline-reloaded")
 
 
 def _installed(entry_id: str) -> bool:

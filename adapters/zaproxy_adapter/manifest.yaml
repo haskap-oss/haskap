@@ -23,6 +23,7 @@ summary: >-
   other common web vulnerabilities, without active attacks.
 outcome: Check my web app for vulnerabilities
 kind: own-client
+shelf: secure
 upstream:
   repo: https://github.com/zaproxy/zaproxy
   commit: 8a1bff313f4d183dba5aa154ecbe89ad751c9153

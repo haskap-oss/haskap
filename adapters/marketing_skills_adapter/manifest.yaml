@@ -24,6 +24,8 @@ summary: >-
   host agent follows them to write or fix the copy and pages in the working copy.
 outcome: Write marketing copy; fix my landing page
 kind: skill-pack
+shelf: content
+group: design-copy
 upstream:
   repo: https://github.com/coreyhaines31/marketingskills
   commit: 1f837447b20bb6f0e72d87b80ece1c221c362c7d

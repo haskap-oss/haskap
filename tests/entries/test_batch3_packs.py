@@ -19,6 +19,7 @@ import pytest
 
 from harness.entries import broker, packs, registry
 from tests.entries.test_skill_packs import _codex_ready
+from tests.support.unlisted import list_for_test
 
 KW = "e91a134584eb798bac7fb0379358006a2b63b965"
 OFFERED = {
@@ -29,6 +30,13 @@ OFFERED = {
                                "sox-testing", "variance-analysis"},
     "plan-critique": {"red-team-review", "assumption-audit"},
 }
+
+
+# The Legal and Finance packs are not listed (finance is not Haskap's; legal went with it):
+# their adapters are tested as they were, answered for by the registry in each test.
+@pytest.fixture(autouse=True)
+def _listed_here(monkeypatch):
+    list_for_test(monkeypatch, "knowledge-work-legal", "knowledge-work-finance")
 
 
 @pytest.mark.parametrize("pack_id", sorted(OFFERED))

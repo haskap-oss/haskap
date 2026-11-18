@@ -26,6 +26,8 @@ summary: >-
   with assertions of what the code returned. Added to the working copy under tests/pynguin/.
 outcome: Write unit tests for my Python
 kind: own-client
+shelf: software
+group: testing
 upstream:
   repo: https://github.com/se2p/pynguin
   commit: a5c25284a432dd915c36088979b5efd9114fa92d

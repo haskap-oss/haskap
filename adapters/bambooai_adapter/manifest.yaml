@@ -11,6 +11,7 @@ summary: >-
   the answer needs from the data.
 outcome: Make figures from my data
 kind: own-client
+shelf: docs
 upstream:
   repo: https://github.com/pgalko/BambooAI
   commit: 2153bf8bf86d73afc264468aa2e7a329b60f0a70

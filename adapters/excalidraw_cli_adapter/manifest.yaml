@@ -22,6 +22,8 @@ summary: >-
   it into an editable .excalidraw scene and renders it as SVG and PNG, offline.
 outcome: Draw an editable diagram
 kind: skill-pack
+shelf: content
+group: diagrams
 upstream:
   repo: https://github.com/excalidraw/cli
   commit: d1e716f1aef2c2417772366b3869bbaee7b385c6

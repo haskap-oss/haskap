@@ -789,6 +789,11 @@ class EntryManifest(_Strict):
     #   that gives its host an engine's programs installs them as a release) and no
     #   ``models`` (its host's), and every entry point ``uses`` one of its host's.
     kind: Literal["host-agent", "own-client", "skill-pack"]
+    # The catalog shelf it sits on, and its group on a shelf that has groups
+    # (harness.entries.shelves), chosen by hand. Required of every listed entry
+    # (harness.entries.registry); None only for an adapter that is not listed.
+    shelf: str | None = None
+    group: str | None = None
     upstream: Upstream
     # The unmodified upstream copy, upstream/<id>; None only for a proprietary program that may
     # not be copied (Claude Code), which is pinned by its binary's hash instead
@@ -817,6 +822,20 @@ class EntryManifest(_Strict):
     # The cells of its support matrix it does not support on purpose, each with its reason
     # (SupportException); () for an entry that works on every connection and compute.
     exceptions: tuple[SupportException, ...] = ()
+
+    # Returns: self when its shelf and group are a shelf and one of its groups.
+    @model_validator(mode="after")
+    def _shelf(self) -> EntryManifest:
+        from harness.entries import shelves
+
+        if self.shelf is None:
+            if self.group is not None:
+                raise ValueError("a group is on a shelf: name the shelf too")
+            return self
+        why = shelves.problem(self.shelf, self.group)
+        if why:
+            raise ValueError(why)
+        return self
 
     # Returns: self when each usage names one of its entry points.
     @model_validator(mode="after")

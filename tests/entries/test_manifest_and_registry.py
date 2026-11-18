@@ -27,6 +27,7 @@ BASE = {
     "summary": "Writes back what it is given.",
     "outcome": "Repeat my words",
     "kind": "own-client",
+    "shelf": "research",
     "upstream": {"repo": "https://github.com/example/echo", "commit": COMMIT,
                  "tag": "v1.0.0", "licence": "MIT"},
     "source": {"path": "upstream/echo-agent"},
@@ -157,6 +158,46 @@ def test_registry_loads_listed_entries_with_their_folders(tmp_path):
 def test_an_unlisted_adapter_is_never_loaded(tmp_path):
     _checkout(tmp_path, listed=())
     assert registry.entries(tmp_path) == {}
+
+
+# The shelf is chosen by hand in the manifest: a closed set, with a group from the shelf's own
+# set exactly when the shelf has groups.
+def test_shelf_and_group_are_closed_sets():
+    ok = manifest.EntryManifest.model_validate(_m(shelf="content", group="video"))
+    assert (ok.shelf, ok.group) == ("content", "video")
+    with pytest.raises(ValueError, match="unknown shelf 'act'"):
+        manifest.EntryManifest.model_validate(_m(shelf="act"))
+    with pytest.raises(ValueError, match="unknown group 'video' on the shelf 'software'"):
+        manifest.EntryManifest.model_validate(_m(shelf="software", group="video"))
+    with pytest.raises(ValueError, match="names its group"):
+        manifest.EntryManifest.model_validate(_m(shelf="software"))
+    with pytest.raises(ValueError, match="has no groups"):
+        manifest.EntryManifest.model_validate(_m(shelf="secure", group="testing"))
+    with pytest.raises(ValueError, match="name the shelf too"):
+        manifest.EntryManifest.model_validate(_m(shelf=_DELETE, group="video"))
+    # An adapter that is not listed may have none.
+    assert manifest.EntryManifest.model_validate(_m(shelf=_DELETE)).shelf is None
+
+
+def test_a_listed_entry_without_a_shelf_is_refused(tmp_path):
+    _checkout(tmp_path, data=_m(shelf=_DELETE))
+    with pytest.raises(ValueError, match="names its catalog shelf"):
+        registry.entries(tmp_path)
+    # The same adapter, not listed, still loads when asked for by its id.
+    (tmp_path / "adapters" / "index.yaml").write_text(yaml.safe_dump({"entries": []}))
+    assert registry.load_one("echo-agent", tmp_path).manifest.shelf is None
+
+
+# Finance is not Haskap's: its four adapters are kept, unlisted, and still load by id.
+def test_the_finance_adapters_are_kept_but_not_listed():
+    from tests.support.unlisted import UNLISTED
+
+    listed = registry.listed()
+    for i in UNLISTED:
+        assert i not in listed
+        assert registry.get(i) is None
+        assert registry.load_one(i).manifest.id == i
+    assert all(registry.get(i).manifest.shelf for i in listed)
 
 
 def test_a_pinned_commit_the_upstream_folder_does_not_hold_is_refused(tmp_path):

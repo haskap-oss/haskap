@@ -12,6 +12,8 @@ summary: >-
   passed and failed, with a screenshot of each check.
 outcome: Test my app in a browser
 kind: skill-pack
+shelf: software
+group: testing
 upstream:
   repo: https://github.com/microsoft/playwright
   # The commit npm's playwright 1.64.1 was built from (its gitHead; the v1.64.1 tag).

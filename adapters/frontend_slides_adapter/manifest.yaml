@@ -12,6 +12,8 @@ summary: >-
   outline or notes, in one of its style presets.
 outcome: Make slides for my talk
 kind: skill-pack
+shelf: content
+group: slides
 upstream:
   repo: https://github.com/zarazhangrui/frontend-slides
   commit: 9906a34d640d2111f724544cbc50f7f130569ae1

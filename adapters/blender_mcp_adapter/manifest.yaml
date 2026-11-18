@@ -35,6 +35,7 @@ summary: >-
   for Blender, renders a preview, and hands you the .glb and the .blend file.
 outcome: Make 3D models and scenes
 kind: skill-pack
+shelf: games
 upstream:
   repo: https://github.com/ahujasid/mcp-for-blender
   # No tags upstream; pyproject.toml says 2.2.9 at this commit.

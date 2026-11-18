@@ -27,6 +27,8 @@ summary: >-
   shapes, text, charts and tables.
 outcome: Make a slide deck
 kind: skill-pack
+shelf: content
+group: slides
 upstream:
   repo: https://github.com/hugohe3/ppt-master
   # A lightweight tag: the commit itself.

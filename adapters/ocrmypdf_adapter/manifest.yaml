@@ -23,6 +23,7 @@ summary: >-
   No model; English by default, 16 more languages on request.
 outcome: Make a scanned PDF searchable
 kind: own-client
+shelf: docs
 upstream:
   repo: https://github.com/ocrmypdf/OCRmyPDF
   # The commit the annotated tag v17.14.1 points to.

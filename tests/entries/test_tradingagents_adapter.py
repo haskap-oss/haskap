@@ -32,9 +32,18 @@ import pytest
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
+from tests.support import unlisted
+from tests.support.unlisted import list_for_test
 
-ADAPTER = Path(registry.entries()["tradingagents"].adapter_dir)
+ADAPTER = Path(registry.load_one("tradingagents").adapter_dir)
 DATE = "2026-11-13"
+
+
+# TradingAgents is not listed (finance is not Haskap's): its adapter is tested as it was,
+# answered for by the registry in each test.
+@pytest.fixture(autouse=True)
+def _listed_here(monkeypatch):
+    list_for_test(monkeypatch, "tradingagents")
 DECISION = ("**Rating**: Overweight\n\nApple's filed statements show steady revenue and "
             "strong operating cash flow; the evidence supports a modest overweight.\n")
 
@@ -195,7 +204,7 @@ def tool_results(seen: list[dict]) -> str:
 
 
 def test_its_manifest_and_upstream_copy():
-    e = registry.entries()["tradingagents"]
+    e = registry.get("tradingagents")
     assert e.source_refusal() == ""
     m = e.manifest
     assert m.upstream.licence == "Apache-2.0" and m.upstream.tag == "v0.7.1"
@@ -214,7 +223,7 @@ def test_its_manifest_and_upstream_copy():
 
 
 def test_it_has_no_way_to_place_an_order():
-    e = registry.entries()["tradingagents"]
+    e = registry.get("tradingagents")
     code = "\n".join(p.read_text(encoding="utf-8", errors="replace")
                      for p in Path(e.source_dir).rglob("*.py")
                      if "tests" not in p.relative_to(e.source_dir).parts)
@@ -256,7 +265,7 @@ def test_a_task_names_its_ticker_and_date():
 def _ctx(tmp_path: Path, entry_point: str, inputs: dict, model="openai/gpt-4.1-mini"):
     from harness.entries.contract import RunContext
 
-    e = registry.entries()["tradingagents"]
+    e = registry.get("tradingagents")
     ep = next(x for x in e.manifest.entry_points if x.id == entry_point)
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(exist_ok=True)
@@ -300,7 +309,7 @@ def test_offline_is_given_no_proxy_and_live_its_hosts(tmp_path):
 def _ready() -> bool:
     from tests.entries.test_run_entry import _bwrap_works
 
-    e = registry.entries().get("tradingagents")
+    e = unlisted.entry("tradingagents")
     return e is not None and install.installed(e) is not None and _bwrap_works()
 
 

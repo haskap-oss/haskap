@@ -14,6 +14,8 @@ summary: >-
   build a request in milestones, each built test-first and reviewed by a fresh-eyes critic.
 outcome: Review this change with several reviewers
 kind: own-client
+shelf: software
+group: teams
 upstream:
   repo: https://github.com/mikeyobrien/ralph-orchestrator
   commit: 7d36cc76495e2145699d0191d35414f0e9d7a801

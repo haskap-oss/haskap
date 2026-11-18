@@ -15,6 +15,8 @@ summary: >-
   public-web way out.
 outcome: Draw me a diagram in Mermaid
 kind: own-client
+shelf: content
+group: diagrams
 upstream:
   repo: https://github.com/mermaid-js/mermaid-cli
   # The commit npm's @mermaid-js/mermaid-cli 12.2.0 was built from (its gitHead; the

@@ -11,6 +11,7 @@ summary: >-
   copy (each original page followed by its translation) beside it.
 outcome: Translate a PDF and keep the layout
 kind: own-client
+shelf: docs
 upstream:
   repo: https://github.com/PDFMathTranslate/PDFMathTranslate
   commit: 0f0618d3303d064d97e7adb77557b21236c6cee0

@@ -13,6 +13,7 @@ summary: >-
   Stress-tests a plan: a red-team review by hostile expert personas with a ranked list of risks and fixes, and an audit of the assumptions it rests on, flipping each to see which would sink it.
 outcome: Red-team my plan
 kind: skill-pack
+shelf: research
 upstream:
   repo: https://github.com/mohitagw15856/pm-claude-skills
   commit: e0009a385c480fb0b5687e7412df67c7c64f7cee

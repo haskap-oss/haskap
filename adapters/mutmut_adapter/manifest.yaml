@@ -14,6 +14,8 @@ summary: >-
   caught) with each mutant they missed, as a diff, so the tests worth writing are plain.
 outcome: How good are my tests?
 kind: own-client
+shelf: software
+group: testing
 upstream:
   repo: https://github.com/boxed/mutmut
   commit: 41353df71526c8309e77521b9342a539dd434479

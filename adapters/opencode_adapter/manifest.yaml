@@ -9,6 +9,8 @@ summary: >-
   commands and edits files in its working copy until the task is done.
 outcome: Runs any coding task or skill pack
 kind: host-agent
+shelf: software
+group: coding-agents
 upstream:
   repo: https://github.com/anomalyco/opencode
   commit: fedc6f208aa2bd54c1019227214568083f6380ad

@@ -11,6 +11,8 @@ summary: >-
   working copy until the task is done.
 outcome: Make this change to my code
 kind: host-agent
+shelf: software
+group: coding-agents
 upstream:
   repo: https://github.com/anthropics/claude-code
   commit: ""

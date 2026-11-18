@@ -1,69 +1,83 @@
 # adapters/index.yaml
 # The catalog's entries: the only adapters Haskap loads (harness.entries.registry). Each
 # id has adapters/<id with dashes as underscores>_adapter/manifest.yaml and upstream/<id>/.
+# The order here is each shelf's order in the catalog; an entry's shelf and group are in its
+# manifest (harness.entries.shelves). Adapters kept but not listed: knowledge-work-finance,
+# knowledge-work-legal, tradingagents and zipline-reloaded (finance is not Haskap's).
 entries:
-  - mini-swe-agent
-  - codex
+  # software / coding-agents
   - claude-code
-  - gpt-researcher
-  - gitleaks
-  - opengrep
-  - osv-scanner
-  - paper-qa
-  - marketing-skills
-  - scientific-skills
-  - gamedev-skills
-  - premortem
-  - frontend-slides
-  - superpowers
-  - lychee
-  - docling
-  - pdf-math-translate
-  - tradingagents
-  - zipline-reloaded
-  - godogen
-  - kokoro-onnx
-  - d2
+  - codex
   - opencode
-  - moneyprinter-turbo
-  - bernstein
-  - blender-mcp
-  - playwright-test
-  - ralph-orchestrator
-  - godot-ai
-  - aide
-  - gastown
-  - graphviz
-  - mermaid-cli
-  - spec-kit
-  - axe-core
-  - scientific-writer
-  - lighthouse-ci
-  - shinka-evolve
-  - promptfoo
-  - bambooai
-  - text-to-cad
-  - knowledge-work-legal
-  - knowledge-work-finance
-  - plan-critique
-  - ppt-master
-  - claude-seo
-  - auto-editor
-  - pr-agent
   - goose
   - openhands
-  - duckdb
-  - ocrmypdf
+  - mini-swe-agent
+  # software / skills
+  - superpowers
+  - spec-kit
   - ui-ux-pro-max
-  - excalidraw-cli
-  - bandit
-  - markdownlint-cli2
-  - vale
-  - guarddog
-  - mutmut
-  - pynguin
+  # software / teams
+  - bernstein
+  - gastown
+  - ralph-orchestrator
+  # software / testing
+  - playwright-test
   - browser-use
+  - pynguin
+  - mutmut
+  # content / video
+  - moneyprinter-turbo
+  - auto-editor
+  # content / audio
+  - kokoro-onnx
+  # content / slides
+  - ppt-master
+  - frontend-slides
+  # content / diagrams
+  - mermaid-cli
+  - excalidraw-cli
+  - d2
+  - graphviz
+  # content / design-copy
+  - marketing-skills
+  - claude-seo
+  - typst
+  # games
+  - godogen
+  - godot-ai
+  - gamedev-skills
+  - blender-mcp
+  - text-to-cad
+  # research
+  - gpt-researcher
+  - paper-qa
+  - scientific-skills
+  - scientific-writer
+  - aide
+  - shinka-evolve
+  - promptfoo
+  - premortem
+  - plan-critique
+  # docs
+  - docling
+  - ocrmypdf
+  - pdf-math-translate
+  - duckdb
+  - bambooai
+  # secure
+  - gitleaks
+  - opengrep
+  - bandit
+  - osv-scanner
+  - guarddog
+  - codex-security
   - zaproxy
   - strix
   - rea
-  - codex-security
+  # quality
+  - vale
+  - markdownlint-cli2
+  - lychee
+  - lighthouse-ci
+  - axe-core
+  - pr-agent

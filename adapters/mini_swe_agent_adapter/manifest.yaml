@@ -8,6 +8,8 @@ summary: >-
   edits files until the task is done, then submits its change.
 outcome: Make this change to my code
 kind: own-client
+shelf: software
+group: coding-agents
 upstream:
   repo: https://github.com/SWE-agent/mini-swe-agent
   commit: a83fcae82d2a08f0ee0c688f9d137b3566c097f8

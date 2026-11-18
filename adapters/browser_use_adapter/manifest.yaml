@@ -14,6 +14,8 @@ summary: >-
   what it found or did.
 outcome: Do this on a website for me
 kind: own-client
+shelf: software
+group: testing
 upstream:
   repo: https://github.com/browser-use/browser-use
   commit: e717df1839a2d7368b108de6694f01e9c659b0de

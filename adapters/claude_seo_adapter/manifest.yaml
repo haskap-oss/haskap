@@ -26,6 +26,8 @@ summary: >-
   checks. Each finding comes with its evidence, and the report says what was not checked.
 outcome: Review my site's SEO
 kind: skill-pack
+shelf: content
+group: design-copy
 upstream:
   repo: https://github.com/AgriciDaniel/claude-seo
   # The commit the annotated tag v2.6.1 points to.

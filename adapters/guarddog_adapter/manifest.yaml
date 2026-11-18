@@ -24,6 +24,7 @@ summary: >-
   packages that look like typosquats or have suspicious metadata.
 outcome: Check my project's dependencies for malware
 kind: own-client
+shelf: secure
 upstream:
   repo: https://github.com/DataDog/guarddog
   commit: 3da172679cb58b1c9a780f9f5d640f855be016dc

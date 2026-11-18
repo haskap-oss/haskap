@@ -12,6 +12,8 @@ summary: >-
   the source chooses) and draws them as SVG, PNG and PDF. It runs offline.
 outcome: Draw me a graph
 kind: own-client
+shelf: content
+group: diagrams
 upstream:
   repo: https://gitlab.com/graphviz/graphviz
   commit: b2a4eced3016a11a35020ebf8454c762745a4f8c

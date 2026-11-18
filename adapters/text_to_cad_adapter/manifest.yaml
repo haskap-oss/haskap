@@ -35,6 +35,7 @@ summary: >-
   printed, and exports STEP, GLB and STL with a rendered view.
 outcome: Design a part
 kind: skill-pack
+shelf: games
 upstream:
   repo: https://github.com/earthtojake/text-to-cad
   # A lightweight tag: the commit itself.

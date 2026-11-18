@@ -11,6 +11,8 @@ summary: >-
   background music and posting to social sites are not used.
 outcome: Make a short video about a topic
 kind: own-client
+shelf: content
+group: video
 upstream:
   repo: https://github.com/harry0703/MoneyPrinterTurbo
   commit: 8b0206be2c7977e3bc3cf25ff99a2adc3c9c65f9

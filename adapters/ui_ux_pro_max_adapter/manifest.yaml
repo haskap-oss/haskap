@@ -20,6 +20,8 @@ summary: >-
   your working copy.
 outcome: Make my app look professional
 kind: skill-pack
+shelf: software
+group: skills
 upstream:
   repo: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
   commit: a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5

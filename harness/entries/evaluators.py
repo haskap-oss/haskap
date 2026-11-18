@@ -24,7 +24,8 @@ HOSTS = ("shinka-evolve",)
 
 # Returns: The installation of entry ``entry_id`` whose Python an evaluator runs on, and
 #   that Python.
-# Errors: ValueError when the entry offers none, or is not installed as pinned.
+# Errors: ValueError when the entry offers none, is not listed (zipline-reloaded is kept but
+#   not listed: finance is not Haskap's), or is not installed as pinned.
 def installation(entry_id: str, base: Path | None = None) -> tuple[Path, Path]:
     from harness.entries import install, registry
 
@@ -32,7 +33,9 @@ def installation(entry_id: str, base: Path | None = None) -> tuple[Path, Path]:
         raise ValueError(f"{entry_id!r} offers no Python for an evaluator (one of: "
                          f"{', '.join(sorted(PYTHONS))})")
     entry = registry.get(entry_id, base)
-    home = install.installed(entry) if entry is not None else None
+    if entry is None:
+        raise ValueError(f"{entry_id} is not in the catalog (adapters/index.yaml)")
+    home = install.installed(entry)
     if home is None:
         raise ValueError(f"{entry_id} is not installed (harness entries install {entry_id})")
     python = Path(home) / PYTHONS[entry_id]

@@ -13,6 +13,8 @@ summary: >-
   best one's change is kept.
 outcome: Builders compete
 kind: own-client
+shelf: software
+group: teams
 upstream:
   repo: https://github.com/sipyourdrink-ltd/bernstein
   commit: 9c27d9977227594dd40dd2820153256c9500421e

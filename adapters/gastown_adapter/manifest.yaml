@@ -34,6 +34,8 @@ summary: >-
   worktree, and its Refinery merges their work through its merge queue into one change.
 outcome: Builders collaborate
 kind: own-client
+shelf: software
+group: teams
 upstream:
   repo: https://github.com/gastownhall/gastown
   commit: 319d33a91b2deca59bba6dd26be6b9daf8eaacf6

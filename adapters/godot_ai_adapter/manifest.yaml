@@ -39,6 +39,7 @@ summary: >-
   through Godot AI's editor tools, checks the result in the editor, and saves the project.
 outcome: Build Godot scenes in a live editor
 kind: skill-pack
+shelf: games
 upstream:
   repo: https://github.com/hi-godot/godot-ai
   # A lightweight tag: the commit itself.

@@ -19,6 +19,7 @@ summary: >-
   its findings, or a title and description, written as files.
 outcome: Review this change
 kind: own-client
+shelf: quality
 upstream:
   repo: https://github.com/The-PR-Agent/pr-agent
   commit: e673a02076ce09a4726c3d0c3cc85780e59ca52b

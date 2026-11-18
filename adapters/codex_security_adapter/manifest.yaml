@@ -20,6 +20,7 @@ summary: >-
   validates each finding with a model, and reports them as SARIF with severity and evidence.
 outcome: Scan my code for vulnerabilities
 kind: own-client
+shelf: secure
 upstream:
   repo: https://github.com/openai/codex-security
   commit: e5d5f2c7d4986c5aeb3bb773dfbd334dfee47d2d

@@ -18,6 +18,7 @@ summary: >-
   much it matters.
 outcome: Check the writing in my docs
 kind: own-client
+shelf: quality
 upstream:
   repo: https://github.com/vale-cli/vale
   commit: 4ce91ef208b37f9ac2894766e8cd7b33ffe3baed

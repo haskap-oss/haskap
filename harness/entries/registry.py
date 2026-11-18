@@ -5,7 +5,8 @@
 #   entries`), harness.ui (the library listing), tests/entries.
 #
 # Only the entries index.yaml lists exist: an adapter folder that is not listed is never
-# loaded or imported. Loading checks each manifest and that its upstream folder holds the
+# loaded or imported unless asked for by its id (load_one: its own tests). The index's order
+# is the catalog's order on each shelf; each listed manifest names its shelf. Loading checks each manifest and that its upstream folder holds the
 # pinned commit; the (slower) tree hash is checked by ``source_refusal`` when an entry is
 # installed or run, and by the test suite for every entry.
 
@@ -72,9 +73,10 @@ def listed(base: Path | None = None) -> list[str]:
     return list(ids)
 
 
-# Returns: The entry ``entry_id`` from the folders under ``base``.
-# Errors: ValueError when its manifest is missing or refused, names another id, or its
-#   upstream folder does not record the pinned commit.
+# Returns: The entry ``entry_id`` from the folders under ``base`` (listed or not: an unlisted
+#   adapter is loaded only by asking for it here, never by entries() or get()).
+# Errors: ValueError when its manifest is missing or refused, names another id, is listed
+#   with no catalog shelf, or its upstream folder does not record the pinned commit.
 def load_one(entry_id: str, base: Path | None = None) -> Entry:
     r = root(base)
     adapter_dir = r / "adapters" / f"{entry_id.replace('-', '_')}_adapter"
@@ -84,6 +86,9 @@ def load_one(entry_id: str, base: Path | None = None) -> Entry:
     m = manifest_mod.load(path)
     if m.id != entry_id:
         raise ValueError(f"{path}: id {m.id!r} is not the listed {entry_id!r}")
+    if m.shelf is None and entry_id in listed(base):
+        raise ValueError(f"{path}: a listed entry names its catalog shelf (shelf, and on a "
+                         "shelf with groups its group: harness.entries.shelves)")
     if m.source is None:
         return Entry(manifest=m, adapter_dir=adapter_dir, source_dir=None)
     source_dir = r / m.source.path

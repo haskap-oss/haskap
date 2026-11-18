@@ -85,6 +85,7 @@ summary: >-
   evaluation and exploratory data analysis, with the skills' own local checkers.
 outcome: Write, critique and check scientific work
 kind: skill-pack
+shelf: research
 upstream:
   repo: https://github.com/K-Dense-AI/scientific-agent-skills
   commit: 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5

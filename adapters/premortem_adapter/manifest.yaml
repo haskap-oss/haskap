@@ -11,6 +11,7 @@ summary: >-
   why, and writes a revised plan with its blind spots exposed.
 outcome: Find what could kill this plan
 kind: skill-pack
+shelf: research
 upstream:
   repo: https://github.com/PabloNAX/premortem-skill
   commit: c43a3945eff7b3c5c511607b5cbb97fd56aa93e2

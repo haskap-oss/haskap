@@ -34,6 +34,8 @@ from harness.entries import broker, evaluators, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import risk_checker
 from tests.entries.test_pr_agent_adapter import OPEN
+from tests.support import unlisted
+from tests.support.unlisted import list_for_test
 
 ENTRY = "zipline-reloaded"
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,18 +57,23 @@ def handle_data(context, data):
 '''
 
 
+# zipline-reloaded is not listed (finance is not Haskap's): its adapter is tested as it was,
+# loaded by registry.load_one and answered for by the registry in each test.
+@pytest.fixture(autouse=True)
+def _listed_here(monkeypatch):
+    list_for_test(monkeypatch, ENTRY)
+
+
 def _entry():
-    try:
-        return registry.entries().get(ENTRY)
-    except ValueError:
-        return None
+    return unlisted.entry(ENTRY)
 
 
+# Returns: zipline's pinned Python in its installation, or None when it is not installed.
 def _python() -> Path | None:
-    try:
-        return evaluators.installation(ENTRY)[1]
-    except ValueError:
-        return None
+    e = _entry()
+    home = install.installed(e) if e is not None else None
+    python = Path(home) / evaluators.PYTHONS[ENTRY] if home is not None else None
+    return python if python is not None and python.exists() else None
 
 
 def _ready() -> bool:
@@ -115,8 +122,7 @@ class Checker:
 
 def test_its_manifest_is_a_simulation_with_no_model_network_or_broker():
     e = _entry()
-    if e is None:
-        pytest.skip("zipline-reloaded is not listed")
+    assert e is not None
     m = e.manifest
     assert m.upstream.licence == "Apache-2.0" and m.upstream.tag == "3.2.1"
     assert m.upstream.commit == "f131a72e2705c5bfbc23ae1be93d58a2d432e7fc"

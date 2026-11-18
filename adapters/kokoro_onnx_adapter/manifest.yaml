@@ -11,6 +11,8 @@ summary: >-
   voice per character. Nothing leaves this computer.
 outcome: Read this aloud; give my characters voices
 kind: own-client
+shelf: content
+group: audio
 upstream:
   repo: https://github.com/thewh1teagle/kokoro-onnx
   # The commit that bumped it to 0.6.1, the version published on PyPI (the project tags

@@ -13,6 +13,8 @@ summary: >-
   image elsewhere on the web is not drawn.
 outcome: Draw me a diagram
 kind: own-client
+shelf: content
+group: diagrams
 upstream:
   repo: https://github.com/d2lang/d2
   commit: d5a51743b6d5c00f1ec6f8340003f5d5a6ba4eda
