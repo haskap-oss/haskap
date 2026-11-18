@@ -1,12 +1,14 @@
 # tests/haskap_agents/test_haskap_agents.py
 # Purpose: Checks Haskap's own agent (harness.haskap_agents) offline, with fake host
 #   sessions that call Haskap's MCP tools over the real socket as the plan runtimes do:
-#   Haskap asks at most five multiple-choice questions, one per turn, recommended
-#   option first; its task carries kill criteria and numbered assumptions and its plan names
+#   Haskap asks its questions before a plan together (a survey: numbered options, the
+#   recommended first, the person's own answer always possible; answering posts the answers as
+#   the person's message and sets up the run, rejecting leaves a system line), at most sixteen; its task carries kill criteria and numbered assumptions and its plan names
 #   only catalog entries (with credit); a new session gets the conversation as a transcript;
 #   one speaker at a time; the group chat's guests (from the catalog, or a marked
-#   placeholder) run cold on another model family where one is available, cannot change the
-#   task, and only their verdict card reaches Haskap; every plan comes with the haskap-host/1
+#   placeholder) come in by @mention or Haskap's invitation, each said as a system line, run
+#   cold on another model family where one is available, cannot change the task, leave after
+#   their verdict, and only their verdict card reaches Haskap, which replies to it; every plan comes with the haskap-host/1
 #   workflow that runs it, and a workflow Haskap makes itself is checked against the catalog
 #   and its plan.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_haskap_agents.py.
@@ -24,6 +26,15 @@ CLAUDE = "claude-code/claude-haiku-5-5"
 CHATGPT = "chatgpt/gpt-6-luna"
 QUESTION = {"question": "Which language?",
             "options": [{"label": "Python", "detail": "recommended"}, {"label": "Go"}]}
+SURVEY = {"questions": [
+    {**QUESTION, "sets": "other"},
+    {"question": "Which model?", "sets": "model",
+     "options": [{"label": "GPT-6 Luna on your ChatGPT plan", "value": CHATGPT},
+                 {"label": "Claude Haiku 5.5 on your Claude plan", "value": CLAUDE}]},
+    {"question": "A spending limit?", "sets": "max_usd",
+     "options": [{"label": "$5", "value": "5"}, {"label": "$20", "value": "20"}]},
+    {"question": "Spread reviewers?", "sets": "spread_reviewers",
+     "options": [{"label": "Yes", "value": "on"}, {"label": "No", "value": "off"}]}]}
 TASK = {"title": "Fix the login bug", "goal": "Users can log in again",
         "done_when": ["the login test passes"],
         "kill_criteria": ["the fix needs a schema change"],
@@ -117,9 +128,9 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
     assert s.kw["provider"] == "claude-code" and s.kw["model"] == "claude-haiku-5-5"
     assert "# Haskap" in s.kw["instructions"] and "<!--" not in s.kw["instructions"]
     assert "Task Planner" not in s.kw["instructions"] and "Designer" not in s.kw["instructions"]
-    assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "ask_question",
+    assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "ask_questions",
                               "propose_task", "propose_workflow", "propose_agent",
-                              "suggest_guest"}
+                              "invite_guest"}
     assert "Fix my login bug" in s.texts[0] and "typed" in s.texts[0]
     assert view["host"]["entry"]["entry"] == "claude-code"
     assert view["host"]["family"] == "anthropic"
@@ -139,55 +150,94 @@ def test_the_catalog_tools_read_listed_entries_and_where_they_work(tmp_path):
     assert _error(made[0].results[2])[0]
 
 
-def test_one_multiple_choice_question_per_turn_recommended_first(tmp_path):
-    op, made = opener([[("call", "ask_question", QUESTION),
-                        ("call", "ask_question", {**QUESTION, "question": "Again?"}),
-                        ("text", "Which language?")],
-                       ])
+def test_questions_before_a_plan_come_together_once_a_turn(tmp_path):
+    op, made = opener([[("call", "ask_questions", SURVEY),
+                        ("call", "ask_questions", SURVEY),
+                        ("call", "ask_questions", {"questions": [{"question": "x",
+                                                                   "options": [{"label": "a"}]}]}),
+                        ("text", "A few questions first.")]])
     view = planner.start("Write a CLI", CLAUDE, root=tmp_path, opener=op)
     assert not made[0].results[0]["isError"]
     bad, why = _error(made[0].results[1])
-    assert bad and "One question per turn" in why
+    assert bad and "One set of questions per turn" in why
     assert view["state"] == "asking"
-    q = view["questions"]
-    assert len(q) == 1 and q[0]["recommended"] == 0 and q[0]["options"][0]["label"] == "Python"
-    assert q[0]["answer"] is None
+    s = view["surveys"]
+    assert len(s) == 1 and [q["sets"] for q in s[0]["questions"]] == [
+        "other", "model", "max_usd", "spread_reviewers"]
+    assert s[0]["questions"][0]["options"][0]["label"] == "Python"
+    assert s[0]["answers"] is None and not s[0]["rejected"]
+    # A survey is answered through its panel, never by a message.
+    with pytest.raises(conversation.AgentError, match="answer each"):
+        planner.answer_survey(view["id"], [{"choice": 0}], root=tmp_path, opener=op)
 
 
-def test_an_answer_continues_the_same_session_and_the_task_is_recorded(tmp_path):
-    op, made = opener([[("call", "ask_question", QUESTION), ("text", "?")],
-                       ])
+def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
+    op, made = opener([[("call", "ask_questions", SURVEY), ("text", "?")]])
     view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
     made[0].turns.append([("call", "propose_task", TASK), ("text", "Here is the plan.")])
-    view = planner.answer(view["id"], 0, "keep it small", root=tmp_path, opener=op)
+    view = planner.answer_survey(view["id"], [{"choice": 0}, {"choice": 0},
+                                              {"other": "about 12 dollars"}, {"choice": 0}],
+                                 root=tmp_path, opener=op)
     assert len(made) == 1                                  # the same session
-    assert made[0].texts[1] == "Answer to question 1: Python (keep it small)"
-    assert view["questions"][0]["answer"] == "Python (keep it small)"
+    assert made[0].texts[1].startswith("The person answered your questions:\n1. Which "
+                                       "language? Python")
+    person = [m for m in view["messages"] if m["who"] == "person"][-1]
+    assert person["text"] == ("Python · GPT-6 Luna on your ChatGPT plan · about 12 dollars · "
+                              "Yes")
     assert view["state"] == "proposed"
+    setup = view["setup"]
+    assert setup["model"] == CHATGPT and setup["max_usd"] == 12.0
+    assert setup["spread_reviewers"] is True and setup["notes"] == ["Which language? Python"]
+    assert planner.modifiers_of(view) == [{"kind": "spread_reviewers",
+                                           "settings": {"models": []}}]
+    assert planner.chips_of(view) == ["Spread reviewers"]
     t = view["task"]
     assert t["version"] == 1 and t["kill_criteria"] == ["the fix needs a schema change"]
     assert t["assumptions"] == [{"n": 1, "text": "the bug is in the session code"},
                                 {"n": 2, "text": "tests exist"}]
-    assert t["questions"] == [{"question": "Which language?", "answer": "Python (keep it small)"}]
+    assert t["questions"][0] == {"question": "Which language?", "answer": {
+        "label": "Python", "value": "Python", "choice": 0}}
     plan = view["plan"]
     assert [(s["n"], s["entry"], s["entry_point"]) for s in plan] == [
         (1, "superpowers", "plan-and-build"), (2, "gitleaks", "scan")]
     assert plan[1]["uses"] == [1] and plan[1]["credit"]["licence"] == "MIT"
     assert all(s["works_here"] for s in plan)   # "yes", or why not on this connection
     assert view["alternatives"][0]["plan"][0]["entry"] == "mini-swe-agent"
+    with pytest.raises(conversation.AgentError, match="no questions"):
+        planner.answer_survey(view["id"], [{"choice": 0}] * 4, root=tmp_path, opener=op)
 
 
-def test_at_most_five_questions(tmp_path):
-    ask = [("call", "ask_question", QUESTION), ("text", "?")]
-    op, made = opener([ask])
+def test_rejecting_the_questions_is_a_system_line_and_haskap_asks_why(tmp_path):
+    op, made = opener([[("call", "ask_questions", SURVEY), ("text", "?")]],
+                      [[("call", "give_verdict", {"verdict": "concerns", "summary":
+                                                  "It assumed a web build."}), ("text", "ok")]])
     view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
-    for _ in range(5):
-        made[0].turns.append(list(ask))
-        view = planner.answer(view["id"], 0, root=tmp_path, opener=op)
-    assert len(view["questions"]) == 5
+    made[0].turns.append([("call", "invite_guest", {"guest": "assumptions",
+                                                    "why": "check what I assumed"}),
+                          ("text", "What was off: the questions or the plan?")])
+    view = groupchat.reject_survey(view["id"], root=tmp_path, opener=op)
+    texts = [(m["who"], m["text"]) for m in view["messages"]]
+    assert texts.index(("system", "User rejected the survey")) < texts.index(
+        ("planner", "What was off: the questions or the plan?"))
+    assert "User rejected the survey" in made[0].texts[1]
+    assert ("system", "Haskap invited Assumption auditor") in texts
+    assert ("system", "Assumption auditor left the conversation") in texts
+    assert view["surveys"][0]["rejected"] and view["state"] == "open"
+    # The guest saw the request and the questions (there is no plan yet).
+    assert "Which model?" in made[1].texts[0] and view["invites"] == []
+
+
+def test_at_most_sixteen_questions(tmp_path):
+    many = {"questions": [{**QUESTION, "question": f"Q{i}?"} for i in range(8)]}
+    op, made = opener([[("call", "ask_questions", many), ("text", "?")]])
+    view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
+    for _ in range(2):
+        made[0].turns.append([("call", "ask_questions", many), ("text", "?")])
+        view = planner.answer_survey(view["id"], [{"choice": 0}] * 8, root=tmp_path, opener=op)
+    assert len(view["surveys"]) == 2
     bad, why = _error(made[0].results[-1])
-    assert bad and "asked 5 questions, the most allowed" in why
-    assert view["state"] == "open" and view["questions"][-1]["answer"] == "Python"
+    assert bad and "at most 16 questions" in why
+    assert view["state"] == "open"
 
 
 def test_a_plan_naming_what_the_catalog_does_not_have_is_refused_and_fixed(tmp_path):
@@ -202,13 +252,26 @@ def test_a_plan_naming_what_the_catalog_does_not_have_is_refused_and_fixed(tmp_p
     assert not made[0].results[1]["isError"] and view["task"]["version"] == 1
 
 
-def test_a_suggested_guest_is_recorded_for_the_person_to_decide(tmp_path):
-    op, made = opener([[("call", "suggest_guest", {"guest": "critic", "why": "risky"}),
-                        ("call", "suggest_guest", {"guest": "nobody", "why": "?"}),
-                        ("text", "ok")]])
+def test_haskap_invites_a_guest_which_speaks_leaves_and_is_replied_to(tmp_path):
+    verdict = {"verdict": "concerns", "summary": "No rollback.", "points": ["add one"]}
+    op, made = opener([[("call", "propose_task", TASK),
+                        ("call", "invite_guest", {"guest": "critic", "why": "risky change"}),
+                        ("call", "invite_guest", {"guest": "nobody", "why": "?"}),
+                        ("text", "Proposed; the Critic will look.")]],
+                      [[("call", "give_verdict", verdict), ("text", "It may fail.")]])
     view = planner.start("x", CLAUDE, root=tmp_path, opener=op)
-    assert view["suggestions"][0]["guest"] == "critic" and view["guests"] == []
-    assert _error(made[0].results[1])[0]
+    assert _error(made[0].results[2])[0]
+    assert view["invites"][0]["guest"] == "critic" and view["guests"] == []
+    made[0].turns.append([("text", "Good point: I add a rollback step.")])
+    view = groupchat.follow_invites(view["id"], view, root=tmp_path, opener=op)
+    said = [(m["who"], m["text"]) for m in view["messages"]]
+    assert said.index(("system", "Haskap invited Critic")) < said.index(
+        ("system", "Critic joined the conversation")) < said.index(
+        ("guest", "It may fail.")) < said.index(("system", "Critic left the conversation"))
+    assert said[-1] == ("planner", "Good point: I add a rollback step.")
+    assert "[Guest verdict] Critic (concerns" in made[0].texts[-1]
+    assert "Reply to the critique" in made[0].texts[-1]
+    assert made[1].texts[0].endswith("risky change") and view["guests"] == []
 
 
 def test_a_new_session_gets_the_conversation_as_a_transcript(tmp_path):
@@ -241,7 +304,7 @@ def test_a_plan_limit_is_a_stop_and_its_retry_answers_after_the_reset(tmp_path, 
     reset = 1_900_000_000.0
     limit = {"kind": "allowance_exhausted", "detail": "usage limit", "reset_at": reset}
     op, made = opener([[("result", {"status": "failed", "failure": limit, "requests": 2})]],
-                      [[("call", "ask_question", QUESTION), ("text", "One question.")]])
+                      [[("call", "ask_questions", SURVEY), ("text", "Some questions.")]])
     with pytest.raises(conversation.TurnStopped, match="has reached its usage limit"):
         planner.start("Fix my login bug", CHATGPT, root=tmp_path, opener=op)
     cid = planner.listing(root=tmp_path)[0]["id"]
@@ -264,7 +327,7 @@ def test_a_plan_limit_is_a_stop_and_its_retry_answers_after_the_reset(tmp_path, 
     monkeypatch.setattr(hosting, "limit_now", lambda ref: None)
     v = planner.retry(cid, root=tmp_path, opener=op)
     assert len(made) == 2 and made[1].texts == [made[0].texts[0]]
-    assert v["stop"] is None and v["questions"][0]["question"] == "Which language?"
+    assert v["stop"] is None and v["surveys"][0]["questions"][0]["question"] == "Which language?"
     assert [m["who"] for m in v["messages"] if m["who"] != "haskap"] == ["person", "planner"]
     with pytest.raises(conversation.AgentError, match="no stopped turn"):
         planner.retry(cid, root=tmp_path, opener=op)
@@ -395,7 +458,9 @@ def test_a_guest_runs_on_another_model_family_when_one_is_connected(tmp_path):
     view = groupchat.post(cid, "/invite Critic", root=tmp_path, available=[CLAUDE, CHATGPT])
     g = view["guests"][0]
     assert g["id"] == "critic" and g["connection"] == CHATGPT and g["cross_family"]
-    assert "another model family" in view["messages"][-1]["text"]
+    joined = view["messages"][-1]
+    assert (joined["who"], joined["text"]) == ("system", "Critic joined the conversation")
+    assert joined["connection"] == CHATGPT and joined["cross_family"]
 
 
 def test_with_one_family_only_the_guest_says_it_is_not_independent(tmp_path):
@@ -429,11 +494,13 @@ def test_a_mention_is_a_cold_start_and_only_the_card_reaches_the_planner(tmp_pat
         "concerns", "No rollback.", ["add a rollback"])
     assert card["cross_family"] and card["task_version"] == 1
     assert view["task"]["version"] == 1                     # the guest changed nothing
-    made[0].turns.append([("text", "Noted.")])
-    planner.say(cid, "What do you think?", root=tmp_path, opener=op)
+    # It left after its verdict, and Haskap replied to it: only the card reached Haskap.
+    assert view["guests"] == []
+    assert view["messages"][-2] == {**view["messages"][-2], "who": "system",
+                                    "text": "Critic left the conversation"}
     text = made[0].texts[-1]
     assert "[Guest verdict] Critic (concerns, on task version 1): No rollback." in text
-    assert "LONG GUEST REPLY" not in text
+    assert "Reply to the critique" in text and "LONG GUEST REPLY" not in text
 
 
 def test_a_placeholder_guest_is_marked(tmp_path):
@@ -443,23 +510,35 @@ def test_a_placeholder_guest_is_marked(tmp_path):
     roster = {r["id"]: r for r in groupchat.roster(cid, root=tmp_path)}
     assert roster["explainer"]["placeholder"] and roster["explainer"]["invited"]
     assert not roster["critic"]["placeholder"] and roster["critic"]["source"]["entry"] == "premortem"
+    joined = next(m for m in planner.get(cid, root=tmp_path)["messages"]
+                  if m["text"] == "Explainer joined the conversation")
+    assert joined["placeholder"]
     view = groupchat.mention(cid, "@Explainer explain step 2", root=tmp_path, opener=op)
     assert "Placeholder skill written by Haskap" in made[1].kw["instructions"]
-    assert view["cards"][0]["placeholder"] and "placeholder" in view["messages"][-4]["text"]
+    assert view["cards"][0]["placeholder"]
 
 
-def test_mentions_need_an_invited_guest_and_a_task(tmp_path):
+def test_a_mention_brings_a_guest_in_once_there_is_a_task(tmp_path):
     op, _ = opener([[("text", "hi")]])
     cid = planner.start("x", CLAUDE, root=tmp_path, opener=op)["id"]
-    with pytest.raises(conversation.AgentError, match="/invite Critic"):
+    with pytest.raises(conversation.AgentError, match="none yet"):
         groupchat.post(cid, "@Critic hello", root=tmp_path, opener=op)
     groupchat.invite(cid, "critic", available=[CLAUDE], root=tmp_path)
-    with pytest.raises(conversation.AgentError, match="no(ne| task)"):
+    with pytest.raises(conversation.AgentError, match="none yet"):
         groupchat.mention(cid, "@Critic hello", root=tmp_path, opener=op)
     view = groupchat.post(cid, "/dismiss critic", root=tmp_path)
-    assert view["guests"] == [] and view["messages"][-1]["text"] == "The Critic left."
+    assert view["guests"] == []
+    assert (view["messages"][-1]["who"], view["messages"][-1]["text"]) == (
+        "system", "Critic left the conversation")
     with pytest.raises(conversation.AgentError):
         groupchat.dismiss(cid, "critic", root=tmp_path)
+    # With a task, @Critic invites it: it joins, speaks, leaves.
+    cid2, op2, made = _proposed(tmp_path / "two", [[("call", "give_verdict", {
+        "verdict": "agree", "summary": "Fine."}), ("text", "ok")]])
+    view = groupchat.post(cid2, "@Critic ok?", root=tmp_path / "two", opener=op2)
+    said = [m["text"] for m in view["messages"] if m["who"] == "system"]
+    assert said == ["Critic joined the conversation", "Critic left the conversation"]
+    assert view["cards"][0]["verdict"] == "agree" and view["guests"] == []
 
 
 def test_a_guest_that_gives_no_verdict_or_fails_is_said(tmp_path):

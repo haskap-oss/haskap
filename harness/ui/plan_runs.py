@@ -236,16 +236,84 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     except Exception:  # noqa: BLE001 - the host applies the mode itself; this is only words
         approval = ""
     mine = v.get("connection") or ""
+    default_model = mine if mine in working else (working[0] if working else "")
+    chosen = _chosen(v, working, default_model, compute, works_on, connections,
+                     seconds if twos and needs_model else [])
     return 200, {"conversation": cid, "task_version": version, "title": task.get("title") or "",
+                 "setup": chosen, "setup_line": _setup_line(chosen, connections, compute,
+                                                            works_on, needs_model),
+                 "chips": planner.chips_of(v), "modifiers": planner.modifiers_of(v),
                  "goal": task.get("goal") or "", "steps": steps, "needs_model": needs_model,
                  "connections": connections, "second_connection": bool(twos and needs_model),
                  "second_connections": seconds,
                  "second_steps": [m2.name for m2, _o in twos], "compute": compute,
-                 "model": mine if mine in working else (working[0] if working else ""),
+                 "model": default_model,
                  "works_on": works_on, "workflows": workflows, "project": project,
                  "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
                  "approval": approval, "blockers": blockers, "runs": v.get("runs") or [],
                  "memory": memory_of_plan(v)}
+
+
+# Returns: How a run of conversation view ``v``'s plan is set up, from Haskap's questions'
+#   answers (harness.haskap_agents.planner.setup_of), each answer used only when the plan can
+#   use it, else what the start form offers first: {"model", "compute", "works_on", "max_usd",
+#   "memory", "from_answers" (the settings the answers chose)}.
+def _chosen(v: dict, working: list[str], default_model: str, compute: list[dict],
+            works_on: list[dict], connections: list[dict], seconds: list[str] = ()) -> dict:
+    from harness.haskap_agents import planner
+
+    s = planner.setup_of(v)
+    used = []
+    model = default_model
+    if s.get("model") in working:
+        model, used = s["model"], [*used, "model"]
+    places = [c for c in compute if c["startable"]]
+    where = places[0]["id"] if places else "local"
+    want = s.get("machine")
+    if want:
+        hit = next((c for c in places if c["id"] == want or c["name"] == want
+                    or (want == "local" and c["kind"] == "this_pc")), None)
+        if hit is not None:
+            where, used = hit["id"], [*used, "machine"]
+    ok = [o for o in works_on if o["available"]]
+    works = next((o["id"] for o in ok if o["id"] == "project"), ok[0]["id"] if ok else "")
+    w = {"empty": "nothing"}.get(s.get("works_on") or "", s.get("works_on") or "")
+    if any(o["id"] == w for o in ok):
+        works, used = w, [*used, "works_on"]
+    usd = host_runs.DEFAULT_USD
+    if isinstance(s.get("max_usd"), int | float):
+        usd, used = min(float(s["max_usd"]), host_runs.MAX_USD), [*used, "max_usd"]
+    memory = s.get("memory") is not False
+    if "memory" in s:
+        used.append("memory")
+    second = ""
+    route = next((c["route"] for c in connections if c["ref"] == model), "")
+    if s.get("second_model") in seconds and next(
+            (c["route"] for c in connections if c["ref"] == s["second_model"]), "") != route:
+        second, used = s["second_model"], [*used, "second_model"]
+    return {"model": model, "second_model": second, "compute": where, "works_on": works,
+            "max_usd": usd, "memory": memory, "from_answers": used}
+
+
+# Returns: The one line the plan shows of how its run is set up (``chosen``), with "from your
+#   answers" when Haskap's questions chose any of it.
+def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
+                works_on: list[dict], needs_model: bool) -> str:
+    c = next((x for x in connections if x["ref"] == chosen["model"]), None)
+    parts = [(f"{c['model']} on {c['route_name']}" if c else chosen["model"])
+             if needs_model else "No model"]
+    two = next((x for x in connections if x["ref"] == chosen.get("second_model")), None)
+    if two is not None:
+        parts[0] += f" and {two['model']} on {two['route_name']}"
+    where = next((x for x in compute if x["id"] == chosen["compute"]), None)
+    parts.append(where["name"] if where else "This PC")
+    works = next((o for o in works_on if o["id"] == chosen["works_on"]), None)
+    if works is not None:
+        parts.append({"project": "works on a copy of your project",
+                      "documents": "works on documents you attach",
+                      "nothing": "works only on the task"}.get(works["id"], works["name"]))
+    parts.append(f"up to ${chosen['max_usd']:.2f}")
+    return " · ".join(parts) + (" · from your answers" if chosen["from_answers"] else "")
 
 
 # Returns: What the start form says of project memory for planner conversation view ``v``:
@@ -326,6 +394,12 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
                               "start again.", "kind": "stale"}
     if form["blockers"]:
         return 409, {"error": form["blockers"][0]}
+    # What Haskap's questions set up (form["setup"]) unless the request says otherwise.
+    setup = form["setup"]
+    body = {"model": setup["model"], "second_model": setup["second_model"],
+            "compute": setup["compute"], "works_on": setup["works_on"],
+            "max_usd": setup["max_usd"], "memory": setup["memory"],
+            **{k: x for k, x in body.items() if x not in (None, "")}}
     model, pick = host_runs.NO_MODEL, None
     if form["needs_model"]:
         model = str(body.get("model") or "")
@@ -412,8 +486,10 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
     except OSError as exc:
         return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
     goal = (form["title"] or form["goal"]).splitlines()[0][:200]
+    # The modifiers Haskap attached from the answers (harness.host.modifiers), with the run only.
+    record["modifiers"] = form["modifiers"]
     code, out = host_runs.launch(state, run_id, record, model=model, usd=usd, goal=goal,
-                                 repo=repo, second=second,
+                                 repo=repo, second=second, modifiers=form["modifiers"],
                                  machine=compute if where["kind"] == "machine" else "")
     if code == 202:
         planner.record_run(cid, {"run_id": run_id, "at": time.time(),

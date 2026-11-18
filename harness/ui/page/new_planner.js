@@ -1,11 +1,14 @@
 // harness/ui/page/new_planner.js
 // Purpose: Conversations with Haskap and their group chat (harness.haskap_agents), the
 //   conversation box's plan flow: #planner lists the conversations and starts one; #planner/<id>
-//   is one conversation: its messages, Haskap's multiple-choice question (recommended option
-//   first), the Proposed plan card (page/plan.js hostPlanCard: the plan's catalog entries with
-//   their credit, the workflow that runs it, Start run on the LangGraph host, Adjust plan, the
-//   runs started), guests
-//   (invite, dismiss, @mention) and their verdict cards, a chat box that takes voice (with Stop
+//   is one conversation: its messages, with system lines for who joins and leaves, Haskap's
+//   invitations and a rejected survey; Haskap's questions before a plan in a panel above the
+//   chat box (npSurvey: numbered answers and a typed Other on every question, ‹ n of N ›, ×
+//   to reject, no skipping; Send and voice off while it is open; the answers posted as your
+//   message), the Proposed plan card (page/plan.js hostPlanCard: one document of the goal, the
+//   steps, the workflow and its graph, one line of how it runs from your answers, the modifiers
+//   for this run and Start run), guests brought in by @mention or Haskap and their replies (no
+//   panel of guests: they leave after their verdict), a chat box that takes voice (with Stop
 //   while a turn runs), a turn that did not finish said plainly with its retry (a plan's usage
 //   limit and when it resets, the conversation's model requests or spending limit, your Stop), a
 //   guest that could not answer with its own retry (at a plan's limit: when it resets, in your
@@ -35,6 +38,20 @@ const NEWPLAN_CSS = `
 .np-agent{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
 .np-agent h3{margin:0;font-size:15px}.np-agent dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
 .np-agent dt{color:var(--dim)}.np-agent dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+.np-notice{text-align:center;color:var(--dim);font-size:12.5px;display:flex;align-items:center;gap:10px}
+.np-notice::before,.np-notice::after{content:'';flex:1;border-top:1px solid var(--line-soft)}
+.np-survey{border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:10px 12px;margin-bottom:8px;display:grid;gap:8px}
+.np-survey-head{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
+.np-survey-head b{font-weight:600;font-size:14.5px}
+.np-survey-nav{display:flex;align-items:center;gap:4px;flex:none;color:var(--dim);font-size:13px;white-space:nowrap}
+.np-survey-nav button{min-width:28px;padding:2px 6px}
+.np-survey-body{display:grid;gap:4px}
+.np-survey-opt{display:flex;justify-content:flex-start;width:100%;gap:10px;align-items:baseline;text-align:left;padding:6px 8px;border-radius:var(--r-ctl);border:1px solid transparent;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.np-survey-opt:hover,.np-survey-opt[aria-pressed=true]{background:var(--accent-soft);border-color:var(--line)}
+.np-survey-opt small{display:block;color:var(--dim)}
+.np-survey-num{flex:none;min-width:1.4em;color:var(--dim);font-variant-numeric:tabular-nums}
+.np-survey-other{display:flex;gap:10px;align-items:center;padding:4px 8px}.np-survey-other input{flex:1;min-width:0}
+.np-survey-keys{color:var(--dim);font-size:12px}
 @media (max-width:640px){.np-agent dl{grid-template-columns:1fr}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
@@ -158,9 +175,13 @@ async function renderNewPlanner(id){
 
 // One message of the conversation: who said it, and its text (Markdown drawn safely by md()).
 function npMessage(m){
+  // A system line: who joined or left, whom Haskap invited, a rejected survey.
+  if (m.who === 'system') { const n = el('div', 'np-notice'); n.setAttribute('role', 'status'); n.dataset.part = 'np-notice';
+    n.append(el('span', null, m.text || '')); return n; }
   const d = el('div', 'np-msg'); d.dataset.who = m.who;
-  const who = {person: 'You', planner: 'Haskap', guest: m.name || 'Guest', card: (m.name || 'Guest') + '’s verdict', haskap: 'Haskap'}[m.who] || m.who;
-  d.append(el('div', 'np-who', who + (m.spoken ? ' · spoken' : '')), md(m.text || ''));
+  // A guest speaks by its name, as anyone in the conversation does: no tag, no verdict badge.
+  const who = {person: 'You', planner: 'Haskap', guest: m.name || '', card: m.name || '', haskap: 'Haskap'}[m.who] || m.who;
+  d.append(el('div', 'np-who', who + (m.spoken ? ' · spoken' : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
   if ((m.files || []).length) { const f = el('div', 'dim', 'Attached: ' + m.files.join(', ')); f.dataset.part = 'np-files'; d.append(f); }
   return d;
 }
@@ -321,6 +342,107 @@ function npStop(cid, v, refresh){
   return m;
 }
 
+// Haskap's open questions before a plan (v.surveys' last, neither answered nor rejected), by
+// conversation: {n (the survey), i (the question shown), answers}.
+const npSurveys = new Map();
+
+// Returns: Whether conversation cid's questions are open now (the chat box's Send and voice are off).
+function npSurveyOpen(cid){
+  const v = agentViews.get(cid) || {}, s = (v.surveys || []).slice(-1)[0];
+  return !!(s && s.answers == null && !s.rejected && !v.speaking);
+}
+
+// The panel of Haskap's questions above the chat box (#composer .inner), drawn for view v, or
+// removed when none is open: one question at a time with "‹ n of N ›" and × (reject them); its
+// numbered answers and, on every question, a typed Other (1 to N+1 choose, ← → move); no skip.
+// Each answer moves on; the last posts them all (POST /api/agents/c/<id>/survey), which Haskap
+// reads as your message. × posts the rejection (POST .../survey-reject): a system line, then Haskap
+// asks what was wrong. While it is open, Send and voice are off.
+function npSurvey(cid, v, refresh){
+  const inner = document.querySelector('#composer .inner');
+  const old = document.getElementById('np-survey');
+  const s = (v.surveys || []).slice(-1)[0];
+  const voice = document.querySelector('[data-part=composer-voice]');
+  // Send and voice are off while it is open: the shared composer (page/composer.js) is busy, so
+  // its round button is not voice, and index.html updateComposer (npSurveyOpen) greys out Send.
+  const setOff = on => {
+    if (voice) for (const b of voice.querySelectorAll('button')) b.disabled = on;
+    const box = document.getElementById('box'), h = box && box.haskapComposer;
+    if (typeof updateComposer === 'function') updateComposer();
+    if (h) { if (on) h.endVoice && h.endVoice(); h.setBusy(on); }
+  };
+  if (!inner || !s || s.answers != null || s.rejected || v.speaking) {
+    if (old) { old.remove(); setOff(false); }
+    return;
+  }
+  let st = npSurveys.get(cid);
+  if (!st || st.n !== s.n) { st = {n: s.n, i: 0, answers: []}; npSurveys.set(cid, st); }
+  const panel = old || el('div', 'np-survey');
+  panel.id = 'np-survey'; panel.dataset.part = 'np-survey'; panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Questions from Haskap');
+  if (!old) inner.prepend(panel);
+  const qs = s.questions || [];
+  const send = async (path, body) => {
+    for (const b of panel.querySelectorAll('button,input')) b.disabled = true;
+    const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/' + path, body).catch(e => reachError(e));
+    if (!r || !r.accepted) { for (const b of panel.querySelectorAll('button,input')) b.disabled = false;
+      panel.append(el('p', 'np-problem', (r && r.error) || 'Not sent.')); return; }
+    npSurveys.delete(cid); panel.remove(); setOff(false); setTimeout(refresh, 200);
+  };
+  const pick = a => {
+    st.answers[st.i] = a;
+    const next = qs.findIndex((_q, k) => st.answers[k] == null);
+    if (next === -1) { send('survey', {answers: st.answers}); return; }
+    st.i = next > st.i || st.i >= qs.length - 1 ? next : st.i + 1; draw('next');
+  };
+  const draw = dir => {
+    const q = qs[st.i]; panel.textContent = '';
+    const head = el('div', 'np-survey-head'); head.append(el('b', null, q.question));
+    const nav = el('span', 'np-survey-nav');
+    const prev = el('button', 'ghost small', '‹'); prev.type = 'button'; prev.disabled = st.i === 0;
+    prev.setAttribute('aria-label', 'Previous question'); prev.onclick = () => { st.i--; draw('prev'); };
+    const nx = el('button', 'ghost small', '›'); nx.type = 'button'; nx.disabled = st.i === qs.length - 1;
+    nx.setAttribute('aria-label', 'Next question'); nx.onclick = () => { st.i++; draw('next'); };
+    const x = el('button', 'ghost small', '×'); x.type = 'button'; x.dataset.part = 'np-survey-reject';
+    x.setAttribute('aria-label', 'Reject these questions'); x.title = 'Reject these questions';
+    x.onclick = () => send('survey-reject', {});
+    const count = el('span', null, (st.i + 1) + ' of ' + qs.length); count.dataset.part = 'np-survey-count';
+    nav.append(prev, count, nx, x); head.append(nav); panel.append(head);
+    const body = el('div', 'np-survey-body'); if (dir) body.dataset.dir = dir;
+    const given = st.answers[st.i];
+    (q.options || []).forEach((o, k) => {
+      const b = el('button', 'np-survey-opt'); b.type = 'button'; b.dataset.n = String(k + 1);
+      b.setAttribute('aria-pressed', String(!!given && given.choice === k));
+      const words = el('span'); words.append(el('span', null, o.label)); if (o.detail) words.append(el('small', null, o.detail));
+      b.append(el('span', 'np-survey-num', String(k + 1)), words); b.onclick = () => pick({choice: k}); body.append(b);
+    });
+    // Every question ends with Other: your own answer, typed.
+    const other = el('div', 'np-survey-other'); other.dataset.n = String((q.options || []).length + 1);
+    const f = el('input'); f.type = 'text'; f.placeholder = 'Other: type your own answer'; f.setAttribute('aria-label', 'Other: your own answer');
+    f.dataset.part = 'np-survey-other';
+    if (given && given.other) f.value = given.other;
+    f.onkeydown = e => { if (e.key === 'Enter' && f.value.trim()) { e.preventDefault(); pick({other: f.value.trim()}); } };
+    other.append(el('span', 'np-survey-num', String((q.options || []).length + 1)), f); body.append(other);
+    panel.append(body, el('div', 'np-survey-keys', '1–' + ((q.options || []).length + 1) + ' to choose · ← → to move'));
+  };
+  // Keys work wherever focus is, but in a text box (the Other answer, the chat box).
+  panel.keys = e => {
+    if (!document.contains(panel) || ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    const q = qs[st.i], n = parseInt(e.key, 10);
+    if (n >= 1 && n <= (q.options || []).length) { pick({choice: n - 1}); e.preventDefault(); }
+    else if (n === (q.options || []).length + 1) { const f = panel.querySelector('[data-part=np-survey-other]'); if (f) f.focus(); e.preventDefault(); }
+    else if (e.key === 'ArrowRight' && st.i < qs.length - 1) { st.i++; draw('next'); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft' && st.i > 0) { st.i--; draw('prev'); e.preventDefault(); }
+  };
+  panel.tabIndex = -1;
+  npSurveyKeys = panel.keys;
+  draw();
+  setOff(true);
+}
+// The open panel's keys (npSurvey), on the whole page.
+let npSurveyKeys = null;
+document.addEventListener('keydown', e => { if (npSurveyKeys) npSurveyKeys(e); });
+
 // #planner/<id>: one conversation, drawn from GET /api/agents/c/<id>, read again while a turn runs.
 async function renderAgentConversation(cid){
   const mine = renderSeq;
@@ -363,11 +485,8 @@ async function renderAgentConversation(cid){
   const draw = v => {
     body.textContent = '';
     if (v.error && !v.messages) { body.append(el('div', 'problem', v.error)); return; }
-    const h = v.host || {};
-    body.append(el('p', 'dim', 'Runs on ' + (h.runtime || '') + ' (' + (v.connection || '') + ')'
-      + (h.entry && h.entry.repo ? ', ' + h.entry.repo + ' ' + (h.entry.version || '') : '') + '.'
-      + (v.spending ? ' Billed to the connection’s key: ' + money(v.spending.usd) + ' of its ' + money(v.spending.limit) + ' spending limit used.' : '')));
-    if (v.project && v.project.name) { const pr = el('p', 'dim', 'On your project ' + v.project.name + '.'); pr.dataset.part = 'np-project'; pr.title = v.project.path || ''; body.append(pr); }
+    // (No lines about which client it runs on or which project: the sidebar says the project.)
+    if (v.spending) body.append(el('p', 'dim', 'Billed to the connection’s key: ' + money(v.spending.usd) + ' of its ' + money(v.spending.limit) + ' spending limit used.'));
     // What it started from: a workflow of yours, or a conversation with the earlier planner.
     if (v.starting_workflow) { const w = el('p', 'dim', 'Starts from your workflow ' + (v.starting_workflow.name || v.starting_workflow.id) + '.'); w.dataset.part = 'np-starting-workflow'; body.append(w); }
     if (v.continues && v.continues.session) { const p = el('p', 'dim'); p.dataset.part = 'np-continues';
@@ -375,7 +494,20 @@ async function renderAgentConversation(cid){
       a.onclick = e => { e.preventDefault(); open('session', v.continues.session); };
       p.append('Continues ', a, ', which Haskap read.'); body.append(p); }
     const msgs = el('div', 'np-msgs'); msgs.dataset.part = 'np-messages';
-    for (const m of v.messages || []) msgs.append(npMessage(m));
+    const all = v.messages || [];
+    all.forEach((m, i) => {
+      if (m.who === 'card') {
+        // A guest's verdict reaches Haskap; in the chat its reply says it. Only a guest that could
+        // not answer (or gave no reply) is shown here, with its retry.
+        const c = (v.cards || []).find(x => x.id === (m.card || {}).id) || m.card || {};
+        const replied = i > 0 && all[i - 1].who === 'guest' && all[i - 1].guest === m.guest;
+        if (replied && !c.failed) return;
+        const d = npMessage(m); d.dataset.part = c.failed ? 'np-guest-failed' : 'np-guest-said';
+        if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
+        msgs.append(d); return;
+      }
+      msgs.append(npMessage(m));
+    });
     body.append(msgs);
     if (v.speaking) body.append(el('p', 'dim', 'Working…'));
     // A turn that did not finish (a plan's limit, the request allowance, your Stop, a failure):
@@ -384,20 +516,17 @@ async function renderAgentConversation(cid){
     else if (v.error && !v.speaking) body.append(el('p', 'np-problem', 'The last turn failed: ' + v.error));
     const q = (v.questions || []).slice(-1)[0];
     if (q && q.answer == null && !v.speaking) body.append(npQuestion(cid, q, refresh));
+    // Haskap's questions before a plan: a panel above the chat box (npSurvey).
+    npSurvey(cid, v, refresh);
     // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
     // it, to start on the host.
     if (v.task && typeof hostPlanCard === 'function') {
       body.append(hostPlanCard(v, {
-        adjust: () => { npAdjusting.add(cid); if (typeof updateComposer === 'function') updateComposer();
-          b.input.placeholder = 'What should change in the plan?'; b.input.focus(); },
         say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
           if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }}));
     } else if (v.task) body.append(npTask(v));
     if (v.agent && v.agent.fields) body.append(npAgent(cid, v, refresh));
-    // Project memory in this conversation (page/memory.js).
-    const sw = typeof memoryConversationSwitch === 'function' ? memoryConversationSwitch(cid, v.memory_state) : null;
-    if (sw) body.append(sw);
-    body.append(npGuests(cid, v, conns, refresh));
+    // (Project memory and guests are asked in Haskap's questions and by @mention, not here.)
     send.disabled = !!v.speaking;
     stop.hidden = !v.speaking; stop.disabled = false; stop.textContent = 'Stop';
   };

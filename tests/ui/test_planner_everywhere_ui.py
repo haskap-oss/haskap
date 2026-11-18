@@ -1,10 +1,11 @@
 # tests/ui/test_planner_everywhere_ui.py
 # Purpose: Checks in a real Chrome what Haskap's conversation now offers: it is listed
-#   in the sidebar with the run of its plan; its Proposed plan offers where it runs (this
+#   in the sidebar with the run of its plan; Haskap's questions ask where it runs (this
 #   computer, or a machine every step can run on) and a second connection for a step whose
-#   entry takes two, and Start passes both to `harness host run`; a guest that could not answer
-#   at its plan's limit says when the limit resets and asks again on Retry once it has; and the
-#   run page's Resume offers where the steps still to run go.
+#   entry takes two, its plan says them, and Start passes both to `harness host run`; a guest
+#   brought in by @mention that could not answer at its plan's limit says when the limit resets
+#   and asks again on Retry once it has; and the run page's Resume offers where the steps still
+#   to run go.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The planner's client is the stand-in of tests/support/planner_standin.py; `harness host` is
 #   never started (host_spawn records each argv); nothing reaches a provider.
@@ -72,7 +73,17 @@ def test_a_plan_runs_on_a_saved_machine_with_a_second_connection_and_is_listed(w
                                                                               monkeypatch):
     from tests.support.browser import Page
 
-    _state, started, _standin = _plan_world(world, monkeypatch, tmp_path)
+    _state, started, standin = _plan_world(world, monkeypatch, tmp_path)
+    # Haskap asks first where it runs and the second connection; then it proposes the plan.
+    standin.queue.insert(0, [("call", "ask_questions", {"questions": [
+        {"question": "Where should it run?", "sets": "machine", "options": [
+            {"label": "Lab box", "value": "m1"}, {"label": "This PC", "value": "local"}]},
+        {"question": "A second reviewer's connection?", "sets": "second_model", "options": [
+            {"label": "GPT-6 Luna on your ChatGPT plan", "value": CHATGPT},
+            {"label": "None", "value": "none"}]},
+        {"question": "What should it work on?", "sets": "works_on", "options": [
+            {"label": "A copy of your project", "value": "project"},
+            {"label": "Nothing", "value": "empty"}]}]}), ("text", "Questions first.")])
     from tests.support.standin import FULL, TOKEN
 
     world["state"].github_connect(TOKEN)
@@ -85,18 +96,19 @@ def test_a_plan_runs_on_a_saved_machine_with_a_second_connection_and_is_listed(w
             i.value = 'Review my change'; i.dispatchEvent(new Event('input', {bubbles: true}));
             await until(() => !document.getElementById('send').disabled, 30000);
             document.getElementById('send').click();
+            await until(() => document.getElementById('np-survey'), 60000);
+            for (let k = 0; k < 3; k++) {
+              (await until(() => document.querySelector('#np-survey .np-survey-opt[data-n="1"]'), 15000)).click();
+              await new Promise(r => setTimeout(r, 150)); }
             await until(() => location.hash.startsWith('#planner/planner-')
               && document.querySelector('#plan-card[data-flow=host] #plan-start'), 60000); return 1""", timeout=120)
-        card = page.js("""const c = document.getElementById('plan-card');
-            return {where: [...c.querySelectorAll('[data-part=plan-compute] input')].map(i => [i.value, i.disabled]),
-                    second: [...document.getElementById('plan-model-2').options].map(o => [o.value, o.disabled]),
-                    text: c.innerText}""")
+        card = page.js("""await until(() => document.querySelector('#plan-card [data-part=plan-setup]'), 30000);
+            const c = document.getElementById('plan-card');
+            return {setup: c.querySelector('[data-part=plan-setup]').innerText,
+                    forms: c.querySelectorAll('select, input[type=radio], fieldset').length, text: c.innerText}""")
         page.js("await until(() => { const c = document.getElementById('plan-card');"
                 " return c && c.innerText.includes('Start run') && !document.getElementById('plan-start').disabled; }, 30000);"
-                " document.querySelector('[data-part=plan-compute] input[value=m1]').click();"
-                " document.querySelector('[data-part=plan-works] input[value=project]').click();"
-                f" const s = document.getElementById('plan-model-2'); s.value = {json.dumps(CHATGPT)};"
-                " s.dispatchEvent(new Event('change')); document.getElementById('plan-start').click();"
+                " document.getElementById('plan-start').click();"
                 " await until(() => location.hash.startsWith('#entryrun/host-'), 30000)"
                 ".catch(e => { throw new Error('not started: ' + (document.querySelector('[data-part=plan-start-said]') || {}).textContent"
                 " + ' | ' + document.getElementById('plan-blocked').textContent); }); return 1")
@@ -108,10 +120,9 @@ def test_a_plan_runs_on_a_saved_machine_with_a_second_connection_and_is_listed(w
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert card["where"] == [["local", False], ["m1", False]], card
-    assert ["", False] in card["second"] and [CHATGPT, False] in card["second"], card
-    assert [CLAUDE, True] in card["second"], "never the first connection's route"
-    assert "Where it runs" in card["text"] and "A second connection" in card["text"]
+    assert card["setup"] == ("claude-haiku-5-5 on Claude and gpt-6-luna on ChatGPT · Lab box · "
+                             "works on a copy of your project · up to $5.00 · from your answers"), card
+    assert card["forms"] == 0 and "Where it runs" not in card["text"]
     [argv] = started
     assert argv[argv.index("--machine") + 1] == "m1"
     assert argv[argv.index("--second-model") + 1] == CHATGPT
@@ -139,9 +150,7 @@ def test_a_guest_at_its_limit_says_when_and_retries(world, tmp_path, monkeypatch
             i.value = 'Review my change'; i.dispatchEvent(new Event('input', {bubbles: true}));
             await until(() => !document.getElementById('send').disabled, 30000);
             document.getElementById('send').click();
-            await until(() => document.querySelector('#plan-card #plan-start'), 60000);
-            (await until(() => document.querySelector('[data-guest=critic] [data-part=np-invite]'), 15000)).click();
-            await until(() => document.querySelector('[data-guest=critic] [data-part=np-dismiss]'), 15000); return 1""",
+            await until(() => document.querySelector('#plan-card #plan-start'), 60000); return 1""",
                 timeout=120)
         # The guest's plan is at its limit: its card says when it resets; nothing is sent.
         limited = {"route": "chatgpt", "route_name": "ChatGPT plan",
@@ -151,21 +160,26 @@ def test_a_guest_at_its_limit_says_when_and_retries(world, tmp_path, monkeypatch
         page.js("""const i = document.getElementById('input'); await until(() => !document.getElementById('send').disabled, 15000);
             i.value = '@Critic what could go wrong?'; i.dispatchEvent(new Event('input')); document.getElementById('send').click();
             await until(() => document.querySelector('[data-part=np-guest-retry]'), 30000); return 1""")
-        card = page.js("return document.querySelector('[data-part=np-verdict]').innerText")
+        card = page.js("return document.querySelector('[data-part=np-guest-failed]').innerText")
         sent_while_limited = len(standin.opened) - before
         # It has reset: Retry asks it again.
         monkeypatch.setattr(hosting, "limit_now", lambda ref: None)
         standin.queue.append([("call", "give_verdict", {"verdict": "concerns", "summary": "Thin tests."}),
                               ("text", "Done.")])
         page.js("""document.querySelector('[data-part=np-guest-retry-button]').click();
-            await until(() => document.querySelector('[data-part=np-verdict][data-verdict=concerns]'), 30000); return 1""")
-        after = page.js("return [...document.querySelectorAll('[data-part=np-verdict]')].map(c => c.innerText)")
+            await until(() => [...document.querySelectorAll('.np-msg[data-who=guest]')].some(m => /Done/.test(m.innerText)), 30000);
+            await new Promise(r => setTimeout(r, 500)); return 1""")
+        after = page.js("""return {retry: !!document.querySelector('[data-part=np-guest-retry-button]'),
+            notices: [...document.querySelectorAll('[data-part=np-notice]')].map(n => n.innerText)}""")
         assert not page.errors, page.errors
     finally:
         page.close()
     assert "could not answer" in card and "Resets " in card and "Nothing was sent" in card, card
     assert sent_while_limited == 0
-    assert any("Thin tests." in c for c in after) and any("Asked again below." in c for c in after), after
+    # Answered on Retry: it came back for it and left again; no retry is left to press.
+    assert not after["retry"], after
+    assert after["notices"] == ["Critic joined the conversation", "Critic left the conversation",
+                                "Critic joined the conversation", "Critic left the conversation"], after
 
 
 def test_the_run_page_resumes_on_a_saved_machine(world, tmp_path, monkeypatch):  # noqa: F811

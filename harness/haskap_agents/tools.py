@@ -148,6 +148,27 @@ TASK_SCHEMA = _obj({
 
 GUEST_SCHEMA = _obj({"guest": _STR, "why": _STR}, ["guest", "why"])
 
+# What one survey question sets of the run's setup (harness.haskap_agents.planner.SETS): its
+# answer's option value (or the person's own words, under Other) becomes that setting.
+SETS = ("model", "second_model", "machine", "works_on", "memory", "guests",
+        "spread_reviewers", "max_usd", "other")
+SURVEY_SCHEMA = _obj({
+    "questions": {"type": "array", "minItems": 1, "maxItems": 8, "items": _obj({
+        "question": _STR,
+        "sets": {"type": "string", "enum": list(SETS),
+                 "description": ("What its answer sets: model (the connection and model, "
+                                 "value route/model), second_model (a second connection for a "
+                                 "step whose entry takes two, route/model, or none), machine (where it runs: \"local\" or a "
+                                 "machine's id), works_on (project, documents, empty), memory "
+                                 "(\"on\" or \"off\"), guests (guest ids, comma-separated, or "
+                                 "\"none\"), spread_reviewers (\"on\" or \"off\"), max_usd (a "
+                                 "number of US dollars), other (nothing: you read the answer)")},
+        "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": _obj(
+            {"label": _STR, "detail": _STR, "value": _STR}, ["label"]),
+            "description": "The choices, your recommended one first; the person can always "
+                           "type an answer of their own instead (Other)."}},
+        ["question", "options"])}}, ["questions"])
+
 WORKFLOW_SCHEMA = _obj({
     "workflow": {"type": "object", "description": "The workflow in the haskap-host/1 format"},
     "notes": {**_STR, "description": "One or two sentences for the person: why the plan's "
@@ -160,14 +181,18 @@ VERDICT_SCHEMA = _obj({
 
 
 # Returns: Haskap's planner's tools, each action handled by ``conv`` (its ``ask``,
-#   ``propose_task``, ``propose_workflow`` and ``suggest_guest``, each returning (text,
+#   ``propose_task``, ``propose_workflow`` and ``invite_guest``, each returning (text,
 #   is_error)).
 def planner_tools(conv, connection: str | None) -> list[Spec]:
     return catalog_tools(connection) + [
         agents_tool(),
-        Spec("ask_question", "Ask the person one multiple-choice question, your recommended "
-             "option first. One per turn, at most five in the conversation. End your turn "
-             "after asking.", QUESTION_SCHEMA, conv.ask),
+        Spec("ask_questions", "Ask the person your questions before you propose the plan, "
+             "together, as numbered choices (your recommended one first; they can always type "
+             "their own answer). Ask here what the run needs: the model and connection, where "
+             "it runs, what it works on, project memory, which guests check the plan, spread "
+             "reviewers, and the spending limit, each question saying what it sets. One "
+             "survey per turn; end your turn after asking: the answers come as the person's "
+             "next message.", SURVEY_SCHEMA, conv.ask),
         Spec("propose_task", "Propose the task (goal, kill criteria, numbered assumptions) and "
              "its plan of catalog entries, with alternatives. Haskap builds the workflow that "
              "runs its steps in order and shows it with the plan. Call again to revise it.",
@@ -177,8 +202,9 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
              "own workflow for the current plan, in the haskap-host/1 format, using only "
              "entries the plan names. It is checked (shape, bounds, catalog names); fix what "
              "it says and call again.", WORKFLOW_SCHEMA, conv.propose_workflow),
-        Spec("suggest_guest", "Suggest the person invite a guest (such as the Critic) for a "
-             "second opinion. The person decides.", GUEST_SCHEMA, conv.suggest_guest),
+        Spec("invite_guest", "Invite a guest (such as the Critic) to check the plan: it joins "
+             "after this turn, reads the task and plan cold, gives its verdict and leaves; then "
+             "you reply to its critique.", GUEST_SCHEMA, conv.invite_guest),
     ]
 
 

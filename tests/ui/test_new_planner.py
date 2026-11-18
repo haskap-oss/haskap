@@ -1,9 +1,9 @@
 # tests/ui/test_new_planner.py
 # Purpose: Checks the API of conversations with Haskap and their group chat on the real UI
 #   server (harness.ui.agents_routes over harness.haskap_agents), offline: a conversation
-#   started in the background and followed by its job, a multiple-choice answer, a proposed
-#   task and plan with the workflow that runs it (downloaded as haskap-host/1), a guest invited
-#   and @mentioned giving its verdict card, no Designer left to ask, a stopped turn retried and
+#   started in the background and followed by its job, Haskap's questions answered (and
+#   refused when not every one is), a proposed task and plan with the workflow that runs it
+#   (downloaded as haskap-host/1), a guest @mentioned giving its verdict card and leaving, no Designer left to ask, a stopped turn retried and
 #   Stop's rules, and the owner-only, same-site and error rules (400, 404, 409).
 # Used by: pytest (scripts/run_tests.py collects it).
 # The plan's client is stood in by the fake host sessions of tests/haskap_agents (they call
@@ -18,7 +18,7 @@ import time
 import pytest
 
 from harness.haskap_agents import conversation, hosting
-from tests.haskap_agents.test_haskap_agents import CLAUDE, QUESTION, TASK, opener
+from tests.haskap_agents.test_haskap_agents import CLAUDE, SURVEY, TASK, opener
 from tests.ui import test_catalog_and_results as served
 from tests.ui.test_catalog_and_results import call, raw
 
@@ -59,7 +59,7 @@ def scripted(monkeypatch):
 # haskap-host/1), the Critic invited and mentioned with its verdict card, and no Designer: its
 # address and its conversations are gone.
 def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
-    scripted([[("call", "ask_question", QUESTION), ("text", "One question.")],
+    scripted([[("call", "ask_questions", SURVEY), ("text", "A few questions.")],
               [("call", "propose_task", TASK), ("text", "Proposed.")]],
              [[("call", "give_verdict", VERDICT), ("text", "My view.")]])
     status, o = call(ui, "GET", "/api/agents")
@@ -72,24 +72,32 @@ def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
     assert job["state"] == "done", job
     cid = job["id"]
     v = _until(ui, f"/api/agents/c/{cid}", lambda v: not v["speaking"])
-    assert v["spoken"] is True and v["questions"][-1]["question"] == "Which language?"
+    assert v["spoken"] is True
+    assert v["surveys"][-1]["questions"][0]["question"] == "Which language?"
     assert [g["id"] for g in v["roster"] if g["id"] == "critic"]
-    assert call(ui, "POST", f"/api/agents/c/{cid}/answer", {"choice": 0, "note": "small"})[0] == 202
+    # Every question needs its answer: an option, or the person's own words.
+    assert call(ui, "POST", f"/api/agents/c/{cid}/survey",
+                {"answers": [{"choice": 0}]})[0] == 400
+    assert call(ui, "POST", f"/api/agents/c/{cid}/survey",
+                {"answers": [{"choice": 0}, {"choice": 1}, {"other": "small"},
+                             {"choice": 0}]})[0] == 202
     v = _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
     assert v["task"]["title"] == "Fix the login bug" and v["plan"][0]["entry"] == "superpowers"
     assert v["workflow_from"] == "plan" and v["workflow"]["format"] == "haskap-host/1"
     status, headers, body = raw(ui, "GET", f"/api/agents/c/{cid}/workflow")
     assert status == 200 and "attachment" in headers["Content-Disposition"]
     assert json.loads(body) == v["workflow"]
-    status, v = call(ui, "POST", f"/api/agents/c/{cid}/invite", {"guest": "critic"})
-    assert status == 200 and [g["id"] for g in v["guests"]] == ["critic"]
-    assert call(ui, "POST", f"/api/agents/c/{cid}/invite", {"guest": "critic"})[0] == 400
+    assert v["setup"]["model"] == CLAUDE and v["setup"]["spread_reviewers"] is True
+    assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": []})[0] == 400
+    # @Critic brings the Critic in: it joins, gives its verdict, leaves; Haskap replies.
     assert call(ui, "POST", f"/api/agents/c/{cid}/say",
                 {"text": "@Critic is this sound?"})[0] == 202
     v = _until(ui, f"/api/agents/c/{cid}", lambda v: v["cards"] and not v["speaking"])
     [card] = v["cards"]
     assert (card["verdict"], card["summary"]) == ("concerns", VERDICT["summary"])
-    assert v["error"] == ""
+    assert v["guests"] == [] and v["error"] == ""
+    assert [m["text"] for m in v["messages"] if m["who"] == "system"] == [
+        "Critic joined the conversation", "Critic left the conversation"]
     # The Designer is gone: nothing answers its address, and a designer conversation is no one.
     assert call(ui, "POST", "/api/agents/designer", {"planner": cid})[0] == 404
     assert call(ui, "GET", "/api/agents/c/designer-0000000000000000")[0] == 404
@@ -127,8 +135,8 @@ def test_errors_map_to_http_codes():
 # its saved text again (202, followed by reading the conversation), Stop with no turn running is
 # 409, Retry with nothing stopped and Approve the larger budget when not paused are 400.
 def test_a_stopped_turn_is_retried_and_stop_needs_a_running_turn(ui, scripted):
-    scripted([[("fail", "the connection dropped")]], [[("call", "ask_question", QUESTION),
-                                                      ("text", "One question.")]])
+    scripted([[("fail", "the connection dropped")]], [[("call", "ask_questions", SURVEY),
+                                                      ("text", "Some questions.")]])
     _status, r = call(ui, "POST", "/api/agents/planner", {"request": "x", "connection": CLAUDE})
     cid = _until(ui, "/api/agents/job/" + r["job"], lambda j: j["state"] != "running")["id"]
     v = _until(ui, f"/api/agents/c/{cid}", lambda v: not v["speaking"])
@@ -137,6 +145,6 @@ def test_a_stopped_turn_is_retried_and_stop_needs_a_running_turn(ui, scripted):
     assert call(ui, "POST", f"/api/agents/c/{cid}/approve-more", {})[0] == 400
     assert call(ui, "POST", f"/api/agents/c/{cid}/retry", {}) == (202, {"accepted": True})
     v = _until(ui, f"/api/agents/c/{cid}", lambda v: not v["speaking"])
-    assert v["stop"] is None and v["questions"][-1]["question"] == "Which language?"
+    assert v["stop"] is None and v["surveys"][-1]["questions"][0]["question"] == "Which language?"
     assert v["error"] == ""
     assert call(ui, "POST", f"/api/agents/c/{cid}/retry", {})[0] == 400

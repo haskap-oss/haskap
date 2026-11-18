@@ -209,15 +209,53 @@ def test_start_runs_the_plan_on_the_host(ui, world):  # noqa: F811
     assert started["plan"]["conversation"] == cid and started["request_id"] == "start-1"
 
 
-# Refusals start nothing: a plan revised since it was read, a connection a step cannot use, none
-# given, a limit out of bounds, what it works on not offered, documents for a plan that takes
+# Haskap's questions set the run up: the plan says it in one line with the modifiers for this
+# run, and Start sends only the version read (no model, place or limit from the card); the
+# modifiers go to the host with the run, never into its workflow.
+def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
+    survey = {"questions": [
+        {"question": "Which model?", "sets": "model", "options": [
+            {"label": "Claude Haiku 5.5", "value": CLAUDE}, {"label": "GPT", "value": "x/y"}]},
+        {"question": "A limit?", "sets": "max_usd", "options": [{"label": "$3", "value": "3"},
+                                                                {"label": "$9", "value": "9"}]},
+        {"question": "Spread reviewers?", "sets": "spread_reviewers", "options": [
+            {"label": "Yes", "value": "on"}, {"label": "No", "value": "off"}]},
+        {"question": "Remember?", "sets": "memory", "options": [{"label": "Yes", "value": "on"},
+                                                                {"label": "No", "value": "off"}]}]}
+    world["script"]([[("call", "ask_questions", survey), ("text", "Questions.")],
+                     [("call", "propose_task", TASK), ("text", "Proposed.")]])
+    status, r = call(ui, "POST", "/api/agents/planner",
+                     {"request": "Fix my login bug", "connection": CLAUDE, "request_id": "rq-setup"})
+    cid = r["id"]
+    _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("surveys") and not v["speaking"])
+    assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": [
+        {"choice": 0}, {"choice": 0}, {"choice": 0}, {"choice": 0}]})[0] == 202
+    _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
+    form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
+    assert form["setup"]["model"] == CLAUDE and form["setup"]["max_usd"] == 3.0
+    assert set(form["setup"]["from_answers"]) == {"model", "max_usd", "memory"}
+    assert form["setup_line"].endswith("up to $3.00 · from your answers")
+    assert form["setup_line"].startswith("claude-haiku-5-5 on Claude")
+    assert form["chips"] == ["Spread reviewers", "Project memory"]
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
+                       {"task_version": 1, "request_id": "start-setup"})
+    assert status == 202, out
+    argv = world["started"][-1]
+    assert _arg(argv, "--model") == CLAUDE and _arg(argv, "--max-usd") == "3"
+    assert json.loads(_arg(argv, "--modifiers")) == [
+        {"kind": "spread_reviewers", "settings": {"models": []}}]
+    wf = json.loads(Path(argv[argv.index("run") + 1]).read_text())
+    assert "modifiers" not in json.dumps(wf)
+
+
+# Refusals start nothing: a plan revised since it was read, a connection a step cannot use, a
+# limit out of bounds (what is not given is what Haskap's questions set up), what it works on not offered, documents for a plan that takes
 # none.
 def test_refusals_start_nothing(ui, world):  # noqa: F811
     cid = _planned(ui, world, [("call", "propose_task", REVISED), ("text", "Smaller.")])
     good = {"task_version": 1, "model": CLAUDE, "works_on": "project", "max_usd": "2"}
     for change, code, words in [({"task_version": 2}, 409, "changed since you read it"),
                                 ({"model": "chatgpt/gpt-5.6"}, 400, "does not work on ChatGPT"),
-                                ({"model": ""}, 400, "Choose one of your connections"),
                                 ({"max_usd": "5000"}, 400, "at most $1000"),
                                 ({"works_on": "nothing"}, 400, "Choose what it works on"),
                                 ({"works_on": "project", "documents": ["att-1"]}, 400,

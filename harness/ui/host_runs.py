@@ -575,7 +575,8 @@ def new_run_id() -> str:
 # "request_id": the same request again starts nothing new).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
 def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: str, repo: str,
-           second: str = "", machine: str = "", search: bool = True) -> tuple[int, dict]:
+           second: str = "", machine: str = "", search: bool = True,
+           modifiers: list | None = None) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
     argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
                       # The goal is the person's words: bound to its flag (--goal=...), so text
@@ -584,7 +585,9 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
                       *(["--repo", repo] if repo else []),
                       *(["--second-model", second] if second else []),
                       *(["--machine", machine] if machine else []),
-                      *([] if search else ["--no-search"]))
+                      *([] if search else ["--no-search"]),
+                      # How this run goes, attached by Haskap (never in the workflow).
+                      *(["--modifiers", json.dumps(modifiers)] if modifiers else []))
     _write(ui / "started.json", {**record, "at": time.time(), "prepared": True})
     from harness.ui import run_help
 

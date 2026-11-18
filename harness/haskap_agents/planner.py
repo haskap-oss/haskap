@@ -43,6 +43,11 @@ from harness.haskap_agents.conversation import (
 from harness.haskap_agents.conversation import listing as _listing
 from harness.haskap_agents.conversation import load as _load
 
+# The most questions Haskap may ask in one conversation, across its surveys.
+MAX_SURVEY_QUESTIONS = 16
+# The system line a rejected survey leaves in the conversation.
+REJECTED = "User rejected the survey"
+
 
 # Returns: ``v`` as a list of non-empty, stripped strings.
 def _strings(v) -> list[str]:
@@ -267,9 +272,58 @@ class Planner(Conversation):
 
     # ---- the tools' actions (called from the tool server's threads during a turn)
 
-    # ask_question: records one multiple-choice question, the first option recommended.
+    # ask_questions: records Haskap's questions before a plan (a survey): each with its numbered
+    #   options (the recommended one first), what its answer sets of the run's setup
+    #   (tools.SETS), and the person's own answer always possible (Other). The page shows them
+    #   in a panel above the chat box; answering posts the answers as the person's message
+    #   (answer_survey), and rejecting them a system line (reject_survey).
     # Returns: (what the agent is told, is_error).
     def ask(self, a: dict) -> tuple[str, bool]:
+        if "questions" not in a:
+            return self._ask_one(a)
+        raw = a.get("questions") if isinstance(a.get("questions"), list) else []
+        qs = []
+        for k, q in enumerate(raw, 1):
+            if not isinstance(q, dict):
+                continue
+            opts = [{"label": str(o.get("label") or "").strip(),
+                     "detail": str(o.get("detail") or "").strip(),
+                     "value": str(o.get("value") or "").strip()}
+                    for o in q.get("options") or [] if isinstance(o, dict)]
+            text = str(q.get("question") or "").strip()
+            sets = str(q.get("sets") or "other")
+            if not text or not 2 <= len(opts) <= 6 or not all(o["label"] for o in opts):
+                return (f"Question {k} needs its text and two to six options, each with a label, "
+                        "your recommended one first."), True
+            if sets not in tools.SETS:
+                return f"Question {k}: sets is one of {', '.join(tools.SETS)}.", True
+            qs.append({"n": k, "question": text, "sets": sets, "options": opts})
+        if not 1 <= len(qs) <= 8:
+            return "Ask one to eight questions together.", True
+        with self.mu:
+            surveys = self.doc.setdefault("surveys", [])
+            if self._this_turn.get("asked"):
+                return "One set of questions per turn: end your turn now.", True
+            if sum(len(s["questions"]) for s in surveys) + len(qs) > MAX_SURVEY_QUESTIONS:
+                return (f"You may ask at most {MAX_SURVEY_QUESTIONS} questions in a "
+                        "conversation. Decide the rest yourself, say so as assumptions, and "
+                        "call propose_task."), True
+            self._this_turn["asked"] = True
+            surveys.append({"n": len(surveys) + 1, "questions": qs, "answers": None,
+                            "rejected": False, "at": _now()})
+            self.doc["state"] = "asking"
+        return (f"Asked {len(qs)} question{'s' if len(qs) != 1 else ''}. End your turn now; the "
+                "answers come as the person's next message (or a system line if they reject "
+                "the questions)."), False
+
+    # The open survey (asked, neither answered nor rejected), or None.
+    def open_survey(self) -> dict | None:
+        s = (self.doc.get("surveys") or [None])[-1]
+        return s if isinstance(s, dict) and s.get("answers") is None \
+            and not s.get("rejected") else None
+
+    # ask_question (conversations started before surveys): one multiple-choice question.
+    def _ask_one(self, a: dict) -> tuple[str, bool]:
         q = str(a.get("question") or "").strip()
         opts = a.get("options") if isinstance(a.get("options"), list) else []
         labels = [{"label": str(o.get("label") or "").strip(),
@@ -345,7 +399,10 @@ class Planner(Conversation):
                 "assumptions": [{"n": n, "text": t}
                                 for n, t in enumerate(_strings(a.get("assumptions")), 1)],
                 "questions": [{"question": q["question"], "answer": q.get("answer")}
-                              for q in self.doc.get("questions") or []]}
+                              for q in self.doc.get("questions") or []]
+                + [{"question": q["question"], "answer": (s.get("answers") or [None] * 99)[i]}
+                   for s in self.doc.get("surveys") or [] if s.get("answers")
+                   for i, q in enumerate(s["questions"])]}
             self.doc["plan"] = steps
             self.doc["alternatives"] = alternatives
             self.doc.update(workflow=wf, workflow_sha256=sha, workflow_from="plan",
@@ -445,7 +502,28 @@ class Planner(Conversation):
         return (f"Recorded agent version {version}; the person sees it now and saves it "
                 "(nothing is saved until they do)."), False
 
-    # suggest_guest: records a suggestion that the person invite a guest.
+    # invite_guest: Haskap invites a guest; it joins after this turn, speaks once (its verdict)
+    #   and leaves, and Haskap then replies to its critique (harness.haskap_agents.groupchat
+    #   .follow_invites).
+    # Returns: (what the agent is told, is_error).
+    def invite_guest(self, a: dict) -> tuple[str, bool]:
+        from harness.haskap_agents import groupchat
+
+        g = groupchat.find(str(a.get("guest") or ""))
+        if g is None:
+            return (f"There is no guest {a.get('guest')!r}; guests: "
+                    + ", ".join(x.name for x in groupchat.GUESTS.values()), True)
+        with self.mu:
+            invites = self.doc.setdefault("invites", [])
+            if any(i["guest"] == g.id for i in invites):
+                return f"The {g.name} is invited already.", True
+            invites.append({"guest": g.id, "name": g.name, "why": str(a.get("why") or "")
+                            .strip(), "at": _now()})
+        self.add("system", f"Haskap invited {g.name}")
+        return (f"Invited; the {g.name} joins after your turn, gives its verdict and leaves. "
+                "Then reply to its critique before you revise the plan."), False
+
+    # suggest_guest (conversations started before invite_guest): a suggestion.
     # Returns: (what the agent is told, is_error).
     def suggest_guest(self, a: dict) -> tuple[str, bool]:
         from harness.haskap_agents import groupchat
@@ -463,7 +541,9 @@ class Planner(Conversation):
     def after_turn(self) -> None:
         with self.mu:
             qs = self.doc.get("questions") or []
-            if qs and qs[-1].get("answer") is None:
+            if self.open_survey() is not None:
+                self.doc["state"] = "asking"
+            elif qs and qs[-1].get("answer") is None:
                 self.doc["state"] = "asking"
             elif self.doc.get("task"):
                 self.doc["state"] = "proposed"
@@ -696,6 +776,134 @@ def answer(cid: str, choice: int, note: str = "", *, root: Path | None = None,
         raise AgentError(f"choose an option from 0 to {len(opts) - 1}")
     text = opts[choice]["label"] + (f" ({note.strip()})" if note and note.strip() else "")
     return say(cid, text, root=root, opener=opener)
+
+
+# Answers the open survey of ``cid``: one answer per question, each {"choice": i} (an option)
+#   or {"other": text} (the person's own words). Each answer sets what its question says of
+#   the run's setup (setup_of); the answers are posted as the person's message (each
+#   question's answer, " · " between them) and Haskap's turn runs on them.
+# Returns: The view.  Errors: AgentError when no survey waits or an answer is not one.
+def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -> dict:
+    conv = _load(Planner, cid, root)
+    s = conv.open_survey()
+    if s is None:
+        raise AgentError("no questions are waiting for answers")
+    if not isinstance(answers, list) or len(answers) != len(s["questions"]):
+        raise AgentError(f"answer each of the {len(s['questions'])} questions")
+    got = []
+    for q, a in zip(s["questions"], answers, strict=True):
+        a = a if isinstance(a, dict) else {}
+        if isinstance(a.get("choice"), int) and not isinstance(a.get("choice"), bool) \
+                and 0 <= a["choice"] < len(q["options"]):
+            o = q["options"][a["choice"]]
+            got.append({"label": o["label"], "value": o.get("value") or o["label"],
+                        "choice": a["choice"]})
+        elif str(a.get("other") or "").strip():
+            text = str(a["other"]).strip()[:500]
+            got.append({"label": text, "value": text, "other": True})
+        else:
+            raise AgentError(f"question {q['n']} has no answer")
+    with conv.mu:
+        s["answers"] = got
+        setup = conv.doc.setdefault("setup", {})
+        for q, a in zip(s["questions"], got, strict=True):
+            _set(setup, q.get("sets") or "other", a["value"], q["question"], a["label"])
+    said = " · ".join(a["label"] for a in got)
+    conv.person_says(said)
+    conv.save()
+    lines = "\n".join(f"{q['n']}. {q['question']} {a['label']}"
+                      for q, a in zip(s["questions"], got, strict=True))
+    return conv.run(f"The person answered your questions:\n{lines}", opener)
+
+
+# Rejects the open survey of ``cid``: a system line says so ("User rejected the survey") and
+#   Haskap's turn runs on it: it asks what was wrong (and may invite a guest to check what it
+#   assumed).
+# Returns: The view.  Errors: AgentError when no survey waits.
+def reject_survey(cid: str, *, root: Path | None = None, opener=None) -> dict:
+    conv = _load(Planner, cid, root)
+    s = conv.open_survey()
+    if s is None:
+        raise AgentError("no questions are waiting for answers")
+    with conv.mu:
+        s["rejected"] = True
+    conv.add("system", REJECTED)
+    conv.save()
+    return conv.run(f"[System] {REJECTED}. Ask the person, in a sentence, what was wrong: the "
+                    "questions or the plan itself. You may invite a guest (invite_guest) to "
+                    "check what you assumed.", opener)
+
+
+# Sets ``key`` (tools.SETS) of the run's ``setup`` from an answer's ``value`` (and its label, for
+#   the line the plan shows): model (route/model), machine ("local" or a machine's id), works_on,
+#   memory and spread_reviewers ("on"/"off"), guests (ids, comma-separated, or "none"), max_usd
+#   (US dollars); anything else (or a value that is not one) is kept as a note Haskap reads.
+def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
+    v = str(value or "").strip()
+    low = v.lower()
+    words = setup.setdefault("words", {})
+    if key in ("model", "second_model") and "/" in v and v.split("/", 1)[1]:
+        setup[key] = v
+    elif key == "second_model" and low in ("none", "no", ""):
+        setup[key] = ""
+    elif key == "machine" and v:
+        setup["machine"] = "local" if low in ("local", "this pc", "this computer") else v
+    elif key == "works_on" and low in ("project", "documents", "empty", "none"):
+        setup["works_on"] = "empty" if low == "none" else low
+    elif key in ("memory", "spread_reviewers") and low in ("on", "off", "yes", "no"):
+        setup[key] = low in ("on", "yes")
+    elif key == "guests":
+        from harness.haskap_agents import groupchat
+
+        ids = [] if low in ("none", "no", "") else [
+            g.id for g in (groupchat.find(x.strip()) for x in v.split(",")) if g is not None]
+        setup["guests"] = ids
+    elif key == "max_usd":
+        import re
+
+        m = re.search(r"[0-9]+(?:\.[0-9]+)?", v)
+        if m and 0 < float(m.group()) <= 1000:
+            setup["max_usd"] = float(m.group())
+    else:
+        setup.setdefault("notes", []).append(f"{question} {label}")
+        return
+    words[key] = label
+
+
+# Returns: The run setup of conversation view or record ``doc`` from its answers ({"model",
+#   "second_model", "machine", "works_on", "memory", "guests", "spread_reviewers", "max_usd", "words" (each
+#   answer as the person gave it)}; only what was answered).
+def setup_of(doc: dict) -> dict:
+    return dict(doc.get("setup") or {})
+
+
+# Returns: The modifiers Haskap attaches to a run of conversation ``doc``'s plan from its answers
+#   (harness.host.modifiers: never stored on a saved workflow): spread reviewers when answered on.
+def modifiers_of(doc: dict) -> list[dict]:
+    s = setup_of(doc)
+    out = []
+    if s.get("spread_reviewers"):
+        out.append({"kind": "spread_reviewers", "settings": {"models": []}})
+    return out
+
+
+# Returns: The chips "Modifiers for this run" shows on the plan: each modifier in words, and
+#   what else the answers set of how it runs (project memory, each guest, where it runs).
+def chips_of(doc: dict) -> list[str]:
+    from harness.haskap_agents import groupchat
+    from harness.host import modifiers
+
+    s = setup_of(doc)
+    out = [modifiers.KINDS[m["kind"]].name for m in modifiers_of(doc)]
+    if s.get("memory"):
+        out.append("Project memory")
+    for gid in s.get("guests") or []:
+        g = groupchat.GUESTS.get(gid)
+        if g is not None:
+            out.append(f"Guest: {g.name}")
+    if s.get("machine") and s["machine"] != "local":
+        out.append(f"Runs on: {(s.get('words') or {}).get('machine') or s['machine']}")
+    return out
 
 
 # Runs again the turn of ``cid`` that did not finish (its "stop": a plan's usage limit, the

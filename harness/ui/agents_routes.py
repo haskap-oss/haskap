@@ -39,6 +39,8 @@
 #                                           chat box (202); files go to Haskap, checked
 #                                           as a first message's are
 # POST /api/agents/c/<id>/answer {choice, note}                  answer the question (202)
+# POST /api/agents/c/<id>/survey {answers: [{choice} | {other}]}  answer Haskap's questions (202)
+# POST /api/agents/c/<id>/survey-reject                          reject them (202)
 # POST /api/agents/c/<id>/invite {guest, connection}             invite a guest (200 view)
 # POST /api/agents/c/<id>/dismiss {guest}                        dismiss a guest (200 view)
 # POST /api/agents/c/<id>/retry                                  retry the stopped turn (202)
@@ -442,7 +444,9 @@ def post(handler, path: str, body: dict) -> bool:
                              str(conv.doc["messages"][-1]["at"]))
         with _MU:
             _STARTING.add(conv.id)
-        status, out = _job(lambda: planner.first_turn(conv), cid=conv.id)
+        # Its first turn, then the guests it invited (they speak, leave, and it replies).
+        status, out = _job(lambda: groupchat.follow_invites(conv.id, planner.first_turn(conv)),
+                           cid=conv.id)
         out["id"] = conv.id
         with _MU:
             if not _JOBS[out["job"]]["id"]:
@@ -455,7 +459,7 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(status, out)
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
-                 r"retry-guest|save-agent)$", path)
+                 r"retry-guest|save-agent|survey|survey-reject)$", path)
     if not m:
         return False
     cid, action = m.groups()
@@ -532,6 +536,28 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         note = text("note")
         _background(lambda: planner.answer(cid, choice, note), cid=cid)
+        handler._json(202, {"accepted": True})
+        return True
+    if action in ("survey", "survey-reject"):
+        status, v = view(cid)
+        s = (v.get("surveys") or [None])[-1] if status == 200 else None
+        if not isinstance(s, dict) or s.get("answers") is not None or s.get("rejected"):
+            handler._json(400, {"error": "No questions are waiting for answers.",
+                                "kind": "agent"})
+            return True
+        if action == "survey":
+            answers = body.get("answers")
+            if not isinstance(answers, list) or len(answers) != len(s["questions"]) or not all(
+                    isinstance(a, dict) and ((isinstance(a.get("choice"), int)
+                                              and not isinstance(a.get("choice"), bool))
+                                             or str(a.get("other") or "").strip())
+                    for a in answers):
+                handler._json(400, {"error": "Answer every question: one of its options, or "
+                                             "your own words."})
+                return True
+            _background(lambda: groupchat.answer_survey(cid, answers), cid=cid)
+        else:
+            _background(lambda: groupchat.reject_survey(cid), cid=cid)
         handler._json(202, {"accepted": True})
         return True
     if action == "save-agent":

@@ -262,7 +262,8 @@ class Conversation:
             if who == "card":
                 lines.append(f"[Guest verdict] {m['text']}")
             else:
-                label = {"person": "Person", "haskap": "Haskap"}.get(who, "You")
+                label = {"person": "Person", "haskap": "Haskap", "system": "System"}.get(
+                    who, "You")
                 lines.append(f"[{label}] {m['text']}")
         text = "\n\n".join(lines)[-HANDOFF_CHARS:]
         hold = self.holding()

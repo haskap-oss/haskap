@@ -1,11 +1,11 @@
 # tests/ui/test_proposed_plan_ui.py
 # Purpose: Checks the Proposed plan card (harness/ui/page/plan.js), in a real Chrome at desktop and
 #   phone sizes: the plan flow on Haskap of the catalog (a new conversation's request
-#   goes to it when Haskap's model is on a plan; its card names the catalog entries with
-#   their credit, the connection, what it works on, the spending limit and how approval goes;
-#   Adjust plan opens the box for the change; Start run opens the run's page on the LangGraph
-#   host, which goes back to the plan), and the card of a conversation started with today's Task
-#   Planner (below).
+#   goes to it when Haskap's model is on a plan; its card is one document: the goal, the
+#   catalog entries with their credit, the workflow and its graph, one line of how it runs from
+#   Haskap's questions, Start run, and no form, Adjust plan or estimate; Start run opens the run's
+#   page on the LangGraph host, which goes back to the plan), and the card of a conversation
+#   started with today's Task Planner (below).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The plan flow: the planner's client is the fake host sessions of tests/haskap_agents in place of
@@ -151,16 +151,19 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
             await until(() => location.hash.startsWith('#planner/planner-')
               && document.querySelector('#plan-card[data-flow=host] #plan-start'), 60000);
             await new Promise(r => setTimeout(r, 500)); return 1""", timeout=120)
+        page.js("await until(() => document.querySelector('#plan-card [data-part=plan-workflow-graph] svg'), 30000); return 1")
         card = page.js("""const c = document.getElementById('plan-card');
             return {text: c.innerText, start: document.getElementById('plan-start').disabled,
-                    model: document.getElementById('plan-model').value, usd: document.getElementById('plan-usd').value,
+                    forms: c.querySelectorAll('select, input[type=number], input[type=radio], fieldset').length,
+                    gone: ['plan-model', 'plan-usd', 'plan-adjust'].filter(id => document.getElementById(id)),
+                    parts: [...c.children].map(x => x.dataset.part || x.className).filter(Boolean),
+                    setup: c.querySelector('[data-part=plan-setup]').innerText,
+                    graph: !!c.querySelector('[data-part=plan-workflow-graph] svg'),
                     links: [...c.querySelectorAll('[data-part=plan-steps] a')].map(a => a.href),
-                    works: [...c.querySelectorAll('[data-part=plan-works] input')].map(i => [i.value, i.checked]),
+                    intro: [...document.querySelectorAll('[data-part=agent-conversation] p.dim')].map(p => p.innerText)
+                      .filter(t => /^Runs on |^On your project/.test(t)),
                     blocked: document.getElementById('plan-blocked').hidden}""")
         _shot(page, "host-plan-desktop.png")
-        page.js("document.getElementById('plan-adjust').click(); return 1")
-        adjust = page.js("""const a = document.activeElement;
-            return [a.tagName, a.placeholder, a.id]""")
         page.size(390, 844)
         phone = page.js("return [document.documentElement.scrollWidth, innerWidth]")
         page.size(1280, 900)
@@ -177,13 +180,18 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
         page.close()
     assert made and made[0].kw["provider"] and made[0].kw["model"] == "claude-opus-5-5", made[0].kw
     for k in ("Proposed plan", "Goal", "Fix the login bug", "Steps", "Superpowers", "gitleaks",
-              "Workflow", "Resources", "Spending limit", "LangGraph host", "approval mode",
-              "Start run", "Adjust plan", "Design a workflow from this plan", "Alternative:"):
+              "Workflow", "Start run", "Alternative:"):
         assert k in card["text"], (k, card["text"])
-    assert card["start"] is False and card["blocked"] and card["model"] == ref and card["usd"] == "5"
-    assert any("github.com" in h for h in card["links"]) and card["works"] == [["project", True]]
-    # The change is typed in the composer, the conversation's chat box.
-    assert adjust == ["TEXTAREA", "What should change in the plan?", "input"], adjust
+    for k in ("Resources", "Spending limit", "Adjust plan", "Where it runs", "What it works on",
+              "Usually"):
+        assert k not in card["text"], (k, card["text"])
+    assert card["start"] is False and card["blocked"] and card["forms"] == 0 and not card["gone"]
+    # One document: goal and steps, then the workflow with its graph, then how it runs, then Start.
+    order = [p for p in card["parts"] if p in ("plan-workflow", "plan-setup", "plan-acts")]
+    assert order == ["plan-workflow", "plan-setup", "plan-acts"], card["parts"]
+    assert card["graph"] and card["setup"] == ("claude-opus-5-5 on Claude · This PC · works on a "
+                                               "copy of your project · up to $5.00"), card["setup"]
+    assert any("github.com" in h for h in card["links"]) and card["intro"] == []
     assert phone[0] <= phone[1] + 1, phone
     assert len(started) == 1 and started[0][started[0].index("--model") + 1] == ref
     assert "Your plan, on the LangGraph host" in run["text"] and "Superpowers" in run["text"]

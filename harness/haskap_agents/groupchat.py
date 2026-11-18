@@ -1,7 +1,9 @@
 # harness/haskap_agents/groupchat.py
-# Purpose: The group chat around a conversation with Haskap. The person invites guests
-#   (/invite Critic), @mentions them for an opinion, and dismisses them (/dismiss Critic);
-#   the planner may suggest one (its suggest_guest tool), but only the person invites. A
+# Purpose: The group chat around a conversation with Haskap. A guest comes in when the person
+#   @mentions it (or /invite Critic) or Haskap invites it (its invite_guest tool), gives its
+#   verdict once and leaves, each said as a system line ("Critic joined the conversation",
+#   "Haskap invited Critic", "Critic left the conversation"); then Haskap replies to its
+#   critique before it revises the plan (reply_to_guests). A
 #   guest is a host agent given a skill from the catalog (the Critic: the Premortem pack's
 #   premortem skill; the Red team and the Assumption auditor: the Plan Critique pack's
 #   red-team-review and assumption-audit), run on a connection of another model family than the planner's where
@@ -181,12 +183,10 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         pick = hosting.choose_guest(conv.doc["connection"], available, connection)
         guests.append({"id": g.id, "name": g.name, "placeholder": g.is_placeholder,
                        "invited_at": _now(), **pick})
-    where = pick["connection"] + (", another model family than Haskap's"
-                                  if pick["cross_family"] else ", Haskap's own family")
-    conv.add("haskap", f"The {g.name} joined ({where})."
-             + (f" {pick['note']}" if pick["note"] else "")
-             + (" Its skill is a placeholder, not from the catalog." if g.is_placeholder
-                else ""))
+    # A system line, as a conversation says who comes and goes; where it runs is on its row.
+    conv.add("system", f"{g.name} joined the conversation", guest=g.id,
+             connection=pick["connection"], cross_family=bool(pick["cross_family"]),
+             note=str(pick.get("note") or ""), placeholder=g.is_placeholder)
     conv.save()
     return conv.view()
 
@@ -201,7 +201,7 @@ def dismiss(cid: str, name: str, *, root: Path | None = None) -> dict:
         if g is None or not any(x["id"] == g.id for x in guests):
             raise AgentError(f"{name!r} is not a guest here")
         conv.doc["guests"] = [x for x in guests if x["id"] != g.id]
-    conv.add("haskap", f"The {g.name} left.")
+    conv.add("system", f"{g.name} left the conversation", guest=g.id)
     conv.save()
     return conv.view()
 
@@ -241,6 +241,11 @@ def brief(doc: dict, text: str) -> str:
             for s in doc.get("plan") or []]
     seen = {"task": doc.get("task"), "plan": plan,
             "alternatives": doc.get("alternatives") or []}
+    if not doc.get("task"):
+        # Haskap invited it before proposing a plan: it sees the request and Haskap's questions.
+        seen = {"request": doc.get("request", ""), "questions": [
+            {"question": q["question"], "options": [o["label"] for o in q["options"]]}
+            for s in doc.get("surveys") or [] for q in s.get("questions") or []]}
     facts = ""
     project = (doc.get("project") or {}).get("path") if isinstance(doc.get("project"), dict) \
         else ""
@@ -367,8 +372,13 @@ def retry(cid: str, card_id: str, *, root: Path | None = None, opener=None) -> d
     if card is None or not card.get("failed") or card.get("retried"):
         raise AgentError("there is no guest's turn to retry here")
     row = next((x for x in conv.doc.get("guests") or [] if x["id"] == card.get("guest")), None)
-    if row is None:
-        raise AgentError(f"the {card.get('name')} has left; invite it again to ask it")
+    rejoined = row is None
+    if rejoined:
+        # It left after its turn, as every guest does: it comes back for the retry, then leaves.
+        invite(cid, str(card.get("guest") or ""), root=root)
+        conv = _load_conv(Planner, cid, root)
+        card = next(c for c in conv.doc.get("cards") or [] if c.get("id") == card_id)
+        row = next(x for x in conv.doc.get("guests") or [] if x["id"] == card.get("guest"))
     lock = _lock(conv.id)
     if not lock.acquire(blocking=False):
         raise Busy("Someone is speaking in this conversation; wait for them to finish.")
@@ -381,6 +391,11 @@ def retry(cid: str, card_id: str, *, root: Path | None = None, opener=None) -> d
                 "reset_at": st.get("reset_at")}, sent=False)
             with conv.mu:
                 card["stop"] = {**stop, "error": stop["error"].replace("{name}", card["name"])}
+                if rejoined:
+                    # Nothing was sent: it did not come back after all.
+                    conv.doc["guests"] = [x for x in conv.doc.get("guests") or []
+                                          if x["id"] != row["id"]]
+                    conv.doc["messages"] = conv.doc["messages"][:-1]
             conv.save()
             return conv.view()
         new = _speak(conv, row, str(card.get("asked") or ""), opener)
@@ -390,20 +405,28 @@ def retry(cid: str, card_id: str, *, root: Path | None = None, opener=None) -> d
         conv.save()
     finally:
         lock.release()
+    if rejoined:
+        with contextlib.suppress(AgentError):
+            dismiss(cid, row["id"], root=root)
+    if not new.get("failed"):
+        # It answered this time: Haskap replies to its critique.
+        return reply_to_guests(cid, [row["name"]], root=root, opener=opener)
     return conv.view()
 
 
-# The person @mentions one or more invited guests in ``cid``: each speaks in turn (cold
-#   start), and their cards are recorded for the planner's next turn.
+# The person @mentions one or more guests in ``cid``: each joins (a guest not here yet is
+#   invited by the mention), speaks in turn (cold start), and leaves after its verdict; then
+#   Haskap replies to their critique (reply_to_guests). Their cards reach Haskap.
 # Returns: The view.
-# Errors: AgentError when no task is proposed yet, or a mentioned guest is not invited;
-#   Busy while someone speaks.
+# Errors: AgentError when no task is proposed yet; Busy while someone speaks.
 def mention(cid: str, text: str, *, root: Path | None = None, opener=None) -> dict:
     conv = _load_conv(Planner, cid, root)
     text = str(text or "").strip()
-    missing = _uninvited(conv.doc, text)
-    if missing:
-        raise AgentError(f"invite the {missing[0]} first (/invite {missing[0]})")
+    if not conv.doc.get("task"):
+        raise AgentError("guests read the task and its plan; there is none yet")
+    for name in _uninvited(conv.doc, text):
+        invite(cid, name, root=root)
+    conv = _load_conv(Planner, cid, root)
     rows = mentioned(conv.doc, text)
     if not rows:
         raise AgentError("mention an invited guest, such as @Critic")
@@ -412,14 +435,92 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None) -> di
     lock = _lock(conv.id)
     if not lock.acquire(blocking=False):
         raise Busy("Someone is speaking in this conversation; wait for them to finish.")
+    spoke = []
     try:
         conv.add("person", text, to=[r["id"] for r in rows])
         for row in rows:
-            _speak(conv, row, text, opener)
+            card = _speak(conv, row, text, opener)
             conv.save()
+            if not card.get("failed"):
+                spoke.append(row["name"])
     finally:
         lock.release()
-    return conv.view()
+    for row in rows:
+        with contextlib.suppress(AgentError):
+            dismiss(cid, row["id"], root=root)
+    return reply_to_guests(cid, spoke, root=root, opener=opener)
+
+
+# Haskap replies to the guests ``names`` who just gave their verdicts, before it revises the
+#   plan: a turn of its own on their cards (which reach it with the turn).
+# Returns: The view.
+def reply_to_guests(cid: str, names: list[str], *, root: Path | None = None,
+                    opener=None) -> dict:
+    conv = _load_conv(Planner, cid, root)
+    if not names:
+        return conv.view()
+    who = ", ".join(names)
+    return conv.run(f"[System] {who} gave {'its' if len(names) == 1 else 'their'} verdict above "
+                    "and left. Reply to the critique in the conversation first, in a few "
+                    "sentences; then, if the plan should change, revise it with propose_task.",
+                    opener)
+
+
+# The guests Haskap invited in its last turn (its invite_guest): each joins, speaks once on the
+#   task and plan, and leaves; then Haskap replies to their critique. Called after each of
+#   Haskap's turns that a person's message started (post, answer_survey, reject_survey).
+# Returns: The view.
+def follow_invites(cid: str, view: dict | None = None, *, root: Path | None = None,
+                   opener=None) -> dict:
+    conv = _load_conv(Planner, cid, root)
+    with conv.mu:
+        invites = list(conv.doc.get("invites") or [])
+        conv.doc["invites"] = []
+    if not invites:
+        return view if view is not None else conv.view()
+    conv.save()
+    names = []
+    for i in invites:
+        g = GUESTS.get(i["guest"])
+        if g is None:
+            continue
+        with contextlib.suppress(AgentError):
+            invite(cid, g.id, root=root)
+        conv = _load_conv(Planner, cid, root)
+        row = next((x for x in conv.doc.get("guests") or [] if x["id"] == g.id), None)
+        if row is None:
+            continue
+        lock = _lock(conv.id)
+        if not lock.acquire(blocking=False):
+            break
+        try:
+            card = _speak(conv, row, i.get("why") or "Check the plan.", opener)
+            conv.save()
+        finally:
+            lock.release()
+        with contextlib.suppress(AgentError):
+            dismiss(cid, g.id, root=root)
+        if not card.get("failed"):
+            names.append(g.name)
+    return reply_to_guests(cid, names, root=root, opener=opener)
+
+
+# Answers ``cid``'s open survey (harness.haskap_agents.planner.answer_survey), then lets the
+#   guests Haskap invited speak (follow_invites).
+def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -> dict:
+    from harness.haskap_agents import planner
+
+    v = planner.answer_survey(cid, answers, root=root, opener=opener)
+    return follow_invites(cid, v, root=root, opener=opener)
+
+
+# Rejects ``cid``'s open survey (harness.haskap_agents.planner.reject_survey), then lets the
+#   guests Haskap invited speak (it may invite one to check what it assumed).
+def reject_survey(cid: str, *, root: Path | None = None, opener=None) -> dict:
+    from harness.haskap_agents import planner
+
+    v = planner.reject_survey(cid, root=root, opener=opener)
+    return follow_invites(cid, v, root=root, opener=opener)
 
 
 # One message the person posts in the chat box: "/invite <guest>", "/dismiss <guest>", a
@@ -440,4 +541,5 @@ def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
     conv = _load_conv(Planner, cid, root)
     if mentioned(conv.doc, text) or _uninvited(conv.doc, text):
         return mention(cid, text, root=root, opener=opener)
-    return _planner_say(cid, text, spoken=spoken, root=root, opener=opener, files=files)
+    v = _planner_say(cid, text, spoken=spoken, root=root, opener=opener, files=files)
+    return follow_invites(cid, v, root=root, opener=opener)

@@ -7259,6 +7259,8 @@ function updateComposer(){
   // conversations; their one decision is on the page.
   const talking = view.kind === 'none' || view.kind === 'session' || plannerHere();
   $('#composer').hidden = !talking;
+  // Haskap's questions belong to their conversation's box only.
+  if (!plannerHere()) { const sv = document.getElementById('np-survey'); if (sv) sv.remove(); if (typeof npSurveyKeys !== 'undefined') npSurveyKeys = null; }
   if (!talking) return;
   sendMode('send');
   const where = whereNow();
@@ -7277,8 +7279,9 @@ function updateComposer(){
     $('#modeopts').hidden = true; $('#planner-line').textContent = ''; $('#planner-change').hidden = true;
     done.hidden = true; box.hidden = false; hint.textContent = ''; delete hint.dataset.part;
     const v = (typeof agentViews !== 'undefined' && agentViews.get(view.id)) || {};
-    inp.placeholder = typeof npAdjusting !== 'undefined' && npAdjusting.has(view.id) ? 'What should change in the plan?'
-      : 'Message Haskap, @Critic, or /invite Critic';
+    // Haskap's questions open above the box (page/new_planner.js npSurvey): Send waits for them.
+    const asking = typeof npSurveyOpen === 'function' && npSurveyOpen(view.id);
+    inp.placeholder = asking ? 'Answer the questions above to go on' : 'Message Haskap, or @Critic';
     if (v.speaking) {
       const stopping = agentStopping.has(view.id);
       send.disabled = false; sendMode(stopping ? 'stopping' : 'stop');
@@ -7287,9 +7290,9 @@ function updateComposer(){
     } else {
       agentStopping.delete(view.id); stopErrors.delete(view.id);
       const blocked = filesBlockSend(where);
-      send.disabled = sending || !!blocked || !Object.keys(v).length;
+      send.disabled = sending || !!blocked || !Object.keys(v).length || asking;
       if (blocked) hint.textContent = blocked;
-      send.title = 'Send (Enter). Shift+Enter for a new line';
+      send.title = asking ? 'Answer the questions above first' : 'Send (Enter). Shift+Enter for a new line';
     }
     send.setAttribute('aria-busy', String(sending));
     if (refocusSend && !send.disabled && [document.body, null].includes(document.activeElement)) { refocusSend = false; send.focus(); }
