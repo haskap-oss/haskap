@@ -1,0 +1,47 @@
+# adapters/podcastfy_adapter/requirements.in
+# Purpose: What Podcastfy 0.4.3's package imports (podcastfy/client.py and what it loads),
+#   within the ranges its pyproject.toml declares, and Kokoro TTS (kokoro-onnx 0.6.1 with the
+#   versions its own entry is tested with) for its two voices. Where this departs from its
+#   declarations, each for a reason:
+#   * numpy 2: its pyproject caps numpy below 2, which kokoro-onnx 0.6.1 needs; Podcastfy
+#     itself never imports numpy (the cap was LangChain 0.3.7's, and LangChain 0.3.30 has
+#     none);
+#   * langsmith below 0.8: from 0.8 LangSmith refuses to pull a public prompt by its owner's
+#     name unless the caller says so, and Podcastfy's hub.pull does not; its two prompts are
+#     pinned by sha256 and checked to be prompt templates only
+#     (tests/entries/test_podcastfy_adapter.py);
+#   * langchain-core below 0.4 (no development release);
+#   * its requirements.txt is not used: it pins LiteLLM 1.52.2, no longer on PyPI, and
+#     google-genai>=1.46 beside anyio 4.6.2, which that google-genai refuses.
+#   Installed because they are imported, never used: elevenlabs, edge-tts,
+#   google-cloud-texttospeech, google-genai, youtube-transcript-api, playwright (no browser).
+#   Compiled with
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-01 \
+#     --exclude-newer-package phonemizer=2026-11-15 requirements.in -o requirements.lock
+# Used by: maintainers, when the pin moves.
+python-dotenv>=1.0.1,<2
+requests>=2.32.3,<3
+beautifulsoup4>=4.12.3,<5
+openai>=1.56.1,<2
+elevenlabs>=1.9.0,<2
+pymupdf>=1.24.11,<2
+pyyaml>=6.0.2,<7
+youtube-transcript-api>=0.6.2,<0.7
+pydub>=0.25.1,<0.26
+langchain>=0.3.3,<0.4
+langchain-core>=0.3,<0.4
+langsmith>=0.3.45,<0.8
+langchain-google-genai>=2.0.1,<3
+langchain-community>=0.3.5,<0.4
+edge-tts>=7.2.3,<8
+nest-asyncio>=1.6.0,<2
+google-cloud-texttospeech>=2.21.0,<3
+google-genai>=1.46.0,<2
+litellm>=1.52.0,<2
+typer>=0.12.5,<0.13
+playwright
+kokoro-onnx==0.6.1
+onnxruntime==1.31.0
+espeakng-loader==0.2.4
+phonemizer==3.6.0

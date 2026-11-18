@@ -43,6 +43,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
 | [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
+| [Podcastfy](https://github.com/souzatharsis/podcastfy) 0.4.3 | Turn my notes into a podcast: two hosts talk your notes, documents (PDF, text) and pages (read through Haskap's fetch) through, the conversation written by the run's model and read by Kokoro TTS on this computer in two voices, as an MP3 with its transcript | Apache-2.0 (PyMuPDF AGPL-3.0, run unmodified; its FFmpeg build GPL-3.0) | Yes (Linux x86-64) |
 | [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) v1.3.10 | Make a short video about a topic, from your images | MIT | Yes |
 | [VideoLingo](https://github.com/Huanshere/VideoLingo) v3.2.0 | Subtitle, translate and dub a video: its speech recognised on this computer (Qwen3-ASR 0.6B), translated by the run's model in several steps, cut into timed subtitles burned into the video, and dubbed by Kokoro TTS on this computer | Apache-2.0 (Qwen3-ASR Apache-2.0; spaCy's pipelines MIT, GPL-3.0, LGPL-LR and CC BY-SA; its FFmpeg build GPL-3.0) | Yes (Linux x86-64) |
 | [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request | MIT | Yes |
@@ -1287,6 +1288,8 @@ These are the only features that stay out, because restoring them would break a 
 * **Services used against their terms:**
   * ppt-master's Edge read-aloud narration (an unofficial use of Microsoft's service);
   * VideoLingo's video-site downloads (yt-dlp): it works on the video you give it;
+  * Podcastfy's Edge TTS voices (its free default, an unofficial use of Microsoft's read-aloud
+    service) and its YouTube transcripts (YouTube's unofficial transcript API);
   * its browser-impersonating page fetcher (curl_cffi).
 * **Needs a third-party service account: out of Haskap's scope (AI subscriptions plus
   free, open software).**
@@ -1305,6 +1308,8 @@ These are the only features that stay out, because restoring them would break a 
     Google Scholar search (a scraper of a service against its terms).
   * Excalidraw+, browser-use's own search, promptfoo sharing.
   * VideoLingo's cloud dubbing voices.
+  * Podcastfy's ElevenLabs, OpenAI and Google voices, and its Gemini-only features (a podcast
+    from a topic alone, which Gemini searches for, and pictures as material).
 * **Outside what the way out can carry cleanly:**
   * GuardDog's WHOIS lookups (its domain-age rules): port 43, to whichever WHOIS server each
     domain's registry refers it to. The way out admits named hosts on 443 and the public

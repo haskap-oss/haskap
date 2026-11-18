@@ -1,0 +1,247 @@
+# adapters/podcastfy_adapter/runner.py
+# Purpose: How Haskap starts Podcastfy (unmodified: its own Python API, generate_podcast, run
+#   from its pinned source by shim/haskap_podcastfy_run.py) and reads how it ended. Everything
+#   is set through its documented options and environment:
+#   * its model is a LiteLLM model (its llm_model_name and api_key_label): LiteLLM's
+#     "litellm_proxy" provider, an OpenAI-compatible endpoint, at Haskap's proxy
+#     (LITELLM_PROXY_API_BASE) with the run's grant token as its key, as the run's model;
+#   * its voices are its "openai" TTS provider (the OpenAI client, OPENAI_BASE_URL): Kokoro TTS
+#     on loopback in the jail with the pinned Kokoro-82M weights, one Kokoro voice per host.
+#     Its free default, Edge TTS, sends the text to Microsoft and is never used; nor are
+#     ElevenLabs, OpenAI's own voices or Google's;
+#   * its two LangChain Hub prompts are served on loopback from pinned copies
+#     (LANGSMITH_ENDPOINT), never pulled from LangChain Hub;
+#   * the pages the task names are read through Haskap's fetch; its documents are the
+#     ``documents`` input (else the workspace's): PDFs read by its own PDF reader, text files
+#     as text. Not used: its YouTube transcripts (YouTube's unofficial transcript API), its
+#     topic search (Gemini's Google search, which needs a key) and its image input (Gemini).
+#   The podcast and transcript are written to podcast.mp3 and transcript.txt in its outputs
+#   folder, with podcast.json.
+# Used by: harness.entries.run (loaded from this file as RUNNER).
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+from adapters._shared import model_env, pinned_files, search_env
+from adapters.kokoro_onnx_adapter import runner as kokoro
+from harness.entries.contract import LaunchPlan, Outcome
+
+HERE = Path(__file__).resolve().parent
+INJAIL = HERE.parent / "_shared" / "injail"
+SUMMARY = "podcast.json"
+LOOP_PORT = 8880
+# Its pinned prompts (install.data), by the path the LangSmith API gives each commit.
+PROMPTS = ("souzatharsis/podcastfy_multimodal_cleanmarkup/b2365f11",
+           "souzatharsis/podcastfy_longform/acfdbc91")
+MAX_URLS = 10
+MAX_DOCUMENTS = 20
+TEXT_TYPES = frozenset({"txt", "md", "markdown"})
+_URL = re.compile(r"^\s*url\s*:\s*(\S+)\s*$", re.IGNORECASE)
+_SETTING = re.compile(r"^\s*(language|length|name|tagline|style|voices|transcript-only|"
+                      r"instructions)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+# The two hosts' Kokoro voices for each language Kokoro reads, by the language's name in
+# lower case (Kokoro has one French voice: both hosts share it).
+HOST_VOICES = {
+    "english": ("af_heart", "am_michael"), "american english": ("af_heart", "am_michael"),
+    "british english": ("bf_emma", "bm_george"), "spanish": ("ef_dora", "em_alex"),
+    "french": ("ff_siwis", "ff_siwis"), "italian": ("if_sara", "im_nicola"),
+    "portuguese": ("pf_dora", "pm_alex"), "brazilian portuguese": ("pf_dora", "pm_alex"),
+    "hindi": ("hf_alpha", "hm_omega"), "japanese": ("jf_alpha", "jm_kumo"),
+    "chinese": ("zf_xiaobei", "zm_yunjian"), "mandarin": ("zf_xiaobei", "zm_yunjian"),
+}
+_VOICE = re.compile(r"^[abefhijpz][fm]_[a-z]+$")
+
+
+# Returns: Its request from the task's text: the pages (url: lines), the settings and the
+#   notes (the rest).
+# Errors: ValueError for a page or setting it cannot use.
+def parse_task(text: str) -> dict:
+    urls, settings, notes = [], {}, []
+    for row in text.replace("\r\n", "\n").split("\n"):
+        m = _URL.match(row)
+        if m:
+            urls.append(m.group(1))
+            continue
+        m = _SETTING.match(row)
+        if m:
+            settings[m.group(1).lower()] = m.group(2)
+            continue
+        notes.append(row)
+    for u in urls:
+        if not re.fullmatch(r"https?://[^\s/]+(/\S*)?", u):
+            raise ValueError(f"{u!r} is not a web page's address")
+    if len(urls) > MAX_URLS:
+        raise ValueError(f"it reads at most {MAX_URLS} pages")
+    language = settings.get("language", "English").strip() or "English"
+    length = settings.get("length", "short").lower()
+    if length not in ("short", "long"):
+        raise ValueError("length: must be short or long")
+    only = settings.get("transcript-only", "no").lower()
+    if only not in ("yes", "no"):
+        raise ValueError("transcript-only: must be yes or no")
+    if "voices" in settings:
+        voices = tuple(v.strip() for v in settings["voices"].split(","))
+        if len(voices) != 2 or not all(_VOICE.match(v) for v in voices):
+            raise ValueError("voices: names two Kokoro voices, such as af_heart, am_michael")
+    else:
+        voices = HOST_VOICES.get(language.lower())
+        if voices is None:
+            raise ValueError(
+                f"Kokoro does not read {language!r}: podcasts are read in "
+                + ", ".join(sorted({k.title() for k in HOST_VOICES})) + " (or name voices:)")
+    return {"urls": urls, "notes": "\n".join(notes).strip(), "language": language,
+            "longform": length == "long", "transcript_only": only == "yes",
+            "voices": list(voices), "name": settings.get("name", ""),
+            "tagline": settings.get("tagline", ""),
+            "style": [s.strip() for s in settings.get("style", "").split(",") if s.strip()],
+            "instructions": settings.get("instructions", "")}
+
+
+# Returns: (its PDFs, its text documents) in the ``documents`` input (else the workspace).
+def documents_of(ctx) -> tuple[list[Path], list[Path]]:
+    given = ctx.inputs.get("documents")
+    folder = Path(given) if given is not None else ctx.workspace
+    if folder.is_file():
+        found = [folder]
+    elif folder.is_dir():
+        found = [p for p in sorted(folder.rglob("*"))
+                 if p.is_file() and not p.is_symlink()
+                 and not any(part.startswith(".") for part in p.relative_to(folder).parts)]
+    else:
+        found = []
+    pdfs = [p for p in found if p.suffix.lower() == ".pdf"][:MAX_DOCUMENTS]
+    texts = [p for p in found if p.suffix.lower().lstrip(".") in TEXT_TYPES][:MAX_DOCUMENTS]
+    return pdfs, texts
+
+
+# Returns: The conversation settings it is given (merged by Podcastfy over its own).
+def conversation(req: dict) -> dict:
+    out = {"output_language": req["language"],
+           "text_to_speech": {
+               "default_tts_model": "openai",
+               "output_directories": {"transcripts": "data/transcripts",
+                                      "audio": "data/audio"},
+               "temp_audio_dir": "data/audio/tmp/",
+               "audio_format": "mp3",
+               "openai": {"default_voices": {"question": req["voices"][0],
+                                             "answer": req["voices"][1]},
+                          "model": "kokoro"}}}
+    for key, value in (("podcast_name", req["name"]), ("podcast_tagline", req["tagline"]),
+                       ("conversation_style", req["style"]),
+                       ("user_instructions", req["instructions"])):
+        if value:
+            out[key] = value
+    return out
+
+
+class _Runner:
+
+    # Returns: The launch of the shim, which reads the pages, serves Kokoro and the prompts, and
+    #   runs Podcastfy on the material.
+    # Errors: ValueError for a task it cannot use, no material, or a pinned file missing.
+    def prepare(self, ctx):
+        task = ctx.inputs.get("task")
+        if task is None:
+            raise ValueError("Podcastfy needs a task: notes, pages or settings")
+        req = parse_task(Path(task).read_text(encoding="utf-8"))
+        pdfs, texts = documents_of(ctx)
+        if not (req["urls"] or req["notes"] or pdfs or texts):
+            raise ValueError("there is nothing to make a podcast of: give notes, url: lines "
+                             "or documents")
+        install = Path(ctx.install_dir)
+        why = pinned_files.problem(ctx.entry, install, kokoro.MODEL, kokoro.VOICES,
+                                   *(f"{Path(p).name}.json" for p in PROMPTS))
+        ffmpeg_dir = install / "ffmpeg" / "bin"
+        if why or not (ffmpeg_dir / "ffprobe").is_file():
+            raise ValueError(why or f"its installation lacks FFmpeg (harness entries install "
+                             f"{ctx.entry.id})")
+        if req["urls"] and not ctx.search_token:
+            raise ValueError("it reads pages through Haskap's fetch, which this run does not "
+                             "have" + (f": {ctx.search_refusal}" if ctx.search_refusal else ""))
+        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        request = {"urls": req["urls"], "notes": req["notes"],
+                   "pdfs": [str(p) for p in pdfs], "texts": [str(p) for p in texts],
+                   "documents": [p.name for p in pdfs + texts],
+                   "voices": req["voices"], "longform": req["longform"],
+                   "transcript_only": req["transcript_only"],
+                   "conversation": conversation(req),
+                   "model": f"litellm_proxy/{bare}", "key_label": "LITELLM_PROXY_API_KEY"}
+        work = ctx.scratch / "podcastfy"
+        work.mkdir(parents=True, exist_ok=True)
+        # Its package writes its sound's temporary files inside its own folder
+        # (text_to_speech.py: temp_audio_dir under the package): it runs from a fresh copy of
+        # its pinned source in the run's scratch, checked unchanged first.
+        why = ctx.entry.source_refusal()
+        if why:
+            raise ValueError(why)
+        code = work / "src"
+        shutil.rmtree(code, ignore_errors=True)
+        shutil.copytree(ctx.entry.source_dir, code, symlinks=True,
+                        ignore=shutil.ignore_patterns(".haskap-upstream.json"))
+        (work / "request.json").write_text(json.dumps(request, ensure_ascii=False),
+                                           encoding="utf-8")
+        # Its documented .env (its Config reads keys from there): the placeholder key its
+        # "openai" voice requires, for Kokoro, which takes none. (Haskap passes no *_API_KEY
+        # variable but the run's grant token into a jail.)
+        (work / ".env").write_text("OPENAI_API_KEY=kokoro\n", encoding="utf-8")
+        python = install / "venv" / "bin" / "python"
+        argv = [str(python), "-m", "haskap_podcastfy_run",
+                "--request", str(work / "request.json"),
+                "--kokoro-model", str(pinned_files.path_of(ctx.entry, install, kokoro.MODEL)),
+                "--kokoro-voices", str(pinned_files.path_of(ctx.entry, install,
+                                                            kokoro.VOICES)),
+                "--ffmpeg", str(ffmpeg_dir / "ffmpeg"), "--prompts", str(install / "prompts"),
+                "--port", str(LOOP_PORT), "--outputs", str(ctx.outputs_dir)]
+        cache = work / "cache"
+        env = {
+            "HOME": str(work), "TMPDIR": str(work), "LANG": "C.UTF-8", "TERM": "dumb",
+            "NO_COLOR": "1", "PATH": f"{ffmpeg_dir}:/usr/bin:/bin",
+            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
+            "PYTHONPATH": f"{HERE / 'shim'}:{INJAIL}:{code}",
+            "XDG_CACHE_HOME": str(cache),
+            # Its model: LiteLLM's litellm_proxy provider at the proxy, the grant token.
+            **model_env.for_manifest(ctx),
+            # LiteLLM's own price list, not fetched; no telemetry.
+            "LITELLM_LOCAL_MODEL_COST_MAP": "True", "LITELLM_TELEMETRY": "False",
+            # Its "openai" voice: Kokoro on loopback.
+            "OPENAI_BASE_URL": f"http://127.0.0.1:{LOOP_PORT}/v1",
+            # Its LangChain Hub prompts, from the pinned copies; no tracing.
+            "LANGSMITH_ENDPOINT": f"http://127.0.0.1:{LOOP_PORT}",
+            "LANGCHAIN_ENDPOINT": f"http://127.0.0.1:{LOOP_PORT}",
+            "LANGCHAIN_TRACING_V2": "false", "LANGSMITH_TRACING": "false",
+            # Pages through Haskap's fetch, on the run's grant.
+            **search_env.for_run(ctx),
+            "GRADIO_ANALYTICS_ENABLED": "False", "DO_NOT_TRACK": "1",
+            "ONNX_PROVIDER": "CPUExecutionProvider", "NO_PROXY": "127.0.0.1,localhost",
+        }
+        from harness.entries import install as entry_install
+
+        interpreter = entry_install.interpreter_root(install)
+        ro = [install, ctx.entry.source_dir, HERE / "shim", INJAIL, ctx.workspace,
+              *{p.parent for p in pdfs + texts}, *((interpreter,) if interpreter else ())]
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=work,
+                          ro=tuple(dict.fromkeys(ro)), rw=(ctx.outputs_dir, ctx.scratch))
+
+    # Returns: Completed when it made the podcast (or its transcript, when only that was
+    #   asked); failed with its reason otherwise.
+    def interpret(self, ctx, returncode, outputs, problems):
+        if returncode != 0 or problems:
+            why = {1: "Podcastfy failed", 2: "nothing could be read to make the podcast "
+                                             "from"}.get(returncode,
+                                                         f"Podcastfy exited with {returncode}")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=why + " (see podcast.json).")
+        kinds = {o.kind for o in outputs}
+        if "document" not in kinds:
+            return Outcome(status="failed", outputs=outputs,
+                           problems=("no transcript written",),
+                           detail="Podcastfy did not write its transcript.")
+        made = "a podcast and its transcript" if "audio" in kinds else "a transcript"
+        return Outcome(status="completed", outputs=outputs, detail=f"Podcastfy made {made}.")
+
+
+RUNNER = _Runner()

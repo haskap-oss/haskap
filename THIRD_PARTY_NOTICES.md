@@ -763,6 +763,23 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
     FFmpeg (see there).
   * Its other dependencies, each hash-pinned in `adapters/videolingo_adapter/requirements.lock`,
     under MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 and LGPL licences.
+* **Podcastfy** 0.4.3 (Tharsis T. P. Souza and the Podcastfy contributors): Apache-2.0, with
+  its NOTICE, https://github.com/souzatharsis/podcastfy; its package and guides are in
+  `upstream/podcastfy` at commit cc3b30c08312074accdfb1e7b4769a660919652a (its 0.4.3 release).
+  * Its two conversation prompts (souzatharsis/podcastfy_multimodal_cleanmarkup and
+    podcastfy_longform on LangChain Hub, the project author's), as LangSmith's public API
+    serves the commits its config names, fetched at install and pinned by sha256.
+  * LangChain 0.3 and LangSmith (MIT), LiteLLM 1.80.0 (MIT), the OpenAI Python library
+    (Apache-2.0), PyMuPDF 1.28.2 (AGPL-3.0, run unmodified), BeautifulSoup (MIT), pydub
+    (MIT); installed because they are imported, never used: elevenlabs (MIT), edge-tts
+    (LGPL-3.0), google-genai and google-cloud-texttospeech (Apache-2.0),
+    youtube-transcript-api (MIT) and playwright (Apache-2.0, no browser).
+  * Kokoro TTS for its two voices: the same kokoro-onnx, Kokoro-82M files, espeak-ng and
+    phonemizer as Kokoro TTS's entry (see there).
+  * FFmpeg and FFprobe 8.1.3 (GPL-3.0), the FFmpeg-Builds archive Haskap pins for its own
+    FFmpeg (see there).
+  * Its other dependencies, each hash-pinned in `adapters/podcastfy_adapter/requirements.lock`,
+    under MIT, BSD, Apache-2.0, ISC, PSF and MPL-2.0 licences.
 
 **Strudel 1.3.0**
 

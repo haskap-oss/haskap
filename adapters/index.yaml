@@ -33,6 +33,7 @@ entries:
   - videolingo
   # content / audio
   - kokoro-onnx
+  - podcastfy
   - strudel
   # content / slides
   - ppt-master

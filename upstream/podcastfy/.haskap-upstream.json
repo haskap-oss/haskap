@@ -1,0 +1,22 @@
+{
+  "repo": "https://github.com/souzatharsis/podcastfy",
+  "commit": "cc3b30c08312074accdfb1e7b4769a660919652a",
+  "tag": "",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-18",
+  "tree_sha256": "0dd1948dcd72b8d487c46d556303d182cb95ec6cfc6284cbf428a18e83c57bf1",
+  "paths": [
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "podcastfy",
+    "pyproject.toml",
+    "requirements.txt",
+    "usage/api.md",
+    "usage/cli.md",
+    "usage/config.md",
+    "usage/config_custom.md",
+    "usage/conversation_custom.md",
+    "usage/local_llm.md"
+  ]
+}

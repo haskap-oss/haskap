@@ -443,6 +443,18 @@ SPOKEN = ("The haskap berry is a blue honeysuckle. Its plants survive winters do
           "strawberries.")
 
 
+# An entry point that makes a podcast ("make-podcast": Podcastfy) is given notes and one public
+# page to read through Haskap's fetch, and asked for a short two-host episode read by Kokoro;
+# its programs are checked at the kernel.
+PODCAST_PAGE = "https://en.wikipedia.org/wiki/Lonicera_caerulea"
+PODCAST = f"""url: {PODCAST_PAGE}
+name: Berry Talk
+instructions: Keep it to about six short exchanges.
+Notes: the haskap berry survives winters down to about -46 C and ripens about two weeks
+before strawberries.
+"""
+
+
 # Writes ``video``: a 640x360 MP4 of ``SPOKEN`` read by Kokoro, made with the Python, Kokoro
 #   and FFmpeg of the installation of ``entry`` (VideoLingo's).
 def _spoken_video(entry, video: Path) -> None:
@@ -565,7 +577,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     if rates:
         task.write_text(RATE)
     reads_docs = not translates and not rates and point is not None and any(
-        i.name == "documents" for i in point.inputs)
+        i.name == "documents" for i in point.inputs) and point.id != "make-podcast"
     if translates:
         task.write_text("Translate this PDF into French.\n")
         (ws / "notes.pdf").write_bytes(_one_page_pdf(
@@ -657,6 +669,9 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         task.write_text(JUDGE)
         for name, page in JUDGED.items():
             (ws / name).write_text(page)
+    makes_podcast = point is not None and point.id == "make-podcast"
+    if makes_podcast:
+        task.write_text(PODCAST)
     subtitles_video = point is not None and point.id == "subtitle-video"
     if subtitles_video:
         task.write_text(SUBTITLE)
@@ -1220,6 +1235,26 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
         made = {"it made the video": any(o.kind == "video" for o in outcome.outputs)}
+    if makes_podcast:
+        from harness.entries import search_service
+
+        for o in outcome.outputs:
+            print(f"  output {o.name} ({o.kind}): {o.path}")
+        out = run_dir / "outputs"
+        summary = json.loads((out / "podcast.json").read_text()) \
+            if (out / "podcast.json").is_file() else {}
+        said = (out / "transcript.txt").read_text(errors="replace") \
+            if (out / "transcript.txt").is_file() else ""
+        rows = search_service.searches(run_dir)
+        print(f"\nits pages: {summary.get('pages')}\nKokoro read: "
+              f"{[(s['voice'], s['seconds']) for s in summary.get('speech') or []]}"
+              f"\ntranscript:\n{said[:1200]}")
+        made = {"it made the podcast and its transcript": (out / "podcast.mp3").is_file()
+                and "<Person1>" in said and "<Person2>" in said,
+                "Kokoro read both hosts on this computer": len(
+                    {s["voice"] for s in summary.get("speech") or []}) == 2,
+                "it read the page through Haskap's fetch, recorded": any(
+                    r.get("kind") == "fetch" and r.get("status") == "fetched" for r in rows)}
     if subtitles_video:
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
@@ -1267,7 +1302,8 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         made["it wrote the page it read"] = read.startswith("http")
     if studies:
         commands = {"every command its agents ran was checked first": bool(risk_rows)}
-    elif judges or analyses or makes_video or subtitles_video or browses or assisted:
+    elif (judges or analyses or makes_video or subtitles_video or makes_podcast or browses
+          or assisted):
         # Its task asks it to run no command (a judge, a video maker), or its model's code runs
         # in its own kernel (an analyst), or it runs the code it tests (Pynguin): every program
         # it started was checked at the kernel and is in the run's exec record.
