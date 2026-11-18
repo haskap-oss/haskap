@@ -1,7 +1,8 @@
 # tests/ui/test_run_help_ui.py
-# Purpose: Checks in a real Chrome the helps around a host run (page/run_help.js): on a run that
-#   waits for you, the "needs you" card (what happened, why, the options) with Explain this,
-#   which starts `harness host explain` at the chosen level and shows its answer, and the estimate against what the run used; and
+# Purpose: Checks in a real Chrome the helps around a host run (page/entry_run.js, page/run_help.js):
+#   on a run that waits for you, Haskap's message in its Chat (what happened, why, the options as buttons) with
+#   Explain this, which starts `harness host explain` at the level chosen in Settings > Approval
+#   and shows its answer, and the estimate against what the run used; and
 #   Settings > Approval's "Before and after a run" card saving its choices. Nothing scrolls
 #   sideways on a phone. A host-written run folder and a stand-in for `harness host` stand in
 #   for the host. (The estimate line of the Catalog's start form went with that form: a run now
@@ -67,18 +68,21 @@ def test_the_needs_you_card_explain_this_and_the_estimate(journey, tmp_path, mon
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#entryrun/host-help1';"
-                " await until(() => document.querySelector('[data-part=needs-you]'), 20000); return 1")
-        got = page.js("""const c = document.querySelector('[data-part=needs-you]');
-            return {text: c.innerText, level: c.querySelector('[data-part=needs-you-level]').value,
-              est: document.querySelector('[data-part=estimate-actual]').innerText}""")
-        assert got["text"].startswith("Waiting for you") and "Keep it?" in got["text"]
-        assert "Options: approve, ask for changes, reject." in got["text"]
-        assert got["level"] == "detailed"
+                " await until(() => document.querySelector('[data-part=entry-run-chat] [data-part=entry-run-state] [data-part=needs-you]'), 20000); return 1")
+        got = page.js("""const c = document.querySelector('[data-part=entry-run-state]');
+            return {text: c.innerText, why: c.querySelector('[data-part=needs-you]').innerText,
+              buttons: [...c.querySelectorAll('button')].map(b => b.innerText),
+              est: document.querySelector('[data-part=estimate-actual]').textContent}""")
+        # Haskap's last message in the run's Chat: what it waits for, why, the options as buttons,
+        # Explain this; the estimate against what it used is with the Activity totals.
+        assert got["text"].startswith("Waiting for you. Keep it?"), got["text"]
+        assert "Every one of Haskap's checks passed" in got["why"]
+        assert got["buttons"] == ["Approve", "Ask for changes", "Reject", "Explain this"], got["buttons"]
         assert got["est"] == "Estimated 1–2 requests; used so far 1 (Haskap’s own: 1)."
-        page.js("const s = document.querySelector('[data-part=needs-you-level]'); s.value = 'beginner';"
-                " document.querySelector('[data-part=needs-you-ask]').click();"
+        # Explain this asks at the level chosen in Settings > Approval.
+        page.js("document.querySelector('[data-part=needs-you-ask]').click();"
                 " await until(() => document.querySelector('[data-part=needs-you-said]'), 20000); return 1")
-        assert _arg(seen[-1], "--level") == "beginner" and "explain" in seen[-1]
+        assert _arg(seen[-1], "--level") == "detailed" and "explain" in seen[-1]
         assert "Your approval is needed" in page.js(
             "return document.querySelector('[data-part=needs-you-said]').innerText")
         page.size(390, 844)

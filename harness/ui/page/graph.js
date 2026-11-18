@@ -1870,7 +1870,8 @@ body.g-full-open{overflow:hidden}
       }
       minY = Math.min(minY, top); minX = Math.min(minX, x0); maxX = Math.max(maxX, x0 + wd); maxY = Math.max(maxY, r.y1 + 18);
     }
-    // Each stage's name above its column.
+    // Each stage's name above its column (moved along it, off the lines, once they are routed).
+    const rowLabels = [];
     for (const row of g.rows) {
       if (lay.tight) break;
       const ids = shownIds.filter(id => { const n = lay.byId.get(id); return n.row === row.id && !n.parent && n.kind !== 'attempt'; });
@@ -1878,7 +1879,13 @@ body.g-full-open{overflow:hidden}
       const x = Math.min(...ids.map(id => pos.get(id).x)), y = Math.min(...ids.map(id => pos.get(id).y));
       const t = s('text', {class: 'g-row-label', x, y: y - 11}, L.regions); t.textContent = row.label;
       // A line's words are never printed over a stage's name.
-      if (measureCtx) { measureCtx.font = '700 11px ' + (fontFamily || 'sans-serif'); st._lbl.push([x, y - 22, x + measureCtx.measureText(row.label.toUpperCase()).width * 1.1, y - 8]); }
+      if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+      if (measureCtx) {
+        measureCtx.font = '700 11px ' + (fontFamily || 'sans-serif');
+        const w = measureCtx.measureText(row.label.toUpperCase()).width * 1.1, b = [x, y - 22, x + w, y - 8];
+        st._lbl.push(b);
+        rowLabels.push({t, b, w, x1: Math.max(...ids.map(id => pos.get(id).x + pos.get(id).w))});
+      }
       minY = Math.min(minY, y - 26);
     }
     st.boxBy = new Map(boxes.map(bx => [bx.lead, bx]));
@@ -1925,6 +1932,20 @@ body.g-full-open{overflow:hidden}
     // Every line's straight stretches, so words are placed off them.
     const segs = [];
     for (const r of routes) for (let i = 0; i + 1 < r.pts.length; i++) segs.push({e: r.e, s: [...r.pts[i], ...r.pts[i + 1]]});
+    // A stage's name that a line runs through moves along its row, just past the lines, while it
+    // stays above the row's cards and off other words; else it stays where it was.
+    for (const rl of rowLabels) {
+      const [bx0, by0, , by1] = rl.b;
+      const crosses = x0 => segs.filter(({s: [x1, y1, x2, y2]}) => Math.min(x1, x2) - 3 < x0 + rl.w && x0 < Math.max(x1, x2) + 3
+        && Math.min(y1, y2) - 3 < by1 && by0 < Math.max(y1, y2) + 3);
+      if (!crosses(bx0).length) continue;
+      const others = st._lbl.filter(q => q !== rl.b);
+      const free = x0 => !crosses(x0).length && !others.some(q => x0 < q[2] && q[0] < x0 + rl.w && by0 < q[3] && q[1] < by1);
+      const xs = [...new Set(segs.map(({s: [x1, , x2]}) => Math.max(x1, x2) + 6))].filter(x0 => x0 > bx0 && x0 + rl.w <= rl.x1).sort((a, b) => a - b);
+      const to = xs.find(free);
+      if (to == null) continue;
+      rl.t.setAttribute('x', to); rl.b[0] = to; rl.b[2] = to + rl.w;
+    }
     for (const r of routes) edgeLabel(st, r, segs);
     // Nodes in the order the work flows: Tab follows the picture.
     // A node's [section, column] for the tab order; unplaced nodes last.
@@ -2064,7 +2085,7 @@ body.g-full-open{overflow:hidden}
   function clearOfNames(st, c, lane, x) {
     for (const [x0, y0, x1, y1] of st._lbl || []) {
       if (y1 < lane || y0 > c.y || x < x0 - 2 || x > x1 + 2) continue;
-      if (x1 + 8 < c.x + c.w - 4) x = x1 + 8;
+      if (x1 + 12 < c.x + c.w - 4) x = x1 + 12;
     }
     return x;
   }
@@ -2072,13 +2093,18 @@ body.g-full-open{overflow:hidden}
   // card stands in the way; else out of its right side into the gutter right of its column (at
   // gx), and up there. Returns the points, from the card to the lane.
   function upFrom(st, a, x, lane, gx) {
-    const inWay = (st._cards || []).some(q => q !== a && x > q.x - 4 && x < q.x + q.w + 4 && q.y + q.h > lane && q.y < a.y - 1);
+    // (A stage's name above the card that the way up would cross, when clearOfNames found no room
+    // past it on the card's top, also sends it out of the side.)
+    const inWay = (st._cards || []).some(q => q !== a && x > q.x - 4 && x < q.x + q.w + 4 && q.y + q.h > lane && q.y < a.y - 1)
+      || (st._lbl || []).some(([x0, y0, x1, y1]) => x > x0 - 2 && x < x1 + 2 && y1 > lane && y0 < a.y);
     return inWay ? [[a.x + a.w, a.y + a.h / 2], [gx, a.y + a.h / 2], [gx, lane]] : [[x, a.y], [x, lane]];
   }
   // The way down from `lane` into card b: straight down at x when no other card stands in the way;
   // else down the gutter left of its column (at gx) and into its left side. Returns the points.
   function downInto(st, b, x, lane, gx) {
-    const inWay = (st._cards || []).some(q => q !== b && x > q.x - 4 && x < q.x + q.w + 4 && q.y < b.y - 1 && q.y + q.h > lane);
+    // (Also round by the side when a stage's name over the card is in the way down.)
+    const inWay = (st._cards || []).some(q => q !== b && x > q.x - 4 && x < q.x + q.w + 4 && q.y < b.y - 1 && q.y + q.h > lane)
+      || (st._lbl || []).some(([x0, y0, x1, y1]) => x > x0 - 2 && x < x1 + 2 && y1 > lane && y0 < b.y);
     return inWay ? [[gx, lane], [gx, b.y + b.h / 2], [b.x - 2, b.y + b.h / 2]] : [[x, lane], [x, b.y - 2]];
   }
   // Whether the straight stretch from (x0, y0) to (x1, y1) runs clear of every card but a and b, and
@@ -2157,8 +2183,12 @@ body.g-full-open{overflow:hidden}
       d = rounded(pts, 6);
       lx = bx; ly = gy - 4;
     } else if (e.kind === 'delegation' || (sa === sb && ca === cb && e.kind !== 'retry' && b.y >= a.y + a.h - 1)) {
-      // Down the column: to a helper, or to the next agent below.
+      // Down the column: to a helper, or to the next agent below; into the card past its stage's
+      // name when that is over it.
       const top = box ? box.y + box.h : a.y + a.h, dy = Math.max(18, (b.y - top) * 0.5);
+      const bx = clearOfNames(st, b, top, b.x + b.w / 2);
+      // (Moved past the name: straight down from there when the card above reaches that far.)
+      const ax = bx !== b.x + b.w / 2 && bx > a.x + 4 && bx < a.x + a.w - 4 ? bx : a.x + a.w / 2;
       d = `M${ax} ${top} C${ax} ${top + dy}, ${bx} ${b.y - dy}, ${bx} ${b.y - 2}`;
       pts = [[ax, top], [ax, top + dy], [bx, b.y - dy], [bx, b.y - 2]];
       lx = (ax + bx) / 2 + 6; ly = (top + b.y) / 2 + 4; anchor = 'start';
@@ -2189,10 +2219,10 @@ body.g-full-open{overflow:hidden}
       // Numbered per section, so the region above them knows how many there are.
       const k = slot(st._back, sa, lay.wv ? e.id : e.to), r = st.secBox.get(sa) || {y0: Math.min(a.y, b.y)};
       const lane = lay.wv ? r.y0 - VBASE - (k - 1) * VLANE : r.y0 - 20 - k * (secA.blane || BLANE);
-      const sx = lay.wv ? clearOfNames(st, a, lane, a.x + a.w - 18 - (k - 1) * 10) : ax + k * 8;
+      const sx = clearOfNames(st, a, lane, lay.wv ? a.x + a.w - 18 - (k - 1) * 10 : ax + k * 8);
       // (Each lane further up goes into the card further left, so a lower lane's words, just right of
       // where it goes in, cross no higher lane's way down.)
-      const ex = lay.wv ? clearOfNames(st, b, lane, b.x + b.w / 2 + 40 - (k - 1) * 12) : bx + 16 + k * 8;
+      const ex = clearOfNames(st, b, lane, lay.wv ? b.x + b.w / 2 + 40 - (k - 1) * 12 : bx + 16 + k * 8);
       const colA = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w}, colB = st.colBox.get(sb + ':' + cb) || {x0: b.x};
       const up = upFrom(st, a, sx, lane, colA.x1 + 10 + k * 6), down = downInto(st, b, ex, lane, colB.x0 - 12 - k * 6);
       pts = [...up, ...down];
@@ -2247,7 +2277,7 @@ body.g-full-open{overflow:hidden}
       const kin = slot(st._backIn, sb, e.to);
       const col = st.colBox.get(sb + ':' + cb) || {x1: b.x + b.w};
       const lane = lay.wv ? r.y0 - VBASE - (k - 1) * VLANE : r.y0 - 20 - k * (secA.blane || BLANE);
-      const sx = lay.wv ? clearOfNames(st, a, lane, a.x + a.w - 18 - (k - 1) * 10) : ax + k * 8, gx = col.x1 + 10 + kin * 6;
+      const sx = clearOfNames(st, a, lane, lay.wv ? a.x + a.w - 18 - (k - 1) * 10 : ax + k * 8), gx = col.x1 + 10 + kin * 6;
       const colA = st.colBox.get(sa + ':' + ca) || {x1: a.x + a.w};
       pts = [...upFrom(st, a, sx, lane, colA.x1 + 10 + k * 6), [gx, lane], [gx, by], [b.x + b.w + 2, by]];
       d = rounded(pts, 12);
@@ -2345,7 +2375,17 @@ body.g-full-open{overflow:hidden}
     const xs = [r.lx];
     if (r.slide) {
       const [a0, a1] = [Math.min(...r.slide) + tw / 2 + 6, Math.max(...r.slide) - tw / 2 - 6];
-      if (a1 > a0) for (const f of [0.25, 0.75, 0.1, 0.9, 0, 1]) xs.push(a0 + (a1 - a0) * f);
+      if (a1 > a0) for (const f of [0.25, 0.75, 0.1, 0.9, 0, 1, 0.4, 0.6, 0.5, 0.2, 0.8, 0.05, 0.95]) xs.push(a0 + (a1 - a0) * f);
+    }
+    // A one-line label right of its line may sit left of it instead (its words end there).
+    const flip = r.one && anchor === 'start' ? r.lx - 12 - tw : null;
+    if (flip != null) xs.push(flip);
+    // Just clear of another line running up or down through where the words would be: their left
+    // end past it, or their right end before it (never further than their own width away).
+    const fromLeft = left => anchor === 'start' ? left : anchor === 'end' ? left + tw : left + tw / 2;
+    for (const [x1, y1, x2, y2] of others) {
+      if (Math.abs(x1 - x2) > 1 || Math.max(y1, y2) < r.ly - 64 || Math.min(y1, y2) > r.ly + 64) continue;
+      for (const left of [x1 + 6, x1 - 6 - tw]) { const x = fromLeft(left); if (Math.abs(x - r.lx) <= tw) xs.push(x); }
     }
     const ys = [r.ly, r.ly - 16, r.ly + 16, r.ly - 32, r.ly + 32, r.ly + 48, r.ly - 48];
     let found = null;

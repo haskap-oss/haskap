@@ -1,17 +1,18 @@
 // harness/ui/page/entry_run.js
-// Purpose: The page of a run on the LangGraph host (#entryrun/<id>), of a catalog entry started
-//   from its page or of a plan started from its conversation with Haskap: its status line, then
-//   its tabs: Chat (Haskap's updates, your notes to a step through the shared composer, Haskap's
-//   proposals to put one of your agents in, with Approve and Not now), Workflow (its live graph),
-//   Deliverables (by entry, sets with their progress, search and one Show menu, one viewer, Open
-//   in a pop-up, Download) and Activity (every signal of the run, newest first: harness.entries
-//   .signals); and, as before: where it is (running,
-//   waiting for you, paused, ended), where its steps run (this computer or a machine), the
-//   decision it waits for (approve, ask for changes, reject), pause, resume and stop (a resume
-//   may move the steps still to run to this computer or a machine every one of them can
-//   run on), its results in their viewers, Haskap's checks of them, what happened, and publishing an approved change to
-//   GitHub: push the branch, open the pull request (its title and description, drafted from the
-//   run's records, editable), mark it ready for review and merge it, each only when you press it.
+// Purpose: The page of a run on the LangGraph host (#entryrun/<id>), of a plan started from its
+//   conversation with Haskap or of a catalog entry: its title in the page's left gutter
+//   (page/title_gutter.js), for a plan the way back to its conversation, one status line (where
+//   it is, what it runs, its model, how long, its requests, what it spent of its limit, Pause and
+//   Stop), then its tabs: Chat (Haskap's updates as its messages; your notes to a step through
+//   the shared composer; Haskap's proposals to put one of your agents in, with Approve and Not
+//   now; last, where the run is with what you can do: the decision it waits for, a browser's
+//   login to approve, why it stopped, Resume on a new limit or another machine, Look at what it
+//   made, Explain this), Workflow (its live graph), Deliverables (by entry, sets with their
+//   progress, search and one Show menu, one viewer, Open in a pop-up, Download; its results in
+//   their viewers, Haskap's checks of them, and publishing an approved change to GitHub: push
+//   the branch, open the pull request, mark it ready and merge it, each only when you press it)
+//   and Activity (every signal of the run, newest first: harness.entries.signals; its totals and
+//   the estimate against what it used; what happened step by step; what it printed).
 // Used by: index.html render (view kind "entryrun"), page/catalog.js (opened after Start and from
 //   the entry's runs), page/plan.js (opened after a plan's Start run and from its runs); reads GET
 //   /api/entry-runs/<id> and POSTs its decide, pause, resume and stop (harness.ui.host_runs);
@@ -20,10 +21,13 @@
 
 const ENTRY_RUN_CSS = `
 .er-page{display:grid;gap:16px;width:100%}.er-page h2{margin:0}
-.er-state{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;background:var(--raised);display:grid;gap:8px}
-.er-state[data-state=waiting]{border-color:var(--link)}.er-state p{margin:0}
+.er-state{display:grid;gap:8px}.er-state p{margin:0}.er-why{margin:0;padding-left:18px;font-size:13.5px}
+.er-explained{font-size:13.5px;border-left:2px solid var(--accent);padding-left:8px}
+.er-crumbs{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--dim);margin:0 0 -8px}
+.er-crumbs a{color:var(--dim);text-decoration:none}.er-crumbs a:hover{color:var(--ink);text-decoration:underline}
+.er-crumbs [aria-current]{color:var(--ink);font-weight:500}
+.er-said{margin:0;font-size:13px}.er-said:empty{display:none}
 .er-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.er-decide{display:grid;gap:8px}.er-decide textarea{min-height:70px;width:100%;box-sizing:border-box;font:inherit}
 .er-events{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}.er-events li{display:flex;gap:10px}.er-events time{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
 .er-events li span{overflow-wrap:anywhere;min-width:0}
 .er-publish{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px}.er-publish p{margin:0}
@@ -34,13 +38,26 @@ const ENTRY_RUN_CSS = `
 .er-checklist ul{margin:0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}.er-check-status{font-size:12px}
 .er-checklist>li[data-status=passed] .er-check-status{color:var(--st-completed)}.er-checklist>li:not([data-status=passed]) .er-check-status{color:var(--st-failed)}
 .er-output{max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px;background:var(--panel);border-radius:var(--r-box);font-size:12px}
-.er-status{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.er-status{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:14px}.er-status-facts{color:var(--dim);overflow-wrap:anywhere;min-width:0}
+.er-status-acts{display:inline-flex;gap:6px;margin-left:auto}
+.er-dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--pend)}
+.er-dot[data-state=working]{background:var(--link);animation:erPulse 1.6s ease-in-out infinite}.er-dot[data-state=waiting]{background:var(--st-warning)}
+.er-dot[data-state=completed]{background:var(--st-completed)}.er-dot[data-state=failed]{background:var(--st-failed)}
+@keyframes erPulse{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.er-dot{animation:none!important}}
 .er-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
 .er-tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--dim);font:inherit;cursor:pointer;white-space:nowrap}
 .er-tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.er-tab:hover{color:var(--ink)}.er-tab:not([aria-selected=true]):focus:not(:focus-visible){border-bottom-color:transparent}
 .er-panel{display:grid;gap:10px;min-width:0}
-.er-chat{display:grid;gap:10px}.er-msg{display:grid;gap:6px}
-.er-note{border:1px solid var(--line);border-radius:var(--r-box);padding:8px 10px;display:grid;gap:4px;background:var(--panel);font-size:13.5px;overflow-wrap:anywhere}
+.er-chat{display:grid;gap:12px;padding:4px 2px}.er-msg{display:grid;gap:6px}
+.er-row{display:flex;gap:10px;align-items:flex-start}.er-row > .er-msg{flex:0 1 auto;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
+.er-row[data-kind=person]{justify-content:flex-end}
+.er-row[data-kind=person] > .er-msg{background:var(--bubble-me);border-color:transparent;border-radius:16px 16px 4px 16px}
+.er-row[data-kind=haskap] > .er-msg{background:var(--raised);border:1px solid var(--line);border-style:solid;color:var(--ink);font-size:inherit;border-radius:4px 16px 16px 16px}
+.er-av{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:700;margin-top:2px;background:var(--accent-fill);color:var(--on-accent)}
+.er-decide{display:grid;gap:8px}.er-decide textarea{min-height:0;width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
+.er-note{display:grid;gap:2px;margin-top:8px;padding:8px 10px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;font-size:13px;overflow-wrap:anywhere}
+.er-note b{font-size:13.5px}.er-note > span{color:var(--dim)}.er-note .er-actions{margin-top:6px;gap:6px}
 .er-panel > .composer.cmp-own{position:sticky;bottom:0}
 .er-graph{height:min(640px,72vh);min-height:360px;display:flex;flex-direction:column;min-width:0}
 .er-dv-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.er-dv-bar input[type=search]{flex:1 1 220px;min-width:0}
@@ -51,17 +68,22 @@ const ENTRY_RUN_CSS = `
 .er-dd-opt[aria-checked=true]{background:var(--accent-soft)}.er-dd-opt[role=menuitemcheckbox]::before{content:'☐ '}.er-dd-opt[role=menuitemcheckbox][aria-checked=true]::before{content:'☑ '}
 .er-totals{margin:0;font-size:13px}
 .er-dv{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:12px;min-width:0}
-.er-dv-list{display:grid;gap:6px;align-content:start;min-width:0}.er-dv-grp > summary{cursor:pointer;padding:4px 0}
-.er-dv-row{display:grid;gap:2px;width:100%;text-align:left;border:1px solid transparent;border-radius:var(--r-box);padding:6px 8px;background:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0}
-.er-dv-row[aria-selected=true],.er-dv-row:hover{background:var(--accent-soft);border-color:var(--line)}
+.er-dv-list{display:grid;gap:4px;align-content:start;min-width:0;max-height:min(64dvh,640px);overflow:auto;border-right:1px solid var(--line-soft);padding-right:10px}
+.er-dv-grp > summary{cursor:pointer;padding:6px 2px;font-size:13.5px}
+.er-dv-row{display:grid;gap:1px;width:100%;justify-content:stretch;justify-items:start;text-align:left;border:0;border-radius:8px;padding:7px 10px;min-height:0;background:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0}
+.er-dv-row:hover{background:var(--panel)}.er-dv-row[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
+.er-dv-name{font-size:14px;color:var(--ink);font-weight:500}.er-dv-row .er-dv-prog{justify-self:stretch}
 .er-dv-row[data-pending] .er-dv-name{color:var(--dim)}.er-dv-meta{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
 .er-dv-prog{display:block;height:4px;background:var(--line-soft);border-radius:2px;overflow:hidden}.er-dv-prog > span{display:block;height:100%;background:var(--accent)}
 .er-dv-view{border:1px solid var(--line);border-radius:var(--r-card);padding:10px 12px;display:grid;gap:8px;align-content:start;min-width:0}
 .er-dv-vhead{display:grid;gap:2px}.er-dv-vhead h3{margin:0;font-size:15px}.er-dv-items{margin:0;padding-left:18px;font-size:13px;max-height:240px;overflow:auto}
-.er-feed{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}
-.er-feed li{display:grid;grid-template-columns:auto auto auto 1fr;gap:10px;align-items:baseline}.er-feed time{color:var(--dim);font-variant-numeric:tabular-nums}
-.er-feed-kind{color:var(--dim);white-space:nowrap}.er-feed-who{font-weight:600;white-space:nowrap}.er-feed-text{overflow-wrap:anywhere;min-width:0}
-@media (max-width:640px){.er-dv{grid-template-columns:1fr}.er-feed li{grid-template-columns:auto 1fr}.er-feed-kind,.er-feed-who{display:none}}
+.er-feed{list-style:none;margin:0;padding:0;max-height:min(62dvh,640px);overflow:auto;border-top:1px solid var(--line-soft);font-size:13px}
+.er-feed li{display:grid;grid-template-columns:70px 120px 130px minmax(0,1fr);gap:10px;padding:6px 4px;border-bottom:1px solid var(--line-soft);align-items:baseline}
+.er-feed time{font-family:var(--mono);color:var(--faint);font-size:12px}
+.er-feed-kind{color:var(--link);font-weight:600;font-size:12.5px}.er-feed-who{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+.er-feed-text{color:var(--dim);font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere;min-width:0}.er-feed li[data-refused] .er-feed-text{color:var(--st-failed)}
+@media (max-width:700px){.er-feed li{grid-template-columns:62px minmax(0,1fr)}.er-feed-who,.er-feed-kind{grid-column:2}}
+@media (max-width:640px){.er-dv{grid-template-columns:1fr}.er-dv-list{border-right:0;padding-right:0;max-height:none}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'entry-run-css'; s.textContent = ENTRY_RUN_CSS; document.head.append(s); })();
 
@@ -84,16 +106,21 @@ async function renderEntryRun(id){
   $('#title').textContent = 'Run';
   const page = el('div', 'er-page'); page.dataset.part = 'entry-run'; page.dataset.run = id;
   $('#thread').append(page);
-  const back = el('button', 'ghost back', '← Back to the catalog'); back.type = 'button'; back.onclick = () => open('catalog');
-  const head = el('div'), stateBox = el('section', 'er-state'), results = el('section'), happened = el('section'), output = el('section');
+  // A run of a plan: the way back to its conversation, as a breadcrumb.
+  const crumbs = el('nav', 'er-crumbs'); crumbs.setAttribute('aria-label', 'Breadcrumb'); crumbs.dataset.part = 'entry-run-crumbs'; crumbs.hidden = true;
+  const results = el('section'), happened = el('section'), output = el('section');
   const status = el('div', 'er-status'); status.dataset.part = 'entry-run-status';
+  // What the last choice said: the chat's buttons' under them (kept across redraws), Pause's and
+  // Stop's at the end of the status line.
+  const say = el('p', 'dim er-said'); say.dataset.part = 'entry-run-said'; say.setAttribute('role', 'status');
+  const statusSay = el('span', 'dim er-said'); statusSay.dataset.part = 'entry-run-status-said'; statusSay.setAttribute('role', 'status');
   const checksBox = el('section', 'er-checks'); checksBox.dataset.part = 'entry-run-checks'; checksBox.hidden = true;
-  const helpBox = el('section'); helpBox.dataset.part = 'entry-run-help'; helpBox.hidden = true;
   const publishBox = el('section', 'er-publish'); publishBox.dataset.part = 'entry-run-publish'; publishBox.hidden = true;
-  stateBox.dataset.part = 'entry-run-state'; results.dataset.part = 'entry-run-results'; happened.dataset.part = 'entry-run-events';
+  const estimate = el('p', 'dim er-totals'); estimate.dataset.part = 'estimate-actual'; estimate.hidden = true;
+  results.dataset.part = 'entry-run-results'; happened.dataset.part = 'entry-run-events';
   output.dataset.part = 'entry-run-output';
   // The tabs and their panels; the one chosen is kept for this run while the page is open.
-  const tabs = el('div', 'er-tabs'); tabs.setAttribute('role', 'tablist'); tabs.dataset.part = 'entry-run-tabs';
+  const tabs = el('div', 'er-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Run'); tabs.dataset.part = 'entry-run-tabs';
   const panels = {};
   let chosen = 'chat';
   try { chosen = sessionStorage.getItem('er-tab:' + id) || 'chat'; } catch (e) { /* private window */ }
@@ -114,42 +141,49 @@ async function renderEntryRun(id){
   tabs.onkeydown = e => { if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return;
     const k = ER_TABS.findIndex(([t]) => t === chosen), n = ER_TABS[(k + (e.key === 'ArrowRight' ? 1 : ER_TABS.length - 1)) % ER_TABS.length][0];
     select(n); document.getElementById('er-tab-' + n).focus(); e.preventDefault(); };
-  const chat = erChat(panels.chat, id);
+  let note = '';
+  const again = () => { lastKey = ''; setTimeout(tick, 300); };
+  const chat = erChat(panels.chat, id, v => entryRunStateMsg(v, () => note, n => { note = n; }, say, again, select));
   const delivered = el('div'); delivered.dataset.part = 'entry-run-deliverable-list';
   panels.deliverables.append(delivered, publishBox, checksBox, results);
   const activity = erActivity(panels.activity, id);
+  panels.activity.querySelector('[data-part=entry-run-activity-totals]').after(estimate);
   panels.activity.append(happened, output);
-  page.append(back, head, status, helpBox, stateBox, tabs, ...Object.values(panels));
+  page.append(crumbs, status, tabs, ...Object.values(panels));
   select(ER_TABS.some(([t]) => t === chosen) ? chosen : 'chat');
-  let lastKey = '', resultsKey = null, note = '', liveKey = '', dvKey = '';
+  let lastKey = '', resultsKey = null, liveKey = '', dvKey = '';
   // Reads the run and redraws the parts whose content changed; schedules the next read while it
   // is under way (running, starting, or a process of this window still at work).
   const tick = async () => {
     if (mine !== renderSeq) return;
     let v;
     try { v = await api('/api/entry-runs/' + encodeURIComponent(id)); }
-    catch (err) { if (err.message !== 'locked' && mine === renderSeq) { stateBox.textContent = ''; stateBox.append(el('div', 'problem', 'Could not read this run: ' + err.message)); setTimeout(tick, ENTRY_RUN_POLL * 3); } return; }
+    catch (err) { if (err.message !== 'locked' && mine === renderSeq) { statusSay.textContent = 'Could not read this run: ' + err.message; if (!status.contains(statusSay)) status.append(statusSay); setTimeout(tick, ENTRY_RUN_POLL * 3); } return; }
     if (mine !== renderSeq) return;
-    if (v.error) { stateBox.textContent = ''; stateBox.append(el('div', 'problem', v.error)); return; }
+    if (v.error) { statusSay.textContent = v.error; if (!status.contains(statusSay)) status.append(statusSay); return; }
     // Its live signals (GET .../live), for the chat's updates, the Activity feed and the status line.
     const live = await activity.read().catch(() => null);
     if (mine !== renderSeq) return;
     const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish, (v.searches || []).length, (v.browser || []).length, v.browser_approval, (v.checks || []).map(c => c.check + c.status), v.needs_you, (v.explanations || []).length, (v.estimate || {}).actual]);
+    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length]);
     if (key !== lastKey) {
       lastKey = key;
-      // A run of a plan goes back to its conversation.
-      if (v.plan && v.plan.conversation) { back.textContent = '← Back to the plan'; back.onclick = () => open('planner', v.plan.conversation); }
-      entryRunHead(head, v);
-      entryRunState(stateBox, v, () => note, n => { note = n; }, () => { lastKey = ''; setTimeout(tick, 300); });
+      $('#title').textContent = (v.plan && v.plan.title) || (v.entry || {}).name || 'Run';
+      crumbs.textContent = ''; crumbs.hidden = !(v.plan && v.plan.conversation);
+      if (!crumbs.hidden) {
+        const a = el('a', null, 'Conversation'); a.href = '#planner/' + encodeURIComponent(v.plan.conversation);
+        a.onclick = e => { e.preventDefault(); open('planner', v.plan.conversation); };
+        crumbs.append(a, el('span', null, '/'), el('span', null, 'Run'));
+        crumbs.lastChild.setAttribute('aria-current', 'page'); crumbs.children[1].setAttribute('aria-hidden', 'true');
+      }
       entryRunEvents(happened, v);
       entryRunChecks(checksBox, v);
-      if (typeof entryRunHelp === 'function') entryRunHelp(helpBox, v, () => { lastKey = ''; setTimeout(tick, 300); });
-      entryRunPublish(publishBox, v, () => { lastKey = ''; setTimeout(tick, 300); });
+      entryRunEstimate(estimate, v);
+      entryRunPublish(publishBox, v, again);
       output.textContent = '';
       if (v.output) output.append(el('h3', null, 'What it printed'), el('pre', 'er-output', v.output));
     }
-    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length]);
-    if (lk !== liveKey) { liveKey = lk; erStatus(status, v, activity); chat.draw(v, activity); }
+    if (lk !== liveKey || key !== chat.key) { liveKey = lk; chat.key = key; erStatus(status, v, activity, statusSay, again); chat.draw(v, activity); }
     const dk = JSON.stringify([live && live.files, live && live.count, v.state]);
     if (dk !== dvKey) { dvKey = dk; erDeliverables(delivered, id); }
     const finished = v.events.filter(x => x.event === 'adapter_finished').length;
@@ -166,32 +200,63 @@ async function renderEntryRun(id){
   await tick();
 }
 
-// The status line: where the run is in words, then how many steps work now, how long it has run,
-// its model requests and what it spent of its limit (from its live signals).
-function erStatus(box, v, activity){
+// The estimate against what the run used (GET /api/entry-runs/<id>'s "estimate"), under the
+// Activity totals when estimates are shown.
+function entryRunEstimate(p, v){
+  const est = v.estimate || {};
+  p.hidden = !(est.shown && est.before && est.before.total && est.before.total.requests);
+  if (p.hidden) return;
+  const r = est.before.total.requests, a = est.actual || {};
+  const range = r.low === r.high ? String(r.median) : r.low + '–' + r.high;
+  p.textContent = 'Estimated ' + range + ' request' + (r.high === 1 ? '' : 's') + '; '
+    + (v.state === 'ended' ? 'it used ' : 'used so far ') + (a.requests || 0)
+    + (a.haskap ? ' (Haskap’s own: ' + a.haskap + ')' : '') + (a.usd != null ? ', ' + money(a.usd) : '') + '.';
+}
+
+// The status line, the one line above the tabs: a dot and where the run is in words, then what it
+// runs, its model, how many steps work now, how long it has run, its model requests and what it
+// spent of its limit (from its live signals); Pause and Stop while it can be.
+function erStatus(box, v, activity, say, again){
   box.textContent = '';
   const steps = Object.values(activity.steps || {}), working = steps.filter(s => s.state === 'working').length;
   const evs = activity.all || [];
   const requests = evs.filter(e => e.kind === 'model' && !e.safety).length;
   const first = (evs[0] || {}).at || v.started, last = v.state === 'running' ? new Date().toISOString() : ((evs[evs.length - 1] || {}).at || first);
   const mins = first ? Math.max(0, Math.round((new Date(last) - new Date(first)) / 60000)) : null;
-  const parts = [working ? working + (working === 1 ? ' step working' : ' steps working') : '',
+  const names = (v.steps || []).length > 1 ? v.steps.map(x => x.name) : [(v.entry || {}).name].filter(Boolean);
+  const runs = names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.join(', ');
+  const model = v.calls_model === false ? 'no model' : (v.model || '').split('/').pop();
+  const parts = [runs, model, working ? working + (working === 1 ? ' step working' : ' steps working') : '',
     mins != null ? mins + ' min' : '', requests ? requests + (requests === 1 ? ' request' : ' requests') : '',
-    v.spent_usd != null ? money(v.spent_usd) + (v.max_usd != null ? ' of ' + money(v.max_usd) : '') : ''].filter(Boolean);
+    v.spent_usd != null ? money(v.spent_usd) + (v.max_usd != null ? ' of ' + money(v.max_usd) : '')
+      : v.max_usd != null ? 'up to ' + money(v.max_usd) : ''].filter(Boolean);
+  const dot = el('span', 'er-dot'); dot.setAttribute('aria-hidden', 'true');
+  dot.dataset.state = v.state === 'running' || v.state === 'starting' ? 'working' : v.state === 'waiting' || v.state === 'paused' ? 'waiting'
+    : v.state === 'ended' && v.outcome === 'completed' ? 'completed' : v.state === 'ended' ? 'failed' : 'planned';
   const words = el('b', null, entryRunStateWords(v.state, v.outcome)); words.dataset.part = 'entry-run-state-words';
-  box.append(words);
-  if (parts.length) box.append(el('span', 'dim', parts.join(' · ')));
+  box.append(dot, words);
+  if (parts.length) box.append(el('span', 'er-status-facts', parts.join(' · ')));
+  const acts = el('span', 'er-status-acts'); acts.dataset.part = 'entry-run-controls';
+  if (v.can && v.can.pause) { const b = el('button', 'ghost small', 'Pause'); b.type = 'button'; b.dataset.control = 'pause';
+    b.title = v.pause_asked ? 'It pauses when the step running now ends.' : 'Pauses it when the step running now ends.';
+    b.disabled = !!v.pause_asked; b.onclick = () => { b.disabled = true; entryRunAct(v, 'pause', {}, say, again); }; acts.append(b); }
+  if (v.can && v.can.stop) { const b = el('button', 'ghost small danger', 'Stop'); b.type = 'button'; b.dataset.control = 'stop';
+    b.title = 'Ends it now, with its whole sandbox. Its records stay.';
+    b.onclick = () => { if (!confirm('Stop this run now? Its sandbox is ended; what it recorded stays, and you can resume it later.')) return;
+      b.disabled = true; entryRunAct(v, 'stop', {}, say, again); }; acts.append(b); }
+  if (acts.childElementCount) box.append(acts);
+  box.append(say);
 }
 
-// The Chat tab: Haskap's updates on the run as messages (each step starting and ending, Haskap's
-// checks, a step held, the run waiting for you or ended), your notes to a step (each a card that
-// says it goes into the step's next model request, and then which request carried it), Haskap's
-// proposals to put one of your agents in after a step (Approve, Not now), and the composer
-// (page/composer.js: voice, @ for an agent, the model). A message goes to the step working now as a
-// note (POST .../steer); one that @mentions an agent asks Haskap to put it in (POST .../propose).
-// Returns {draw(v, activity)}.
-function erChat(panel, id){
-  panel.append(el('p', 'dim er-chat-lead', 'Haskap posts its updates here. Tell a step something, or put one of your agents in with @ and its name.'));
+// The Chat tab: Haskap's updates on the run as its messages (each step starting and ending,
+// Haskap's checks, a step held; updates that follow one another are one message), your notes to a
+// step (each a card that says it goes into the step's next model request, and then which request
+// carried it), Haskap's proposals to put one of your agents in after a step (Approve, Not now),
+// last where the run is now with what you can do (stateOf(v): the decision it waits for, why it
+// stopped, Resume), and the composer (page/composer.js: voice, @ for an agent, the model). A
+// message goes to the step working now as a note (POST .../steer); one that @mentions an agent
+// asks Haskap to put it in (POST .../propose). Returns {draw(v, activity), key}.
+function erChat(panel, id, stateOf){
   const list = el('div', 'er-chat'); list.dataset.part = 'entry-run-chat'; list.setAttribute('aria-live', 'polite');
   const said = el('p', 'dim'); said.setAttribute('role', 'status');
   panel.append(list, said);
@@ -211,49 +276,69 @@ function erChat(panel, id){
     model: {label: () => v.calls_model === false ? '' : (v.model || '').split('/').pop(), title: () => 'This run’s model: ' + (v.model || ''),
       menu: holder => { holder.append(el('p', 'dim', 'This run uses ' + (v.model || 'no model') + '. Its model was set when it started; a step you put in with @ runs on its own model.')); }}}) : null;
   if (cmp) { cmp.el.dataset.part = 'entry-run-composer'; panel.append(cmp.el); }
-  const msg = (who, at, ...body) => { const d = el('div', 'np-msg er-msg'); d.dataset.who = who;
-    d.append(el('div', 'np-who', (who === 'person' ? 'You' : 'Haskap') + (at ? ' · ' + whenText(at).split(' ').pop() : ''))); d.append(...body); return d; };
+  // One message: Haskap's (its mark, its name and time) or yours (on the right).
+  const msg = (who, at, body) => {
+    const row = el('div', 'er-row'); row.dataset.kind = who;
+    const d = el('div', 'np-msg er-msg'); d.dataset.who = who;
+    if (who === 'haskap') { const av = el('span', 'er-av', 'H'); av.setAttribute('aria-hidden', 'true'); row.append(av);
+      d.append(el('div', 'np-who', 'Haskap' + (at ? ' · ' + whenText(at).split(' ').pop() : ''))); }
+    d.append(...body); row.append(d); return row;
+  };
   const draw = async (view, activity) => {
     v = view || v; act = activity || act;
     try { proposals = (await api('/api/entry-runs/' + encodeURIComponent(id) + '/proposal')).proposals || []; } catch (e) { proposals = []; }
+    // rows: [time, who, kind (text: an update that may join the one before; card), element]
     const rows = [];
     const steps = new Map((v.steps || []).map(s => [s.id || s.node, s]));
     // (Haskap's own check steps, such as check-security-review, by what they are.)
+    const own = node => /^check-/.test(node || '');
     const name = node => ((steps.get(node) || {}).name)
-      || (/^check-/.test(node || '') ? 'Haskap’s ' + node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ') : node);
+      || (own(node) ? 'Haskap’s ' + node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ') : node);
     for (const e of act.all || []) {
-      if (e.kind === 'step') rows.push([e.at, 'haskap', el('div', null, e.state === 'working' ? name(e.node) + ' started in its sandbox.'
-        : name(e.node) + (e.state === 'completed' ? ' finished.' : ' ended ' + e.state + '.'))]);
-      else if (e.kind === 'check' && e.check === 'checks') rows.push([e.at, 'haskap', el('div', null, e.text + '.')]);
-      else if (e.kind === 'control' && ['step_boundary', 'spending_cap', 'stop'].includes(e.control)) rows.push([e.at, 'haskap', el('div', null, sentence(e.text))]);
+      if (e.kind === 'step') rows.push([e.at, 'haskap', 'text', e.state === 'working' ? (own(e.node) ? name(e.node) + ' started.' : name(e.node) + ' started in its sandbox.')
+        : name(e.node) + (e.state === 'completed' ? ' finished.' : ' ended ' + e.state + '.')]);
+      else if (e.kind === 'check' && e.check === 'checks') rows.push([e.at, 'haskap', 'text', e.text + '.']);
+      else if (e.kind === 'control' && ['step_boundary', 'spending_cap', 'stop'].includes(e.control)) rows.push([e.at, 'haskap', 'text', sentence(e.text)]);
       else if (e.kind === 'note') {
         // (The person's own words first, when the note was theirs and is no longer waiting.)
-        if (e.by === 'person' && !(act.notes || []).some(n => n.id === e.note_id)) rows.push([e.posted || e.at, 'person', el('div', null, e.note || '')]);
-        rows.push([e.at, 'haskap', erNoteCard(name(e.node), e.note || '', (e.via === 'proxy' ? 'added to its model request ' + e.request_id
+        if (e.by === 'person' && !(act.notes || []).some(n => n.id === e.note_id)) rows.push([e.posted || e.at, 'person', 'card', el('div', null, e.note || '')]);
+        rows.push([e.at, 'haskap', 'card', erNoteCard(name(e.node), e.note || '', (e.via === 'proxy' ? 'added to its model request ' + e.request_id
           : e.via === 'session' ? 'given as a message in its own session' : 'given before its next command') + ' · recorded')]);
       }
     }
     for (const n of act.notes || []) {
-      rows.push([n.posted, 'person', el('div', null, n.text)]);
-      rows.push([n.posted, 'haskap', el('div', null, n.step ? 'Done. Haskap will add your note to ' + name(n.step) + '’s next model request:'
+      rows.push([n.posted, 'person', 'card', el('div', null, n.text)]);
+      const d = el('div'); d.append(el('div', null, n.step ? 'Done. Haskap will add your note to ' + name(n.step) + '’s next model request:'
         : 'Done. Haskap will give your note to the step that runs next, with its next model request:'),
-        erNoteCard(n.step ? name(n.step) : 'the next step', n.text, 'goes into its next request · recorded')]);
+        erNoteCard(n.step ? name(n.step) : 'the next step', n.text, 'goes into its next request · recorded'));
+      rows.push([n.posted, 'haskap', 'card', d]);
     }
     for (const p of proposals) {
       const at = new Date((p.at || 0) * 1000).toISOString();
-      rows.push([at, 'person', el('div', null, p.text || '@' + p.handle)]);
-      rows.push([at, 'haskap', el('div', null, 'I can put ' + p.name + ' after ' + p.after_name + '. It looks at what that step made and passes it on, or sends it back with what to change, at most twice.'),
-        erProposal(id, p, () => draw(v, act))]);
+      rows.push([at, 'person', 'card', el('div', null, p.text || '@' + p.handle)]);
+      const d = el('div'); d.append(el('div', null, 'I can put ' + p.name + ' after ' + p.after_name + '. It looks at what that step made and passes it on, or sends it back with what to change, at most twice.'),
+        erProposal(id, p, () => draw(v, act)));
+      rows.push([at, 'haskap', 'card', d]);
     }
-    if (v.state === 'waiting') rows.push([new Date().toISOString(), 'haskap', el('div', null, 'It waits for your decision: ' + sentence(v.question || 'approve, ask for changes or reject') + ' Answer it above.')]);
-    if (v.state === 'ended') rows.push([new Date().toISOString(), 'haskap', el('div', null, sentence(v.detail || entryRunStateWords(v.state, v.outcome)))]);
     rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     list.textContent = '';
-    if (!rows.length) list.append(el('p', 'dim', 'Nothing yet.'));
-    for (const [at, who, ...body] of rows) list.append(msg(who, at, ...body));
+    // Updates that follow one another, within a few minutes, are one message.
+    let last = null;
+    for (const [at, who, kind, body] of rows) {
+      if (kind === 'text' && last && last.kind === 'text' && Math.abs(new Date(at) - new Date(last.at)) < 5 * 60000) {
+        last.p.textContent += ' ' + body; continue;
+      }
+      const b = kind === 'text' ? el('div', null, body) : body;
+      list.append(msg(who, at, [b]));
+      last = kind === 'text' ? {kind, at, p: b} : null;
+    }
+    // Where the run is now, and what you can do.
+    const now = stateOf(v);
+    if (now) list.append(msg('haskap', '', [now]));
+    if (!list.childElementCount) list.append(el('p', 'dim', 'Nothing yet.'));
     if (cmp) cmp.refresh();
   };
-  return {draw};
+  return {draw, key: ''};
 }
 
 // A note card: "Note for <step>", its words, and where it goes.
@@ -443,7 +528,11 @@ function erActivity(panel, id){
         if (e.kind === 'step' || e.kind === 'control') continue;
         const li = el('li'); li.dataset.kind = e.kind; li.dataset.id = e.id;
         const t = el('time', null, whenText(e.at).split(' ').pop()); t.dateTime = e.at;
-        li.append(t, el('span', 'er-feed-kind', words[e.kind] || e.kind), el('span', 'er-feed-who', e.entry || e.node || ''), el('span', 'er-feed-text', e.text));
+        // (Haskap's own check steps by what they are; the others by their entry.)
+        const who = /^check-/.test(e.node || '') ? 'Haskap’s ' + e.node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ')
+          : e.kind === 'check' && !e.entry ? 'Haskap' : e.entry || e.node || '';
+        if (/^Refused/.test(e.text || '')) li.dataset.refused = '1';
+        li.append(t, el('span', 'er-feed-kind', words[e.kind] || e.kind), el('span', 'er-feed-who', who), el('span', 'er-feed-text', e.text));
         feed.prepend(li);
       }
     } while (got.more);
@@ -451,36 +540,6 @@ function erActivity(panel, id){
     return {count: me.all.length, files: me.all.filter(e => e.kind === 'file').length, notes: me.notes};
   };
   return me;
-}
-
-// The run's heading: the entry's name, credit, the task and its connection; for a run of several
-// steps (a plan's), each step's entry with its credit.
-function entryRunHead(box, v){
-  box.textContent = '';
-  const e = v.entry || {}, steps = v.steps || [];
-  if (steps.length > 1) {
-    $('#title').textContent = 'Run';
-    box.append(el('h2', null, v.plan ? 'Your plan, on the LangGraph host' : v.run_id));
-    const ol = el('ol'); ol.dataset.part = 'entry-run-steps';
-    for (const st of steps) { const li = el('li'); li.append(el('b', null, st.name), st.label ? ': ' + st.label : '');
-      const c = st.credit; if (c) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer';
-        const p = el('span', 'dim'); p.append(' · ', a, ' · ' + c.version + ' · ' + c.licence + ' · run unmodified'); li.append(p); }
-      ol.append(li); }
-    box.append(ol);
-  } else {
-  $('#title').textContent = e.name || 'Run';
-  box.append(el('h2', null, e.name || v.run_id));
-  }
-  if (e.credit && steps.length <= 1) {
-    const a = el('a', null, e.credit.repo); a.href = e.credit.repo; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    const p = el('p', 'dim'); p.append(a, ' · ' + e.credit.version + ' · ' + e.credit.licence + ' · run unmodified'); box.append(p);
-  }
-  if (v.task) box.append(el('p', null, v.task.length > 600 ? v.task.slice(0, 600) + '…' : v.task));
-  const facts = [v.calls_model === false ? 'Calls no model' : v.model ? 'On ' + v.model : '',
-    v.max_usd != null ? 'Spending limit $' + Number(v.max_usd).toFixed(2) : '',
-    v.spent_usd != null ? 'Spent ' + money(v.spent_usd) : '', v.started ? 'Started ' + whenText(v.started) : '',
-    v.where ? 'Runs on ' + v.where.name : ''].filter(Boolean);
-  if (facts.length) box.append(el('p', 'dim', facts.join(' · ')));
 }
 
 // POSTs action of run v (decide, pause, resume, stop) with body; says the answer in say and calls
@@ -492,23 +551,35 @@ async function entryRunAct(v, action, body, say, again){
   again();
 }
 
-// The state box: where the run is in words, the decision it waits for, and pause, resume and stop.
-function entryRunState(box, v, getNote, setNote, again){
-  box.textContent = ''; box.dataset.state = v.state;
-  box.append(el('h3', null, entryRunStateWords(v.state, v.outcome)));
-  const say = el('p', 'dim'); say.dataset.part = 'entry-run-said';
-  if (v.state === 'ended') {
-    box.append(el('p', null, sentence(v.detail)));
-    if (v.applied) box.append(el('p', null, 'The change is on branch ' + v.applied.branch + ' of ' + v.applied.repo + '. Your working tree was not touched.'));
-  } else if (v.state === 'paused') {
-    box.append(el('p', null, v.reason === 'budget' ? 'It reached its spending limit: ' + sentence(v.detail) + ' Raise the limit to go on.'
-      : 'Paused before its next step. Resume it when you are ready.'));
-  } else if (v.state === 'interrupted') box.append(el('p', null, 'It stopped without reaching a safe point. Resuming runs the step it was on again.'));
-  else if (v.state === 'stopped') box.append(el('p', null, 'You stopped it, with its whole sandbox. Resuming runs the step it was on again.'));
-  else if (v.state === 'not_started') box.append(el('p', 'problem', 'It did not start. What it printed is below.'));
-  else if (v.state === 'running') box.append(el('p', null, v.pause_asked ? 'It pauses when the step running now ends.' : 'It is running in its sandbox under Haskap’s controls.'));
-  else if (v.state === 'starting') box.append(el('p', null, 'Starting…'));
+// Haskap's last message in the Chat: where the run is now and what you can do, as its words and
+// plain buttons. While it waits for you: the question, why (your approval mode), what to change
+// and Approve, Ask for changes, Reject; a browser stopped before a login: Approve or Decline;
+// paused or stopped: why, a new spending limit when it ran out, where the rest runs, Resume; ended:
+// how, with Look at what it made and, for a plan, Start it again with changes. Haskap's "needs you"
+// reasons (harness.host.needs_you) and Explain this (its level from Settings > Approval) go with it.
+// Returns: the message's body (data-part entry-run-state), or null while nothing is to be said.
+function entryRunStateMsg(v, getNote, setNote, say, again, select){
+  const box = el('div', 'er-state'); box.dataset.part = 'entry-run-state'; box.dataset.state = v.state;
+  const c = v.needs_you;
+  const lead = el('div', 'er-state-lead');
+  if (c) { lead.append(el('b', null, sentence(c.title))); if (c.what && !c.title.includes(c.what)) lead.append(' ' + sentence(c.what)); }
+  else if (v.state === 'ended') lead.textContent = sentence(v.detail || entryRunStateWords(v.state, v.outcome));
+  else if (v.state === 'paused') lead.textContent = v.reason === 'budget' ? 'It reached its spending limit: ' + sentence(v.detail) + ' Raise the limit to go on.'
+    : 'Paused before its next step. Resume it when you are ready.';
+  else if (v.state === 'interrupted') lead.textContent = 'It stopped without reaching a safe point. Resuming runs the step it was on again.';
+  else if (v.state === 'stopped') lead.textContent = 'You stopped it, with its whole sandbox. Resuming runs the step it was on again.';
+  else if (v.state === 'not_started') { lead.className = 'problem'; lead.textContent = 'It did not start. What it printed is in Activity.'; }
+  else if (v.state === 'running' && v.pause_asked) lead.textContent = 'It pauses when the step running now ends.';
+  else if (v.state === 'starting') lead.textContent = 'Starting…';
+  else if (v.state === 'waiting' && v.can.decide) lead.textContent = sentence(v.question || 'Approve this work?');
+  if (lead.childNodes.length) box.append(lead);
+  if (c) {
+    const why = (c.why || []).filter(w => !c.title.includes(w));
+    if (why.length) { const ul = el('ul', 'er-why'); ul.dataset.part = 'needs-you'; for (const w of why) ul.append(el('li', null, sentence(w))); box.append(ul); }
+  }
+  if (v.state === 'ended' && v.applied) box.append(el('p', null, 'The change is on branch ' + v.applied.branch + ' of ' + v.applied.repo + '. Your working tree was not touched.'));
   if (v.busy && v.state !== 'running' && v.state !== 'starting') box.append(el('p', 'dim', 'Haskap is acting on your last choice…'));
+  if (v.refused) { const p = el('p', 'problem', 'Your last choice was refused: ' + sentence(v.refused)); p.dataset.part = 'entry-run-refused'; box.append(p); }
   const ba = v.browser_approval;
   if (ba) {
     // Its browser was stopped before a login, a payment or a purchase: only your answer lets it
@@ -517,7 +588,7 @@ function entryRunState(box, v, getNote, setNote, again){
     d.append(el('p', null, sentence(ba.question)));
     d.append(el('p', 'dim', 'The run is held until you answer. Declining sends nothing; the entry is told it was not done.'));
     const row = el('div', 'er-actions');
-    for (const [dec, words, cls] of [['approve', 'Approve', 'primary'], ['decline', 'Decline', 'ghost danger']]) {
+    for (const [dec, words, cls] of [['approve', 'Approve', 'primary small'], ['decline', 'Decline', 'ghost small danger']]) {
       const b = el('button', cls, words); b.type = 'button'; b.dataset.decision = dec;
       b.onclick = () => { for (const x of row.querySelectorAll('button')) x.disabled = true;
         entryRunAct(v, 'approve-action', {id: ba.id, decision: dec}, say, again); };
@@ -525,22 +596,19 @@ function entryRunState(box, v, getNote, setNote, again){
     }
     d.append(row); box.append(d);
   }
-  if (v.refused) { const p = el('p', 'problem', 'Your last choice was refused: ' + sentence(v.refused)); p.dataset.part = 'entry-run-refused'; box.append(p); }
   if (v.can.decide) {
     const d = el('div', 'er-decide'); d.dataset.part = 'entry-run-decide';
-    d.append(el('p', null, sentence(v.question || 'Approve this work?')));
     const am = v.approval_mode || {};
-    if (am.why) d.append(el('p', 'dim', 'Your approval mode' + (am.mode_name ? ' (' + am.mode_name + ')' : '') + ': ' + sentence(am.why)));
+    if (am.why) d.append(el('p', 'dim', 'Your approval mode' + (am.mode_name ? ' (' + am.mode_name + ')' : '') + ': ' + sentence(am.why) + ' Its deliverables are in Deliverables: read them first.'));
     if (v.not_reviewed) { const nr = el('p', 'problem', 'Not reviewed: ' + sentence(v.not_reviewed)); nr.dataset.part = 'entry-run-not-reviewed'; d.append(nr); }
-    d.append(el('p', 'dim', 'Its results are below: read them first.'));
-    const lab = el('label', 'cat-field'); lab.append(el('span', null, 'Note (what to change, when you ask for changes)'));
-    const ta = el('textarea'); ta.value = getNote(); ta.oninput = () => setNote(ta.value); ta.dataset.part = 'entry-run-note'; ta.maxLength = 4000;
-    lab.append(ta); d.append(lab);
+    const ta = el('textarea'); ta.value = getNote(); ta.oninput = () => setNote(ta.value); ta.dataset.part = 'entry-run-note'; ta.maxLength = 4000; ta.rows = 2;
+    ta.placeholder = 'What to change, if you ask for changes'; ta.setAttribute('aria-label', 'What to change, if you ask for changes');
+    d.append(ta);
     const row = el('div', 'er-actions');
-    for (const [dec, words, cls] of [['approve', 'Approve', 'primary'], ['revise', 'Ask for changes', 'ghost'], ['reject', 'Reject', 'ghost danger']]) {
+    for (const [dec, words, cls] of [['approve', 'Approve', 'primary small'], ['revise', 'Ask for changes', 'ghost small'], ['reject', 'Reject', 'ghost small danger']]) {
       const b = el('button', cls, words); b.type = 'button'; b.dataset.decision = dec;
       b.onclick = () => {
-        if (dec === 'revise' && !ta.value.trim()) { say.textContent = 'Say what to change in the note.'; ta.focus(); return; }
+        if (dec === 'revise' && !ta.value.trim()) { say.textContent = 'Say what to change in the box above Ask for changes.'; ta.focus(); return; }
         for (const x of row.querySelectorAll('button')) x.disabled = true;
         entryRunAct(v, 'decide', {decision: dec, note: ta.value}, say, () => { setNote(''); again(); });
       };
@@ -548,37 +616,55 @@ function entryRunState(box, v, getNote, setNote, again){
     }
     d.append(row); box.append(d);
   }
-  const ctl = el('div', 'er-actions'); ctl.dataset.part = 'entry-run-controls';
-  if (v.can.pause) { const b = el('button', 'ghost', 'Pause'); b.type = 'button'; b.dataset.control = 'pause';
-    b.title = 'It pauses when the step running now ends.'; b.onclick = () => { b.disabled = true; entryRunAct(v, 'pause', {}, say, again); }; ctl.append(b); }
+  const row = el('div', 'er-actions');
   if (v.can.resume) {
     let usd = null;
     if (v.reason === 'budget') { usd = el('input'); usd.type = 'number'; usd.min = '0.01'; usd.step = '0.5'; usd.value = String((Number(v.max_usd) || 5) * 2);
-      usd.setAttribute('aria-label', 'New spending limit (US dollars)'); usd.dataset.part = 'entry-run-usd'; ctl.append(usd); }
+      usd.setAttribute('aria-label', 'New spending limit (US dollars)'); usd.dataset.part = 'entry-run-usd'; row.append(usd); }
     // Where the steps still to run go: this computer, or a machine every one can run on
     // (the others say why); offered only when there is a choice.
     let where = null;
     const places = v.compute || [];
     if (places.length > 1) {
-      const lab = el('label', 'cat-field'); lab.append(el('span', null, 'Where it runs'));
-      where = el('select'); where.dataset.part = 'entry-run-compute'; where.setAttribute('aria-label', 'Where it runs');
-      for (const c of places) { const o = el('option', null, c.name + (c.startable ? '' : ' (' + sentence(c.why).replace(/\.$/, '') + ')'));
-        o.value = c.id; o.disabled = !c.startable; where.append(o); }
+      where = el('select'); where.dataset.part = 'entry-run-compute'; where.setAttribute('aria-label', 'Where the rest runs');
+      for (const p of places) { const o = el('option', null, p.name + (p.startable ? '' : ' (' + sentence(p.why).replace(/\.$/, '') + ')'));
+        o.value = p.id; o.disabled = !p.startable; where.append(o); }
       const now = v.where ? v.where.id : 'local';
-      where.value = places.some(c => c.id === now && c.startable) ? now : ((places.find(c => c.startable) || {}).id || '');
-      lab.append(where); ctl.append(lab);
+      where.value = places.some(p => p.id === now && p.startable) ? now : ((places.find(p => p.startable) || {}).id || '');
+      row.append(where);
     }
-    const b = el('button', 'primary', 'Resume'); b.type = 'button'; b.dataset.control = 'resume';
+    const b = el('button', 'primary small', usd ? 'Raise the limit and resume' : 'Resume'); b.type = 'button'; b.dataset.control = 'resume';
     b.onclick = () => { b.disabled = true;
       entryRunAct(v, 'resume', {...(usd ? {max_usd: usd.value} : {}), ...(where && where.value ? {compute: where.value} : {})}, say, again); };
-    ctl.append(b);
+    row.append(b);
   }
-  if (v.can.stop) { const b = el('button', 'ghost danger', 'Stop'); b.type = 'button'; b.dataset.control = 'stop';
-    b.title = 'Ends it now, with its whole sandbox. Its records stay.';
-    b.onclick = () => { if (!confirm('Stop this run now? Its sandbox is ended; what it recorded stays, and you can resume it later.')) return;
-      b.disabled = true; entryRunAct(v, 'stop', {}, say, again); }; ctl.append(b); }
-  if (ctl.childElementCount) box.append(ctl);
+  if (v.state === 'ended' && v.outcome !== 'completed' && v.plan && v.plan.conversation) {
+    const b = el('button', 'ghost small', 'Start it again with changes'); b.type = 'button'; b.dataset.part = 'entry-run-restart';
+    b.onclick = () => open('planner', v.plan.conversation); row.append(b);
+  }
+  if (v.state === 'ended' || (c && (c.options || []).some(o => o.id === 'results'))) {
+    const b = el('button', 'ghost small', 'Look at what it made'); b.type = 'button'; b.dataset.part = 'entry-run-look';
+    b.onclick = () => { select('deliverables'); document.getElementById('er-tab-deliverables').focus(); }; row.append(b);
+  }
+  const ex = v.explain || {};
+  if (c && ex.enabled) {
+    const b = el('button', 'link small', 'Explain this'); b.type = 'button'; b.dataset.part = 'needs-you-ask';
+    b.title = 'Asks a small model on this run’s connection, on its spending limit (how much it says: Settings > Approval)';
+    b.disabled = !!v.busy;
+    b.onclick = async () => { b.disabled = true; say.textContent = 'Asking…';
+      const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: ex.level || 'short'}).catch(e => reachError(e));
+      say.textContent = (out && (out.error || out.words)) || ''; setTimeout(again, 1500); };
+    row.append(b);
+  }
+  if (row.childElementCount) box.append(row);
+  for (const x of (v.explanations || []).slice(-2)) {
+    const p = el('p', x.status === 'explained' ? 'er-explained' : 'problem'); p.dataset.part = 'needs-you-said';
+    p.textContent = x.status === 'explained' ? x.text : 'It could not be explained: ' + sentence(x.why || 'no answer');
+    box.append(p);
+  }
+  if (!box.childElementCount && !say.textContent) return null;
   box.append(say);
+  return box;
 }
 
 // Haskap's checks of its results: each check (the review by another model family, quotations,
@@ -603,13 +689,16 @@ function entryRunChecks(box, v){
 
 // What happened: the run's events in words, oldest first.
 function entryRunEvents(box, v){
+  // (Open or closed as the person left it, across redraws.)
+  const was = box.querySelector(':scope > details.er-more');
   box.textContent = '';
-  box.append(el('h3', null, 'What happened'));
-  if (!v.events.length) { box.append(el('p', 'dim', 'Nothing yet.')); return; }
+  if (!v.events.length) return;
+  const more = el('details', 'er-more'); more.open = !!(was && was.open);
+  more.append(el('summary', null, 'What happened, step by step'));
   const ul = el('ul', 'er-events');
   for (const x of v.events) { const li = el('li'); li.dataset.event = x.event; const t = el('time', null, whenText(x.at).split(' ').pop()); t.dateTime = x.at; t.title = whenText(x.at);
     li.append(t, el('span', null, x.text)); ul.append(li); }
-  box.append(ul);
+  more.append(ul); box.append(more);
   const found = v.searches || [];
   if (found.length) {
     // Each web search its entries made, with the results it returned (untrusted links).

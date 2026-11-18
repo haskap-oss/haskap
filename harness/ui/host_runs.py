@@ -1055,14 +1055,15 @@ def _steps_of(wf) -> list[dict]:
     return out
 
 
-# Returns: The plan a run was started from ({"conversation", "task_version", "workflow"}), as
-#   its start recorded it (harness.ui.plan_runs), or None for a run started from an entry's page.
+# Returns: The plan a run was started from ({"conversation", "task_version", "workflow", "title"
+#   (its task's title, "" for a run started before it was kept)}), as its start recorded it
+#   (harness.ui.plan_runs), or None for a run started from an entry's page.
 def _plan_of(started) -> dict | None:
     p = (started or {}).get("plan") if isinstance(started, dict) else None
     if not isinstance(p, dict) or not p.get("conversation"):
         return None
     return {"conversation": str(p["conversation"]), "task_version": p.get("task_version"),
-            "workflow": str(p.get("workflow") or "")}
+            "workflow": str(p.get("workflow") or ""), "title": str(p.get("title") or "")}
 
 
 # Returns: {"entry": {"id", "name", "credit"} or None} for catalog entry entry_id.

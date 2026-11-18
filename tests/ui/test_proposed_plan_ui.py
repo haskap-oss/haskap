@@ -169,10 +169,11 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
         page.size(1280, 900)
         page.js("document.getElementById('plan-start').click();"
                 " await until(() => location.hash.startsWith('#entryrun/host-')"
-                " && document.querySelector('[data-part=entry-run-steps]'), 30000); return 1")
-        run = page.js("""return {text: document.querySelector('[data-part=entry-run]').innerText,
-            back: document.querySelector('[data-part=entry-run] .back').innerText}""")
-        page.js("document.querySelector('[data-part=entry-run] .back').click();"
+                " && /Superpowers/.test((document.querySelector('[data-part=entry-run-status]') || {}).innerText || ''), 30000); return 1")
+        run = page.js("""return {status: document.querySelector('[data-part=entry-run-status]').innerText,
+            title: document.getElementById('title').textContent,
+            back: document.querySelector('[data-part=entry-run-crumbs]').innerText}""")
+        page.js("document.querySelector('[data-part=entry-run-crumbs] a').click();"
                 " await until(() => document.querySelector('#plan-card [data-part=plan-started]'), 30000); return 1")
         record = page.js("return document.querySelector('#plan-card [data-part=plan-runs]').innerText")
         assert not page.errors, page.errors
@@ -194,6 +195,7 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
     assert any("github.com" in h for h in card["links"]) and card["intro"] == []
     assert phone[0] <= phone[1] + 1, phone
     assert len(started) == 1 and started[0][started[0].index("--model") + 1] == ref
-    assert "Your plan, on the LangGraph host" in run["text"] and "Superpowers" in run["text"]
-    assert "gitleaks" in run["text"] and run["back"] == "← Back to the plan"
+    # Its run page: the plan's title, its steps' entries on its status line, the way back to it.
+    assert run["title"] == "Fix the login bug" and "Superpowers, gitleaks" in run["status"], run
+    assert " ".join(run["back"].split()) == "Conversation / Run"
     assert "Started host-" in record and "Open the run" in record

@@ -42,6 +42,11 @@ window.graphOverlaps = function graphOverlaps(host) {
       if (c.id === from || c.id === to) continue;
       if (pts.some(q => inside(q, shrink(c.r, 3)))) out.push(`line ${from} -> ${to} passes through card ${c.id}`);
     }
+    // Through words: a row's or a box's name, or another line's words (its own words sit on it).
+    for (const l of labels) {
+      if (l.el.dataset.labelOf && l.el.dataset.labelOf === p.dataset.edge) continue;
+      if (pts.some(q => inside(q, shrink(l.r, 1)))) out.push(`line ${from} -> ${to} passes through ${l.what}`);
+    }
     for (const gr of groups) {
       if (gr.cards.has(from) || gr.cards.has(to)) continue;
       if (pts.some(q => inside(q, shrink(gr.r, 4)))) out.push(`line ${from} -> ${to} passes through the box of ${gr.id}`);

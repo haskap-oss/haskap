@@ -204,7 +204,8 @@ def test_start_runs_the_plan_on_the_host(ui, world):  # noqa: F811
     status, page = call(ui, "GET", f"/api/entry-runs/{rid}")
     assert status == 200 and page["state"] in ("starting", "not_started")
     assert [s["entry"] for s in page["steps"]] == ["superpowers", "gitleaks"]
-    assert page["plan"] == {"conversation": cid, "task_version": 1, "workflow": "plan"}
+    assert page["plan"] == {"conversation": cid, "task_version": 1, "workflow": "plan",
+                            "title": "Fix the login bug"}
     started = json.loads((world["state"].host_runs_root / ".ui" / rid / "started.json").read_text())
     assert started["plan"]["conversation"] == cid and started["request_id"] == "start-1"
 

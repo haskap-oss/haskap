@@ -32,9 +32,9 @@ from tests.support.shots import shots_folder
 SHOTS = shots_folder("run-page")
 
 
-def _shot(page, name: str) -> None:
+def _shot(page, name: str, width: int = 1280) -> None:
     if SHOTS.name:
-        page.screenshot(SHOTS / name)
+        page.screenshot(SHOTS / name, width)
 
 
 # WebGL without a GPU.
@@ -113,7 +113,7 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
             document.getElementById('plan-start').click();
             await until(() => location.hash.startsWith('#entryrun/'), 15000);
             await until(() => document.querySelector('[data-part=entry-run-decide]'), 20000);
-            await until(() => document.querySelectorAll('[data-part=entry-run-chat] .er-msg').length >= 3, 20000);
+            await until(() => document.querySelectorAll('[data-part=entry-run-chat] .er-msg').length >= 2, 20000);
             return 1""", timeout=120)
         assert seen[0][seen[0].index("host") + 1] == "run"
         got = page.js("""const p = document.querySelector('[data-part=entry-run]');
@@ -122,13 +122,25 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
               tabs: [...p.querySelectorAll('[data-part=entry-run-tabs] [role=tab]')].map(t => [t.innerText, t.getAttribute('aria-selected')]),
               chat: p.querySelector('[data-part=entry-run-chat]').innerText,
               composer: !!p.querySelector('[data-part=entry-run-composer] .box textarea'),
+              inChat: !!p.querySelector('[data-part=entry-run-chat] [data-part=entry-run-state]'),
+              above: [...p.children].slice(0, [...p.children].indexOf(p.querySelector('[data-part=entry-run-tabs]')))
+                .filter(x => x.offsetHeight).map(x => x.dataset.part),
+              crumbs: p.querySelector('[data-part=entry-run-crumbs]').innerText,
+              title: document.getElementById('title').textContent,
+              text: p.innerText,
               nav: document.getElementById('nav-catalog').getAttribute('aria-current')}""")
-        assert "Waiting for your decision" in got["state"] and "Keep it?" in got["state"]
-        assert "Ask every time" in got["state"] and "Waiting for your decision" in got["status"]
+        # Above the tabs: the way back to the plan's conversation and one status line, no more.
+        assert got["above"] == ["entry-run-crumbs", "entry-run-status"], got["above"]
+        assert " ".join(got["crumbs"].split()) == "Conversation / Run" and got["title"] == "Look for leaked secrets"
+        assert "Back to the catalog" not in got["text"] and "posts its updates here" not in got["text"]
+        # Where it is, in the chat as Haskap's last message: the question, why, the buttons.
+        assert got["inChat"] and "Keep it?" in got["state"] and "Ask every time" in got["state"]
+        assert "Waiting for your decision" in got["status"] and "gitleaks" in got["status"]
         assert got["tabs"] == [["Chat", "true"], ["Workflow", "false"], ["Deliverables", "false"],
                                ["Activity", "false"]], got["tabs"]
         assert "gitleaks started in its sandbox" in got["chat"], got["chat"]
-        assert "Haskap's checks passed." in got["chat"] and "It waits for your decision" in got["chat"]
+        # (Updates that follow one another are one message.)
+        assert "gitleaks started in its sandbox. gitleaks finished. Haskap's checks passed." in got["chat"], got["chat"]
         assert got["composer"]
         # A note from the chat box goes to the step that runs next, as a note card; an @mention
         # asks Haskap to put that agent in, with Approve and Not now.
@@ -194,14 +206,16 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         assert "Sign in" not in graph and "could not" not in graph, graph
         _shot(page, "workflow.png")
         assert got["nav"] == "page" or got["nav"] is None
-        page.js("document.querySelector('[data-decision=revise]').click(); return 1")
+        page.js("document.querySelector('[data-part=entry-run-decide] [data-decision=revise]').click(); return 1")
         assert "Say what to change" in page.js("return document.querySelector('[data-part=entry-run-said]').innerText")
         assert len(seen) == 1
         page.size(390, 844)
+        page.js("document.getElementById('er-tab-chat').click(); return 1")
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
+        _shot(page, "chat-phone.png", 390)
         page.size(1280, 900)
-        page.js("document.querySelector('[data-decision=approve]').click();"
-                " await until(() => /Finished/.test(document.querySelector('[data-part=entry-run-state] h3').innerText), 20000); return 1")
+        page.js("document.querySelector('[data-part=entry-run-decide] [data-decision=approve]').click();"
+                " await until(() => /Finished/.test(document.querySelector('[data-part=entry-run-state-words]').innerText), 20000); return 1")
         assert _arg(seen[-1], "--decision") == "approve"
         assert not page.errors, page.errors
     finally:

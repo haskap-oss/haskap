@@ -2,8 +2,10 @@
 # Purpose: Checks in headless Chrome that no graph the page draws (page/graph.js) has anything
 #   overlapping: for EVERY listed catalog entry's graph, each entry point, and for nested
 #   workflows of entries (harness.ui.plan_graph: folded, every entry open, and open one at a
-#   time), on a wide canvas and on a phone: no card over a card, no line through a card that is
-#   not its own end, no line through an open entry's box that neither of its ends is in, no words
+#   time), and for a run page's live graph (harness.ui.host_runs.run_graph), on a wide canvas and
+#   on a phone: no card over a card, no line through a card that is
+#   not its own end, no line through words (a row's or a box's name, another line's words), no
+#   line through an open entry's box that neither of its ends is in, no words
 #   over words or a card, and no words across a rounds' or a box's border
 #   (tests/support/graph_overlaps.js).
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -84,6 +86,36 @@ def _nested_graphs() -> list[tuple[str, dict, dict]]:
     return out
 
 
+# Returns: [(name, graph object, how it is drawn)] for a run page's live graph
+#   (harness.ui.host_runs.run_graph) of a one-entry run: waiting for the person, and ended with
+#   Haskap's checks failed; each folded and with its entry open.
+def _run_graphs(root: Path) -> list[tuple[str, dict, dict]]:
+    import types
+
+    from harness.ui import host_runs
+    from tests.ui.test_entry_start import _waiting
+
+    state = types.SimpleNamespace(host_runs_root=root)
+    out = []
+    for entry in ("gitleaks", "claude-code"):
+        for ended in (False, True):
+            rid = f"host-ov-{entry}-{int(ended)}"
+            d = _waiting(root, rid, entry)
+            if ended:
+                (d / "host" / "status.json").write_text(json.dumps({
+                    "status": "ended", "outcome": "external_blocker", "node": "not-passed",
+                    "detail": "Haskap's checks of what it made did not pass.",
+                    "trail": ["run", "check", "not-passed"]}))
+                rows = (d / "audit.jsonl").read_text().replace('"outcome": "passed"', '"outcome": "failed"')
+                (d / "audit.jsonl").write_text(rows)
+            status, g = host_runs.run_graph(state, rid)
+            assert status == 200, g
+            name = f"run:{entry}:{'ended' if ended else 'waiting'}"
+            out.append((name + ":folded", g, {"open": []}))
+            out.append((name + ":open", g, {"open": [gr["id"] for gr in g["groups"]]}))
+    return out
+
+
 # Returns: an entry point of `eid` that has a graph of its own, else its first.
 def _first_point(eid: str) -> str:
     from harness.entries import registry
@@ -119,7 +151,7 @@ def test_no_graph_has_anything_overlapping(journey, tmp_path):
     from tests.support.browser import Page
 
     entries = [(n, g, {}) for n, g in _entry_graphs()]
-    nested = _nested_graphs()
+    nested = _nested_graphs() + _run_graphs(tmp_path / "runs")
     assert len(entries) > 40 and nested
     page = Page(tmp_path / "chrome", width=1400, height=900)
     try:

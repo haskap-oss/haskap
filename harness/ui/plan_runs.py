@@ -460,7 +460,9 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
               "model": model if form["needs_model"] else "", "second_model": second,
               "compute": compute, "max_usd": usd, "request_id": request_id,
               "plan": {"conversation": cid, "task_version": form["task_version"],
-                       "workflow": which}}
+                       "workflow": which,
+                       # Its run page's title (in the page's left gutter).
+                       "title": str(((v or {}).get("task") or {}).get("title") or "")[:200]}}
     repo = ""
     try:
         host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": False})
