@@ -93,7 +93,7 @@ function npAgent(cid, v, refresh){
   sec.append(dl, el('p', 'dim', 'Its tools alone decide what it may do; its words never grant anything. Saving approves no spending.'));
   const out = el('div'); out.setAttribute('role', 'status');
   if (a.saved) {
-    const go = el('a', null, 'Open ' + a.saved.name + ' in Agent profiles'); go.href = '#agent-profiles';
+    const go = el('a', null, 'Open ' + a.saved.name + ' in Agents and workflows'); go.href = '#agent-profiles';
     go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); open('profiles', '', a.saved.id); };
     out.append(el('span', null, 'Saved. '), go);
   } else {
@@ -318,7 +318,7 @@ function npStop(cid, v, refresh){
     go.onclick = () => open('settings', 'models', t.card || ''); row.append(go);
   }
   if (t.kind === 'plan_limit') {
-    const prof = el('button', 'ghost', 'Open Agent profiles'); prof.type = 'button'; prof.id = 'open-planner-profile';
+    const prof = el('button', 'ghost', 'Change its models'); prof.type = 'button'; prof.id = 'open-planner-profile';
     prof.onclick = () => goHash('#agent-profiles/' + who); row.append(prof);
   }
   let retry;
