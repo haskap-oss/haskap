@@ -1,25 +1,45 @@
 // harness/ui/page/catalog.js
-// Purpose: The catalog pages: the home's "What do you want to do?" shelves, the Catalog page
-//   (#catalog) with every entry by outcome, and each entry's page (#catalog/<id>) with what it
-//   does, how a run of it goes, credit, risk tier, where it works per connection (and, for an
-//   entry that searches the web, where it can search and how), where it does not work on
-//   purpose (its manifest's exceptions, with their reasons) and what else it refuses, a
-//   compute picker, whether it is installed, and the form that starts it (page/entry_run.js
-//   shows the run it starts).
-// Used by: index.html (render, renderWelcome); reads GET /api/catalog and /api/catalog/<id>
-//   (harness.ui.entries_routes), GET /api/catalog/<id>/start and /api/entry-runs, and POSTs
-//   /api/catalog/<id>/start (harness.ui.host_runs); documents go up through /api/attachments.
+// Purpose: The catalog pages: the home's "What do you want to do?" (one button per shelf), the
+//   Catalog page (#catalog) with every entry on the shelf and group its manifest names, each
+//   card's View workflow (its page) and View graph (a sheet over the catalog at
+//   #catalog/<id>/graph with the entry's own steps drawn and Haskap's ring around them), and
+//   each entry's page (#catalog/<id>) with what it does, how a run of it goes, its graph, credit,
+//   risk tier, where it works per connection (and, for an entry that searches the web, where it
+//   can search and how), where it does not work on purpose (its manifest's exceptions, with their
+//   reasons) and what else it refuses, a compute picker, whether it is installed, and the form
+//   that starts it (page/entry_run.js shows the run it starts).
+// Used by: index.html (render, renderWelcome, the popstate handler: catalogKeep); reads GET
+//   /api/catalog, /api/catalog/<id> and /api/catalog/<id>/graph (harness.ui.entries_routes), GET
+//   /api/catalog/<id>/start and /api/entry-runs, and POSTs /api/catalog/<id>/start
+//   (harness.ui.host_runs); documents go up through /api/attachments. Graphs are drawn by
+//   page/graph.js (window.HaskapGraph.mountGraph).
 
 const CATALOG_CSS = `
 .cat-page{display:grid;gap:22px;width:100%}.cat-lead{color:var(--dim);margin:0}
 .cat-shelf{display:grid;gap:10px}.cat-shelf h3{margin:0;font-size:16px}.cat-shelf>p{margin:0;color:var(--dim);font-size:13px}
 .cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.cat-card{display:grid;gap:7px;border:1px solid var(--line);border-radius:var(--r-card);padding:12px;background:var(--raised);min-width:0;text-align:left;cursor:pointer;color:inherit;font:inherit}
-.cat-card:hover,.cat-card:focus-visible{border-color:var(--link)}
+.cat-card{display:grid;grid-template-rows:auto auto auto 1fr;gap:7px;border:1px solid var(--line);border-radius:var(--r-card);padding:12px;background:var(--raised);min-width:0;text-align:left;color:inherit}
+.cat-card-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;align-self:end;padding-top:4px}
+.cat-card-acts .dim{font-size:12px}
+.cat-jump{display:flex;flex-wrap:wrap;gap:6px}
+.cat-shelf h3 .dim{font-weight:400;font-size:13px}
+.cat-shelf h4.cat-group{margin:8px 0 -2px;font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.modal.cat-graph{padding:12px;place-items:stretch}
+.modal.cat-graph .sheet{width:100%;max-width:none;max-height:none;height:100%}
+.cat-graph-head{display:flex;align-items:flex-start;gap:12px;padding:18px 22px 0}
+.cat-graph-titles{flex:1;min-width:0;display:grid;gap:8px}
+.modal.cat-graph .sheet h3{padding:0;border:0;font-size:22px}
+.cat-graph-credit{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.cat-graph-titles details summary{cursor:pointer;color:var(--dim);font-size:13.5px}
+.cat-graph-titles details p{margin:6px 0 0;font-size:13.5px}
+.modal.cat-graph .body{flex:1;min-height:0;padding:10px 22px 16px;overflow:hidden}
+.modal.cat-graph .body > .cat-graph-box{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.modal.cat-graph .foot2{display:none}
+.cat-graph-point{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13.5px}
+.cat-graph-point select{width:auto;max-width:100%;font:inherit}
+@media(max-width:620px){.modal.cat-graph{padding:0}.modal.cat-graph .sheet{border:0;border-radius:0}.cat-graph-head{padding:14px 14px 0}.modal.cat-graph .body{padding:8px 10px 10px}}
 .cat-card h4{margin:0;font-size:15px;overflow-wrap:anywhere}.cat-card p{margin:0;font-size:13px}
 .cat-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim)}
-.cat-empty-shelves{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--dim)}
-.cat-empty-shelves span.chip{opacity:.75}
 .cat-home{margin-top:22px;display:grid;gap:8px;text-align:left}.cat-home h3{margin:0;font-size:15px}
 .cat-home-row{display:flex;flex-wrap:wrap;gap:8px}.cat-home-row button{min-height:34px}
 .cat-entry{display:grid;gap:18px;width:100%}.cat-entry h2{margin:0}
@@ -57,61 +77,191 @@ function catalogWorksOn(e){
   return 'Works on ' + e.works_on + ' of ' + (e.support || []).length + ' connections';
 }
 
-// One entry's card on a shelf: name, what it does, credit, risk tier and whether installed.
-// Opens its page on click.
+// One entry's card on a shelf: name, what it does, credit, risk tier and whether installed, with
+// View workflow (its page) and View graph (the sheet; disabled, said why, when it is not drawn).
 function catalogCard(e){
-  const c = el('button', 'cat-card'); c.type = 'button'; c.dataset.entry = e.id; c.dataset.part = 'catalog-card';
+  const c = el('div', 'cat-card'); c.dataset.entry = e.id; c.dataset.part = 'catalog-card';
   c.append(el('h4', null, e.name), el('p', null, e.summary));
   const meta = el('div', 'cat-meta');
   meta.append(el('span', null, e.credit.version + ' · ' + e.credit.licence),
     el('span', null, 'Risk ' + e.risk.tier),
     el('span', null, e.installed ? 'Installed' : 'Not installed'),
     el('span', null, catalogWorksOn(e)));
-  c.append(meta);
-  c.onclick = () => open('catalog', e.id);
+  const acts = el('div', 'cat-card-acts');
+  const wf = el('button', 'ghost small', 'View workflow'); wf.type = 'button'; wf.dataset.view = 'workflow';
+  wf.setAttribute('aria-label', 'View workflow of ' + e.name); wf.onclick = () => open('catalog', e.id);
+  const gr = el('button', 'ghost small', 'View graph'); gr.type = 'button'; gr.dataset.view = 'graph';
+  gr.setAttribute('aria-label', 'View graph of ' + e.name);
+  acts.append(wf, gr);
+  if (e.has_graph) gr.onclick = () => catalogGraphOpen(e.id, true);
+  else {
+    gr.disabled = true;
+    const why = el('span', 'dim', 'Its graph is not drawn yet'); why.id = 'cat-nograph-' + e.id; why.dataset.part = 'catalog-no-graph';
+    gr.setAttribute('aria-describedby', why.id); acts.append(why);
+  }
+  c.append(meta, acts);
   return c;
 }
 
-// The Catalog page (#catalog): every shelf that has an entry, its cards, and the shelves that
-// have none yet named as such.
-async function renderCatalog(entryId){
+// Scrolls the Catalog page to shelf id and puts focus on its heading.
+function catalogToShelf(page, id){
+  const want = page.querySelector('[data-part=catalog-shelf][data-shelf="' + id + '"]');
+  if (!want) return;
+  want.scrollIntoView({block: 'start'});
+  const h = want.querySelector('h3'); if (h) { h.tabIndex = -1; h.focus({preventScroll: true}); }
+}
+
+// The Catalog page (#catalog): a button per shelf that jumps to it, then each shelf with its count,
+// what it is for, and its cards, under its groups' names on a shelf that has groups. At
+// #catalog/<id>/graph the same page with that entry's graph open over it (catalogGraphOpen).
+async function renderCatalog(entryId, tab){
   const mine = renderSeq;
-  if (entryId) return renderCatalogEntry(entryId, mine);
+  if (entryId && tab !== 'graph') return renderCatalogEntry(entryId, mine);
   $('#title').textContent = 'Catalog';
   const page = el('div', 'cat-page'); page.dataset.part = 'catalog';
   page.append(el('h2', null, 'What do you want to do?'),
     el('p', 'cat-lead', 'Popular open-source projects, each run unmodified with the same controls: its own sandbox, '
       + 'your connections and limits, Haskap’s command check, checks on what it made, and your approval.'));
   $('#thread').append(page);
-  page.append(catalogRunsOf(''));
+  const jump = el('nav', 'cat-jump'); jump.dataset.part = 'catalog-jump'; jump.setAttribute('aria-label', 'Shelves');
+  page.append(jump, catalogRunsOf(''));
   let data;
   try { data = await catalogLoad(); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', 'Could not load the catalog: ' + e.message)); return; }
   if (mine !== renderSeq) return;
   const byId = Object.fromEntries((data.entries || []).map(e => [e.id, e]));
-  const empty = [];
   for (const s of data.shelves || []) {
-    if (!s.entries.length) { empty.push(s); continue; }
+    if (!s.count) continue;
+    const b = el('button', 'ghost small', s.title); b.type = 'button'; b.dataset.jump = s.id; b.title = s.blurb;
+    b.onclick = () => catalogToShelf(page, s.id);
+    jump.append(b);
     const sec = el('section', 'cat-shelf'); sec.dataset.shelf = s.id; sec.dataset.part = 'catalog-shelf';
-    const grid = el('div', 'cat-grid');
-    for (const id of s.entries) if (byId[id]) grid.append(catalogCard(byId[id]));
-    sec.append(el('h3', null, s.title), el('p', null, s.blurb), grid);
+    const h = el('h3', null, s.title + ' '); h.append(el('span', 'dim', String(s.count)));
+    sec.append(h, el('p', null, s.blurb));
+    for (const g of s.groups || []) {
+      const ids = g.entries.filter(id => byId[id]);
+      if (!ids.length) continue;
+      if (g.title) { const gh = el('h4', 'cat-group', g.title); gh.dataset.group = g.id; sec.append(gh); }
+      const grid = el('div', 'cat-grid'); if (g.id) grid.dataset.group = g.id;
+      for (const id of ids) grid.append(catalogCard(byId[id]));
+      sec.append(grid);
+    }
     page.append(sec);
   }
-  if (empty.length) {
-    const row = el('div', 'cat-empty-shelves'); row.dataset.part = 'catalog-empty-shelves';
-    row.append(el('span', null, 'Nothing in the catalog yet for:'));
-    for (const s of empty) { const c = el('span', 'chip', s.title); c.title = s.blurb; row.append(c); }
-    page.append(row);
-  }
   for (const u of data.unreadable || []) page.append(el('div', 'problem', 'The entry ' + u.id + ' could not be read: ' + u.why));
-  const want = catalogShelf && page.querySelector('[data-shelf="' + catalogShelf + '"]'); catalogShelf = '';
-  if (want) { want.scrollIntoView({block: 'start'}); const h = want.querySelector('h3'); if (h) { h.tabIndex = -1; h.focus({preventScroll: true}); } }
+  const shelf = catalogShelf; catalogShelf = '';
+  if (shelf) catalogToShelf(page, shelf);
+  if (entryId && tab === 'graph') catalogGraphOpen(entryId, false);
+}
+
+// The open graph sheet: {id, dismiss}, or null.
+let catalogSheet = null;
+
+// Draws the graph of entry id in box (GET /api/catalog/<id>/graph, entry point point or its first)
+// with page/graph.js, as a preview that is never polled or remembered; fill: the graph fills box
+// (the sheet). A choice of entry point is put in pick when it has more than one. Returns: {handle,
+// data}, or null when it could not be read (said in box).
+async function catalogGraphMount(box, id, point, fill, pick){
+  let g;
+  try { g = await api('/api/catalog/' + encodeURIComponent(id) + '/graph' + (point ? '?entry_point=' + encodeURIComponent(point) : '')); }
+  catch (err) { if (err.message !== 'locked') box.append(el('div', 'problem', 'Could not load its graph: ' + err.message)); return null; }
+  if (g.error) { box.append(el('div', 'problem', g.error)); return null; }
+  box.textContent = '';
+  const handle = window.HaskapGraph.mountGraph(box, g, {key: 'catalog-graph-' + id + (fill ? '-sheet' : '-page'),
+    preview: true, remember: false, poll: false, fill: !!fill});
+  // Fitted once it has its size: the whole graph in view.
+  requestAnimationFrame(() => setTimeout(() => { if (document.contains(handle.host)) handle.fit(); }, 60));
+  if (pick && (g.entry_points || []).length > 1 && !pick.childNodes.length) {
+    const lab = el('label', 'cat-graph-point'); lab.append(el('span', 'dim', 'What it does'));
+    const sel = el('select'); sel.dataset.part = 'catalog-graph-point';
+    for (const p of g.entry_points) { const o = el('option', null, p.summary || p.id); o.value = p.id; sel.append(o); }
+    sel.value = g.entry_point;
+    sel.onchange = async () => {
+      const next = await api('/api/catalog/' + encodeURIComponent(id) + '/graph?entry_point=' + encodeURIComponent(sel.value)).catch(() => null);
+      if (next && !next.error) { handle.update(next); requestAnimationFrame(() => setTimeout(() => handle.fit(), 60)); }
+    };
+    lab.append(sel); pick.append(lab);
+  }
+  return {handle, data: g};
+}
+
+// Opens entry id's graph over the Catalog page: its name, credit (pinned version, licence, run
+// unmodified, its repository), what it does and Haskap around it, Close, and its graph filling
+// the sheet. pushed: opened from its card (its address is pushed, so Back closes it); else opened
+// from its address. Escape, Close or a click outside close it and focus goes back to its card's
+// View graph button.
+function catalogGraphOpen(id, pushed){
+  if (catalogSheet) catalogSheet.dismiss();
+  const e = ((catalogData || {}).entries || []).find(x => x.id === id);
+  if (!e || !e.has_graph) {
+    if (!pushed) history.replaceState(null, '', '#catalog');
+    view = {kind: 'catalog', id: '', tab: '', task: ''};
+    return;
+  }
+  if (pushed) { history.pushState(null, '', '#catalog/' + id + '/graph'); view = {kind: 'catalog', id, tab: 'graph', task: ''}; }
+  const s = sheet(e.name, 'cat-graph');
+  const sh = s.wrap.querySelector('.sheet'); sh.dataset.part = 'entry-graph-sheet'; sh.dataset.entry = id;
+  const title = sh.querySelector('h3');
+  const head = el('div', 'cat-graph-head'), titles = el('div', 'cat-graph-titles');
+  title.replaceWith(head);
+  const credit = el('div', 'cat-graph-credit'); credit.dataset.part = 'entry-graph-credit';
+  const repo = el('a', null, e.credit.repo); repo.href = e.credit.repo; repo.target = '_blank'; repo.rel = 'noopener noreferrer';
+  credit.append(e.credit.version + ' · ' + e.credit.licence + ' · run unmodified · ', repo);
+  const more = el('details'); more.dataset.part = 'entry-graph-about';
+  more.append(el('summary', null, 'What it does · Haskap around it'), el('p', null, e.summary),
+    el('p', 'dim', 'Around it, Haskap: its own sandbox, your connection and limits, the command check, checks on what it made, and your decision. They are the same for every entry.'));
+  titles.append(title, credit, more);
+  const close = el('button', 'ghost', 'Close'); close.type = 'button'; close.dataset.part = 'entry-graph-close';
+  head.append(titles, close);
+  const pick = el('div'); const box = el('div', 'cat-graph-box'); box.dataset.part = 'entry-graph-box';
+  s.body.append(pick, box);
+  let handle = null, gone = false;
+  catalogGraphMount(box, id, '', true, pick).then(r => { if (r && gone) r.handle.destroy(); else if (r) handle = r.handle; });
+  // Removes the sheet (its address already left) and gives focus back to the card's button.
+  const dismiss = () => {
+    if (gone) return; gone = true; catalogSheet = null;
+    if (handle) handle.destroy();
+    s.close();
+    const b = document.querySelector('[data-part=catalog-card][data-entry="' + id + '"] [data-view=graph]');
+    if (b) b.focus();
+  };
+  // Closes it as a person does: its address goes back to the Catalog's.
+  const shut = () => {
+    if (gone) return;
+    if (pushed && location.hash === '#catalog/' + id + '/graph') { history.back(); return; }
+    history.replaceState(null, '', '#catalog'); view = {kind: 'catalog', id: '', tab: '', task: ''};
+    dismiss();
+  };
+  close.onclick = shut;
+  s.wrap.onclick = ev => { if (ev.target === s.wrap) shut(); };
+  // Escape the graph did not take (its details, its full screen) closes the sheet; the sheet's own
+  // handler on the backdrop is not reached.
+  sh.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+    ev.preventDefault(); ev.stopPropagation(); shut();
+  });
+  setTimeout(() => { if (!gone) close.focus(); }, 0);
+  catalogSheet = {id, dismiss};
+}
+
+// The popstate handler's question (index.html): moving between the Catalog page and one of its
+// graph sheets (Back or Forward) opens or closes the sheet over the page already drawn. Returns:
+// true when it did so (nothing else to draw); false otherwise, with any open sheet removed.
+function catalogKeep(was, now){
+  const list = v => v.kind === 'catalog' && (!v.id || v.tab === 'graph');
+  if (list(was) && list(now) && document.querySelector('#thread [data-part=catalog]')) {
+    if (now.tab === 'graph') { if (!catalogSheet || catalogSheet.id !== now.id) catalogGraphOpen(now.id, false); }
+    else if (catalogSheet) catalogSheet.dismiss();
+    return true;
+  }
+  if (catalogSheet) catalogSheet.dismiss();
+  return false;
 }
 
 // A row of facts (dt/dd) in list dl.
 function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd = el('dd'); dd.append(value); dl.append(dd); }
 
-// One entry's page (#catalog/<id>): what it does, how a run of it goes (its graph), credit with
+// One entry's page (#catalog/<id>): what it does, how a run of it goes, its own steps drawn (its
+// graph, or that it is not drawn yet), credit with
 // a link to its repository, the exact pinned version and licence, the risk tier, where it works
 // per connection, the compute picker and whether it is installed.
 async function renderCatalogEntry(id, mine){
@@ -146,6 +296,18 @@ async function renderCatalogEntry(id, mine){
   const flow = el('ol', 'cat-flow');
   for (const n of e.graph || []) { const li = el('li'); li.dataset.step = n.id; li.append(el('b', null, n.title), n.text); flow.append(li); }
   flowSec.append(flow); page.append(flowSec);
+  // Inside it: its own steps, drawn from its manifest, with Haskap's ring around them.
+  const inside = el('section'); inside.dataset.part = 'catalog-inside';
+  inside.append(el('h3', null, 'Inside ' + e.name));
+  if (e.has_graph) {
+    inside.append(el('p', 'dim', 'Its own steps, drawn from its project. Around them, what it uses, Haskap’s checks, your decision and what it produces are the same for every entry.'));
+    const pick = el('div'), box = el('div'); box.dataset.part = 'catalog-inside-graph';
+    inside.append(pick, box);
+    catalogGraphMount(box, e.id, '', false, pick);
+  } else {
+    const p = el('p', 'dim', 'Its graph is not drawn yet.'); p.dataset.part = 'catalog-no-graph'; inside.append(p);
+  }
+  page.append(inside);
   // What it does: each entry point, what it takes and makes.
   const eps = el('section'); eps.append(el('h3', null, 'What it does'));
   for (const p of e.entry_points || []) {
@@ -387,14 +549,15 @@ function catalogRunsOf(entryId){
   return sec;
 }
 
-// The home's "What do you want to do?": one button per shelf that has an entry, each opening the
-// Catalog at that shelf. Filled in once the catalog is read; nothing is shown when it has no entry.
+// The home's "What do you want to do?": one button per shelf that has an entry (its title, and what
+// it is for as its tooltip), each opening the Catalog at that shelf. Filled in once the catalog is
+// read; nothing is shown when it has no entry.
 function catalogHomeBlock(){
   const box = el('section', 'cat-home'); box.dataset.part = 'catalog-home'; box.hidden = true;
   box.append(el('h3', null, 'What do you want to do?'));
   const row = el('div', 'cat-home-row'); box.append(row);
   api('/api/catalog').then(data => {
-    const full = (data.shelves || []).filter(s => s.entries.length);
+    const full = (data.shelves || []).filter(s => s.count);
     if (!full.length) return;
     for (const s of full) {
       const b = el('button', 'ghost', s.title); b.type = 'button'; b.dataset.shelf = s.id; b.title = s.blurb;

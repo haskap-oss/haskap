@@ -1,9 +1,9 @@
 # tests/ui/test_catalog_and_results.py
-# Purpose: Checks the catalog pages' API (the outcome shelves, each entry's page with its credit,
-#   support per connection and compute picker), the run page's Results (each recorded result
-#   with its viewer, its file served only from inside the run folder with its recorded digest
-#   and a policy that runs nothing, and a web build in a sandboxed frame on a short-lived
-#   address), all on the real UI server signed in as the owner.
+# Purpose: Checks the catalog pages' API (the hand-picked shelves, each entry's page with its
+#   credit, support per connection and compute picker, its graph), the run page's Results (each
+#   recorded result with its viewer, its file served only from inside the run folder with its
+#   recorded digest and a policy that runs nothing, and a web build in a sandboxed frame on a
+#   short-lived address), all on the real UI server signed in as the owner.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -66,17 +66,29 @@ def call(u, method, path, body=None, *, session=True):
 
 # ------------------------------------------------------------------ catalog
 
-# Checks the catalog home: it is the owner's only, its shelves are in order with the listed
-# entries on them by what they make, and each card carries credit, risk tier, install state and
-# support for every connection kind.
-def test_the_catalog_lists_entries_by_outcome_with_credit_and_support(ui):
-    from harness.entries import registry
+# Checks the catalog home: it is the owner's only, its shelves are the hand-picked ones in order,
+# each listed entry on the shelf and group its manifest names (never guessed from its words or
+# its risk tier), and each card carries credit, risk tier, install state and support for every
+# connection kind.
+def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
+    from harness.entries import registry, shelves
 
     assert call(ui, "GET", "/api/catalog", session=False)[0] == 401
     status, cat = call(ui, "GET", "/api/catalog")
     assert status == 200
-    ids = [s["id"] for s in cat["shelves"]]
-    assert ids[0] == "code" and "act" in ids and "build" in ids
+    assert [s["id"] for s in cat["shelves"]] == [s.id for s in shelves.SHELVES]
+    sw = cat["shelves"][0]
+    assert (sw["id"], sw["title"]) == ("software", "Build software")
+    assert [g["title"] for g in sw["groups"]] == ["Coding agents", "Skills for your coding agent",
+                                                 "Teams of agents", "Testing"]
+    assert sw["groups"][0]["entries"][:2] == ["claude-code", "codex"]
+    content = next(s for s in cat["shelves"] if s["id"] == "content")
+    assert [g["title"] for g in content["groups"]][1] == "Voice, podcasts and music"
+    secure = next(s for s in cat["shelves"] if s["id"] == "secure")
+    assert [g["id"] for g in secure["groups"]] == [""]
+    for s in cat["shelves"]:
+        assert s["entries"] == [i for g in s["groups"] for i in g["entries"]]
+        assert s["count"] == len(s["entries"])
     # Every entry shown is a listed one (entries are being added while this runs: the catalog
     # is read once per process, the index on every call).
     shelved = {e for s in cat["shelves"] for e in s["entries"]}
@@ -84,8 +96,17 @@ def test_the_catalog_lists_entries_by_outcome_with_credit_and_support(ui):
     assert shelved | unread <= set(registry.listed()) and "mini-swe-agent" in shelved
     assert shelved == {e["id"] for e in cat["entries"]}
     by_id = {e["id"]: e for e in cat["entries"]}
+    where = {i: (s["id"], g["id"]) for s in cat["shelves"] for g in s["groups"]
+             for i in g["entries"]}
+    # What the keyword guess got wrong: a web scanner and a pentest agent (R3) are security
+    # entries, not games or real-world actions.
+    assert where["zaproxy"] == ("secure", "") and where["strix"] == ("secure", "")
+    assert by_id["strix"]["risk"]["tier"] == "R3"
+    assert where["godogen"] == ("games", "") and where["mini-swe-agent"] == (
+        "software", "coding-agents")
+    assert not {"knowledge-work-finance", "tradingagents", "zipline-reloaded"} & set(by_id)
     mini = by_id["mini-swe-agent"]
-    assert mini["shelf"] == "code"
+    assert (mini["shelf"], mini["group"]) == ("software", "coding-agents")
     assert mini["credit"]["repo"] == "https://github.com/SWE-agent/mini-swe-agent"
     assert mini["credit"]["version"] == "v2.4.6" and mini["credit"]["licence"] == "MIT"
     assert mini["risk"]["tier"] == "R0" and isinstance(mini["installed"], bool)
@@ -94,6 +115,36 @@ def test_the_catalog_lists_entries_by_outcome_with_credit_and_support(ui):
     local = next(s for s in mini["support"] if s["id"] == "local")
     assert local["works"] and not local["why"] and local["name"] == "Local model"
     assert mini["works_on"] == sum(s["works"] for s in mini["support"])
+    assert by_id["godogen"]["has_graph"] is True
+
+
+# Checks an entry's graph: the owner's only; its own steps with Haskap's ring around them, as a
+# preview graph.js draws; another entry point's own graph by ?entry_point=; and the refusals.
+def test_an_entry_graph_is_its_own_steps_inside_haskaps_ring(ui):
+    assert call(ui, "GET", "/api/catalog/godogen/graph", session=False)[0] == 401
+    status, g = call(ui, "GET", "/api/catalog/godogen/graph")
+    assert status == 200 and g["run"]["preview"] is True and g["entry_point"] == "make-game"
+    rows = [r["id"] for r in g["rows"]]
+    assert rows[0] == "row:uses" and rows[-3:] == ["row:checks", "row:approve", "row:produces"]
+    nodes = {n["id"]: n for n in g["nodes"]}
+    assert nodes["own:builder"]["kind"] == "agent" and nodes["own:export"]["label"] == "Web export"
+    assert nodes["haskap:approve"]["kind"] == "human" and nodes["haskap:approve"]["conditional"]
+    assert g["loops"][0]["rows"] == ["row:own-build", "row:own-gate", "row:own-look"]
+    assert any(e["kind"] == "revision" and e["to"] == "own:builder" and e["label"]
+               for e in g["edges"])
+    points = {p["id"]: p["own"] for p in g["entry_points"]}
+    assert points["make-game"] is False and points["make-game-bevy"] is True
+    status, bevy = call(ui, "GET", "/api/catalog/godogen/graph?entry_point=make-game-bevy")
+    assert status == 200 and bevy["entry_point"] == "make-game-bevy"
+    labels = {n["label"] for n in bevy["nodes"]}
+    assert "Cargo build check" in labels and "Web export" not in labels
+    status, bad = call(ui, "GET", "/api/catalog/godogen/graph?entry_point=nope")
+    assert status == 400 and "no entry point" in bad["error"]
+    status, none = call(ui, "GET", "/api/catalog/gitleaks/graph")
+    assert status == 404 and none["error"] == "Its graph is not drawn yet."
+    assert call(ui, "GET", "/api/catalog/no-such-entry/graph")[0] == 404
+    assert call(ui, "GET", "/api/catalog/tradingagents/graph")[0] == 404
+    assert call(ui, "GET", "/api/catalog/..%2Fetc/graph")[0] == 404
 
 
 # Checks one entry's page: its entry points, controls in words, the steps of a run, and the

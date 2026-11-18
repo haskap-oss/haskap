@@ -20,6 +20,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from harness.entries.entry_graph import Graph
+
 SCHEMA = 1
 
 # Every control each entry must deliver, and the mechanisms an adapter may deliver it by.
@@ -822,6 +824,18 @@ class EntryManifest(_Strict):
     # The cells of its support matrix it does not support on purpose, each with its reason
     # (SupportException); () for an entry that works on every connection and compute.
     exceptions: tuple[SupportException, ...] = ()
+    # Its own steps, drawn by hand at a high level (harness.entries.entry_graph; Haskap's ring
+    # around them is never written here). None: its graph is not drawn yet.
+    graph: Graph | None = None
+
+    # Returns: self when its graph's own entry points are entry points it has.
+    @model_validator(mode="after")
+    def _graph_points(self) -> EntryManifest:
+        if self.graph is not None:
+            bad = sorted(set(self.graph.entry_points) - {p.id for p in self.entry_points})
+            if bad:
+                raise ValueError(f"graph.entry_points names entry points it does not have: {bad}")
+        return self
 
     # Returns: self when its shelf and group are a shelf and one of its groups.
     @model_validator(mode="after")

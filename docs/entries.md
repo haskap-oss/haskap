@@ -5,7 +5,9 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-These entries exist so far:
+These entries exist so far. The catalog puts each listed one on the shelf (and group) its
+manifest names; `adapters/index.yaml`'s order is each shelf's order.
+
 
 | Entry | What it does | Licence | Listed |
 |---|---|---|---|
@@ -35,8 +37,8 @@ These entries exist so far:
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64; built for Ubuntu 26.04) |
 | [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for Claude Code, Codex or OpenCode | MIT | Yes |
-| [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (research and testing, not financial advice; places no orders) | Apache-2.0 | Yes |
-| [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded) 3.2.1 | Backtest my trading strategy on my price data: your zipline algorithm on your daily CSV files, offline, with its return, Sharpe and Sortino ratios, drawdown, every trade and a chart; its score can be a check's measure (research and testing, not financial advice; places no orders) | Apache-2.0 (its dependencies BSD, MIT, Apache-2.0 and PSF) | Yes |
+| [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (research and testing, not financial advice; places no orders) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
+| [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded) 3.2.1 | Backtest my trading strategy on my price data: your zipline algorithm on your daily CSV files, offline, with its return, Sharpe and Sortino ratios, drawdown, every trade and a chart; its score can be a check's measure (research and testing, not financial advice; places no orders) | Apache-2.0 (its dependencies BSD, MIT, Apache-2.0 and PSF) | No: kept, not listed (finance is not Haskap's) |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
@@ -64,8 +66,8 @@ These entries exist so far:
 | [Marketing Skills](https://github.com/coreyhaines31/marketingskills) (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (51 skills, web research through Haskap) | MIT | Yes |
 | [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) (skill pack, its account-free part) | 114 scientific skills: writing and review, public databases, and scientific Python (single-cell, chemistry, materials, astronomy, quantum, statistics, machine learning on the CPU) | MIT | Yes (Linux x86-64) |
 | [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (14 skills) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
-| [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | Yes |
-| [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | Yes |
+| [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
+| [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
 | [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in the Task Planner's group chat | MIT | Yes |
 | [Game Dev Skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (skill pack) | Design my game: genres, game docs, game jams, Phaser, three.js | Apache-2.0 | Yes |
 | [Premortem](https://github.com/PabloNAX/premortem-skill) (skill pack) | Is this a good plan? A pre-mortem critique | MIT | Yes |
@@ -1338,12 +1340,125 @@ says, for each connection, whether it can search there and how.
    The tree hash makes any later edit visible; `harness entries check` and the test suite
    check it.
 2. Write a hash-locked lockfile (wheels only; no install scripts run) and the manifest. Every
-   control must name how it is delivered; every connection kind must be routed.
+   control must name how it is delivered; every connection kind must be routed. Name its
+   catalog shelf (`shelf:`, and `group:` on a shelf with groups; below), and draw its graph
+   (`graph:`; below).
 3. Write `runner.py`: `prepare` returns the command, environment, working directory and what
    it reads and writes; `interpret` says how it ended. Set everything through the project's
    documented options and environment; never patch it.
 4. List it in `adapters/index.yaml`, install it with `harness entries install <id>`, and
    verify it for real in its jail with `scripts/verify_entry.py <id>`.
+
+### Its shelf
+
+Shelves are chosen by hand, never guessed from an entry's words, outputs or risk tier
+(`harness/entries/shelves.py`). Put `shelf:` (and `group:` where the shelf has groups) right
+after `kind:`; a listed entry without a shelf is refused. Then list its id in
+`adapters/index.yaml` under its shelf and group's comment, where it should appear on the
+shelf.
+
+| `shelf` | Title | `group` (only on these two shelves) |
+|---|---|---|
+| `software` | Build software | `coding-agents` Coding agents, `skills` Skills for your coding agent, `teams` Teams of agents, `testing` Testing |
+| `content` | Create content | `video` Video, `audio` Voice, podcasts and music, `slides` Slides, `diagrams` Diagrams, `design-copy` Design and copy |
+| `games` | Games and 3D | none |
+| `research` | Research and science | none |
+| `docs` | Documents and data | none |
+| `secure` | Secure it | none |
+| `quality` | Check quality | none |
+
+### Its graph
+
+Each entry's page and its card's **View graph** draw the entry's own steps, at a high level,
+inside the ring Haskap puts around every entry. You write only the entry's own steps, in its
+manifest's `graph:` section; the ring is made from the entry point, the same for every entry,
+and is never written by hand:
+
+* **Uses**: the entry point's inputs (and a copy of your files, or your files read only, from
+  `sandbox.workspace`);
+* the entry's own steps (yours);
+* **Haskap checks**: one pill per check by its outputs' kinds, as a run checks them (every
+  result checked; a change to your files gets the change checks; anything else a second
+  review by another model family, and a report's quotations checked against their sources);
+* **Your decision**: your approval, when the checks pass;
+* **Produces**: the entry point's outputs, to Results.
+
+An entry without `graph:` shows View graph disabled with "Its graph is not drawn yet".
+
+**Read the project first.** Draw what the pinned upstream code and its own prompts actually
+do (`upstream/<id>/`: its README, its agent definitions, its loop, its CLI), plus what this
+adapter's brief or shim tells it. Do not invent agents: a project that is one agent working
+through stages is one agent card and its tool steps, not a team. Five to ten steps is
+usually right; leave out what Haskap does around it (the sandbox, the proxy, the command
+check), which is the ring's job.
+
+```yaml
+graph:
+  rows:                       # stages, in order (drawn left to right, wrapping)
+    - id: plan                # lower-case letters, digits and dashes
+      label: Plan             # the stage's name, above its steps
+      steps:                  # side by side in this stage
+        - id: planner
+          kind: agent         # agent | tool | check
+          label: Planner      # short: about 16 characters on a tool or check
+          note: Its own step  # optional line under the label
+          does: Turns the task into a plan of scenes.   # its details, one sentence
+    - id: write
+      label: Write
+      steps:
+        - {id: writer, kind: agent, label: Writer}
+        - id: figures
+          kind: tool
+          label: Figures
+          when: When the plan asks for figures.  # runs only on this condition (dashed)
+          when_tag: If figures                    # optional short form on the card
+    - id: review
+      label: Review
+      steps:
+        - {id: critic, kind: check, label: Critic}
+  loops:                      # rounds over consecutive rows
+    - {id: rounds, rows: [write, review], rounds: 3}        # "Up to 3 rounds"
+    # or, with no fixed count: {id: rounds, rows: [...], label: Rounds until it plays right}
+  edges:
+    - {from: planner, to: [writer, figures]}                 # to one step or several
+    - {from: writer, to: critic}
+    - {from: figures, to: critic}
+    - {from: critic, to: writer, back: true, label: "Not good yet: write again, up to 3 rounds"}
+    - {from: critic, to: end, label: When it is good}       # on to Haskap's checks
+  entry_points:               # optional: a whole graph of its own for an entry point
+    other-point: {rows: [...], loops: [...], edges: [...]}   # that works differently
+```
+
+What each part means:
+
+* `kind`: `agent` is one of the project's agents (or its one agent at a stage of its work),
+  drawn as a card; `tool` is a program step of the project's own (a build, a render, an
+  export, its publisher); `check` is the project's own check of its work (its build gate,
+  its tests). Tools and checks are drawn as pills; keep their labels short and put the rest
+  in `note`. An agent's `note` defaults to "<its name>'s own step".
+* Steps in one row are side by side (at the same time, or alternatives). A move within one
+  row is allowed (a screenshot, then the agent judges it).
+* A step no move reaches starts after **Uses**; a step with no move on leads to **Haskap
+  checks**, as does a move `to: end` (give it a label when it says when).
+* `back: true` is a move back to an earlier step in a round: both steps in one loop's rows,
+  never forward, and it must say why (`label`). Every loop has at least one.
+* `rounds: N` when the project bounds its rounds; else `label:` in the project's own terms
+  for when they end.
+* `when:` is the step's rule in a sentence beginning "When"; the card shows "If ..." (or
+  `when_tag`).
+* `entry_points:` keys are entry point ids; any other entry point is drawn from the shared
+  graph above. YAML anchors (`&name`, `*name`) save repeating shared rows and edges
+  (godogen's manifest does).
+
+Everything is checked when the manifest loads, and a mistake is a manifest error: an unknown
+field, a duplicate id, a move to or from a step it does not have, a loop over rows it does
+not have or that are not consecutive, a row in two loops, a move back outside one loop or
+with no reason, a loop with no move back, forward moves that come back round, or an
+`entry_points` key that is not one of its entry points. Check it drew as you meant with
+`GET /api/catalog/<id>/graph` (`?entry_point=<id>`) or on its page. Godogen's
+(`adapters/godogen_adapter/manifest.yaml`) is the worked example: one agent following
+godogen's runtime, its build check and a look at the running game in rounds until it plays
+right, then its export, with its own graph for each target whose build and delivery differ.
 
 ## Mirror
 

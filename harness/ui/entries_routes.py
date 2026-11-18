@@ -1,7 +1,8 @@
 # harness/ui/entries_routes.py
 # Purpose: The API of the catalog pages, Settings > Approval and the run page's Results viewers:
-#   the catalog home ("What do you want to do?") by outcome shelf, each entry's page with where
-#   it works and the compute it can run on, the approval mode, and a run's results and files.
+#   the catalog home ("What do you want to do?") by its hand-picked shelves, each entry's page
+#   with where it works and the compute it can run on, its graph, the approval mode, and a
+#   run's results and files.
 # Used by: harness.ui.server (Handler.do_GET and _do_post hand these paths here first, after
 #   the owner's session was checked).
 #
@@ -15,6 +16,7 @@
 #
 # GET  /api/catalog                    the shelves and every entry, with its support
 # GET  /api/catalog/<entry id>         one entry's page
+# GET  /api/catalog/<entry id>/graph[?entry_point=<id>]   its graph (its own steps, drawn)
 # GET  /api/approval-mode              Settings > Approval
 # POST /api/approval-mode {mode}       saves it
 # GET  /api/run/<id>/results           what the run's entries produced, with each viewer
@@ -30,37 +32,6 @@ import re
 from urllib.parse import unquote
 
 from harness.entries.tiers import risk_tier
-
-# The outcome shelves of the catalog home, in order: id, title, what it is for, and the
-# artifact kinds an entry's main output may be to sit on it. An entry whose risk tier is R3
-# (it acts in the real world) sits on "act". A shelf with no entry yet is listed as such.
-SHELVES: tuple[tuple[str, str, str, frozenset[str]], ...] = (
-    ("code", "Change my code",
-     "Coding agents that make a change in your repository. You read it before anything is kept.",
-     frozenset({"files", "candidate", "acceptance-tests"})),
-    ("research", "Research and write",
-     "Agents that read, research and write a report or document.",
-     frozenset({"report", "document", "analysis", "assessment", "plan", "paper",
-                "latex-source", "preregistration"})),
-    ("review", "Check and review",
-     "Agents that review work and report findings.",
-     frozenset({"findings", "review-findings", "security-findings", "scan-findings", "verdict",
-                "scores",
-                "measurements"})),
-    ("visual", "Make images and diagrams", "Agents that draw pictures, figures and diagrams.",
-     frozenset({"figure", "diagram", "browser-screenshots"})),
-    ("media", "Make audio and video", "Agents that make sound, speech or video.", frozenset()),
-    ("slides", "Make a slide deck", "Agents that make a presentation.", frozenset()),
-    ("build", "Build a game or website", "Agents that build something you can play or open.",
-     frozenset()),
-    ("3d", "Design 3D models", "Agents that design parts and models.",
-     frozenset({"cad-source", "cad-model", "cad-assembly"})),
-    ("data", "Work with data", "Agents that analyse data and give tables and charts.",
-     frozenset({"data"})),
-    ("act", "Act in the world",
-     ("Agents that take real-world actions, such as trades or payments. They always ask you "
-      "first."), frozenset()),
-)
 
 # Each kind of connection, in the person's words.
 CONNECTION_WORDS = {"api_key": "API key", "openrouter": "OpenRouter", "local": "Local model",
@@ -127,44 +98,6 @@ def _entries() -> tuple[dict, dict]:
         except ValueError as exc:
             bad[i] = str(exc)
     return good, bad
-
-
-# What people say they want, by shelf, in the order an entry's outcome is matched: the
-# first shelf with a word in the outcome is the entry's.
-SHELF_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("slides", ("slide", "presentation", " deck")),
-    ("build", ("game", "website", "web app", "playable")),
-    ("visual", ("image", "picture", "diagram", "illustrat", "draw")),
-    ("media", ("audio", "video", "music", "voice", "podcast", "speech")),
-    ("3d", (" 3d ", " cad ", "3d model", " part ")),
-    ("research", ("research", "answer from", " write", "paper", "report")),
-    ("review", ("check", "review", "critique", "find what", "audit", "scan", "vulnerab")),
-    ("data", (" data", "analys", "chart", "spreadsheet")),
-)
-
-
-# Returns: The shelf an entry m sits on: "act" for risk tier R3; else the first shelf whose
-#   words its outcome says (SHELF_WORDS); else "review" for one whose required output is a
-#   SARIF report, the first shelf whose kinds hold a required output, "code" for a host
-#   agent, else "research".
-def shelf_of(m) -> str:
-    if risk_tier(m) == "R3":
-        return "act"
-    outcome = f" {m.outcome.lower()} "
-    for sid, words in SHELF_WORDS:
-        if any(w in outcome for w in words):
-            return sid
-    for ep in m.entry_points:
-        for out in ep.outputs:
-            if not out.required:
-                continue
-            # A SARIF report is findings, whatever kind it is filed under.
-            if out.glob.lower().endswith((".sarif", ".sarif.json")):
-                return "review"
-            for sid, _t, _b, kinds in SHELVES:
-                if out.kind in kinds:
-                    return sid
-    return "code" if m.kind == "host-agent" else "research"
 
 
 # Returns: How m's model requests are made: its manifest's protocol, "none" for an entry that
@@ -241,9 +174,10 @@ def support_of(m) -> list[dict]:
     return out
 
 
-# Returns: The catalog card of entry e: name, what it does, its outcome, shelf, credit
-#   (repository, pinned version, commit, licence, authors), risk tier, whether it is installed
-#   as pinned, its support per connection and how many connections it works on.
+# Returns: The catalog card of entry e: name, what it does, its outcome, its shelf and group
+#   (its manifest's), credit (repository, pinned version, commit, licence, authors), risk tier,
+#   whether it is installed as pinned, its support per connection, how many connections it
+#   works on, and whether its graph is drawn (has_graph).
 def card(e) -> dict:
     from harness.entries import install
 
@@ -255,7 +189,7 @@ def card(e) -> dict:
     sup = support_of(m)
     tier = risk_tier(m)
     return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
-            "outcome": m.outcome, "shelf": shelf_of(m), "kind": m.kind,
+            "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
             "credit": {"repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
                        "commit": m.upstream.commit, "licence": m.upstream.licence,
                        "authors": m.upstream.authors},
@@ -263,19 +197,61 @@ def card(e) -> dict:
                      "reasons": list(m.risk.reasons)},
             "installed": installed, "install_command": f"harness entries install {m.id}",
             "support": sup, "needs_model": _protocol(m) != "none",
-            "works_on": sum(1 for s in sup if s["works"])}
+            "works_on": sum(1 for s in sup if s["works"]),
+            "has_graph": m.graph is not None}
 
 
-# Returns: GET /api/catalog: {"shelves": [{"id", "title", "blurb", "entries": [card ids]}],
-#   "entries": [card], "unreadable": [{"id", "why"}]}.
+# Returns: GET /api/catalog: {"shelves": [{"id", "title", "blurb", "count", "groups": [{"id",
+#   "title", "entries": [card ids]}] (one group with id "" on a shelf without groups),
+#   "entries": [card ids]}], "entries": [card], "unreadable": [{"id", "why"}]}: the shelves in
+#   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
+#   in the order adapters/index.yaml lists them.
 def catalog() -> dict:
+    from harness.entries import shelves as shelf_defs
+
     good, bad = _entries()
     cards = [card(e) for e in good.values()]
-    shelves = [{"id": sid, "title": title, "blurb": blurb,
-                "entries": [c["id"] for c in cards if c["shelf"] == sid]}
-               for sid, title, blurb, _k in SHELVES]
+    shelves = []
+    for s in shelf_defs.SHELVES:
+        on = [c for c in cards if c["shelf"] == s.id]
+        groups = [{"id": g.id, "title": g.title,
+                   "entries": [c["id"] for c in on if c["group"] == g.id]}
+                  for g in s.groups] or [{"id": "", "title": "",
+                                          "entries": [c["id"] for c in on]}]
+        shelves.append({"id": s.id, "title": s.title, "blurb": s.blurb, "count": len(on),
+                        "groups": groups,
+                        "entries": [i for g in groups for i in g["entries"]]})
     return {"shelves": shelves, "entries": cards,
             "unreadable": [{"id": i, "why": w[:300]} for i, w in bad.items()]}
+
+
+# Returns: (status, GET /api/catalog/<id>/graph): the entry's own steps with Haskap's ring
+#   around them, as graph.js draws a graph (harness.entries.entry_graph.graph_object), for
+#   entry point ``point`` ("" for its first), with "entry_point" (the one drawn) and
+#   "entry_points" ([{"id", "summary", "own"}]: own when its graph is its own, not the
+#   shared one). 404 for an entry not in the catalog or whose graph is not drawn yet, 400 for
+#   an entry point it does not have, 422 for one that could not be read.
+def graph_page(entry_id: str, point: str = "") -> tuple[int, dict]:
+    from harness.entries import entry_graph
+
+    good, bad = _entries()
+    if entry_id in bad:
+        return 422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"}
+    e = good.get(entry_id)
+    if e is None:
+        return 404, {"error": "There is no such entry in the catalog."}
+    m = e.manifest
+    if m.graph is None:
+        return 404, {"error": "Its graph is not drawn yet."}
+    try:
+        g = entry_graph.graph_object(m, point)
+    except KeyError:
+        return 400, {"error": f"{m.name} has no entry point called {point[:80]!r}."}
+    drawn = point or m.entry_points[0].id
+    return 200, {**g, "entry_point": drawn,
+                 "entry_points": [{"id": p.id, "summary": " ".join(p.summary.split()),
+                                   "own": p.id in m.graph.entry_points}
+                                  for p in m.entry_points]}
 
 
 # Returns: Where m can run: This PC, each saved machine and a GPU host, each with "available"
@@ -418,6 +394,14 @@ def get(handler, path: str, query: dict) -> bool:
         return True
     if path == "/api/catalog":
         handler._json(200, catalog())
+        return True
+    m = re.match(r"^/api/catalog/([^/]+)/graph$", path)
+    if m:
+        eid = unquote(m.group(1))
+        if not _ENTRY.match(eid):
+            handler._json(404, {"error": "There is no such entry in the catalog."})
+            return True
+        handler._json(*graph_page(eid, (query.get("entry_point") or [""])[0]))
         return True
     if path.startswith("/api/catalog/"):
         eid = unquote(path[len("/api/catalog/"):])

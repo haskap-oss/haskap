@@ -1,0 +1,197 @@
+# tests/entries/test_entry_graph.py
+# Purpose: Checks an entry's hand-drawn graph (its manifest's `graph:` section): a good one is
+#   accepted, and every way of drawing it wrong is a manifest error (a move to a step it does
+#   not have, a loop over rows it does not have or that are not consecutive, a move back that
+#   is not within one loop or says no reason, rounds with no move back, forward moves that come
+#   round, another entry point's graph for one it does not have); then the converter: the same
+#   ring around every entry (what it uses, Haskap's checks by output kind, your decision, what
+#   it produces), the entry's own steps inside it, and godogen's real graph.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from harness.entries import entry_graph, manifest, registry
+from tests.entries.test_manifest_and_registry import _m
+
+GOOD = {
+    "rows": [
+        {"id": "plan", "label": "Plan", "steps": [
+            {"id": "planner", "kind": "agent", "label": "Planner", "does": "Plans it."}]},
+        {"id": "write", "label": "Write", "steps": [
+            {"id": "writer", "kind": "agent", "label": "Writer"},
+            {"id": "figures", "kind": "tool", "label": "Figures",
+             "when": "When the plan asks for figures."}]},
+        {"id": "review", "label": "Review", "steps": [
+            {"id": "critic", "kind": "check", "label": "Critic"}]},
+    ],
+    "loops": [{"id": "rounds", "rows": ["write", "review"], "rounds": 3}],
+    "edges": [
+        {"from": "planner", "to": ["writer", "figures"]},
+        {"from": "writer", "to": "critic"},
+        {"from": "figures", "to": "critic"},
+        {"from": "critic", "to": "writer", "back": True, "label": "Not good yet: write again"},
+        {"from": "critic", "to": "end", "label": "When it is good"},
+    ],
+}
+
+
+def _with(graph) -> dict:
+    return _m(graph=graph)
+
+
+def _refused(graph, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        manifest.EntryManifest.model_validate(_with(graph))
+
+
+def test_a_good_graph_is_accepted():
+    m = manifest.EntryManifest.model_validate(_with(GOOD))
+    assert m.graph.flow("run").step_ids() == ["planner", "writer", "figures", "critic"]
+    assert m.graph.loops[0].title == "Up to 3 rounds"
+    # No graph yet is allowed: it is drawn later.
+    assert manifest.EntryManifest.model_validate(_m()).graph is None
+
+
+def test_a_move_to_a_step_it_does_not_have_is_refused():
+    g = copy.deepcopy(GOOD)
+    g["edges"][1]["to"] = "nobody"
+    _refused(g, "goes to 'nobody', which is not a step")
+    g = copy.deepcopy(GOOD)
+    g["edges"][0]["from"] = "ghost"
+    _refused(g, "starts at 'ghost', which is not a step")
+
+
+def test_a_loop_over_rows_it_does_not_have_or_not_together_is_refused():
+    g = copy.deepcopy(GOOD)
+    g["loops"][0]["rows"] = ["write", "nowhere"]
+    _refused(g, r"loop 'rounds' names rows it does not have: \['nowhere'\]")
+    g = copy.deepcopy(GOOD)
+    g["loops"][0]["rows"] = ["plan", "review"]
+    _refused(g, "consecutive")
+    g = copy.deepcopy(GOOD)
+    del g["loops"][0]["rounds"]
+    _refused(g, "says how many rounds")
+
+
+def test_a_move_back_must_be_a_round_repeated_and_say_why():
+    g = copy.deepcopy(GOOD)
+    g["edges"][3]["label"] = ""
+    _refused(g, "says why")
+    g = copy.deepcopy(GOOD)
+    g["edges"][3]["to"] = "planner"
+    _refused(g, "within one loop's rows")
+    g = copy.deepcopy(GOOD)
+    g["edges"][3]["back"] = False
+    _refused(g, "goes to an earlier row")
+    g = copy.deepcopy(GOOD)
+    del g["edges"][3]
+    _refused(g, "has no move back within it")
+
+
+def test_forward_moves_never_come_round():
+    g = copy.deepcopy(GOOD)
+    g["edges"].append({"from": "figures", "to": "writer"})
+    g["edges"].append({"from": "writer", "to": "figures"})
+    _refused(g, "come back round")
+
+
+def test_ids_labels_and_fields_are_checked():
+    g = copy.deepcopy(GOOD)
+    g["rows"][1]["steps"][1]["id"] = "planner"
+    _refused(g, "step id 'planner' is used twice")
+    g = copy.deepcopy(GOOD)
+    g["rows"][0]["steps"][0]["kind"] = "robot"
+    _refused(g, "kind")
+    g = copy.deepcopy(GOOD)
+    g["rows"][0]["steps"][0]["id"] = "end"
+    _refused(g, "cannot be called 'end'")
+    g = copy.deepcopy(GOOD)
+    g["rows"][0]["steps"][0]["colour"] = "red"
+    _refused(g, "colour")
+    g = copy.deepcopy(GOOD)
+    g["rows"][2]["steps"] = []
+    _refused(g, "has no steps")
+
+
+def test_another_entry_points_graph_must_name_one_it_has():
+    g = copy.deepcopy(GOOD)
+    g["entry_points"] = {"other": copy.deepcopy(GOOD)}
+    _refused(g, r"graph.entry_points names entry points it does not have: \['other'\]")
+    bad = copy.deepcopy(GOOD)
+    bad["edges"][1]["to"] = "nobody"
+    g = copy.deepcopy(GOOD)
+    g["entry_points"] = {"run": bad}
+    _refused(g, "not a step")
+
+
+# The ring is made from the entry point, the same for every entry; the entry's own steps are
+# inside it.
+def test_the_converter_puts_haskaps_ring_around_its_own_steps():
+    m = manifest.EntryManifest.model_validate(_with(GOOD))
+    g = entry_graph.graph_object(m)
+    assert g["run"]["preview"] is True and g["states"]["planned"] == "Planned"
+    assert [r["id"] for r in g["rows"]] == [
+        "row:uses", "row:own-plan", "row:own-write", "row:own-review", "row:checks",
+        "row:approve", "row:produces"]
+    assert [r["within"] for r in g["rows"]][2:4] == ["loop:rounds", "loop:rounds"]
+    assert g["loops"] == [{"id": "loop:rounds", "label": "Up to 3 rounds",
+                           "rows": ["row:own-write", "row:own-review"], "round": 0,
+                           "max_rounds": 3, "rounds": []}]
+    nodes = {n["id"]: n for n in g["nodes"]}
+    assert nodes["haskap:uses"]["kind"] == "io" and nodes["haskap:uses"]["label"] == "Checked task"
+    assert nodes["own:planner"]["kind"] == "agent"
+    assert nodes["own:planner"]["sub"] == "Echo agent's own step"
+    assert nodes["own:planner"]["assignment"] == "Plans it."
+    assert nodes["own:figures"]["kind"] == "check" and nodes["own:figures"]["conditional"]
+    assert nodes["own:figures"]["condition"]["tag"] == "If the plan asks for figures"
+    # A report: checked, reviewed by another family, and its quotations looked up.
+    checks = [n["label"] for n in g["nodes"] if n["row"] == "row:checks"]
+    assert checks == ["Results checked", "Second review", "Quotes checked"]
+    assert nodes["haskap:check-review"]["line"] == "Another model family"
+    assert nodes["haskap:approve"]["kind"] == "human"
+    assert nodes["haskap:produces"]["label"] == "Sourced report"
+    edges = {(e["from"], e["to"]): e for e in g["edges"]}
+    assert ("haskap:uses", "own:planner") in edges
+    assert edges[("own:critic", "own:writer")]["kind"] == "revision"
+    assert edges[("own:critic", "haskap:check-each")]["label"] == "When it is good"
+    assert edges[("haskap:check-quotes", "haskap:approve")]["label"] == "If the checks pass"
+    assert ("haskap:approve", "haskap:produces") in edges
+    # Every edge joins two nodes it has.
+    assert all(e["from"] in nodes and e["to"] in nodes for e in g["edges"])
+    with pytest.raises(KeyError):
+        entry_graph.graph_object(m, "nope")
+    with pytest.raises(LookupError):
+        entry_graph.graph_object(manifest.EntryManifest.model_validate(_m()))
+
+
+# A change to the working copy gets Haskap's checks of a change; the ring is otherwise the same.
+def test_a_change_gets_the_change_checks():
+    data = _with(GOOD)
+    data["entry_points"][0]["outputs"] = [{"name": "work", "kind": "files"}]
+    g = entry_graph.graph_object(manifest.EntryManifest.model_validate(data))
+    assert [n["label"] for n in g["nodes"] if n["row"] == "row:checks"] == [
+        "Results checked", "Change checked"]
+
+
+# Godogen's graph, drawn from its source: one agent following its runtime, a build check and a
+# look at the running game in rounds, and per target its own build check and delivery.
+def test_godogens_graph():
+    m = registry.get("godogen").manifest
+    g = entry_graph.graph_object(m)
+    nodes = {n["id"]: n for n in g["nodes"]}
+    assert nodes["own:publish"]["label"] == "Publish its runtime"
+    assert nodes["own:gate"]["label"] == "Godot build check"
+    assert nodes["haskap:produces"]["label"] == "Files and Playable build"
+    assert g["loops"][0]["label"] == "Rounds until it plays right"
+    csharp = entry_graph.graph_object(m, "make-game-csharp")
+    assert "own:export" not in {n["id"] for n in csharp["nodes"]}
+    assert any(e["from"] == "own:judge" and e["to"] == "haskap:check-each"
+               for e in csharp["edges"])
+    for p in m.entry_points:
+        g = entry_graph.graph_object(m, p.id)
+        ids = {n["id"] for n in g["nodes"]}
+        assert all(e["from"] in ids and e["to"] in ids for e in g["edges"]), p.id

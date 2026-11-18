@@ -3447,7 +3447,8 @@ async function openGithub(opts){
 // Pages that are not a record, by name alone: Settings, Workflows, Agent
 // profiles, Library, the Catalog and Help. Settings has seven sections: Models & usage,
 // Compute, Approval, Memory (page/memory.js), Access & devices, Appearance and System & storage.
-// The Catalog (#catalog, one entry's page at #catalog/<entry id>: page/catalog.js)
+// The Catalog (#catalog, one entry's page at #catalog/<entry id>, its graph over the Catalog at
+// #catalog/<entry id>/graph: page/catalog.js)
 // lists the open-source projects Haskap runs, by what people want to do.
 // Agent profiles (#agent-profiles, one agent's editor at
 // #agent-profiles/<id>) is a page of its own like Workflows, opened from the
@@ -3471,7 +3472,7 @@ function hashOf(v){
   if (v.kind === 'settings') return '#settings/' + (v.id || 'models') + (v.tab ? '/' + v.tab : '');
   if (v.kind === 'help') return '#help' + (v.id ? '/' + v.id : '');
   if (v.kind === 'library') return '#library' + (v.id ? '/' + v.id : '');
-  if (v.kind === 'catalog') return '#catalog' + (v.id ? '/' + v.id : '');
+  if (v.kind === 'catalog') return '#catalog' + (v.id ? '/' + v.id + (v.tab === 'graph' ? '/graph' : '') : '');
   if (v.kind === 'planner') return '#planner' + (v.id ? '/' + v.id : '');
   if (v.kind === 'entryrun') return '#entryrun/' + v.id;
   if (v.kind === 'notfound') return v.id;
@@ -3501,8 +3502,8 @@ function fromHash(){
   if (hp) return {kind: 'help', id: hp[1] || '', tab: ''};
   const lib = /^#library(?:\/([a-f0-9]+))?$/.exec(location.hash || '');
   if (lib) return {kind: 'library', id: lib[1] || '', tab: ''};
-  const cat = /^#catalog(?:\/([a-z0-9][a-z0-9-]{1,62}))?$/.exec(location.hash || '');
-  if (cat) return {kind: 'catalog', id: cat[1] || '', tab: ''};
+  const cat = /^#catalog(?:\/([a-z0-9][a-z0-9-]{1,62})(\/graph)?)?$/.exec(location.hash || '');
+  if (cat) return {kind: 'catalog', id: cat[1] || '', tab: cat[2] ? 'graph' : ''};
   // The new Task Planner and Designer (page/new_planner.js), beside today's planner.
   const np = /^#planner(?:\/((?:planner|designer)-[0-9a-f]{16}))?$/.exec(location.hash || '');
   if (np) return {kind: 'planner', id: np[1] || '', tab: ''};
@@ -3623,7 +3624,9 @@ function canonicalHash(){
 // A popstate while the page is still loading (its later scripts not yet run) draws nothing:
 // startApp reads the address once the page has loaded.
 addEventListener('popstate', () => { if (document.readyState === 'loading') return;
-  setNav(false); const was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
+  setNav(false); const before = view, was = view.kind; view = fromHash(); canonicalHash(); lastLiveKey = '';
+  // Back or Forward between the Catalog page and a graph sheet over it: the sheet alone changes.
+  if (typeof catalogKeep === 'function' && catalogKeep(before, view)) return;
   if (view.kind === 'none' && was !== 'none') newGreeting();
   render(); loadSidebar(); });
 $('#newchat').onclick = () => { if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); open('none'); $('#input').focus(); };
@@ -3663,7 +3666,7 @@ async function render(){
   $('#hdrright').textContent = '';
   if (view.kind === 'session') await renderSession(view.id);
   else if (view.kind === 'library') await renderLibrary();
-  else if (view.kind === 'catalog') await renderCatalog(view.id);
+  else if (view.kind === 'catalog') await renderCatalog(view.id, view.tab);
   else if (view.kind === 'planner') await renderNewPlanner(view.id);
   else if (view.kind === 'entryrun') await renderEntryRun(view.id);
   else if (view.kind === 'settings') await renderSettings(view.id, view.tab);

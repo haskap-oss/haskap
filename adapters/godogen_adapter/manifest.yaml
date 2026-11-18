@@ -336,3 +336,209 @@ usage:
      measured: "Claude Code's own count of its turns: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
   - {entry_point: make-game-bevy, model: chatgpt/gpt-6-luna, requests: [96, 96], runs: 1,
      measured: "the proxy's log: the smallest game, 1 live check (scripts/live_entry.py), 2026-11-15"}
+# Its own steps, from godogen's runtime (prompts/runtime.md), its engine guides (engines/) and
+# this adapter's briefs: one agent, following the runtime, builds, checks and looks at the
+# running game until it is right; there is no fixed number of rounds (its timeout bounds
+# them). Haskap's ring around them is not written here (harness.entries.entry_graph).
+graph:
+  rows:
+    - &publish
+      id: publish
+      label: Set up
+      steps:
+        - id: publish
+          kind: tool
+          label: Publish its runtime
+          note: publish.sh
+          does: >-
+            Runs godogen's own publish.sh, which writes its runtime (CLAUDE.md) and the
+            engine's guide into the project.
+    - id: build
+      label: Build the game
+      steps:
+        - id: builder
+          kind: agent
+          label: Game builder
+          note: On your coding agent
+          does: >-
+            Follows godogen's runtime and its Godot guide: keeps the project's status in
+            README.md, writes each scene as a builder script (leaf scenes first) and the
+            statically typed GDScript, and makes every asset in code.
+    - id: gate
+      label: Build check
+      steps:
+        - id: gate
+          kind: check
+          label: Godot build check
+          does: >-
+            The guide's build check: godot --headless --import, --check-only on each script,
+            then a headless run whose log has no SCRIPT ERROR.
+    - id: look
+      label: Look at it
+      steps:
+        - id: capture
+          kind: tool
+          label: Screenshot
+          note: Of it running
+          does: A capture script runs the game for a few frames and saves a screenshot.
+        - &judge
+          id: judge
+          kind: agent
+          label: Judges the game
+          note: The same agent
+          does: >-
+            Judges progress from the running game, never from a clean build: what it sees
+            drives the next round.
+    - id: export
+      label: Export
+      steps:
+        - id: export
+          kind: tool
+          label: Web export
+          does: >-
+            Godot's own exporter writes the playable web build (index.html, .js, .wasm and
+            .pck).
+  loops:
+    - &rounds {id: rounds, rows: [build, gate, look], label: Rounds until it plays right}
+  edges:
+    - {from: publish, to: builder}
+    - {from: builder, to: gate}
+    - {from: gate, to: capture, label: When it builds}
+    - &gate_back {from: gate, to: builder, back: true, label: "Build errors: fixed in the next round"}
+    - {from: capture, to: judge}
+    - &judge_back {from: judge, to: builder, back: true, label: "Not right yet: back to the game"}
+    - {from: judge, to: export, label: When it plays right}
+  entry_points:
+    make-game-csharp:
+      rows:
+        - *publish
+        - id: build
+          label: Build the game
+          steps:
+            - id: builder
+              kind: agent
+              label: Game builder
+              note: On your coding agent
+              does: >-
+                Follows godogen's runtime and its Godot C# guide: keeps the project's status in
+                README.md, writes each scene as a C# builder script (leaf scenes first) and the
+                game's C#, and makes every asset in code.
+        - id: gate
+          label: Build check
+          steps:
+            - id: gate
+              kind: check
+              label: Build check
+              note: .NET and Godot
+              does: >-
+                The guide's build check: dotnet build, godot-mono --headless --import, then a
+                headless run with no errors.
+        - id: look
+          label: Look at it
+          steps:
+            - id: capture
+              kind: tool
+              label: Screenshot
+              note: Of it running
+              does: >-
+                A capture script runs the game for a few frames and saves the screenshot it
+                delivers.
+            - *judge
+      loops: [*rounds]
+      edges:
+        - {from: publish, to: builder}
+        - {from: builder, to: gate}
+        - {from: gate, to: capture, label: When it builds}
+        - *gate_back
+        - {from: capture, to: judge}
+        - *judge_back
+        - {from: judge, to: end, label: When it plays right}
+    make-game-bevy:
+      rows:
+        - *publish
+        - id: build
+          label: Build the game
+          steps:
+            - id: builder
+              kind: agent
+              label: Game builder
+              note: On your coding agent
+              does: >-
+                Follows godogen's runtime and its Bevy guide: keeps the project's status in
+                README.md, writes the game as Bevy plugins and systems in Rust, and makes every
+                asset in code.
+        - id: gate
+          label: Build check
+          steps:
+            - id: gate
+              kind: check
+              label: Cargo build check
+              does: "The guide's build check: cargo fmt, cargo check, then cargo build."
+        - id: look
+          label: Look at it
+          steps:
+            - id: capture
+              kind: tool
+              label: Offscreen capture
+              does: >-
+                The guide's capture program renders the game offscreen and saves a frame of it
+                in action, the screenshot it delivers.
+            - *judge
+      loops: [*rounds]
+      edges:
+        - {from: publish, to: builder}
+        - {from: builder, to: gate}
+        - {from: gate, to: capture, label: When it builds}
+        - *gate_back
+        - {from: capture, to: judge}
+        - *judge_back
+        - {from: judge, to: end, label: When it plays right}
+    make-game-threejs: &web
+      rows:
+        - *publish
+        - id: build
+          label: Build the game
+          steps:
+            - id: builder
+              kind: agent
+              label: Game builder
+              note: On your coding agent
+              does: >-
+                Follows godogen's runtime and its engine guide: keeps the project's status in
+                README.md, writes the game in TypeScript on Vite, and makes every asset in
+                code.
+        - id: gate
+          label: Build check
+          steps:
+            - id: gate
+              kind: check
+              label: npm run build
+              does: The guide's build check, which compiles it; only the running page proves it.
+        - id: look
+          label: Look at it
+          steps:
+            - id: capture
+              kind: tool
+              label: Screenshot
+              note: In a headless browser
+              does: >-
+                Serves the game on this computer and takes a screenshot of it running in a
+                headless browser.
+            - *judge
+        - id: export
+          label: Export
+          steps:
+            - id: export
+              kind: tool
+              label: Web build
+              does: Vite builds the playable web build with relative paths.
+      loops: [*rounds]
+      edges:
+        - {from: publish, to: builder}
+        - {from: builder, to: gate}
+        - {from: gate, to: capture, label: When it builds}
+        - *gate_back
+        - {from: capture, to: judge}
+        - *judge_back
+        - {from: judge, to: export, label: When it plays right}
+    make-game-babylon: *web
