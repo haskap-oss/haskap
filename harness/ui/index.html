@@ -214,6 +214,8 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 .conv .t{flex:1;min-width:0}
 .conv.nested{padding-left:26px}
 .conv .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.conv .l.l-state{display:flex;min-width:0}.conv .l.l-state > span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.conv .l.l-state > span:last-child{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:pre}
 .conv .m{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis;margin-top:1px}
 .chip{display:inline-block;font-size:12.5px;font-weight:500;padding:0;
@@ -2836,9 +2838,12 @@ function rowFor(it, nested, shortcut){
   // clarification reads "Clarification"; elsewhere (a search result) its own title.
   const label = shortcut && it.parent ? it.parent.label : nested ? it.label : it.full || it.label;
   const meta = shortcut && it.boxMeta ? it.boxMeta : it.meta;
-  t.append(el('div', 'l', label), el('div', 'm', meta));
+  // A run's state after its title (labelState), kept whole where the title is cut.
+  const l = el('div', 'l' + (it.labelState ? ' l-state' : ''));
+  if (it.labelState) l.append(el('span', null, label), el('span', null, ' · ' + it.labelState)); else l.textContent = label;
+  t.append(l, el('div', 'm', meta));
   // The whole title and state, which the narrow sidebar may cut.
-  row.title = [shortcut && it.parent ? it.parent.label : it.full || it.label, meta].filter(Boolean).join('\n');
+  row.title = [(shortcut && it.parent ? it.parent.label : it.full || it.label) + (it.labelState ? ' · ' + it.labelState : ''), meta].filter(Boolean).join('\n');
   // The dot's shape says the state too (page/status.js); `st` names it where the tone alone would not.
   row.append(el('span', 'dot ' + (it.dot || '') + (it.st ? ' st-' + it.st : '')), t);
   // Its ⋯ menu, and Shift+F10 on a focused row (page/trash.js).
@@ -2889,7 +2894,8 @@ let sidebarData = {sessions: []};
 // Haskap's conversations as the sidebar last read them (GET /api/agents/conversations).
 let plannerRows = [];
 // The runs on the LangGraph host as the sidebar last read them (GET /api/entry-runs), by run id:
-// {state, outcome}, so a run row says where its run is now, not "Started" for ever.
+// {state, outcome, goal}, so a run row says where its run is now, not "Started" for ever, after
+// its task's title (a plan's run is started with its task's title as its goal).
 let entryRunRows = {};
 // Returns the id of the conversation with Haskap that continues earlier conversation sid, or ''.
 function plannerContinuing(sid){ const r = plannerRows.find(x => x.continues === sid); return r ? r.id : ''; }
@@ -2901,13 +2907,15 @@ function plannerItem(r){
   const asking = r.state === 'asking' && !r.speaking && !r.stop;
   const word = r.speaking ? 'Haskap is answering' : r.stop ? 'Stopped: retry when ready'
     : asking ? 'Waiting for your answer' : r.state === 'proposed' ? 'Plan proposed' : 'Open';
+  // A run of its plan: its task's title, then where the run is now ("A small metroidvania ·
+  // running"), and when it started.
   const runs = (r.runs || []).map(x => {
     const er = entryRunRows[x.run_id] || {}, at = er.state;
-    const said = at && typeof entryRunStateWords === 'function' ? entryRunStateWords(at, er.outcome) : 'Started';
+    const said = at && typeof entryRunStateWords === 'function' ? entryRunStateWords(at, er.outcome) : '';
     const dot = at === 'running' || at === 'starting' ? 'run' : at === 'waiting' || at === 'paused' ? 'warn'
       : at === 'ended' ? (er.outcome === 'completed' ? 'ok' : 'err') : at === 'interrupted' || at === 'not_started' ? 'err' : '';
-    return {kind: 'entryrun', id: x.run_id, label: 'Run ' + x.run_id, ts: iso(x.at),
-      meta: said + ' · ' + whenText(iso(x.at)), dot, st: '', runs: []}; });
+    return {kind: 'entryrun', id: x.run_id, label: er.goal || r.title || 'Run', labelState: said.toLowerCase(), ts: iso(x.at),
+      meta: 'Started ' + whenText(iso(x.at)), dot, st: '', runs: []}; });
   return {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
     needs: asking, running: !!r.speaking, dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : r.state === 'proposed' ? 'ok' : '',
     st: r.speaking ? 'running' : asking ? 'waiting' : '', meta: [word, whenText(iso(r.created))].filter(Boolean).join(' · '),
@@ -2941,7 +2949,7 @@ async function loadSidebar(quiet){
   // when this one failed.
   if (agents && Array.isArray(agents.planner)) plannerRows = agents.planner;
   if (hostRuns && Array.isArray(hostRuns.runs))
-    entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome}]));
+    entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome, goal: x.goal || ''}]));
   const k = JSON.stringify([sessions, convs, plannerRows, entryRunRows, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
   sidebarKey = k;

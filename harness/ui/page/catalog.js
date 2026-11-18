@@ -238,13 +238,9 @@ async function catalogGraphMount(box, id, pick){
   catch (err) { if (err.message !== 'locked') box.append(el('div', 'problem', 'Could not load its graph: ' + err.message)); return null; }
   if (g.error) { box.append(el('div', 'problem', g.error)); return null; }
   box.textContent = '';
-  const opts = {key: 'catalog-graph-' + id, preview: true, remember: false, poll: false, fill: true};
-  const draw = data => {
-    const h = window.HaskapGraph.mountGraph(box, data, opts);
-    // Fitted once it has its size: the whole graph in view.
-    requestAnimationFrame(() => setTimeout(() => { if (document.contains(h.host)) h.fit(); }, 60));
-    return h;
-  };
+  // Fitted (fit): Fit's view once the pop-up has its size, and again whenever that changes.
+  const opts = {key: 'catalog-graph-' + id, preview: true, remember: false, poll: false, fill: true, fit: true};
+  const draw = data => window.HaskapGraph.mountGraph(box, data, opts);
   let now = draw(g);
   if ((g.entry_points || []).length > 1) {
     const lab = el('label', 'cat-graph-point'); lab.append(el('span', 'dim', 'What it does'));

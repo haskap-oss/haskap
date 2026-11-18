@@ -16,8 +16,8 @@
 # Enter in the text box while it works does not stop it.
 # Pressed (Space on the focused control, then Enter, Space and a click again): stopping,
 # with focus kept, and one stop request.
-# Stopped, completed or failed: the arrow again, with the draft, its attachments and the
-# conversation kept.
+# Stopped, completed or failed: the round button usable again (Voice while the box is empty,
+# the arrow once there is text), with the draft, its attachments and the conversation kept.
 # Reduced motion: a still disc; light and dark: the disc and square read.
 # HASKAP_TEST_SHOTS names a directory for screenshots.
 
@@ -332,14 +332,19 @@ def test_a_failed_turn_brings_the_arrow_back(journey, tmp_path, monkeypatch):
         page.js(TYPE.format(text="'Pagination drops the last partial page.'")
                 + " document.getElementById('send').click(); return 1")
         failed = page.js("await until(() => document.getElementById('failed-turn'), 60000);"
-                         " await until(() => document.getElementById('send').dataset.mode === 'send', 10000);"
+                         " await until(() => !['stop', 'stopping'].includes(document.getElementById('send').dataset.mode), 10000);"
                          + CONTROL.replace("return {", "return {modes: window.__modes, "))
+        # Usable again: with text in the box, the arrow, named Send.
+        typed = page.js(TYPE.format(text="'Try it again.'") + CONTROL)
         assert not page.errors, page.errors
     finally:
         page.close()
     assert "stop" in failed["modes"], failed
-    assert failed == {**failed, "mode": "send", "name": "Send", "disabled": False, "arrow": True,
+    # The box is empty once the message went: the shared composer's round button is Voice there.
+    assert failed == {**failed, "mode": "voice", "name": "Voice", "disabled": False, "inert": None,
                       "stop": False}, failed
+    assert typed == {**typed, "mode": "send", "name": "Send", "disabled": False, "inert": None,
+                     "arrow": True, "stop": False}, typed
 
 
 # In the dark (by the system's setting or chosen on the page) the control's border reaches

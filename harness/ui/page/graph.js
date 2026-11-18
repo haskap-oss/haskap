@@ -1045,7 +1045,9 @@ body.g-full-open{overflow:hidden}
   //   (default: for a URL; every 2 s while the run runs, at most every 15 s after), remember
   //   (default: for a run's URL, the view survives a reload in sessionStorage), label (the status
   //   chip when the data names no run), idPrefix, preview, fill, first ('work': on a wide view
-  //   the first view is the workflow's own steps, readable, as in a card: workView)}.
+  //   the first view is the workflow's own steps, readable, as in a card: workView), fit (the
+  //   first view is Fit's, made again by Fit whenever the canvas changes size until a person moves
+  //   it: a pop-up's or a card's graph opens fitted once it has its final size)}.
   // Returns: a handle {host, key, update(data), refresh(), state(), fit(), refit(), full(on),
   //   exportPng(), destroy()}.
   // Side effects: starts a 2 s poll timer (when polling) and a 1 s clock timer. This module sends
@@ -1061,6 +1063,9 @@ body.g-full-open{overflow:hidden}
       if (source && typeof source !== 'string' && typeof source !== 'function') update(st, source);
       else if (source && source !== st.source) { st.source = source; st.version = ''; fetchGraph(st); }
       if (container && st.host.parentNode !== container) container.append(st.host);
+      // Mounted again with fit (a pop-up opened again): fitted again once it has its size, though
+      // that is the size it had (its canvas's ResizeObserver then says nothing).
+      if (opts.fit && st.placed) { st.auto = 'fit'; requestAnimationFrame(() => { if (st.data && box(st).real) fitView(st, true); }); }
       return handle(st);
     }
     st = {key, runId: key, source, opts, data: null, version: '', pos: new Map(), collapsed: new Set(),
@@ -1397,7 +1402,7 @@ body.g-full-open{overflow:hidden}
     st.refitDue = reshaped && !(visible(st) && box(st).real);
     if (reshaped && !st.refitDue) refit(st);
     else if (first) {
-      if (!st.placed && visible(st)) initialView(st);
+      if (!st.placed && visible(st)) firstView(st);
       apply(st);
     } else if (clampView(st)) apply(st);
     else controls(st);
@@ -1422,7 +1427,7 @@ body.g-full-open{overflow:hidden}
     const st = graphs.get(runId); if (!st) return;
     if (stale(st)) markStale(st);
     if (st.data && st.everyStep !== undefined && st.everyStep !== everyStep && ((st.base || st.data).groups || []).length) { st.pos = new Map(); relayout(st); }
-    if (st.data && !st.placed) initialView(st);
+    if (st.data && !st.placed) firstView(st);
     else if (st.data && st.refitDue) { st.refitDue = false; refit(st); }
     else if (st.data) apply(st);           // the limits, now that it has a size
     fetchGraph(st);
@@ -3087,6 +3092,9 @@ body.g-full-open{overflow:hidden}
     const y = th * k <= hh - 2 * MARGIN ? hh / 2 - (t.y0 + th / 2) * k : Math.min(MARGIN - t.y0 * k, Math.max(hh - MARGIN - t.y1 * k, py));
     st.t = {k, x, y};
   }
+  // A graph's first view: Fit's for a graph mounted with opts.fit (kept as Fit, so each later size
+  // of its canvas is fitted again: resized), else initialView's.
+  function firstView(st) { if (st.opts.fit) fitView(st, true); else initialView(st); }
   // The first view: the whole graph when it is readable at that size;
   // otherwise readable, as Fit shows a large graph (focusView), a little
   // larger on a desktop.
@@ -3278,7 +3286,8 @@ body.g-full-open{overflow:hidden}
     if (compact(st) !== !!st.compact) { st.pos = new Map(); relayout(st); return; }
     if (((st.base || {}).groups || []).length && narrow(st) !== !!st.wasNarrow) { st.pos = new Map(); relayout(st); return; }
     if (isProcess(st.data)) { const was = st.maxcol; if (columns(st) !== was) { relayout(st); return; } }
-    if (!st.placed || st.auto === 'initial') initialView(st);
+    if (!st.placed) firstView(st);
+    else if (st.auto === 'initial') initialView(st);
     else if (st.auto === 'fit' || st.auto === 'whole') fitView(st, true, st.auto === 'whole');
     else apply(st);
   }

@@ -711,7 +711,7 @@ const AW_CSS = `
 .aw-doc .aw-tag{font-size:11.5px;color:var(--dim);margin-left:6px}
 .modal.aw-graph .sheet{width:min(1200px,100%);height:min(82vh,900px);display:flex;flex-direction:column}
 .modal.aw-graph .body{flex:1;min-height:0;display:flex}
-.aw-graph-box{flex:1;min-height:320px;min-width:0}
+.aw-graph-box{flex:1;min-height:320px;min-width:0;display:flex;flex-direction:column}
 /* View agent, View workflow and View graph: the Catalog's pop-up (page/catalog.js), sized to what
    it holds: the name with Close beside it, who made it under it, no bar above or below. */
 .modal.aw-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:18px}
@@ -812,10 +812,8 @@ function awViewGraph(w){
   const s = awPop(w.name, ['By ' + awBy(w.by), awCounts(w)].filter(Boolean).join(' · '), 'aw-graph');
   const box = el('div', 'aw-graph-box'); box.dataset.part = 'workflow-graph'; s.body.append(box);
   if (!w.graph || !window.HaskapGraph) { box.append(el('p', 'dim', 'Its graph cannot be drawn here.')); return; }
-  requestAnimationFrame(() => {
-    const h = window.HaskapGraph.mountGraph(box, w.graph, {key: 'aw-graph-' + w.id, preview: true, remember: false, poll: false, fill: true});
-    setTimeout(() => { if (document.contains(h.host)) h.fit(); }, 80);
-  });
+  // Fitted (fit): Fit's view once the pop-up has its size, and again whenever that changes.
+  window.HaskapGraph.mountGraph(box, w.graph, {key: 'aw-graph-' + w.id, preview: true, remember: false, poll: false, fill: true, fit: true});
 }
 
 // One card: name, maker, what it does, model line, its View buttons.

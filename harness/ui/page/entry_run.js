@@ -26,6 +26,9 @@ const ENTRY_RUN_CSS = `
 .er-crumbs{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--dim);margin:0 0 -8px}
 .er-crumbs a{color:var(--dim);text-decoration:none}.er-crumbs a:hover{color:var(--ink);text-decoration:underline}
 .er-crumbs [aria-current]{color:var(--ink);font-weight:500}
+/* The run's title under the breadcrumb, the status card close under it (the mockup's run page). */
+.er-page .er-title{margin:12px 0 -12px;font-size:22px;line-height:1.4;font-weight:650;overflow-wrap:anywhere}
+.er-page .er-title:empty{display:none}
 .er-said{margin:0;font-size:13px}.er-said:empty{display:none}
 .er-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .er-events{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}.er-events li{display:flex;gap:10px}.er-events time{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
@@ -143,6 +146,8 @@ async function renderEntryRun(id){
   $('#thread').append(page);
   // A run of a plan: the way back to its conversation, as a breadcrumb.
   const crumbs = el('nav', 'er-crumbs'); crumbs.setAttribute('aria-label', 'Breadcrumb'); crumbs.dataset.part = 'entry-run-crumbs'; crumbs.hidden = true;
+  // Its title: the plan's task title, else the entry's name (as the page's title in the gutter).
+  const head = el('h2', 'er-title'); head.dataset.part = 'entry-run-title';
   const results = el('section'), happened = el('section'), output = el('section');
   const status = el('div', 'er-status'); status.dataset.part = 'entry-run-status';
   // What the last choice said: the chat's buttons' under them (kept across redraws), Pause's and
@@ -184,7 +189,7 @@ async function renderEntryRun(id){
   const activity = erActivity(panels.activity, id);
   panels.activity.querySelector('[data-part=entry-run-activity-totals]').after(estimate);
   panels.activity.append(happened, output);
-  page.append(crumbs, status, tabs, ...Object.values(panels));
+  page.append(crumbs, head, status, tabs, ...Object.values(panels));
   select(ER_TABS.some(([t]) => t === chosen) ? chosen : 'chat');
   let lastKey = '', resultsKey = null, liveKey = '', dvKey = '';
   // Reads the run and redraws the parts whose content changed; schedules the next read while it
@@ -203,7 +208,7 @@ async function renderEntryRun(id){
     const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && live.notes.length]);
     if (key !== lastKey) {
       lastKey = key;
-      $('#title').textContent = (v.plan && v.plan.title) || (v.entry || {}).name || 'Run';
+      $('#title').textContent = head.textContent = (v.plan && v.plan.title) || (v.entry || {}).name || 'Run';
       crumbs.textContent = ''; crumbs.hidden = !(v.plan && v.plan.conversation);
       if (!crumbs.hidden) {
         const a = el('a', null, 'Conversation'); a.href = '#planner/' + encodeURIComponent(v.plan.conversation);

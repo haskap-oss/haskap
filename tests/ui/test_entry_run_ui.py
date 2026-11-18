@@ -126,6 +126,13 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
               inChat: !!p.querySelector('[data-part=entry-run-chat] [data-part=entry-run-state]'),
               above: [...p.children].slice(0, [...p.children].indexOf(p.querySelector('[data-part=entry-run-tabs]')))
                 .filter(x => x.offsetHeight).map(x => x.dataset.part),
+              heading: (h => h && {tag: h.tagName, text: h.innerText})(p.querySelector('[data-part=entry-run-title]')),
+              // The heading in the column, clear of the title in the gutter, the status card and the chat.
+              clear: (() => { const r = e => e.getBoundingClientRect(), h = r(p.querySelector('[data-part=entry-run-title]')),
+                  t = r(document.getElementById('title')), s = r(p.querySelector('[data-part=entry-run-status]')),
+                  c = r(p.querySelector('[data-part=entry-run-chat]'));
+                const meet = (a, b) => a.width && b.width && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+                return !meet(h, t) && h.bottom <= s.top && h.bottom <= c.top; })(),
               crumbs: p.querySelector('[data-part=entry-run-crumbs]').innerText,
               title: document.getElementById('title').textContent,
               text: p.innerText,
@@ -134,8 +141,10 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
                 tabsRound: getComputedStyle(p.querySelector('[data-part=entry-run-tabs]')).borderTopLeftRadius,
                 chosenBg: getComputedStyle(p.querySelector('[data-part=entry-run-tabs] [aria-selected=true]')).backgroundColor
                   !== getComputedStyle(p.querySelector('[data-part=entry-run-tabs]')).backgroundColor}}""")
-        # Above the tabs: the way back to the plan's conversation and one status line, no more.
-        assert got["above"] == ["entry-run-crumbs", "entry-run-status"], got["above"]
+        # Above the tabs, as the mockup has them: the way back to the plan's conversation, the
+        # run's title (the plan's task's) and one status line, no more.
+        assert got["above"] == ["entry-run-crumbs", "entry-run-title", "entry-run-status"], got["above"]
+        assert got["heading"] == {"tag": "H2", "text": "Look for leaked secrets"} and got["clear"], got
         assert " ".join(got["crumbs"].split()) == "Conversation / Run" and got["title"] == "Look for leaked secrets"
         assert "Back to the catalog" not in got["text"] and "posts its updates here" not in got["text"]
         # Where it is, in the chat as Haskap's last message: the question, why, the buttons.
@@ -227,17 +236,23 @@ def test_start_a_plan_and_decide_on_its_run(journey, tmp_path, monkeypatch):
         page.size(390, 844)
         page.js("document.getElementById('er-tab-chat').click(); return 1")
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
+        # On a phone too, the title ends before the status card, which ends before the chat.
+        assert page.js("""const r = s => document.querySelector(s).getBoundingClientRect();
+            return r('[data-part=entry-run-title]').bottom <= r('[data-part=entry-run-status]').top
+              && r('[data-part=entry-run-status]').bottom <= r('[data-part=entry-run-chat]').top""")
         _shot(page, "chat-phone.png", 390)
         page.size(1280, 900)
         page.js("document.querySelector('[data-part=entry-run-decide] [data-decision=approve]').click();"
                 " await until(() => /Finished/.test(document.querySelector('[data-part=entry-run-state-words]').innerText), 20000); return 1")
         assert _arg(seen[-1], "--decision") == "approve"
-        # Its row in the sidebar says where the run is now, not "Started" for ever.
+        # Its row in the sidebar: its task's title, then where the run is now (not "Started" for
+        # ever), as the mockup has it ("A small metroidvania · running"); never its id.
         row = page.js("""const id = location.hash.split('/')[1];
             const r = await until(() => { const x = document.querySelector('.side [data-part=side-row][data-kind=entryrun][data-id="' + id + '"]');
-              return x && /Finished/.test(x.innerText) && x; }, 30000);
-            return {text: r.innerText, dot: r.dataset.state}""")
-        assert "Started" not in row["text"] and row["dot"] == "ok", row
+              return x && /finished/.test(x.innerText) && x; }, 30000);
+            return {label: r.querySelector('.l').innerText, meta: r.querySelector('.m').innerText, dot: r.dataset.state}""")
+        assert " ".join(row["label"].split()) == "Look for leaked secrets · finished" and row["dot"] == "ok", row
+        assert row["meta"].startswith("Started ") and "host-" not in row["label"] + row["meta"], row
         assert not page.errors, page.errors
     finally:
         page.close()

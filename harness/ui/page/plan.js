@@ -200,10 +200,10 @@ async function hostPlanFill(v, node, loading, {say}){
       const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
       shownFlow.append(gbox);
       const key = 'plan-graph-' + cid + '-' + w.id;
-      // It fills its box inside the card (fill), never wider than the card.
-      const g = window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, remember: false, poll: false, fill: true});
+      // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
+      // view once the card has its size, and again whenever that changes.
+      window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, remember: false, poll: false, fill: true, fit: true});
       hostPlanGraphs.set(cid, key);
-      requestAnimationFrame(() => setTimeout(() => { if (document.contains(g.host)) g.fit(); }, 60));
     }
     const words = el('details', 'plan-wf-words'); words.append(el('summary', null, 'The workflow in words'), hostWorkflowWords(w.workflow));
     words.open = !(w.graph && window.HaskapGraph);
