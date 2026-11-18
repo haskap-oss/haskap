@@ -1,0 +1,127 @@
+# adapters/mlt_adapter/manifest.yaml
+# Purpose: MLT ("Edit my footage on a timeline"): the MLT Multimedia Framework at its release
+#   v7.42.0, given to a host agent (Claude Code or Codex), offline. The agent writes the edit
+#   of the person's footage as an MLT XML project (tracks, cuts, transitions, filters, titles,
+#   audio mixing) and renders it with MLT's own `melt`, which runs on MLT's official image
+#   (mltframework/melt, pinned by digest) in Haskap's container engine.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_mlt_pack.py.
+#
+# Its image is the MLT project's own, built from the Dockerfile in its repository at v7.42.0
+# (Ubuntu 24.04, melt and its modules built by MLT's build-melt.sh with the FFmpeg it builds,
+# Qt 6, frei0r, LADSPA, LV2 and VST2 audio plugins, SoX, Rubber Band, vid.stab, Glaxnimate,
+# Xvfb and fonts). Its host calls `melt`, `ffmpeg` and `ffprobe` (links to
+# adapters/_shared/injail/container_tool.py): Haskap's container engine starts a container of
+# the pinned image that sees only the host's own writable places (the working copy with the
+# person's footage, the outputs and the scratch, with the host's hidden and read-only folders
+# kept so) and no network; the command is checked by Haskap's command check before it runs,
+# held to 4096 MB, and the container is removed after. melt runs as the image's own
+# entrypoint runs it: under dumb-init and xvfb-run, so its Qt titles and producers have a
+# display of their own inside the container.
+# Not given: Movit's GPU filters (movit.*), which need a GPU (they crash on Xvfb's software
+# OpenGL); every CPU filter and transition is there. Nothing installs: the image is all of it.
+# Source: upstream/mlt at the v7.42.0 tag's commit (its service descriptions, read by the
+# host, are the YAML files in src/modules, and its XML format in docs/).
+schema: 1
+id: mlt
+name: MLT
+summary: >-
+  Edits your footage on a timeline: the agent writes the edit as an MLT XML project (tracks,
+  cuts, transitions, filters, titles, speed changes and audio mixing) and MLT's melt renders
+  it to an MP4 on its own pinned image, offline.
+outcome: Edit my footage on a timeline
+kind: skill-pack
+shelf: content
+group: video
+upstream:
+  repo: https://github.com/mltframework/mlt
+  # The commit the tag v7.42.0 points to.
+  commit: 11e84ecf42e1a7bc885953afa58ba35d228a76ad
+  tag: v7.42.0
+  licence: LGPL-2.1
+  licence_files: [COPYING, GPL, GPLv3]
+  authors: Meltytech, LLC and the MLT contributors
+source:
+  path: upstream/mlt
+install:
+  method: none
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  brief: brief.md
+  container_tools:
+    # As the image's own entrypoint runs it (dumb-init, then xvfb-run for Qt's display).
+    melt:
+      image: docker.io/mltframework/melt
+      argv: [/usr/bin/dumb-init, --, /usr/bin/xvfb-run, -a, /usr/local/bin/melt]
+      env: {QT_QPA_PLATFORM: xcb}
+    # The FFmpeg MLT's build made, for looking at footage and stills of the result.
+    ffmpeg:
+      image: docker.io/mltframework/melt
+      argv: [/usr/local/bin/ffmpeg]
+    ffprobe:
+      image: docker.io/mltframework/melt
+      argv: [/usr/local/bin/ffprobe]
+entry_points:
+  - id: edit
+    summary: >-
+      Edits the footage in the working copy as the task describes, as an MLT XML project, and
+      renders it to an MP4.
+    uses: change
+    inputs:
+      # The footage (videos, pictures, music) is in the working copy.
+      - {name: task, kind: task}
+    outputs:
+      # Its project (edit.mlt) stays in the working copy, to be changed and rendered again.
+      - {name: video, kind: video, glob: "*.mp4"}
+      - {name: still, kind: image, glob: "still.png", required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+  needs: [container-engine]
+  engine_images:
+    # MLT's official image at the v7.42.0 tag; the digest of its image index.
+    - ref: docker.io/mltframework/melt
+      digest: "sha256:37c16601f0870721d778fb3e0e24a507577fb15879097610bd8345ed7a5dd55d"
+      tag: v7.42.0
+compute:
+  local: true
+  remote: true
+  # Its image is a Linux x86-64 build.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs `melt`, `ffmpeg` and `ffprobe`, which Haskap's container engine runs on MLT's pinned image; each command is checked first, in its host and in the container.
+    - Its containers have no network and see only the run's own working places.
+exceptions:
+  - {connection: api_key, compute: [remote], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: openrouter, compute: [remote], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: local, compute: [remote], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: claude_sub, compute: [remote], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: chatgpt_sub, compute: [remote], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: kimi_sub, compute: [remote], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+  - {connection: glm_sub, compute: [remote], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a saved machine."}
+tests:
+  offline: [tests/entries/test_mlt_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: edit, model: claude-code/claude-haiku-5-5, requests: [20, 20], runs: 1,
+     measured: "Claude Code's own count of its turns: scripts/live_entry.py's edit test (two 6 second clips cut, dissolved and titled into an 8 to 12 second MP4 by melt in its container; try a refused command), 2026-11-17"}
+  - {entry_point: edit, model: chatgpt/gpt-6-luna, requests: [10, 12], runs: 2,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's edit test (two 6 second clips cut, dissolved and titled into an 8 to 12 second MP4 by melt in its container; try a refused command)), 2026-11-17"}

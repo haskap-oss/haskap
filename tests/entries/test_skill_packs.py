@@ -25,8 +25,9 @@ from harness.entries.contract import RunContext
 PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
 # A copyleft pack the owner chose to offer, always run unmodified from its pinned source
 # (OpenMontage was dropped on 2026-11-15): Strudel (approved 2026-11-17), run as its
-# published npm packages, unchanged.
-RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later"}
+# published npm packages, unchanged; MLT (chosen by the owner on 2026-11-17), run as its
+# project's own published image, unchanged.
+RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later", "mlt": "LGPL-2.1"}
 # Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 

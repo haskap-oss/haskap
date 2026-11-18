@@ -728,6 +728,19 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
   * The TeX packages its image lacks, from TeX Live 2025's frozen final archive, each by
     sha256, unmodified: ctex 2.5.10, xeCJK 3.9.1, zhnumber 3.0 and tools (LPPL-1.3c), and the
     Fandol fonts 0.3 (GPL).
+* **MLT** v7.42.0 (Meltytech, LLC and the MLT contributors): LGPL-2.1 (some of its modules
+  GPL-2.0 or GPL-3.0, in its `GPL` and `GPLv3`), https://github.com/mltframework/mlt; its
+  source is in `upstream/mlt` at commit 11e84ecf42e1a7bc885953afa58ba35d228a76ad (the v7.42.0
+  tag).
+  * Run unmodified as the MLT project's own image, `docker.io/mltframework/melt` at the
+    v7.42.0 tag, pulled by its digest
+    (sha256:37c16601f0870721d778fb3e0e24a507577fb15879097610bd8345ed7a5dd55d) and never
+    changed: built by the MLT project from its `Dockerfile` on Ubuntu 24.04, with melt and its
+    modules, the FFmpeg n9.0 build its build script makes (GPL, with libx264 and libx265,
+    GPL-2.0, and libvpx, BSD-3-Clause), frei0r (GPL-2.0), vid.stab (GPL-2.0), Rubber Band
+    (GPL-2.0), Glaxnimate (GPL-3.0), Qt 6 (LGPL-3.0), SDL 2 (Zlib), Xvfb (MIT), dumb-init
+    (MIT), Ubuntu's LADSPA, LV2 and VST audio plugins (GPL) and fonts (each under its own free
+    licence).
 * **MoneyPrinterTurbo** v1.3.10 (harry0703): MIT, in `upstream/moneyprinter-turbo` (partial).
   * Be Vietnam Pro fonts: OFL-1.1.
   * MoviePy 2.2.1: MIT.
