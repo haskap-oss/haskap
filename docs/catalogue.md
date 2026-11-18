@@ -139,6 +139,27 @@ Several workflows compose into one run only where one hands its work to the next
 
 ## Agents
 
+### Haskap `spec@1`
+
+Answers questions about the project and asks until your request is one clear task, then proposes how to run it. *Class:* Plan. *Useful when:* In every conversation, before a run.
+
+- **Runs:** In the conversation, before the run.
+- **Reads:** your messages, attachments you add, the repository, other conversations of the same project. **Changes:** Nothing; it drafts the task file the conversation saves.
+- **Output:** Answers and questions, then a task with a definition of done and a proposed setup. (`SpecOut`)
+- **Tools:** Reads files in its workspace; Searches the code in its copy for text or a regular expression. Changes nothing; Reads its copy's git history: log, blame and past commits. Changes nothing; Reads PDF, Word, OpenDocument, spreadsheet, CSV and plain text files in its copy (Haskap's also the conversation's attached files), each call a new confined process. Changes nothing; Runs read-only SQL queries over CSV files and SQLite databases in its copy (Haskap's also the conversation's attached files), each call a new confined process. Changes nothing; Searches, or reads one item of, what other conversations of the same project said and found, from Haskap's local index. Changes nothing and never searches the web; Returns its structured answer. No other effect.
+- **Web:** Web search, with the web page reader, only in a turn its Web search setting lets search: On, or Auto when the person asks for current outside information (a latest version, whether libraries work together now). Never paid search. Otherwise none.
+- **Environment:** The repository, read-only.
+- **Model:** needs tool calls, vision; the model saved in its Agent profile; nothing is chosen for it.
+- **Asks for:** reads the task it is sent; reads the repository.
+- **Authority:** Can refuse a task that would weaken a protected setting. (Decides nothing.)
+- **Spending:** the `spec` threshold the plan sets.
+- **Stops at:** conversation API spending limit. **If it fails:** A failed turn keeps your message; you choose whether to retry it.
+- **Needs on the host:** nothing beyond Haskap
+- **Restrictions:**
+  - Has web search, and the page reader with it, only in a turn its Web search setting lets search (On, or Auto when the person asks for current outside information), never paid search; its searches count against one limit per conversation, are recorded with the turn, and results reach it marked as untrusted. *Enforced by the conversation's search permission and research tools (harness.research.planner_search, harness.research.run).*
+  - Can only view files; no edits or commands. *Enforced by the path guard (harness.runtime.pathguard).*
+  - Reads only other conversations of its own conversation's project, when the project shares context; never another project, a conversation in Trash, credentials or the web. What it reads is reference data, not instructions. *Enforced by the record service of the turn's sandbox (harness.runtime.record_scope, harness.context.project_context).*
+
 ### Objective splitter `planner@1`
 
 Splits a command-line objective into separate tasks. *Class:* Plan. *Useful when:* Command-line runs given an objective instead of a task file.
@@ -179,27 +200,6 @@ Searches documentation and evaluates implementation approaches, returning recomm
   - Web content reaches it marked as untrusted reference material. *Not enforced.*
   - A paid search (Kimi Platform, only when selected for the run) is admitted against the run's API spending limit before it is sent and charged when billed. *Enforced by the run's ledger (harness.research.run, harness.record.budget).*
   - Can only view files; no edits or commands. *Enforced by the path guard (harness.runtime.pathguard).*
-
-### Haskap `spec@1`
-
-Answers questions about the project and asks until your request is one clear task, then proposes how to run it. *Class:* Plan. *Useful when:* In every conversation, before a run.
-
-- **Runs:** In the conversation, before the run.
-- **Reads:** your messages, attachments you add, the repository, other conversations of the same project. **Changes:** Nothing; it drafts the task file the conversation saves.
-- **Output:** Answers and questions, then a task with a definition of done and a proposed setup. (`SpecOut`)
-- **Tools:** Reads files in its workspace; Searches the code in its copy for text or a regular expression. Changes nothing; Reads its copy's git history: log, blame and past commits. Changes nothing; Reads PDF, Word, OpenDocument, spreadsheet, CSV and plain text files in its copy (Haskap's also the conversation's attached files), each call a new confined process. Changes nothing; Runs read-only SQL queries over CSV files and SQLite databases in its copy (Haskap's also the conversation's attached files), each call a new confined process. Changes nothing; Searches, or reads one item of, what other conversations of the same project said and found, from Haskap's local index. Changes nothing and never searches the web; Returns its structured answer. No other effect.
-- **Web:** Web search, with the web page reader, only in a turn its Web search setting lets search: On, or Auto when the person asks for current outside information (a latest version, whether libraries work together now). Never paid search. Otherwise none.
-- **Environment:** The repository, read-only.
-- **Model:** needs tool calls, vision; the model saved in its Agent profile; nothing is chosen for it.
-- **Asks for:** reads the task it is sent; reads the repository.
-- **Authority:** Can refuse a task that would weaken a protected setting. (Decides nothing.)
-- **Spending:** the `spec` threshold the plan sets.
-- **Stops at:** conversation API spending limit. **If it fails:** A failed turn keeps your message; you choose whether to retry it.
-- **Needs on the host:** nothing beyond Haskap
-- **Restrictions:**
-  - Has web search, and the page reader with it, only in a turn its Web search setting lets search (On, or Auto when the person asks for current outside information), never paid search; its searches count against one limit per conversation, are recorded with the turn, and results reach it marked as untrusted. *Enforced by the conversation's search permission and research tools (harness.research.planner_search, harness.research.run).*
-  - Can only view files; no edits or commands. *Enforced by the path guard (harness.runtime.pathguard).*
-  - Reads only other conversations of its own conversation's project, when the project shares context; never another project, a conversation in Trash, credentials or the web. What it reads is reference data, not instructions. *Enforced by the record service of the turn's sandbox (harness.runtime.record_scope, harness.context.project_context).*
 
 ### Author `author@1`
 

@@ -40,8 +40,8 @@ def render() -> str:
               "whether anything enforces it."), "", "## Workflows (workflow blueprints)", "",
              ("Each workflow (a workflow blueprint) is its own piece of work, with what it uses "
               "and produces, who does it, what it checks and when it is complete "
-              "(`harness/catalog/blueprints/`, `harness/workflow/blueprints.py`). The Task "
-              "Planner composes blueprints into one plan; each output feeds the later "
+              "(`harness/catalog/blueprints/`, `harness/workflow/blueprints.py`). Haskap "
+              "composes blueprints into one plan; each output feeds the later "
               "blueprints and Haskap gates that use it, and the plan runs in the order that "
               "work depends on. Every role of a chosen blueprint takes part; a delegated "
               "blueprint requires its helpers' contributions, which Haskap checks from the "
