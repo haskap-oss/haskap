@@ -7,7 +7,9 @@
 #   run as chips. × leaves the system line "User rejected the survey" and Haskap asks what was
 #   wrong. A guest comes in by @mention and leaves after its verdict, each said as a system line;
 #   its reply is under its name, with no "Guest" tag or verdict badge; there is no Guests panel
-#   and no memory switch on the page.
+#   and no memory switch on the page. As the mockup draws them: your messages on the right, the
+#   others on the left with a round mark (H, or the guest's first letter); system lines as pills;
+#   the question in the display face, a line between its numbered answers.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
 #   screenshots.
 #
@@ -88,6 +90,9 @@ PANEL = """const p = document.getElementById('np-survey'), inner = document.quer
           place: document.getElementById('input').placeholder,
           guests: !!document.querySelector('[data-part=np-guests]'),
           memory: !!document.querySelector('[data-part=planner-memory], [data-part=memory-conversation]'),
+          serif: getComputedStyle(p.querySelector('.np-survey-head b')).fontFamily,
+          lines: [...p.querySelectorAll('.np-survey-opt, .np-survey-other')].every(o => getComputedStyle(o).borderTopStyle === 'solid'),
+          otherBox: getComputedStyle(p.querySelector('[data-part=np-survey-other]')).borderTopStyle,
           wide: document.documentElement.scrollWidth, win: innerWidth}"""
 
 
@@ -145,6 +150,10 @@ def test_questions_come_in_a_panel_and_the_answers_set_up_the_plan(world, tmp_pa
     assert first["place"] == "Answer the questions above to go on"
     assert not first["guests"] and not first["memory"]
     assert first["wide"] <= first["win"] + 1
+    # As the mockup draws it: the question in the display face, a line between the answers, and
+    # Other a row of its own (no box round its text field).
+    assert first["serif"].startswith('"Instrument Serif"') and first["lines"], first
+    assert first["otherBox"] == "none", first
     assert back == ["1 of 3", "1\nClaude Opus 5.5 on your Claude plan\nRecommended: the strongest you have"], back
     assert any("Claude Opus 5.5 on your Claude plan · Yes · about 12 dollars" in t
                for t in after["said"]), after["said"]
@@ -193,6 +202,12 @@ def test_rejected_questions_and_a_guest_by_mention_are_system_lines(world, tmp_p
             guest: [...document.querySelectorAll('.np-msg[data-who=guest]')].map(m => m.innerText),
             cards: document.querySelectorAll('.np-msg[data-who=card]').length,
             panel: !!document.querySelector('[data-part=np-guests]'),
+            // Who said what, at a glance: you on the right, the others on the left with their mark.
+            sides: [...document.querySelectorAll('.np-msgs > .np-msg')].map(m => {
+              const box = m.parentElement.getBoundingClientRect(), r = m.getBoundingClientRect();
+              return [m.dataset.who, r.right >= box.right - 1 && r.left > box.left + 30 ? 'right' : r.left >= box.left + 39 ? 'left' : 'full',
+                      m.dataset.mark || '', getComputedStyle(m, '::before').content]; }),
+            pill: getComputedStyle(document.querySelector('[data-part=np-notice] span')).borderTopLeftRadius,
             text: document.getElementById('thread').innerText}""")
         _shot(page, "guest-desktop.png")
         assert not page.errors, page.errors
@@ -203,4 +218,11 @@ def test_rejected_questions_and_a_guest_by_mention_are_system_lines(world, tmp_p
                                "Critic left the conversation"], seen["notices"]
     assert [" ".join(g.split()) for g in seen["guest"]] == ["Critic It has no way back."], seen["guest"]
     assert seen["cards"] == 0 and not seen["panel"]
+    for who, side, mark, drawn in seen["sides"]:
+        if who == "person":
+            assert side == "right" and not mark, seen["sides"]
+        else:
+            assert side == "left" and mark == ("H" if who == "planner" else "C"), seen["sides"]
+            assert drawn == f'"{mark}"', seen["sides"]
+    assert seen["pill"] == "999px", seen["pill"]
     assert "Guest" not in seen["text"] and "verdict" not in seen["text"].lower()

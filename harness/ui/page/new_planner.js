@@ -38,20 +38,36 @@ const NEWPLAN_CSS = `
 .np-agent{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
 .np-agent h3{margin:0;font-size:15px}.np-agent dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
 .np-agent dt{color:var(--dim)}.np-agent dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
-.np-notice{text-align:center;color:var(--dim);font-size:12.5px;display:flex;align-items:center;gap:10px}
-.np-notice::before,.np-notice::after{content:'';flex:1;border-top:1px solid var(--line-soft)}
-.np-survey{border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:10px 12px;margin-bottom:8px;display:grid;gap:8px}
-.np-survey-head{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
-.np-survey-head b{font-weight:600;font-size:14.5px}
-.np-survey-nav{display:flex;align-items:center;gap:4px;flex:none;color:var(--dim);font-size:13px;white-space:nowrap}
-.np-survey-nav button{min-width:28px;padding:2px 6px}
-.np-survey-body{display:grid;gap:4px}
-.np-survey-opt{display:flex;justify-content:flex-start;width:100%;gap:10px;align-items:baseline;text-align:left;padding:6px 8px;border-radius:var(--r-ctl);border:1px solid transparent;background:transparent;color:inherit;font:inherit;cursor:pointer}
-.np-survey-opt:hover,.np-survey-opt[aria-pressed=true]{background:var(--accent-soft);border-color:var(--line)}
-.np-survey-opt small{display:block;color:var(--dim)}
-.np-survey-num{flex:none;min-width:1.4em;color:var(--dim);font-variant-numeric:tabular-nums}
-.np-survey-other{display:flex;gap:10px;align-items:center;padding:4px 8px}.np-survey-other input{flex:1;min-width:0}
-.np-survey-keys{color:var(--dim);font-size:12px}
+/* Who said what, at a glance (the mockup's group chat): you on the right; Haskap and guests on the
+   left, each with its round mark and its name above its words. */
+.np-msgs > .np-msg{justify-self:start;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
+.np-msgs > .np-msg[data-who=person]{justify-self:end;background:var(--bubble-me);border-color:transparent;border-radius:16px 16px 4px 16px}
+.np-msgs > .np-msg[data-who=person] > .np-who{display:none}
+.np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-left:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-radius:4px 16px 16px 16px}
+.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-left:3px solid var(--st-warning)}
+.np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;left:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
+.np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
+.np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
+.np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
+.np-notice > span{padding:3px 12px;border:1px solid var(--accent-ring);border-radius:999px;background:var(--accent-soft)}
+/* Haskap's questions, above the box: the question in the display face, numbered rows with a line
+   between them, Other as a row of its own. */
+.np-survey{border:1px solid var(--line);border-radius:14px;background:var(--raised);box-shadow:var(--shadow-md);padding:10px;margin-bottom:8px;display:grid;gap:2px}
+.np-survey-head{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:2px 4px 8px}
+.np-survey-head b{flex:1;font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:18px;color:var(--ink)}
+.np-survey-nav{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--dim);font-size:12.5px;white-space:nowrap}
+.np-survey-nav button{min-height:24px;width:24px;min-width:24px;padding:0;border:0;background:transparent;color:var(--dim);font-size:16px;border-radius:6px}
+.np-survey-nav button:not(:disabled):hover{background:var(--accent-soft);color:var(--link)}
+.np-survey-nav button:disabled{opacity:.35}
+.np-survey-body{display:grid;gap:2px}
+.np-survey-opt{display:flex;justify-content:flex-start;width:100%;gap:12px;align-items:center;text-align:left;min-height:42px;padding:4px 6px;border:0;border-top:1px solid var(--line-soft);border-radius:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:400;cursor:pointer}
+.np-survey-opt:hover,.np-survey-opt[aria-pressed=true]{background:var(--accent-soft)}
+.np-survey-opt small{display:block;color:var(--dim);font-size:12.5px}
+.np-survey-num{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--panel);color:var(--link);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.np-survey-other{display:flex;gap:12px;align-items:center;min-height:42px;padding:0 6px;border-top:1px solid var(--line-soft);cursor:text}
+.np-survey-other:hover,.np-survey-other:focus-within{background:var(--accent-soft)}
+.np-survey .np-survey-other input{flex:1;min-width:0;border:0;border-radius:0;background:transparent;height:40px;padding:0;font-size:14px;color:var(--ink);box-shadow:none;outline:none}
+.np-survey-keys{color:var(--faint);font-size:11.5px;padding:6px 4px 0;text-align:center}
 @media (max-width:640px){.np-agent dl{grid-template-columns:1fr}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
@@ -181,6 +197,8 @@ function npMessage(m){
   const d = el('div', 'np-msg'); d.dataset.who = m.who;
   // A guest speaks by its name, as anyone in the conversation does: no tag, no verdict badge.
   const who = {person: 'You', planner: 'Haskap', guest: m.name || '', card: m.name || '', haskap: 'Haskap'}[m.who] || m.who;
+  // Its round mark beside the words (drawn by the CSS): H for Haskap, a guest's first letter.
+  if (m.who === 'planner' || m.who === 'guest' || m.who === 'card') d.dataset.mark = m.who === 'planner' ? 'H' : (who || '?')[0].toUpperCase();
   d.append(el('div', 'np-who', who + (m.spoken ? ' · spoken' : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
   if ((m.files || []).length) { const f = el('div', 'dim', 'Attached: ' + m.files.join(', ')); f.dataset.part = 'np-files'; d.append(f); }
   return d;
