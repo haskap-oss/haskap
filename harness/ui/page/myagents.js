@@ -1,7 +1,7 @@
 // harness/ui/page/myagents.js
 // Purpose: The two categories of Agent profiles ("Built-in agents" first, then "My agents"),
-//   Create agent and Import, Duplicate of any agent, a custom agent's compact editor (its job, by
-//   hand or drafted with Designer, its tools grouped by function, where it can work, what holds
+//   New agent (made through Haskap, in a conversation) and Import, Duplicate of any agent, a
+//   custom agent's compact editor (its job, its tools grouped by function, where it can work, what holds
 //   it, and under More its inputs, outputs and limits) and its actions; the import and export
 //   dialogs that Workflows shares.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawProfilesOverview
@@ -14,8 +14,7 @@
 // The server derives what it may do from the tools chosen; its name and instructions never grant
 // anything, and the step it fills in a workflow can only narrow it. The pages read and write the
 // custom store through /api/custom/* (harness.ui.custom_routes), and the server checks every save
-// again. Only Draft with Designer, when the person asks for it, makes a model request: one, on
-// Designer's subscription models (harness.workflow.drafting); its text is saved only by Save.
+// again. Nothing here makes a model request.
 const MYAGENTS_CSS = `
 .myag-new{border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:14px 16px;display:flex;flex-direction:column;gap:12px;max-width:760px}
 .myag-new h3{margin:0;font-size:16px}
@@ -36,12 +35,6 @@ const MYAGENTS_CSS = `
 .myag-tools .myag-miss{font-size:13px;color:var(--st-warning);flex-basis:100%;padding-left:52px}
 .myag-tools .myag-need{color:var(--ink)}
 .myag-det .myag-help{font-size:13px;color:var(--dim)}
-.myag-drafting{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
-.myag-draft{align-self:stretch;display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:var(--r-box);padding:10px 12px}
-.myag-draft[hidden]{display:none}
-.myag-draft-st{margin:0;font-size:13.5px}
-.myag-draft-st:empty{display:none}
-.myag-draft:is([data-state=no_model],[data-state=refused]) .myag-draft-st{color:var(--st-warning)}
 .myag-also{margin:0;font-size:13.5px;color:var(--dim)}
 .myag-also:empty{display:none}
 .myag-chain{display:flex;flex-direction:column;gap:4px}
@@ -121,78 +114,18 @@ const customAnd = xs => xs.length < 2 ? (xs[0] || '') : xs.slice(0, -1).join(', 
 //   (remembered while the person moves around). Create, Duplicate and Import set it to 'mine'.
 const myAgState = {tab: 'builtin'};
 
-// Create agent and Import beside the recommended-setup actions, and the compact form Create agent
-//   opens in place (Name, Short description, Start from: Blank or a built-in agent, whose tools
-//   it starts with). The new agent opens in its editor, in My agents.
+// New agent and Import beside the recommended-setup actions. Agents are made through Haskap,
+//   never hand-built in a form: New agent opens a new conversation in which the person describes
+//   the agent and Haskap proposes it to save (page/new_planner.js npStartAgent).
 // Inputs: page is the overview, bar its actions row, rerender draws the page again; profiles is the current profile listing.
 function myAgentsActions(page, bar, rerender, profiles){
-  const make = el('button', 'ghost', 'Create agent'); make.type = 'button'; make.id = 'agent-create';
-  make.setAttribute('aria-expanded', 'false'); make.setAttribute('aria-controls', 'agent-create-form');
+  const make = el('button', 'ghost', 'New agent'); make.type = 'button'; make.id = 'agent-create';
+  make.title = 'Describe the agent to Haskap in a new conversation; it makes the agent, and you save it.';
+  make.onclick = () => { myAgState.tab = 'mine'; if (typeof npStartAgent === 'function') npStartAgent(); };
   const imp = el('button', 'ghost', 'Import'); imp.type = 'button'; imp.id = 'agent-import';
   imp.setAttribute('aria-label', 'Import an agent or a workflow from a file');
   imp.onclick = () => customImport(imp);
   bar.prepend(make, imp);
-  const form = el('section', 'myag-new'); form.id = 'agent-create-form'; form.hidden = true; form.setAttribute('aria-labelledby', 'agent-create-h');
-  bar.after(form);
-  make.onclick = async () => {
-    if (!form.hidden) { form.hidden = true; make.setAttribute('aria-expanded', 'false'); return; }
-    form.hidden = false; make.setAttribute('aria-expanded', 'true'); form.textContent = 'Loading…';
-    const d = await customAgents(true);
-    form.textContent = '';
-    const h = el('h3', null, 'Create agent'); h.id = 'agent-create-h';
-    form.append(h);
-    if (d.error) { form.append(el('p', 'problem', 'Agents cannot be created now: ' + sentence(d.error))); return; }
-    const capName = new Map((d.capabilities || []).map(c => [c.id, c.label]));
-    const from = el('select'); from.id = 'agent-new-template';
-    from.append(new Option('Blank', ''));
-    const g = el('optgroup'); g.label = 'A built-in agent';
-    for (const t of d.templates || []) g.append(new Option(t.name, t.id));
-    if (g.children.length) from.append(g);
-    const does = el('p', 'myag-does'); does.id = 'agent-new-does';
-    const defaults = (d.capabilities || []).filter(c => c.default).map(c => c.id);
-    const chosen = () => (d.templates || []).find(x => x.id === from.value) || null;
-    const newSettings = {web_search: '', communication: '', interrupts: ''};
-    const settingControl = agentSettingsForm('agent-new-settings', newSettings, {setting_defaults: d.setting_defaults}, null,
-      {setting_choices: d.setting_choices, errorPrefix: 'agent-new'});
-    // What it starts with: the tools and profile defaults of the agent it starts from, or the defaults.
-    const sayDoes = () => { const t = chosen(), caps = t ? t.capabilities || [] : defaults;
-      does.textContent = 'Starts with ' + (caps.length ? customAnd(caps.map(c => capName.get(c) || c)) : 'no tools') + '. You can change its tools next.';
-      const base = t && ((profiles || []).find(p => p.id === t.id) || t);
-      settingControl.updateProfile(base || {setting_defaults: d.setting_defaults}); };
-    from.onchange = sayDoes; from.setAttribute('aria-describedby', does.id);
-    const name = el('input'); name.type = 'text'; name.id = 'agent-new-name'; name.maxLength = 60; name.autocomplete = 'off';
-    const desc = el('input'); desc.type = 'text'; desc.id = 'agent-new-description'; desc.maxLength = 160; desc.autocomplete = 'off';
-    const fields = el('div', 'fields');
-    fields.append(customField('Name', name, 'agent-new-name-err'), customField('Short description', desc, 'agent-new-description-err'),
-      customField('Start from', from, 'agent-new-template-err'));
-    const go = el('button', 'primary', 'Create'); go.type = 'button'; go.id = 'agent-new-save';
-    const no = el('button', 'ghost', 'Cancel'); no.type = 'button'; no.id = 'agent-new-cancel';
-    const msg = el('span', 'aprof-status'); msg.setAttribute('role', 'status');
-    const acts = el('div', 'myag-acts'); acts.append(go, no, msg);
-    form.append(fields, does, settingControl, acts);
-    sayDoes();
-    no.onclick = () => { form.hidden = true; make.setAttribute('aria-expanded', 'false'); make.focus(); };
-    go.onclick = async () => {
-      customClearErrors(form);
-      if (!name.value.trim()) return customShowErrors(form, 'agent-new', [{field: 'name', message: 'Give the agent a name.'}]);
-      go.disabled = true; msg.textContent = 'Creating…';
-      const t = chosen(), body = {name: name.value.trim(), description: desc.value.trim(),
-        communication: newSettings.communication, interrupts: newSettings.interrupts};
-      if (t) Object.assign(body, {template: t.id, capabilities: [...(t.capabilities || [])], purpose: t.purpose || ''});
-      else body.capabilities = defaults;
-      const r = await customSend('/api/custom/agents', 'POST', body);
-      if (!r.ok || !r.agent) { go.disabled = false; msg.textContent = ''; return customShowErrors(form, 'agent-new', customProblems(r, 'Not created.')); }
-      let webSaved = true;
-      if (newSettings.web_search) {
-        const wr = await post('/api/web-search/profile', {profile: r.agent.id, mode: newSettings.web_search}).catch(e => ({ok: false, error: String(e)}));
-        webSaved = !!wr.ok;
-      }
-      go.disabled = false; customAgentsData = null; myAgState.tab = 'mine';
-      customNote(r.agent.name + ' created. ' + (webSaved ? 'Choose its tools and models, then Save.' : 'Its Web search choice was not saved; choose it again in its editor.'));
-      open('profiles', '', r.agent.id);
-    };
-    name.focus();
-  };
 }
 
 // The overview's two categories as tabs, in the order of the Workflows page: "Built-in agents"
@@ -437,8 +370,8 @@ async function customImportFile(file, trigger){
 }
 
 // A custom agent's parts in its editor, in the editor's draft (saved first by the editor's Save,
-//   PUT /api/custom/agents/<id>, and undone by its Cancel). Above the models: one note, Draft
-//   with Designer (closed), its job (Name, Short description, Purpose, Instructions, each text
+//   PUT /api/custom/agents/<id>, and undone by its Cancel). Above the models: one note, its job
+//   (Name, Short description, Purpose, Instructions, each text
 //   field with one line on what reads it), its tools by function (a switch each, with what else
 //   it needs and what is missing on this computer), where it can work and what holds it. After the models
 //   (box.more, placed by the editor): More, with its expected inputs and outputs and its limits
@@ -467,7 +400,7 @@ function customAgentDetails(p, onChange, settingChoices){
   let saved = null, now = null, a = null, caps = [], kinds = [];
   const pre = 'agent-' + p.id;
   box.dirty = () => !!saved && (JSON.stringify(customRecordOf(now)) !== JSON.stringify(customRecordOf(saved)) || now.web_search !== saved.web_search);
-  box.reset = () => { if (saved) { now = JSON.parse(JSON.stringify(saved)); dEnd(); draw(); } };
+  box.reset = () => { if (saved) { now = JSON.parse(JSON.stringify(saved)); draw(); } };
   box.save = async () => {
     if (!box.dirty()) return {ok: true};
     customClearErrors(box); customClearErrors(moreBox);
@@ -485,7 +418,7 @@ function customAgentDetails(p, onChange, settingChoices){
     a = r.agent || a; saved = JSON.parse(JSON.stringify(a)); now = JSON.parse(JSON.stringify(saved));
     saved.web_search = web; now.web_search = web; customAgentsData = null;
     const h = document.getElementById('aprof-h-' + p.id); if (h) h.textContent = saved.name;
-    dEnd(); draw();
+    draw();
     return {ok: true};
   };
   // Reads the agent's server view again after its models are saved (they change what its models
@@ -499,63 +432,6 @@ function customAgentDetails(p, onChange, settingChoices){
   };
   const capOf = id => caps.find(c => c.id === id) || {id, label: id};
   const sameCaps = () => JSON.stringify([...(now.capabilities || [])].sort()) === JSON.stringify([...(saved.capabilities || [])].sort());
-  // Draft with Designer, made once and kept while the fields are drawn again: closed until the
-  // person opens it. Their notes, with the name and tools chosen now, go to POST
-  // /api/custom/agents/draft; the draft fills Short description, Purpose and Instructions as
-  // unsaved edits (Undo draft puts back what was there). Its data-state: idle, drafting, done,
-  // no_model or refused, with the server's words.
-  const drafting = el('div', 'myag-drafting'); drafting.dataset.part = 'custom-agent-drafting';
-  const dOpen = el('button', 'ghost small', 'Draft with Designer'); dOpen.type = 'button'; dOpen.id = pre + '-draft-open';
-  const dBox = el('div', 'myag-draft'); dBox.id = pre + '-draft'; dBox.hidden = true; dBox.dataset.state = 'idle';
-  dBox.setAttribute('role', 'group'); dBox.setAttribute('aria-label', 'Draft with Designer');
-  dOpen.setAttribute('aria-expanded', 'false'); dOpen.setAttribute('aria-controls', dBox.id);
-  dOpen.onclick = () => { dBox.hidden = !dBox.hidden; dOpen.setAttribute('aria-expanded', String(!dBox.hidden)); if (!dBox.hidden) dNotes.focus(); };
-  const dNotes = el('textarea'); dNotes.id = pre + '-draft-notes'; dNotes.rows = 3; dNotes.maxLength = 4000; dNotes.autocomplete = 'off';
-  const dField = customField('Your notes for Designer', dNotes, pre + '-draft-notes-err');
-  const dHelp = el('span', 'myag-help', 'Uses your notes, name and tools: one subscription request, never a paid API. Nothing is saved.');
-  dHelp.id = pre + '-draft-help'; dNotes.setAttribute('aria-describedby', dHelp.id + ' ' + dNotes.getAttribute('aria-describedby'));
-  dNotes.after(dHelp);
-  const dGo = el('button', 'primary small', 'Draft'); dGo.type = 'button'; dGo.id = pre + '-draft-go';
-  const dUndo = el('button', 'ghost small', 'Undo draft'); dUndo.type = 'button'; dUndo.id = pre + '-draft-undo'; dUndo.hidden = true;
-  const dSt = el('p', 'myag-draft-st'); dSt.id = pre + '-draft-status'; dSt.setAttribute('role', 'status');
-  const dActs = el('div', 'myag-acts'); dActs.append(dGo, dUndo);
-  dBox.append(dField, dActs, dSt); drafting.append(dOpen, dBox);
-  const TEXT_KEYS = ['description', 'purpose', 'instructions'];
-  const DRAFT_KEYS = [...TEXT_KEYS, 'communication', 'interrupts'];
-  let before = null;
-  // Sets the panel's state and says words (and, for no model, where to choose one).
-  const dSay = (state, words) => {
-    dBox.dataset.state = state; dSt.textContent = words || '';
-    if (state === 'no_model') { const l = el('a', null, 'Open Designer'); l.href = '#agent-profiles/designer'; l.id = pre + '-draft-designer'; dSt.append(' ', l); }
-  };
-  dGo.onclick = async () => {
-    customClearErrors(dField);
-    const notesNow = dNotes.value.trim();
-    if (!notesNow) { customShowErrors(dField, pre, [{field: 'draft-notes', message: 'Write a few notes about the agent first.'}]); return; }
-    dGo.disabled = true; dSay('drafting', 'Designer is drafting…');
-    const r = await customSend('/api/custom/agents/draft', 'POST', {notes: notesNow, name: String(now.name || '').trim(), capabilities: now.capabilities || []});
-    dGo.disabled = false;
-    const got = r && r.ok && r.draft ? r.draft : null;
-    if (!got) {
-      if (r && r.kind === 'input') customShowErrors(dField, pre, [{field: 'draft-notes', message: r.message}]);
-      dSay(r && r.kind === 'no_model' ? 'no_model' : 'refused', sentence((r && (r.message || r.error)) || 'Designer could not draft the text. Try again, or write it yourself.'));
-      return;
-    }
-    if (!TEXT_KEYS.some(k => String(got[k] || '').trim())) { dSay('refused', 'Designer drafted no text from these notes. Change them, or write the text yourself.'); return; }
-    before = Object.fromEntries(DRAFT_KEYS.map(k => [k, now[k] || '']));
-    for (const k of TEXT_KEYS) now[k] = String(got[k] || '');
-    for (const k of ['communication', 'interrupts']) if (Object.prototype.hasOwnProperty.call(got, k)) now[k] = String(got[k] || '');
-    draw(); if (onChange) onChange();
-    const m = r.model || {}, n = r.requests || 0;
-    dSay('done', 'Drafted by ' + (m.name || 'Designer') + (m.connection ? ' on ' + m.connection : '') + ' (' + n + (n === 1 ? ' request' : ' requests') + '). Check the fields below, then Save. Nothing is saved yet.');
-    dUndo.hidden = false;
-  };
-  dUndo.onclick = () => {
-    if (before) { Object.assign(now, before); before = null; draw(); if (onChange) onChange(); }
-    dUndo.hidden = true; dSay('idle', 'Draft undone.'); dGo.focus();
-  };
-  // Cancel and Save end a draft: there is nothing left to undo.
-  const dEnd = () => { before = null; dUndo.hidden = true; if (dBox.dataset.state === 'done') dSay('idle', ''); };
   // Draws the fields from now.
   const draw = () => {
     form.textContent = ''; moreFields.textContent = '';
@@ -575,15 +451,15 @@ function customAgentDetails(p, onChange, settingChoices){
     note.id = pre + '-note'; note.dataset.part = 'custom-agent-note';
     form.append(note);
     if (a.usable === false && (a.problems || []).length) { const r = el('p', 'myag-reason', 'Cannot be used now: ' + a.problems.map(sentence).join(' ')); r.id = pre + '-unusable'; form.append(r); }
-    // Its job, by hand or drafted with Designer. What reads each field: agent lists show the Short
-    // description (harness.runtime.agent_profiles ProfileDef.description); Haskap and
-    // Designer read Purpose (Short description only when Purpose is empty:
+    // Its job. What reads each field: agent lists show the Short
+    // description (harness.runtime.agent_profiles ProfileDef.description); Haskap
+    // reads Purpose (Short description only when Purpose is empty:
     // harness.agents.spec.step_agents); the agent's prompt gets Purpose and Instructions
     // (harness.workflow.v4.custom_addition).
     const row = el('div', 'fields');
     row.append(text('name', 'Name', 60), text('description', 'Short description', 160, false, 0,
       'One line shown in agent lists and pickers.'));
-    form.append(drafting, row,
+    form.append(row,
       text('purpose', 'Purpose', 600, true, 2, 'How Haskap decides when to use this agent, and the job it is given.'),
       text('instructions', 'Instructions', 8000, true, 5, 'Added to this agent’s prompt for how it works. They never change its tools or permissions.'));
     const settingProfile = {...p, effective_settings: a.effective_settings || p.effective_settings,

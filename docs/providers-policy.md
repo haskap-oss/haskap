@@ -259,7 +259,7 @@ that then continues without a person is interactive use. The terms do not
 settle this. Kimi says it reviews use first and can then limit it, "such as
 limiting concurrent access".
 
-Haskap offers Kimi Code in every mode: Haskap, Designer and a run's
+Haskap offers Kimi Code in every mode: Haskap and a run's
 roles (`harness/catalog/models.yaml`, `routes.kimi-code.modes`:
 both modes eligible). Read Kimi's
 [Community Guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html)

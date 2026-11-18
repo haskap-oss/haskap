@@ -11,7 +11,7 @@
 # from what it was copied from: a custom agent may lead, help, review or coordinate when
 # its capabilities fit. A lead protocol adds the delegate interface and keeps the
 # workflow's delegation requirement (harness.workflow.blueprints.problems). Haskap's own
-# functions (Haskap, the dependency check, the escalation summary, Designer) are
+# functions (Haskap, the dependency check, the escalation summary) are
 # system-owned: no agent can fill them, and approval,
 # the final checks and publishing are not steps at all. No model, network or SDK imports.
 
@@ -128,7 +128,7 @@ PROTOCOLS: dict[str, Protocol] = {p.id: p for p in (
                system_owned=True) for pid, label in (
         ("spec", "Haskap"), ("planner", "planning"),
         ("dependency_check", "the dependency check"),
-        ("escalation", "the escalation summary"), ("designer", "Designer"))),
+        ("escalation", "the escalation summary"))),
 )}
 
 # The protocol of each built-in team profile's slot.
@@ -140,7 +140,7 @@ SLOT_PROTOCOLS = {
     "test-engineer": "test_engineer", "browser-acceptance": "browser",
     "visual-inspector": "visual_inspector",
     "spec": "spec", "planner": "planner", "dependency-check": "dependency_check",
-    "escalation": "escalation", "designer": "designer",
+    "escalation": "escalation",
 }
 # The kinds of helper (harness.delegation.PERMISSIONS kinds) each built-in helper and lead
 # profile has: the permissions it gives its helpers.

@@ -232,8 +232,7 @@ def test_the_run_suggestion_is_eligible_and_run_only(monkeypatch):
     assert not ap._path().exists(), "a suggestion writes no profile"
 
 
-# Custom agents are ranked by their declared work kind (else their template's); Designer
-# is light work; a chain the person saved for a custom agent is kept by Apply.
+# Custom agents are ranked by their declared work kind (else their template's); a chain the person saved for a custom agent is kept by Apply.
 def test_custom_agents_rank_by_their_declared_kind_and_saved_chains_are_kept(monkeypatch):
     from harness.catalog import custom
 
@@ -245,15 +244,14 @@ def test_custom_agents_rank_by_their_declared_kind_and_saved_chains_are_kept(mon
     plain = custom.create({"name": "Comparative Evaluator", "template": "coordinator",
                            "description": "Compares candidates.", "purpose": "Compares the "
                            "reviewed candidates.", "instructions": "Compare."})
-    assert (pd.kind_of(deep.id), pd.kind_of(plain.id), pd.kind_of("designer")) == (
-        "deep", "light", "light")
-    assert pd.DEMAND["designer"] == "light"
+    assert (pd.kind_of(deep.id), pd.kind_of(plain.id)) == ("deep", "light")
+    assert "designer" not in pd.DEMAND
     out = pd.for_profiles(rts, saved={})
     d, p = row(out, deep.id), row(out, plain.id)
     assert (d["kind"], d["demand"]) == ("deep", pd.DEMAND["builder"])
     assert d["proposed"][0]["model"] in pd.ORDERS["deep"][0]
     assert p["proposed"][0]["model"] in pd.ORDERS["light"][0]
-    assert row(out, "designer")["proposed"][0]["model"] in pd.ORDERS["light"][0]
+    assert "designer" not in [a["profile"] for a in out["agents"]]
     mine = [{"route": "kimi-code", "model": KFC}]
     ap.save(deep.id, mine[0], [], rts=rts)
     plan = pd.plan(rts)

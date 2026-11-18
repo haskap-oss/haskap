@@ -379,9 +379,9 @@ def test_the_supervisor_hands_the_turn_the_settings_and_the_conversations_count(
 
 # ------------------------------------------------------------------ the page
 
-# Only Haskap (not the splitter or Designer) has the search control; saving its mode
+# Only Haskap (not the splitter) has the search control; saving its mode
 # starts no search.
-def test_the_task_planner_has_the_control_and_the_splitter_and_designer_do_not(
+def test_haskap_has_the_control_and_the_splitter_does_not(
         home, monkeypatch):
     from harness.research import helper_search, search
     from harness.ui import search_settings_view as view
@@ -394,7 +394,7 @@ def test_the_task_planner_has_the_control_and_the_splitter_and_designer_do_not(
                 monkeypatch.setattr(cls, "search", lambda *a, **k: started.append(a))
     capable = view.capable_profiles()
     assert "spec" in capable
-    assert not {"planner", "designer"} & capable
+    assert "planner" not in capable and "designer" not in capable
     tw.routes(monkeypatch, connected=("claude-code",))
     code, _out = view.save_profile({"profile": "spec", "mode": "on"})
     assert code == 200 and ss.current().mode_of("spec") == "on"

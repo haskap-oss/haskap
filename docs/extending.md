@@ -15,10 +15,10 @@ checked like any other.
 ## Without files: custom agents and workflows
 
 For your own agents and workflows you do not need YAML. **Agent profiles**
-has **Create agent** and **Duplicate**: a custom agent has the tools you
+has **New agent** (Haskap makes it in a conversation) and **Duplicate**: a custom agent has the tools you
 choose from Haskap's list and runs on the executor of the role its step gives
-it ([agents.md](agents.md#custom-agents)). **Workflows** has **Create
-workflow**, a conversation with Designer: a custom workflow is a list of agent
+it ([agents.md](agents.md#custom-agents)). Haskap makes the workflow that runs each
+plan, in the same conversation; a custom workflow made earlier is a list of agent
 steps, or of built-in workflows with the agent for each role
 ([workflows.md](workflows.md#custom-workflows)). Both are kept in the
 configuration folder of this computer, not in the catalogue, and can be

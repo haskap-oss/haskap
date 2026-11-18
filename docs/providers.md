@@ -233,8 +233,7 @@ card says so when China is chosen.
 
 ### Kimi Code
 
-Kimi Code is experimental. It can be used by every agent: the **Task
-Planner**, **Designer** and a run's roles. A person starts every
+Kimi Code is experimental. It can be used by every agent: **Haskap** and a run's roles. A person starts every
 conversation and every run. Haskap never puts the Kimi Platform in its place
 when Kimi Code is unavailable: a run moves to the next entry of the agent's
 profile.

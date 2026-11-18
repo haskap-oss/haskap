@@ -17,7 +17,6 @@ def test_every_profile_web_search_default_is_declared_in_its_home_catalogue_entr
     assert agent_settings.declared_web_search("reviewer-security") == search_settings.OFF
     assert agent_settings.declared_web_search("reviewer-architecture") == search_settings.OFF
     assert agent_settings.declared_web_search("cad-reviewer") == search_settings.OFF
-    assert agent_settings.declared_web_search("designer") == search_settings.AUTO
 
 
 def test_cad_builder_keeps_its_existing_question_capability():

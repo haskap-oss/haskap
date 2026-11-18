@@ -426,9 +426,9 @@ def test_the_old_system_s_commands_are_gone():
         commands |= set(action.choices)
     gone = {"run", "resume", "resume-preview", "spec", "spec-turn", "criterion-check",
             "git-draft", "check-target", "publish", "diff", "metrics", "weekly", "prune",
-            "preflight", "audit"}
+            "preflight", "audit", "designer-draft"}
     assert not commands & gone, commands & gone
-    assert {"designer-draft", "profiles", "ui", "sandbox-check", "entries", "host"} <= commands
+    assert {"profiles", "ui", "sandbox-check", "entries", "host"} <= commands
     make = (ROOT / "Makefile").read_text(encoding="utf-8")
     targets = set(re.findall(r"(?m)^([a-z][a-z0-9-]*):", make))
     assert not targets & {"run", "spec", "preflight", "metrics", "weekly", "demo", "audit",

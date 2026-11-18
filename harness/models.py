@@ -151,9 +151,6 @@ Stage = Literal[
     # Drafting a selected candidate's commit message and pull request text, after the run
     # (harness.github.drafts), in its own record.
     "git_drafting",
-    # Designer drafting an agent's text from a person's notes (harness.workflow.drafting),
-    # in its own record.
-    "designer_drafting",
 ]
 
 

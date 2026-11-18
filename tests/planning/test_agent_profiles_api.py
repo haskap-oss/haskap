@@ -535,13 +535,13 @@ def test_an_unreadable_file_is_kept_aside_before_a_save_replaces_it(journey):
 
 # ------------------------------------------------------------------ page order
 
-# A lead sits with its own helper, right after the role it leads, and Designer sits with
-# Haskap's other interactive, chat-based agent (Haskap and the Objective splitter),
-# not at the end of the page (agent_profiles.ORDER).
-def test_a_lead_sits_with_its_helper_and_designer_sits_with_spec_and_planner():
+# A lead sits with its own helper, right after the role it leads (agent_profiles.ORDER); there
+# is no Designer profile: agents and workflows are made through Haskap.
+def test_a_lead_sits_with_its_helper_and_there_is_no_designer():
     ids = [p.id for p in agent_profiles.PROFILES]
+    assert "designer" not in ids and "designer" not in agent_profiles.BY_ID
     pos = {pid: ids.index(pid) for pid in (
-        "spec", "planner", "designer", "research", "lead-researcher", "research-helper",
+        "spec", "planner", "research", "lead-researcher", "research-helper",
         "builder", "lead-builder", "builder-helper", "reviewer-security", "reviewer-architecture",
         "lead-reviewer", "reviewer-helper")}
     # Each lead group is three (or four, for review) consecutive positions, in this order.
@@ -552,9 +552,7 @@ def test_a_lead_sits_with_its_helper_and_designer_sits_with_spec_and_planner():
     assert pos["reviewer-security"] + 1 == pos["reviewer-architecture"] and \
         pos["reviewer-architecture"] + 1 == pos["lead-reviewer"] and \
         pos["lead-reviewer"] + 1 == pos["reviewer-helper"], pos
-    # Designer is within the Planning group, next to spec and planner, nowhere near the end.
-    assert pos["spec"] < pos["planner"] < pos["designer"] < pos["research"], pos
-    assert pos["designer"] < len(ids) - 5, "Designer is not left at the bottom of the page"
+    assert pos["spec"] < pos["planner"] < pos["research"], pos
 
 
 # Architecture reviewer is reviewer-architecture's display name now ("Design reviewer" read as

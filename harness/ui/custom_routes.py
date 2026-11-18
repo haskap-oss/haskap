@@ -1,13 +1,12 @@
 # harness/ui/custom_routes.py
-# Purpose: Answers the routes of custom agents: list, create and edit agents, duplicate, disable, rename, delete, Designer's agent text draft, import and export.
+# Purpose: Answers the routes of custom agents: list, create and edit agents, duplicate, disable, rename, delete, import and export.
 # Used by: harness.ui.server (Handler: GET, POST, PUT and DELETE under /api/custom/, and POST
 #   /api/agent-profiles/<id>/duplicate).
 #
 # The Agent profiles page calls these; the server has already checked the loopback Host, the
 # same-site rule and the owner's session. Each write is made by the module that owns it:
-# custom agents by harness.catalog.custom, Designer's draft of an agent's text by
-# harness.workflow.drafting through the window's sandboxed drafting child
-# (UIState.run_designer_draft). The earlier Workflows page and its custom workflows' routes
+# custom agents by harness.catalog.custom (a new agent is made through Haskap, in a
+# conversation: harness.haskap_agents.planner's propose_agent). The earlier Workflows page and its custom workflows' routes
 # are gone (the removal of the old system, S3): a workflow file is no longer imported or
 # exported here. Nothing here starts a run, authorizes spending or chooses a model; a model
 # chain is saved only through the Agent profiles routes.
@@ -15,7 +14,6 @@
 #   GET    /api/custom/agents                 {"agents", "unusable", "capabilities", "templates",
 #                                              "protocols", "artifacts", "problems"}
 #   POST   /api/custom/agents                 create  -> {"ok", "agent"} | 422 {"ok", "problems"}
-#   POST   /api/custom/agents/draft           Designer's text for an agent: drafting.page_answer
 #   PUT    /api/custom/agents/<id>            edit
 #   DELETE /api/custom/agents/<id>            delete (409 while a workflow uses it)
 #   POST   /api/custom/agents/<id>/<action>   duplicate | disable | enable | rename
@@ -112,8 +110,6 @@ def _agents(state, method: str, rest: list[str], body: dict) -> tuple[int, dict]
         return 200, {**got, "agents": [{**a, "used_by": _users(a["id"])} for a in got["agents"]],
                      "artifacts": custom.artifacts(),
                      "problems": [u["message"] for u in got.get("unusable") or []]}
-    if rest == ["draft"] and method == "POST":
-        return _agent_draft(state, body)
     if not rest and method == "POST":
         try:
             a = custom.create(_fields(body))
@@ -188,38 +184,6 @@ def _agent_duplicate(state, pid: str) -> tuple[int, dict]:
 
 # ------------------------------------------------------------------ workflows
 
-
-
-# Answers POST /api/custom/agents/draft {"notes", "name"?, "capabilities"?}: Designer's
-# draft of an agent's description, purpose and instructions (one request on its
-# subscription models), or why there is none. Nothing is saved; the chosen capabilities
-# are context only and grant nothing.
-def _agent_draft(state, body: dict) -> tuple[int, dict]:
-    from harness.workflow import drafting
-
-    notes = drafting.clean(body.get("notes"))
-    if not notes:
-        return 422, {"ok": False, "kind": "input", "message": (
-            f"Write notes about the agent in 1 to {drafting.NOTES_MAX} characters.")}
-    name = body.get("name") if isinstance(body.get("name"), str) else ""
-    caps = [c for c in body.get("capabilities") or [] if isinstance(c, str)][:40] \
-        if isinstance(body.get("capabilities"), list) else []
-    request = drafting.request_for(notes, name=name.strip()[:drafting.NAME_MAX],
-                                   capabilities=caps)
-    if request.get("refusal"):
-        out = drafting.page_answer({"ok": False, "kind": request["refusal"]})
-        if out.get("kind") == "no_model":
-            # Why each entry of Designer's chain could not draft, in the page's note.
-            out["message"] = drafting.no_model_message(request.get("tried"))
-        return 200, {**out, "tried": request.get("tried") or []}
-    got = state.run_designer_draft(request)
-    if got.get("kind") == "busy":
-        return 200, {"ok": False, "kind": "busy", "requests": 0,
-                     "message": "Designer is drafting another text. Wait for it, then try again."}
-    if got.get("kind") == "stopping":
-        return 200, {"ok": False, "kind": "stopping", "requests": 0,
-                     "message": "Haskap is stopping. Try again after it starts."}
-    return 200, drafting.page_answer(got)
 
 
 # ------------------------------------------------------------------ files

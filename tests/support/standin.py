@@ -1646,9 +1646,6 @@ def save_profiles() -> None:
         "visual-inspector": claude("claude-sonnet-5"),
         # The Documentation role, on the builders' side (Anthropic).
         "documentation": claude("claude-sonnet-5"),
-        # Designer (workflows made in a conversation; subscription models only, so this API
-        # choice is kept but passed over).
-        "designer": claude("claude-sonnet-5"),
     }
     # Judged against every route connected: the profile is the person's earlier
     # choice, whether or not a key is there today (journeys that withhold a key

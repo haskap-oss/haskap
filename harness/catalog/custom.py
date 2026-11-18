@@ -700,17 +700,8 @@ def _names(own: str = "") -> frozenset[str]:
 def create(fields: dict) -> CustomAgent:
     from harness.runtime import private_json
 
-    if not isinstance(fields, dict):
-        raise AgentRefused([{"field": "agent", "message": "Send the agent as an object."}])
     lib = _library()
-    data = _clean(fields)
-    tpl = data.get("template") if isinstance(data.get("template"), str) else ""
-    p = lib.profiles.get(tpl) if tpl in TEMPLATES else None
-    if "capabilities" not in data:
-        data["capabilities"] = (template_capabilities(p) if p is not None
-                                else list(DEFAULT_CAPABILITIES))
-    if isinstance(data.get("capabilities"), list):
-        data.setdefault("work_kind", default_work_kind(home_of(tpl, data["capabilities"])))
+    data = _new_data(fields, lib)
     with private_json.locked(LOCK):
         bad = problems(data, lib, names=_names())
         if bad:
@@ -721,6 +712,35 @@ def create(fields: dict) -> CustomAgent:
                                             "created": now, "saved_at": now})
         _write(agent)
     return agent
+
+
+# Returns: The data a new agent is made from (create's): fields cleaned, the template's or the
+#   default capabilities when none are given, and its home profile's work kind.
+# Errors: AgentRefused when fields is not an object.
+def _new_data(fields, lib) -> dict:
+    if not isinstance(fields, dict):
+        raise AgentRefused([{"field": "agent", "message": "Send the agent as an object."}])
+    data = _clean(fields)
+    tpl = data.get("template") if isinstance(data.get("template"), str) else ""
+    p = lib.profiles.get(tpl) if tpl in TEMPLATES else None
+    if "capabilities" not in data:
+        data["capabilities"] = (template_capabilities(p) if p is not None
+                                else list(DEFAULT_CAPABILITIES))
+    if isinstance(data.get("capabilities"), list):
+        data.setdefault("work_kind", default_work_kind(home_of(tpl, data["capabilities"])))
+    return data
+
+
+# Returns: What would stop a new agent made from ``fields`` (create's checks: problems()),
+#   [] when create would make it. Nothing is written (Haskap's propose_agent checks a
+#   proposal with it before the person sees it).
+def check_new(fields) -> list[dict]:
+    lib = _library()
+    try:
+        data = _new_data(fields, lib)
+    except AgentRefused as exc:
+        return list(exc.problems)
+    return problems(data, lib, names=_names())
 
 
 # Saves changes to a custom agent.

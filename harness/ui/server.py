@@ -30,9 +30,8 @@
 # What the server does: reads run records (this package writes no file itself;
 # tests/ui/test_ui.py checks the ASTs for write-mode open() and the Path/shutil write
 # calls; os.open, used for the children's stderr files, is not among them); starts
-# host runs (harness.ui.host_runs) and a sandboxed "harness designer-draft" child per Designer
-# drafting call, with an argv list and no shell, each of which dies with the thread waiting
-# for it (the loop runs, resumes, publishes, turns of Haskap and git drafts it started
+# host runs (harness.ui.host_runs), with an argv list and no shell, each of which dies with
+# the thread waiting for it (the loop runs, resumes, publishes, turns of Haskap and git drafts it started
 # went with the old system, M13 S4 and S5); keeps control of what it
 # started across restarts (harness.runtime.run_control: control records in the state
 # directory, control_reattached and run_orphaned appended to a run's audit log); and
@@ -340,8 +339,6 @@ class UIState:
         # this window is stopping (stop_drafts, stop_checks): then none is started and each
         # is ended.
         self._draft_procs: dict[str, subprocess.Popen] = {}
-        # Held while Designer drafts an agent's text (run_designer_draft): one at a time.
-        self._designer_draft_lock = threading.Lock()
         # The targeted criterion-check children running now (run_criterion_tests).
         self._check_procs: dict[str, subprocess.Popen] = {}
         self._drafts_stopping = threading.Event()
@@ -1030,64 +1027,6 @@ class UIState:
         access = report(login=viewer.login, scopes=viewer.scopes, full_name=full_name,
                         private=repo.private, role_push=repo.can_push, cloned=True)
         return {**found, "repo": repo.to_json(), "clone": str(path), "access": access}
-
-
-    # Runs one Designer drafting call (harness.workflow.drafting) in a sandboxed "harness
-    # designer-draft" child for a request drafting.request_for made, and waits for it, at most
-    # drafting.DRAFT_SECONDS; one at a time in this window. stop_drafts ends it like a
-    # git-draft child (it is in _draft_procs).
-    # Returns: the child's answer (drafting.run_drafting's), or {"ok": False, "kind",
-    #   "error"} when it wrote none ("busy" while another draft runs, "stopping" while this
-    #   window stops).
-    # Side effects: stages the request and keeps the call's record in the data folder
-    #   (drafting.stage, drafting.collect).
-    def run_designer_draft(self, request: dict) -> dict:
-        from harness.workflow import drafting
-
-        lock = self._designer_draft_lock
-        if not lock.acquire(blocking=False):
-            return {"ok": False, "kind": "busy", "error": "Designer is drafting another text"}
-        try:
-            if self._drafts_stopping.is_set():
-                return {"ok": False, "kind": "stopping", "error": "this Haskap window is stopping"}
-            drafting_id = drafting.new_id()
-            drafting.stage(request, drafting_id)
-            argv = _dies_with_this_thread(self.cli_argv("designer-draft", "--drafting-id",
-                                                        drafting_id))
-            answer: dict = {}
-            try:
-                with self._lock:
-                    # Under the lock stop_drafts reads: a child is either ended by it or
-                    # not started at all.
-                    if self._drafts_stopping.is_set():
-                        return {"ok": False, "kind": "stopping",
-                                "error": "this Haskap window is stopping"}
-                    proc = self.spawn(argv, cwd=str(Path.cwd()), env=subprocess_env(),
-                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.PIPE, text=True)
-                    self._draft_procs[drafting_id] = proc
-                try:
-                    _out, err = proc.communicate(timeout=drafting.DRAFT_SECONDS)
-                except subprocess.TimeoutExpired:
-                    from harness.runtime import switchgate
-
-                    switchgate.kill_tree(proc)
-                    proc.communicate()
-                    answer = {"ok": False, "kind": "error", "error": "drafting took longer than "
-                              f"{drafting.DRAFT_SECONDS // 60} minutes"}
-                    err = ""
-                if not answer and proc.returncode not in (0, 4):
-                    said = (err or "").strip().splitlines()
-                    answer = {"ok": False, "kind": "error",
-                              "error": said[-1][:300] if said
-                              else f"the drafting process exited with {proc.returncode}"}
-            finally:
-                with self._lock:
-                    self._draft_procs.pop(drafting_id, None)
-                got = drafting.collect(drafting_id, Path(self.config.runs_root))
-            return got or answer or {"ok": False, "kind": "error", "error": "no answer"}
-        finally:
-            lock.release()
 
 
     # ---- Git stages (harness.github.stages) ------------------------------
@@ -4941,9 +4880,6 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
         from harness.github import drafts
 
         drafts.remove_leftovers(Path(config.runs_root))
-        from harness.workflow import drafting
-
-        drafting.remove_leftovers(Path(config.runs_root))
     except Exception as exc:  # noqa: BLE001 - a tidy-up, never a reason not to start
         print(f"removing what interrupted drafting left failed: {type(exc).__name__}",
               file=sys.stderr)

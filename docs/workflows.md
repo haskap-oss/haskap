@@ -194,12 +194,16 @@ proof that still exploits sends the work back. Then the usual frame runs
 
 The Workflows page has two tabs: **Built-in workflows** (the cards above) and
 **My workflows**. A **custom workflow** is a list of steps
-that you make in a conversation with Designer. Haskap runs it with the same engine, sandbox, checks,
+that was made in a conversation with the earlier Designer. Haskap runs it with the same engine, sandbox, checks,
 review, approval and publishing as the built-in workflows.
 
 ### Create a workflow with Designer
 
-Select **Create workflow**. A conversation with **Designer** opens. It needs
+There is no Designer any more: Haskap makes the workflow that runs each plan, in the same
+conversation ([Entries](entries.md#haskaps-own-agents)). What follows describes workflows
+made with the earlier Designer, kept to read.
+
+Selecting **Create workflow** opened a conversation with **Designer**. It needs
 no repository. Say what the workflow must do. Designer asks what it needs,
 then proposes a workflow.
 
@@ -229,8 +233,8 @@ conversation shows the workflow as saved. A proposal you approve there
 becomes the next version of the same workflow. Designer keeps step parameters
 it was not asked to change and says which ones it changed.
 
-Designer uses the subscription models of the **Designer** agent profile. It
-never uses a paid API connection. Each answer is a model request of the
+Designer used the subscription models of its own agent profile, which is removed. It
+never used a paid API connection. Each answer is a model request of the
 conversation and counts against its planning requests, as for the Task
 Planner. Designer gets your words, the agents that steps can use, their
 current Web search, Downloads, Communication and Interrupts values and choices, the

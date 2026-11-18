@@ -143,9 +143,6 @@ TIERS: dict[str, Tier] = {
                          "structured check.", ("claude-usage", "chatgpt-selection")),
     "escalation": Tier("light", "light", "Explains in a few lines why a run needs a decision.",
                        ("claude-usage", "chatgpt-selection")),
-    "designer": Tier("light", "light", "Designs workflows in a conversation and drafts agent text; "
-                     "Haskap's validator decides what is kept.",
-                             ("claude-usage", "chatgpt-selection")),
     "cad-builder": Tier("standard", "standard", "Builds a CAD model as parametric source and tests "
                         "it with the CAD tools: ordinary implementation.",
                         ("claude-usage", "chatgpt-selection")),

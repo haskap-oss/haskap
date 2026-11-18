@@ -186,7 +186,6 @@ ROLE_ORDER: dict[str, str] = {
     "builder-helper": "light", "research-helper": "light", "reviewer-helper": "light",
     "coordinator": "light", "dependency-check": "light", "risk-checker": "light",
     "escalation": "light", "browser-acceptance": "vision", "visual-inspector": "vision",
-    "designer": "light",
     # Haskap's own capability agents (harness.catalog.custom.builtin_agents).
     "cad-builder": "code", "cad-reviewer": "vision", "attacker": "deep",
 }
@@ -463,7 +462,6 @@ WORK = {"spec": "planning the task", "research": "research", "lead-researcher": 
         "documentation": "documentation", "author": "research writing", "illustrator": "illustration",
         "coordinator": "summaries", "browser-acceptance": "browser checks",
         "visual-inspector": "visual inspection",
-        "designer": "designing workflows",
         "builder-helper": "a helper's part",
         "research-helper": "a helper's question", "reviewer-helper": "a helper's review part",
         "dependency-check": "dependency checks", "escalation": "short explanations"}

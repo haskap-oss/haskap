@@ -5356,7 +5356,7 @@ function drawProfilesOverview(page, d, mine){
   note.append(to, '.');
   page.append(note);
   // Apply recommended setup and Restore previous profiles (page/defaults.js):
-  // the page's only two setup actions; Create agent and Import before them
+  // the page's only two setup actions; New agent and Import before them
   // (page/myagents.js).
   const bar = el('div', 'row rec-bar'); bar.id = 'profiles-actions'; page.append(bar);
   const again = () => { profilesScroll = $('#chat').scrollTop; render(); };
@@ -5644,7 +5644,7 @@ const HELP = [
    links: [['Agent profiles', 'profiles', '']]},
   {id: 'custom-agents', sub: true, q: 'Custom agents', a: [
     'A **custom agent** is an agent of yours: a name, a purpose, instructions, tools, models and limits. Its tools decide what it may do. Its name and instructions never do.',
-    'On **Agent profiles**, choose **Create agent**: start blank or from a built-in agent, whose tools it gets. Or open a built-in agent and choose **Duplicate**: the built-in agent does not change. **Import** reads an agent file. Each new agent is in **My agents**, and you can choose it in a workflow step.',
+    'On **Agent profiles**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. Or open a built-in agent and choose **Duplicate**: the built-in agent does not change. **Import** reads an agent file. Each new agent is in **My agents**, and you can choose it in a workflow step.',
     '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. You write them yourself, or select **Draft with Designer** and type notes: Designer drafts the three fields in one subscription request (never a paid API). The draft is not saved until you select **Save**; **Undo draft** puts back your text.',
     '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. Each tool has one line that says what it does. A tool that needs another tool turns it on too, and the editor says so. **Web access** gives the web search and web page reader tools; it is off until you turn it on, and the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open. **Roles it can take** lists the roles the agent can have in a step, and why not the others. **What holds it** lists the limits that Haskap enforces, and any that it does not. **Agent settings** has Web search, Downloads, Communication and Interrupts with a live label preview. **More** has the expected inputs and outputs, the limits per call and Context management.',
     '**Runs.** A run keeps a copy of each custom agent as it was at Start. To edit, disable or delete an agent does not change a run that started. A step can only narrow what an agent may do. Web access works only when the agent, workflow and run settings allow it. Use **⋯** in its editor to duplicate, disable, export or delete it. You cannot delete an agent that one of your workflows uses.',
@@ -5741,7 +5741,7 @@ const HELP = [
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-kimi-code', sub: true, q: 'Kimi Code', a: [
     '**How it runs.** Through Haskap’s own Kimi Code CLI with Haskap’s tools only. Continue with Kimi opens Kimi’s sign-in in your browser. If the installed CLI does not match the version Haskap expects, nothing is sent: run `./setup.sh install kimi-code`.',
-    '**Restrictions.** Membership keys are not used: Kimi does not say Haskap may use one, so a saved key is kept but unused. Every agent can use Kimi Code: Haskap, Designer and a run’s roles.',
+    '**Restrictions.** Membership keys are not used: Kimi does not say Haskap may use one, so a saved key is kept but unused. Every agent can use Kimi Code: Haskap and a run’s roles.',
     '**Haskap reads** the plan, the 5-hour, weekly and monthly windows with resets, and the Extra Usage wallet balance. **It cannot read** whether Extra Usage is on.',
     '**Extra charges.** With Extra Usage on, use past the membership limit is charged to the Extra Usage balance, up to any monthly cap. Turn it off on Kimi’s Subscription page (Settings, Subscription Management, Extra Usage) on kimi.ai, or kimi.com for China accounts.',
     '**Models and limits.** Plus and above. K3 is limited to 256K context on Plus (1M from Pro); HighSpeed needs Pro or above. Disconnect signs the CLI out; to end it on Kimi’s side too, remove the device under Device Management.'],
@@ -6700,7 +6700,7 @@ function failedTurn(s){
   // Haskap's own models are where a backup is added or another chosen.
   if (['plan_limit', 'planner_unavailable'].includes(t.failure)) {
     const prof = el('button', 'ghost', 'Open Agent profiles'); prof.id = 'open-planner-profile'; prof.type = 'button';
-    prof.onclick = () => goHash('#agent-profiles/' + (t.agent === 'designer' ? t.agent : 'spec')); row.append(prof);
+    prof.onclick = () => goHash('#agent-profiles/spec'); row.append(prof);
   }
   const more = el('button', 'link small', 'Error details'); more.id = 'error-details';
   more.onclick = () => openDiagnostics('Error details', [['What failed', t.failure || t.state || ''],
@@ -7376,6 +7376,8 @@ const changingTask = new Set();
 // reset time), attached files, the Change task note, a finished conversation's next step, and what
 // blocks sending. Reads GET /api/planner again when its reading is stale.
 function updateComposer(){
+  // New agent's intent (page/new_planner.js npNewIntent) lasts only while a new conversation is open.
+  if (view.kind !== 'none' && typeof npNewIntent !== 'undefined') npNewIntent = '';
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.isMain()) return window.HaskapNativeMac.mainComposer();
   $('#attach').disabled = false;
   $('#file').disabled = false; $('#input').readOnly = false;
@@ -7438,7 +7440,11 @@ function updateComposer(){
     // A new conversation with Designer (page/myworkflows.js): its own line, no repository needed.
     if (typeof designerComposer === 'function' && designerComposer(inp, send, hint)) return;
     if (plannerStale()) loadPlanner();
-    inp.placeholder = 'A new idea, a small fix, a big what if…';
+    // From New agent (Agent profiles): the person describes the agent and Haskap makes it.
+    const agentIntent = typeof npNewIntent !== 'undefined' && npNewIntent === 'agent';
+    inp.placeholder = agentIntent ? 'Describe the agent you want. Haskap asks what it needs, then makes it.'
+      : 'A new idea, a small fix, a big what if…';
+    const agentHint = 'New agent: Haskap makes it from what you say, and you save it.';
     const pl = plannerPicked(), line = $('#planner-line'); line.textContent = '';
     const po = plannerOpts || {}, where_ = po.anchor || '#agent-profiles/spec';
     // The model is changed where every agent's is: its profile.
@@ -7469,13 +7475,15 @@ function updateComposer(){
       if (!po.configured && !(po.connections || []).some(c => c.available)) {
         const m = el('a', null, 'Open Model providers'); m.href = '#settings/models'; m.id = 'planner-providers-link';
         m.onclick = e => { e.preventDefault(); goSection('models'); }; line.append(' · ', m); } }
-    if (!meta.repo_chosen) {
+    // Making an agent works on no repository, so it needs none chosen.
+    if (!meta.repo_chosen && !agentIntent) {
       send.disabled = true;
       hint.textContent = 'Choose a repository first (step 2 above). Nothing is worked on until you do.';
     } else {
       const blocked = filesBlockSend(where);
       send.disabled = sending || !!blocked || (plannerOpts && !pl);
-      hint.textContent = blocked || '';
+      hint.textContent = blocked || (agentIntent ? agentHint : '');
+      if (agentIntent && !blocked) hint.dataset.part = 'new-agent-hint';
     }
     send.setAttribute('aria-busy', String(sending));
     return;
@@ -7782,6 +7790,7 @@ $('#send').onclick = async () => {
       : await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
           attachments: files, acknowledge_partial: ack,
           workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',
+          intent: where === 'new' && typeof npNewIntent !== 'undefined' ? npNewIntent : '',
           from_session: where === 'new' ? '' : where})
           .then(x => x.id ? {planner_id: x.id} : {error: x.error || 'Not sent.', kind: x.kind || '',
             recovery: x.recovery || 'Your text and files are still in the box. Send it again.'});
@@ -7793,6 +7802,7 @@ $('#send').onclick = async () => {
   if (r.planner_id) {
     // Haskap has it: its conversation is opened, and follows its first turn.
     pendingOut = null; projNewIn = '';
+    if (where === 'new' && typeof npNewIntent !== 'undefined') npNewIntent = '';
     if (where === 'new' && typeof wfNewInDone === 'function') wfNewInDone();
     if (whereNow() === where && inp.value.trim() === text) { drafts.clear(where); inp.value = ''; inp.style.height = 'auto'; }
     // The files went with it: the conversation holds them now.

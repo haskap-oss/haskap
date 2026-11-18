@@ -66,19 +66,16 @@ def _shot(page, name: str) -> None:
     page.size(1280, 900)
 
 
-# On Agent profiles: Create agent started from the built-in agent `template` (its tools) named
-# `name`, then its purpose and instructions, `model` as its primary (the picker of its editor),
-# and Save.
+# An agent started from the built-in agent `template` (its tools) named `name`, saved as Haskap's
+# Save agent saves one (POST /api/custom/agents; agents are made through Haskap, never in a form:
+# tests/ui/test_custom_ui.py), then on Agent profiles its purpose and instructions, `model` as
+# its primary (the picker of its editor), and Save.
 # Returns: the new agent's id.
 def make_agent(page, template: str, name: str, purpose: str, instructions: str, model: dict) -> str:
-    page.js("location.hash = '#agent-profiles'; await until(() => document.getElementById('agent-create'), 30000); return 1")
-    page.click("#agent-create")
-    page.js(f"await until(() => document.querySelector('#agent-new-template option[value={template}]'), 30000); return 1")
-    _set(page, "#agent-new-template", template)
-    _set(page, "#agent-new-name", name)
-    page.click("#agent-new-save")
-    cid = page.js("await until(() => /^#agent-profiles\\/ca-[0-9a-f]+$/.test(location.hash), 30000);"
-                  " return location.hash.split('/')[1]")
+    body = json.dumps({"name": name, "template": template})
+    cid = page.js(f"const r = await post('/api/custom/agents', {body}); return r.agent.id")
+    page.js(f"location.hash = '#agent-profiles/{cid}';"
+            f" await until(() => document.getElementById('agent-{cid}-purpose'), 30000); return 1")
     _set(page, f"#agent-{cid}-purpose", purpose)
     _set(page, f"#agent-{cid}-instructions", instructions)
     prefix = f"pick-{cid}-0"
