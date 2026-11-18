@@ -113,9 +113,10 @@ def count_images(value) -> int:
 
 
 # What Haskap (harness.haskap_agents.planner, on the plan's own client) does on the
-# same request: it asks the question with its options, the recommended one first; answered with
-# the first option, it proposes the task with a plan of catalog entries. Its turns call Haskap's
-# MCP tools (ask_question, propose_task), never a file tool.
+# same request: it asks its question (one survey, ask_questions) with its options, the
+# recommended one first; answered with the first option, it proposes the task with a plan of
+# catalog entries. Its turns call Haskap's MCP tools (ask_questions, propose_task), never a file
+# tool.
 PLANNER_QUESTION = {
     "question": "For an empty list, should `total_pages` return 0 or 1?",
     "options": [{"label": ANSWER.rstrip("."),
@@ -162,10 +163,11 @@ def planner_reply(body: dict, call, text, **kw) -> dict:
         called = next((it.get("name") for it in reversed(items)
                        if it.get("type") == "function_call"), "")
         return text("I proposed the task." if called == "propose_task"
-                    else "I asked one question.", **kw)
+                    else "I asked my question.", **kw)
     if "no pages" in user_text(body).lower():
         return call("propose_task", PLANNER_TASK, namespace="mcp__haskap", **kw)
-    return call("ask_question", PLANNER_QUESTION, namespace="mcp__haskap", **kw)
+    return call("ask_questions", {"questions": [{k: PLANNER_QUESTION[k] for k in ("question", "options")}]},
+                namespace="mcp__haskap", **kw)
 
 
 # Only the conversation of a request (the opening message and what the person added), not the
@@ -248,7 +250,7 @@ class ChatGPT(Plan):
         def answer(body, n):
             schema = ((body.get("text") or {}).get("format") or {}).get("schema") or {}
             props = set(schema.get("properties") or {})
-            new_planner = not props and "ask_question" in haskap_tools(body)
+            new_planner = not props and "ask_questions" in haskap_tools(body)
             # planner-hold keeps the new planner's request waiting (a turn a person sees
             # working, and can stop) until it is removed, for at most two minutes.
             deadline = time.monotonic() + 120

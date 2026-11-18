@@ -111,14 +111,13 @@ def planner_opened(page) -> str:
                    " return location.hash.split('/')[1]")
 
 
-# Waits until the planner's question is shown, answerable.
-# Returns: its title and options (the recommended one first).
+# Waits until Haskap's questions are shown above the chat box (#np-survey), answerable.
+# Returns: the first question and its options' labels (the recommended one first).
 def question_shown(page) -> dict:
-    return page.js("""const q = await until(() => document.querySelector('[data-part=np-question]')
-            && document.querySelector('[data-part=np-question] button[data-choice]:not([disabled])'), 120000);
-        const s = document.querySelector('[data-part=np-question]');
-        return {title: s.querySelector('h3').innerText,
-                options: [...s.querySelectorAll('button[data-choice]')].map(b => b.innerText)}""")
+    return page.js("""await until(() => document.querySelector('#np-survey .np-survey-opt:not([disabled])'), 120000);
+        const s = document.getElementById('np-survey');
+        return {title: s.querySelector('.np-survey-head b').innerText,
+                options: [...s.querySelectorAll('.np-survey-opt')].map(b => b.querySelector('.np-survey-num + span > span').innerText)}""")
 
 
 # Reads the turn's stop where the reply would have been.
@@ -153,7 +152,9 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         assert po["selected"] is None and po["why"] and [c["route"] for c in po["connections"] if c["available"]] == ["chatgpt"]
         assert before["line"].startswith(po["why"].split("Agents and workflows")[0].strip()), (before, po["why"])
         assert before["wide"] <= before["win"]
-        # 2. The link is the profile; the plan is offered there and Available.
+        # 2. The link (in the composer's model pop-up) is the profile; the plan is offered there
+        # and Available.
+        page.click("#box [data-part=composer-model]")
         page.click("#planner-profile-link")
         page.js("await until(() => document.getElementById('pick-spec-0'), 30000); return 1")
         page.click("#pick-spec-0")
@@ -185,20 +186,23 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         working = page.js("""await until(() => document.querySelector('[data-part=agent-conversation]').innerText.includes('Working'), 30000);
             return {text: document.querySelector('[data-part=agent-conversation]').innerText,
                     stop: document.getElementById('send').dataset.mode === 'stop',
+                    model: (document.querySelector('#box [data-part=composer-model]') || {}).innerText || '',
                     name: document.getElementById('send').getAttribute('aria-label')}""")
         shot(page, f"planner-plan-5-working-{size}.png")
         phone_layout.at_phone(page, "the planner working on a plan", ("#send",), restore=SIZES[size])
         assert "Working" in working["text"] and OPENING in working["text"], working
         # The composer is its chat box: Stop while it works, and nothing else is sent meanwhile.
         assert working["stop"] and working["name"] == "Stop generating", working
-        assert "Codex CLI (chatgpt/gpt-5.6-terra)" in working["text"], "where the planner runs"
+        # Where it runs: no line in the conversation says it (the mockup removed it); the
+        # composer's model picker names the model, and the server's view its connection (below).
+        assert "GPT-5.6 Terra" in working["model"], working
         plan.hold(False)
         q = question_shown(page)
         shot(page, f"planner-plan-6-question-{size}.png")
-        assert "return 0 or 1?" in q["title"] and q["options"][0].startswith(
-            PLANNER_QUESTION["options"][0]["label"] + " (recommended)"), q
+        assert "return 0 or 1?" in q["title"], q
+        assert q["options"][0] == PLANNER_QUESTION["options"][0]["label"], q
         # 5. The recommended answer: the Proposed plan, made of catalog entries with their credit.
-        page.click("[data-part=np-question] button[data-choice='0']")
+        page.click("#np-survey .np-survey-opt[data-n='1']")
         card = page.js("""await until(() => document.querySelector('#plan-card [data-part=plan-steps]'), 120000);
             return {steps: document.querySelector('#plan-card [data-part=plan-steps]').innerText,
                     goal: document.querySelector('#plan-card [data-part=plan-goal]').innerText,
@@ -211,11 +215,11 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
     finally:
         page.close()
     v = api(ui, "GET", f"/api/agents/c/{cid}")[1]
-    assert v["task"]["questions"][0]["answer"] == PLANNER_QUESTION["options"][0]["label"]
+    assert v["task"]["questions"][0]["answer"]["label"] == PLANNER_QUESTION["options"][0]["label"]
     assert v["connection"] == "chatgpt/gpt-5.6-terra" and v["stop"] is None, v
     # Every request reached the plan as the new planner's: Haskap's tools, no answer schema.
     reqs = plan.requests()
-    assert reqs and all("ask_question" in r["tools"] and not r["schema"] for r in reqs), reqs
+    assert reqs and all("ask_questions" in r["tools"] and not r["schema"] for r in reqs), reqs
     assert ui["isolation"]["provider_standin"].seen == [], "no API provider was asked"
     from harness.providers import accounts
 
@@ -300,7 +304,8 @@ def test_stop_on_a_running_turn_keeps_the_message_and_the_retry_answers(plan_ui_
         shot(page, "planner-plan-12-stopped-desktop.png")
         plan.hold(False)
         assert "You stopped Haskap" in stop["text"] and stop["retry"] and stop["kept"], stop
-        assert page.js("return document.getElementById('send').dataset.mode") == "send"
+        # No longer Stop: the box is empty, so its round button is Voice (page/composer.js).
+        assert page.js("return document.getElementById('send').dataset.mode") == "voice"
         page.click("#retry-turn")
         q = question_shown(page)
         assert "return 0 or 1?" in q["title"]
