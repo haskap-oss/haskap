@@ -741,6 +741,28 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
   * The same FFmpeg 4.1 build (GPL-3.0) as Motion Canvas's, from the
     @ffmpeg-installer/linux-x64 4.1.0 npm tarball, and the same Chrome Headless Shell
     156.0.8078.4 as Playwright Test (see there), each run unmodified.
+* **VideoLingo** v3.2.0 (Huanshere and the VideoLingo contributors): Apache-2.0,
+  https://github.com/Huanshere/VideoLingo; its source is in `upstream/videolingo` at commit
+  96d3fd20ad86aaa037e3c337041e700ba3f2ac14 (the v3.2.0 tag), with its own fonts (Noto Sans,
+  Roboto and Pretendard, OFL-1.1, their licences in its fonts/licenses).
+  * Qwen3-ASR 0.6B and Qwen3-ForcedAligner 0.6B weights (the Qwen team, Alibaba Cloud):
+    Apache-2.0, from Hugging Face at the pinned revisions; qwen-asr 0.0.6 (Apache-2.0),
+    Transformers 4.57.6 and Accelerate 1.12.0 (Apache-2.0), PyTorch 2.8.0's CPU builds
+    (BSD-3-Clause), silero-vad 6.2.3 and its bundled model (MIT).
+  * spaCy 3.8 (MIT) and 16 of its pipelines 3.8.0: English, German, Russian and Chinese (MIT),
+    Spanish and Polish (GPL-3.0), French (LGPL-LR), Japanese, Korean, Portuguese, Dutch,
+    Swedish, Danish, Finnish, Romanian and Macedonian (CC BY-SA 4.0); with sudachipy and
+    SudachiDict (Apache-2.0), spacy-pkuseg (MIT) and pymorphy3 (MIT).
+  * nagisa (MIT) and soynlp (GPL-3.0), which qwen-asr imports; syllables (GPL-3.0) with
+    cmudict (GPL-3.0 code, BSD data); gradio (Apache-2.0), installed for qwen-asr, unused.
+  * Noto Sans SC, TC, HK and JP (OFL-1.1), from google/fonts at the commit VideoLingo names.
+  * Kokoro TTS for its dubbing: the same kokoro-onnx, Kokoro-82M files, espeak-ng and
+    phonemizer as Kokoro TTS's entry (see there); edge-tts 7.3.1 (LGPL-3.0), installed
+    because it is imported, never used.
+  * FFmpeg and FFprobe 8.1.3 (GPL-3.0), the FFmpeg-Builds archive Haskap pins for its own
+    FFmpeg (see there).
+  * Its other dependencies, each hash-pinned in `adapters/videolingo_adapter/requirements.lock`,
+    under MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 and LGPL licences.
 
 **Strudel 1.3.0**
 

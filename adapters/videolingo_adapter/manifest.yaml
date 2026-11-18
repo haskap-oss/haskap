@@ -1,0 +1,211 @@
+# adapters/videolingo_adapter/manifest.yaml
+# VideoLingo: subtitles, translates and dubs a video. Its speech is recognised on this
+# computer (Qwen3-ASR with its forced aligner, pinned weights), its sentences are split with
+# spaCy's pinned pipelines and translated by the run's model, the subtitles are cut to fit
+# and burned into the video, and its dubbing is read by Kokoro TTS on this computer.
+schema: 1
+id: videolingo
+name: VideoLingo
+summary: >-
+  Subtitles, translates and dubs a video: its speech is recognised on this computer, the
+  sentences are translated by the run's model in several steps (terminology, translation,
+  reflection) and cut into timed subtitles burned into the video, and the dubbing is read
+  by Kokoro TTS on this computer and mixed into a dubbed copy.
+outcome: Subtitle, translate and dub a video
+kind: own-client
+shelf: content
+group: video
+upstream:
+  repo: https://github.com/Huanshere/VideoLingo
+  # The commit its tag v3.2.0 names.
+  commit: 96d3fd20ad86aaa037e3c337041e700ba3f2ac14
+  tag: v3.2.0
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Huanshere and the VideoLingo contributors
+source:
+  path: upstream/videolingo
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # It reads config.yaml, custom_terms.xlsx and its fonts from its working folder and writes
+  # output/ there: each run works in a fresh copy of its pinned source in the run's scratch
+  # (checked unchanged first); nothing is built.
+  source_use: path
+  data:
+    # Its default local speech recognition (whisper.backend "qwen", Apache-2.0): Qwen3-ASR
+    # 0.6B and Qwen3-ForcedAligner 0.6B, each file from Hugging Face at the revision named, its
+    # sha256 the one Hugging Face records (the weights) or the file's own, read from its
+    # model_dir (_model_source: a complete local copy is used, nothing is fetched). The 1.7B
+    # model is not pinned: on the CPU it needs about 9 GB of memory.
+    - {url: https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/model.safetensors,
+       sha256: 79d6cbd4c98c7bbffe9db2edac07f56cd6637d0d5944b27f6c2b8353840323ea, size: 1876091704,
+       unpack: file, to: models/Qwen3-ASR-0.6B/model.safetensors}
+    - {url: https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/config.json,
+       sha256: 76d3ae4601ce939830b2517f4a6cadb86cc51316c3900af6b020b051c21a478c, size: 6193,
+       unpack: file, to: models/Qwen3-ASR-0.6B/config.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/chat_template.json,
+       sha256: 75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff, size: 1161,
+       unpack: file, to: models/Qwen3-ASR-0.6B/chat_template.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/generation_config.json,
+       sha256: 1da527824d81e07118facff437e03f2e24a23311e3bdeb2368973fe77e5f275c, size: 142,
+       unpack: file, to: models/Qwen3-ASR-0.6B/generation_config.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/merges.txt,
+       sha256: 8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5, size: 1671853,
+       unpack: file, to: models/Qwen3-ASR-0.6B/merges.txt}
+    - {url: https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/preprocessor_config.json,
+       sha256: 45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d, size: 330,
+       unpack: file, to: models/Qwen3-ASR-0.6B/preprocessor_config.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/tokenizer_config.json,
+       sha256: 4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c, size: 12487,
+       unpack: file, to: models/Qwen3-ASR-0.6B/tokenizer_config.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0/vocab.json,
+       sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910, size: 2776833,
+       unpack: file, to: models/Qwen3-ASR-0.6B/vocab.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/model.safetensors,
+       sha256: 47831d0e82f96b20e9034dba01a075ee06436654719f6a68289e49f1b65ce0e7, size: 1835544544,
+       unpack: file, to: models/Qwen3-ForcedAligner-0.6B/model.safetensors}
+    - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/config.json,
+       sha256: d616c65d46c4b90bdc651b0a0963ea932732241140f337f9bb6b0335a9c8ef09, size: 5982,
+       unpack: file, to: models/Qwen3-ForcedAligner-0.6B/config.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/chat_template.json,
+       sha256: 75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff, size: 1161,
+       unpack: file, to: models/Qwen3-ForcedAligner-0.6B/chat_template.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/generation_config.json,
+       sha256: 948d089b23bca1d214e768d59c4438365665f52ec6d33678f4062206b3fbbb8c, size: 115,
+       unpack: file, to: models/Qwen3-ForcedAligner-0.6B/generation_config.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/merges.txt,
+       sha256: 8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5, size: 1671853,
+       unpack: file, to: models/Qwen3-ForcedAligner-0.6B/merges.txt}
+    - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/preprocessor_config.json,
+       sha256: 45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d, size: 330,
+       unpack: file, to: models/Qwen3-ForcedAligner-0.6B/preprocessor_config.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/tokenizer_config.json,
+       sha256: 3ab80063f8511deb9566e6ad438d17b7a6277fcffd52d92854112f19d36bd81c, size: 12666,
+       unpack: file, to: models/Qwen3-ForcedAligner-0.6B/tokenizer_config.json}
+    - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/vocab.json,
+       sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910, size: 2776833,
+       unpack: file, to: models/Qwen3-ForcedAligner-0.6B/vocab.json}
+    # Kokoro-82M's weights and voices for its dubbing: the same pinned files as Kokoro TTS's
+    # (adapters/kokoro_onnx_adapter/manifest.yaml, which says where they come from), stored
+    # once for every entry that pins them. Apache-2.0 (hexgrad/Kokoro-82M).
+    - url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.int8.onnx
+      sha256: ae315a79b623f244700e4afb9246c46a26066782e049ba174bf3ba433970ee9c
+      size: 114119327
+      unpack: file
+      to: assets/kokoro-v1.0.int8.onnx
+    - url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin
+      sha256: bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d
+      size: 28214398
+      unpack: file
+      to: assets/voices-v1.0.bin
+    # The Chinese and Japanese subtitle faces it fetches on first use (core/utils/
+    # subtitle_fonts.py): the variable Noto Sans fonts of google/fonts at the commit it names,
+    # each with the sha256 it checks (OFL-1.1). Each run's copy holds them in fonts/ as
+    # "put there by hand" (its local_source), so it makes its own static instance offline.
+    - {url: "https://github.com/google/fonts/raw/5bb28733cec313b63fbd415b574b5ae35c8aa8b8/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+       sha256: a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da, size: 17772300,
+       unpack: file, to: "fonts/NotoSansSC[wght].ttf"}
+    - {url: "https://github.com/google/fonts/raw/5bb28733cec313b63fbd415b574b5ae35c8aa8b8/ofl/notosanstc/NotoSansTC%5Bwght%5D.ttf",
+       sha256: 864727d210d54f2537bbe23b3a839436c3992af72de9322af5270897246bd44f, size: 11941968,
+       unpack: file, to: "fonts/NotoSansTC[wght].ttf"}
+    - {url: "https://github.com/google/fonts/raw/5bb28733cec313b63fbd415b574b5ae35c8aa8b8/ofl/notosanshk/NotoSansHK%5Bwght%5D.ttf",
+       sha256: 76098ee78ec234cd4f8c950742b3f766fea2f8b43d5180d901048f4fc86c6849, size: 11905808,
+       unpack: file, to: "fonts/NotoSansHK[wght].ttf"}
+    - {url: "https://github.com/google/fonts/raw/5bb28733cec313b63fbd415b574b5ae35c8aa8b8/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
+       sha256: c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f, size: 9589900,
+       unpack: file, to: "fonts/NotoSansJP[wght].ttf"}
+    # FFmpeg and FFprobe (GPL-3.0), for its documented VIDEOLINGO_FFMPEG_DIR in place of the
+    # build static-ffmpeg would download: Haskap's own pinned FFmpeg-Builds 8.1.3 build
+    # (config/toolchains.yaml ffmpeg, the same archive and sha256), its two programs and
+    # licence only.
+    - url: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-14-12-37/ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1.tar.xz
+      sha256: b8277443ba6332534c1cdb272f7bfa8322905f22d08208f5db0b56bc17b5fb3e
+      size: 151593044
+      unpack: tar.xz
+      to: ffmpeg
+      strip: 1
+      only:
+        - ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1/bin/ffmpeg
+        - ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1/bin/ffprobe
+        - ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1/LICENSE.txt
+entry_points:
+  - id: subtitle-video
+    summary: >-
+      Subtitles the video given in its own language and the target language, and dubs it
+      when the task asks: subtitle files, the subtitled video and the dubbed video in its
+      outputs folder.
+    argv: [python, -m, haskap_videolingo_run]
+    inputs:
+      # Settings, one per line: target: (the language to translate into, in words, such as
+      # Spanish or Simplified Chinese), source: (the spoken language's ISO code, or auto),
+      # dub: (yes or no), voice: (a Kokoro voice for the dubbing), only: (transcribe: the
+      # source subtitles alone); any other text is the style the translation is written in.
+      - {name: task, kind: task}
+      # The video (MP4, MOV, MKV, WebM, AVI, FLV, WMV) or audio (WAV, MP3, FLAC, M4A), or a
+      # folder holding exactly one; without it, the one in its workspace.
+      - {name: media, kind: files, required: false}
+      # An SRT file of the speech to use instead of recognising it.
+      - {name: subtitles, kind: files, required: false}
+    outputs:
+      # The subtitle files (src.srt, trans.srt and both orders together; dub.srt).
+      - {name: subtitles, kind: document, glob: "*.srt"}
+      # The subtitled video (output_sub.mp4) and, when dubbed, the dubbed one
+      # (output_dub.mp4); none for audio given alone.
+      - {name: video, kind: video, glob: "*.mp4", required: false}
+      # The dubbing's sound alone (dub.mp3), when dubbed.
+      - {name: dubbing, kind: audio, glob: "*.mp3", required: false}
+      # How it went: each step, its files, what Kokoro read.
+      - {name: summary, kind: data, glob: videolingo.json}
+    timeout_s: 7200
+models:
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY, model: OPENAI_MODEL}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  # It only reads the workspace (its media when none is given); it writes its files into its
+  # outputs folder.
+  workspace: ro
+compute:
+  local: true
+  remote: true
+  # Its pinned FFmpeg build is Linux x86-64's.
+  platforms: [linux-x64]
+  gpu: none
+  # Qwen3-ASR 0.6B and its aligner run on the CPU in 32-bit floats, one after the other.
+  memory_mb: 7168
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: blocked
+  # It runs FFmpeg and FFprobe to extract, cut, mix and burn; every program it starts is
+  # checked at the kernel before it runs.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Runs the pinned FFmpeg on the media given; recognises its speech and reads the dubbing on this computer; sends only the transcript's text to the run's model, through Haskap's proxy; has no network of its own.
+tests:
+  offline: [tests/entries/test_videolingo_adapter.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: subtitle-video, model: claude-code/claude-haiku-5-5, requests: [3, 3], runs: 1,
+     measured: "the proxy's log: scripts/live_entry.py's clip (12 s of English speech, Spanish subtitles and dubbing), 2026-11-17"}
+  - {entry_point: subtitle-video, model: chatgpt/gpt-6-luna, requests: [5, 5], runs: 1,
+     measured: "the proxy's log: scripts/live_entry.py's clip (12 s of English speech, Spanish subtitles and dubbing), 2026-11-17"}

@@ -434,6 +434,38 @@ ANALYSED = "x,y\na,1\nb,2\nc,3\nd,4\n"
 VIDEO = ("prompt: Keep the script to two short sentences.\n"
          "Haskap berries: a cold-hardy blue fruit.\n")
 
+# An entry point that subtitles a video ("subtitle-video": VideoLingo) is given a short clip
+# of English speech (read by Kokoro from the entry's own installation) and asked for Spanish
+# subtitles and a Spanish dubbing; its programs are checked at the kernel.
+SUBTITLE = "target: Spanish\ndub: yes\n"
+SPOKEN = ("The haskap berry is a blue honeysuckle. Its plants survive winters down to about "
+          "minus forty six degrees. The berries ripen in early summer, about two weeks before "
+          "strawberries.")
+
+
+# Writes ``video``: a 640x360 MP4 of ``SPOKEN`` read by Kokoro, made with the Python, Kokoro
+#   and FFmpeg of the installation of ``entry`` (VideoLingo's).
+def _spoken_video(entry, video: Path) -> None:
+    import subprocess
+
+    from harness.entries import install
+
+    home = install.installed(entry)
+    wav = video.with_suffix(".wav")
+    code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import kokoro_speech as k; "
+            "s = k.Speech(sys.argv[2], sys.argv[3]); st, _t, b = s.answer('POST', "
+            "'/v1/audio/speech', json.dumps({'input': sys.argv[5], 'voice': 'af_heart', "
+            "'response_format': 'wav'}).encode()); open(sys.argv[4], 'wb').write(b)")
+    subprocess.run([str(home / "venv" / "bin" / "python"), "-I", "-c", code,
+                    str(ROOT / "adapters" / "_shared" / "injail"),
+                    str(home / "assets" / "kokoro-v1.0.int8.onnx"),
+                    str(home / "assets" / "voices-v1.0.bin"), str(wav), SPOKEN], check=True)
+    subprocess.run([str(home / "ffmpeg" / "bin" / "ffmpeg"), "-loglevel", "error", "-y", "-f",
+                    "lavfi", "-i", "color=c=0x4b3b8f:s=640x360:r=25", "-i", str(wav),
+                    "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    str(video)], check=True)
+    wav.unlink()
+
 
 # Returns: A valid PNG of one colour, made without an image library (720x1280: it skips a
 #   picture under 480x480).
@@ -625,6 +657,10 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         task.write_text(JUDGE)
         for name, page in JUDGED.items():
             (ws / name).write_text(page)
+    subtitles_video = point is not None and point.id == "subtitle-video"
+    if subtitles_video:
+        task.write_text(SUBTITLE)
+        _spoken_video(found, ws / "haskap.mp4")
     makes_video = point is not None and point.id == "make-video"
     if makes_video:
         task.write_text(VIDEO)
@@ -1184,6 +1220,21 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path}")
         made = {"it made the video": any(o.kind == "video" for o in outcome.outputs)}
+    if subtitles_video:
+        for o in outcome.outputs:
+            print(f"  output {o.name} ({o.kind}): {o.path}")
+        out = run_dir / "outputs"
+        summary = json.loads((out / "videolingo.json").read_text()) \
+            if (out / "videolingo.json").is_file() else {}
+        trans = (out / "trans.srt").read_text(errors="replace") \
+            if (out / "trans.srt").is_file() else ""
+        print(f"\nits steps: {summary.get('steps')}\nKokoro read: {summary.get('speech')}"
+              f"\ntrans.srt:\n{trans[:800]}")
+        made = {"it wrote the source and Spanish subtitles": (out / "src.srt").is_file()
+                and bool(trans.strip()),
+                "it burned them into the video": (out / "output_sub.mp4").is_file(),
+                "Kokoro read the dubbing on this computer, into a dubbed video":
+                bool(summary.get("speech")) and (out / "output_dub.mp4").is_file()}
     if subweb:
         from harness.entries import meter_service, search_service
 
@@ -1216,7 +1267,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         made["it wrote the page it read"] = read.startswith("http")
     if studies:
         commands = {"every command its agents ran was checked first": bool(risk_rows)}
-    elif judges or analyses or makes_video or browses or assisted:
+    elif judges or analyses or makes_video or subtitles_video or browses or assisted:
         # Its task asks it to run no command (a judge, a video maker), or its model's code runs
         # in its own kernel (an analyst), or it runs the code it tests (Pynguin): every program
         # it started was checked at the kernel and is in the run's exec record.

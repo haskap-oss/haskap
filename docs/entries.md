@@ -44,6 +44,7 @@ manifest names; `adapters/index.yaml`'s order is each shelf's order.
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
 | [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
 | [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) v1.3.10 | Make a short video about a topic, from your images | MIT | Yes |
+| [VideoLingo](https://github.com/Huanshere/VideoLingo) v3.2.0 | Subtitle, translate and dub a video: its speech recognised on this computer (Qwen3-ASR 0.6B), translated by the run's model in several steps, cut into timed subtitles burned into the video, and dubbed by Kokoro TTS on this computer | Apache-2.0 (Qwen3-ASR Apache-2.0; spaCy's pipelines MIT, GPL-3.0, LGPL-LR and CC BY-SA; its FFmpeg build GPL-3.0) | Yes (Linux x86-64) |
 | [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request | MIT | Yes |
 | [Gas Town](https://github.com/gastownhall/gastown) v1.2.1 | Builders collaborate: Gas Town's Mayor splits the task into beads, Claude Code polecats each take one in their own worktree, and its Refinery merges their work through its merge queue; the merged work is kept | MIT (beads MIT, Dolt Apache-2.0, tmux ISC) | Yes (Linux) |
 | [Godot AI](https://github.com/hi-godot/godot-ai) v4.4.1 (skill pack) | Build Godot scenes in a live Godot 4.7.2 editor: scenes, nodes, scripts, materials, UI, animation, screenshots | MIT (Godot MIT) | Yes |
@@ -1274,6 +1275,8 @@ These are the only features that stay out, because restoring them would break a 
   PDFMathTranslate's and Docling's layout models):
   * goose's local inference;
   * godogen's GPU asset generation.
+  * VideoLingo's vocal separation (Demucs), so a dubbed video carries the new voice without
+    the original background sound.
 * **Software that is not open source:**
   * Game Dev Skills' Unity, Unreal, Roblox and Defold skills, and Steam publishing
     (Steamworks).
@@ -1283,6 +1286,7 @@ These are the only features that stay out, because restoring them would break a 
     account, and an algorithm's orders cannot be confirmed one by one.
 * **Services used against their terms:**
   * ppt-master's Edge read-aloud narration (an unofficial use of Microsoft's service);
+  * VideoLingo's video-site downloads (yt-dlp): it works on the video you give it;
   * its browser-impersonating page fetcher (curl_cffi).
 * **Needs a third-party service account: out of Haskap's scope (AI subscriptions plus
   free, open software).**
@@ -1306,6 +1310,8 @@ These are the only features that stay out, because restoring them would break a 
     domain's registry refers it to. The way out admits named hosts on 443 and the public
     web on 80 and 443; WHOIS would need a new port and a host list no manifest can name.
 * **Not open source:**
+  * spaCy's Italian and Greek pipelines (CC BY-NC-SA), so VideoLingo splits sentences in those
+    languages by their punctuation, its own way for a language without a pipeline.
   * Babylon.js's Havok physics (`@babylonjs/havok`): its engine is a binary without its
     source, so godogen's Babylon.js brief points to its open-source physics plugins.
 * **What cannot be controlled:**
