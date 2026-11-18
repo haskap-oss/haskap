@@ -706,15 +706,35 @@ class ClaudeRuntime:
             out.status, out.error = "failed", {"code": "haskapRuntimeUnavailable", "message": str(exc)}
             return out
         events: queue.Queue = queue.Queue()
-        with self._plock:
-            if self._cut:
-                out.status, out.error = "failed", {
-                    "code": "haskapTurnedOff", "message": "the connection was turned off"}
-                return out
-            self.proc = subprocess.Popen(
-                jailed, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                env=env, cwd=str(cc.work_dir(self.profile)), start_new_session=True)
-            proc = self.proc
+        # The account's sign-in is this process's until it is first answered: it may renew it
+        # (claude_code.SignInHold), and another start of the account waits meanwhile.
+        hold = cc.SignInHold(self.profile)
+        try:
+            with self._plock:
+                if self._cut:
+                    out.status, out.error = "failed", {
+                        "code": "haskapTurnedOff", "message": "the connection was turned off"}
+                    hold.release()
+                    return out
+                self.proc = subprocess.Popen(
+                    jailed, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    env=env, cwd=str(cc.work_dir(self.profile)), start_new_session=True)
+                proc = self.proc
+        except BaseException:
+            hold.release()
+            raise
+        try:
+            return self._drive(proc, events, out, inputs, prior, max_requests, timeout,
+                               cancelled, debug, hold)
+        finally:
+            hold.release()
+
+    # Runs the turn of ``run_turn`` on its started process ``proc`` to its end, letting the
+    # account's sign-in (``hold``) go once Claude Code is first answered (any event but its own
+    # ``system`` ones), its process has ended, or it has held it its longest.
+    # Returns: The TurnResult.
+    def _drive(self, proc, events, out, inputs, prior, max_requests, timeout, cancelled,
+               debug, hold) -> TurnResult:
         threading.Thread(target=self._read, args=(proc, events), daemon=True).start()
         threading.Thread(target=self._read_err, args=(proc,), daemon=True).start()
         self._send(self._message(inputs))
@@ -749,6 +769,8 @@ class ClaudeRuntime:
                     with contextlib.suppress(ProcessLookupError):
                         os.killpg(proc.pid, signal.SIGKILL)
                     break
+            if hold.due():
+                hold.release()
             try:
                 ev = events.get(timeout=0.2)
             except queue.Empty:
@@ -758,6 +780,7 @@ class ClaudeRuntime:
                 # waited for a bounded time after the exit in case something
                 # it started still holds the pipe.
                 if proc.poll() is not None:
+                    hold.release()
                     exited_at = exited_at if exited_at is not None else time.monotonic()
                     if time.monotonic() - exited_at > OUTPUT_AFTER_EXIT_SECONDS:
                         break
@@ -765,6 +788,9 @@ class ClaudeRuntime:
             if ev is None:
                 state.eof = True
                 break
+            if isinstance(ev, dict) and ev.get("type") != "system":
+                # Answered: whatever renewal it needed is done and stored.
+                hold.release()
             self._event(ev, state, out)
             if state.stop is None and _at_bound(state, ev):
                 state.stop = "bound"

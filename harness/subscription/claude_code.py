@@ -25,10 +25,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -341,17 +344,110 @@ def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = C
                             "kept in a sandbox of its own; not starting it"))
 
 
+# ------------------------------------------------------------------ one renewal at a time
+#
+# Claude Code renews an expired sign-in itself, when it next needs it (its refresh token
+# rotates: a spent one is refused). Two Claude Code processes of one account that find it
+# expired at the same time can both try, and the pinned version then fails the one that
+# waited ("Failed to refresh OAuth token: another Claude Code process is refreshing it or
+# exited mid-refresh"), Haskap's turn with it, even with no other process left: seen with two
+# turns on the stand-in (tests/subscriptions/test_claude_refresh.py) and once on the Claude plan.
+# So Haskap lets one process of an account at a time be where it may renew: from its start
+# until it has been answered with the sign-in it holds (``SignInHold``). A process that waited
+# starts after that one stored the renewed sign-in, and reads it at its start, as Claude Code
+# does: it never renews again. Nothing of the credential is read here; the lock is a file of
+# its own beside it, held with ``flock`` (across processes, and across threads: each hold
+# opens it), so the kernel frees it when a holder dies.
+
+# The lock file, in the profile's own directory beside Claude Code's configuration.
+SIGNIN_LOCK = "sign-in.lock"
+# The longest one process holds it: past this its first answer is so late that waiting for it
+# would hold every other start of the account back; the lock is then let go.
+SIGNIN_HOLD_SECONDS = 120.0
+# The longest a start waits for it before starting anyway (as it would without the lock).
+SIGNIN_WAIT_SECONDS = 150.0
+
+
+# Whether a profile's sign-in is one Claude Code renews (the Claude subscription's; a key or
+# a grant token is never renewed).
+def renews(profile: Profile = CLAUDE) -> bool:
+    return profile.route == PROVIDER
+
+
+# One process's turn at the account's sign-in: taken (waiting for any other process's) when
+# made, let go by ``release`` (once, any number of calls) or when ``SIGNIN_HOLD_SECONDS`` have
+# passed since it was taken (``due``). A profile whose sign-in is never renewed takes nothing.
+class SignInHold:
+    def __init__(self, profile: Profile = CLAUDE, *, wait: float = SIGNIN_WAIT_SECONDS,
+                 hold: float = SIGNIN_HOLD_SECONDS) -> None:
+        self._fh = None
+        self.waited = 0.0
+        self._until = 0.0
+        if not renews(profile):
+            return
+        path = home(profile) / SIGNIN_LOCK
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            return
+        fh = os.fdopen(fd, "r+b")
+        began = time.monotonic()
+        while True:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() - began > wait:
+                    # Held far longer than any start takes: start as without the lock.
+                    fh.close()
+                    self.waited = time.monotonic() - began
+                    return
+                time.sleep(0.05)
+            except OSError:
+                fh.close()
+                return
+        self._fh = fh
+        self.waited = time.monotonic() - began
+        self._until = time.monotonic() + hold
+
+    # Whether it is still held.
+    @property
+    def held(self) -> bool:
+        return self._fh is not None
+
+    # Whether it is held past its longest hold (the caller then releases it).
+    def due(self) -> bool:
+        return self._fh is not None and time.monotonic() > self._until
+
+    def release(self) -> None:
+        fh, self._fh = self._fh, None
+        if fh is not None:
+            with contextlib.suppress(OSError):
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
 # Runs one short Claude Code command (``--version``, ``auth status``, ``auth
 # logout``) with the Claude profile in its sandbox; its stdin is ``input`` or nothing.
+# It holds the account's sign-in (``SignInHold``) while it runs: it may renew it.
 # Returns: The CompletedProcess (not checked).
 # Errors: Unavailable through ``jail_argv``; subprocess.TimeoutExpired.
 def run(args: list[str], *, timeout: float = 60, input: str | None = None
         ) -> subprocess.CompletedProcess:
     prepare()
     given = {"input": input} if input is not None else {"stdin": subprocess.DEVNULL}
-    return subprocess.run(jail_argv(args), env=subprocess_env(env(), harness_tools=False),
-                          cwd=str(work_dir()), **given,
-                          capture_output=True, text=True, timeout=timeout, check=False)
+    argv = jail_argv(args)
+    with SignInHold():
+        return subprocess.run(argv, env=subprocess_env(env(), harness_tools=False),
+                              cwd=str(work_dir()), **given,
+                              capture_output=True, text=True, timeout=timeout, check=False)
 
 
 # What ``claude auth status`` reports as ``authMethod`` (the values Haskap

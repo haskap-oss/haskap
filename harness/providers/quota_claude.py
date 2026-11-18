@@ -116,10 +116,17 @@ def get_usage(timeout: float = 45.0) -> dict:
         raise QuotaError("unavailable", str(exc)) from None
     from harness.runtime.run_env import subprocess_env
 
-    p = subprocess.Popen(argv, env=subprocess_env(_env(), harness_tools=False), cwd=str(cc.work_dir()),
-                         stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
-                         start_new_session=True)
+    # The read may renew the sign-in (its usage request needs it): the account's sign-in is
+    # this process's until it answers (claude_code.SignInHold).
+    hold = cc.SignInHold()
+    try:
+        p = subprocess.Popen(argv, env=subprocess_env(_env(), harness_tools=False),
+                             cwd=str(cc.work_dir()), stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             bufsize=1, start_new_session=True)
+    except BaseException:
+        hold.release()
+        raise
     answer = None
     try:
         p.stdin.write(json.dumps({"type": "control_request", "request_id": REQUEST_ID,
@@ -150,6 +157,7 @@ def get_usage(timeout: float = 45.0) -> dict:
             from harness.runtime import switchgate
 
             switchgate.kill_tree(p)
+        hold.release()
     if answer is None:
         raise QuotaError("no_answer", "Claude Code did not report the plan's usage in time.")
     if answer.get("subtype") != "success":

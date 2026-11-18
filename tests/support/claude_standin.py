@@ -279,6 +279,8 @@ class ClaudeWorld:
         self.revoked: set[str] = set()
         self.exchanges: list[dict] = []
         self.refresh_refused = False
+        # The lifetimes (seconds) the next tokens issued are given, one each, else 28800.
+        self.lifetimes: list[int] = []
         self.expired: set[str] = set()
         self.usage_status = 200                  # what GET /api/oauth/usage answers (usage_body)
         self.account = {"uuid": str(uuid.uuid4()), "org": str(uuid.uuid4())}
@@ -608,7 +610,8 @@ class ClaudeWorld:
             "sk-ant-ort01-standin-" + secrets.token_urlsafe(24)
         self.access[access] = acc
         self.refresh[refresh] = acc
-        return {"access_token": access, "refresh_token": refresh, "expires_in": 28800,
+        life = self.lifetimes.pop(0) if self.lifetimes else 28800
+        return {"access_token": access, "refresh_token": refresh, "expires_in": life,
                 "token_type": "Bearer",
                 "scope": "user:inference user:profile user:sessions:claude_code user:mcp_servers",
                 "account": {"uuid": self.account["uuid"], "email_address": self.email},
