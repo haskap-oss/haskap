@@ -245,9 +245,16 @@ def back_to_overview(page):
 # Returns: {state: the editor's data-state, chain: [name · connection of each slot]}.
 def reread(page, profile):
     page.js(f"window.__before_reload = 1; location.hash = '#agent-profiles/{profile}'; location.reload(); return 1")
-    page.js(f"await until(() => !window.__before_reload && document.getElementById('pick-{profile}-0'), 30000); return 1")
-    return {"state": editor_state(page, profile),
-            "chain": [s["name"] + " · " + s["conn"] for s in shown_chain(page, profile) if not s["empty"]]}
+    # The editor and its first picker attached together, read in the same evaluation: a render
+    # that redraws the page between two calls cannot leave one read without the editor.
+    got = page.js(f"""await until(() => !window.__before_reload && document.getElementById('pick-{profile}-0')
+            && document.getElementById('agent-profile-{profile}'), 30000);
+        return {{state: document.getElementById('agent-profile-{profile}').dataset.state,
+          chain: [...document.querySelectorAll('#agent-profile-{profile} [data-part=chain-slot]')]
+            .filter(s => !s.querySelector('[data-part=pick-empty]'))
+            .map(s => ((s.querySelector('[data-part=pick-name]') || {{}}).innerText || '') + ' · '
+                      + ((s.querySelector('[data-part=pick-connection]') || {{}}).innerText || ''))}}""")
+    return got
 
 
 # Returns: True when no Settings section part (settings body, its navigation or heading) is shown.

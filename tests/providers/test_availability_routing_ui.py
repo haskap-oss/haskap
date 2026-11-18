@@ -11,8 +11,9 @@
 # leaves Kimi Platform Available; the card says Unavailable, Turned off, and
 # offers Enable (its key is kept: nothing to connect again). The Builder, saved
 # with the Coding Plan first and Kimi Platform as backup 1, is then Available on
-# backup 1 on the Agent profiles overview, in its editor and in the setup tree,
-# with the primary said apart as unavailable; the pickers mark each connection
+# backup 1 in its editor (#agent-profiles/builder: Agents and workflows lists no
+# row per profile) and in the setup tree, with the primary said apart as
+# unavailable; a backup turned off is marked in the editor; the pickers mark each connection
 # Subscription or API. Enable (from the keyboard) brings the primary back, and
 # the saved profiles file is never written. The server runs in this process on
 # the stand-ins; nothing reaches a provider. HASKAP_TEST_SHOTS names a directory
@@ -75,18 +76,6 @@ def wide(page) -> int:
     return page.js("return document.documentElement.scrollWidth - innerWidth")
 
 
-# Returns the Agent profiles overview row of profile `pid`: availability, the
-# backup in use, the primary's note, status notes, text and billing badges.
-def overview_row(page, pid="builder") -> dict:
-    return page.js(f"""const a = document.getElementById('aprow-{pid}');
-        return {{avail: (a.querySelector('#aprow-avail-{pid}-state') || {{}}).innerText || '',
-          using: (a.querySelector('#aprow-avail-{pid}-using') || {{}}).innerText || '',
-          first: (a.querySelector('#aprow-primary-{pid}') || {{}}).innerText || '',
-          more: [...a.querySelectorAll('[data-part=status-note]')].map(x => x.innerText),
-          text: a.innerText,
-          badges: [...a.querySelectorAll('[data-part=billing-kind]')].map(x => x.innerText)}}""")
-
-
 # Returns `text` with runs of whitespace collapsed to single spaces.
 def flat(text: str) -> str:
     return " ".join(text.split())
@@ -97,41 +86,48 @@ def times(text: str, part: str) -> int:
     return flat(text).lower().count(part.lower())
 
 
-# Opens the Agent profiles overview signed in at the given size and waits for
-# the Builder row; returns the page.
-def open_overview(w, tmp_path, size, name):
+# Opens agent `pid`'s editor (#agent-profiles/<pid>, where its models and backups are shown:
+# Agents and workflows lists no row per profile) signed in at the given size and waits for its
+# saved chain's status; returns the page.
+def open_editor(w, tmp_path, size, name, pid="builder"):
     from tests.support.browser import Page
 
     width, h = {"desktop": (1280, 900), "phone": (390, 844)}[size]
     page = Page(tmp_path / name, width=width, height=h)
-    signin.open_signed_in(page, w, "/#agent-profiles")
-    page.js("await until(() => document.getElementById('aprow-avail-builder-state'), 30000); return 1")
+    signin.open_signed_in(page, w, f"/#agent-profiles/{pid}")
+    page.js(f"await until(() => document.getElementById('aprof-avail-{pid}-state')"
+            f" && document.querySelectorAll('#agent-profile-{pid} [data-part=chain-slot]').length > 1, 30000); return 1")
     return page
 
 
-# With the Builder's backup (Kimi Platform) turned off and its primary usable,
-# the overview row marks that backup "(Unavailable, skipped)" with the reason in
-# its title, on desktop and phone.
+# With the Builder's backup (Kimi Platform) turned off and its primary usable, the agent's
+# editor (where its backups are shown) says the agent is Available and marks that backup, and
+# only it, "Unavailable, skipped at runtime" with the reason, on desktop and phone.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
-def test_an_unavailable_backup_is_marked_on_its_overview_row(world, tmp_path, size):  # noqa: F811
+def test_an_unavailable_backup_is_marked_where_its_backups_are_shown(world, tmp_path, size):  # noqa: F811
     _connect(world, *CONNECTIONS)
     _save_profiles(world)
     # The Builder's backup 1 (the Kimi Platform) turned off; its primary stays usable.
     accounts.set_permitted("kimi", False)
-    page = open_overview(world, tmp_path, size, "chrome-backup-" + size)
+    page = open_editor(world, tmp_path, size, "chrome-backup-" + size)
     try:
-        got = page.js("""const a = document.getElementById('aprow-builder');
-            return {off: [...a.querySelectorAll('[data-part=profile-backup-unavailable]')].map(x =>
-                      [x.closest('[data-part=profile-backup]').innerText, x.innerText, x.title]),
-                    backups: [...a.querySelectorAll('[data-part=profile-backup]')].length,
-                    avail: (a.querySelector('#aprow-avail-builder-state') || {}).innerText || ''}""")
+        got = page.js("""const c = document.getElementById('agent-profile-builder');
+            const slots = [...c.querySelectorAll('[data-part=chain-slot]')];
+            return {off: slots.filter(s => (s.querySelector('[data-part=slot-state]') || {dataset: {}}).dataset.state === 'unavailable')
+                      .map(s => [s.querySelector('[data-part=slot-label]').innerText,
+                                 (s.querySelector('[data-part=pick-connection]') || {}).innerText || '',
+                                 s.querySelector('[data-part=slot-state]').innerText]),
+                    backups: slots.length - 1,
+                    avail: (document.getElementById('aprof-avail-builder-state') || {}).innerText || ''}""")
         shot(page, f"e-profiles-backup-unavailable{'' if size == 'desktop' else '-phone'}.png",
-             "aprow-builder", "center")
+             "agent-profile-builder", "center")
         over = wide(page)
         assert not page.errors, page.errors
     finally:
         page.close()
     assert got["avail"] == "Available", got
-    assert len(got["off"]) == 1 and "Kimi" in got["off"][0][0], got
-    assert got["off"][0][1] == "(Unavailable, skipped)" and "turned off" in got["off"][0][2].lower(), got
+    assert got["backups"] >= 1 and len(got["off"]) == 1, got
+    label, conn, state = got["off"][0]
+    assert label == "Backup 1" and "Kimi" in conn, got
+    assert state.startswith("Unavailable, skipped at runtime") and "turned off" in state.lower(), got
     assert over <= 1

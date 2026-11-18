@@ -121,7 +121,7 @@ def test_the_setup_tree_says_available_or_unavailable_only(monkeypatch, tmp_path
     assert labels and set(labels) <= AVAILABILITY
 
 
-# On the rendered Model providers and Agent profiles pages, every availability
+# On the rendered Model providers page and a saved agent's editor, every availability
 # label is Available or Unavailable (with an optional "skipped at runtime"
 # suffix) and "At a usage limit" never appears.
 @pytest.mark.browser
@@ -142,10 +142,14 @@ def test_the_rendered_pages_say_available_or_unavailable_only(journey, monkeypat
         assert cards["models"] and set(cards["models"]) <= AVAILABILITY, cards["models"]
         assert "balance is used up" in cards["openai"] and "Try again" in cards["openai"]
         page.goto(journey["base"] + "/#agent-profiles")
-        page.js("await until(() => document.querySelector('#agent-profiles [data-part=profile-row][data-state=saved]'), 30000); return 1")
-        # A saved agent's editor: each saved choice says its availability.
-        page.js("document.querySelector('#agent-profiles [data-part=profile-row][data-state=saved]').click();"
-                " await until(() => document.querySelector('[data-part=slot-state]'), 30000); return 1")
+        page.js("await until(() => document.querySelector('#agent-card-haskap [data-part=view-agent]'), 30000); return 1")
+        # A saved agent's editor (Haskap's, saved above), reached as a person does: View agent,
+        # then Change models. Each saved choice says its availability.
+        page.click("#agent-card-haskap [data-part=view-agent]")
+        page.js("await until(() => document.getElementById('agent-change-models'), 30000); return 1")
+        page.click("#agent-change-models")
+        page.js("await until(() => location.hash === '#agent-profiles/spec'"
+                " && document.querySelectorAll('#agent-profile-spec [data-part=slot-state]').length >= 2, 30000); return 1")
         words = page.js("""return [...document.querySelectorAll(
             '[data-part=slot-state], [data-part=option-state], [data-part=agent-state]')].map(c => c.innerText.trim())""")
         assert words, "the saved choices say their availability"
