@@ -79,6 +79,8 @@ EFFECTS: dict[str, object] = {
                                    "budget, why it needs you")),
     "host approve-action": (CONSEQUENTIAL, ("answers a running run's browser held before a "
                                             "login, a payment or a purchase")),
+    "host steer": (CONSEQUENTIAL, "writes a note into a running host run's next model request"),
+    "host hold": (CONSEQUENTIAL, "holds one step of a running host run, or lets it go on"),
     "host publish": (EXTERNAL, "publishes an approved change to GitHub, one step at a time"),
     "host convert": {"-o": (CONSEQUENTIAL, "writes the converted workflow to a file"),
                      "--output": (CONSEQUENTIAL, "writes the converted workflow to a file"),
@@ -89,6 +91,19 @@ EFFECTS: dict[str, object] = {
     "host export": {"-o": (CONSEQUENTIAL, "writes the Open Agent Spec document to a file"),
                     "--output": (CONSEQUENTIAL, "writes the Open Agent Spec document to a file"),
                     None: (SAFE, "prints the Open Agent Spec document")},
+    # `harness machines` (harness.machines.cli).
+    "machines list": (CONSEQUENTIAL, ("lists this PC and the machines added; the first time, "
+                                      "adds this PC's Incus to Haskap's own Incus client")),
+    "machines add": (EXTERNAL, ("logs in to a machine by ssh, sets it up with Ansible (Incus, "
+                                "with sudo there) and adds it")),
+    "machines new": (CONSEQUENTIAL, ("records a one-time join code and prints a new machine's "
+                                     "cloud-init snippet")),
+    "machines finish": (EXTERNAL, ("logs in to a new machine by ssh, joins its Incus to "
+                                   "Haskap's client and adds it")),
+    "machines check": (EXTERNAL, ("contacts a machine by ssh and its Incus, and records its "
+                                  "state")),
+    "machines remove": (CONSEQUENTIAL, ("removes a machine from Haskap's list and its Incus "
+                                        "client")),
 }
 
 # ./setup.sh's own commands (its "arguments" section); any other first word
