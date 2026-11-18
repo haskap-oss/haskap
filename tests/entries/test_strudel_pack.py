@@ -1,0 +1,172 @@
+# tests/entries/test_strudel_pack.py
+# Purpose: Checks the Strudel entry ("Make music with code"): a pack giving its host Strudel
+#   (AGPL-3.0-or-later) at its 1.3.0 npm packages, installed by npm ci from its lockfile (every
+#   package open source, by its integrity hash), with the pinned Chrome and Node, its source
+#   from Codeberg as its working copy with Haskap's renderer beside the installed packages,
+#   Strudel's sample and soundfont hosts as its only hosts, and no setting of Haskap's; the
+#   renderer's choices (its options, its import map); and, where it is installed with Codex, the
+#   real jail against a stand-in model: Codex writes a pattern and the renderer renders it to a
+#   WAV file through Strudel's own renderPatternAudio in the pinned Chrome, every command
+#   checked.
+# Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py strudel
+#   claude-code/<model> compose.
+
+from __future__ import annotations
+
+import json
+import shutil
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from harness.entries import broker, install, packs, registry
+from tests.entries.test_pr_agent_adapter import OPEN
+
+
+def _entry() -> registry.Entry:
+    e = registry.get("strudel")
+    assert e is not None, "strudel is not listed in adapters/index.yaml"
+    return e
+
+
+def test_it_is_a_sound_pack_of_the_pinned_packages():
+    e = _entry()
+    m = e.manifest
+    assert m.upstream.repo == "https://codeberg.org/uzu/strudel.git"
+    assert m.upstream.commit == "f610965f4332837febe45743105da170e8b331ed"
+    assert m.upstream.licence == "AGPL-3.0-or-later" and e.source_refusal() == ""
+    assert (e.source_dir / "LICENSE").read_text().lstrip().startswith(
+        "GNU AFFERO GENERAL PUBLIC LICENSE")
+    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
+    assert m.install.method == "npm-ci" and m.compute.remote is True
+    assert set(m.pack.tools) == {"node", "chromium"} and m.pack.env == {}
+    assert m.pack.workdir.links == {"node_modules": "node_modules"}
+    assert m.pack.workdir.files == {"haskap-render.mjs": "render.mjs"}
+    assert set(m.network.hosts) == {"raw.githubusercontent.com", "felixroos.github.io"}
+    point = m.entry_points[0]
+    assert {(o.kind, o.glob, o.required) for o in point.outputs} >= {("audio", "*.wav", True)}
+    text = packs.brief(e, Path("/out"), Path("/w/strudel"))
+    assert "node /w/strudel/haskap-render.mjs pattern.js --out /out/music.wav" in text
+    assert "/w/strudel/website/src/pages" in text and "API key" in text
+
+
+def test_its_lockfile_pins_only_open_source_packages():
+    lock = json.loads((_entry().adapter_dir / "package-lock.json").read_text())
+    pkgs = {k: v for k, v in lock["packages"].items() if k}
+    for name, version in (("@strudel/web", "1.3.0"), ("@strudel/repl", "1.3.0"),
+                          ("@strudel/core", "1.2.6"), ("@strudel/webaudio", "1.3.0"),
+                          ("playwright-core", "1.63.0")):
+        assert pkgs[f"node_modules/{name}"]["version"] == version
+    # One Strudel core, so every module shares its patterns.
+    assert [k for k in pkgs if k.endswith("node_modules/@strudel/core")] == [
+        "node_modules/@strudel/core"]
+    assert all(v.get("integrity", "").startswith("sha512-") for v in pkgs.values())
+    # Strudel's own packages and Hydra are AGPL (the OPEN pattern's GPL needs a word boundary);
+    # minimatch and its matcher are BlueOak-1.0.0: each open.
+    unnamed = {k: v.get("license") for k, v in pkgs.items()
+               if not OPEN.search(v.get("license") or "")}
+    assert unnamed and all(lic in ("AGPL-3.0-or-later", "AGPL", "BlueOak-1.0.0")
+                           for lic in unnamed.values()), unnamed
+
+
+def _node() -> Path | None:
+    root = install.installed(_entry())
+    return root / "node" / "bin" / "node" if root is not None else None
+
+
+def _run_render(tmp: Path, *argv: str) -> subprocess.CompletedProcess:
+    # The renderer as its working copy holds it: beside the installation's node_modules.
+    work = tmp / "strudel"
+    work.mkdir(exist_ok=True)
+    shutil.copyfile(_entry().adapter_dir / "render.mjs", work / "haskap-render.mjs")
+    link = work / "node_modules"
+    if not link.exists():
+        link.symlink_to(install.installed(_entry()) / "node_modules")
+    return subprocess.run([str(_node()), str(work / "haskap-render.mjs"), *argv], cwd=tmp,
+                          capture_output=True, text=True, timeout=120)
+
+
+@pytest.mark.skipif(_node() is None, reason="Strudel is not installed here")
+def test_the_renderer_refuses_unclear_requests(tmp_path):
+    (tmp_path / "p.js").write_text('note("c3").s("sine")\n')
+    for argv, why in ((("p.js",), "give one pattern file and --out"),
+                      (("p.js", "--out", "x.mp3"), "--out names a .wav file"),
+                      (("p.js", "--out", "x.wav", "--begin", "4", "--end", "2"),
+                       "the end cycle must come after"),
+                      (("p.js", "--out", "x.wav", "--loud"), "unknown option --loud")):
+        got = _run_render(tmp_path, *argv)
+        assert got.returncode == 2 and why in got.stderr, (argv, got.stderr)
+
+
+def test_its_import_map_shares_one_strudel_build():
+    text = (_entry().adapter_dir / "render.mjs").read_text()
+    for name in ("@strudel/web", "@strudel/core", "@strudel/webaudio", "@strudel/transpiler",
+                 "superdough"):
+        assert f'"{name}": WEB' in text or f"{name}: WEB" in text
+    # The REPL's own default sounds, and its export function, unchanged.
+    assert '"@strudel/repl/prebake.mjs"' in text and "renderPatternAudio" in text
+
+
+def _ready() -> bool:
+    from harness.runtime import toolchains
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return (install.installed(registry.get("strudel")) is not None
+            and toolchains.codex() is not None and _bwrap_works())
+
+
+# Strudel's own synths only: nothing to fetch for the sound itself.
+PATTERN = ("setcpm(120/4)\\n"
+           "stack(note(\\\"c3 eb3 g3 bb3\\\").s('sawtooth').lpf(900).room(0.2),"
+           " note(\\\"<c2 g1>\\\").s('square').gain(0.5))\\n")
+
+
+@pytest.mark.skipif(not _ready(), reason="Strudel, Codex or bubblewrap is missing")
+def test_codex_renders_a_pattern_in_the_jail(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from harness.workflow import artifacts
+    from tests.entries.test_codex_pack_mcp import Checker
+    from tests.support.standin_responses import Responses, call, text
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    out = tmp_path / "out"
+    scratch = tmp_path / "scratch"
+    cmd = (f'printf "{PATTERN}" > pattern.js && node {scratch}/strudel/haskap-render.mjs '
+           f"pattern.js --out {out}/music.wav --cycles 2")
+    steps = [call("exec_command", {"cmd": cmd, "yield_time_ms": 300000}),
+             text("Done: two cycles of a minor-seventh riff.")]
+    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    task = tmp_path / "task.md"
+    task.write_text("Make a short riff.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "strudel", "compose", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=out,
+            scratch=scratch, inputs={"task": task}, connection="api_key",
+            model="openai/gpt-5.4", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    wav = out / "music.wav"
+    assert artifacts.check_file("audio", wav) == ""
+    head = wav.read_bytes()[:44]
+    channels, rate = struct.unpack("<HI", head[22:28])
+    frames = struct.unpack("<I", head[40:44])[0] // (2 * channels)
+    # Two cycles at 30 cycles a minute: four seconds, in stereo at 48 kHz.
+    assert (channels, rate, frames) == (2, 48000, 4 * 48000)
+    samples = struct.unpack(f"<{min(frames, 48000) * 2}h", wav.read_bytes()[44:44 + 4 * 48000])
+    assert max(abs(s) for s in samples) > 1000, "the render is silent"
+    assert (ws / "pattern.js").is_file()
+    assert any("haskap-render.mjs" in c for c in Checker.asked)
+    assert _entry().source_refusal() == ""

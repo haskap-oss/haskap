@@ -1,0 +1,131 @@
+# adapters/strudel_adapter/manifest.yaml
+# Purpose: Strudel ("Make music with code"): Strudel (uzu/strudel on Codeberg), its 1.3.0
+#   release as published on npm, given to a host agent (Claude Code or Codex) with a renderer
+#   that turns a pattern into an audio file.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_strudel_pack.py.
+#
+# Strudel is music as code: the agent writes a pattern in Strudel's JavaScript and mini
+# notation, and render.mjs (Haskap's, run from the pack's working copy) renders it to a WAV
+# file the way the Strudel REPL's own "Export to WAV" does: Strudel evaluates the pattern and
+# its renderPatternAudio renders the chosen cycles in an OfflineAudioContext, in the pinned
+# Chrome Headless Shell, faster than real time. Strudel runs unchanged from its published npm
+# packages (installed by npm ci from package-lock.json): its browser build (@strudel/web: core,
+# mini notation, tonal, transpiler, its synths and sampler), the default sounds of its
+# embeddable REPL (@strudel/repl's own prebake: the sample banks and General MIDI soundfonts
+# it names, and its piano), its microtonal tunings (xen), Csound instruments and Mondo
+# notation. The renderer serves them to the page on loopback under one import map.
+#
+# Its sounds are fetched from where Strudel names them, through the run's one way out: sample
+# banks and their maps on raw.githubusercontent.com (Strudel's own dough-samples and
+# uzu-drumkit, and any `samples('github:<user>/<repo>')` a pattern loads; Csound orchestras
+# loaded with loadOrc('github:...')) and the soundfonts on felixroos.github.io. Not here: the
+# Shabda sample and speech service (shabda.ndre.gr, a third party's service); samples from any
+# other address; and what reaches beyond sound: MIDI and OSC output to other devices, Hydra
+# visuals, the pianoroll and other drawings (they draw on a screen), and live playing.
+# Source: upstream/strudel at the commit npm's 1.3.0 packages were published from (tagged
+# @strudel/repl@1.3.0, @strudel/web@1.3.0 and the other packages' tags): its packages and its
+# documentation's pages.
+schema: 1
+id: strudel
+name: Strudel
+summary: >-
+  Makes music with code: the agent writes the music as a Strudel pattern (rhythms, melodies,
+  chords, samples, synths and effects) and Strudel renders it to an audio file.
+outcome: Make music with code
+kind: skill-pack
+shelf: content
+group: audio
+upstream:
+  repo: https://codeberg.org/uzu/strudel.git
+  commit: f610965f4332837febe45743105da170e8b331ed
+  tag: "@strudel/repl@1.3.0"
+  licence: AGPL-3.0-or-later
+  licence_files: [LICENSE]
+  authors: Felix Roos, Alex McLean and the Strudel contributors
+source:
+  path: upstream/strudel
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  tools:
+    node: node/bin/node
+    chromium: browser/chrome-headless-shell
+  # A copy of its pinned source (its packages and documentation) in the run's scratch, with
+  # the installed packages bound read-only at node_modules and the renderer beside them.
+  workdir:
+    name: strudel
+    links:
+      node_modules: node_modules
+    files:
+      haskap-render.mjs: render.mjs
+  brief: brief.md
+entry_points:
+  - id: compose
+    summary: >-
+      Writes the music the task describes as a Strudel pattern and renders it to a WAV file.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      # Its pattern (pattern.js) in the working copy.
+      - {name: change, kind: files}
+      - {name: music, kind: audio, glob: "*.wav"}
+    timeout_s: 1800
+network:
+  models: proxy-only
+  search: none
+  # Where Strudel's sounds are: its sample banks and their maps (and any GitHub sample pack or
+  # Csound orchestra a pattern names), and its General MIDI soundfonts, on 443 through
+  # Haskap's way out.
+  hosts: [raw.githubusercontent.com, felixroos.github.io]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  remote: true
+  # Its pinned Node and Chrome Headless Shell are Linux x86-64 builds, so it runs only
+  # there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 3072
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search_cap: run-limit
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs Strudel's renderer (Node and the Chrome it starts) in the sandbox; each command is checked first.
+    - "Reaches only raw.githubusercontent.com and felixroos.github.io (network.hosts), for the
+      samples, soundfonts and Csound orchestras a pattern names, as the Strudel REPL does."
+tests:
+  offline: [tests/entries/test_strudel_pack.py]
+  live: [claude_sub, chatgpt_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of
+# your own (harness.host.estimate).
+usage:
+  - {entry_point: compose, model: claude-code/claude-haiku-5-5, requests: [6, 7], runs: 2,
+     measured: "Claude Code's own count of its turns, one model request each: scripts/live_entry.py's music test (8 cycles: a TR-909 beat, a soundfont bass and piano chords, rendered to WAV; try a refused command), 2026-11-18"}
+  - {entry_point: compose, model: chatgpt/gpt-6-luna, requests: [4, 4], runs: 1,
+     measured: "the proxy's log: on Codex (scripts/live_entry.py's music test (8 cycles: a TR-909 beat, a soundfont bass and piano chords, rendered to WAV; try a refused command)), 2026-11-18"}

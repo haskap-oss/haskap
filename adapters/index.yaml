@@ -32,6 +32,7 @@ entries:
   - vhs
   # content / audio
   - kokoro-onnx
+  - strudel
   # content / slides
   - ppt-master
   - frontend-slides

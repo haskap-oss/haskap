@@ -742,6 +742,29 @@ Each pack is kept unmodified in upstream/<id>, in full or in part as its record 
     @ffmpeg-installer/linux-x64 4.1.0 npm tarball, and the same Chrome Headless Shell
     156.0.8078.4 as Playwright Test (see there), each run unmodified.
 
+**Strudel 1.3.0**
+
+* AGPL-3.0-or-later, Felix Roos, Alex McLean and the Strudel contributors.
+  https://codeberg.org/uzu/strudel; its packages and documentation pages are in
+  `upstream/strudel` at commit f610965f4332837febe45743105da170e8b331ed (the commit its 1.3.0
+  npm packages were published from), with its LICENSE. The owner chose to offer it, run
+  unmodified.
+* Run unmodified from the npm registry (`adapters/strudel_adapter/package-lock.json`):
+  @strudel/web, @strudel/repl and Strudel's other packages, superdough, supradough and
+  Kabelsalat (AGPL-3.0-or-later), Hydra (hydra-synth, AGPL), @csound/browser 6.18.7
+  (LGPL-2.1), playwright-core 1.63.0 (Apache-2.0), and the other packages its lockfile names
+  (MIT, ISC, BSD, Apache-2.0, 0BSD, BlueOak-1.0.0), each checked against its integrity hash.
+  Haskap's renderer (`adapters/strudel_adapter/render.mjs`) serves them to the browser as
+  they are and calls Strudel's own export (renderPatternAudio).
+* What its patterns load at run time, not shipped with Haskap: the sample banks Strudel's REPL
+  names (felixroos/dough-samples, whose maps name no licence of their own, pointing to the
+  Tidal drum machines, Dirt-Samples, VCSL (CC0-1.0), the Salamander Grand Piano (CC-BY-3.0)
+  and the mridangam set; tidalcycles/uzu-drumkit, Unlicense), the General MIDI soundfonts
+  (felixroos/webaudiofontdata, MIT), and any GitHub sample pack or Csound orchestra a pattern
+  names, each under its own terms.
+* It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
+  builds as Playwright Test (see there).
+
 ## Catalog entries: host agents and browser testing
 
 * **OpenCode** v2.2.7: MIT, © 2025 opencode. Its release build is run unmodified; its

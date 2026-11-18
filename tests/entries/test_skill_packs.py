@@ -24,8 +24,11 @@ from harness.entries.contract import RunContext
 
 PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
 # A copyleft pack the owner chose to offer, always run unmodified from its pinned source
-# (none at present; OpenMontage was dropped on 2026-11-15).
-RUN_UNMODIFIED: dict[str, str] = {}
+# (OpenMontage was dropped on 2026-11-15): Strudel (approved 2026-11-17), run as its
+# published npm packages, unchanged.
+RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later"}
+# Where a pack's own repository may be.
+FORGES = ("https://github.com/", "https://codeberg.org/")
 
 
 def _packs() -> list[registry.Entry]:
@@ -67,8 +70,9 @@ def test_every_listed_pack_is_sound(pack_id):
     assert m.risk.tier >= m.pack.tier
     if m.risk.tier not in ("R0", "R1"):
         assert m.risk.reasons, f"{m.name} at {m.risk.tier} needs explicit risk reasons"
-    # Its credit is its own repository and commit.
-    assert m.pin == m.upstream.commit and m.upstream.repo.startswith("https://github.com/")
+    # Its credit is its own repository and commit, on the forge the project lives on (GitHub,
+    # or Codeberg for Strudel).
+    assert m.pin == m.upstream.commit and m.upstream.repo.startswith(FORGES)
 
 
 @pytest.mark.parametrize("pack_id", [e.id for e in _packs()])

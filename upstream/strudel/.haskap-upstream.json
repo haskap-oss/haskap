@@ -1,0 +1,19 @@
+{
+  "repo": "https://codeberg.org/uzu/strudel.git",
+  "commit": "f610965f4332837febe45743105da170e8b331ed",
+  "tag": "@strudel/repl@1.3.0",
+  "licence": "AGPL-3.0-or-later",
+  "imported": "2026-11-18",
+  "tree_sha256": "dec0911372295001295fb6f89cd68890df429f03c965bcd2d5832d436d4a1700",
+  "paths": [
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md",
+    "packages",
+    "website/src/pages/functions",
+    "website/src/pages/learn",
+    "website/src/pages/recipes",
+    "website/src/pages/understand",
+    "website/src/pages/workshop"
+  ]
+}
